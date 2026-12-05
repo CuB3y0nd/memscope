@@ -1,0 +1,24 @@
+[workspace]
+members = ["crates/memscope-server"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license-file = "LICENSE"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 16
+overflow-checks = true
+panic = "unwind"
+debug = "line-tables-only"
+strip = "none"
