@@ -42,3 +42,15 @@ The version page uses the same verified links as the Run Inspector to find recor
 The version page can continue at a fixed Journal position. The query checks the version, context, and recall against that position. Tests appended a new use and delivered a late recall between pages. Both became visible after refresh. The original continuation returned only the rest of its original history. The browser test followed six pages with 105 distinct uses in a disposable database. The review demo contains one real case.
 
 The Timeline also preserves its initial Journal boundary between pages. The test delivered a memory version after the first page. A recall on the older page kept its unresolved slots through the original continuation, then linked those slots after refresh. Firefox walked 107 ordered events in six pages on a disposable database, recovered from a failed continuation, and showed the event inserted during the walk only after refresh. [Browse a fixed Timeline](../examples/customer-support/README.md#browse-a-fixed-timeline)
+
+## Verify an offline rebuild
+
+Run the rebuild check from the repository root using Docker Compose and the repository's Rust toolchain.
+
+```sh
+./tests/integration/journal/rebuild.sh
+```
+
+The command starts a disposable PostgreSQL instance on an assigned loopback port. It discards the version projection, relationship view, and two related indexes inside the test database. It then replays retained mutation events and reapplies the versioned view and index definitions. The test compares the original events, Journal position, versions, recall order, and verified uses after two rebuilds. It also checks that reopening the Journal rejects a continuation issued before maintenance.
+
+The same procedure reproduced four events, one version, and one verified use in a copy of the real support run. The check covers the local Journal's append-only evidence and the derived state it currently builds.
