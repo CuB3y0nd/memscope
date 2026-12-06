@@ -54,6 +54,23 @@ pub struct RunResult {
     pub decision: SupportDecision,
 }
 
+/// A captured model request linked to the exact memory version it used.
+#[derive(Serialize)]
+pub struct MemoryUse {
+    /// Registered source of the run and version.
+    pub source_id: String,
+    /// Stable task identifier within the source.
+    pub run_id: String,
+    /// Session associated with the request.
+    pub session_id: String,
+    /// Immutable context event that recorded this use.
+    pub context_event_id: String,
+    /// Journal position of the context event, encoded as a decimal string.
+    pub position: String,
+    /// UTC server receipt time of the context event.
+    pub received_at: String,
+}
+
 impl Journal {
     /// Reads the context and outcome of a task, resolving provenance from one database snapshot.
     ///
@@ -67,26 +84,11 @@ impl Journal {
 
         let rows = sqlx::query(
             r"SELECT e.observation, e.observation ->> 'session_id' AS session_id,
-                     recalled.event_id AS retrieval_event_id, v.version_id
+                     recall.retrieval_event_id, recall.version_id
                 FROM journal_events e
-                LEFT JOIN LATERAL (
-                    SELECT r.event_id, hit.value
-                      FROM journal_events r
-                     CROSS JOIN LATERAL (
-                         SELECT (r.observation #> '{payload,hits}')
-                              -> (e.observation #>> '{payload,retrieval,position}')::int AS value
-                     ) hit
-                     WHERE r.source_id = e.source_id
-                       AND r.event_id = e.observation #>> '{payload,retrieval,event_id}'
-                       AND r.observation #>> '{payload,kind}' = 'retrieval'
-                       AND r.observation ->> 'session_id' = e.observation ->> 'session_id'
-                       AND hit.value ->> 'native_id' = e.observation #>> '{payload,retrieval,native_id}'
-                       AND hit.value ->> 'text' = e.observation #>> '{payload,fragment}'
-                ) recalled ON true
-                LEFT JOIN memory_versions v ON v.source_id = e.source_id
-                     AND v.version_id = recalled.value ->> 'mutation_event_id'
-                     AND v.native_id = recalled.value ->> 'native_id'
-                     AND v.body = recalled.value ->> 'text'
+                LEFT JOIN verified_context_recalls recall
+                  ON recall.source_id = e.source_id
+                 AND recall.context_event_id = e.event_id
                WHERE e.source_id = $1 AND e.run_id = $2",
         )
         .bind(source)
@@ -141,5 +143,54 @@ impl Journal {
             }
         }
         Ok(evidence)
+    }
+
+    /// Reads up to 100 verified uses of the exact historical version in receipt order, newest first.
+    ///
+    /// # Errors
+    /// Rejects unauthorized or unknown versions and reports storage failure.
+    pub async fn memory_uses(&self, token: &str, id: &str) -> Result<Vec<MemoryUse>, Error> {
+        authorize(token, &self.read_token)?;
+        let rows = sqlx::query(
+            r"SELECT usage.run_id, usage.session_id, usage.context_event_id,
+                     usage.context_position::text AS position,
+                     to_char(usage.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS received_at
+                FROM memory_versions version
+                LEFT JOIN LATERAL (
+                    SELECT run_id, session_id, context_event_id, context_position, received_at
+                      FROM verified_context_recalls evidence
+                     WHERE evidence.source_id = version.source_id
+                       AND evidence.recall_hits @> jsonb_build_array(
+                           jsonb_build_object('mutation_event_id', version.version_id)
+                       )
+                       AND evidence.version_id = version.version_id
+                     ORDER BY context_position DESC
+                     LIMIT 100
+                ) usage ON true
+               WHERE version.source_id = $1 AND version.version_id = $2
+               ORDER BY usage.context_position DESC",
+        )
+        .bind(SOURCE)
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?;
+        if rows.is_empty() {
+            return Err(Error::NotFound);
+        }
+
+        let mut uses = Vec::with_capacity(rows.len());
+        for row in rows {
+            if let Some(run_id) = row.try_get("run_id")? {
+                uses.push(MemoryUse {
+                    source_id: SOURCE.to_owned(),
+                    run_id,
+                    session_id: row.try_get("session_id")?,
+                    context_event_id: row.try_get("context_event_id")?,
+                    position: row.try_get("position")?,
+                    received_at: row.try_get("received_at")?,
+                });
+            }
+        }
+        Ok(uses)
     }
 }

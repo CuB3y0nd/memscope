@@ -86,6 +86,8 @@ def run_smoke():
     _, recall, _ = json.loads(FIXTURE.read_text())["events"]
     recall["event_id"] = str(uuid.uuid4())
     context["payload"]["retrieval"]["event_id"] = recall["event_id"]
+    version_id = recall["payload"]["hits"][0]["mutation_event_id"]
+    uses_path = f"memory-versions/{version_id}/uses"
     run_id = context["payload"]["run_id"]
     path = f"runs/support-demo/{run_id}"
 
@@ -105,8 +107,12 @@ def run_smoke():
     partial = request(path, token=READ_TOKEN)
     assert partial["context"]["retrieval"] is None and partial["result"] is None
     assert partial["context"]["fragment"] == context["payload"]["fragment"]
+    assert request(uses_path, token=READ_TOKEN) == []
 
     append([recall], schema_version=1)
+    first_uses = request(uses_path, token=READ_TOKEN)
+    assert [use["run_id"] for use in first_uses] == [run_id]
+    assert first_uses[0]["context_event_id"] == context["event_id"]
     bad_session = {**decision, "session_id": "another-session"}
     append([bad_session], 409)
     append([decision])
@@ -117,6 +123,10 @@ def run_smoke():
         "version_id": recall["payload"]["hits"][0]["mutation_event_id"],
     }
     assert run["result"]["decision"] == decision["payload"]["decision"]
+    expanded = request("events?include_runs=true", token=READ_TOKEN)
+    assert {"context_use", "task_result"} <= {
+        event["observation"]["payload"]["kind"] for event in expanded
+    }
     append([{**decision, "event_id": str(uuid.uuid4())}], 409)
     request(path, 401, token=INGEST_TOKEN)
     request(f"runs/unknown-source/{run_id}", 404, token=READ_TOKEN)
@@ -147,6 +157,29 @@ def run_smoke():
         else:
             assert observed["context"]["retrieval"] is None, case
 
+    assert request(uses_path, token=READ_TOKEN) == first_uses
+    write = json.loads(FIXTURE.read_text())["events"][0]
+    write["event_id"] = str(uuid.uuid4())
+    append([write], schema_version=1)
+    assert request(f"memory-versions/{write['event_id']}/uses", token=READ_TOKEN) == []
+    assert request(uses_path, token=READ_TOKEN) == first_uses
+    request(uses_path, 401, token=INGEST_TOKEN)
+    request(f"memory-versions/{uuid.uuid4()}/uses", 404, token=READ_TOKEN)
+
+    newer = []
+    for _ in range(100):
+        use = copy.deepcopy(context)
+        use["event_id"] = str(uuid.uuid4())
+        use["payload"]["run_id"] = str(uuid.uuid4())
+        newer.append(use)
+    for index in range(0, len(newer), 25):
+        append(newer[index : index + 25])
+    append([newer[-1]])
+    observed_uses = request(uses_path, token=READ_TOKEN)
+    assert [use["context_event_id"] for use in observed_uses] == [
+        use["event_id"] for use in reversed(newer)
+    ]
+
     legacy = request("events", token=READ_TOKEN)
     assert {event["observation"]["payload"]["kind"] for event in legacy} == {
         "mutation",
@@ -154,15 +187,11 @@ def run_smoke():
         "capture_gap",
     }
     expanded = request("events?include_runs=true", token=READ_TOKEN)
-    assert {event["observation"]["payload"]["kind"] for event in expanded} == {
-        "mutation",
-        "retrieval",
-        "capture_gap",
-        "context_use",
-        "task_result",
-    }
+    assert all(
+        event["observation"]["payload"]["kind"] == "context_use" for event in expanded
+    )
     print(
-        "Run evidence smoke passed: late bindings, unverified links, authorization, and compatible reads."
+        "Run evidence smoke passed: late bindings, exact reverse uses, authorization, and compatible reads."
     )
 
 

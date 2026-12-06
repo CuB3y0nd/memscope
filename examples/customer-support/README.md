@@ -53,6 +53,16 @@ Git ignores `.env` and its variants. Keep the file for local settings. The launc
 
 The inspector indicates missing context, missing outcomes, and unverified links. The API serves the same evidence at `GET /v1/runs/{source_id}/{run_id}` with the read token. Use `GET /v1/events?include_runs=true` to list context and result observations in the Timeline feed. The default event feed retains the original observation kinds.
 
+## Find where a version was used
+
+1. Under **Memories**, select the Basic memory's version.
+2. Under **Recorded uses**, select **Open Run Inspector** to see the request fragment and model decision.
+3. From the run, use **Open observed version** to return to the same version.
+
+The list shows up to 100 of the most recently recorded contexts linked to that exact version by verified evidence. An empty list means the Journal has no verified use for that version. To read the same list programmatically, use `GET /v1/memory-versions/{version_id}/uses` with the workbench read token.
+
+## Save the support trace locally
+
 To also save the trace locally, start a demo with a fresh trace path.
 
 ```sh

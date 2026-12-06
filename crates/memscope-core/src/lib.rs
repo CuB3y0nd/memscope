@@ -2,7 +2,7 @@
 
 mod runs;
 
-pub use runs::{RunContext, RunEvidence, RunResult, VerifiedRecall};
+pub use runs::{MemoryUse, RunContext, RunEvidence, RunResult, VerifiedRecall};
 
 use memscope_protocol::{EventBatch, Observation, ObservationEvent};
 use serde::Serialize;

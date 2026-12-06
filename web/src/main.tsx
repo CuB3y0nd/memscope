@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { z } from "zod";
+import { readJournal } from "./journal-api";
 import { EventLink, RunLink, VersionLink } from "./links";
 import {
   RunInspector,
@@ -8,6 +9,7 @@ import {
   runEvidence,
   type RunEvidence,
 } from "./run-inspector";
+import { VersionUses } from "./version-uses";
 import "./style.css";
 
 const version = z.object({
@@ -97,15 +99,7 @@ async function fetchData(
     if (!id || !subId) throw new Error("This run reference is incomplete.");
     url = `runs/${encodeURIComponent(id)}/${encodeURIComponent(subId)}`;
   }
-  const response = await fetch(`/v1/${url}`, {
-    headers: { Authorization: `Bearer ${token}` },
-    signal,
-  });
-  if (response.status === 401) throw new Error("This read token was rejected.");
-  if (response.status === 404)
-    throw new Error("The requested record was not found.");
-  if (!response.ok) throw new Error("The Journal could not load this view.");
-  const body: unknown = await response.json();
+  const body = await readJournal(url, token, signal);
   if (route.view === "run")
     return { kind: "run", run: runEvidence.parse(body) };
   const values: unknown = Array.isArray(body) ? body : [body];
@@ -342,6 +336,13 @@ function App() {
             data.values.map((item) => (
               <MemoryCard key={item.version_id} item={item} detail={detail} />
             ))}
+          {data?.kind === "versions" && detail && data.values[0] && (
+            <VersionUses
+              key={data.values[0].version_id}
+              id={data.values[0].version_id}
+              token={token}
+            />
+          )}
           {data?.kind === "events" &&
             data.values.map((item) => (
               <EventCard key={item.position} item={item} detail={detail} />

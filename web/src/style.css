@@ -145,6 +145,16 @@ input {
   margin: 0 0 0.75rem;
   font-size: 1.05rem;
 }
+.version-uses {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.version-uses li + li {
+  border-top: 1px solid var(--rule);
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+}
 .entry-heading {
   display: flex;
   justify-content: space-between;

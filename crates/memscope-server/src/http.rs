@@ -9,7 +9,9 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use memscope_core::{Error, Journal, JournalEvent, ObservedVersion, Receipt, RunEvidence};
+use memscope_core::{
+    Error, Journal, JournalEvent, MemoryUse, ObservedVersion, Receipt, RunEvidence,
+};
 use memscope_protocol::EventBatch;
 use serde::Deserialize;
 use tower_http::services::ServeDir;
@@ -35,6 +37,7 @@ pub(crate) async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         .route("/runs/{source_id}/{run_id}", get(run))
         .route("/memories", get(versions))
         .route("/memory-versions/{version_id}", get(version))
+        .route("/memory-versions/{version_id}/uses", get(memory_uses))
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(SetResponseHeaderLayer::overriding(
@@ -162,4 +165,12 @@ async fn version(
         .next()
         .map(Json)
         .ok_or(Error::NotFound.into())
+}
+
+async fn memory_uses(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<MemoryUse>>, ApiError> {
+    Ok(Json(journal.memory_uses(bearer(&headers), &id).await?))
 }
