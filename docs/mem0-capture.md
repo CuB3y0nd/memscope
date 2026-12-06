@@ -1,60 +1,63 @@
 # Mem0 capture boundaries
 
-The capture experiment answers a practical question. When Mem0 returns an empty list or raises an error, can MemScope tell what happened to the memory? The experiment runs a fictional support task using Mem0 OSS 2.2.1, Ollama, and disposable Qdrant and SQLite stores.
+A Mem0 return value and a native write receipt establish different facts. Use the model response, confirmed vector operation, and separate SQLite history when investigating an empty result or a raised error. The controlled checks exercise the pinned reference configuration with disposable storage. [Run the native controls](../tests/integration/mem0/README.md)
 
-| Operation | Observed evidence |
+| Operation | Evidence to verify |
 | --- | --- |
-| Inferred add | The model responded, Qdrant completed a write with `wait=true`, and Mem0 returned the same new ID. SQLite history recorded the add. |
-| Empty add | A greeting produced valid extraction JSON with zero records. A separate call deliberately limited to one generated token finished with `length` and had an empty message. Both returned zero records and made no observed vector write. The model reply distinguishes the two cases. |
-| Recall and model request | The task supplied its principal at entry. Mem0 returned the native recall list. The assembler chose the first record, and the client request bytes contained the exact assembled fragment. The record ID and recall position link the fragment to its source. |
-| Native update | Qdrant completed an upsert for the existing ID before Mem0 returned. A separate check read back the new text under that ID. |
-| Delete with failed history write | Qdrant completed the deletion. A controlled SQLite history fault then caused Mem0 to raise. A separate check found the point absent, while SQLite preserved only the earlier add and update entries. |
-| Full evidence queue | A real scoped search returned the same records after one native search call, with one observation dropped. Local tests also preserved the exact result and exception objects and confirmed that later mutations leave the queued snapshot intact. |
+| Inferred add | A completed Qdrant write supplies the native ID and exact text. The captured observation carries both, and the named record has an add entry in SQLite. |
+| Empty add | A greeting produces a valid extraction with zero records. A one-token budget ends a separate response with `length`. Each call returns no native results, emits no write, and leaves the vector count unchanged. |
+| Recall under capture pressure | A full capture queue leaves the results of one scoped native recall intact. The collector reports a gap after delivery resumes. |
+| Native update and delete | A native update preserves the ID and scope. Reopen after restarting Qdrant and recall the updated text. After delete and a second restart, the point stays absent and SQLite retains the three operations. |
+| Delete with a failed history write | The Qdrant deletion completes. A controlled SQLite write failure then surfaces as the original exception. An independent read finds the native point absent and the previous history intact. |
 
-The public Mem0 return records the outcome of the call. For this pinned configuration, a Qdrant completion receipt supplies evidence for the vector operation, and SQLite history supplies separate evidence. A missing receipt or model response leaves the corresponding outcome unknown. Each prototype hook runs at a call that the task already makes. The read-back checks belong to the isolated experiment.
-
-The principal is supplied by the disposable task fixture. A real authentication integration still needs verification. The context observation ends at the bytes handed to the local model client. The prototype uses a single-threaded local queue with an event-count limit.
-
-Reproduce the run with the repository's Mem0 integration instructions and compare the output with the recorded observations. [Run instructions](../tests/integration/mem0/README.md#reproduce-the-capture-boundary-check) · [Capture observations](../tests/integration/mem0/capture-observations.json)
+Each capture observes an existing call boundary. The read-back operations run only in the test. Evidence remains incomplete when the relevant receipt, model response, or trusted identity is unavailable.
 
 ## Real observations in the Journal
 
-The support example used Gemma 4 E4B and MiniLM to write and recall one Basic plan record. PostgreSQL 19.0 retained two events and one observed version. In Firefox, the onboarding write and the later support recall both linked to that version. Reproduce the run with the [support example](../examples/customer-support/README.md).
+The LongMemEval replay runs benchmark case `01493427` through Mem0, Qdrant, and the pinned local Qwen models. Its two source sessions produced 19 native results. The subsequent question returned three recall hits. The first hit reached the model request and resolved to its original write in the Journal. LoCoMo uses the same entry point and preserves both original speaker identities. [Replay a case](../examples/conversation-agent/README.md) · [Verified runs and limits](development.md#verified-local-development)
 
-The Journal smoke test delivered a recall before its capture event and showed an unresolved slot until the capture arrived. Repeating an identical batch preserved the original positions. Reusing an event ID with different evidence rejected the whole batch. After a Pro version arrived, the earlier reference still returned Basic and its write event. The test also checked separate read and ingest credentials and lookup under the wrong source. [Journal smoke test](../tests/integration/journal/smoke.py)
+The Journal smoke test delivered a recall before its capture event and showed an unresolved slot until the capture arrived. Repeating an identical batch preserved the original positions. Reusing an event ID with different evidence rejected the whole batch. After a later version arrived, the earlier reference still returned its original text and write event. The test also checked separate read and ingest credentials and lookup under the wrong source. [Journal smoke test](../tests/integration/journal/cases/ingestion.py)
 
-When the Journal endpoint was unreachable, the real Target still wrote and recalled the Basic record. The launcher reported incomplete evidence after the task finished. The collector test forced the queue to fill, retried an event with identical bytes after a lost response, and observed a capture gap after delivery recovered. The queue is held in process memory.
+The Target reports incomplete Journal delivery after the task finishes if evidence cannot be sent. The collector test verifies a byte-for-byte retry after a lost response and a reported gap after its in-process queue fills. The native control verifies that a full queue still allows one scoped recall to return its records. [Collector tests](../examples/conversation-agent/tests/test_collector.py)
 
-This example covers one fixed source and a confirmed native write plus the actual recall. The capture experiment also measured native delete and SQLite history. Those observations still need Journal integration.
+The replay covers one fixed source and confirmed native writes plus the actual recall. The controlled native tests inspect native delete and SQLite history separately. Journal integration for those operations is a future gate.
 
-## Trace the model's support decision
+## Trace the recorded model answer
 
-The support example records the selected text at the Ollama client's HTTP request boundary and links it to the exact recall slot. It records the structured response separately. The measured run used the Basic plan at slot zero and returned `eligible=false` with `outside_plan`. In Firefox, the Run Inspector linked through the recall and version to the original write. The same checks passed with the demo's Qdrant container stopped.
+The replay records the selected text at the Ollama client's HTTP request boundary and links it to the exact recall slot. It records the structured answer separately. The replay case returned 25 postcards, matching the pinned reference answer when checked after the run. In the workbench, the model context and the result each open their own source event. The Journal serves both events from its stored evidence.
 
-Schema version 2 adds context and result events to the same Journal. The Timeline opts into the additional kinds. The original event feed and version lookups remain available for existing readers. An upgrade test retained the preexisting Basic version and its event across the migration.
+The development v1 event envelope carries writes, recalls, capture gaps, context, and task results. The Timeline requests the context and result kinds explicitly. The standard event list defaults to memory observations and gaps. A fresh v1 Journal and the example verify the recorded result as Target-owned fields. Recreate a disposable development database if it predates the current initial migration. [Journal API and event fields](journal-contract.md)
 
-The Journal smoke test resolved a recall that arrived after the context event. Claims with a different session, native ID, slot, or text stayed unverified. A duplicate recall slot with a missing version retained only its recall link. When the Journal was unreachable, the real model still returned its structured decision. The launcher reported incomplete delivery after the task finished.
+The Journal smoke test resolved a recall that arrived after the context event. Claims with a different session, native ID, slot, or text stayed unverified. A duplicate recall slot with a missing version retained only its recall link.
 
-The inspector reports missing request or result evidence separately. The recorded model decision establishes what the model returned. An independent entitlement check still needs the subscription effective at the time of the task. [Inspect a support run](../examples/customer-support/README.md#inspect-a-support-run)
+The inspector reports missing request or result evidence separately. The recorded model answer establishes what the model returned. The benchmark evaluator supplies the separate reference answer. [Inspect a replay](../examples/conversation-agent/README.md#run-a-case)
 
-The version page uses the same verified links as the Run Inspector to find recorded uses in reverse. In the Journal smoke test, a context event appeared under Basic only after the matching recall arrived. A later version with the same native ID and text had an empty use list. The query kept the 100 newest uses in Journal order and listed a retried event once. [Find where a version was used](../examples/customer-support/README.md#find-where-a-version-was-used)
+The version page uses the same verified links as the Run Inspector to find recorded uses in reverse. In the Journal smoke test, a context event appeared under the old version only after the matching recall arrived. A later version with the same native ID and text had an empty use list. The query kept the 100 newest uses in Journal order and listed a retried event once. [Journal API](journal-contract.md#journal-api)
 
-The version page can continue at a fixed Journal position. The query checks the version, context, and recall against that position. Tests appended a new use and delivered a late recall between pages. Both became visible after refresh. The original continuation returned only the rest of its original history. The browser test followed six pages with 105 distinct uses in a disposable database. The review demo contains one real case.
+The version page can continue at a fixed Journal position. The query checks the version, context, and recall against that position. Tests appended a new use and delivered a late recall between pages. Both became visible after refresh. The original continuation returned only the rest of its original history. The HTTP suite verifies the boundary across 105 distinct uses. The browser suite follows a recorded use to the original context and task result events. [Version use tests](../tests/integration/journal/cases/version_uses.py) · [Browser tests](../web/tests/browser/journal.spec.ts)
 
-The Timeline also preserves its initial Journal boundary between pages. The test delivered a memory version after the first page. A recall on the older page kept its unresolved slots through the original continuation, then linked those slots after refresh. Firefox walked 107 ordered events in six pages on a disposable database, recovered from a failed continuation, and showed the event inserted during the walk only after refresh. [Browse a fixed Timeline](../examples/customer-support/README.md#browse-a-fixed-timeline)
+The Timeline also preserves its initial Journal boundary between pages. The test delivered a memory version after the first page. A recall on the older page kept its unresolved slots through the original continuation, then linked those slots after refresh. The HTTP suite verifies that paginating 107 events preserves order and returns each event once. [Timeline tests](../tests/integration/journal/cases/timeline.py) · [Journal API](journal-contract.md#journal-api)
 
 ## Verify an offline rebuild
 
 Run the rebuild check from the repository root using Docker Compose and the repository's Rust toolchain.
 
 ```sh
-./tests/integration/journal/rebuild.sh
+./scripts/check journal
 ```
 
-The command starts a disposable PostgreSQL instance on an assigned loopback port. It discards the version projection, relationship view, and two related indexes inside the test database. It then replays retained mutation events and reapplies the versioned view and index definitions. The test compares the original events, Journal position, versions, recall order, and verified uses after two rebuilds. It also checks that reopening the Journal rejects a continuation issued before maintenance.
+The Journal suite starts a disposable PostgreSQL instance on an assigned loopback port. Its offline rebuild test discards the version projection, relationship view, and two related indexes inside the test database. It then replays retained mutation events and reapplies the versioned view and index definitions. The test compares the original events, Journal position, versions, recall order, and verified uses after two rebuilds. It also checks that reopening the Journal rejects a continuation issued before maintenance.
 
-The same procedure reproduced four events, one version, and one verified use in a copy of the real support run. The check covers the local Journal's append-only evidence and the derived state it currently builds.
+The rebuild test uses the shared contract fixtures and compares the retained evidence and query results after each rebuild. [PostgreSQL rebuild test](../crates/memscope-core/tests/rebuild.rs)
 
 ## Check uncertain current state
 
-The reference Target confirms writes without supplying a trusted native order or current baseline. The workbench displays **Unknown** separately from the exact historical version. The isolated test sent Basic and Pro in both arrival orders and verified both versions by ID. It also tested identical text from separate writes, a retry of the original event, and a version older than the most recent 100. Rebuilding the version projection preserved the current-state result. [Read current-state evidence](../examples/customer-support/README.md#read-current-state-evidence)
+The replay confirms writes and lacks a trusted native order or current baseline. The workbench displays **Unknown** on the exact historical version page. The isolated test sent two versions in both arrival orders and verified each by ID. It also tested identical text from separate writes, a retry of the original event, and a version older than the most recent 100. Rebuilding the version projection preserved the current-state result. [Current-state fields](journal-contract.md#journal-api)
+
+## Verify an MCP read
+
+Run `./scripts/check journal` to compare an exact historical lookup over HTTP and MCP. The suite stores two versions of the same native memory in a disposable Journal. It checks that both transports return the earlier version and its original capture event, then compares observations and versions before and after the MCP calls.
+
+The local server uses the official Rust MCP SDK for Streamable HTTP. It verifies the Journal read credential for discovery and tool calls, checks the request origin when present, and limits request size. The tool resolves evidence through the same Core method as the HTTP exact-version endpoint. Demo credentials are scoped to the single local Journal. [MCP Rust SDK](https://github.com/modelcontextprotocol/rust-sdk)
+
+The local Journal binds a single configured source per database. It uses `local` by default on first open. The replay launcher creates a distinct source and database for each run. The Run Inspector displays captured structured output. Policy evaluation belongs to registered checks. [Independent check design](architecture.md#diagnose-with-independent-evidence)
