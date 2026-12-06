@@ -1,14 +1,22 @@
+x-demo:
+  port: ${MEMSCOPE_PORT:-5700}
+  ollama_url: ${OLLAMA_URL:-http://127.0.0.1:11434}
+
 services:
   postgres:
     image: postgres:19.0-alpine3.24
     environment:
       POSTGRES_USER: memscope
       POSTGRES_DB: memscope
-      POSTGRES_PASSWORD: ${MEMSCOPE_POSTGRES_PASSWORD:?Set MEMSCOPE_POSTGRES_PASSWORD or use the demo launcher}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     ports:
-      - "127.0.0.1:${MEMSCOPE_POSTGRES_PORT:-55432}:5432"
+      - host_ip: 127.0.0.1
+        published: "${MEMSCOPE_POSTGRES_PORT:-55432}"
+        target: 5432
     volumes:
       - journal:/var/lib/postgresql
+    secrets:
+      - postgres_password
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "memscope", "-d", "memscope"]
       interval: 1s
@@ -20,10 +28,16 @@ services:
     environment:
       QDRANT__TELEMETRY_DISABLED: "true"
     ports:
-      - "127.0.0.1:${MEMSCOPE_QDRANT_PORT:-56333}:6333"
+      - host_ip: 127.0.0.1
+        published: "${MEMSCOPE_QDRANT_PORT:-56333}"
+        target: 6333
     volumes:
       - vectors:/qdrant/storage
 
 volumes:
   journal:
   vectors:
+
+secrets:
+  postgres_password:
+    file: ${MEMSCOPE_POSTGRES_PASSWORD_FILE:?Use the demo launcher or set MEMSCOPE_POSTGRES_PASSWORD_FILE}

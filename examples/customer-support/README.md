@@ -18,7 +18,19 @@ Run this example to inspect what Mem0 stored for a fictional customer and what i
   ollama pull all-minilm:22m
   ```
 
-- Free loopback ports 5700, 55432, and 56333. The launcher uses the repository's [Compose configuration](../../compose.yaml) for PostgreSQL 19.0 and Qdrant 1.20.3. Set `MEMSCOPE_POSTGRES_PORT` or `MEMSCOPE_QDRANT_PORT` before launching to use a different database or vector-store port.
+- Free loopback ports 5700, 55432, and 56333, or choose other ports in your local configuration. The launcher uses the repository's [Compose configuration](../../compose.yaml) for PostgreSQL 19.0 and Qdrant 1.20.3.
+
+## Configure local ports
+
+To change the defaults, create a root `.env` from the checked-in template. You can skip this step when the default ports and Ollama address work.
+
+```sh
+cp .env.example .env
+```
+
+Edit `MEMSCOPE_PORT`, `MEMSCOPE_POSTGRES_PORT`, `MEMSCOPE_QDRANT_PORT`, or `OLLAMA_URL` as needed. You can override any of these values for one run by setting it in your terminal. The launcher accepts a loopback Ollama address.
+
+Git ignores `.env` and its variants. Keep the file for local settings. The launcher generates fresh credentials, mounts the PostgreSQL password as a temporary Compose secret, and prints the workbench's read token. Read and ingest tokens are separate.
 
 ## Run and inspect the example
 
@@ -28,14 +40,14 @@ Run this example to inspect what Mem0 stored for a fictional customer and what i
    ./examples/customer-support/demo.sh
    ```
 
-2. When the terminal reports one written record and one recall hit, open [the local workbench](http://127.0.0.1:5700) and enter the read token printed by the launcher.
+2. When the terminal reports one written record and one recall hit, open the printed workbench address and enter the read token. The default address is [http://127.0.0.1:5700](http://127.0.0.1:5700).
 3. Under **Memories**, find the record for Cedar account Maple's **Basic** plan. Open its version and select **Open write event**.
 4. Under **Timeline**, open **Memory recalled**. Verify that the recall has a different session ID from the write. Select **Open observed version** and check that both paths lead to the same version.
 5. Press Ctrl+C in the launcher terminal to stop the demo and remove its Compose project and volumes. Models remain in the Ollama model store.
 
 ## Check Journal health
 
-With the launcher running, call the health endpoint without a token.
+With the launcher running on the default port, call the health endpoint without a token. If you changed `MEMSCOPE_PORT`, use that port instead.
 
 ```sh
 curl -i http://127.0.0.1:5700/v1/health

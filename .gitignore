@@ -3,3 +3,6 @@
 /web/node_modules/
 /examples/customer-support/.venv/
 __pycache__/
+.env
+.env.*
+!.env.example
