@@ -1,8 +1,9 @@
 //! Authorized operations on the local observation Journal.
 
+mod cursors;
 mod runs;
 
-pub use runs::{MemoryUse, RunContext, RunEvidence, RunResult, VerifiedRecall};
+pub use runs::{MemoryUse, MemoryUsePage, RunContext, RunEvidence, RunResult, VerifiedRecall};
 
 use memscope_protocol::{EventBatch, Observation, ObservationEvent};
 use serde::Serialize;
@@ -25,6 +26,15 @@ pub enum Error {
     /// An event identity or task binding conflicts with stored evidence.
     #[error("event identity or task binding already has different evidence")]
     Conflict,
+    /// The requested page size exceeds the supported range.
+    #[error("invalid page size")]
+    InvalidPageSize,
+    /// The page query parameters could not be decoded.
+    #[error("invalid page query")]
+    InvalidPageQuery,
+    /// The continuation is unavailable, altered, or belongs to another query.
+    #[error("invalid page cursor")]
+    InvalidCursor,
     /// The requested observation is unavailable in this source.
     #[error("not found")]
     NotFound,
@@ -84,6 +94,7 @@ pub struct Journal {
     pool: PgPool,
     ingest_token: String,
     read_token: String,
+    cursor_key: [u8; 32],
 }
 
 impl Journal {
@@ -101,6 +112,7 @@ impl Journal {
             pool,
             ingest_token,
             read_token,
+            cursor_key: rand::random(),
         })
     }
 

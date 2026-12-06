@@ -3,59 +3,88 @@ import { z } from "zod";
 import { readJournal } from "./journal-api";
 import { RunLink } from "./links";
 
-const uses = z.array(
-  z.object({
-    source_id: z.string(),
-    run_id: z.string(),
-    session_id: z.string(),
-    context_event_id: z.string(),
-    received_at: z.string(),
-  }),
-);
+const memoryUse = z.object({
+  source_id: z.string(),
+  run_id: z.string(),
+  session_id: z.string(),
+  context_event_id: z.string(),
+  received_at: z.string(),
+});
 
-type Uses = z.infer<typeof uses>;
-type Load = { uses?: Uses; error?: string };
+const usePage = z.object({
+  uses: z.array(memoryUse),
+  through: z.string().regex(/^(0|[1-9][0-9]*)$/),
+  next_cursor: z.string().nullable(),
+});
 
-/** Show the model requests verified to use this exact historical version. */
+type Request = { after: string | null };
+type Load = {
+  request?: Request;
+  uses: z.infer<typeof memoryUse>[];
+  nextCursor?: string | null;
+  error?: string;
+};
+
+/** Show model requests verified to use this exact historical version. */
 export function VersionUses({ id, token }: { id: string; token: string }) {
-  const [load, setLoad] = useState<Load>({});
+  const [request, setRequest] = useState<Request>({ after: null });
+  const [load, setLoad] = useState<Load>({ uses: [] });
   useEffect(() => {
     const controller = new AbortController();
-    readJournal(
-      `memory-versions/${encodeURIComponent(id)}/uses`,
-      token,
-      controller.signal,
-    )
-      .then((value) => uses.parse(value))
-      .then((records) => {
-        if (!controller.signal.aborted) setLoad({ uses: records });
+    const route = `memory-versions/${encodeURIComponent(id)}/uses/page`;
+    const url = request.after
+      ? `${route}?after=${encodeURIComponent(request.after)}`
+      : route;
+    readJournal(url, token, controller.signal)
+      .then((value) => usePage.parse(value))
+      .then((page) => {
+        if (!controller.signal.aborted) {
+          setLoad((current) => ({
+            request,
+            uses: request.after ? [...current.uses, ...page.uses] : page.uses,
+            nextCursor: page.next_cursor,
+          }));
+        }
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
-          setLoad({
+          setLoad((current) => ({
+            ...current,
+            request,
             error:
               error instanceof Error
                 ? error.message
                 : "Could not read recorded uses.",
-          });
+          }));
         }
       });
     return () => controller.abort();
-  }, [id, token]);
+  }, [id, request, token]);
 
+  const pending = load.request !== request;
   return (
     <section className="entry" aria-labelledby="recorded-uses">
       <h2 id="recorded-uses">Recorded uses</h2>
+      {pending && <p role="status">Loading recorded uses…</p>}
       {load.error && (
-        <p role="alert" className="error">
-          {load.error}
-        </p>
+        <>
+          <p role="alert" className="error">
+            {load.error}
+          </p>
+          <button
+            onClick={() => {
+              setLoad({ uses: [] });
+              setRequest({ after: null });
+            }}
+          >
+            Restart recorded uses
+          </button>
+        </>
       )}
-      {!load.error && !load.uses && <p role="status">Loading recorded uses…</p>}
-      {load.uses?.length === 0 && (
+      {!pending && !load.error && load.uses.length === 0 && (
         <p>No verified uses recorded for this version.</p>
       )}
-      {load.uses && load.uses.length > 0 && (
+      {load.uses.length > 0 && (
         <ul className="version-uses">
           {load.uses.map((use) => (
             <li key={use.context_event_id}>
@@ -70,8 +99,14 @@ export function VersionUses({ id, token }: { id: string; token: string }) {
           ))}
         </ul>
       )}
-      {load.uses?.length === 100 && (
-        <p>Showing the 100 most recent recorded uses.</p>
+      {!load.error && load.nextCursor && (
+        <button
+          className="uses-pagination"
+          disabled={pending}
+          onClick={() => setRequest({ after: load.nextCursor ?? null })}
+        >
+          Load older uses
+        </button>
       )}
     </section>
   );

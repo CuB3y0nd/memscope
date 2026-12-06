@@ -155,6 +155,9 @@ input {
   margin-top: 0.75rem;
   padding-top: 0.75rem;
 }
+.uses-pagination {
+  margin-top: 0.75rem;
+}
 .entry-heading {
   display: flex;
   justify-content: space-between;

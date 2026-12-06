@@ -59,7 +59,9 @@ The inspector indicates missing context, missing outcomes, and unverified links.
 2. Under **Recorded uses**, select **Open Run Inspector** to see the request fragment and model decision.
 3. From the run, use **Open observed version** to return to the same version.
 
-The list shows up to 100 of the most recently recorded contexts linked to that exact version by verified evidence. An empty list means the Journal has no verified use for that version. To read the same list programmatically, use `GET /v1/memory-versions/{version_id}/uses` with the workbench read token.
+The list shows contexts linked to that exact version by verified evidence. An empty list means the Journal has no verified use for that version. If **Load older uses** appears, select it to continue within the same Journal history. Select **Refresh** to include evidence that arrived during the review.
+
+To read these pages programmatically, use `GET /v1/memory-versions/{version_id}/uses/page` with the read token. The first request accepts a `limit` from 1 to 100 and defaults to 20. Continue with `after` set to the returned `next_cursor`. Treat the cursor as opaque. The response's `through` field gives the inclusive Journal position as a decimal string. Open a fresh page after a server restart. The existing `/uses` route returns the most recent 100 uses as an array.
 
 ## Save the support trace locally
 

@@ -4,13 +4,14 @@ use std::env;
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use axum::extract::rejection::QueryRejection;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use memscope_core::{
-    Error, Journal, JournalEvent, MemoryUse, ObservedVersion, Receipt, RunEvidence,
+    Error, Journal, JournalEvent, MemoryUse, MemoryUsePage, ObservedVersion, Receipt, RunEvidence,
 };
 use memscope_protocol::EventBatch;
 use serde::Deserialize;
@@ -38,6 +39,10 @@ pub(crate) async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         .route("/memories", get(versions))
         .route("/memory-versions/{version_id}", get(version))
         .route("/memory-versions/{version_id}/uses", get(memory_uses))
+        .route(
+            "/memory-versions/{version_id}/uses/page",
+            get(memory_use_page),
+        )
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(SetResponseHeaderLayer::overriding(
@@ -69,6 +74,9 @@ impl IntoResponse for ApiError {
         let (status, code) = match self.0 {
             Error::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
             Error::InvalidBatch => (StatusCode::BAD_REQUEST, "invalid_batch"),
+            Error::InvalidPageSize => (StatusCode::BAD_REQUEST, "invalid_page_size"),
+            Error::InvalidPageQuery => (StatusCode::BAD_REQUEST, "invalid_page_query"),
+            Error::InvalidCursor => (StatusCode::BAD_REQUEST, "invalid_cursor"),
             Error::Conflict => (StatusCode::CONFLICT, "event_conflict"),
             Error::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             Error::Storage(_) | Error::Migration(_) | Error::Json(_) => {
@@ -173,4 +181,29 @@ async fn memory_uses(
     Path(id): Path<String>,
 ) -> Result<Json<Vec<MemoryUse>>, ApiError> {
     Ok(Json(journal.memory_uses(bearer(&headers), &id).await?))
+}
+
+#[derive(Deserialize)]
+struct PageOptions {
+    limit: Option<u8>,
+    after: Option<String>,
+}
+
+async fn memory_use_page(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    options: Result<Query<PageOptions>, QueryRejection>,
+) -> Result<Json<MemoryUsePage>, ApiError> {
+    let Query(options) = options.map_err(|_| Error::InvalidPageQuery)?;
+    Ok(Json(
+        journal
+            .memory_use_page(
+                bearer(&headers),
+                &id,
+                options.limit,
+                options.after.as_deref(),
+            )
+            .await?,
+    ))
 }
