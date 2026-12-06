@@ -79,7 +79,8 @@ run_smoke() {
     (cd tests/integration/journal && uv run --no-project --no-env-file python -m "cases.$1")
 }
 
-cargo build --locked -p memscope-server
+# Use the same workspace feature set for the server and the rebuild test.
+cargo build --locked --workspace
 start_postgres
 database_address=$("${compose[@]}" port postgres 5432)
 database_base="postgresql://memscope:$password@$database_address"
@@ -101,4 +102,4 @@ run_smoke timeline
 stop_server
 
 DATABASE_URL="$database_base/memscope" \
-    cargo test --locked -p memscope-core --test rebuild -- --ignored
+    cargo test --locked --workspace --test rebuild -- --ignored
