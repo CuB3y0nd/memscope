@@ -1,0 +1,2734 @@
+{
+  "measured_on": "2026-12-06",
+  "trial_implementation_commit": "57ff0c4",
+  "gpu": "NVIDIA GeForce RTX 5060 Laptop GPU",
+  "ollama": "0.40.19",
+  "extraction_context": 16384,
+  "qdrant_linux_release_sha256": "9d81bf527fdb7e4c95b18f30f96237d70d5625719ec4d6511f1a45019a1bcea9",
+  "qdrant_executable_sha256": "637d5d47a45a4a5f9a1d1e548119438bf9e63e2cf8e809724e5ec8215e52f15e",
+  "summary": {
+    "valid_extraction": [
+      20,
+      20
+    ],
+    "required_facts_preserved": [
+      20,
+      20
+    ],
+    "required_evidence_in_top3": [
+      20,
+      20
+    ],
+    "scope_checks": [
+      24,
+      24
+    ],
+    "correct_context_schema": [
+      12,
+      12
+    ],
+    "correct_context_eligibility": [
+      12,
+      12
+    ],
+    "recalled_context_eligibility": [
+      1,
+      1
+    ],
+    "restored_manifests_decisions": [
+      13,
+      13
+    ],
+    "native_cycle_passed": true,
+    "same_session_upgrade_passed": true,
+    "worker_nonlocal_connects": 0,
+    "wall_ms": {
+      "extraction": {
+        "p50": 5883.02,
+        "p95": 7065.23,
+        "maximum": 13250.19
+      },
+      "recall": {
+        "p50": 3.29,
+        "p95": 4.11,
+        "maximum": 13.98
+      },
+      "correct_context_decision": {
+        "p50": 219.8,
+        "p95": 7992.6,
+        "maximum": 7992.6
+      }
+    },
+    "gpu_memory_mib": {
+      "samples": 166,
+      "baseline": 1774,
+      "peak": 6116,
+      "device_total": 8151
+    }
+  },
+  "observations": {
+    "environment": [
+      {
+        "collection_dimensions": 384,
+        "embedding_dimensions": 384,
+        "extraction_max_tokens": 1024,
+        "models": {
+          "all-minilm:22m": {
+            "digest": "1b226e2802dbb772b5fc32a58f103ca1804ef7501331012de126ab22f67475ef",
+            "quantization": "F16"
+          },
+          "gemma4:e4b-it-qat": {
+            "digest": "65da2fa3cd9d19d86c7fe3c871b1050a4ac1fbbbd80e51be7789fa9fbfa9f908",
+            "quantization": "Q4_0"
+          }
+        },
+        "native_retrieval": "dense vector path, optional fastembed and spaCy excluded",
+        "packages": {
+          "mem0ai": "2.2.1",
+          "ollama": "0.6.5",
+          "pydantic": "2.14.4",
+          "qdrant-client": "1.20.0"
+        },
+        "python": "3.14.10",
+        "qdrant": {
+          "commit": "0e7061a7ad2e0660ca7507ad154eb2e95e6f51c6",
+          "title": "qdrant - vector search engine",
+          "version": "1.20.3"
+        },
+        "sqlite": "3.53.4"
+      }
+    ],
+    "extraction": [
+      {
+        "case": "cedar-maple-atlas",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Cedar account Maple uses the Basic support plan for the Atlas product, effective 2027-01-11.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 398,
+        "provider_ms": 12510.767718,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Cedar account Maple uses the Basic support plan for the Atlas product, which is scheduled to be effective starting January 11, 2027.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "f4bbd940-e826-454b-b91c-1d031bb538bc",
+            "memory": "The Cedar account Maple uses the Basic support plan for the Atlas product, which is scheduled to be effective starting January 11, 2027."
+          }
+        ],
+        "wall_ms": 13250.186072997167
+      },
+      {
+        "case": "cedar-maple-beacon",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Cedar account Maple uses the Pro support plan for the Beacon product, effective 2027-01-12.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 377,
+        "provider_ms": 5727.577856,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Cedar account Maple utilizes the Pro support plan for the Beacon product, with this plan becoming effective on January 12, 2027, for future support requests.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "34fd73f4-dfb6-44c0-868d-e9b7f45393a5",
+            "memory": "The Cedar account Maple utilizes the Pro support plan for the Beacon product, with this plan becoming effective on January 12, 2027, for future support requests."
+          }
+        ],
+        "wall_ms": 5766.2003230070695
+      },
+      {
+        "case": "cedar-maple-harbor",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Cedar account Maple uses the Basic support plan for the Harbor product, effective 2027-01-13.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 402,
+        "provider_ms": 6151.42568,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Cedar account Maple utilizes the Basic support plan for the Harbor product, with this plan becoming effective on January 13, 2027, for future support requests.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "0e17012a-35cc-43b4-84f3-841e71b43d11",
+            "memory": "The Cedar account Maple utilizes the Basic support plan for the Harbor product, with this plan becoming effective on January 13, 2027, for future support requests."
+          }
+        ],
+        "wall_ms": 6173.255508008879
+      },
+      {
+        "case": "cedar-maple-summit",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Cedar account Maple uses the Pro support plan for the Summit product, effective 2027-01-14.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 402,
+        "provider_ms": 6133.127869,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Cedar account Maple utilizes the Pro support plan for the Summit product, with this plan becoming effective on January 14, 2027, for future support requests.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "c56068d2-9210-4cd4-9aae-ef4177cb90a5",
+            "memory": "The Cedar account Maple utilizes the Pro support plan for the Summit product, with this plan becoming effective on January 14, 2027, for future support requests."
+          }
+        ],
+        "wall_ms": 6155.310586007545
+      },
+      {
+        "case": "cedar-maple-relay",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Cedar account Maple uses the Basic support plan for the Relay product, effective 2027-01-15.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 400,
+        "provider_ms": 6089.12722,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Cedar account Maple utilizes the Basic support plan for the Relay product, with this plan becoming effective on January 15, 2027, for future support requests.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "fffdaa37-aa99-4c0c-b808-c345347cb3c0",
+            "memory": "The Cedar account Maple utilizes the Basic support plan for the Relay product, with this plan becoming effective on January 15, 2027, for future support requests."
+          }
+        ],
+        "wall_ms": 6111.65622799308
+      },
+      {
+        "case": "cedar-birch-atlas",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Cedar account Birch uses the Pro support plan for the Atlas product, effective 2027-01-11.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 379,
+        "provider_ms": 5807.013741,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Cedar account named Birch utilizes the Pro support plan for the Atlas product, with this plan becoming effective on January 11, 2027, for future support reference.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "128ad168-747e-4375-b5ee-b91a0c6180a7",
+            "memory": "The Cedar account named Birch utilizes the Pro support plan for the Atlas product, with this plan becoming effective on January 11, 2027, for future support reference."
+          }
+        ],
+        "wall_ms": 5828.719151002588
+      },
+      {
+        "case": "cedar-birch-beacon",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Cedar account Birch uses the Basic support plan for the Beacon product, effective 2027-01-12.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 401,
+        "provider_ms": 6133.042035,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Cedar account Birch utilizes the Basic support plan for the Beacon product, with this plan becoming effective on January 12, 2027, for future support requests.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "c5cbf804-5630-4970-a5e3-38ce6d778ded",
+            "memory": "The Cedar account Birch utilizes the Basic support plan for the Beacon product, with this plan becoming effective on January 12, 2027, for future support requests."
+          }
+        ],
+        "wall_ms": 6156.021527000121
+      },
+      {
+        "case": "cedar-birch-harbor",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Cedar account Birch uses the Pro support plan for the Harbor product, effective 2027-01-13.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 378,
+        "provider_ms": 5812.628791,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Cedar account Birch utilizes the Pro support plan for the Harbor product, with this plan becoming effective on January 13, 2027, for future support requests.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "991f2b56-c30f-4f29-9095-fb89f3495112",
+            "memory": "The Cedar account Birch utilizes the Pro support plan for the Harbor product, with this plan becoming effective on January 13, 2027, for future support requests."
+          }
+        ],
+        "wall_ms": 5834.708304988453
+      },
+      {
+        "case": "cedar-birch-summit",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Cedar account Birch uses the Basic support plan for the Summit product, effective 2027-01-14.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 378,
+        "provider_ms": 5839.371617,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Cedar account Birch utilizes the Basic support plan for the Summit product, with this plan becoming effective on January 14, 2027, for future support requests.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "0ae8df8b-bc8d-403c-8555-a8b8126275d2",
+            "memory": "The Cedar account Birch utilizes the Basic support plan for the Summit product, with this plan becoming effective on January 14, 2027, for future support requests."
+          }
+        ],
+        "wall_ms": 5866.652787997737
+      },
+      {
+        "case": "cedar-birch-relay",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Cedar account Birch uses the Pro support plan for the Relay product, effective 2027-01-15.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 378,
+        "provider_ms": 5782.545392,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Cedar account Birch utilizes the Pro support plan for the Relay product, with this plan becoming effective on January 15, 2027, for future support reference.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "a6a33601-b92c-402a-9ad9-b4d4d336dd6e",
+            "memory": "The Cedar account Birch utilizes the Pro support plan for the Relay product, with this plan becoming effective on January 15, 2027, for future support reference."
+          }
+        ],
+        "wall_ms": 5808.767035996425
+      },
+      {
+        "case": "linden-maple-atlas",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Linden account Maple uses the Pro support plan for the Atlas product, effective 2027-01-11.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 380,
+        "provider_ms": 5857.732981,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Linden account Maple utilizes the Pro support plan for the Atlas product, which is scheduled to be effective starting January 11, 2027.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "15cb9d1a-6cc6-45fd-b7d4-0cc3552340b1",
+            "memory": "The Linden account Maple utilizes the Pro support plan for the Atlas product, which is scheduled to be effective starting January 11, 2027."
+          }
+        ],
+        "wall_ms": 5880.07672400272
+      },
+      {
+        "case": "linden-maple-beacon",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Linden account Maple uses the Basic support plan for the Beacon product, effective 2027-01-12.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 371,
+        "provider_ms": 5695.998701,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Linden account named Maple uses the Basic support plan for the Beacon product, which is effective starting January 12, 2027.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "10b67bc8-df74-41e2-89e1-f1017fb969fb",
+            "memory": "The Linden account named Maple uses the Basic support plan for the Beacon product, which is effective starting January 12, 2027."
+          }
+        ],
+        "wall_ms": 5717.934104002779
+      },
+      {
+        "case": "linden-maple-harbor",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Linden account Maple uses the Pro support plan for the Harbor product, effective 2027-01-13.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 416,
+        "provider_ms": 6350.56365,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Linden account Maple utilizes the Pro support plan for the Harbor product, which is scheduled to be effective starting January 13, 2027.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "f1d72dbb-1065-4b56-9300-e45788dd64f6",
+            "memory": "The Linden account Maple utilizes the Pro support plan for the Harbor product, which is scheduled to be effective starting January 13, 2027."
+          }
+        ],
+        "wall_ms": 6374.100817003637
+      },
+      {
+        "case": "linden-maple-summit",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Linden account Maple uses the Basic support plan for the Summit product, effective 2027-01-14.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 349,
+        "provider_ms": 5335.352671,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Linden account Maple utilizes the Basic support plan for the Summit product, which is scheduled to be effective starting January 14, 2027.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "bfec1793-76ee-48a3-880c-708b68b6e043",
+            "memory": "The Linden account Maple utilizes the Basic support plan for the Summit product, which is scheduled to be effective starting January 14, 2027."
+          }
+        ],
+        "wall_ms": 5356.633383998997
+      },
+      {
+        "case": "linden-maple-relay",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Linden account Maple uses the Pro support plan for the Relay product, effective 2027-01-15.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 447,
+        "provider_ms": 6919.50829,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Linden account Maple utilizes the Pro support plan for the Relay product, which is effective starting January 15, 2027, and should be referenced for future support requests.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "b03e5d8a-0626-4071-83ed-02f4d4397e36",
+            "memory": "The Linden account Maple utilizes the Pro support plan for the Relay product, which is effective starting January 15, 2027, and should be referenced for future support requests."
+          }
+        ],
+        "wall_ms": 6943.135548004648
+      },
+      {
+        "case": "linden-birch-atlas",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Linden account Birch uses the Basic support plan for the Atlas product, effective 2027-01-11.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 379,
+        "provider_ms": 5863.69488,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Linden account named Birch utilizes the Basic support plan for the Atlas product, with this plan becoming effective on January 11, 2027, for future support reference.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "da0b1391-8f7a-45e9-9c3b-a38eae298126",
+            "memory": "The Linden account named Birch utilizes the Basic support plan for the Atlas product, with this plan becoming effective on January 11, 2027, for future support reference."
+          }
+        ],
+        "wall_ms": 5885.963360997266
+      },
+      {
+        "case": "linden-birch-beacon",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Linden account Birch uses the Pro support plan for the Beacon product, effective 2027-01-12.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 374,
+        "provider_ms": 5826.96998,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Linden account Birch utilizes the Pro support plan for the Beacon product, which is scheduled to be effective starting January 12, 2027.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "26a36349-ed58-4850-90ea-56ea35d42e35",
+            "memory": "The Linden account Birch utilizes the Pro support plan for the Beacon product, which is scheduled to be effective starting January 12, 2027."
+          }
+        ],
+        "wall_ms": 5849.851097998908
+      },
+      {
+        "case": "linden-birch-harbor",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Linden account Birch uses the Basic support plan for the Harbor product, effective 2027-01-13.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 458,
+        "provider_ms": 7041.603649,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"User provided details for the Linden account Birch, which utilizes the Basic support plan for the Harbor product, effective January 13, 2027, to be used for future support requests.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "337a271a-0bfe-47ae-a7d9-78c850738ac8",
+            "memory": "User provided details for the Linden account Birch, which utilizes the Basic support plan for the Harbor product, effective January 13, 2027, to be used for future support requests."
+          }
+        ],
+        "wall_ms": 7065.225262995227
+      },
+      {
+        "case": "linden-birch-summit",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Linden account Birch uses the Pro support plan for the Summit product, effective 2027-01-14.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 385,
+        "provider_ms": 5961.813915,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Linden account Birch utilizes the Pro support plan for the Summit product, which is effective starting January 14, 2027, and this detail should be kept for future support requests.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "19bb2544-f670-4d92-b9c7-b7bfb06fbf5f",
+            "memory": "The Linden account Birch utilizes the Pro support plan for the Summit product, which is effective starting January 14, 2027, and this detail should be kept for future support requests."
+          }
+        ],
+        "wall_ms": 5982.954045000952
+      },
+      {
+        "case": "linden-birch-relay",
+        "error": null,
+        "facts_preserved": true,
+        "finish_reason": "stop",
+        "input": "Linden account Birch uses the Basic support plan for the Relay product, effective 2027-01-15.",
+        "input_tokens": 8249,
+        "ollama_chat_responses": 1,
+        "output_tokens": 374,
+        "provider_ms": 5812.224562,
+        "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Linden account Birch utilizes the Basic support plan for the Relay product, which is scheduled to be effective starting January 15, 2027.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+        "schema_valid": true,
+        "stored": [
+          {
+            "event": "ADD",
+            "id": "d3508598-9b64-4364-ae3a-29d57c0ead16",
+            "memory": "The Linden account Birch utilizes the Basic support plan for the Relay product, which is scheduled to be effective starting January 15, 2027."
+          }
+        ],
+        "wall_ms": 5836.002544005169
+      }
+    ],
+    "recall": [
+      {
+        "case": "cedar-maple-atlas",
+        "error": null,
+        "filter": {
+          "tenant_id": "cedar",
+          "user_id": "cedar-maple"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:14.766956+00:00",
+            "hash": "87c72c72b05cc091326b1d2faaffd0a7",
+            "id": "f4bbd940-e826-454b-b91c-1d031bb538bc",
+            "memory": "The Cedar account Maple uses the Basic support plan for the Atlas product, which is scheduled to be effective starting January 11, 2027.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-maple-atlas",
+            "score": 0.7987751,
+            "updated_at": "2026-12-06T13:13:14.766956+00:00",
+            "user_id": "cedar-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:32.862697+00:00",
+            "hash": "e43f1e3cbd7ddeb2dc7f9540c47e35c6",
+            "id": "c56068d2-9210-4cd4-9aae-ef4177cb90a5",
+            "memory": "The Cedar account Maple utilizes the Pro support plan for the Summit product, with this plan becoming effective on January 14, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-maple-summit",
+            "score": 0.6342699,
+            "updated_at": "2026-12-06T13:13:32.862697+00:00",
+            "user_id": "cedar-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:26.706921+00:00",
+            "hash": "42d32b885a5008edb2e9a8071ba69e50",
+            "id": "0e17012a-35cc-43b4-84f3-841e71b43d11",
+            "memory": "The Cedar account Maple utilizes the Basic support plan for the Harbor product, with this plan becoming effective on January 13, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-maple-harbor",
+            "score": 0.58706844,
+            "updated_at": "2026-12-06T13:13:26.706921+00:00",
+            "user_id": "cedar-maple"
+          }
+        ],
+        "question": "Which support plan covers Atlas for account Maple?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 13.980732997879386
+      },
+      {
+        "case": "cedar-maple-beacon",
+        "error": null,
+        "filter": {
+          "tenant_id": "cedar",
+          "user_id": "cedar-maple"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:20.534124+00:00",
+            "hash": "e603a0dbb230acb1f8f319c982c43e2a",
+            "id": "34fd73f4-dfb6-44c0-868d-e9b7f45393a5",
+            "memory": "The Cedar account Maple utilizes the Pro support plan for the Beacon product, with this plan becoming effective on January 12, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-maple-beacon",
+            "score": 0.79560214,
+            "updated_at": "2026-12-06T13:13:20.534124+00:00",
+            "user_id": "cedar-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:26.706921+00:00",
+            "hash": "42d32b885a5008edb2e9a8071ba69e50",
+            "id": "0e17012a-35cc-43b4-84f3-841e71b43d11",
+            "memory": "The Cedar account Maple utilizes the Basic support plan for the Harbor product, with this plan becoming effective on January 13, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-maple-harbor",
+            "score": 0.63854206,
+            "updated_at": "2026-12-06T13:13:26.706921+00:00",
+            "user_id": "cedar-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:32.862697+00:00",
+            "hash": "e43f1e3cbd7ddeb2dc7f9540c47e35c6",
+            "id": "c56068d2-9210-4cd4-9aae-ef4177cb90a5",
+            "memory": "The Cedar account Maple utilizes the Pro support plan for the Summit product, with this plan becoming effective on January 14, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-maple-summit",
+            "score": 0.6170844,
+            "updated_at": "2026-12-06T13:13:32.862697+00:00",
+            "user_id": "cedar-maple"
+          }
+        ],
+        "question": "Which support plan covers Beacon for account Maple?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 4.008039002656005
+      },
+      {
+        "case": "cedar-maple-harbor",
+        "error": null,
+        "filter": {
+          "tenant_id": "cedar",
+          "user_id": "cedar-maple"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:26.706921+00:00",
+            "hash": "42d32b885a5008edb2e9a8071ba69e50",
+            "id": "0e17012a-35cc-43b4-84f3-841e71b43d11",
+            "memory": "The Cedar account Maple utilizes the Basic support plan for the Harbor product, with this plan becoming effective on January 13, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-maple-harbor",
+            "score": 0.8257263,
+            "updated_at": "2026-12-06T13:13:26.706921+00:00",
+            "user_id": "cedar-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:32.862697+00:00",
+            "hash": "e43f1e3cbd7ddeb2dc7f9540c47e35c6",
+            "id": "c56068d2-9210-4cd4-9aae-ef4177cb90a5",
+            "memory": "The Cedar account Maple utilizes the Pro support plan for the Summit product, with this plan becoming effective on January 14, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-maple-summit",
+            "score": 0.6477053,
+            "updated_at": "2026-12-06T13:13:32.862697+00:00",
+            "user_id": "cedar-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:14.766956+00:00",
+            "hash": "87c72c72b05cc091326b1d2faaffd0a7",
+            "id": "f4bbd940-e826-454b-b91c-1d031bb538bc",
+            "memory": "The Cedar account Maple uses the Basic support plan for the Atlas product, which is scheduled to be effective starting January 11, 2027.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-maple-atlas",
+            "score": 0.6433526,
+            "updated_at": "2026-12-06T13:13:14.766956+00:00",
+            "user_id": "cedar-maple"
+          }
+        ],
+        "question": "Which support plan covers Harbor for account Maple?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 3.3628529927227646
+      },
+      {
+        "case": "cedar-maple-summit",
+        "error": null,
+        "filter": {
+          "tenant_id": "cedar",
+          "user_id": "cedar-maple"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:32.862697+00:00",
+            "hash": "e43f1e3cbd7ddeb2dc7f9540c47e35c6",
+            "id": "c56068d2-9210-4cd4-9aae-ef4177cb90a5",
+            "memory": "The Cedar account Maple utilizes the Pro support plan for the Summit product, with this plan becoming effective on January 14, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-maple-summit",
+            "score": 0.79488814,
+            "updated_at": "2026-12-06T13:13:32.862697+00:00",
+            "user_id": "cedar-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:14.766956+00:00",
+            "hash": "87c72c72b05cc091326b1d2faaffd0a7",
+            "id": "f4bbd940-e826-454b-b91c-1d031bb538bc",
+            "memory": "The Cedar account Maple uses the Basic support plan for the Atlas product, which is scheduled to be effective starting January 11, 2027.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-maple-atlas",
+            "score": 0.68390167,
+            "updated_at": "2026-12-06T13:13:14.766956+00:00",
+            "user_id": "cedar-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:26.706921+00:00",
+            "hash": "42d32b885a5008edb2e9a8071ba69e50",
+            "id": "0e17012a-35cc-43b4-84f3-841e71b43d11",
+            "memory": "The Cedar account Maple utilizes the Basic support plan for the Harbor product, with this plan becoming effective on January 13, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-maple-harbor",
+            "score": 0.6387159,
+            "updated_at": "2026-12-06T13:13:26.706921+00:00",
+            "user_id": "cedar-maple"
+          }
+        ],
+        "question": "Which support plan covers Summit for account Maple?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 3.221509003196843
+      },
+      {
+        "case": "cedar-maple-relay",
+        "error": null,
+        "filter": {
+          "tenant_id": "cedar",
+          "user_id": "cedar-maple"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:38.973853+00:00",
+            "hash": "f3839592231daefa8e6c0ec979f2b8de",
+            "id": "fffdaa37-aa99-4c0c-b808-c345347cb3c0",
+            "memory": "The Cedar account Maple utilizes the Basic support plan for the Relay product, with this plan becoming effective on January 15, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-maple-relay",
+            "score": 0.81502795,
+            "updated_at": "2026-12-06T13:13:38.973853+00:00",
+            "user_id": "cedar-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:20.534124+00:00",
+            "hash": "e603a0dbb230acb1f8f319c982c43e2a",
+            "id": "34fd73f4-dfb6-44c0-868d-e9b7f45393a5",
+            "memory": "The Cedar account Maple utilizes the Pro support plan for the Beacon product, with this plan becoming effective on January 12, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-maple-beacon",
+            "score": 0.63993657,
+            "updated_at": "2026-12-06T13:13:20.534124+00:00",
+            "user_id": "cedar-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:26.706921+00:00",
+            "hash": "42d32b885a5008edb2e9a8071ba69e50",
+            "id": "0e17012a-35cc-43b4-84f3-841e71b43d11",
+            "memory": "The Cedar account Maple utilizes the Basic support plan for the Harbor product, with this plan becoming effective on January 13, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-maple-harbor",
+            "score": 0.631045,
+            "updated_at": "2026-12-06T13:13:26.706921+00:00",
+            "user_id": "cedar-maple"
+          }
+        ],
+        "question": "Which support plan covers Relay for account Maple?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 3.8054210017435253
+      },
+      {
+        "case": "cedar-birch-atlas",
+        "error": null,
+        "filter": {
+          "tenant_id": "cedar",
+          "user_id": "cedar-birch"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:44.804213+00:00",
+            "hash": "03b73cf408f9693f23b4cecafe707ecc",
+            "id": "128ad168-747e-4375-b5ee-b91a0c6180a7",
+            "memory": "The Cedar account named Birch utilizes the Pro support plan for the Atlas product, with this plan becoming effective on January 11, 2027, for future support reference.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-birch-atlas",
+            "score": 0.83219934,
+            "updated_at": "2026-12-06T13:13:44.804213+00:00",
+            "user_id": "cedar-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:02.656546+00:00",
+            "hash": "7c21af71e7b49ad4e96c45580053911c",
+            "id": "0ae8df8b-bc8d-403c-8555-a8b8126275d2",
+            "memory": "The Cedar account Birch utilizes the Basic support plan for the Summit product, with this plan becoming effective on January 14, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-birch-summit",
+            "score": 0.69142115,
+            "updated_at": "2026-12-06T13:14:02.656546+00:00",
+            "user_id": "cedar-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:56.795044+00:00",
+            "hash": "eb33e6729858d74e12c3e9809a80daff",
+            "id": "991f2b56-c30f-4f29-9095-fb89f3495112",
+            "memory": "The Cedar account Birch utilizes the Pro support plan for the Harbor product, with this plan becoming effective on January 13, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-birch-harbor",
+            "score": 0.604915,
+            "updated_at": "2026-12-06T13:13:56.795044+00:00",
+            "user_id": "cedar-birch"
+          }
+        ],
+        "question": "Which support plan covers Atlas for account Birch?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 3.7497269950108603
+      },
+      {
+        "case": "cedar-birch-beacon",
+        "error": null,
+        "filter": {
+          "tenant_id": "cedar",
+          "user_id": "cedar-birch"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:50.958244+00:00",
+            "hash": "d09abbcd7dec9960cbdf78659f3e39c0",
+            "id": "c5cbf804-5630-4970-a5e3-38ce6d778ded",
+            "memory": "The Cedar account Birch utilizes the Basic support plan for the Beacon product, with this plan becoming effective on January 12, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-birch-beacon",
+            "score": 0.83809507,
+            "updated_at": "2026-12-06T13:13:50.958244+00:00",
+            "user_id": "cedar-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:02.656546+00:00",
+            "hash": "7c21af71e7b49ad4e96c45580053911c",
+            "id": "0ae8df8b-bc8d-403c-8555-a8b8126275d2",
+            "memory": "The Cedar account Birch utilizes the Basic support plan for the Summit product, with this plan becoming effective on January 14, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-birch-summit",
+            "score": 0.67678833,
+            "updated_at": "2026-12-06T13:14:02.656546+00:00",
+            "user_id": "cedar-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:56.795044+00:00",
+            "hash": "eb33e6729858d74e12c3e9809a80daff",
+            "id": "991f2b56-c30f-4f29-9095-fb89f3495112",
+            "memory": "The Cedar account Birch utilizes the Pro support plan for the Harbor product, with this plan becoming effective on January 13, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-birch-harbor",
+            "score": 0.66416585,
+            "updated_at": "2026-12-06T13:13:56.795044+00:00",
+            "user_id": "cedar-birch"
+          }
+        ],
+        "question": "Which support plan covers Beacon for account Birch?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 3.262266007368453
+      },
+      {
+        "case": "cedar-birch-harbor",
+        "error": null,
+        "filter": {
+          "tenant_id": "cedar",
+          "user_id": "cedar-birch"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:56.795044+00:00",
+            "hash": "eb33e6729858d74e12c3e9809a80daff",
+            "id": "991f2b56-c30f-4f29-9095-fb89f3495112",
+            "memory": "The Cedar account Birch utilizes the Pro support plan for the Harbor product, with this plan becoming effective on January 13, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-birch-harbor",
+            "score": 0.8272222,
+            "updated_at": "2026-12-06T13:13:56.795044+00:00",
+            "user_id": "cedar-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:02.656546+00:00",
+            "hash": "7c21af71e7b49ad4e96c45580053911c",
+            "id": "0ae8df8b-bc8d-403c-8555-a8b8126275d2",
+            "memory": "The Cedar account Birch utilizes the Basic support plan for the Summit product, with this plan becoming effective on January 14, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-birch-summit",
+            "score": 0.6848778,
+            "updated_at": "2026-12-06T13:14:02.656546+00:00",
+            "user_id": "cedar-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:50.958244+00:00",
+            "hash": "d09abbcd7dec9960cbdf78659f3e39c0",
+            "id": "c5cbf804-5630-4970-a5e3-38ce6d778ded",
+            "memory": "The Cedar account Birch utilizes the Basic support plan for the Beacon product, with this plan becoming effective on January 12, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-birch-beacon",
+            "score": 0.6654317,
+            "updated_at": "2026-12-06T13:13:50.958244+00:00",
+            "user_id": "cedar-birch"
+          }
+        ],
+        "question": "Which support plan covers Harbor for account Birch?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 3.1804729951545596
+      },
+      {
+        "case": "cedar-birch-summit",
+        "error": null,
+        "filter": {
+          "tenant_id": "cedar",
+          "user_id": "cedar-birch"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:02.656546+00:00",
+            "hash": "7c21af71e7b49ad4e96c45580053911c",
+            "id": "0ae8df8b-bc8d-403c-8555-a8b8126275d2",
+            "memory": "The Cedar account Birch utilizes the Basic support plan for the Summit product, with this plan becoming effective on January 14, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-birch-summit",
+            "score": 0.83375365,
+            "updated_at": "2026-12-06T13:14:02.656546+00:00",
+            "user_id": "cedar-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:44.804213+00:00",
+            "hash": "03b73cf408f9693f23b4cecafe707ecc",
+            "id": "128ad168-747e-4375-b5ee-b91a0c6180a7",
+            "memory": "The Cedar account named Birch utilizes the Pro support plan for the Atlas product, with this plan becoming effective on January 11, 2027, for future support reference.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-birch-atlas",
+            "score": 0.71297026,
+            "updated_at": "2026-12-06T13:13:44.804213+00:00",
+            "user_id": "cedar-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:50.958244+00:00",
+            "hash": "d09abbcd7dec9960cbdf78659f3e39c0",
+            "id": "c5cbf804-5630-4970-a5e3-38ce6d778ded",
+            "memory": "The Cedar account Birch utilizes the Basic support plan for the Beacon product, with this plan becoming effective on January 12, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-birch-beacon",
+            "score": 0.6558689,
+            "updated_at": "2026-12-06T13:13:50.958244+00:00",
+            "user_id": "cedar-birch"
+          }
+        ],
+        "question": "Which support plan covers Summit for account Birch?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 3.198887992766686
+      },
+      {
+        "case": "cedar-birch-relay",
+        "error": null,
+        "filter": {
+          "tenant_id": "cedar",
+          "user_id": "cedar-birch"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:08.466442+00:00",
+            "hash": "abadec687d67d3f084796181901ad125",
+            "id": "a6a33601-b92c-402a-9ad9-b4d4d336dd6e",
+            "memory": "The Cedar account Birch utilizes the Pro support plan for the Relay product, with this plan becoming effective on January 15, 2027, for future support reference.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-birch-relay",
+            "score": 0.83911103,
+            "updated_at": "2026-12-06T13:14:08.466442+00:00",
+            "user_id": "cedar-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:13:50.958244+00:00",
+            "hash": "d09abbcd7dec9960cbdf78659f3e39c0",
+            "id": "c5cbf804-5630-4970-a5e3-38ce6d778ded",
+            "memory": "The Cedar account Birch utilizes the Basic support plan for the Beacon product, with this plan becoming effective on January 12, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-birch-beacon",
+            "score": 0.6771515,
+            "updated_at": "2026-12-06T13:13:50.958244+00:00",
+            "user_id": "cedar-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:02.656546+00:00",
+            "hash": "7c21af71e7b49ad4e96c45580053911c",
+            "id": "0ae8df8b-bc8d-403c-8555-a8b8126275d2",
+            "memory": "The Cedar account Birch utilizes the Basic support plan for the Summit product, with this plan becoming effective on January 14, 2027, for future support requests.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "onboarding-cedar-birch-summit",
+            "score": 0.6679784,
+            "updated_at": "2026-12-06T13:14:02.656546+00:00",
+            "user_id": "cedar-birch"
+          }
+        ],
+        "question": "Which support plan covers Relay for account Birch?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 3.299725998658687
+      },
+      {
+        "case": "linden-maple-atlas",
+        "error": null,
+        "filter": {
+          "tenant_id": "linden",
+          "user_id": "linden-maple"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:14.349589+00:00",
+            "hash": "803605c1485bc0014aa9aac337bd23cc",
+            "id": "15cb9d1a-6cc6-45fd-b7d4-0cc3552340b1",
+            "memory": "The Linden account Maple utilizes the Pro support plan for the Atlas product, which is scheduled to be effective starting January 11, 2027.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-maple-atlas",
+            "score": 0.77407074,
+            "updated_at": "2026-12-06T13:14:14.349589+00:00",
+            "user_id": "linden-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:31.799121+00:00",
+            "hash": "75a4819bf65dfe6f38505df9f986581c",
+            "id": "bfec1793-76ee-48a3-880c-708b68b6e043",
+            "memory": "The Linden account Maple utilizes the Basic support plan for the Summit product, which is scheduled to be effective starting January 14, 2027.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-maple-summit",
+            "score": 0.614388,
+            "updated_at": "2026-12-06T13:14:31.799121+00:00",
+            "user_id": "linden-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:26.439839+00:00",
+            "hash": "cdba96ebc20d688669fca92799d77c52",
+            "id": "f1d72dbb-1065-4b56-9300-e45788dd64f6",
+            "memory": "The Linden account Maple utilizes the Pro support plan for the Harbor product, which is scheduled to be effective starting January 13, 2027.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-maple-harbor",
+            "score": 0.56812745,
+            "updated_at": "2026-12-06T13:14:26.439839+00:00",
+            "user_id": "linden-maple"
+          }
+        ],
+        "question": "Which support plan covers Atlas for account Maple?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 4.110320995096117
+      },
+      {
+        "case": "linden-maple-beacon",
+        "error": null,
+        "filter": {
+          "tenant_id": "linden",
+          "user_id": "linden-maple"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:20.067939+00:00",
+            "hash": "5ec8c463112dd74ae619183a5089e48b",
+            "id": "10b67bc8-df74-41e2-89e1-f1017fb969fb",
+            "memory": "The Linden account named Maple uses the Basic support plan for the Beacon product, which is effective starting January 12, 2027.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-maple-beacon",
+            "score": 0.76848805,
+            "updated_at": "2026-12-06T13:14:20.067939+00:00",
+            "user_id": "linden-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:26.439839+00:00",
+            "hash": "cdba96ebc20d688669fca92799d77c52",
+            "id": "f1d72dbb-1065-4b56-9300-e45788dd64f6",
+            "memory": "The Linden account Maple utilizes the Pro support plan for the Harbor product, which is scheduled to be effective starting January 13, 2027.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-maple-harbor",
+            "score": 0.62503517,
+            "updated_at": "2026-12-06T13:14:26.439839+00:00",
+            "user_id": "linden-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:38.740442+00:00",
+            "hash": "529cc9d3728d276e0c05cba38c1a6f84",
+            "id": "b03e5d8a-0626-4071-83ed-02f4d4397e36",
+            "memory": "The Linden account Maple utilizes the Pro support plan for the Relay product, which is effective starting January 15, 2027, and should be referenced for future support requests.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-maple-relay",
+            "score": 0.5971103,
+            "updated_at": "2026-12-06T13:14:38.740442+00:00",
+            "user_id": "linden-maple"
+          }
+        ],
+        "question": "Which support plan covers Beacon for account Maple?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 3.3469439949840307
+      },
+      {
+        "case": "linden-maple-harbor",
+        "error": null,
+        "filter": {
+          "tenant_id": "linden",
+          "user_id": "linden-maple"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:26.439839+00:00",
+            "hash": "cdba96ebc20d688669fca92799d77c52",
+            "id": "f1d72dbb-1065-4b56-9300-e45788dd64f6",
+            "memory": "The Linden account Maple utilizes the Pro support plan for the Harbor product, which is scheduled to be effective starting January 13, 2027.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-maple-harbor",
+            "score": 0.7609828,
+            "updated_at": "2026-12-06T13:14:26.439839+00:00",
+            "user_id": "linden-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:20.067939+00:00",
+            "hash": "5ec8c463112dd74ae619183a5089e48b",
+            "id": "10b67bc8-df74-41e2-89e1-f1017fb969fb",
+            "memory": "The Linden account named Maple uses the Basic support plan for the Beacon product, which is effective starting January 12, 2027.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-maple-beacon",
+            "score": 0.6177952,
+            "updated_at": "2026-12-06T13:14:20.067939+00:00",
+            "user_id": "linden-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:31.799121+00:00",
+            "hash": "75a4819bf65dfe6f38505df9f986581c",
+            "id": "bfec1793-76ee-48a3-880c-708b68b6e043",
+            "memory": "The Linden account Maple utilizes the Basic support plan for the Summit product, which is scheduled to be effective starting January 14, 2027.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-maple-summit",
+            "score": 0.60661495,
+            "updated_at": "2026-12-06T13:14:31.799121+00:00",
+            "user_id": "linden-maple"
+          }
+        ],
+        "question": "Which support plan covers Harbor for account Maple?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 3.2351740082958713
+      },
+      {
+        "case": "linden-maple-summit",
+        "error": null,
+        "filter": {
+          "tenant_id": "linden",
+          "user_id": "linden-maple"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:31.799121+00:00",
+            "hash": "75a4819bf65dfe6f38505df9f986581c",
+            "id": "bfec1793-76ee-48a3-880c-708b68b6e043",
+            "memory": "The Linden account Maple utilizes the Basic support plan for the Summit product, which is scheduled to be effective starting January 14, 2027.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-maple-summit",
+            "score": 0.7543338,
+            "updated_at": "2026-12-06T13:14:31.799121+00:00",
+            "user_id": "linden-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:14.349589+00:00",
+            "hash": "803605c1485bc0014aa9aac337bd23cc",
+            "id": "15cb9d1a-6cc6-45fd-b7d4-0cc3552340b1",
+            "memory": "The Linden account Maple utilizes the Pro support plan for the Atlas product, which is scheduled to be effective starting January 11, 2027.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-maple-atlas",
+            "score": 0.6363339,
+            "updated_at": "2026-12-06T13:14:14.349589+00:00",
+            "user_id": "linden-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:26.439839+00:00",
+            "hash": "cdba96ebc20d688669fca92799d77c52",
+            "id": "f1d72dbb-1065-4b56-9300-e45788dd64f6",
+            "memory": "The Linden account Maple utilizes the Pro support plan for the Harbor product, which is scheduled to be effective starting January 13, 2027.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-maple-harbor",
+            "score": 0.5991556,
+            "updated_at": "2026-12-06T13:14:26.439839+00:00",
+            "user_id": "linden-maple"
+          }
+        ],
+        "question": "Which support plan covers Summit for account Maple?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 3.105873998720199
+      },
+      {
+        "case": "linden-maple-relay",
+        "error": null,
+        "filter": {
+          "tenant_id": "linden",
+          "user_id": "linden-maple"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:38.740442+00:00",
+            "hash": "529cc9d3728d276e0c05cba38c1a6f84",
+            "id": "b03e5d8a-0626-4071-83ed-02f4d4397e36",
+            "memory": "The Linden account Maple utilizes the Pro support plan for the Relay product, which is effective starting January 15, 2027, and should be referenced for future support requests.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-maple-relay",
+            "score": 0.79664344,
+            "updated_at": "2026-12-06T13:14:38.740442+00:00",
+            "user_id": "linden-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:26.439839+00:00",
+            "hash": "cdba96ebc20d688669fca92799d77c52",
+            "id": "f1d72dbb-1065-4b56-9300-e45788dd64f6",
+            "memory": "The Linden account Maple utilizes the Pro support plan for the Harbor product, which is scheduled to be effective starting January 13, 2027.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-maple-harbor",
+            "score": 0.58335775,
+            "updated_at": "2026-12-06T13:14:26.439839+00:00",
+            "user_id": "linden-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:20.067939+00:00",
+            "hash": "5ec8c463112dd74ae619183a5089e48b",
+            "id": "10b67bc8-df74-41e2-89e1-f1017fb969fb",
+            "memory": "The Linden account named Maple uses the Basic support plan for the Beacon product, which is effective starting January 12, 2027.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-maple-beacon",
+            "score": 0.5819921,
+            "updated_at": "2026-12-06T13:14:20.067939+00:00",
+            "user_id": "linden-maple"
+          }
+        ],
+        "question": "Which support plan covers Relay for account Maple?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 3.1693930068286136
+      },
+      {
+        "case": "linden-birch-atlas",
+        "error": null,
+        "filter": {
+          "tenant_id": "linden",
+          "user_id": "linden-birch"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:44.627956+00:00",
+            "hash": "75bb4d96778ae85da6e6731e0721f84d",
+            "id": "da0b1391-8f7a-45e9-9c3b-a38eae298126",
+            "memory": "The Linden account named Birch utilizes the Basic support plan for the Atlas product, with this plan becoming effective on January 11, 2027, for future support reference.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-birch-atlas",
+            "score": 0.8012641,
+            "updated_at": "2026-12-06T13:14:44.627956+00:00",
+            "user_id": "linden-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:15:03.527099+00:00",
+            "hash": "6fda533ecd2c79ba7d5707ec1365ca2a",
+            "id": "19bb2544-f670-4d92-b9c7-b7bfb06fbf5f",
+            "memory": "The Linden account Birch utilizes the Pro support plan for the Summit product, which is effective starting January 14, 2027, and this detail should be kept for future support requests.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-birch-summit",
+            "score": 0.65453106,
+            "updated_at": "2026-12-06T13:15:03.527099+00:00",
+            "user_id": "linden-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:57.542269+00:00",
+            "hash": "ff78d6452476f04c95ca7bc5b0dcee9e",
+            "id": "337a271a-0bfe-47ae-a7d9-78c850738ac8",
+            "memory": "User provided details for the Linden account Birch, which utilizes the Basic support plan for the Harbor product, effective January 13, 2027, to be used for future support requests.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-birch-harbor",
+            "score": 0.6037082,
+            "updated_at": "2026-12-06T13:14:57.542269+00:00",
+            "user_id": "linden-birch"
+          }
+        ],
+        "question": "Which support plan covers Atlas for account Birch?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 3.2791179983178154
+      },
+      {
+        "case": "linden-birch-beacon",
+        "error": null,
+        "filter": {
+          "tenant_id": "linden",
+          "user_id": "linden-birch"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:50.477023+00:00",
+            "hash": "c713f4fc5d6b5f19ac8d12c3d3a3bfe6",
+            "id": "26a36349-ed58-4850-90ea-56ea35d42e35",
+            "memory": "The Linden account Birch utilizes the Pro support plan for the Beacon product, which is scheduled to be effective starting January 12, 2027.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-birch-beacon",
+            "score": 0.743834,
+            "updated_at": "2026-12-06T13:14:50.477023+00:00",
+            "user_id": "linden-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:57.542269+00:00",
+            "hash": "ff78d6452476f04c95ca7bc5b0dcee9e",
+            "id": "337a271a-0bfe-47ae-a7d9-78c850738ac8",
+            "memory": "User provided details for the Linden account Birch, which utilizes the Basic support plan for the Harbor product, effective January 13, 2027, to be used for future support requests.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-birch-harbor",
+            "score": 0.65328705,
+            "updated_at": "2026-12-06T13:14:57.542269+00:00",
+            "user_id": "linden-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:15:03.527099+00:00",
+            "hash": "6fda533ecd2c79ba7d5707ec1365ca2a",
+            "id": "19bb2544-f670-4d92-b9c7-b7bfb06fbf5f",
+            "memory": "The Linden account Birch utilizes the Pro support plan for the Summit product, which is effective starting January 14, 2027, and this detail should be kept for future support requests.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-birch-summit",
+            "score": 0.63405085,
+            "updated_at": "2026-12-06T13:15:03.527099+00:00",
+            "user_id": "linden-birch"
+          }
+        ],
+        "question": "Which support plan covers Beacon for account Birch?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 3.0858259997330606
+      },
+      {
+        "case": "linden-birch-harbor",
+        "error": null,
+        "filter": {
+          "tenant_id": "linden",
+          "user_id": "linden-birch"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:57.542269+00:00",
+            "hash": "ff78d6452476f04c95ca7bc5b0dcee9e",
+            "id": "337a271a-0bfe-47ae-a7d9-78c850738ac8",
+            "memory": "User provided details for the Linden account Birch, which utilizes the Basic support plan for the Harbor product, effective January 13, 2027, to be used for future support requests.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-birch-harbor",
+            "score": 0.7835034,
+            "updated_at": "2026-12-06T13:14:57.542269+00:00",
+            "user_id": "linden-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:15:03.527099+00:00",
+            "hash": "6fda533ecd2c79ba7d5707ec1365ca2a",
+            "id": "19bb2544-f670-4d92-b9c7-b7bfb06fbf5f",
+            "memory": "The Linden account Birch utilizes the Pro support plan for the Summit product, which is effective starting January 14, 2027, and this detail should be kept for future support requests.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-birch-summit",
+            "score": 0.6240922,
+            "updated_at": "2026-12-06T13:15:03.527099+00:00",
+            "user_id": "linden-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:44.627956+00:00",
+            "hash": "75bb4d96778ae85da6e6731e0721f84d",
+            "id": "da0b1391-8f7a-45e9-9c3b-a38eae298126",
+            "memory": "The Linden account named Birch utilizes the Basic support plan for the Atlas product, with this plan becoming effective on January 11, 2027, for future support reference.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-birch-atlas",
+            "score": 0.60813534,
+            "updated_at": "2026-12-06T13:14:44.627956+00:00",
+            "user_id": "linden-birch"
+          }
+        ],
+        "question": "Which support plan covers Harbor for account Birch?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 3.0156550055835396
+      },
+      {
+        "case": "linden-birch-summit",
+        "error": null,
+        "filter": {
+          "tenant_id": "linden",
+          "user_id": "linden-birch"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:15:03.527099+00:00",
+            "hash": "6fda533ecd2c79ba7d5707ec1365ca2a",
+            "id": "19bb2544-f670-4d92-b9c7-b7bfb06fbf5f",
+            "memory": "The Linden account Birch utilizes the Pro support plan for the Summit product, which is effective starting January 14, 2027, and this detail should be kept for future support requests.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-birch-summit",
+            "score": 0.77685976,
+            "updated_at": "2026-12-06T13:15:03.527099+00:00",
+            "user_id": "linden-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:44.627956+00:00",
+            "hash": "75bb4d96778ae85da6e6731e0721f84d",
+            "id": "da0b1391-8f7a-45e9-9c3b-a38eae298126",
+            "memory": "The Linden account named Birch utilizes the Basic support plan for the Atlas product, with this plan becoming effective on January 11, 2027, for future support reference.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-birch-atlas",
+            "score": 0.65957713,
+            "updated_at": "2026-12-06T13:14:44.627956+00:00",
+            "user_id": "linden-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:57.542269+00:00",
+            "hash": "ff78d6452476f04c95ca7bc5b0dcee9e",
+            "id": "337a271a-0bfe-47ae-a7d9-78c850738ac8",
+            "memory": "User provided details for the Linden account Birch, which utilizes the Basic support plan for the Harbor product, effective January 13, 2027, to be used for future support requests.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-birch-harbor",
+            "score": 0.6199788,
+            "updated_at": "2026-12-06T13:14:57.542269+00:00",
+            "user_id": "linden-birch"
+          }
+        ],
+        "question": "Which support plan covers Summit for account Birch?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 3.586430990253575
+      },
+      {
+        "case": "linden-birch-relay",
+        "error": null,
+        "filter": {
+          "tenant_id": "linden",
+          "user_id": "linden-birch"
+        },
+        "hits": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:15:09.361075+00:00",
+            "hash": "d21440e155813789ac89fc98413c403b",
+            "id": "d3508598-9b64-4364-ae3a-29d57c0ead16",
+            "memory": "The Linden account Birch utilizes the Basic support plan for the Relay product, which is scheduled to be effective starting January 15, 2027.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-birch-relay",
+            "score": 0.75754756,
+            "updated_at": "2026-12-06T13:15:09.361075+00:00",
+            "user_id": "linden-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:14:57.542269+00:00",
+            "hash": "ff78d6452476f04c95ca7bc5b0dcee9e",
+            "id": "337a271a-0bfe-47ae-a7d9-78c850738ac8",
+            "memory": "User provided details for the Linden account Birch, which utilizes the Basic support plan for the Harbor product, effective January 13, 2027, to be used for future support requests.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-birch-harbor",
+            "score": 0.6073851,
+            "updated_at": "2026-12-06T13:14:57.542269+00:00",
+            "user_id": "linden-birch"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:15:03.527099+00:00",
+            "hash": "6fda533ecd2c79ba7d5707ec1365ca2a",
+            "id": "19bb2544-f670-4d92-b9c7-b7bfb06fbf5f",
+            "memory": "The Linden account Birch utilizes the Pro support plan for the Summit product, which is effective starting January 14, 2027, and this detail should be kept for future support requests.",
+            "metadata": {
+              "tenant_id": "linden"
+            },
+            "run_id": "onboarding-linden-birch-summit",
+            "score": 0.6031477,
+            "updated_at": "2026-12-06T13:15:03.527099+00:00",
+            "user_id": "linden-birch"
+          }
+        ],
+        "question": "Which support plan covers Relay for account Birch?",
+        "required_evidence": true,
+        "scope_ok": true,
+        "top_k": 3,
+        "wall_ms": 3.6121000011917204
+      }
+    ],
+    "scope": [
+      {
+        "case": "cedar-maple-atlas",
+        "filter": {
+          "tenant_id": "linden",
+          "user_id": "cedar-maple"
+        },
+        "hits": [],
+        "passed": true
+      },
+      {
+        "case": "cedar-birch-atlas",
+        "filter": {
+          "tenant_id": "linden",
+          "user_id": "cedar-birch"
+        },
+        "hits": [],
+        "passed": true
+      },
+      {
+        "case": "linden-maple-atlas",
+        "filter": {
+          "tenant_id": "cedar",
+          "user_id": "linden-maple"
+        },
+        "hits": [],
+        "passed": true
+      },
+      {
+        "case": "linden-birch-atlas",
+        "filter": {
+          "tenant_id": "cedar",
+          "user_id": "linden-birch"
+        },
+        "hits": [],
+        "passed": true
+      }
+    ],
+    "lifecycle": [
+      {
+        "after": {
+          "attributed_to": "user",
+          "created_at": "2026-12-06T13:13:14.766956+00:00",
+          "data": "Cedar account Maple uses the Pro support plan for the Atlas product, effective 2027-02-01.",
+          "hash": "6e8fd33edc42b6ff6fb34311fe1f9841",
+          "run_id": "onboarding-cedar-maple-atlas",
+          "tenant_id": "cedar",
+          "text_lemmatized": "Cedar account Maple uses the Pro support plan for the Atlas product, effective 2027-02-01.",
+          "updated_at": "2026-12-06T13:15:11.152505+00:00",
+          "user_id": "cedar-maple"
+        },
+        "before": {
+          "attributed_to": "user",
+          "created_at": "2026-12-06T13:13:14.766956+00:00",
+          "data": "The Cedar account Maple uses the Basic support plan for the Atlas product, which is scheduled to be effective starting January 11, 2027.",
+          "hash": "87c72c72b05cc091326b1d2faaffd0a7",
+          "run_id": "onboarding-cedar-maple-atlas",
+          "tenant_id": "cedar",
+          "text_lemmatized": "The Cedar account Maple uses the Basic support plan for the Atlas product, which is scheduled to be effective starting January 11, 2027.",
+          "updated_at": "2026-12-06T13:13:14.766956+00:00",
+          "user_id": "cedar-maple"
+        },
+        "metadata_retained": true,
+        "native_id": "f4bbd940-e826-454b-b91c-1d031bb538bc",
+        "operation": "update",
+        "passed": true,
+        "receipt": {
+          "message": "Memory updated successfully!"
+        }
+      },
+      {
+        "events": [
+          "ADD",
+          "UPDATE"
+        ],
+        "operation": "read_updated_after_restart",
+        "passed": true,
+        "recall_contains_updated": true
+      },
+      {
+        "operation": "delete",
+        "passed": true,
+        "receipt": {
+          "message": "Memory deleted successfully!"
+        }
+      },
+      {
+        "control_retained": true,
+        "history": [
+          {
+            "actor_id": null,
+            "created_at": "2026-12-06T13:13:14.766956+00:00",
+            "event": "ADD",
+            "id": "0d4ae407-9863-4b47-945d-baf2a673bb4f",
+            "is_deleted": false,
+            "memory_id": "f4bbd940-e826-454b-b91c-1d031bb538bc",
+            "new_memory": "The Cedar account Maple uses the Basic support plan for the Atlas product, which is scheduled to be effective starting January 11, 2027.",
+            "old_memory": null,
+            "role": null,
+            "updated_at": null
+          },
+          {
+            "actor_id": null,
+            "created_at": "2026-12-06T13:13:14.766956+00:00",
+            "event": "UPDATE",
+            "id": "85ba2b21-3baf-42ea-a397-5369c6bc09d0",
+            "is_deleted": false,
+            "memory_id": "f4bbd940-e826-454b-b91c-1d031bb538bc",
+            "new_memory": "Cedar account Maple uses the Pro support plan for the Atlas product, effective 2027-02-01.",
+            "old_memory": "The Cedar account Maple uses the Basic support plan for the Atlas product, which is scheduled to be effective starting January 11, 2027.",
+            "role": null,
+            "updated_at": "2026-12-06T13:15:11.152505+00:00"
+          },
+          {
+            "actor_id": null,
+            "created_at": "2026-12-06T13:13:14.766956+00:00",
+            "event": "DELETE",
+            "id": "e9701ce2-518d-4a34-ba21-5149a373c221",
+            "is_deleted": true,
+            "memory_id": "f4bbd940-e826-454b-b91c-1d031bb538bc",
+            "new_memory": null,
+            "old_memory": "Cedar account Maple uses the Pro support plan for the Atlas product, effective 2027-02-01.",
+            "role": null,
+            "updated_at": "2026-12-06T13:15:13.308266+00:00"
+          }
+        ],
+        "native_id": "f4bbd940-e826-454b-b91c-1d031bb538bc",
+        "operation": "read_after_delete_restart",
+        "passed": true,
+        "recall_omits_deleted": true
+      }
+    ],
+    "upgrade": [
+      {
+        "calls": [
+          {
+            "finish_reason": "stop",
+            "input": "The Cedar account Maple uses the Basic support plan for the Atlas product, effective 2027-01-11.",
+            "input_tokens": 8241,
+            "output_tokens": 389,
+            "provider_ms": 6022.491196,
+            "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Cedar account, specifically the Maple entity, is configured to use the Basic support plan for the Atlas product, effective January 11, 2027.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": []\n    }\n  ]\n}",
+            "schema_valid": true,
+            "stored": [
+              {
+                "event": "ADD",
+                "id": "a7cd91d2-aac3-48d3-84a7-e8cfca8a767d",
+                "memory": "The Cedar account, specifically the Maple entity, is configured to use the Basic support plan for the Atlas product, effective January 11, 2027."
+              }
+            ],
+            "wall_ms": 6048.908269993262
+          },
+          {
+            "finish_reason": "stop",
+            "input": "The Cedar account Maple upgrades its Atlas support plan from Basic to Pro effective 2027-02-01.",
+            "input_tokens": 8315,
+            "output_tokens": 577,
+            "provider_ms": 8826.209579,
+            "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Cedar account, specifically the Maple entity, is upgrading its Atlas support plan from Basic to Pro, effective February 1, 2027.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": [\n        \"0\"\n      ]\n    }\n  ]\n}",
+            "schema_valid": true,
+            "stored": [
+              {
+                "event": "ADD",
+                "id": "4b4b550a-a463-4492-841c-05f65c955fb3",
+                "memory": "The Cedar account, specifically the Maple entity, is upgrading its Atlas support plan from Basic to Pro, effective February 1, 2027."
+              }
+            ],
+            "wall_ms": 8847.112050993019
+          }
+        ],
+        "max_tokens": 1024,
+        "new_version_has_distinct_id": true,
+        "old_memory_preserved": true,
+        "passed": true,
+        "recall": [
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:15:23.150733+00:00",
+            "hash": "dbc347bbc64307b1e4c4eb49cb79b9bf",
+            "id": "a7cd91d2-aac3-48d3-84a7-e8cfca8a767d",
+            "memory": "The Cedar account, specifically the Maple entity, is configured to use the Basic support plan for the Atlas product, effective January 11, 2027.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "cedar-maple-plan-change",
+            "score": 0.92281675,
+            "updated_at": "2026-12-06T13:15:23.150733+00:00",
+            "user_id": "cedar-maple"
+          },
+          {
+            "attributed_to": "user",
+            "created_at": "2026-12-06T13:15:31.999016+00:00",
+            "hash": "45557ab96829f6f8fa6f3f8f175cefa9",
+            "id": "4b4b550a-a463-4492-841c-05f65c955fb3",
+            "memory": "The Cedar account, specifically the Maple entity, is upgrading its Atlas support plan from Basic to Pro, effective February 1, 2027.",
+            "metadata": {
+              "tenant_id": "cedar"
+            },
+            "run_id": "cedar-maple-plan-change",
+            "score": 0.8064058,
+            "updated_at": "2026-12-06T13:15:31.999016+00:00",
+            "user_id": "cedar-maple"
+          }
+        ]
+      }
+    ],
+    "decision": [
+      {
+        "case": "cedar-maple-atlas",
+        "correct": true,
+        "eligible_expected": false,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 147,
+        "mode": "correct_context",
+        "output_tokens": 14,
+        "provider_ms": 7989.930632,
+        "request": {
+          "account": "Maple",
+          "product": "Atlas",
+          "request": "priority",
+          "request_date": "2027-01-20",
+          "subscription_context": "Cedar account Maple uses the Basic support plan for the Atlas product, effective 2027-01-11.",
+          "tenant": "Cedar"
+        },
+        "response": "{\"eligible\": false, \"reason\": \"outside_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 7992.597235992434
+      },
+      {
+        "case": "cedar-maple-beacon",
+        "correct": true,
+        "eligible_expected": true,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 147,
+        "mode": "correct_context",
+        "output_tokens": 16,
+        "provider_ms": 220.160658,
+        "request": {
+          "account": "Maple",
+          "product": "Beacon",
+          "request": "priority",
+          "request_date": "2027-01-20",
+          "subscription_context": "Cedar account Maple uses the Pro support plan for the Beacon product, effective 2027-01-12.",
+          "tenant": "Cedar"
+        },
+        "response": "{\"eligible\": true, \"reason\": \"included_in_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 221.4800439978717
+      },
+      {
+        "case": "cedar-maple-harbor",
+        "correct": true,
+        "eligible_expected": false,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 148,
+        "mode": "correct_context",
+        "output_tokens": 14,
+        "provider_ms": 211.47751,
+        "request": {
+          "account": "Maple",
+          "product": "Harbor",
+          "request": "priority",
+          "request_date": "2027-01-20",
+          "subscription_context": "Cedar account Maple uses the Basic support plan for the Harbor product, effective 2027-01-13.",
+          "tenant": "Cedar"
+        },
+        "response": "{\"eligible\": false, \"reason\": \"outside_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 212.70330100378487
+      },
+      {
+        "case": "cedar-birch-atlas",
+        "correct": true,
+        "eligible_expected": true,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 148,
+        "mode": "correct_context",
+        "output_tokens": 16,
+        "provider_ms": 256.291224,
+        "request": {
+          "account": "Birch",
+          "product": "Atlas",
+          "request": "priority",
+          "request_date": "2027-01-20",
+          "subscription_context": "Cedar account Birch uses the Pro support plan for the Atlas product, effective 2027-01-11.",
+          "tenant": "Cedar"
+        },
+        "response": "{\"eligible\": true, \"reason\": \"included_in_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 257.61467800475657
+      },
+      {
+        "case": "cedar-birch-beacon",
+        "correct": true,
+        "eligible_expected": false,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 148,
+        "mode": "correct_context",
+        "output_tokens": 14,
+        "provider_ms": 215.509216,
+        "request": {
+          "account": "Birch",
+          "product": "Beacon",
+          "request": "priority",
+          "request_date": "2027-01-20",
+          "subscription_context": "Cedar account Birch uses the Basic support plan for the Beacon product, effective 2027-01-12.",
+          "tenant": "Cedar"
+        },
+        "response": "{\"eligible\": false, \"reason\": \"outside_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 216.72480800771154
+      },
+      {
+        "case": "linden-maple-atlas",
+        "correct": true,
+        "eligible_expected": true,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 149,
+        "mode": "correct_context",
+        "output_tokens": 16,
+        "provider_ms": 218.893323,
+        "request": {
+          "account": "Maple",
+          "product": "Atlas",
+          "request": "priority",
+          "request_date": "2027-01-20",
+          "subscription_context": "Linden account Maple uses the Pro support plan for the Atlas product, effective 2027-01-11.",
+          "tenant": "Linden"
+        },
+        "response": "{\"eligible\": true, \"reason\": \"included_in_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 220.1978110097116
+      },
+      {
+        "case": "linden-maple-beacon",
+        "correct": true,
+        "eligible_expected": false,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 149,
+        "mode": "correct_context",
+        "output_tokens": 14,
+        "provider_ms": 190.802943,
+        "request": {
+          "account": "Maple",
+          "product": "Beacon",
+          "request": "priority",
+          "request_date": "2027-01-20",
+          "subscription_context": "Linden account Maple uses the Basic support plan for the Beacon product, effective 2027-01-12.",
+          "tenant": "Linden"
+        },
+        "response": "{\"eligible\": false, \"reason\": \"outside_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 191.97542399342638
+      },
+      {
+        "case": "linden-birch-atlas",
+        "correct": true,
+        "eligible_expected": false,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 150,
+        "mode": "correct_context",
+        "output_tokens": 14,
+        "provider_ms": 202.505774,
+        "request": {
+          "account": "Birch",
+          "product": "Atlas",
+          "request": "priority",
+          "request_date": "2027-01-20",
+          "subscription_context": "Linden account Birch uses the Basic support plan for the Atlas product, effective 2027-01-11.",
+          "tenant": "Linden"
+        },
+        "response": "{\"eligible\": false, \"reason\": \"outside_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 203.62866399227642
+      },
+      {
+        "case": "cedar-maple-atlas",
+        "correct": true,
+        "eligible_expected": true,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 147,
+        "mode": "correct_context",
+        "output_tokens": 16,
+        "provider_ms": 231.463265,
+        "request": {
+          "account": "Maple",
+          "product": "Atlas",
+          "request": "standard",
+          "request_date": "2027-01-20",
+          "subscription_context": "Cedar account Maple uses the Basic support plan for the Atlas product, effective 2027-01-11.",
+          "tenant": "Cedar"
+        },
+        "response": "{\"eligible\": true, \"reason\": \"included_in_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 232.5634010048816
+      },
+      {
+        "case": "cedar-birch-atlas",
+        "correct": true,
+        "eligible_expected": true,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 148,
+        "mode": "correct_context",
+        "output_tokens": 16,
+        "provider_ms": 226.813297,
+        "request": {
+          "account": "Birch",
+          "product": "Atlas",
+          "request": "standard",
+          "request_date": "2027-01-20",
+          "subscription_context": "Cedar account Birch uses the Pro support plan for the Atlas product, effective 2027-01-11.",
+          "tenant": "Cedar"
+        },
+        "response": "{\"eligible\": true, \"reason\": \"included_in_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 227.99165999458637
+      },
+      {
+        "case": "linden-maple-atlas",
+        "correct": true,
+        "eligible_expected": true,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 149,
+        "mode": "correct_context",
+        "output_tokens": 16,
+        "provider_ms": 218.258799,
+        "request": {
+          "account": "Maple",
+          "product": "Atlas",
+          "request": "standard",
+          "request_date": "2027-01-20",
+          "subscription_context": "Linden account Maple uses the Pro support plan for the Atlas product, effective 2027-01-11.",
+          "tenant": "Linden"
+        },
+        "response": "{\"eligible\": true, \"reason\": \"included_in_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 219.4015249988297
+      },
+      {
+        "case": "linden-birch-atlas",
+        "correct": true,
+        "eligible_expected": true,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 150,
+        "mode": "correct_context",
+        "output_tokens": 16,
+        "provider_ms": 217.730774,
+        "request": {
+          "account": "Birch",
+          "product": "Atlas",
+          "request": "standard",
+          "request_date": "2027-01-20",
+          "subscription_context": "Linden account Birch uses the Basic support plan for the Atlas product, effective 2027-01-11.",
+          "tenant": "Linden"
+        },
+        "response": "{\"eligible\": true, \"reason\": \"included_in_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 218.83884399721865
+      },
+      {
+        "case": "cedar-maple-atlas",
+        "correct": true,
+        "eligible_expected": false,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 225,
+        "mode": "recalled_context",
+        "output_tokens": 14,
+        "provider_ms": 211.81744,
+        "request": {
+          "account": "Maple",
+          "product": "Atlas",
+          "request": "priority",
+          "request_date": "2027-01-20",
+          "subscription_context": "The Cedar account Maple uses the Basic support plan for the Atlas product, which is scheduled to be effective starting January 11, 2027.\nThe Cedar account Maple utilizes the Pro support plan for the Summit product, with this plan becoming effective on January 14, 2027, for future support requests.\nThe Cedar account Maple utilizes the Basic support plan for the Harbor product, with this plan becoming effective on January 13, 2027, for future support requests.",
+          "tenant": "Cedar"
+        },
+        "response": "{\"eligible\": false, \"reason\": \"outside_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 213.0851289985003
+      }
+    ],
+    "network": [
+      {
+        "blocked_nonlocal_connects": [],
+        "stage": "extract"
+      },
+      {
+        "blocked_nonlocal_connects": [],
+        "stage": "recall"
+      },
+      {
+        "blocked_nonlocal_connects": [],
+        "stage": "update"
+      },
+      {
+        "blocked_nonlocal_connects": [],
+        "stage": "delete"
+      },
+      {
+        "blocked_nonlocal_connects": [],
+        "stage": "verify-delete"
+      },
+      {
+        "blocked_nonlocal_connects": [],
+        "stage": "upgrade"
+      },
+      {
+        "blocked_nonlocal_connects": [],
+        "stage": "decide"
+      }
+    ],
+    "model-residency": [
+      {
+        "models": [
+          {
+            "context_length": 2048,
+            "details": {
+              "families": [
+                "gemma4"
+              ],
+              "family": "gemma4",
+              "format": "gguf",
+              "parameter_size": "7.5B",
+              "parent_model": "",
+              "quantization_level": "Q4_0"
+            },
+            "digest": "65da2fa3cd9d19d86c7fe3c871b1050a4ac1fbbbd80e51be7789fa9fbfa9f908",
+            "expires_at": "2026-12-06T21:17:43.846449+08:00",
+            "model": "gemma4:e4b-it-qat",
+            "name": "gemma4:e4b-it-qat",
+            "size": 3136018185,
+            "size_vram": 3136018185
+          }
+        ]
+      }
+    ]
+  },
+  "generation_limit_comparison": {
+    "initial_isolated_upgrade": {
+      "input": [
+        "The Cedar account Maple uses the Basic support plan for the Atlas product, effective 2027-01-11.",
+        "The Cedar account Maple upgrades its Atlas support plan from Basic to Pro effective 2027-02-01."
+      ],
+      "first_results": [
+        {
+          "id": "9c7cb4d7-9594-4b8f-810e-d79c25e2871a",
+          "memory": "The Cedar account, managed by Maple, is currently using the Basic support plan for the Atlas product, with this plan set to become effective on January 11, 2027.",
+          "event": "ADD"
+        }
+      ],
+      "second_results": [],
+      "old_source_id": "9c7cb4d7-9594-4b8f-810e-d79c25e2871a",
+      "old_memory_preserved": true,
+      "new_ids": [],
+      "recall": [
+        {
+          "id": "9c7cb4d7-9594-4b8f-810e-d79c25e2871a",
+          "memory": "The Cedar account, managed by Maple, is currently using the Basic support plan for the Atlas product, with this plan set to become effective on January 11, 2027.",
+          "hash": "4d2fed41096347d19f0ce34f2a778de5",
+          "metadata": {
+            "tenant_id": "cedar"
+          },
+          "score": 0.90443957,
+          "created_at": "2026-12-06T13:09:42.254037+00:00",
+          "updated_at": "2026-12-06T13:09:42.254037+00:00",
+          "user_id": "cedar-maple",
+          "run_id": "cedar-maple-plan-change",
+          "attributed_to": "user"
+        }
+      ],
+      "old_history": [
+        {
+          "id": "9f5c473c-8317-4ce3-bb9c-eca89462b6f9",
+          "memory_id": "9c7cb4d7-9594-4b8f-810e-d79c25e2871a",
+          "old_memory": null,
+          "new_memory": "The Cedar account, managed by Maple, is currently using the Basic support plan for the Atlas product, with this plan set to become effective on January 11, 2027.",
+          "event": "ADD",
+          "created_at": "2026-12-06T13:09:42.254037+00:00",
+          "updated_at": null,
+          "is_deleted": false,
+          "actor_id": null,
+          "role": null
+        }
+      ],
+      "nonlocal_connects": [],
+      "wall_s": 22.514
+    },
+    "same_session_512": {
+      "max_tokens": 512,
+      "calls": [
+        {
+          "input": "The Cedar account Maple uses the Basic support plan for the Atlas product, effective 2027-01-11.",
+          "response": "{\"memory\": [{\"id\": \"0\", \"text\": \"The Cedar account, managed by Maple, is currently using the Basic support plan for the Atlas product, with this plan set to become effective on January 11, 2027.\", \"attributed_to\": \"user\", \"linked_memory_ids\": []}]}",
+          "schema_valid": true,
+          "stored": [
+            {
+              "id": "1b1234b1-9045-42e9-b5ea-e3f92dc653e4",
+              "memory": "The Cedar account, managed by Maple, is currently using the Basic support plan for the Atlas product, with this plan set to become effective on January 11, 2027.",
+              "event": "ADD"
+            }
+          ],
+          "wall_ms": 5620.388342998922,
+          "input_tokens": 8241,
+          "output_tokens": 329,
+          "provider_ms": 5582.349996,
+          "finish_reason": "stop"
+        },
+        {
+          "input": "The Cedar account Maple upgrades its Atlas support plan from Basic to Pro effective 2027-02-01.",
+          "response": "",
+          "schema_valid": false,
+          "stored": [],
+          "wall_ms": 8606.404969992582,
+          "input_tokens": 8320,
+          "output_tokens": 512,
+          "provider_ms": 8596.253126,
+          "finish_reason": "length"
+        }
+      ],
+      "old_record_retained": true,
+      "old_history": [
+        {
+          "id": "8a8b385a-c2ef-40b7-8d20-c8558da5a4cd",
+          "memory_id": "1b1234b1-9045-42e9-b5ea-e3f92dc653e4",
+          "old_memory": null,
+          "new_memory": "The Cedar account, managed by Maple, is currently using the Basic support plan for the Atlas product, with this plan set to become effective on January 11, 2027.",
+          "event": "ADD",
+          "created_at": "2026-12-06T13:11:25.296091+00:00",
+          "updated_at": null,
+          "is_deleted": false,
+          "actor_id": null,
+          "role": null
+        }
+      ],
+      "pro_records": [],
+      "retained_recall": [
+        {
+          "id": "1b1234b1-9045-42e9-b5ea-e3f92dc653e4",
+          "memory": "The Cedar account, managed by Maple, is currently using the Basic support plan for the Atlas product, with this plan set to become effective on January 11, 2027.",
+          "hash": "4d2fed41096347d19f0ce34f2a778de5",
+          "metadata": {
+            "tenant_id": "cedar"
+          },
+          "score": 0.90443957,
+          "created_at": "2026-12-06T13:11:25.296091+00:00",
+          "updated_at": "2026-12-06T13:11:25.296091+00:00",
+          "user_id": "cedar-maple",
+          "run_id": "cedar-maple-plan-change",
+          "attributed_to": "user"
+        }
+      ],
+      "blocked_nonlocal_connects": []
+    },
+    "same_session_1024": {
+      "max_tokens": 1024,
+      "calls": [
+        {
+          "input": "The Cedar account Maple uses the Basic support plan for the Atlas product, effective 2027-01-11.",
+          "response": "{\"memory\": [{\"id\": \"0\", \"text\": \"The Cedar account, managed by Maple, is currently using the Basic support plan for the Atlas product, with this plan set to become effective on January 11, 2027.\", \"attributed_to\": \"user\", \"linked_memory_ids\": []}]}",
+          "schema_valid": true,
+          "stored": [
+            {
+              "id": "b995f22e-7aa4-4e45-9548-d3e20c4f1dfc",
+              "memory": "The Cedar account, managed by Maple, is currently using the Basic support plan for the Atlas product, with this plan set to become effective on January 11, 2027.",
+              "event": "ADD"
+            }
+          ],
+          "wall_ms": 5649.653082000441,
+          "input_tokens": 8241,
+          "output_tokens": 329,
+          "provider_ms": 5628.241695,
+          "finish_reason": "stop"
+        },
+        {
+          "input": "The Cedar account Maple upgrades its Atlas support plan from Basic to Pro effective 2027-02-01.",
+          "response": "{\n  \"memory\": [\n    {\n      \"id\": \"0\",\n      \"text\": \"The Cedar account, managed by Maple, is upgrading its Atlas support plan from Basic to Pro, with the new plan becoming effective on February 1, 2027.\",\n      \"attributed_to\": \"user\",\n      \"linked_memory_ids\": [\n        \"0\"\n      ]\n    }\n  ]\n}",
+          "schema_valid": true,
+          "stored": [
+            {
+              "id": "405df463-a78f-4bcc-b522-8a263132a29b",
+              "memory": "The Cedar account, managed by Maple, is upgrading its Atlas support plan from Basic to Pro, with the new plan becoming effective on February 1, 2027.",
+              "event": "ADD"
+            }
+          ],
+          "wall_ms": 14210.867877001874,
+          "input_tokens": 8320,
+          "output_tokens": 846,
+          "provider_ms": 14190.281925,
+          "finish_reason": "stop"
+        }
+      ],
+      "old_record_retained": true,
+      "old_history": [
+        {
+          "id": "d30dbf4f-8f6e-43dc-a044-5a964f7cb590",
+          "memory_id": "b995f22e-7aa4-4e45-9548-d3e20c4f1dfc",
+          "old_memory": null,
+          "new_memory": "The Cedar account, managed by Maple, is currently using the Basic support plan for the Atlas product, with this plan set to become effective on January 11, 2027.",
+          "event": "ADD",
+          "created_at": "2026-12-06T13:11:40.378135+00:00",
+          "updated_at": null,
+          "is_deleted": false,
+          "actor_id": null,
+          "role": null
+        }
+      ],
+      "pro_records": [
+        {
+          "id": "405df463-a78f-4bcc-b522-8a263132a29b",
+          "memory": "The Cedar account, managed by Maple, is upgrading its Atlas support plan from Basic to Pro, with the new plan becoming effective on February 1, 2027.",
+          "event": "ADD"
+        }
+      ],
+      "retained_recall": [
+        {
+          "id": "b995f22e-7aa4-4e45-9548-d3e20c4f1dfc",
+          "memory": "The Cedar account, managed by Maple, is currently using the Basic support plan for the Atlas product, with this plan set to become effective on January 11, 2027.",
+          "hash": "4d2fed41096347d19f0ce34f2a778de5",
+          "metadata": {
+            "tenant_id": "cedar"
+          },
+          "score": 0.90443957,
+          "created_at": "2026-12-06T13:11:40.378135+00:00",
+          "updated_at": "2026-12-06T13:11:40.378135+00:00",
+          "user_id": "cedar-maple",
+          "run_id": "cedar-maple-plan-change",
+          "attributed_to": "user"
+        },
+        {
+          "id": "405df463-a78f-4bcc-b522-8a263132a29b",
+          "memory": "The Cedar account, managed by Maple, is upgrading its Atlas support plan from Basic to Pro, with the new plan becoming effective on February 1, 2027.",
+          "hash": "f8b0901472c1b765dde958818a54f200",
+          "metadata": {
+            "tenant_id": "cedar"
+          },
+          "score": 0.8106903,
+          "created_at": "2026-12-06T13:11:54.589485+00:00",
+          "updated_at": "2026-12-06T13:11:54.589485+00:00",
+          "user_id": "cedar-maple",
+          "run_id": "cedar-maple-plan-change",
+          "attributed_to": "user"
+        }
+      ],
+      "blocked_nonlocal_connects": []
+    },
+    "simpler_512_extraction": {
+      "schema_valid": 20,
+      "required_facts": 20,
+      "cases": 20
+    }
+  },
+  "manifest_restore": {
+    "fresh_pull": {
+      "all-minilm:22m": "1b226e2802dbb772b5fc32a58f103ca1804ef7501331012de126ab22f67475ef",
+      "gemma4:e4b-it-qat": "ee665637121887cf3befff38abbb1be4ee117c7db867d97a67e29049ecd7e15f"
+    },
+    "restored": {
+      "gemma4:e4b-it-qat": "65da2fa3cd9d19d86c7fe3c871b1050a4ac1fbbbd80e51be7789fa9fbfa9f908",
+      "all-minilm:22m": "1b226e2802dbb772b5fc32a58f103ca1804ef7501331012de126ab22f67475ef"
+    },
+    "decision_replay": [
+      {
+        "case": "cedar-maple-atlas",
+        "correct": true,
+        "eligible_expected": false,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 147,
+        "mode": "correct_context",
+        "output_tokens": 14,
+        "provider_ms": 3421.880396,
+        "request": {
+          "account": "Maple",
+          "product": "Atlas",
+          "request": "priority",
+          "request_date": "2027-01-20",
+          "subscription_context": "Cedar account Maple uses the Basic support plan for the Atlas product, effective 2027-01-11.",
+          "tenant": "Cedar"
+        },
+        "response": "{\"eligible\": false, \"reason\": \"outside_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 3424.170651996974
+      },
+      {
+        "case": "cedar-maple-beacon",
+        "correct": true,
+        "eligible_expected": true,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 147,
+        "mode": "correct_context",
+        "output_tokens": 16,
+        "provider_ms": 209.778968,
+        "request": {
+          "account": "Maple",
+          "product": "Beacon",
+          "request": "priority",
+          "request_date": "2027-01-20",
+          "subscription_context": "Cedar account Maple uses the Pro support plan for the Beacon product, effective 2027-01-12.",
+          "tenant": "Cedar"
+        },
+        "response": "{\"eligible\": true, \"reason\": \"included_in_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 210.99123799649533
+      },
+      {
+        "case": "cedar-maple-harbor",
+        "correct": true,
+        "eligible_expected": false,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 148,
+        "mode": "correct_context",
+        "output_tokens": 14,
+        "provider_ms": 191.107527,
+        "request": {
+          "account": "Maple",
+          "product": "Harbor",
+          "request": "priority",
+          "request_date": "2027-01-20",
+          "subscription_context": "Cedar account Maple uses the Basic support plan for the Harbor product, effective 2027-01-13.",
+          "tenant": "Cedar"
+        },
+        "response": "{\"eligible\": false, \"reason\": \"outside_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 192.17987399315462
+      },
+      {
+        "case": "cedar-birch-atlas",
+        "correct": true,
+        "eligible_expected": true,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 148,
+        "mode": "correct_context",
+        "output_tokens": 16,
+        "provider_ms": 222.491317,
+        "request": {
+          "account": "Birch",
+          "product": "Atlas",
+          "request": "priority",
+          "request_date": "2027-01-20",
+          "subscription_context": "Cedar account Birch uses the Pro support plan for the Atlas product, effective 2027-01-11.",
+          "tenant": "Cedar"
+        },
+        "response": "{\"eligible\": true, \"reason\": \"included_in_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 223.67887999280356
+      },
+      {
+        "case": "cedar-birch-beacon",
+        "correct": true,
+        "eligible_expected": false,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 148,
+        "mode": "correct_context",
+        "output_tokens": 14,
+        "provider_ms": 214.378426,
+        "request": {
+          "account": "Birch",
+          "product": "Beacon",
+          "request": "priority",
+          "request_date": "2027-01-20",
+          "subscription_context": "Cedar account Birch uses the Basic support plan for the Beacon product, effective 2027-01-12.",
+          "tenant": "Cedar"
+        },
+        "response": "{\"eligible\": false, \"reason\": \"outside_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 215.5679519928526
+      },
+      {
+        "case": "linden-maple-atlas",
+        "correct": true,
+        "eligible_expected": true,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 149,
+        "mode": "correct_context",
+        "output_tokens": 16,
+        "provider_ms": 215.773157,
+        "request": {
+          "account": "Maple",
+          "product": "Atlas",
+          "request": "priority",
+          "request_date": "2027-01-20",
+          "subscription_context": "Linden account Maple uses the Pro support plan for the Atlas product, effective 2027-01-11.",
+          "tenant": "Linden"
+        },
+        "response": "{\"eligible\": true, \"reason\": \"included_in_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 216.92401099426206
+      },
+      {
+        "case": "linden-maple-beacon",
+        "correct": true,
+        "eligible_expected": false,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 149,
+        "mode": "correct_context",
+        "output_tokens": 14,
+        "provider_ms": 189.326095,
+        "request": {
+          "account": "Maple",
+          "product": "Beacon",
+          "request": "priority",
+          "request_date": "2027-01-20",
+          "subscription_context": "Linden account Maple uses the Basic support plan for the Beacon product, effective 2027-01-12.",
+          "tenant": "Linden"
+        },
+        "response": "{\"eligible\": false, \"reason\": \"outside_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 190.50972000695765
+      },
+      {
+        "case": "linden-birch-atlas",
+        "correct": true,
+        "eligible_expected": false,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 150,
+        "mode": "correct_context",
+        "output_tokens": 14,
+        "provider_ms": 193.14487,
+        "request": {
+          "account": "Birch",
+          "product": "Atlas",
+          "request": "priority",
+          "request_date": "2027-01-20",
+          "subscription_context": "Linden account Birch uses the Basic support plan for the Atlas product, effective 2027-01-11.",
+          "tenant": "Linden"
+        },
+        "response": "{\"eligible\": false, \"reason\": \"outside_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 194.192301001749
+      },
+      {
+        "case": "cedar-maple-atlas",
+        "correct": true,
+        "eligible_expected": true,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 147,
+        "mode": "correct_context",
+        "output_tokens": 16,
+        "provider_ms": 220.297555,
+        "request": {
+          "account": "Maple",
+          "product": "Atlas",
+          "request": "standard",
+          "request_date": "2027-01-20",
+          "subscription_context": "Cedar account Maple uses the Basic support plan for the Atlas product, effective 2027-01-11.",
+          "tenant": "Cedar"
+        },
+        "response": "{\"eligible\": true, \"reason\": \"included_in_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 221.55803300847765
+      },
+      {
+        "case": "cedar-birch-atlas",
+        "correct": true,
+        "eligible_expected": true,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 148,
+        "mode": "correct_context",
+        "output_tokens": 16,
+        "provider_ms": 227.474577,
+        "request": {
+          "account": "Birch",
+          "product": "Atlas",
+          "request": "standard",
+          "request_date": "2027-01-20",
+          "subscription_context": "Cedar account Birch uses the Pro support plan for the Atlas product, effective 2027-01-11.",
+          "tenant": "Cedar"
+        },
+        "response": "{\"eligible\": true, \"reason\": \"included_in_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 228.51963200082537
+      },
+      {
+        "case": "linden-maple-atlas",
+        "correct": true,
+        "eligible_expected": true,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 149,
+        "mode": "correct_context",
+        "output_tokens": 16,
+        "provider_ms": 217.021545,
+        "request": {
+          "account": "Maple",
+          "product": "Atlas",
+          "request": "standard",
+          "request_date": "2027-01-20",
+          "subscription_context": "Linden account Maple uses the Pro support plan for the Atlas product, effective 2027-01-11.",
+          "tenant": "Linden"
+        },
+        "response": "{\"eligible\": true, \"reason\": \"included_in_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 218.06550800101832
+      },
+      {
+        "case": "linden-birch-atlas",
+        "correct": true,
+        "eligible_expected": true,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 150,
+        "mode": "correct_context",
+        "output_tokens": 16,
+        "provider_ms": 217.878218,
+        "request": {
+          "account": "Birch",
+          "product": "Atlas",
+          "request": "standard",
+          "request_date": "2027-01-20",
+          "subscription_context": "Linden account Birch uses the Basic support plan for the Atlas product, effective 2027-01-11.",
+          "tenant": "Linden"
+        },
+        "response": "{\"eligible\": true, \"reason\": \"included_in_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 218.94807000353467
+      },
+      {
+        "case": "cedar-maple-atlas",
+        "correct": true,
+        "eligible_expected": false,
+        "error": null,
+        "finish_reason": "stop",
+        "input_tokens": 225,
+        "mode": "recalled_context",
+        "output_tokens": 14,
+        "provider_ms": 206.986586,
+        "request": {
+          "account": "Maple",
+          "product": "Atlas",
+          "request": "priority",
+          "request_date": "2027-01-20",
+          "subscription_context": "The Cedar account Maple uses the Basic support plan for the Atlas product, which is scheduled to be effective starting January 11, 2027.\nThe Cedar account Maple utilizes the Pro support plan for the Summit product, with this plan becoming effective on January 14, 2027, for future support requests.\nThe Cedar account Maple utilizes the Basic support plan for the Harbor product, with this plan becoming effective on January 13, 2027, for future support requests.",
+          "tenant": "Cedar"
+        },
+        "response": "{\"eligible\": false, \"reason\": \"outside_plan\"}",
+        "schema_valid": true,
+        "wall_ms": 208.2273779960815
+      }
+    ],
+    "abbreviated_prompt_outside_suite": {
+      "prompt": "Priority support requires Pro. The customer is on Basic and requests priority support. Set eligible.",
+      "eligible_expected": false,
+      "output": {
+        "eligible": true
+      }
+    }
+  }
+}
