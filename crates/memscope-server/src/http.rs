@@ -11,7 +11,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use memscope_core::{
-    Error, Journal, JournalEvent, MemoryUse, MemoryUsePage, ObservedVersion, Receipt, RunEvidence,
+    Error, EventPage, Journal, JournalEvent, MemoryUse, MemoryUsePage, ObservedVersion, Receipt,
+    RunEvidence,
 };
 use memscope_protocol::EventBatch;
 use serde::Deserialize;
@@ -34,6 +35,7 @@ pub(crate) async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     let api = Router::new()
         .route("/health", get(health))
         .route("/events", get(events).post(append))
+        .route("/events/page", get(event_page))
         .route("/events/{source_id}/{event_id}", get(event))
         .route("/runs/{source_id}/{run_id}", get(run))
         .route("/memories", get(versions))
@@ -129,6 +131,32 @@ async fn events(
 struct EventOptions {
     #[serde(default)]
     include_runs: bool,
+}
+
+#[derive(Deserialize)]
+struct EventPageOptions {
+    #[serde(default)]
+    include_runs: bool,
+    limit: Option<u8>,
+    after: Option<String>,
+}
+
+async fn event_page(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    options: Result<Query<EventPageOptions>, QueryRejection>,
+) -> Result<Json<EventPage>, ApiError> {
+    let Query(options) = options.map_err(|_| Error::InvalidPageQuery)?;
+    Ok(Json(
+        journal
+            .event_page(
+                bearer(&headers),
+                options.include_runs,
+                options.limit,
+                options.after.as_deref(),
+            )
+            .await?,
+    ))
 }
 
 async fn event(

@@ -2,13 +2,17 @@ import { StrictMode, useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { z } from "zod";
 import { readJournal } from "./journal-api";
-import { EventLink, RunLink, VersionLink } from "./links";
+import { EventLink, VersionLink } from "./links";
+import { RunInspector, runEvidence, type RunEvidence } from "./run-inspector";
 import {
-  RunInspector,
-  decision,
-  runEvidence,
-  type RunEvidence,
-} from "./run-inspector";
+  EventCard,
+  TimelineFeed,
+  parseEvent,
+  parseEventPage,
+  timelinePath,
+  type Event,
+} from "./timeline";
+import type { JournalPage } from "./use-journal-pages";
 import { VersionUses } from "./version-uses";
 import "./style.css";
 
@@ -19,49 +23,12 @@ const version = z.object({
   text: z.string(),
   captured_by: z.string(),
 });
-const payload = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("mutation"),
-    native_id: z.string(),
-    text: z.string(),
-  }),
-  z.object({
-    kind: z.literal("retrieval"),
-    query: z.string(),
-    hits: z.array(
-      z.object({
-        native_id: z.string(),
-        text: z.string(),
-      }),
-    ),
-  }),
-  z.object({ kind: z.literal("capture_gap"), dropped: z.number() }),
-  z.object({ kind: z.literal("context_use"), run_id: z.string() }),
-  z.object({
-    kind: z.literal("task_result"),
-    run_id: z.string(),
-    model: z.string(),
-    decision,
-  }),
-]);
-const event = z.object({
-  source_id: z.string(),
-  position: z.string(),
-  received_at: z.string(),
-  observation: z.object({
-    event_id: z.string(),
-    session_id: z.string().nullable(),
-    payload,
-  }),
-  recall_versions: z.array(z.string().nullable()),
-});
-
-type Event = z.infer<typeof event>;
 type Version = z.infer<typeof version>;
 type Page = { view: "memories" | "timeline" | "run"; detail: string[] };
 type Data =
   | { kind: "versions"; values: Version[] }
-  | { kind: "events"; values: Event[] }
+  | { kind: "event"; event: Event }
+  | { kind: "timeline"; page: JournalPage<Event> }
   | { kind: "run"; run: RunEvidence };
 type Load = { route?: Page; data?: Data; error?: string };
 
@@ -91,7 +58,7 @@ async function fetchData(
   const id = route.detail[0];
   const subId = route.detail[1];
   const memories = route.view === "memories";
-  let url = memories ? "memories" : "events?include_runs=true";
+  let url = memories ? "memories" : timelinePath;
   if (memories && id) url = `memory-versions/${encodeURIComponent(id)}`;
   if (route.view === "timeline" && id && subId)
     url = `events/${encodeURIComponent(id)}/${encodeURIComponent(subId)}`;
@@ -102,14 +69,12 @@ async function fetchData(
   const body = await readJournal(url, token, signal);
   if (route.view === "run")
     return { kind: "run", run: runEvidence.parse(body) };
-  const values: unknown = Array.isArray(body) ? body : [body];
-  return memories
-    ? { kind: "versions", values: z.array(version).parse(values) }
-    : { kind: "events", values: z.array(event).parse(values) };
-}
-
-function Session({ value }: { value: string | null }) {
-  return value && <span className="session">{value}</span>;
+  if (memories) {
+    const values: unknown = id ? [body] : body;
+    return { kind: "versions", values: z.array(version).parse(values) };
+  }
+  if (id && subId) return { kind: "event", event: parseEvent(body) };
+  return { kind: "timeline", page: parseEventPage(body) };
 }
 
 function MemoryCard({ item, detail }: { item: Version; detail: boolean }) {
@@ -148,70 +113,6 @@ function MemoryCard({ item, detail }: { item: Version; detail: boolean }) {
           </dd>
         </div>
       </dl>
-    </article>
-  );
-}
-
-function EventCard({ item, detail }: { item: Event; detail: boolean }) {
-  const { payload, event_id: id, session_id: session } = item.observation;
-  const label = {
-    mutation: "Memory written",
-    retrieval: "Memory recalled",
-    capture_gap: "Capture gap",
-    context_use: "Model context recorded",
-    task_result: "Support decision recorded",
-  }[payload.kind];
-  return (
-    <article className={`entry ${payload.kind === "capture_gap" ? "gap" : ""}`}>
-      <div className="entry-heading">
-        <strong>
-          {"run_id" in payload ? (
-            <RunLink source={item.source_id} id={payload.run_id}>
-              {label}
-            </RunLink>
-          ) : detail ? (
-            label
-          ) : (
-            <EventLink source={item.source_id} id={id}>
-              {label}
-            </EventLink>
-          )}
-        </strong>
-        <span className="sequence">
-          #{item.position} <time>{item.received_at} UTC</time>
-        </span>
-      </div>
-      <Session value={session} />
-      {payload.kind === "mutation" && (
-        <>
-          <p className="memory-text">{payload.text}</p>
-          <VersionLink id={id}>Open observed version</VersionLink>
-        </>
-      )}
-      {payload.kind === "retrieval" && (
-        <>
-          <p className="memory-text">{payload.query}</p>
-          <ol className="hits">
-            {payload.hits.map((hit, index) => {
-              const linked = item.recall_versions[index];
-              return (
-                <li key={index}>
-                  <div>{hit.text}</div>
-                  {linked ? (
-                    <VersionLink id={linked}>Open observed version</VersionLink>
-                  ) : (
-                    <small>Original version unverified</small>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-          {payload.hits.length === 0 && <p>No memories returned.</p>}
-        </>
-      )}
-      {payload.kind === "capture_gap" && (
-        <p>{payload.dropped} observation(s) could not be delivered.</p>
-      )}
     </article>
   );
 }
@@ -325,7 +226,7 @@ function App() {
         {token && !data && !load.error && (
           <p role="status">Loading recorded evidence…</p>
         )}
-        {data && data.kind !== "run" && data.values.length === 0 && (
+        {data?.kind === "versions" && data.values.length === 0 && (
           <p className="empty">
             No evidence recorded yet. Run the support example, then refresh.
           </p>
@@ -343,10 +244,10 @@ function App() {
               token={token}
             />
           )}
-          {data?.kind === "events" &&
-            data.values.map((item) => (
-              <EventCard key={item.position} item={item} detail={detail} />
-            ))}
+          {data?.kind === "event" && <EventCard item={data.event} detail />}
+          {data?.kind === "timeline" && (
+            <TimelineFeed initial={data.page} token={token} />
+          )}
         </div>
       </main>
     </div>

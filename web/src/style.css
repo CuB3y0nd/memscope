@@ -158,6 +158,9 @@ input {
 .uses-pagination {
   margin-top: 0.75rem;
 }
+.timeline-pagination {
+  justify-self: start;
+}
 .entry-heading {
   display: flex;
   justify-content: space-between;

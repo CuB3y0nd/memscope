@@ -53,6 +53,12 @@ Git ignores `.env` and its variants. Keep the file for local settings. The launc
 
 The inspector indicates missing context, missing outcomes, and unverified links. The API serves the same evidence at `GET /v1/runs/{source_id}/{run_id}` with the read token. Use `GET /v1/events?include_runs=true` to list context and result observations in the Timeline feed. The default event feed retains the original observation kinds.
 
+## Browse a fixed Timeline
+
+Open **Timeline** and select **Load older events** when the button appears. The Timeline keeps the Journal boundary from the first page, including which historical versions were available to resolve recalls. Select **Refresh** to open a new history and see events and links that arrived later.
+
+Use `GET /v1/events/page?include_runs=true` with the read token for the same history. The first request accepts `limit` from 1 to 100 and defaults to 20. Continue with the returned `next_cursor` as `after` and use the same `include_runs` setting. The `through` field gives the inclusive Journal position as a decimal string. Open a fresh Timeline after a server restart.
+
 ## Find where a version was used
 
 1. Under **Memories**, select the Basic memory's version.

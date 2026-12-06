@@ -1,8 +1,10 @@
 //! Authorized operations on the local observation Journal.
 
 mod cursors;
+mod events;
 mod runs;
 
+pub use events::{EventPage, JournalEvent};
 pub use runs::{MemoryUse, MemoryUsePage, RunContext, RunEvidence, RunResult, VerifiedRecall};
 
 use memscope_protocol::{EventBatch, Observation, ObservationEvent};
@@ -56,21 +58,6 @@ pub struct Receipt {
     pub event_id: String,
     /// Journal position encoded as a decimal string.
     pub position: String,
-}
-
-/// A persisted observation and the versions resolved for its recall slots.
-#[derive(Serialize)]
-pub struct JournalEvent {
-    /// Registered source that reported the event.
-    pub source_id: String,
-    /// Journal position encoded as a decimal string.
-    pub position: String,
-    /// UTC server receipt time.
-    pub received_at: String,
-    /// The stored observation.
-    pub observation: Observation,
-    /// An immutable version per recall slot when its provenance is verified.
-    pub recall_versions: Vec<Option<String>>,
 }
 
 /// One immutable observed version of a native memory.
@@ -205,53 +192,6 @@ impl Journal {
             .await?;
         transaction.commit().await?;
         Ok(receipts)
-    }
-
-    /// Reads up to 100 recent events, or an exact event when an ID is specified.
-    ///
-    /// Callers opt into run observations to receive the extended event vocabulary.
-    ///
-    /// # Errors
-    /// Rejects an unauthorized caller and reports storage failure.
-    pub async fn events(
-        &self,
-        token: &str,
-        reference: Option<(&str, &str)>,
-        include_runs: bool,
-    ) -> Result<Vec<JournalEvent>, Error> {
-        authorize(token, &self.read_token)?;
-        let id = match reference {
-            Some((SOURCE, id)) => Some(id),
-            Some(_) => return Err(Error::NotFound),
-            None => None,
-        };
-        let rows = sqlx::query(
-            r"SELECT e.source_id, e.position::text AS position, e.observation,
-                     to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS received_at,
-                     COALESCE((SELECT jsonb_agg(v.version_id ORDER BY hit.ordinality)
-                         FROM jsonb_array_elements(COALESCE(e.observation #> '{payload,hits}', '[]'))
-                              WITH ORDINALITY AS hit(value, ordinality)
-                         LEFT JOIN memory_versions v ON v.source_id = e.source_id
-                              AND v.version_id = hit.value ->> 'mutation_event_id'
-                              AND v.native_id = hit.value ->> 'native_id'
-                              AND v.body = hit.value ->> 'text'), '[]') AS recall_versions
-                FROM (SELECT * FROM journal_events WHERE source_id = $1
-                      AND ($2::text IS NULL OR event_id = $2)
-                      AND ($3 OR run_id IS NULL)
-                      ORDER BY position DESC LIMIT 100) e
-                ORDER BY e.position DESC",
-        ).bind(SOURCE).bind(id).bind(include_runs).fetch_all(&self.pool).await?;
-        rows.into_iter()
-            .map(|row| {
-                Ok(JournalEvent {
-                    source_id: row.try_get("source_id")?,
-                    position: row.try_get("position")?,
-                    received_at: row.try_get("received_at")?,
-                    observation: serde_json::from_value(row.try_get("observation")?)?,
-                    recall_versions: serde_json::from_value(row.try_get("recall_versions")?)?,
-                })
-            })
-            .collect()
     }
 
     /// Reads recent observed versions, or the version with the given exact ID.

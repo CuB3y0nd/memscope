@@ -1,0 +1,160 @@
+"""Verify Timeline pages against committed events and independently known positions."""
+
+import copy
+import json
+import uuid
+from urllib.parse import urlencode
+
+from smoke import FIXTURE, INGEST_TOKEN, READ_TOKEN, request
+
+
+def submit(events, schema_version=1):
+    """Store observations through the registered ingest credential."""
+    return request(
+        "events", token=INGEST_TOKEN, events=events, schema_version=schema_version
+    )
+
+
+def page(*, status=200, token=READ_TOKEN, **params):
+    """Read one page of the authorized Journal history."""
+    return request(f"events/page?{urlencode(params)}", status, token=token)
+
+
+def event_ids(result):
+    """Return observation identities in Timeline order."""
+    return [event["observation"]["event_id"] for event in result["events"]]
+
+
+def fixed_history():
+    """Check later writes, late recall bindings, filter scopes, and empty pages."""
+    assert page() == {"events": [], "through": "0", "next_cursor": None}
+    page(status=401, token=None)
+    page(status=401, token=INGEST_TOKEN)
+
+    write, recall, gap = json.loads(FIXTURE.read_text())["events"]
+    recall["payload"]["hits"].append(copy.deepcopy(recall["payload"]["hits"][0]))
+    context, result = json.loads(
+        FIXTURE.with_name("run-observations.json").read_text()
+    )["events"]
+    assert [r["position"] for r in submit([gap, recall])] == ["1", "2"]
+    assert [r["position"] for r in submit([context, result], schema_version=2)] == [
+        "3",
+        "4",
+    ]
+
+    first = page(limit=2, include_runs="true")
+    assert first["through"] == "4"
+    assert event_ids(first) == [result["event_id"], context["event_id"]]
+    cursor = first["next_cursor"]
+    assert cursor
+    before_write = page(after=cursor, include_runs="true")
+    assert before_write["through"] == "4"
+    assert before_write["next_cursor"] is None
+    assert event_ids(before_write) == [recall["event_id"], gap["event_id"]]
+    assert before_write["events"][0]["recall_versions"] == [None, None, None]
+
+    assert [r["position"] for r in submit([write, recall])] == ["5", "2"]
+    assert page(after=cursor, include_runs="true") == before_write
+    refreshed = page(limit=5, include_runs="true")
+    assert refreshed["through"] == "5"
+    assert refreshed["next_cursor"] is None
+    assert event_ids(refreshed) == [
+        write["event_id"],
+        result["event_id"],
+        context["event_id"],
+        recall["event_id"],
+        gap["event_id"],
+    ]
+    assert refreshed["events"][3]["recall_versions"] == [
+        write["event_id"],
+        None,
+        write["event_id"],
+    ]
+
+    old_reader = page(limit=3)
+    assert old_reader["next_cursor"] is None
+    assert event_ids(old_reader) == [
+        write["event_id"],
+        recall["event_id"],
+        gap["event_id"],
+    ]
+    assert request("events", token=READ_TOKEN) == old_reader["events"]
+    assert request(f"events/support-demo/{recall['event_id']}", token=READ_TOKEN)[
+        "recall_versions"
+    ] == [write["event_id"], None, write["event_id"]]
+
+    assert page(status=400, after=cursor)["error"] == "invalid_cursor"
+    assert (
+        page(status=400, after=cursor, limit=1, include_runs="true")["error"]
+        == "invalid_cursor"
+    )
+    tampered = ("A" if cursor[0] != "A" else "B") + cursor[1:]
+    for bad in ("", "bad+", tampered, "A" * 1024):
+        assert (
+            page(status=400, after=bad, include_runs="true")["error"]
+            == "invalid_cursor"
+        )
+    for limit in (0, 101, 256, -1, "two"):
+        page(status=400, limit=limit, include_runs="true")
+    assert (
+        request("events/page?limit=1&limit=2", 400, token=READ_TOKEN)["error"]
+        == "invalid_page_query"
+    )
+    assert page(status=400, include_runs="unknown")["error"] == "invalid_page_query"
+    page(status=401, token=INGEST_TOKEN, after=cursor, include_runs="true")
+    return write, context, gap
+
+
+def bounded_walk(write, context, gap):
+    """Traverse more than 100 rows and isolate cursor query shapes."""
+    other_context = copy.deepcopy(context)
+    other_context["event_id"] = str(uuid.uuid4())
+    other_context["payload"]["run_id"] = str(uuid.uuid4())
+    submit([other_context], schema_version=2)
+    uses_path = f"memory-versions/{write['event_id']}/uses/page"
+    uses_cursor = request(f"{uses_path}?limit=1", token=READ_TOKEN)["next_cursor"]
+    assert uses_cursor
+    assert (
+        page(status=400, after=uses_cursor, include_runs="true")["error"]
+        == "invalid_cursor"
+    )
+
+    observed = {}
+    filler = [{**gap, "event_id": str(uuid.uuid4())} for _ in range(101)]
+    for index in range(0, len(filler), 25):
+        for receipt in submit(filler[index : index + 25]):
+            observed[receipt["event_id"]] = int(receipt["position"])
+
+    initial = page(limit=100, include_runs="true")
+    cursor = initial["next_cursor"]
+    assert cursor
+    assert (
+        request(f"{uses_path}?{urlencode({'after': cursor})}", 400, token=READ_TOKEN)[
+            "error"
+        ]
+        == "invalid_cursor"
+    )
+    newest = sorted(observed, key=observed.__getitem__, reverse=True)
+    assert event_ids(initial) == newest[:100]
+    older = page(after=cursor, include_runs="true")
+    assert older["through"] == initial["through"]
+    assert older["next_cursor"] is None
+    assert event_ids(older)[0] == newest[100]
+    combined = initial["events"] + older["events"]
+    assert len(combined) == len({e["observation"]["event_id"] for e in combined}) == 107
+    assert [int(e["position"]) for e in combined] == list(range(107, 0, -1))
+    assert len(page(include_runs="true")["events"]) == 20
+
+    filtered = page(limit=2)
+    assert filtered["next_cursor"]
+    assert (
+        page(status=400, after=filtered["next_cursor"], include_runs="true")["error"]
+        == "invalid_cursor"
+    )
+    print(
+        "Timeline paging passed: 107 events, fixed boundaries, late links, scope binding, stable order, and authorization."
+    )
+
+
+if __name__ == "__main__":
+    bounded_walk(*fixed_history())

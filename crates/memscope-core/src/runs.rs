@@ -4,7 +4,7 @@ use memscope_protocol::{Observation, ObservationEvent, SupportDecision};
 use serde::Serialize;
 use sqlx::Row;
 
-use crate::cursors::{Cursor, MAX_PAGE_SIZE};
+use crate::cursors::{Cursor, CursorScope, MAX_PAGE_SIZE, PageRequest};
 use crate::{Error, Journal, SOURCE, authorize};
 
 /// The recorded evidence for one task within a registered source.
@@ -181,37 +181,14 @@ impl Journal {
         after: Option<&str>,
     ) -> Result<MemoryUsePage, Error> {
         authorize(token, &self.read_token)?;
-        if limit.is_some_and(|value| !(1..=MAX_PAGE_SIZE).contains(&value)) {
-            return Err(Error::InvalidPageSize);
-        }
-        let cursor = after
-            .map(|cursor| Cursor::decode(cursor, &self.cursor_key, id))
-            .transpose()?;
-        let limit = match cursor.as_ref() {
-            Some(cursor) if limit.is_none_or(|value| cursor.limit == value) => cursor.limit,
-            Some(_) => return Err(Error::InvalidCursor),
-            None => limit.unwrap_or(20),
-        };
-        let (through, mut rows) = self
-            .read_memory_uses(id, cursor.as_ref(), i64::from(limit) + 1)
+        let scope = CursorScope::MemoryUses(id);
+        let page = PageRequest::open(&self.cursor_key, scope, limit, after)?;
+        let (through, rows) = self
+            .read_memory_uses(id, page.cursor(), page.fetch_count())
             .await?;
-        let next_cursor = if rows.len() > usize::from(limit) {
-            rows.truncate(usize::from(limit));
-            rows.last()
-                .map(|(position, _)| {
-                    Cursor {
-                        through,
-                        before: *position,
-                        limit,
-                    }
-                    .encode(&self.cursor_key, id)
-                })
-                .transpose()?
-        } else {
-            None
-        };
+        let (uses, next_cursor) = page.finish(rows, through, &self.cursor_key, scope)?;
         Ok(MemoryUsePage {
-            uses: rows.into_iter().map(|(_, item)| item).collect(),
+            uses,
             through: through.to_string(),
             next_cursor,
         })

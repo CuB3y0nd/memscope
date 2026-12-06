@@ -1,4 +1,4 @@
-//! Authenticated continuation tokens for historical memory uses.
+//! Authenticated continuation tokens for historical Journal reads.
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use hmac::{KeyInit, Mac, SimpleHmac};
@@ -16,18 +16,85 @@ pub(super) struct Cursor {
     pub limit: u8,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum CursorScope<'a> {
+    MemoryUses(&'a str),
+    Timeline { include_runs: bool },
+}
+
+pub(super) struct PageRequest {
+    cursor: Option<Cursor>,
+    limit: u8,
+}
+
+impl PageRequest {
+    pub fn open(
+        key: &[u8; 32],
+        scope: CursorScope<'_>,
+        limit: Option<u8>,
+        after: Option<&str>,
+    ) -> Result<Self, Error> {
+        if limit.is_some_and(|value| !(1..=MAX_PAGE_SIZE).contains(&value)) {
+            return Err(Error::InvalidPageSize);
+        }
+        let cursor = after
+            .map(|token| Cursor::decode(token, key, scope))
+            .transpose()?;
+        let limit = match cursor.as_ref() {
+            Some(cursor) if limit.is_none_or(|value| cursor.limit == value) => cursor.limit,
+            Some(_) => return Err(Error::InvalidCursor),
+            None => limit.unwrap_or(20),
+        };
+        Ok(Self { cursor, limit })
+    }
+
+    pub fn cursor(&self) -> Option<&Cursor> {
+        self.cursor.as_ref()
+    }
+
+    pub fn fetch_count(&self) -> i64 {
+        i64::from(self.limit) + 1
+    }
+
+    pub fn finish<T>(
+        &self,
+        mut rows: Vec<(i64, T)>,
+        through: i64,
+        key: &[u8; 32],
+        scope: CursorScope<'_>,
+    ) -> Result<(Vec<T>, Option<String>), Error> {
+        let limit = usize::from(self.limit);
+        let next = if rows.len() > limit {
+            rows.truncate(limit);
+            rows.last()
+                .map(|(position, _)| {
+                    Cursor {
+                        through,
+                        before: *position,
+                        limit: self.limit,
+                    }
+                    .encode(key, scope)
+                })
+                .transpose()?
+        } else {
+            None
+        };
+        Ok((rows.into_iter().map(|(_, item)| item).collect(), next))
+    }
+}
+
 impl Cursor {
-    pub fn encode(&self, key: &[u8; 32], version: &str) -> Result<String, Error> {
+    fn encode(&self, key: &[u8; 32], scope: CursorScope<'_>) -> Result<String, Error> {
         let mut payload = Vec::with_capacity(PAYLOAD_LEN + TAG_LEN);
         payload.extend_from_slice(&self.through.to_be_bytes());
         payload.extend_from_slice(&self.before.to_be_bytes());
         payload.push(self.limit);
-        let tag = signature(key, version, &payload)?.finalize().into_bytes();
+        let tag = signature(key, scope, &payload)?.finalize().into_bytes();
         payload.extend_from_slice(&tag);
         Ok(URL_SAFE_NO_PAD.encode(payload))
     }
 
-    pub fn decode(token: &str, key: &[u8; 32], version: &str) -> Result<Self, Error> {
+    fn decode(token: &str, key: &[u8; 32], scope: CursorScope<'_>) -> Result<Self, Error> {
         if token.len() != ((PAYLOAD_LEN + TAG_LEN) * 8).div_ceil(6) {
             return Err(Error::InvalidCursor);
         }
@@ -38,7 +105,7 @@ impl Cursor {
             return Err(Error::InvalidCursor);
         }
         let (payload, tag) = bytes.split_at(PAYLOAD_LEN);
-        signature(key, version, payload)?
+        signature(key, scope, payload)?
             .verify_slice(tag)
             .map_err(|_| Error::InvalidCursor)?;
 
@@ -61,12 +128,24 @@ impl Cursor {
     }
 }
 
-fn signature(key: &[u8; 32], version: &str, payload: &[u8]) -> Result<SimpleHmac<Sha256>, Error> {
+fn signature(
+    key: &[u8; 32],
+    scope: CursorScope<'_>,
+    payload: &[u8],
+) -> Result<SimpleHmac<Sha256>, Error> {
     let mut mac = SimpleHmac::new_from_slice(key).map_err(|_| Error::InvalidCursor)?;
-    mac.update(b"memory-uses-page\0");
     mac.update(SOURCE.as_bytes());
     mac.update(b"\0");
-    mac.update(version.as_bytes());
+    match scope {
+        CursorScope::MemoryUses(version) => {
+            mac.update(b"memory-uses\0");
+            mac.update(version.as_bytes());
+        }
+        CursorScope::Timeline { include_runs } => {
+            mac.update(b"timeline\0");
+            mac.update(&[u8::from(include_runs)]);
+        }
+    }
     mac.update(b"\0");
     mac.update(payload);
     Ok(mac)
@@ -74,7 +153,7 @@ fn signature(key: &[u8; 32], version: &str, payload: &[u8]) -> Result<SimpleHmac
 
 #[cfg(test)]
 mod tests {
-    use super::{Cursor, Error};
+    use super::{Cursor, CursorScope, Error};
 
     #[test]
     fn continuation_preserves_bigint_boundaries_and_requires_the_original_scope() {
@@ -84,17 +163,18 @@ mod tests {
             before: (1 << 53) + 1,
             limit: 100,
         };
-        let token = cursor.encode(&key, "version").expect("cursor encodes");
-        let decoded = Cursor::decode(&token, &key, "version").expect("cursor decodes");
+        let scope = CursorScope::MemoryUses("version");
+        let token = cursor.encode(&key, scope).expect("cursor encodes");
+        let decoded = Cursor::decode(&token, &key, scope).expect("cursor decodes");
         assert_eq!(decoded.through, i64::MAX);
         assert_eq!(decoded.before, (1 << 53) + 1);
         assert_eq!(decoded.limit, 100);
         assert!(matches!(
-            Cursor::decode(&token, &[42; 32], "version"),
+            Cursor::decode(&token, &[42; 32], scope),
             Err(Error::InvalidCursor)
         ));
         assert!(matches!(
-            Cursor::decode(&token, &key, "another"),
+            Cursor::decode(&token, &key, CursorScope::MemoryUses("another")),
             Err(Error::InvalidCursor)
         ));
     }
@@ -102,16 +182,17 @@ mod tests {
     #[test]
     fn reject_a_signed_cursor_with_impossible_positions_or_page_size() {
         let key = [43; 32];
+        let scope = CursorScope::Timeline { include_runs: true };
         for (through, before, limit) in [(0, 1, 1), (5, 0, 1), (5, 6, 1), (5, 5, 0), (5, 5, 101)] {
             let token = Cursor {
                 through,
                 before,
                 limit,
             }
-            .encode(&key, "version")
+            .encode(&key, scope)
             .expect("cursor encodes");
             assert!(matches!(
-                Cursor::decode(&token, &key, "version"),
+                Cursor::decode(&token, &key, scope),
                 Err(Error::InvalidCursor)
             ));
         }
