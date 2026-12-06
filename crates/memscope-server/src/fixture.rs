@@ -30,6 +30,12 @@ struct Inspection<'a> {
     captured_content: Option<&'a Value>,
 }
 
+/// Writes the exact version selected by a JSON `MemoryRef` and any captured content to stdout.
+///
+/// # Errors
+///
+/// Returns an error if the fixture or reference is invalid, the selected version or referenced
+/// content object is missing, references conflict, or reading or writing fails.
 pub(crate) fn inspect_memory(path: &Path, reference: &str) -> Result<(), Box<dyn Error>> {
     let reference: MemoryRef = serde_json::from_str(reference)?;
     let fixture: Fixture = serde_json::from_slice(&fs::read(path)?)?;

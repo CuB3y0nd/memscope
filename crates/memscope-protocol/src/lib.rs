@@ -87,7 +87,7 @@ pub struct EventRef {
 pub struct MemoryVersion {
     /// Immutable reference that identifies this observation.
     pub reference: MemoryRef,
-    /// Availability of the observed content.
+    /// Content state at the observation boundary.
     pub content: CapturedContent,
     /// Reference to the event at which the version was captured.
     pub captured_by: EventRef,
