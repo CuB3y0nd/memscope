@@ -6,7 +6,7 @@ The source code, dependency pins, and measured results live in this repository. 
 
 ## Prepare the runtime
 
-- Use Python 3.14.10 and install the frozen dependencies with `uv pip sync`.
+- Install [uv](https://docs.astral.sh/uv/). The project pins Python 3.14.10 and records the trial's dependencies in `uv.lock`.
 - Download the Linux x86-64 archive for Qdrant 1.20.3. Verify SHA-256 `9d81bf527fdb7e4c95b18f30f96237d70d5625719ec4d6511f1a45019a1bcea9` before extracting the executable. [Qdrant 1.20.3 release](https://github.com/qdrant/qdrant/releases/tag/v1.20.3)
 - Use Ollama 0.40.19 with a separate model directory and an available loopback port. Start the local server in a separate terminal. Replace `MODEL_DIR` with the absolute path to the model cache.
 
@@ -54,12 +54,10 @@ Restart the dedicated Ollama server. Check that `/api/tags` reports the measured
 
 ## Reproduce the measured configuration
 
-From this directory, replace `VENV_DIR` with the absolute path for the disposable Python environment. Replace `QDRANT_BINARY` with the absolute path to the verified executable. Choose a fresh directory for `NEW_RESULTS_DIR`.
+From this directory, replace `QDRANT_BINARY` with the absolute path to the verified executable. Choose a fresh directory for `NEW_RESULTS_DIR`. The script prepares its Python environment with `uv sync --locked`.
 
 ```sh
-uv venv --python 3.14.10 VENV_DIR
-uv pip sync --python VENV_DIR/bin/python requirements.txt
-PREFLIGHT_PYTHON=VENV_DIR/bin/python PREFLIGHT_QDRANT_BIN=QDRANT_BINARY \
+PREFLIGHT_QDRANT_BIN=QDRANT_BINARY \
   PREFLIGHT_EXTRACTION_MODEL=gemma4:e4b-it-qat \
   PREFLIGHT_EMBEDDING_MODEL=all-minilm:22m PREFLIGHT_EMBEDDING_DIMS=384 \
   PREFLIGHT_DECISION_MODEL=gemma4:e4b-it-qat PREFLIGHT_EXTRACTION_MAX_TOKENS=1024 \
@@ -81,13 +79,14 @@ Compare the formal counts with the MemScope preflight thresholds. Keep schema va
 
 ## Reproduce the capture-boundary check
 
-Run against the same local Ollama configuration and dependencies. The program starts a disposable Qdrant process and removes its stores afterward. Use the same absolute paths for `VENV_DIR` and `QDRANT_BINARY` as in the model run.
+Run from this directory against the same local Ollama configuration. The program starts a disposable Qdrant process and removes its stores afterward. Use the same `QDRANT_BINARY` as in the model run.
 
 ```sh
+uv sync --locked
 env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY \
   -u http_proxy -u https_proxy -u all_proxy \
   NO_PROXY=127.0.0.1 MEM0_TELEMETRY=false MEM0_DIR=SCRATCH_MEM0_DIR \
-  VENV_DIR/bin/python capture.py --qdrant-bin QDRANT_BINARY \
+  uv run --locked --no-sync --no-env-file python capture.py --qdrant-bin QDRANT_BINARY \
   --ollama-port 11538 --output CAPTURE_RESULTS_JSON
 ```
 

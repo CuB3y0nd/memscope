@@ -1,7 +1,7 @@
 /target/
 /web/dist/
 /web/node_modules/
-/examples/customer-support/.venv/
+.venv/
 __pycache__/
 .env
 .env.*

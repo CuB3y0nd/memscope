@@ -4,9 +4,10 @@ set -eu
 
 test "$#" = 1 || { printf '%s\n' "Usage: $0 NEW_RESULTS_DIR" >&2; exit 2; }
 prototype_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+uv_bin=$(command -v uv)
+"$uv_bin" sync --project "$prototype_dir" --locked
 mkdir -m 700 -- "$1"
 results_dir=$(CDPATH= cd -- "$1" && pwd)
-python_bin=${PREFLIGHT_PYTHON:-python3}
 ollama_port=${PREFLIGHT_OLLAMA_PORT:-11538}
 qdrant_bin=${PREFLIGHT_QDRANT_BIN:-qdrant}
 qdrant_pid=
@@ -30,7 +31,8 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-qdrant_port=$("$python_bin" -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+qdrant_port=$("$uv_bin" run --project "$prototype_dir" --locked --no-sync --no-env-file \
+  python -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 cat > "$results_dir/qdrant.yaml" <<YAML
 storage:
   storage_path: storage
@@ -65,8 +67,9 @@ start_qdrant() {
 }
 
 run_stage() {
-    env -i PATH="$PATH" PYTHONUTF8=1 MEM0_TELEMETRY=false \
-      MEM0_DIR="$results_dir/mem0" "$python_bin" "$prototype_dir/preflight.py" "$1" \
+    env -i PATH="$PATH" PYTHONUTF8=1 MEM0_TELEMETRY=false MEM0_DIR="$results_dir/mem0" \
+      "$uv_bin" run --project "$prototype_dir" --locked --no-sync --no-env-file \
+      python "$prototype_dir/preflight.py" "$1" \
       --results "$results_dir" --ollama-port "$ollama_port" --qdrant-port "$qdrant_port" \
       --extraction-model "${PREFLIGHT_EXTRACTION_MODEL:-qwen3:4b-instruct}" \
       --extraction-max-tokens "${PREFLIGHT_EXTRACTION_MAX_TOKENS:-512}" \
