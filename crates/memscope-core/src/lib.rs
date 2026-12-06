@@ -2,14 +2,15 @@
 
 mod cursors;
 mod events;
+mod memories;
 mod runs;
 
 pub use events::{EventPage, JournalEvent};
+pub use memories::{HeadUncertainty, ObservedHead, ObservedVersion};
 pub use runs::{MemoryUse, MemoryUsePage, RunContext, RunEvidence, RunResult, VerifiedRecall};
 
 use memscope_protocol::{EventBatch, Observation, ObservationEvent};
 use serde::Serialize;
-use sqlx::Row;
 use sqlx::postgres::{PgPool, PgPoolOptions};
 use sqlx::types::Json;
 use subtle::ConstantTimeEq;
@@ -58,21 +59,6 @@ pub struct Receipt {
     pub event_id: String,
     /// Journal position encoded as a decimal string.
     pub position: String,
-}
-
-/// One immutable observed version of a native memory.
-#[derive(Serialize)]
-pub struct ObservedVersion {
-    /// Reporting source.
-    pub source_id: String,
-    /// Immutable version identifier within the local project.
-    pub version_id: String,
-    /// Native identity in the source.
-    pub native_id: String,
-    /// Frozen text observed at the write boundary.
-    pub text: String,
-    /// Source event that captured this version.
-    pub captured_by: String,
 }
 
 /// The single-project Journal used by the local Reference Target.
@@ -192,32 +178,6 @@ impl Journal {
             .await?;
         transaction.commit().await?;
         Ok(receipts)
-    }
-
-    /// Reads recent observed versions, or the version with the given exact ID.
-    ///
-    /// # Errors
-    /// Rejects an unauthorized caller and reports storage failure.
-    pub async fn versions(
-        &self,
-        token: &str,
-        id: Option<&str>,
-    ) -> Result<Vec<ObservedVersion>, Error> {
-        authorize(token, &self.read_token)?;
-        let rows = sqlx::query("SELECT source_id, version_id, native_id, body FROM memory_versions WHERE source_id = $1 AND ($2::text IS NULL OR version_id = $2) ORDER BY position DESC LIMIT 100")
-            .bind(SOURCE).bind(id).fetch_all(&self.pool).await?;
-        rows.into_iter()
-            .map(|row| {
-                let version_id: String = row.try_get("version_id")?;
-                Ok(ObservedVersion {
-                    captured_by: version_id.clone(),
-                    version_id,
-                    source_id: row.try_get("source_id")?,
-                    native_id: row.try_get("native_id")?,
-                    text: row.try_get("body")?,
-                })
-            })
-            .collect()
     }
 }
 

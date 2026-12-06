@@ -1,8 +1,15 @@
-import { StrictMode, useEffect, useState, type FormEvent } from "react";
+import {
+  Fragment,
+  StrictMode,
+  useEffect,
+  useState,
+  type FormEvent,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { z } from "zod";
 import { readJournal } from "./journal-api";
 import { EventLink, VersionLink } from "./links";
+import { ObservedHead } from "./observed-head";
 import { RunInspector, runEvidence, type RunEvidence } from "./run-inspector";
 import {
   EventCard,
@@ -238,11 +245,10 @@ function App() {
               <MemoryCard key={item.version_id} item={item} detail={detail} />
             ))}
           {data?.kind === "versions" && detail && data.values[0] && (
-            <VersionUses
-              key={data.values[0].version_id}
-              id={data.values[0].version_id}
-              token={token}
-            />
+            <Fragment key={data.values[0].version_id}>
+              <ObservedHead version={data.values[0].version_id} token={token} />
+              <VersionUses id={data.values[0].version_id} token={token} />
+            </Fragment>
           )}
           {data?.kind === "event" && <EventCard item={data.event} detail />}
           {data?.kind === "timeline" && (

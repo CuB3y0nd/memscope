@@ -11,8 +11,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use memscope_core::{
-    Error, EventPage, Journal, JournalEvent, MemoryUse, MemoryUsePage, ObservedVersion, Receipt,
-    RunEvidence,
+    Error, EventPage, Journal, JournalEvent, MemoryUse, MemoryUsePage, ObservedHead,
+    ObservedVersion, Receipt, RunEvidence,
 };
 use memscope_protocol::EventBatch;
 use serde::Deserialize;
@@ -40,6 +40,7 @@ pub(crate) async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         .route("/runs/{source_id}/{run_id}", get(run))
         .route("/memories", get(versions))
         .route("/memory-versions/{version_id}", get(version))
+        .route("/memory-versions/{version_id}/head", get(observed_head))
         .route("/memory-versions/{version_id}/uses", get(memory_uses))
         .route(
             "/memory-versions/{version_id}/uses/page",
@@ -209,6 +210,14 @@ async fn memory_uses(
     Path(id): Path<String>,
 ) -> Result<Json<Vec<MemoryUse>>, ApiError> {
     Ok(Json(journal.memory_uses(bearer(&headers), &id).await?))
+}
+
+async fn observed_head(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<ObservedHead>, ApiError> {
+    Ok(Json(journal.observed_head(bearer(&headers), &id).await?))
 }
 
 #[derive(Deserialize)]

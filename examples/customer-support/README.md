@@ -69,6 +69,12 @@ The list shows contexts linked to that exact version by verified evidence. An em
 
 To read these pages programmatically, use `GET /v1/memory-versions/{version_id}/uses/page` with the read token. The first request accepts a `limit` from 1 to 100 and defaults to 20. Continue with `after` set to the returned `next_cursor`. Treat the cursor as opaque. The response's `through` field gives the inclusive Journal position as a decimal string. Open a fresh page after a server restart. The existing `/uses` route returns the most recent 100 uses as an array.
 
+## Read current-state evidence
+
+Open any version under **Memories** and check **Current state**. The historical card shows the exact recorded text and capture. The current-state section shows **Unknown** when the available write observations lack a verified baseline or native write order. You can open each version independently even when the current state is unknown.
+
+Use `GET /v1/memory-versions/{version_id}/head` with the read token to check the same native identity. The response reports `no_verified_baseline` for a single observed write or `unordered_writes` for multiple observed versions.
+
 ## Save the support trace locally
 
 To also save the trace locally, start a demo with a fresh trace path.

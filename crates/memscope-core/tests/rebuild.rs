@@ -125,6 +125,10 @@ async fn history(journal: &Journal) -> Value {
         .memory_uses(READ, BASIC)
         .await
         .expect("read Basic uses");
+    let observed_head = journal
+        .observed_head(READ, BASIC)
+        .await
+        .expect("read current-state evidence");
     let first = journal
         .memory_use_page(READ, BASIC, Some(1), None)
         .await
@@ -145,6 +149,7 @@ async fn history(journal: &Journal) -> Value {
         "original": original, "rejected": rejected, "pending": pending, "uses": uses,
         "use_pages": [first.uses, next.uses], "through": first.through,
         "timeline_pages": [first_events.events, older_events.events],
+        "observed_head": observed_head,
     })
 }
 
@@ -221,6 +226,10 @@ async fn reconstructs_historical_versions_and_verified_uses(pool: PgPool) {
     let expected = history(&journal).await;
     assert_eq!(expected["versions"].as_array().expect("versions").len(), 3);
     assert_eq!(expected["basic"][0]["captured_by"], BASIC);
+    assert_eq!(
+        expected["observed_head"],
+        json!({"status": "unknown", "reason": "unordered_writes"})
+    );
     assert_eq!(
         expected["basic"][0]["text"],
         "Cedar account Maple uses the Basic plan."

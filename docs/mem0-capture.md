@@ -54,3 +54,7 @@ Run the rebuild check from the repository root using Docker Compose and the repo
 The command starts a disposable PostgreSQL instance on an assigned loopback port. It discards the version projection, relationship view, and two related indexes inside the test database. It then replays retained mutation events and reapplies the versioned view and index definitions. The test compares the original events, Journal position, versions, recall order, and verified uses after two rebuilds. It also checks that reopening the Journal rejects a continuation issued before maintenance.
 
 The same procedure reproduced four events, one version, and one verified use in a copy of the real support run. The check covers the local Journal's append-only evidence and the derived state it currently builds.
+
+## Check uncertain current state
+
+The reference Target confirms writes without supplying a trusted native order or current baseline. The workbench displays **Unknown** separately from the exact historical version. The isolated test sent Basic and Pro in both arrival orders and verified both versions by ID. It also tested identical text from separate writes, a retry of the original event, and a version older than the most recent 100. Rebuilding the version projection preserved the current-state result. [Read current-state evidence](../examples/customer-support/README.md#read-current-state-evidence)
