@@ -1,11 +1,11 @@
 //! Scoped reads of the context and result captured for a task.
 
-use memscope_protocol::{Observation, ObservationEvent, SupportDecision};
+use memscope_protocol::{Observation, ObservationEvent, TaskOutput};
 use serde::Serialize;
 use sqlx::Row;
 
 use crate::cursors::{Cursor, CursorScope, MAX_PAGE_SIZE, PageRequest};
-use crate::{Error, Journal, SOURCE, authorize};
+use crate::{Error, Journal, authorize};
 
 /// The recorded evidence for one task within a registered source.
 #[derive(Serialize)]
@@ -22,7 +22,7 @@ pub struct RunEvidence {
     pub result: Option<RunResult>,
 }
 
-/// Subscription text observed at the model client.
+/// Context evidence captured at the model client's request boundary.
 #[derive(Serialize)]
 pub struct RunContext {
     /// Immutable event that captured the fragment.
@@ -44,15 +44,15 @@ pub struct VerifiedRecall {
     pub version_id: Option<String>,
 }
 
-/// Actual structured response recorded for the support task.
+/// Structured output captured from the task model.
 #[derive(Serialize)]
 pub struct RunResult {
     /// Immutable event that captured the response.
     pub event_id: String,
-    /// Model that supplied the response.
+    /// Model identifier reported by the capture producer.
     pub model: String,
-    /// Recorded model decision.
-    pub decision: SupportDecision,
+    /// Structured output in the Target's own vocabulary.
+    pub output: TaskOutput,
 }
 
 /// A captured model request linked to the exact memory version it used.
@@ -90,7 +90,7 @@ impl Journal {
     /// Rejects an unauthorized or unavailable reference and reports storage failure.
     pub async fn run(&self, token: &str, source: &str, id: &str) -> Result<RunEvidence, Error> {
         authorize(token, &self.read_token)?;
-        if source != SOURCE {
+        if source != self.source_id {
             return Err(Error::NotFound);
         }
 
@@ -142,13 +142,11 @@ impl Journal {
                         retrieval,
                     });
                 }
-                ObservationEvent::TaskResult {
-                    model, decision, ..
-                } => {
+                ObservationEvent::TaskResult { model, output, .. } => {
                     evidence.result = Some(RunResult {
                         event_id,
                         model,
-                        decision,
+                        output,
                     });
                 }
                 _ => {}
@@ -181,7 +179,10 @@ impl Journal {
         after: Option<&str>,
     ) -> Result<MemoryUsePage, Error> {
         authorize(token, &self.read_token)?;
-        let scope = CursorScope::MemoryUses(id);
+        let scope = CursorScope::MemoryUses {
+            source: &self.source_id,
+            version: id,
+        };
         let page = PageRequest::open(&self.cursor_key, scope, limit, after)?;
         let (through, rows) = self
             .read_memory_uses(id, page.cursor(), page.fetch_count())
@@ -206,13 +207,15 @@ impl Journal {
                      COALESCE($3::bigint, watermark.position) AS through,
                      to_char(usage.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS received_at
                 FROM memory_versions version
+                JOIN journal_events capture
+                  ON capture.source_id = version.source_id AND capture.position = version.position
                 CROSS JOIN journal_cursor watermark
                 LEFT JOIN LATERAL (
                     SELECT run_id, session_id, context_event_id, context_position, received_at
                       FROM verified_context_recalls evidence
                      WHERE evidence.source_id = version.source_id
                        AND evidence.recall_hits @> jsonb_build_array(
-                           jsonb_build_object('mutation_event_id', version.version_id)
+                           jsonb_build_object('mutation_event_id', capture.event_id)
                        )
                        AND evidence.version_id = version.version_id
                        AND evidence.context_position <= COALESCE($3, watermark.position)
@@ -225,7 +228,7 @@ impl Journal {
                  AND version.position <= COALESCE($3, watermark.position)
                ORDER BY usage.context_position DESC",
         )
-        .bind(SOURCE)
+        .bind(&self.source_id)
         .bind(id)
         .bind(cursor.map(|value| value.through))
         .bind(cursor.map(|value| value.before))
@@ -240,7 +243,7 @@ impl Journal {
                 uses.push((
                     position,
                     MemoryUse {
-                        source_id: SOURCE.to_owned(),
+                        source_id: self.source_id.clone(),
                         run_id,
                         session_id: row.try_get("session_id")?,
                         context_event_id: row.try_get("context_event_id")?,

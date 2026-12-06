@@ -1,9 +1,9 @@
 //! Authorized queries about observed versions and current memory state.
 
 use serde::Serialize;
-use sqlx::Row;
+use sqlx::FromRow;
 
-use crate::{Error, Journal, SOURCE, authorize};
+use crate::{Error, Journal};
 
 /// The latest native state supported by the Journal's evidence.
 #[derive(Serialize)]
@@ -27,11 +27,11 @@ pub enum HeadUncertainty {
 }
 
 /// One immutable observed version of a native memory.
-#[derive(Serialize)]
+#[derive(FromRow, Serialize)]
 pub struct ObservedVersion {
     /// Reporting source.
     pub source_id: String,
-    /// Immutable version identifier within the local project.
+    /// Immutable observation identifier within this source.
     pub version_id: String,
     /// Native identity in the source.
     pub native_id: String,
@@ -42,30 +42,40 @@ pub struct ObservedVersion {
 }
 
 impl Journal {
-    /// Reads recent observed versions, or the version with the given exact ID.
+    /// Reads the 100 most recently observed versions.
     ///
     /// # Errors
     /// Rejects an unauthorized caller and reports storage failure.
-    pub async fn versions(
-        &self,
-        token: &str,
-        id: Option<&str>,
-    ) -> Result<Vec<ObservedVersion>, Error> {
-        authorize(token, &self.read_token)?;
-        let rows = sqlx::query("SELECT source_id, version_id, native_id, body FROM memory_versions WHERE source_id = $1 AND ($2::text IS NULL OR version_id = $2) ORDER BY position DESC LIMIT 100")
-            .bind(SOURCE).bind(id).fetch_all(&self.pool).await?;
-        rows.into_iter()
-            .map(|row| {
-                let version_id: String = row.try_get("version_id")?;
-                Ok(ObservedVersion {
-                    captured_by: version_id.clone(),
-                    version_id,
-                    source_id: row.try_get("source_id")?,
-                    native_id: row.try_get("native_id")?,
-                    text: row.try_get("body")?,
-                })
-            })
-            .collect()
+    pub async fn versions(&self, token: &str) -> Result<Vec<ObservedVersion>, Error> {
+        self.authorize_read(token)?;
+        Ok(sqlx::query_as(
+            "SELECT v.source_id, v.version_id, v.native_id, v.body AS text, e.event_id AS captured_by
+             FROM memory_versions v
+             JOIN journal_events e ON e.position = v.position AND e.source_id = v.source_id
+             WHERE v.source_id = $1 ORDER BY v.position DESC LIMIT 100",
+        )
+        .bind(&self.source_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Resolves one exact historical version from the local source.
+    ///
+    /// # Errors
+    /// Rejects unauthorized or unknown versions and reports storage failure.
+    pub async fn version(&self, token: &str, id: &str) -> Result<ObservedVersion, Error> {
+        self.authorize_read(token)?;
+        sqlx::query_as(
+            "SELECT v.source_id, v.version_id, v.native_id, v.body AS text, e.event_id AS captured_by
+             FROM memory_versions v
+             JOIN journal_events e ON e.position = v.position AND e.source_id = v.source_id
+             WHERE v.source_id = $1 AND v.version_id = $2",
+        )
+        .bind(&self.source_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(Error::NotFound)
     }
 
     /// Resolves the known current state of the native identity behind an exact version.
@@ -73,7 +83,7 @@ impl Journal {
     /// # Errors
     /// Rejects unauthorized or unknown versions and reports storage failure.
     pub async fn observed_head(&self, token: &str, id: &str) -> Result<ObservedHead, Error> {
-        authorize(token, &self.read_token)?;
+        self.authorize_read(token)?;
         let multiple_writes: bool = sqlx::query_scalar(
             "SELECT EXISTS (
                 SELECT 1 FROM memory_versions other
@@ -84,7 +94,7 @@ impl Journal {
             FROM memory_versions anchor
             WHERE anchor.source_id = $1 AND anchor.version_id = $2",
         )
-        .bind(SOURCE)
+        .bind(&self.source_id)
         .bind(id)
         .fetch_optional(&self.pool)
         .await?

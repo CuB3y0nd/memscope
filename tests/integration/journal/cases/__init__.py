@@ -1,0 +1,1 @@
+"""Journal integration cases."""

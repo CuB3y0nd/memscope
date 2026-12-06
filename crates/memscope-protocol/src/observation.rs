@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct EventBatch {
-    /// Wire schema version.
+    /// Observation schema version. The development contract uses 1.
     pub schema_version: u32,
     /// Observations in capture order within this batch.
     pub events: Vec<Observation>,
@@ -22,7 +22,7 @@ pub struct Observation {
     pub payload: ObservationEvent,
 }
 
-/// Evidence supported by the reference Target's capture boundaries.
+/// Evidence supported by the observation wire formats.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ObservationEvent {
@@ -54,19 +54,19 @@ pub enum ObservationEvent {
         /// Recall slot reported by the producer, pending Journal verification.
         retrieval: Option<RecallSlot>,
     },
-    /// Structured result returned by the reference support task.
+    /// Structured output captured at the task result boundary.
     TaskResult {
         /// Source-local task identity.
         run_id: String,
-        /// Model that supplied the decision.
+        /// Model identifier captured by the producer.
         model: String,
-        /// Structured decision observed in the model response.
-        decision: SupportDecision,
+        /// Structured output observed in the response.
+        output: TaskOutput,
     },
 }
 
 impl ObservationEvent {
-    /// Returns the owning task for observations that require schema version two.
+    /// Returns the task linked to a context or result observation.
     #[must_use]
     pub fn run_id(&self) -> Option<&str> {
         match self {
@@ -88,25 +88,8 @@ pub struct RecallSlot {
     pub native_id: String,
 }
 
-/// The recorded model output for the reference support decision.
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SupportDecision {
-    /// Whether the model returned that the customer was eligible.
-    pub eligible: bool,
-    /// Reason returned by the model.
-    pub reason: SupportReason,
-}
-
-/// Recognized reasons in the support model's structured response.
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SupportReason {
-    /// The model said the plan included the requested support.
-    IncludedInPlan,
-    /// The model said the request was outside the plan.
-    OutsidePlan,
-}
+/// Target-owned structured output captured at the task result boundary.
+pub type TaskOutput = serde_json::Map<String, serde_json::Value>;
 
 /// One actual recall slot with optional exact provenance from the Target.
 #[derive(Debug, Deserialize, Serialize)]

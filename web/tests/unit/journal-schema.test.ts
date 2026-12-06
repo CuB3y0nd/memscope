@@ -1,0 +1,54 @@
+import { describe, expect, test } from "vitest";
+import { version } from "../../src/features/memories/schema";
+import { runEvidence } from "../../src/features/runs/schema";
+import { parseEventPage } from "../../src/features/timeline/schema";
+
+describe("Journal read contracts", () => {
+  test("keeps immutable capture provenance and accepts extra fields", () => {
+    const stored = {
+      source_id: "local",
+      version_id: "earlier",
+      native_id: "deployment-region",
+      text: "west",
+      captured_by: "write",
+    };
+    expect(version.parse({ ...stored, future_field: 4 })).toEqual(stored);
+    expect(version.safeParse({ ...stored, captured_by: null }).success).toBe(
+      false,
+    );
+  });
+
+  test("distinguishes unavailable evidence from invalid evidence", () => {
+    const run = {
+      source_id: "local",
+      run_id: "question-session",
+      session_id: "question-session",
+      context: null,
+      result: null,
+    };
+    expect(runEvidence.parse(run)).toEqual(run);
+    expect(runEvidence.safeParse({ ...run, context: undefined }).success).toBe(
+      false,
+    );
+  });
+
+  test("preserves a continuation and rejects a malformed position", () => {
+    expect(
+      parseEventPage({
+        events: [],
+        through: "9007199254740993",
+        next_cursor: "opaque",
+      }),
+    ).toEqual({ items: [], through: "9007199254740993", nextCursor: "opaque" });
+    expect(() =>
+      parseEventPage({ events: [], through: "-1", next_cursor: null }),
+    ).toThrow();
+    expect(() =>
+      parseEventPage({
+        events: [],
+        through: "9223372036854775808",
+        next_cursor: null,
+      }),
+    ).toThrow();
+  });
+});

@@ -1,0 +1,13 @@
+{
+  "name": "@memscope/eslint-config",
+  "private": true,
+  "type": "module",
+  "exports": "./index.mjs",
+  "dependencies": {
+    "typescript-eslint": "8.74.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "eslint-plugin-jsdoc": "65.7.2",
+    "eslint": "10.16.0",
+    "typescript": "6.0.3"
+  }
+}

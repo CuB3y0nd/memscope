@@ -1,0 +1,202 @@
+import { expect, test, type Page } from "@playwright/test";
+import { z } from "zod";
+import observations from "../../../tests/contracts/observations.json" with { type: "json" };
+import runObservations from "../../../tests/contracts/run-observations.json" with { type: "json" };
+
+const fixture = z.object({
+  event_id: z.string(),
+  payload: z.object({ text: z.string() }),
+});
+const task = z.object({ payload: z.object({ run_id: z.string() }) });
+
+function journalCredentials() {
+  const baseUrl = process.env["MEMSCOPE_URL"];
+  const token = process.env["MEMSCOPE_READ_TOKEN"];
+  if (!baseUrl || !token)
+    throw new Error("Run the browser suite with ./scripts/check browser");
+  return { baseUrl, token };
+}
+
+async function enterToken(page: Page, token: string) {
+  await page.getByLabel("Workbench read token").fill(token);
+  await page.getByRole("button", { name: "Open Journal" }).click();
+}
+
+function openFixtureVersion(page: Page) {
+  const write = fixture.parse(observations.events[0]);
+  const captureLink = page.locator(`a[href$="/${write.event_id}"]`);
+  return page
+    .getByRole("article")
+    .filter({ has: captureLink })
+    .getByRole("link", { name: /^Open version/ })
+    .click();
+}
+
+test("recovers from a denied token and follows a recorded use to the original context", async ({
+  page,
+}) => {
+  const { baseUrl, token } = journalCredentials();
+  const write = fixture.parse(observations.events[0]);
+  const run = task.parse(runObservations.events[0]);
+  await page.goto(baseUrl);
+  await enterToken(page, "invalid");
+  await expect(page.getByRole("alert")).toHaveText(
+    "This read token was rejected.",
+  );
+  await expect.poll(() => page.evaluate(() => sessionStorage.length)).toBe(0);
+  await enterToken(page, token);
+  await openFixtureVersion(page);
+  const head = page.getByRole("region", { name: "Current state" });
+  await expect(head.getByText("Unknown", { exact: true })).toBeVisible();
+  await expect(
+    head.getByText(
+      "The Journal recorded multiple versions. Their native write order is unknown.",
+    ),
+  ).toBeVisible();
+  await expect(page.getByText(write.payload.text)).toBeVisible();
+  await page.getByRole("link", { name: "Open write event" }).click();
+  await page.getByRole("link", { name: "Open observed version" }).click();
+  await expect(head.getByText("Unknown", { exact: true })).toBeVisible();
+  const uses = page.getByRole("region", { name: "Recorded uses" });
+  const items = uses.getByRole("listitem");
+  await expect(items.first()).toBeVisible();
+  const runLink = uses.getByRole("link", {
+    name: new RegExp(run.payload.run_id),
+  });
+  for (
+    let pageIndex = 0;
+    pageIndex < 8 && !(await runLink.isVisible());
+    pageIndex++
+  ) {
+    const before = await items.count();
+    await uses.getByRole("button", { name: "Load older uses" }).click();
+    await expect.poll(() => items.count()).toBeGreaterThan(before);
+  }
+  await runLink.click();
+  await expect(
+    page.getByRole("heading", { name: "Recorded model context" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Recorded task output" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('"region": "west"', { exact: false }),
+  ).toBeVisible();
+  for (const [link, event] of [
+    ["Open context event", "Model context recorded"],
+    ["Open task result event", "Task result recorded"],
+  ] as const) {
+    await page.getByRole("link", { name: link }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "Timeline",
+    );
+    await expect(page.getByText(event, { exact: true })).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await page.goBack();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "Run Inspector",
+    );
+  }
+  await page.getByRole("link", { name: "Timeline", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Timeline" })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Model context recorded" }).first(),
+  ).toBeVisible();
+});
+
+test("mounts one current-state panel only on the version detail after navigation", async ({
+  page,
+}) => {
+  const { baseUrl, token } = journalCredentials();
+  await page.goto(baseUrl);
+  await enterToken(page, token);
+  await openFixtureVersion(page);
+
+  const head = page.getByRole("region", { name: "Current state" });
+  await expect(head).toHaveCount(1);
+  for (const destination of ["Timeline", "Memories", "Timeline"]) {
+    await page.getByRole("link", { name: destination, exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      destination,
+    );
+    await expect(head).toHaveCount(0);
+    await page.goBack();
+    await expect(head).toHaveCount(1);
+  }
+});
+
+test("remembers accepted access across reloads in the same tab", async ({
+  page,
+  context,
+}) => {
+  const { baseUrl, token } = journalCredentials();
+  await page.goto(baseUrl);
+  await enterToken(page, token);
+  await openFixtureVersion(page);
+
+  const head = page.getByRole("region", { name: "Current state" });
+  const versionUrl = page.url();
+  await expect(head.getByText("Unknown", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(head.getByText("Unknown", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Workbench read token")).toBeHidden();
+
+  await page.goto(`${baseUrl}/#/memories/00000000-0000-0000-0000-000000000000`);
+  await expect(page.getByRole("alert")).toHaveText(
+    "The requested record was not found.",
+  );
+  await page.reload();
+  await expect(page.getByRole("alert")).toHaveText(
+    "The requested record was not found.",
+  );
+  await page.goto(versionUrl);
+  await expect(head.getByText("Unknown", { exact: true })).toBeVisible();
+
+  const otherTab = await context.newPage();
+  try {
+    await otherTab.goto(versionUrl);
+    await expect(otherTab.getByLabel("Workbench read token")).toBeVisible();
+    await expect(
+      otherTab.getByRole("region", { name: "Current state" }),
+    ).toHaveCount(0);
+  } finally {
+    await otherTab.close();
+  }
+});
+
+test("forgets access when the Journal rejects a detail request", async ({
+  page,
+}) => {
+  const { baseUrl, token } = journalCredentials();
+  await page.goto(baseUrl);
+  await enterToken(page, token);
+
+  const headPath = "**/v1/memory-versions/*/head";
+  await page.route(headPath, (route) =>
+    route.continue({
+      headers: {
+        ...route.request().headers(),
+        authorization: "Bearer expired",
+      },
+    }),
+  );
+  const rejection = page.waitForResponse(
+    (response) => response.url().endsWith("/head") && response.status() === 401,
+  );
+  await openFixtureVersion(page);
+  await rejection;
+  const head = page.getByRole("region", { name: "Current state" });
+  await expect(page.getByLabel("Workbench read token")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveText(
+    "This read token was rejected.",
+  );
+  await expect(head).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => sessionStorage.length)).toBe(0);
+
+  await page.unroute(headPath);
+  await page.reload();
+  await expect(page.getByLabel("Workbench read token")).toBeVisible();
+  await expect(head).toHaveCount(0);
+  await enterToken(page, token);
+  await expect(head.getByText("Unknown", { exact: true })).toBeVisible();
+});

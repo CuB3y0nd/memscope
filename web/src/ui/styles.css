@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #192936;
+  --color-canvas: #f4f7fa;
+  --color-link: #156560;
+  --color-rule: #d6e0e9;
+  --color-muted: #526574;
+  --color-control: #254968;
+  --color-masthead: #1c3950;
+}
+
+@layer base {
+  html {
+    @apply bg-canvas text-ink text-[15px] leading-[1.55];
+    font-family: Inter, system-ui, sans-serif;
+  }
+  a {
+    @apply text-link underline underline-offset-[0.2em];
+  }
+  :focus-visible {
+    @apply outline-3 outline-offset-3 outline-[#2c8f87];
+  }
+  p {
+    @apply my-3;
+  }
+  button {
+    @apply text-control cursor-pointer rounded-[5px] border border-[#b6ccd8] bg-white px-3 py-1.5 hover:bg-[#e9f3f5] disabled:cursor-wait;
+  }
+  input {
+    @apply w-full max-w-[23rem] rounded-[5px] border border-[#a6beca] bg-white px-2.5 py-1.5;
+  }
+  code {
+    @apply wrap-anywhere font-mono text-[0.8rem];
+  }
+}
+
+@layer components {
+  .entry {
+    @apply border-rule min-w-0 rounded-[5px] border bg-white p-3.5 min-[651px]:px-5 min-[651px]:py-4;
+  }
+  .entry h2 {
+    @apply mb-3 text-[1.05rem] font-bold;
+  }
+  .entry-heading {
+    @apply flex flex-wrap items-baseline justify-between gap-4;
+  }
+  .entry-heading strong a {
+    @apply text-ink;
+  }
+  .sequence,
+  .source,
+  .session,
+  small,
+  dt {
+    @apply text-muted text-[0.84rem];
+  }
+  .sequence time {
+    @apply ml-2;
+  }
+  .session {
+    @apply wrap-anywhere mt-1.5 block;
+  }
+  .memory-text {
+    @apply wrap-anywhere mt-2.5 mb-3.5 whitespace-pre-wrap;
+  }
+  .evidence {
+    @apply border-rule flex flex-wrap gap-x-6 gap-y-2.5 border-t pt-3;
+  }
+}

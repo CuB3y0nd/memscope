@@ -4,7 +4,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use hmac::{KeyInit, Mac, SimpleHmac};
 use sha2::Sha256;
 
-use crate::{Error, SOURCE};
+use crate::Error;
 
 pub(super) const MAX_PAGE_SIZE: u8 = 100;
 const PAYLOAD_LEN: usize = 17;
@@ -18,8 +18,8 @@ pub(super) struct Cursor {
 
 #[derive(Clone, Copy)]
 pub(super) enum CursorScope<'a> {
-    MemoryUses(&'a str),
-    Timeline { include_runs: bool },
+    MemoryUses { source: &'a str, version: &'a str },
+    Timeline { source: &'a str, include_runs: bool },
 }
 
 pub(super) struct PageRequest {
@@ -134,14 +134,17 @@ fn signature(
     payload: &[u8],
 ) -> Result<SimpleHmac<Sha256>, Error> {
     let mut mac = SimpleHmac::new_from_slice(key).map_err(|_| Error::InvalidCursor)?;
-    mac.update(SOURCE.as_bytes());
+    let source = match scope {
+        CursorScope::MemoryUses { source, .. } | CursorScope::Timeline { source, .. } => source,
+    };
+    mac.update(source.as_bytes());
     mac.update(b"\0");
     match scope {
-        CursorScope::MemoryUses(version) => {
+        CursorScope::MemoryUses { version, .. } => {
             mac.update(b"memory-uses\0");
             mac.update(version.as_bytes());
         }
-        CursorScope::Timeline { include_runs } => {
+        CursorScope::Timeline { include_runs, .. } => {
             mac.update(b"timeline\0");
             mac.update(&[u8::from(include_runs)]);
         }
@@ -163,7 +166,10 @@ mod tests {
             before: (1 << 53) + 1,
             limit: 100,
         };
-        let scope = CursorScope::MemoryUses("version");
+        let scope = CursorScope::MemoryUses {
+            source: "source",
+            version: "version",
+        };
         let token = cursor.encode(&key, scope).expect("cursor encodes");
         let decoded = Cursor::decode(&token, &key, scope).expect("cursor decodes");
         assert_eq!(decoded.through, i64::MAX);
@@ -174,7 +180,14 @@ mod tests {
             Err(Error::InvalidCursor)
         ));
         assert!(matches!(
-            Cursor::decode(&token, &key, CursorScope::MemoryUses("another")),
+            Cursor::decode(
+                &token,
+                &key,
+                CursorScope::MemoryUses {
+                    source: "source",
+                    version: "another"
+                }
+            ),
             Err(Error::InvalidCursor)
         ));
     }
@@ -182,7 +195,10 @@ mod tests {
     #[test]
     fn reject_a_signed_cursor_with_impossible_positions_or_page_size() {
         let key = [43; 32];
-        let scope = CursorScope::Timeline { include_runs: true };
+        let scope = CursorScope::Timeline {
+            source: "source",
+            include_runs: true,
+        };
         for (through, before, limit) in [(0, 1, 1), (5, 0, 1), (5, 6, 1), (5, 5, 0), (5, 5, 101)] {
             let token = Cursor {
                 through,

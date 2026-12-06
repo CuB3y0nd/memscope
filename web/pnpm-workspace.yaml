@@ -1,0 +1,3 @@
+packages:
+  - tooling/eslint-config
+resolvePeersFromWorkspaceRoot: false

@@ -5,6 +5,11 @@
   "type": "module",
   "packageManager": "pnpm@12.23.0",
   "scripts": {
+    "lint": "eslint . --max-warnings=0",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --exclude tests/browser/**",
+    "test:e2e": "playwright test",
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
@@ -13,9 +18,20 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "eslint": "10.16.0",
+    "prettier": "3.10.2",
+    "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
-    "vite": "8.4.1"
+    "vite": "8.4.1",
+    "vitest": "5.1.2",
+    "@memscope/eslint-config": "workspace:*"
+  },
+  "engines": {
+    "node": ">=26.13.1 <27"
   }
 }

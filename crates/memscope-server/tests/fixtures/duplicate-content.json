@@ -3,15 +3,15 @@
   "versions": [
     {
       "reference": {
-        "key": {"source_id": "support-memory", "native_key": {"kind": "id", "id": "subscription"}},
-        "version_id": "basic-observation"
+        "key": {"source_id": "configuration-memory", "native_key": {"kind": "id", "id": "deployment-region"}},
+        "version_id": "earlier-observation"
       },
-      "content": {"status": "available", "content_ref": "basic-content"},
-      "captured_by": {"source_id": "support-memory", "event_id": "subscription-created"}
+      "content": {"status": "available", "content_ref": "earlier-content"},
+      "captured_by": {"source_id": "configuration-memory", "event_id": "region-created"}
     }
   ],
   "content_objects": [
-    {"id": "basic-content", "value": {"plan": "Basic"}},
-    {"id": "basic-content", "value": {"plan": "Pro"}}
+    {"id": "earlier-content", "value": {"region": "west"}},
+    {"id": "earlier-content", "value": {"region": "east"}}
   ]
 }

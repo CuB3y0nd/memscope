@@ -15,7 +15,7 @@ use sqlx::postgres::{PgPool, PgPoolOptions};
 use sqlx::types::Json;
 use subtle::ConstantTimeEq;
 
-const SOURCE: &str = "support-demo";
+const MAX_CAPTURED_CONTENT_BYTES: usize = 8192;
 
 /// Errors a transport can report without exposing database internals.
 #[derive(Debug, thiserror::Error)]
@@ -23,6 +23,12 @@ pub enum Error {
     /// Credentials do not grant the requested operation.
     #[error("unauthorized")]
     Unauthorized,
+    /// The configured observation source is invalid.
+    #[error("invalid observation source")]
+    InvalidSource,
+    /// This local preview database is already bound to a different source.
+    #[error("observation source does not match the local Journal")]
+    SourceMismatch,
     /// An observation is invalid or exceeds this interface's declared bounds.
     #[error("invalid observation batch")]
     InvalidBatch,
@@ -61,28 +67,59 @@ pub struct Receipt {
     pub position: String,
 }
 
-/// The single-project Journal used by the local Reference Target.
+/// The local Journal scoped to one configured observation source.
 #[derive(Clone)]
 pub struct Journal {
     pool: PgPool,
+    source_id: String,
     ingest_token: String,
     read_token: String,
     cursor_key: [u8; 32],
 }
 
 impl Journal {
-    /// Connects to PostgreSQL and installs the Journal schema on the first start.
+    /// Verifies the local Journal read credential without accessing storage.
     ///
     /// # Errors
-    /// Returns an error for invalid credentials, an unavailable database, or a migration failure.
-    pub async fn open(url: &str, ingest_token: String, read_token: String) -> Result<Self, Error> {
+    /// Returns an authorization error for credentials without read access.
+    pub fn authorize_read(&self, token: &str) -> Result<(), Error> {
+        authorize(token, &self.read_token)
+    }
+
+    /// Opens the local Journal and binds its observation source.
+    ///
+    /// An existing database keeps its source. A fresh database uses the configured source
+    /// or the local default.
+    ///
+    /// # Errors
+    /// Returns an error for invalid credentials or source, conflicting source history, unavailable
+    /// storage, or a failed migration.
+    pub async fn open(
+        url: &str,
+        source_id: Option<&str>,
+        ingest_token: String,
+        read_token: String,
+    ) -> Result<Self, Error> {
+        if source_id.is_some_and(|id| id.is_empty() || id.contains('\0')) {
+            return Err(Error::InvalidSource);
+        }
         if ingest_token.len() < 24 || read_token.len() < 24 || ingest_token == read_token {
             return Err(Error::Unauthorized);
         }
         let pool = PgPoolOptions::new().max_connections(8).connect(url).await?;
         sqlx::migrate!().run(&pool).await?;
+        let source_id: String = sqlx::query_scalar(
+            "UPDATE journal_cursor SET source_id = COALESCE(source_id, $1, 'local')
+             WHERE source_id IS NULL OR $1::text IS NULL OR source_id = $1
+             RETURNING source_id",
+        )
+        .bind(source_id)
+        .fetch_optional(&pool)
+        .await?
+        .ok_or(Error::SourceMismatch)?;
         Ok(Self {
             pool,
+            source_id,
             ingest_token,
             read_token,
             cursor_key: rand::random(),
@@ -106,11 +143,9 @@ impl Journal {
     /// Rejects unauthorized, invalid, or conflicting batches, and reports storage failure.
     pub async fn append(&self, token: &str, batch: EventBatch) -> Result<Vec<Receipt>, Error> {
         authorize(token, &self.ingest_token)?;
-        if !matches!(batch.schema_version, 1 | 2)
+        if batch.schema_version != 1
             || !(1..=32).contains(&batch.events.len())
-            || batch.events.iter().any(|event| {
-                (batch.schema_version == 1 && event.payload.run_id().is_some()) || !valid(event)
-            })
+            || batch.events.iter().any(|event| !valid(event))
         {
             return Err(Error::InvalidBatch);
         }
@@ -131,37 +166,40 @@ impl Journal {
         for (event, value) in events {
             let previous: Option<(i64, bool)> = sqlx::query_as(
                 "SELECT position, observation = $3 FROM journal_events WHERE source_id = $1 AND event_id = $2",
-            ).bind(SOURCE).bind(&event.event_id).bind(Json(&value)).fetch_optional(&mut *transaction).await?;
+            ).bind(&self.source_id).bind(&event.event_id).bind(Json(&value)).fetch_optional(&mut *transaction).await?;
             let committed = match previous {
                 Some((previous, true)) => previous,
                 Some((_, false)) => return Err(Error::Conflict),
                 None => {
                     position += 1;
-                    let inserted = sqlx::query(
-                        "INSERT INTO journal_events (position, source_id, event_id, observation)
-                         SELECT $1, $2, $3, $4
+                    let version_id = sqlx::query_scalar::<_, Option<String>>(
+                        "INSERT INTO journal_events
+                            (position, source_id, event_id, observation, observed_version_id)
+                         SELECT $1, $2, $3, $4,
+                                CASE WHEN $4::jsonb #>> '{payload,kind}' = 'mutation'
+                                     THEN gen_random_uuid()::text END
                          WHERE $5::text IS NULL OR NOT EXISTS (
                              SELECT 1 FROM journal_events
                              WHERE source_id = $2 AND run_id = $5
                                AND observation ->> 'session_id' <> $6
                          )
-                         ON CONFLICT DO NOTHING",
+                         ON CONFLICT DO NOTHING
+                         RETURNING observed_version_id",
                     )
                     .bind(position)
-                    .bind(SOURCE)
+                    .bind(&self.source_id)
                     .bind(&event.event_id)
                     .bind(Json(value))
                     .bind(event.payload.run_id())
                     .bind(event.session_id.as_deref())
-                    .execute(&mut *transaction)
+                    .fetch_optional(&mut *transaction)
                     .await?
-                    .rows_affected();
-                    if inserted == 0 {
-                        return Err(Error::Conflict);
-                    }
-                    if let ObservationEvent::Mutation { native_id, text } = event.payload {
+                    .ok_or(Error::Conflict)?;
+                    if let (Some(version_id), ObservationEvent::Mutation { native_id, text }) =
+                        (version_id, event.payload)
+                    {
                         sqlx::query("INSERT INTO memory_versions (source_id, version_id, position, native_id, body) VALUES ($1, $2, $3, $4, $5)")
-                            .bind(SOURCE).bind(&event.event_id).bind(position).bind(native_id).bind(text)
+                            .bind(&self.source_id).bind(version_id).bind(position).bind(native_id).bind(text)
                             .execute(&mut *transaction).await?;
                     }
                     position
@@ -202,13 +240,13 @@ fn valid(event: &Observation) -> bool {
             ObservationEvent::Mutation {
                 native_id,
                 text: body,
-            } => text(native_id, 128) && text(body, 8192),
+            } => text(native_id, 128) && text(body, MAX_CAPTURED_CONTENT_BYTES),
             ObservationEvent::Retrieval { query, hits } => {
                 text(query, 4096)
                     && hits.len() <= 20
                     && hits.iter().all(|hit| {
                         text(&hit.native_id, 128)
-                            && text(&hit.text, 8192)
+                            && text(&hit.text, MAX_CAPTURED_CONTENT_BYTES)
                             && hit.mutation_event_id.as_deref().is_none_or(id)
                     })
             }
@@ -220,7 +258,9 @@ fn valid(event: &Observation) -> bool {
             } => {
                 id(run_id)
                     && event.session_id.is_some()
-                    && fragment.as_deref().is_none_or(|value| text(value, 8192))
+                    && fragment
+                        .as_deref()
+                        .is_none_or(|value| text(value, MAX_CAPTURED_CONTENT_BYTES))
                     && retrieval.as_ref().is_none_or(|reference| {
                         fragment.is_some()
                             && id(&reference.event_id)
@@ -228,8 +268,16 @@ fn valid(event: &Observation) -> bool {
                             && text(&reference.native_id, 128)
                     })
             }
-            ObservationEvent::TaskResult { run_id, model, .. } => {
-                id(run_id) && event.session_id.is_some() && text(model, 128)
+            ObservationEvent::TaskResult {
+                run_id,
+                model,
+                output,
+            } => {
+                id(run_id)
+                    && event.session_id.is_some()
+                    && text(model, 128)
+                    && serde_json::to_vec(output)
+                        .is_ok_and(|value| value.len() <= MAX_CAPTURED_CONTENT_BYTES)
             }
         }
 }

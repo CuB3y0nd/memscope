@@ -1,0 +1,50 @@
+# Replay an original benchmark conversation
+
+Run original benchmark sessions through native Mem0. Follow the selected recall from an actual model request back to its original write in the Journal.
+
+## Before you begin
+
+- Install the pinned Rust and Node.js versions, pnpm, Docker with Compose, OpenSSL, curl, GNU timeout, and uv. The local Target container needs Docker host networking to reach Ollama and the local services. [Rust toolchain](../../rust-toolchain.toml) · [Node.js version](../../web/.node-version)
+- Save the pinned Oracle or LoCoMo JSON locally. The benchmark guide lists download links and use terms. [Benchmark inputs](../../benchmarks/README.md#get-the-pinned-files)
+- Run Ollama locally with cloud mode disabled and at least 16,384 context tokens. If you start the server manually, run this in a separate terminal.
+
+  ```sh
+  OLLAMA_NO_CLOUD=1 OLLAMA_CONTEXT_LENGTH=16384 ollama serve
+  ```
+
+- Pull the models into Ollama's local store. The launcher checks their digests against the verified profile. [Model profile](model-profile.json)
+
+  ```sh
+  ollama pull qwen3:4b-instruct
+  ollama pull qwen3-embedding:0.6b
+  ollama pull qwen3.5:9b
+  ```
+
+## Run a case
+
+From the repository root, run the default LongMemEval case.
+
+```sh
+uv run --no-project --no-env-file python -m benchmarks.run \
+  --manifest benchmarks/manifests/dev-smoke.json --backend mem0
+```
+
+The launcher uses loopback ports 5700 for MemScope, 55432 for PostgreSQL, and 56333 for Qdrant. Copy `.env.example` to `.env` to change these ports or set `OLLAMA_URL` to another local HTTP origin. The launcher creates a separate database and evidence source for each task.
+
+By default, the launcher generates a fresh PostgreSQL password and separate ingest and read tokens for each replay. Compose mounts the temporary password file in PostgreSQL. Use the read token printed by the launcher to open the workbench.
+
+1. Open the address and enter the read token printed in the terminal. The workbench remembers an accepted token across reloads of that tab. If the Journal rejects it, enter the token for the running replay. The default address is [http://127.0.0.1:5700](http://127.0.0.1:5700).
+2. Under **Timeline**, select **Task result recorded**, then **Open Run Inspector**. Use **Open context event** and **Open task result event** to see the original observations.
+3. Select **Open recall** to see the native results in order. The Target sends the first returned hit to the model. Select **Open observed version** to inspect its historical text, original write, and recorded use.
+4. Press Ctrl+C in the launcher terminal to remove the temporary services and data. Ollama keeps the downloaded models.
+
+To use LoCoMo, pass `--manifest benchmarks/manifests/dev-locomo.json`. To save evidence locally, add `--trace-output TRACE_JSON`. To save the corresponding private answer labels, add `--evaluation-output EVALUATOR_DIR`. [Independent review](../../benchmarks/README.md#prepare-a-split-or-run-a-task)
+
+## Verify a saved trace
+
+While the example is running, use another terminal to verify the recorded recall slot and original capture. Enter the read token when prompted. Pass `--port PORT` for a different port.
+
+```sh
+uv run --project examples/conversation-agent --locked --no-env-file \
+  python examples/conversation-agent/tools/verify_trace.py TRACE_JSON
+```

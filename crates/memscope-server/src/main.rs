@@ -1,7 +1,7 @@
 //! MemScope executable.
 
 mod fixture;
-mod http;
+mod transport;
 
 use std::env;
 use std::error::Error;
@@ -26,7 +26,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             fixture::inspect_memory(path.as_ref(), reference)?;
         }
         [command] if command == "serve" => {
-            tokio::runtime::Runtime::new()?.block_on(http::serve())?;
+            tokio::runtime::Runtime::new()?.block_on(transport::serve())?;
         }
         _ => {
             return Err(

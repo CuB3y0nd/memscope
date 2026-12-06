@@ -3,28 +3,28 @@
   "events": [
     {
       "event_id": "453602f7-1d69-4ac9-9c7e-6e92fe80750e",
-      "session_id": "onboarding",
+      "session_id": "configuration-session",
       "payload": {
         "kind": "mutation",
-        "native_id": "subscription",
-        "text": "Cedar account Maple uses the Basic plan."
+        "native_id": "deployment-region",
+        "text": "The deployment uses the west region."
       }
     },
     {
       "event_id": "22af89b0-e40f-4f74-87e6-4799367482b7",
-      "session_id": "support",
+      "session_id": "question-session",
       "payload": {
         "kind": "retrieval",
-        "query": "Which plan does Maple use?",
+        "query": "Which region does the deployment use?",
         "hits": [
           {
-            "native_id": "subscription",
-            "text": "Cedar account Maple uses the Basic plan.",
+            "native_id": "deployment-region",
+            "text": "The deployment uses the west region.",
             "mutation_event_id": "453602f7-1d69-4ac9-9c7e-6e92fe80750e"
           },
           {
-            "native_id": "subscription",
-            "text": "Cedar account Maple uses the Basic plan.",
+            "native_id": "deployment-region",
+            "text": "The deployment uses the west region.",
             "mutation_event_id": null
           }
         ]

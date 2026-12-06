@@ -5,7 +5,7 @@ use serde::Serialize;
 use sqlx::Row;
 
 use crate::cursors::{Cursor, CursorScope, MAX_PAGE_SIZE, PageRequest};
-use crate::{Error, Journal, SOURCE, authorize};
+use crate::{Error, Journal, authorize};
 
 /// A persisted observation and the versions resolved for its recall slots.
 #[derive(Serialize)]
@@ -18,6 +18,9 @@ pub struct JournalEvent {
     pub received_at: String,
     /// The stored observation.
     pub observation: Observation,
+    /// Version created by this capture, when the Journal can resolve it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub observed_version_id: Option<String>,
     /// An immutable version per recall slot when its provenance is verified.
     pub recall_versions: Vec<Option<String>>,
 }
@@ -48,7 +51,7 @@ impl Journal {
     ) -> Result<Vec<JournalEvent>, Error> {
         authorize(token, &self.read_token)?;
         let id = match reference {
-            Some((SOURCE, id)) => Some(id),
+            Some((source, id)) if source == self.source_id => Some(id),
             Some(_) => return Err(Error::NotFound),
             None => None,
         };
@@ -70,7 +73,10 @@ impl Journal {
         after: Option<&str>,
     ) -> Result<EventPage, Error> {
         authorize(token, &self.read_token)?;
-        let scope = CursorScope::Timeline { include_runs };
+        let scope = CursorScope::Timeline {
+            source: &self.source_id,
+            include_runs,
+        };
         let page = PageRequest::open(&self.cursor_key, scope, limit, after)?;
         let (through, rows) = self
             .read_events(None, include_runs, page.cursor(), page.fetch_count())
@@ -91,13 +97,15 @@ impl Journal {
         fetch: i64,
     ) -> Result<(i64, Vec<(i64, JournalEvent)>), Error> {
         let rows = sqlx::query(
-            r"SELECT e.source_id, e.position, e.observation, boundary.through,
+            r"SELECT e.source_id, e.position, e.observation, boundary.through, captured.version_id,
                      to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS received_at,
                      COALESCE((SELECT jsonb_agg(v.version_id ORDER BY hit.ordinality)
                          FROM jsonb_array_elements(COALESCE(e.observation #> '{payload,hits}', '[]'))
                               WITH ORDINALITY AS hit(value, ordinality)
-                         LEFT JOIN memory_versions v ON v.source_id = e.source_id
-                              AND v.version_id = hit.value ->> 'mutation_event_id'
+                         LEFT JOIN journal_events write ON write.source_id = e.source_id
+                              AND write.event_id = hit.value ->> 'mutation_event_id'
+                         LEFT JOIN memory_versions v ON v.source_id = write.source_id
+                              AND v.position = write.position
                               AND v.native_id = hit.value ->> 'native_id'
                               AND v.body = hit.value ->> 'text'
                               AND v.position <= boundary.through), '[]') AS recall_versions
@@ -111,9 +119,11 @@ impl Journal {
                        AND ($5::bigint IS NULL OR position < $5)
                      ORDER BY position DESC LIMIT $6
                 ) e ON true
+                LEFT JOIN memory_versions captured
+                  ON captured.source_id = e.source_id AND captured.position = e.position
                 ORDER BY e.position DESC",
         )
-        .bind(SOURCE)
+        .bind(&self.source_id)
         .bind(id)
         .bind(include_runs)
         .bind(cursor.map(|value| value.through))
@@ -132,6 +142,7 @@ impl Journal {
                         position: position.to_string(),
                         received_at: row.try_get("received_at")?,
                         observation: serde_json::from_value(row.try_get("observation")?)?,
+                        observed_version_id: row.try_get("version_id")?,
                         recall_versions: serde_json::from_value(row.try_get("recall_versions")?)?,
                     },
                 ));

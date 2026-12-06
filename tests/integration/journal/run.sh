@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Run the Journal suite with disposable storage and a temporary loopback listener.
+set -euo pipefail
+umask 077
+
+cd "$(dirname "$0")/../../.."
+scratch=$(mktemp -d)
+project="memscope-check-$(openssl rand -hex 6)"
+export MEMSCOPE_POSTGRES_PASSWORD_FILE="$scratch/postgres-password"
+export MEMSCOPE_POSTGRES_PORT=0
+password=$(openssl rand -hex 16)
+printf '%s\n' "$password" >"$MEMSCOPE_POSTGRES_PASSWORD_FILE"
+compose=(docker compose --env-file /dev/null --project-directory . --file deploy/compose.yaml --project-name "$project")
+server_pid=
+
+stop_server() {
+    if [[ -n "$server_pid" ]]; then
+        kill "$server_pid" 2>/dev/null || true
+        wait "$server_pid" 2>/dev/null || true
+        server_pid=
+    fi
+}
+
+cleanup() {
+    stop_server
+    "${compose[@]}" down --volumes
+    rm -f -- "$MEMSCOPE_POSTGRES_PASSWORD_FILE" "$scratch/server.log" \
+        "$scratch/compose.log"
+    rmdir -- "$scratch"
+}
+trap cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
+export MEMSCOPE_INGEST_TOKEN="$(openssl rand -hex 18)"
+export MEMSCOPE_READ_TOKEN="$(openssl rand -hex 18)"
+export MEMSCOPE_SOURCE_ID=contract-source
+
+start_postgres() {
+    local attempt output
+    for attempt in 1 2 3; do
+        if "${compose[@]}" up --force-recreate --detach --wait --wait-timeout 45 postgres \
+            >"$scratch/compose.log" 2>&1; then
+            return
+        fi
+        output=$(<"$scratch/compose.log")
+        printf '%s\n' "$output" >&2
+        # Rootless Docker can choose a host port already occupied by another process.
+        case "$output" in
+            *"bind: address already in use"*|*"port is already allocated"*) ;;
+            *) return 1 ;;
+        esac
+    done
+    return 1
+}
+
+start_server() {
+    local database=$1
+    local attempt url
+    DATABASE_URL="$database_base/$database" MEMSCOPE_LISTEN=127.0.0.1:0 \
+        target/debug/memscope-server serve >"$scratch/server.log" 2>&1 &
+    server_pid=$!
+    for ((attempt = 0; attempt < 100; attempt++)); do
+        url=$(awk '/^MemScope listening on / { print $4; exit }' "$scratch/server.log")
+        if [[ -n "$url" ]]; then
+            export MEMSCOPE_URL="$url"
+            return
+        fi
+        if ! kill -0 "$server_pid" 2>/dev/null; then
+            break
+        fi
+        sleep 0.1
+    done
+    cat "$scratch/server.log" >&2
+    return 1
+}
+
+run_smoke() {
+    (cd tests/integration/journal && uv run --no-project --no-env-file python -m "cases.$1")
+}
+
+cargo build --locked -p memscope-server
+start_postgres
+database_address=$("${compose[@]}" port postgres 5432)
+database_base="postgresql://memscope:$password@$database_address"
+
+start_server memscope
+run_smoke ingestion
+run_smoke mcp
+if [[ "${1:-}" == --browser ]]; then
+    pnpm --dir web test:e2e
+fi
+run_smoke version_uses
+run_smoke observed_head
+stop_server
+
+"${compose[@]}" exec -T postgres createdb --username memscope timeline
+unset MEMSCOPE_SOURCE_ID
+start_server timeline
+run_smoke timeline
+stop_server
+
+DATABASE_URL="$database_base/memscope" \
+    cargo test --locked -p memscope-core --test rebuild -- --ignored

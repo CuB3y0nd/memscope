@@ -1,0 +1,84 @@
+"""Prepare or replay a pinned benchmark through the local Mem0 reference Target."""
+
+import argparse
+import shutil
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from .prepare import load_manifest, prepare_cases
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def main() -> None:
+    """Keep preparation on the host and start only the selected prepared input."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=ROOT / "benchmarks/manifests/dev-smoke.json",
+    )
+    parser.add_argument("--backend", choices=("mem0",), default="mem0")
+    parser.add_argument(
+        "--dataset", type=Path, help="Path to the pinned local dataset file."
+    )
+    parser.add_argument("--task", help="Original task key from the manifest.")
+    parser.add_argument(
+        "--prepare", type=Path, help="Export pinned cases without running them."
+    )
+    parser.add_argument(
+        "--evaluation-output",
+        type=Path,
+        help="Save this run's private evaluation inputs.",
+    )
+    parser.add_argument(
+        "--trace-output", type=Path, help="Save observations and workload provenance."
+    )
+    args = parser.parse_args()
+    if args.prepare and (args.trace_output or args.evaluation_output):
+        parser.error("--prepare exports evaluation inputs and runs no Target")
+    try:
+        manifest = load_manifest(args.manifest)
+        dataset = args.dataset or ROOT / "benchmarks/data" / manifest.file
+        if args.prepare:
+            selection = (args.task,) if args.task else manifest.task_ids
+            cases = prepare_cases(
+                manifest,
+                dataset,
+                args.prepare,
+                selection,
+                export_labels=True,
+            )
+            print(f"Prepared {len(cases)} pinned tasks in {args.prepare}")
+            return
+
+        selector = args.task or manifest.task_ids[0]
+        with TemporaryDirectory(prefix="memscope-benchmark-") as directory:
+            workspace = Path(directory) / "prepared"
+            prepared = prepare_cases(
+                manifest,
+                dataset,
+                workspace,
+                (selector,),
+                export_labels=bool(args.evaluation_output),
+            )[selector]
+            if args.evaluation_output:
+                shutil.copytree(workspace / "evaluation", args.evaluation_output)
+            command = [
+                str(ROOT / "examples/conversation-agent/demo.sh"),
+                str(prepared.input),
+                str(prepared.provenance),
+                str(manifest.timeout_seconds),
+            ]
+            if args.trace_output:
+                command.append(str(args.trace_output.resolve()))
+            result = subprocess.run(command, cwd=ROOT, check=False)
+            if result.returncode:
+                raise SystemExit(result.returncode)
+    except (KeyError, OSError, ValueError) as error:
+        parser.exit(1, f"Benchmark preparation failed: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

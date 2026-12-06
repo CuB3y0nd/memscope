@@ -3,8 +3,7 @@
 mod observation;
 
 pub use observation::{
-    EventBatch, Observation, ObservationEvent, RecallHit, RecallSlot, SupportDecision,
-    SupportReason,
+    EventBatch, Observation, ObservationEvent, RecallHit, RecallSlot, TaskOutput,
 };
 
 use serde::{Deserialize, Serialize};
