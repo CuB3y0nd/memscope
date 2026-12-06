@@ -1,0 +1,29 @@
+services:
+  postgres:
+    image: postgres:19.0-alpine3.24
+    environment:
+      POSTGRES_USER: memscope
+      POSTGRES_DB: memscope
+      POSTGRES_PASSWORD: ${MEMSCOPE_POSTGRES_PASSWORD:?Set MEMSCOPE_POSTGRES_PASSWORD or use the demo launcher}
+    ports:
+      - "127.0.0.1:${MEMSCOPE_POSTGRES_PORT:-55432}:5432"
+    volumes:
+      - journal:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "memscope", "-d", "memscope"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.3
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    ports:
+      - "127.0.0.1:${MEMSCOPE_QDRANT_PORT:-56333}:6333"
+    volumes:
+      - vectors:/qdrant/storage
+
+volumes:
+  journal:
+  vectors:

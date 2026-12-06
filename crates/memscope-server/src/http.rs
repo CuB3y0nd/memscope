@@ -1,0 +1,143 @@
+//! Loopback HTTP transport for the local Journal workbench.
+
+use std::env;
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use memscope_core::{Error, Journal, JournalEvent, ObservedVersion, Receipt};
+use memscope_protocol::EventBatch;
+use tower_http::services::ServeDir;
+use tower_http::set_header::SetResponseHeaderLayer;
+
+pub(crate) async fn serve() -> Result<(), Box<dyn std::error::Error>> {
+    let address: SocketAddr = env::var("MEMSCOPE_LISTEN")
+        .unwrap_or_else(|_| "127.0.0.1:5700".to_owned())
+        .parse()?;
+    if !address.ip().is_loopback() {
+        return Err("the local workbench requires a loopback listen address".into());
+    }
+    let journal = Journal::open(
+        &env::var("DATABASE_URL")?,
+        env::var("MEMSCOPE_INGEST_TOKEN")?,
+        env::var("MEMSCOPE_READ_TOKEN")?,
+    )
+    .await?;
+    let api = Router::new()
+        .route("/health", get(health))
+        .route("/events", get(events).post(append))
+        .route("/events/{source_id}/{event_id}", get(event))
+        .route("/memories", get(versions))
+        .route("/memory-versions/{version_id}", get(version))
+        .fallback(|| async { StatusCode::NOT_FOUND })
+        .layer(DefaultBodyLimit::max(64 * 1024))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        ))
+        .with_state(journal);
+    let app = Router::new()
+        .nest("/v1", api)
+        .fallback_service(ServeDir::new(
+            env::var("MEMSCOPE_WEB_DIR").unwrap_or_else(|_| "web/dist".to_owned()),
+        ));
+    let listener = tokio::net::TcpListener::bind(address).await?;
+    eprintln!("MemScope listening on http://{}", listener.local_addr()?);
+    axum::serve(listener, app).await?;
+    Ok(())
+}
+
+struct ApiError(Error);
+
+impl From<Error> for ApiError {
+    fn from(error: Error) -> Self {
+        Self(error)
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, code) = match self.0 {
+            Error::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
+            Error::InvalidBatch => (StatusCode::BAD_REQUEST, "invalid_batch"),
+            Error::Conflict => (StatusCode::CONFLICT, "event_conflict"),
+            Error::NotFound => (StatusCode::NOT_FOUND, "not_found"),
+            Error::Storage(_) | Error::Migration(_) | Error::Json(_) => {
+                (StatusCode::SERVICE_UNAVAILABLE, "journal_unavailable")
+            }
+        };
+        (status, Json(serde_json::json!({"error": code}))).into_response()
+    }
+}
+
+fn bearer(headers: &HeaderMap) -> &str {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .unwrap_or_default()
+}
+
+async fn health(State(journal): State<Journal>) -> (StatusCode, Json<serde_json::Value>) {
+    match tokio::time::timeout(Duration::from_secs(1), journal.check_storage()).await {
+        Ok(Ok(())) => (StatusCode::OK, Json(serde_json::json!({"status": "ok"}))),
+        _ => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({"status": "unavailable"})),
+        ),
+    }
+}
+
+async fn append(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    Json(batch): Json<EventBatch>,
+) -> Result<Json<Vec<Receipt>>, ApiError> {
+    Ok(Json(journal.append(bearer(&headers), batch).await?))
+}
+
+async fn events(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<JournalEvent>>, ApiError> {
+    Ok(Json(journal.events(bearer(&headers), None).await?))
+}
+
+async fn event(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    Path((source, id)): Path<(String, String)>,
+) -> Result<Json<JournalEvent>, ApiError> {
+    journal
+        .events(bearer(&headers), Some((&source, &id)))
+        .await?
+        .into_iter()
+        .next()
+        .map(Json)
+        .ok_or(Error::NotFound.into())
+}
+
+async fn versions(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<ObservedVersion>>, ApiError> {
+    Ok(Json(journal.versions(bearer(&headers), None).await?))
+}
+
+async fn version(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<ObservedVersion>, ApiError> {
+    journal
+        .versions(bearer(&headers), Some(&id))
+        .await?
+        .into_iter()
+        .next()
+        .map(Json)
+        .ok_or(Error::NotFound.into())
+}

@@ -1,1 +1,5 @@
 /target/
+/web/dist/
+/web/node_modules/
+/examples/customer-support/.venv/
+__pycache__/

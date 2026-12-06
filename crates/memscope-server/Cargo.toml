@@ -8,9 +8,13 @@ readme = false
 include = ["/src/"]
 
 [dependencies]
+axum = "0.8.9"
+memscope-core = { path = "../memscope-core", version = "0.0.1" }
 memscope-protocol = { path = "../memscope-protocol", version = "0.0.1" }
 serde.workspace = true
 serde_json.workspace = true
+tokio = { version = "1.54", features = ["macros", "net", "rt-multi-thread", "time"] }
+tower-http = { version = "0.6.11", features = ["fs", "set-header"] }
 
 [lints]
 workspace = true

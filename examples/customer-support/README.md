@@ -1,0 +1,46 @@
+# Trace a real support memory
+
+Run this example to inspect what Mem0 stored for a fictional customer and what it returned to a later support session. MemScope saves both observations in its PostgreSQL Journal. You can follow the recall back to the exact version and the write event that captured it.
+
+## Before you begin
+
+- Install the [repository's Rust toolchain](../../rust-toolchain.toml), Node.js, pnpm, Docker with Compose, OpenSSL, curl, and [uv](https://docs.astral.sh/uv/). The example pins Python dependencies in `uv.lock` and uses Python 3.14.
+- Use a local Ollama server with a context limit of at least 16,384 tokens and cloud mode disabled. If you start it yourself, run this command in a separate terminal.
+
+  ```sh
+  OLLAMA_NO_CLOUD=1 OLLAMA_CONTEXT_LENGTH=16384 ollama serve
+  ```
+
+- Pull the models into that server's model store. `ollama list` shows completed downloads.
+
+  ```sh
+  ollama pull gemma4:e4b-it-qat
+  ollama pull all-minilm:22m
+  ```
+
+- Free loopback ports 5700, 55432, and 56333. The launcher uses the repository's [Compose configuration](../../compose.yaml) for PostgreSQL 19.0 and Qdrant 1.20.3. Set `MEMSCOPE_POSTGRES_PORT` or `MEMSCOPE_QDRANT_PORT` before launching to use a different database or vector-store port.
+
+## Run and inspect the example
+
+1. From the repository root, run the launcher.
+
+   ```sh
+   ./examples/customer-support/demo.sh
+   ```
+
+2. When the terminal reports one written record and one recall hit, open [the local workbench](http://127.0.0.1:5700) and enter the read token printed by the launcher.
+3. Under **Memories**, find the record for Cedar account Maple's **Basic** plan. Open its version and select **Open write event**.
+4. Under **Timeline**, open **Memory recalled**. Verify that the recall has a different session ID from the write. Select **Open observed version** and check that both paths lead to the same version.
+5. Press Ctrl+C in the launcher terminal to stop the demo and remove its Compose project and volumes. Models remain in the Ollama model store.
+
+## Check Journal health
+
+With the launcher running, call the health endpoint without a token.
+
+```sh
+curl -i http://127.0.0.1:5700/v1/health
+```
+
+The endpoint returns HTTP 200 with `{"status":"ok"}` when the server can read the Journal on PostgreSQL. It returns HTTP 503 with `{"status":"unavailable"}` when that check fails or takes longer than one second. This check covers Journal access. Mem0, Qdrant, and Ollama are needed to produce new observations.
+
+The demo exposes one local source. Separate bearer tokens authorize writes and reads. The producer stores a bounded queue in memory and reports known capture gaps when delivery recovers. Keep the example on loopback and use the synthetic support record.

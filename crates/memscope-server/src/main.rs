@@ -1,6 +1,7 @@
 //! MemScope executable.
 
 mod fixture;
+mod http;
 
 use std::env;
 use std::error::Error;
@@ -24,7 +25,14 @@ fn run() -> Result<(), Box<dyn Error>> {
             let reference = reference.to_str().ok_or("MemoryRef must be UTF-8 JSON")?;
             fixture::inspect_memory(path.as_ref(), reference)?;
         }
-        _ => return Err("usage: memscope-server inspect-memory FIXTURE MEMORY_REF_JSON".into()),
+        [command] if command == "serve" => {
+            tokio::runtime::Runtime::new()?.block_on(http::serve())?;
+        }
+        _ => {
+            return Err(
+                "usage: memscope-server serve | inspect-memory FIXTURE MEMORY_REF_JSON".into(),
+            );
+        }
     }
     Ok(())
 }

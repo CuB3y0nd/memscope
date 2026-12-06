@@ -2,7 +2,11 @@
 
 MemScope is a memory debugger for engineers building agents with persistent, cross-session memory. Its first reference scenario follows a customer-support agent that denies an eligible request after a Basic-to-Pro upgrade. The debugging workflow traces the memory version the agent actually used, checks the decision against independent facts, and validates a candidate repair on an isolated copy.
 
-The repository provides a Rust workspace and a local historical evidence inspector. The Mem0 integration, PostgreSQL Journal, Dashboard, and Runner are development milestones.
+The repository provides a local historical evidence inspector and a runnable example that traces a real Mem0 write and recall through the PostgreSQL Journal.
+
+## Trace a real memory
+
+Run the fictional customer-support example to see what Mem0 saved and which exact version a later support session recalled. [Run the local Journal demo](examples/customer-support/README.md)
 
 ## Inspect a historical version
 

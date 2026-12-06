@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "events": [
+    {
+      "event_id": "453602f7-1d69-4ac9-9c7e-6e92fe80750e",
+      "session_id": "onboarding",
+      "payload": {
+        "kind": "mutation",
+        "native_id": "subscription",
+        "text": "Cedar account Maple uses the Basic plan."
+      }
+    },
+    {
+      "event_id": "22af89b0-e40f-4f74-87e6-4799367482b7",
+      "session_id": "support",
+      "payload": {
+        "kind": "retrieval",
+        "query": "Which plan does Maple use?",
+        "hits": [
+          {
+            "native_id": "subscription",
+            "text": "Cedar account Maple uses the Basic plan.",
+            "mutation_event_id": "453602f7-1d69-4ac9-9c7e-6e92fe80750e"
+          },
+          {
+            "native_id": "subscription",
+            "text": "Cedar account Maple uses the Basic plan.",
+            "mutation_event_id": null
+          }
+        ]
+      }
+    },
+    {
+      "event_id": "449c1c64-38a6-4569-9051-91dcc5462d31",
+      "session_id": null,
+      "payload": {
+        "kind": "capture_gap",
+        "dropped": 1
+      }
+    }
+  ]
+}

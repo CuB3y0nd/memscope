@@ -13,6 +13,16 @@ The capture experiment answers a practical question. When Mem0 returns an empty 
 
 The public Mem0 return records the outcome of the call. For this pinned configuration, a Qdrant completion receipt supplies evidence for the vector operation, and SQLite history supplies separate evidence. A missing receipt or model response leaves the corresponding outcome unknown. Each prototype hook runs at a call that the task already makes. The read-back checks belong to the isolated experiment.
 
-The principal is supplied by the disposable task fixture. A real authentication integration still needs verification. The context observation ends at the bytes handed to the local model client. The prototype uses a single-threaded local queue with an event-count limit. The next slice needs to carry the verified facts through the Journal and show gaps when delivery is unavailable.
+The principal is supplied by the disposable task fixture. A real authentication integration still needs verification. The context observation ends at the bytes handed to the local model client. The prototype uses a single-threaded local queue with an event-count limit.
 
 Reproduce the run with the repository's Mem0 integration instructions and compare the output with the recorded observations. [Run instructions](../tests/integration/mem0/README.md#reproduce-the-capture-boundary-check) · [Capture observations](../tests/integration/mem0/capture-observations.json)
+
+## Real observations in the Journal
+
+The support example used Gemma 4 E4B and MiniLM to write and recall one Basic plan record. PostgreSQL 19.0 retained two events and one observed version. In Firefox, the onboarding write and the later support recall both linked to that version. Reproduce the run with the [support example](../examples/customer-support/README.md).
+
+The Journal smoke test delivered a recall before its capture event and showed an unresolved slot until the capture arrived. Repeating an identical batch preserved the original positions. Reusing an event ID with different evidence rejected the whole batch. After a Pro version arrived, the earlier reference still returned Basic and its write event. The test also checked separate read and ingest credentials and lookup under the wrong source. [Journal smoke test](../tests/integration/journal/smoke.py)
+
+When the Journal endpoint was unreachable, the real Target still wrote and recalled the Basic record. The launcher reported incomplete evidence after the task finished. The collector test forced the queue to fill, retried an event with identical bytes after a lost response, and observed a capture gap after delivery recovered. The queue is held in process memory.
+
+This example covers one fixed source and a confirmed native write plus the actual recall. The capture experiment also measured model output, context assembly, native delete, and SQLite history. Those observations still need Journal integration. The next investigation should compare the captured recall against an independent entitlement fact and retain both pieces of evidence.

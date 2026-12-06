@@ -1,5 +1,9 @@
 //! Shared types for resolved memory evidence.
 
+mod observation;
+
+pub use observation::{EventBatch, Observation, ObservationEvent, RecallHit};
+
 use serde::{Deserialize, Serialize};
 
 /// The identity of one observed version of a native memory record.
