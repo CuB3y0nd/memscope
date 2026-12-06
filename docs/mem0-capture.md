@@ -25,4 +25,10 @@ The Journal smoke test delivered a recall before its capture event and showed an
 
 When the Journal endpoint was unreachable, the real Target still wrote and recalled the Basic record. The launcher reported incomplete evidence after the task finished. The collector test forced the queue to fill, retried an event with identical bytes after a lost response, and observed a capture gap after delivery recovered. The queue is held in process memory.
 
-This example covers one fixed source and a confirmed native write plus the actual recall. The capture experiment also measured model output, context assembly, native delete, and SQLite history. Those observations still need Journal integration. The next investigation should compare the captured recall against an independent entitlement fact and retain both pieces of evidence.
+This example covers one fixed source and a confirmed native write plus the actual recall. The capture experiment also measured native delete and SQLite history. Those observations still need Journal integration.
+
+## Trace the model's support decision
+
+The support example's optional trace records the selected text at the Ollama client's HTTP request boundary and links it to the exact recall slot. The recorded run used the Basic plan at slot zero. The structured decision returned `eligible=false` with `outside_plan`. A separate read of the Journal matched the fragment to the recall and original write by source, session, native ID, and observed version.
+
+The decision and fragment are available in the local trace file. A Run Inspector over the Journal needs persisted context-use and outcome evidence, including cases where an observed fragment has unknown provenance. An independent entitlement check can then compare that evidence with the subscription effective at the time of the task. [Trace a support decision](../examples/customer-support/README.md#trace-a-support-decision)

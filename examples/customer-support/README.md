@@ -45,6 +45,26 @@ Git ignores `.env` and its variants. Keep the file for local settings. The launc
 4. Under **Timeline**, open **Memory recalled**. Verify that the recall has a different session ID from the write. Select **Open observed version** and check that both paths lead to the same version.
 5. Press Ctrl+C in the launcher terminal to stop the demo and remove its Compose project and volumes. Models remain in the Ollama model store.
 
+## Trace a support decision
+
+To see which recalled text reaches the model, start a demo with a fresh local trace path.
+
+```sh
+trace_dir=$(mktemp -d)
+./examples/customer-support/demo.sh --trace-output "$trace_dir/support.json"
+```
+
+Open that JSON file while the demo runs. The support task asks whether Maple's Atlas plan includes priority support. The trace records the subscription text observed in the outgoing model request, its zero-based position in the recall, and the model's structured decision. Use the recall event ID and the version ID to open the matching records in the workbench.
+
+To verify the links automatically, open another terminal at the repository root and run the verifier. Pass the path printed by the launcher and enter the workbench read token when prompted. Use `--port` if your demo runs on a different port.
+
+```sh
+uv run --project examples/customer-support --locked \
+  tests/integration/journal/verify_support_trace.py TRACE_JSON
+```
+
+An unknown fragment or version appears as `null`. The trace is a local file with owner-only permissions. It captures the model's decision from the supplied context. Independent subscription validation belongs to a separate check.
+
 ## Check Journal health
 
 With the launcher running on the default port, call the health endpoint without a token. If you changed `MEMSCOPE_PORT`, use that port instead.

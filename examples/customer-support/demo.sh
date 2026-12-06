@@ -88,7 +88,7 @@ if ! wait_http "$MEMSCOPE_URL/v1/health" || ! kill -0 "$server_pid" 2>/dev/null;
 fi
 env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
     -u DATABASE_URL -u MEMSCOPE_READ_TOKEN \
-    uv run --project examples/customer-support --locked --no-sync examples/customer-support/main.py
+    uv run --project examples/customer-support --locked --no-sync examples/customer-support/main.py "$@"
 
 printf 'Open %s and enter this read token.\n%s\n' "$MEMSCOPE_URL" "$MEMSCOPE_READ_TOKEN"
 printf 'Press Ctrl+C to stop the demo and discard its temporary data.\n'

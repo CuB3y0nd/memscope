@@ -1,15 +1,29 @@
 """Write and later recall a fictional support memory through real Mem0."""
 
+import argparse
+import json
 import os
 import uuid
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TypedDict
 
 from collector import Collector, http_delivery
+from decision import MODEL, decide_support
 from mem0 import Memory
 
 
-def run(collector: Collector, history: Path) -> None:
+class RecallHit(TypedDict):
+    """One slot in the native recall order, with the exact observed write if known."""
+
+    native_id: str
+    text: str
+    mutation_event_id: str | None
+
+
+def run(
+    collector: Collector, history: Path, *, trace_support: bool
+) -> dict[str, object] | None:
     """Run the existing native operations once and report their observed evidence."""
     ollama = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
     collection = f"support_{uuid.uuid4().hex}"
@@ -28,7 +42,7 @@ def run(collector: Collector, history: Path) -> None:
             "llm": {
                 "provider": "ollama",
                 "config": {
-                    "model": "gemma4:e4b-it-qat",
+                    "model": MODEL,
                     "ollama_base_url": ollama,
                     "temperature": 0,
                     "max_tokens": 1024,
@@ -87,11 +101,11 @@ def run(collector: Collector, history: Path) -> None:
             metadata={"tenant_id": "cedar"},
             infer=True,
         )
-        query = "Which support plan covers Atlas for Cedar account Maple?"
+        query = "Is priority support included for Maple's Atlas product?"
         returned = memory.search(
             query, filters={"user_id": "cedar-maple", "tenant_id": "cedar"}, top_k=3
         )
-        hits = []
+        hits: list[RecallHit] = []
         for hit in returned["results"]:
             native_id, text = hit["id"], hit["memory"]
             observed = versions.get(native_id)
@@ -104,7 +118,9 @@ def run(collector: Collector, history: Path) -> None:
                     else None,
                 }
             )
-        collector.offer({"kind": "retrieval", "query": query, "hits": hits}, support)
+        retrieval = collector.offer(
+            {"kind": "retrieval", "query": query, "hits": hits}, support
+        )
         print(
             f"Mem0 wrote {len(result['results'])} record(s) and returned {len(hits)} hit(s)."
         )
@@ -112,6 +128,27 @@ def run(collector: Collector, history: Path) -> None:
             raise RuntimeError(
                 "The Reference Target did not observe the expected synthetic memory"
             )
+        if trace_support:
+            selected = hits[0]
+            trace = decide_support(ollama, selected["text"])
+            context_use = None
+            if trace.fragment is not None:
+                context_use = {
+                    "text": trace.fragment,
+                    "recall_position": 0,
+                    "native_id": selected["native_id"],
+                    "version_id": selected["mutation_event_id"],
+                }
+            return {
+                "run_id": str(uuid.uuid4()),
+                "session_id": support,
+                "source_id": "support-demo",
+                "retrieval_event_id": retrieval,
+                "model": trace.model,
+                "context_use": context_use,
+                "decision": trace.decision.model_dump(),
+            }
+        return None
     finally:
         backend.upsert = native_upsert
         backend.delete_collection(collection)
@@ -120,14 +157,32 @@ def run(collector: Collector, history: Path) -> None:
 def main() -> None:
     """Run the synthetic task and flush observations only after it finishes."""
     destination = os.environ.get("MEMSCOPE_URL", "http://127.0.0.1:5700")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--trace-output", type=Path, help="Write a local support decision trace."
+    )
+    args = parser.parse_args()
     collector = Collector(
         http_delivery(destination, os.environ["MEMSCOPE_INGEST_TOKEN"])
     )
     try:
         with TemporaryDirectory(prefix="memscope-support-") as tmp:
-            run(collector, Path(tmp) / "history.sqlite")
+            trace = run(
+                collector,
+                Path(tmp) / "history.sqlite",
+                trace_support=args.trace_output is not None,
+            )
     finally:
         delivered = collector.close()
+    if trace is not None:
+        trace["journal_delivery_confirmed"] = delivered
+        descriptor = os.open(
+            args.trace_output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
+        )
+        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+            json.dump(trace, output, indent=2)
+            output.write("\n")
+        print(f"Support decision trace written to {args.trace_output}")
     if not delivered:
         raise SystemExit(
             "The task ran, but some Journal evidence could not be delivered."

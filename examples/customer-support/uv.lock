@@ -305,15 +305,19 @@ name = "memscope-customer-support"
 version = "0.0.1"
 source = { virtual = "." }
 dependencies = [
+    { name = "httpx" },
     { name = "mem0ai" },
     { name = "ollama" },
+    { name = "pydantic" },
     { name = "qdrant-client" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "httpx", specifier = "==0.29.0" },
     { name = "mem0ai", specifier = "==2.2.1" },
     { name = "ollama", specifier = "==0.6.5" },
+    { name = "pydantic", specifier = "==2.14.4" },
     { name = "qdrant-client", specifier = "==1.20.0" },
 ]
 
