@@ -1,0 +1,16 @@
+[package]
+name = "memscope-protocol"
+version = "0.0.1"
+edition.workspace = true
+license-file.workspace = true
+description = "Shared evidence types for MemScope."
+readme = false
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

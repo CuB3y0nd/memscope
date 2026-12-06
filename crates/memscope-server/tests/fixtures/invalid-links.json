@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "versions": [
+    {
+      "reference": {
+        "key": {"source_id": "support-memory", "native_key": {"kind": "id", "id": "subscription"}},
+        "version_id": "other-source"
+      },
+      "content": {"status": "unavailable"},
+      "captured_by": {"source_id": "other-memory", "event_id": "subscription-created"}
+    },
+    {
+      "reference": {
+        "key": {"source_id": "support-memory", "native_key": {"kind": "id", "id": "subscription"}},
+        "version_id": "missing-content"
+      },
+      "content": {"status": "available", "content_ref": "absent-content"},
+      "captured_by": {"source_id": "support-memory", "event_id": "subscription-updated"}
+    }
+  ],
+  "content_objects": []
+}

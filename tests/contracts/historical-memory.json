@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "versions": [
+    {
+      "reference": {
+        "key": {"source_id": "support-memory", "native_key": {"kind": "id", "id": "subscription"}},
+        "version_id": "pro-observation"
+      },
+      "content": {"status": "available", "content_ref": "pro-content"},
+      "captured_by": {"source_id": "support-memory", "event_id": "subscription-updated"}
+    },
+    {
+      "reference": {
+        "key": {"source_id": "support-memory", "native_key": {"kind": "id", "id": "subscription"}},
+        "version_id": "basic-observation"
+      },
+      "content": {"status": "available", "content_ref": "basic-content"},
+      "captured_by": {"source_id": "support-memory", "event_id": "subscription-created"}
+    },
+    {
+      "reference": {
+        "key": {"source_id": "support-memory", "native_key": {"kind": "id", "id": "subscription"}},
+        "version_id": "unavailable-observation"
+      },
+      "content": {"status": "unavailable"},
+      "captured_by": {"source_id": "support-memory", "event_id": "subscription-imported"}
+    },
+    {
+      "reference": {
+        "key": {"source_id": "support-memory", "native_key": {"kind": "id", "id": "subscription"}},
+        "version_id": "null-observation"
+      },
+      "content": {"status": "available", "content_ref": "null-content"},
+      "captured_by": {"source_id": "support-memory", "event_id": "subscription-recorded"}
+    }
+  ],
+  "content_objects": [
+    {"id": "pro-content", "value": {"plan": "Pro"}},
+    {"id": "basic-content", "value": {"plan": "Basic"}},
+    {"id": "null-content", "value": null}
+  ]
+}

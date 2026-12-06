@@ -5,7 +5,12 @@ edition.workspace = true
 license-file.workspace = true
 description = "A cross-session memory debugger for long-running AI agents."
 readme = false
-include = ["/src/main.rs"]
+include = ["/src/"]
+
+[dependencies]
+memscope-protocol = { path = "../memscope-protocol", version = "0.0.1" }
+serde.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true
