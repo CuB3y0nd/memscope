@@ -1,20 +1,6 @@
 # Development status and acceptance
 
-This document tracks the implementation against MemScope v28. Use the roadmap and issue dependencies to plan the next slice. Use the architecture for the full design and the Journal contract for the currently exposed fields. [Roadmap](roadmap.md) · [Architecture](architecture.md) · [Current Journal contract](journal-contract.md)
-
-## What v28 changed
-
-The local design comparison has 241 added lines and 131 removed lines.
-
-| Design sections | Decision and engineering impact |
-| --- | --- |
-| §4, §5, §11.1 | One real Mem0 question-answering Target uses LongMemEval and LoCoMo through independent loaders. Trusted preparation controls original identity, time, role mapping, and task cutoffs. Natural fact changes and same-ID native transitions are tested according to their own evidence. |
-| §6.2, §8.2 | The first deterministic checks are tenant_access, current_fact, and task_assertion. Natural-language evaluation stays independent, with method and uncertainty. Temporal and authorization controls need independent facts and permitted scope. |
-| §7.4, §11.1 | Reuse only a verified quiescent native artifact from the correct history and execution configuration. Every writable task, arm, repetition, and attempt has independent restored state. |
-| §11.1, §11.2, §13.4 | Real replays and offline attribution are separate evaluation paths. Freeze by original history and known overlap. Use pinned real histories for model assessment and small fixtures for deterministic control. |
-| §12, §13 | The workbench and delivery sequence follow actual replay evidence. Add the second loader after the first native path. Start offline attribution after historical evidence queries are stable. |
-| §14.2, §14.7 | Separate loaders, evaluator access, and Target execution. Check locked dependencies against actual interfaces and test cases. OpenTelemetry is optional correlation with existing context. |
-| §15, §16, §19 | Use verified benchmark runs for technical evidence. Treat the customer-support market as a separate commercial hypothesis and customer research as separate evidence. |
+The local development build replays benchmark conversations through Mem0 and lets you inspect the recorded writes, recalls, model context, and answers in the Journal. Use the checks and results here to reproduce the behavior and the roadmap to find the remaining work. [Architecture](architecture.md) · [Journal API](journal-contract.md) · [Roadmap](roadmap.md)
 
 ## Verified local development
 
@@ -43,7 +29,7 @@ Run contract, loader, and implementation checks with `./scripts/check`. Run `./s
 
 The development container verifies a file-mount boundary for trusted Target code with local host networking. The Runner gate requires separately verified filesystem, network, credential, time, and budget isolation for active experiments.
 
-## Next gates
+## Open development work
 
 - Complete the Benchmark-derived extraction, recall, and structured-output counts. Run the frozen S and formal LoCoMo tasks under an independently frozen evaluation configuration. Keep provenance and review outcomes distinct from confirmed native fault labels.
 - Complete source, scope, and coverage enforcement around the Journal. Implement the registered deterministic checks and keep natural-language evaluations method-qualified. [Evidence queries](https://github.com/CuB3y0nd/memscope/issues/4) · [Independent checks](https://github.com/CuB3y0nd/memscope/issues/5)

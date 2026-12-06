@@ -49,14 +49,14 @@ The development HTTP API uses /v1 and the observation envelope uses schema versi
 
 For the full workbench, use typed TanStack Router resource paths, authorization-scoped TanStack Query state, and a scope-owned event subscription. Export the JSON Schema from the Rust contract and test actual serialization across consumers. The local workbench currently provides direct read-only Journal workflows.
 
-## Four-week delivery
+## Delivery milestones
 
-| Week | Deliverable | Work alongside it |
+| Milestone | Deliverable | Verification |
 | --- | --- | --- |
-| 1 | Verify the high-risk gates. Replay LongMemEval, add the LoCoMo loader, and inspect real capture through the Journal. | Freeze development and evaluation splits. Verify controlled native lifecycle, late references, and retries. Check safety dataset availability, Codex admission, and Runner restore. |
-| 2 | Build independent checks, Findings, evidence queries, and isolated native control and Patch comparisons. | Start offline MemTraceBench import. Verify experiment budgets, authorization, deletion, and fixed evidence windows. |
-| 3 | Validate reliability and safety repairs and normal-task regressions. Apply and recheck in the authorized demo. Verify Codex assistance and bounded early discovery. | Complete the main workbench flows, cancellation, and recovery. Freeze API, execution configuration, and evaluation. |
-| 4 | Run the frozen evaluation and release checks with the exact build. Publish measured capabilities, known limits, and a reproducible walkthrough. | Measure backlog, load, capture overhead, and actual resource usage. Verify backup, restore, retention, and safe teardown. |
+| Native observation | Replay LongMemEval and LoCoMo and inspect their recorded memory evidence. | Freeze development and evaluation splits. Verify native lifecycle operations, late references, and retries. Check safety dataset availability, Codex admission, and Runner restore. |
+| Diagnosis and isolation | Build independent checks and Findings. Compare an isolated control run with a native Patch. | Start offline MemTraceBench import. Verify experiment budgets, authorization, deletion, and fixed evidence windows. |
+| Validated repair | Apply and recheck a verified repair in an authorized demo. Verify Codex assistance and early risk detection. | Verify normal-task regressions, workbench flows, cancellation, and recovery. Freeze the API, execution configuration, and evaluation. |
+| Release verification | Run the frozen evaluation against the release build. Publish measured capabilities, known limits, and a reproducible walkthrough. | Measure backlog, load, capture overhead, and resource usage. Verify backup, restore, retention, and safe teardown. |
 
 ## Evaluation and release
 
@@ -74,4 +74,4 @@ For the full workbench, use typed TanStack Router resource paths, authorization-
 | All frozen capabilities and their deterministic safeguards | Complete MVP |
 | A failed safeguard cannot be isolated from the available capabilities | Hold the build |
 
-Use reproducible benchmarks and a verified real run for the walkthrough. Record the workload, configuration, run ID, and independent evaluation. Customer interviews and pilot evidence describe commercial needs separately.
+Use reproducible benchmarks and a verified real run for the walkthrough. Record the workload, configuration, run ID, and independent evaluation.
