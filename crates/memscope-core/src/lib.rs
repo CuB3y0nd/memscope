@@ -1,5 +1,9 @@
 //! Authorized operations on the local observation Journal.
 
+mod runs;
+
+pub use runs::{RunContext, RunEvidence, RunResult, VerifiedRecall};
+
 use memscope_protocol::{EventBatch, Observation, ObservationEvent};
 use serde::Serialize;
 use sqlx::Row;
@@ -18,8 +22,8 @@ pub enum Error {
     /// An observation is invalid or exceeds this interface's declared bounds.
     #[error("invalid observation batch")]
     InvalidBatch,
-    /// A retry reused an identity with different content.
-    #[error("event identity already has different evidence")]
+    /// An event identity or task binding conflicts with stored evidence.
+    #[error("event identity or task binding already has different evidence")]
     Conflict,
     /// The requested observation is unavailable in this source.
     #[error("not found")]
@@ -117,9 +121,11 @@ impl Journal {
     /// Rejects unauthorized, invalid, or conflicting batches, and reports storage failure.
     pub async fn append(&self, token: &str, batch: EventBatch) -> Result<Vec<Receipt>, Error> {
         authorize(token, &self.ingest_token)?;
-        if batch.schema_version != 1
+        if !matches!(batch.schema_version, 1 | 2)
             || !(1..=32).contains(&batch.events.len())
-            || batch.events.iter().any(|event| !valid(event))
+            || batch.events.iter().any(|event| {
+                (batch.schema_version == 1 && event.payload.run_id().is_some()) || !valid(event)
+            })
         {
             return Err(Error::InvalidBatch);
         }
@@ -146,9 +152,28 @@ impl Journal {
                 Some((_, false)) => return Err(Error::Conflict),
                 None => {
                     position += 1;
-                    sqlx::query("INSERT INTO journal_events (position, source_id, event_id, observation) VALUES ($1, $2, $3, $4)")
-                        .bind(position).bind(SOURCE).bind(&event.event_id).bind(Json(value))
-                        .execute(&mut *transaction).await?;
+                    let inserted = sqlx::query(
+                        "INSERT INTO journal_events (position, source_id, event_id, observation)
+                         SELECT $1, $2, $3, $4
+                         WHERE $5::text IS NULL OR NOT EXISTS (
+                             SELECT 1 FROM journal_events
+                             WHERE source_id = $2 AND run_id = $5
+                               AND observation ->> 'session_id' <> $6
+                         )
+                         ON CONFLICT DO NOTHING",
+                    )
+                    .bind(position)
+                    .bind(SOURCE)
+                    .bind(&event.event_id)
+                    .bind(Json(value))
+                    .bind(event.payload.run_id())
+                    .bind(event.session_id.as_deref())
+                    .execute(&mut *transaction)
+                    .await?
+                    .rows_affected();
+                    if inserted == 0 {
+                        return Err(Error::Conflict);
+                    }
                     if let ObservationEvent::Mutation { native_id, text } = event.payload {
                         sqlx::query("INSERT INTO memory_versions (source_id, version_id, position, native_id, body) VALUES ($1, $2, $3, $4, $5)")
                             .bind(SOURCE).bind(&event.event_id).bind(position).bind(native_id).bind(text)
@@ -172,12 +197,15 @@ impl Journal {
 
     /// Reads up to 100 recent events, or an exact event when an ID is specified.
     ///
+    /// Callers opt into run observations to receive the extended event vocabulary.
+    ///
     /// # Errors
     /// Rejects an unauthorized caller and reports storage failure.
     pub async fn events(
         &self,
         token: &str,
         reference: Option<(&str, &str)>,
+        include_runs: bool,
     ) -> Result<Vec<JournalEvent>, Error> {
         authorize(token, &self.read_token)?;
         let id = match reference {
@@ -197,9 +225,10 @@ impl Journal {
                               AND v.body = hit.value ->> 'text'), '[]') AS recall_versions
                 FROM (SELECT * FROM journal_events WHERE source_id = $1
                       AND ($2::text IS NULL OR event_id = $2)
+                      AND ($3 OR run_id IS NULL)
                       ORDER BY position DESC LIMIT 100) e
                 ORDER BY e.position DESC",
-        ).bind(SOURCE).bind(id).fetch_all(&self.pool).await?;
+        ).bind(SOURCE).bind(id).bind(include_runs).fetch_all(&self.pool).await?;
         rows.into_iter()
             .map(|row| {
                 Ok(JournalEvent {
@@ -272,5 +301,23 @@ fn valid(event: &Observation) -> bool {
                     })
             }
             ObservationEvent::CaptureGap { dropped } => *dropped > 0,
+            ObservationEvent::ContextUse {
+                run_id,
+                fragment,
+                retrieval,
+            } => {
+                id(run_id)
+                    && event.session_id.is_some()
+                    && fragment.as_deref().is_none_or(|value| text(value, 8192))
+                    && retrieval.as_ref().is_none_or(|reference| {
+                        fragment.is_some()
+                            && id(&reference.event_id)
+                            && reference.position < 20
+                            && text(&reference.native_id, 128)
+                    })
+            }
+            ObservationEvent::TaskResult { run_id, model, .. } => {
+                id(run_id) && event.session_id.is_some() && text(model, 128)
+            }
         }
 }

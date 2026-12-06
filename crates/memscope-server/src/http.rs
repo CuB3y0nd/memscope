@@ -4,13 +4,14 @@ use std::env;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use memscope_core::{Error, Journal, JournalEvent, ObservedVersion, Receipt};
+use memscope_core::{Error, Journal, JournalEvent, ObservedVersion, Receipt, RunEvidence};
 use memscope_protocol::EventBatch;
+use serde::Deserialize;
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 
@@ -31,6 +32,7 @@ pub(crate) async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         .route("/health", get(health))
         .route("/events", get(events).post(append))
         .route("/events/{source_id}/{event_id}", get(event))
+        .route("/runs/{source_id}/{run_id}", get(run))
         .route("/memories", get(versions))
         .route("/memory-versions/{version_id}", get(version))
         .fallback(|| async { StatusCode::NOT_FOUND })
@@ -103,22 +105,42 @@ async fn append(
 async fn events(
     State(journal): State<Journal>,
     headers: HeaderMap,
+    Query(options): Query<EventOptions>,
 ) -> Result<Json<Vec<JournalEvent>>, ApiError> {
-    Ok(Json(journal.events(bearer(&headers), None).await?))
+    Ok(Json(
+        journal
+            .events(bearer(&headers), None, options.include_runs)
+            .await?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct EventOptions {
+    #[serde(default)]
+    include_runs: bool,
 }
 
 async fn event(
     State(journal): State<Journal>,
     headers: HeaderMap,
     Path((source, id)): Path<(String, String)>,
+    Query(options): Query<EventOptions>,
 ) -> Result<Json<JournalEvent>, ApiError> {
     journal
-        .events(bearer(&headers), Some((&source, &id)))
+        .events(bearer(&headers), Some((&source, &id)), options.include_runs)
         .await?
         .into_iter()
         .next()
         .map(Json)
         .ok_or(Error::NotFound.into())
+}
+
+async fn run(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    Path((source, id)): Path<(String, String)>,
+) -> Result<Json<RunEvidence>, ApiError> {
+    Ok(Json(journal.run(bearer(&headers), &source, &id).await?))
 }
 
 async fn versions(

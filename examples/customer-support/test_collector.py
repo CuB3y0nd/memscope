@@ -9,7 +9,7 @@ from uuid import UUID
 
 from collector import Collector
 
-FIXTURE = Path(__file__).resolve().parents[2] / "tests/contracts/observations.json"
+FIXTURES = Path(__file__).resolve().parents[2] / "tests/contracts"
 
 
 class CollectorTests(unittest.TestCase):
@@ -54,7 +54,12 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(gaps, [{"kind": "capture_gap", "dropped": 1}])
 
     def test_wire_contract(self) -> None:
-        fixture = json.loads(FIXTURE.read_text())
+        for name in ("observations.json", "run-observations.json"):
+            with self.subTest(fixture=name):
+                self.check_fixture(json.loads((FIXTURES / name).read_text()))
+
+    def check_fixture(self, fixture) -> None:
+        """Compare producer envelopes with a fixture consumed by Rust."""
         expected = fixture["events"]
         batches: list[bytes] = []
 
@@ -70,7 +75,11 @@ class CollectorTests(unittest.TestCase):
             ):
                 for event in expected:
                     self.assertEqual(
-                        collector.offer(event["payload"], event["session_id"]),
+                        collector.offer(
+                            event["payload"],
+                            event["session_id"],
+                            schema_version=fixture["schema_version"],
+                        ),
                         event["event_id"],
                     )
         finally:

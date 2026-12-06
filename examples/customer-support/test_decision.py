@@ -2,8 +2,10 @@
 
 import json
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from decision import request_context
+from decision import decide_support, request_context
 from httpx import Request
 
 
@@ -34,3 +36,25 @@ class RequestContextTests(unittest.TestCase):
                     "POST", "http://127.0.0.1:11434/api/chat", content=content
                 )
                 self.assertIsNone(request_context(request))
+
+    def test_captures_the_request_when_the_model_fails(self) -> None:
+        observed: list[str | None] = []
+
+        def model_client(**options):
+            def chat(**body):
+                request = Request("POST", "http://127.0.0.1:11434/api/chat", json=body)
+                options["event_hooks"]["request"][0](request)
+                raise RuntimeError("model disconnected")
+
+            return SimpleNamespace(chat=chat)
+
+        with (
+            patch.dict("sys.modules", {"ollama": SimpleNamespace(Client=model_client)}),
+            self.assertRaisesRegex(RuntimeError, "model disconnected"),
+        ):
+            decide_support(
+                "http://127.0.0.1:11434",
+                "Atlas uses Basic.",
+                on_context=observed.append,
+            )
+        self.assertEqual(observed, ["Atlas uses Basic."])

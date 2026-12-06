@@ -141,6 +141,10 @@ input {
   padding: 1rem 1.25rem;
   min-width: 0;
 }
+.entry h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.05rem;
+}
 .entry-heading {
   display: flex;
   justify-content: space-between;

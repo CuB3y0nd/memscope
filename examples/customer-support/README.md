@@ -45,9 +45,15 @@ Git ignores `.env` and its variants. Keep the file for local settings. The launc
 4. Under **Timeline**, open **Memory recalled**. Verify that the recall has a different session ID from the write. Select **Open observed version** and check that both paths lead to the same version.
 5. Press Ctrl+C in the launcher terminal to stop the demo and remove its Compose project and volumes. Models remain in the Ollama model store.
 
-## Trace a support decision
+## Inspect a support run
 
-To see which recalled text reaches the model, start a demo with a fresh local trace path.
+1. On **Timeline**, select **Support decision recorded** to open the **Run Inspector**.
+2. Under **Context sent to the model**, read the text from the outgoing request. Use **Open recall** and **Open observed version** to follow the verified links to the original version.
+3. Under **Model decision**, check the recorded eligibility and reason. This is the model's response to the supplied text. An independent entitlement check requires a separate subscription source.
+
+The inspector indicates missing context, missing outcomes, and unverified links. The API serves the same evidence at `GET /v1/runs/{source_id}/{run_id}` with the read token. Use `GET /v1/events?include_runs=true` to list context and result observations in the Timeline feed. The default event feed retains the original observation kinds.
+
+To also save the trace locally, start a demo with a fresh trace path.
 
 ```sh
 trace_dir=$(mktemp -d)

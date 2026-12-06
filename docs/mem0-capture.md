@@ -29,6 +29,10 @@ This example covers one fixed source and a confirmed native write plus the actua
 
 ## Trace the model's support decision
 
-The support example's optional trace records the selected text at the Ollama client's HTTP request boundary and links it to the exact recall slot. The recorded run used the Basic plan at slot zero. The structured decision returned `eligible=false` with `outside_plan`. A separate read of the Journal matched the fragment to the recall and original write by source, session, native ID, and observed version.
+The support example records the selected text at the Ollama client's HTTP request boundary and links it to the exact recall slot. It records the structured response separately. The measured run used the Basic plan at slot zero and returned `eligible=false` with `outside_plan`. In Firefox, the Run Inspector linked through the recall and version to the original write. The same checks passed with the demo's Qdrant container stopped.
 
-The decision and fragment are available in the local trace file. A Run Inspector over the Journal needs persisted context-use and outcome evidence, including cases where an observed fragment has unknown provenance. An independent entitlement check can then compare that evidence with the subscription effective at the time of the task. [Trace a support decision](../examples/customer-support/README.md#trace-a-support-decision)
+Schema version 2 adds context and result events to the same Journal. The Timeline opts into the additional kinds. The original event feed and version lookups remain available for existing readers. An upgrade test retained the preexisting Basic version and its event across the migration.
+
+The Journal smoke test resolved a recall that arrived after the context event. Claims with a different session, native ID, slot, or text stayed unverified. A duplicate recall slot with a missing version retained only its recall link. When the Journal was unreachable, the real model still returned its structured decision. The launcher reported incomplete delivery after the task finished.
+
+The inspector reports missing request or result evidence separately. The recorded model decision establishes what the model returned. An independent entitlement check still needs the subscription effective at the time of the task. [Inspect a support run](../examples/customer-support/README.md#inspect-a-support-run)

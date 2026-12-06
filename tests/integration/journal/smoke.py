@@ -15,12 +15,12 @@ OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 FIXTURE = Path(__file__).resolve().parents[2] / "contracts/observations.json"
 
 
-def request(path, status=200, *, token=None, events=None):
+def request(path, status=200, *, token=None, events=None, schema_version=1):
     """Make a request and require its exact HTTP status."""
     data = (
         None
         if events is None
-        else json.dumps({"schema_version": 1, "events": events}).encode()
+        else json.dumps({"schema_version": schema_version, "events": events}).encode()
     )
     headers = {"Content-Type": "application/json"}
     if token is not None:
@@ -79,5 +79,93 @@ def smoke():
     )
 
 
+def run_smoke():
+    """Check task evidence, delayed bindings, and rejection of false provenance."""
+    fixture = json.loads(FIXTURE.with_name("run-observations.json").read_text())
+    context, decision = fixture["events"]
+    _, recall, _ = json.loads(FIXTURE.read_text())["events"]
+    recall["event_id"] = str(uuid.uuid4())
+    context["payload"]["retrieval"]["event_id"] = recall["event_id"]
+    run_id = context["payload"]["run_id"]
+    path = f"runs/support-demo/{run_id}"
+
+    def append(events, status=200, *, schema_version=2):
+        return request(
+            "events",
+            status,
+            token=INGEST_TOKEN,
+            events=events,
+            schema_version=schema_version,
+        )
+
+    append([context], 400, schema_version=1)
+    request(path, 404, token=READ_TOKEN)
+    context_receipt = append([context])
+    assert append([context]) == context_receipt
+    partial = request(path, token=READ_TOKEN)
+    assert partial["context"]["retrieval"] is None and partial["result"] is None
+    assert partial["context"]["fragment"] == context["payload"]["fragment"]
+
+    append([recall], schema_version=1)
+    bad_session = {**decision, "session_id": "another-session"}
+    append([bad_session], 409)
+    append([decision])
+    run = request(path, token=READ_TOKEN)
+    assert run["context"]["retrieval"] == {
+        "event_id": recall["event_id"],
+        "position": 0,
+        "version_id": recall["payload"]["hits"][0]["mutation_event_id"],
+    }
+    assert run["result"]["decision"] == decision["payload"]["decision"]
+    append([{**decision, "event_id": str(uuid.uuid4())}], 409)
+    request(path, 401, token=INGEST_TOKEN)
+    request(f"runs/unknown-source/{run_id}", 404, token=READ_TOKEN)
+
+    for case in ("position", "text", "native_id", "session", "version_unknown"):
+        claim = copy.deepcopy(context)
+        claim["event_id"] = str(uuid.uuid4())
+        payload = claim["payload"]
+        payload["run_id"] = str(uuid.uuid4())
+        if case == "position":
+            payload["retrieval"]["position"] = 19
+        elif case == "text":
+            payload["fragment"] = "A different plan."
+        elif case == "native_id":
+            payload["retrieval"]["native_id"] = "a-different-record"
+        elif case == "session":
+            claim["session_id"] = "another-session"
+        else:
+            payload["retrieval"]["position"] = 1
+        append([claim])
+        observed = request(f"runs/support-demo/{payload['run_id']}", token=READ_TOKEN)
+        if case == "version_unknown":
+            assert observed["context"]["retrieval"] == {
+                "event_id": recall["event_id"],
+                "position": 1,
+                "version_id": None,
+            }
+        else:
+            assert observed["context"]["retrieval"] is None, case
+
+    legacy = request("events", token=READ_TOKEN)
+    assert {event["observation"]["payload"]["kind"] for event in legacy} == {
+        "mutation",
+        "retrieval",
+        "capture_gap",
+    }
+    expanded = request("events?include_runs=true", token=READ_TOKEN)
+    assert {event["observation"]["payload"]["kind"] for event in expanded} == {
+        "mutation",
+        "retrieval",
+        "capture_gap",
+        "context_use",
+        "task_result",
+    }
+    print(
+        "Run evidence smoke passed: late bindings, unverified links, authorization, and compatible reads."
+    )
+
+
 if __name__ == "__main__":
     smoke()
+    run_smoke()

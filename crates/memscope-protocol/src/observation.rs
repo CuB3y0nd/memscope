@@ -45,6 +45,67 @@ pub enum ObservationEvent {
         /// Count of observations lost by the producer.
         dropped: u32,
     },
+    /// Context observed in a serialized request sent by a task.
+    ContextUse {
+        /// Source-local task identity.
+        run_id: String,
+        /// Exact context observed at the model client, when captured.
+        fragment: Option<String>,
+        /// Recall slot reported by the producer, pending Journal verification.
+        retrieval: Option<RecallSlot>,
+    },
+    /// Structured result returned by the reference support task.
+    TaskResult {
+        /// Source-local task identity.
+        run_id: String,
+        /// Model that supplied the decision.
+        model: String,
+        /// Structured decision observed in the model response.
+        decision: SupportDecision,
+    },
+}
+
+impl ObservationEvent {
+    /// Returns the owning task for observations that require schema version two.
+    #[must_use]
+    pub fn run_id(&self) -> Option<&str> {
+        match self {
+            Self::ContextUse { run_id, .. } | Self::TaskResult { run_id, .. } => Some(run_id),
+            _ => None,
+        }
+    }
+}
+
+/// The exact recall slot reported as the source of an observed fragment.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecallSlot {
+    /// Source-local retrieval event UUID.
+    pub event_id: String,
+    /// Zero-based position in the original native response.
+    pub position: u8,
+    /// Native memory identity observed at that position.
+    pub native_id: String,
+}
+
+/// The recorded model output for the reference support decision.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SupportDecision {
+    /// Whether the model returned that the customer was eligible.
+    pub eligible: bool,
+    /// Reason returned by the model.
+    pub reason: SupportReason,
+}
+
+/// Recognized reasons in the support model's structured response.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SupportReason {
+    /// The model said the plan included the requested support.
+    IncludedInPlan,
+    /// The model said the request was outside the plan.
+    OutsidePlan,
 }
 
 /// One actual recall slot with optional exact provenance from the Target.

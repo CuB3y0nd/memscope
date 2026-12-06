@@ -1,6 +1,7 @@
 """Run the support decision and observe the context handed to the model client."""
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -43,7 +44,12 @@ def request_context(request: Request) -> str | None:
     return fragment if isinstance(fragment, str) else None
 
 
-def decide_support(ollama_url: str, recalled_text: str) -> DecisionTrace:
+def decide_support(
+    ollama_url: str,
+    recalled_text: str,
+    *,
+    on_context: Callable[[str | None], None] | None = None,
+) -> DecisionTrace:
     """Ask the model once and attribute context only if the outgoing request verifies it."""
     # Ollama builds a default client on import. Keep it out of request inspection.
     from ollama import Client
@@ -52,10 +58,17 @@ def decide_support(ollama_url: str, recalled_text: str) -> DecisionTrace:
 
     def observe_request(request: Request) -> None:
         if request.url.path == "/api/chat":
-            observed.append(request_context(request))
+            submitted = request_context(request)
+            fragment = submitted if submitted == recalled_text else None
+            observed.append(fragment)
+            if on_context is not None:
+                on_context(fragment)
 
     client = Client(
-        host=ollama_url, trust_env=False, event_hooks={"request": [observe_request]}
+        host=ollama_url,
+        trust_env=False,
+        follow_redirects=False,
+        event_hooks={"request": [observe_request]},
     )
     response = client.chat(
         model=MODEL,

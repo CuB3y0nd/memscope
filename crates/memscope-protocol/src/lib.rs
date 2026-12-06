@@ -2,7 +2,10 @@
 
 mod observation;
 
-pub use observation::{EventBatch, Observation, ObservationEvent, RecallHit};
+pub use observation::{
+    EventBatch, Observation, ObservationEvent, RecallHit, RecallSlot, SupportDecision,
+    SupportReason,
+};
 
 use serde::{Deserialize, Serialize};
 

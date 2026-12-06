@@ -1,12 +1,13 @@
-import {
-  StrictMode,
-  useEffect,
-  useState,
-  type FormEvent,
-  type ReactNode,
-} from "react";
+import { StrictMode, useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { z } from "zod";
+import { EventLink, RunLink, VersionLink } from "./links";
+import {
+  RunInspector,
+  decision,
+  runEvidence,
+  type RunEvidence,
+} from "./run-inspector";
 import "./style.css";
 
 const version = z.object({
@@ -33,6 +34,13 @@ const payload = z.discriminatedUnion("kind", [
     ),
   }),
   z.object({ kind: z.literal("capture_gap"), dropped: z.number() }),
+  z.object({ kind: z.literal("context_use"), run_id: z.string() }),
+  z.object({
+    kind: z.literal("task_result"),
+    run_id: z.string(),
+    model: z.string(),
+    decision,
+  }),
 ]);
 const event = z.object({
   source_id: z.string(),
@@ -48,13 +56,16 @@ const event = z.object({
 
 type Event = z.infer<typeof event>;
 type Version = z.infer<typeof version>;
-type Page = { view: "memories" | "timeline"; detail: string[] };
+type Page = { view: "memories" | "timeline" | "run"; detail: string[] };
 type Data =
-  { kind: "versions"; values: Version[] } | { kind: "events"; values: Event[] };
+  | { kind: "versions"; values: Version[] }
+  | { kind: "events"; values: Event[] }
+  | { kind: "run"; run: RunEvidence };
 type Load = { route?: Page; data?: Data; error?: string };
 
 function page(): Page {
   const [, route, ...detail] = location.hash.split("/");
+  if (route === "runs") return { view: "run", detail };
   return { view: route === "timeline" ? "timeline" : "memories", detail };
 }
 
@@ -78,10 +89,14 @@ async function fetchData(
   const id = route.detail[0];
   const subId = route.detail[1];
   const memories = route.view === "memories";
-  let url = memories ? "memories" : "events";
+  let url = memories ? "memories" : "events?include_runs=true";
   if (memories && id) url = `memory-versions/${encodeURIComponent(id)}`;
-  if (!memories && id && subId)
+  if (route.view === "timeline" && id && subId)
     url = `events/${encodeURIComponent(id)}/${encodeURIComponent(subId)}`;
+  if (route.view === "run") {
+    if (!id || !subId) throw new Error("This run reference is incomplete.");
+    url = `runs/${encodeURIComponent(id)}/${encodeURIComponent(subId)}`;
+  }
   const response = await fetch(`/v1/${url}`, {
     headers: { Authorization: `Bearer ${token}` },
     signal,
@@ -91,6 +106,8 @@ async function fetchData(
     throw new Error("The requested record was not found.");
   if (!response.ok) throw new Error("The Journal could not load this view.");
   const body: unknown = await response.json();
+  if (route.view === "run")
+    return { kind: "run", run: runEvidence.parse(body) };
   const values: unknown = Array.isArray(body) ? body : [body];
   return memories
     ? { kind: "versions", values: z.array(version).parse(values) }
@@ -99,28 +116,6 @@ async function fetchData(
 
 function Session({ value }: { value: string | null }) {
   return value && <span className="session">{value}</span>;
-}
-
-function EventLink({
-  source,
-  id,
-  children,
-}: {
-  source: string;
-  id: string;
-  children: ReactNode;
-}) {
-  return (
-    <a
-      href={`#/timeline/${encodeURIComponent(source)}/${encodeURIComponent(id)}`}
-    >
-      {children}
-    </a>
-  );
-}
-
-function VersionLink({ id, children }: { id: string; children: ReactNode }) {
-  return <a href={`#/memories/${encodeURIComponent(id)}`}>{children}</a>;
 }
 
 function MemoryCard({ item, detail }: { item: Version; detail: boolean }) {
@@ -165,17 +160,22 @@ function MemoryCard({ item, detail }: { item: Version; detail: boolean }) {
 
 function EventCard({ item, detail }: { item: Event; detail: boolean }) {
   const { payload, event_id: id, session_id: session } = item.observation;
-  const label =
-    payload.kind === "mutation"
-      ? "Memory written"
-      : payload.kind === "retrieval"
-        ? "Memory recalled"
-        : "Capture gap";
+  const label = {
+    mutation: "Memory written",
+    retrieval: "Memory recalled",
+    capture_gap: "Capture gap",
+    context_use: "Model context recorded",
+    task_result: "Support decision recorded",
+  }[payload.kind];
   return (
     <article className={`entry ${payload.kind === "capture_gap" ? "gap" : ""}`}>
       <div className="entry-heading">
         <strong>
-          {detail ? (
+          {"run_id" in payload ? (
+            <RunLink source={item.source_id} id={payload.run_id}>
+              {label}
+            </RunLink>
+          ) : detail ? (
             label
           ) : (
             <EventLink source={item.source_id} id={id}>
@@ -255,6 +255,11 @@ function App() {
     setInput("");
   }
   const memories = route.view === "memories";
+  const title = {
+    memories: "Memories",
+    timeline: "Timeline",
+    run: "Run Inspector",
+  }[route.view];
   const detail = route.detail.length > 0;
   const load = loaded.route === route ? loaded : {};
   const data = load.data;
@@ -275,12 +280,14 @@ function App() {
       <main>
         <div className="page-heading">
           <div>
-            <h1>{memories ? "Memories" : "Timeline"}</h1>
-            <p>
-              {memories
-                ? "The exact versions recorded by the Journal."
-                : "Recorded writes, recalls, and capture gaps."}
-            </p>
+            <h1>{title}</h1>
+            {route.view !== "run" && (
+              <p>
+                {memories
+                  ? "The exact versions recorded by the Journal."
+                  : "Recorded writes, recalls, and task evidence."}
+              </p>
+            )}
           </div>
           {token && (
             <button
@@ -324,12 +331,13 @@ function App() {
         {token && !data && !load.error && (
           <p role="status">Loading recorded evidence…</p>
         )}
-        {data?.values.length === 0 && (
+        {data && data.kind !== "run" && data.values.length === 0 && (
           <p className="empty">
             No evidence recorded yet. Run the support example, then refresh.
           </p>
         )}
         <div className="entries">
+          {data?.kind === "run" && <RunInspector run={data.run} />}
           {data?.kind === "versions" &&
             data.values.map((item) => (
               <MemoryCard key={item.version_id} item={item} detail={detail} />

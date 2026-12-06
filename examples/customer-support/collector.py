@@ -21,11 +21,17 @@ class Collector:
         self._thread = threading.Thread(target=self._deliver, daemon=True)
         self._thread.start()
 
-    def offer(self, payload: dict[str, object], session: str | None) -> str | None:
+    def offer(
+        self,
+        payload: dict[str, object],
+        session: str | None,
+        *,
+        schema_version: int = 1,
+    ) -> str | None:
         """Return the frozen event ID when queued, or record a dropped observation."""
         identity = str(uuid.uuid4())
         try:
-            batch = self._encode(identity, session, payload)
+            batch = self._encode(identity, session, payload, schema_version)
             if len(batch) > 64 * 1024:
                 self._lost()
                 return None
@@ -48,11 +54,14 @@ class Collector:
 
     @staticmethod
     def _encode(
-        identity: str, session: str | None, payload: dict[str, object]
+        identity: str,
+        session: str | None,
+        payload: dict[str, object],
+        schema_version: int = 1,
     ) -> bytes:
         return json.dumps(
             {
-                "schema_version": 1,
+                "schema_version": schema_version,
                 "events": [
                     {"event_id": identity, "session_id": session, "payload": payload}
                 ],

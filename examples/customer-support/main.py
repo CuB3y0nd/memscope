@@ -21,9 +21,7 @@ class RecallHit(TypedDict):
     mutation_event_id: str | None
 
 
-def run(
-    collector: Collector, history: Path, *, trace_support: bool
-) -> dict[str, object] | None:
+def run(collector: Collector, history: Path) -> dict[str, object]:
     """Run the existing native operations once and report their observed evidence."""
     ollama = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
     collection = f"support_{uuid.uuid4().hex}"
@@ -64,6 +62,7 @@ def run(
     versions: dict[str, tuple[str, str]] = {}
     onboarding = f"onboarding-{uuid.uuid4().hex}"
     support = f"support-{uuid.uuid4().hex}"
+    run_id = str(uuid.uuid4())
 
     def observe_upsert(collection_name, points, **kwargs):
         receipt = native_upsert(collection_name, points, **kwargs)
@@ -128,27 +127,54 @@ def run(
             raise RuntimeError(
                 "The Reference Target did not observe the expected synthetic memory"
             )
-        if trace_support:
-            selected = hits[0]
-            trace = decide_support(ollama, selected["text"])
-            context_use = None
-            if trace.fragment is not None:
-                context_use = {
-                    "text": trace.fragment,
-                    "recall_position": 0,
-                    "native_id": selected["native_id"],
-                    "version_id": selected["mutation_event_id"],
-                }
-            return {
-                "run_id": str(uuid.uuid4()),
-                "session_id": support,
-                "source_id": "support-demo",
-                "retrieval_event_id": retrieval,
+        selected = hits[0]
+        slot = (
+            {"event_id": retrieval, "position": 0, "native_id": selected["native_id"]}
+            if retrieval is not None
+            else None
+        )
+
+        def capture_context(fragment: str | None) -> None:
+            collector.offer(
+                {
+                    "kind": "context_use",
+                    "run_id": run_id,
+                    "fragment": fragment,
+                    "retrieval": slot if fragment is not None else None,
+                },
+                support,
+                schema_version=2,
+            )
+
+        trace = decide_support(ollama, selected["text"], on_context=capture_context)
+        decision = trace.decision.model_dump()
+        collector.offer(
+            {
+                "kind": "task_result",
+                "run_id": run_id,
                 "model": trace.model,
-                "context_use": context_use,
-                "decision": trace.decision.model_dump(),
+                "decision": decision,
+            },
+            support,
+            schema_version=2,
+        )
+        print(f"Support run {run_id} returned {trace.decision.reason}.")
+        return {
+            "run_id": run_id,
+            "session_id": support,
+            "source_id": "support-demo",
+            "retrieval_event_id": retrieval,
+            "model": trace.model,
+            "context_use": {
+                "text": trace.fragment,
+                "recall_position": 0,
+                "native_id": selected["native_id"],
+                "version_id": selected["mutation_event_id"],
             }
-        return None
+            if trace.fragment is not None
+            else None,
+            "decision": decision,
+        }
     finally:
         backend.upsert = native_upsert
         backend.delete_collection(collection)
@@ -167,14 +193,10 @@ def main() -> None:
     )
     try:
         with TemporaryDirectory(prefix="memscope-support-") as tmp:
-            trace = run(
-                collector,
-                Path(tmp) / "history.sqlite",
-                trace_support=args.trace_output is not None,
-            )
+            trace = run(collector, Path(tmp) / "history.sqlite")
     finally:
         delivered = collector.close()
-    if trace is not None:
+    if args.trace_output is not None:
         trace["journal_delivery_confirmed"] = delivered
         descriptor = os.open(
             args.trace_output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
