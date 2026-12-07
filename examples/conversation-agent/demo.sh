@@ -19,13 +19,28 @@ compose() {
         docker compose --project-directory . --file deploy/compose.yaml --project-name "$project" "$@"
 }
 cleanup() {
+    local replay_status=$? compose_status=0 scratch_status=0
     docker rm --force "$project-target" >/dev/null 2>&1 || true
     if [[ -n "$server_pid" ]]; then
         kill "$server_pid" 2>/dev/null || true
         wait "$server_pid" 2>/dev/null || true
     fi
-    compose down --volumes
-    rm -rf -- "$scratch"
+    compose down --volumes || compose_status=$?
+    rm -rf -- "$scratch" || scratch_status=$?
+
+    if (( compose_status != 0 )); then
+        printf 'Compose cleanup failed (exit %s).\n' "$compose_status" >&2
+    fi
+    if (( scratch_status != 0 )); then
+        printf 'Scratch cleanup failed (exit %s).\n' "$scratch_status" >&2
+    fi
+    if (( replay_status != 0 )); then
+        exit "$replay_status"
+    fi
+    if (( compose_status != 0 )); then
+        exit "$compose_status"
+    fi
+    exit "$scratch_status"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -121,6 +136,7 @@ runtime_user="$(id -u):$(id -g)"
 if [[ $(docker info --format '{{json .SecurityOptions}}') == *name=rootless* ]]; then
     runtime_user=0:0
 fi
+target_status=0
 timeout "$budget" docker run --rm --name "$project-target" --network host --read-only \
     --user "$runtime_user" --cap-drop ALL --security-opt=no-new-privileges \
     --tmpfs /tmp:rw,nodev,nosuid,size=512m \
@@ -129,11 +145,12 @@ timeout "$budget" docker run --rm --name "$project-target" --network host --read
     --env OLLAMA_URL --env QDRANT_PORT \
     --mount "type=bind,source=$input,target=/input.json,readonly" \
     --mount "type=bind,source=$scratch/output,target=/output" \
-    "$(<"$scratch/image")" /input.json --trace-output /output/trace.json
+    "$(<"$scratch/image")" /input.json --trace-output /output/trace.json || target_status=$?
 
-if [[ -n "$trace_output" ]]; then
+trace_status=0
+if [[ -n "$trace_output" && ( "$target_status" -eq 0 || -f "$scratch/output/trace.json" ) ]]; then
     uv run --no-project --no-env-file python - \
-        "$scratch/output/trace.json" "$provenance" "$scratch/models.json" "$scratch/image" "$trace_output" <<'PY'
+        "$scratch/output/trace.json" "$provenance" "$scratch/models.json" "$scratch/image" "$trace_output" <<'PY' || trace_status=$?
 import json
 import os
 import sys
@@ -149,7 +166,16 @@ with os.fdopen(fd, "w", encoding="utf-8") as file:
     json.dump(trace, file, ensure_ascii=False, indent=2)
     file.write("\n")
 PY
-    printf 'Trace saved to %s\n' "$trace_output"
+    if (( trace_status == 0 )); then
+        printf 'Trace saved to %s\n' "$trace_output"
+    fi
+fi
+
+if (( target_status != 0 )); then
+    exit "$target_status"
+fi
+if (( trace_status != 0 )); then
+    exit "$trace_status"
 fi
 
 printf 'Open %s and enter this read token.\n%s\n' "$MEMSCOPE_URL" "$MEMSCOPE_READ_TOKEN"

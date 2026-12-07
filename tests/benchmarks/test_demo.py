@@ -1,0 +1,157 @@
+"""Verify replay launcher behavior with controlled service commands."""
+
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture
+def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Run the repository launcher with disposable stand-ins for its services."""
+    launcher = tmp_path / "examples/conversation-agent/demo.sh"
+    launcher.parent.mkdir(parents=True)
+    shutil.copy2(ROOT / launcher.relative_to(tmp_path), launcher)
+    (launcher.parent / "model-profile.json").write_text(
+        '{"answer": {"tag": "fixture", "digest": "fixture-digest"}}', encoding="utf-8"
+    )
+
+    commands = tmp_path / "bin"
+    commands.mkdir()
+
+    def executable(path: Path, body: str) -> None:
+        path.write_text("#!/usr/bin/env bash\nset -eu\n" + body, encoding="utf-8")
+        path.chmod(0o755)
+
+    for name in ("cargo", "pnpm", "tar"):
+        executable(commands / name, "exit 0\n")
+    executable(commands / "uv", 'exec "$TEST_PYTHON" "${@:5}"\n')
+    executable(
+        commands / "curl",
+        """case "${@: -1}" in
+    */api/tags) printf '%s\n' '{"models":[{"name":"fixture","digest":"fixture-digest"}]}' ;;
+esac
+""",
+    )
+    executable(
+        commands / "docker",
+        """case " $* " in
+    *" config "*) printf '%s\n' '{"x-demo":{"port":5700,"ollama_url":"http://127.0.0.1:11434"}}' ;;
+    *" port postgres "*) printf '%s\n' '127.0.0.1:55432' ;;
+    *" port qdrant "*) printf '%s\n' '127.0.0.1:56333' ;;
+    *" build --iidfile "*) printf '%s\n' 'fixture-image' > "$3" ;;
+    *" down --volumes "*) touch "$TEST_DIRECTORY/cleaned-up"; exit "$TEST_COMPOSE_DOWN_STATUS" ;;
+esac
+""",
+    )
+    executable(
+        commands / "timeout",
+        """for argument in "$@"; do
+    case "$argument" in
+        type=bind,source=*,target=/output)
+            trace_dir=${argument#type=bind,source=}
+            trace_dir=${trace_dir%,target=/output}
+            if [[ -n "$TEST_TRACE" ]]; then
+                printf '%s\n' "$TEST_TRACE" > "$trace_dir/trace.json"
+            fi
+            ;;
+    esac
+done
+touch "$TEST_DIRECTORY/target-finished"
+exit "$TEST_TARGET_STATUS"
+""",
+    )
+    server = tmp_path / "target/debug/memscope-server"
+    server.parent.mkdir(parents=True)
+    executable(
+        server,
+        'while [[ ! -f "$TEST_DIRECTORY/target-finished" ]]; do sleep 0.02; done\n',
+    )
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setenv("TMPDIR", str(scratch))
+    monkeypatch.setenv("PATH", str(commands), prepend=":")
+    monkeypatch.setenv("TEST_DIRECTORY", str(tmp_path))
+    monkeypatch.setenv("TEST_PYTHON", sys.executable)
+    return launcher
+
+
+@pytest.mark.parametrize(
+    (
+        "target_status",
+        "delivery_confirmed",
+        "existing",
+        "cleanup_status",
+        "expected_status",
+    ),
+    [
+        (1, False, False, 0, 1),
+        (124, None, False, 0, 124),
+        (0, True, False, 0, 0),
+        (0, True, True, 0, 1),
+        (7, False, True, 0, 7),
+        (1, False, False, 42, 1),
+        (0, True, False, 42, 42),
+    ],
+)
+def test_trace_export_preserves_replay_outcome(
+    demo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    target_status: int,
+    delivery_confirmed: bool | None,
+    existing: bool,
+    cleanup_status: int,
+    expected_status: int,
+) -> None:
+    """Retain available evidence and preserve the Target's failure and cleanup."""
+    workload = tmp_path / "prepared.json"
+    workload.touch()
+    provenance = tmp_path / "provenance.json"
+    provenance.write_text('{"dataset": "fixture"}', encoding="utf-8")
+    destination = tmp_path / "trace.json"
+    if existing:
+        destination.write_text("previous trace", encoding="utf-8")
+
+    trace = {
+        "journal_delivery_confirmed": delivery_confirmed,
+        "runtime": {"sqlite": "fixture-version"},
+    }
+    monkeypatch.setenv("TEST_TARGET_STATUS", str(target_status))
+    monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", str(cleanup_status))
+    monkeypatch.setenv(
+        "TEST_TRACE", json.dumps(trace) if delivery_confirmed is not None else ""
+    )
+
+    result = subprocess.run(
+        ["bash", str(demo), str(workload), str(provenance), "30", str(destination)],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+
+    assert result.returncode == expected_status, result.stderr
+    assert (tmp_path / "cleaned-up").exists()
+    assert not list((tmp_path / "scratch").iterdir())
+    if cleanup_status:
+        assert f"Compose cleanup failed (exit {cleanup_status})." in result.stderr
+    if existing:
+        assert destination.read_text(encoding="utf-8") == "previous trace"
+    elif delivery_confirmed is None:
+        assert not destination.exists()
+    else:
+        assert json.loads(destination.read_text(encoding="utf-8")) == {
+            "journal_delivery_confirmed": delivery_confirmed,
+            "workload": {"dataset": "fixture"},
+            "runtime": {
+                "sqlite": "fixture-version",
+                "model_digests": {"fixture": "fixture-digest"},
+                "image": "fixture-image",
+            },
+        }
