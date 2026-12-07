@@ -3,6 +3,7 @@
 import json
 import unittest
 from collections.abc import Callable
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from os import environ
 from threading import Thread
@@ -106,6 +107,7 @@ class RequestContextTests(unittest.TestCase):
                     "How many meals were there?",
                     "There were eight meals.",
                     on_context=observed.append,
+                    question_date=date(2022, 4, 4),
                 )
             finally:
                 server.shutdown()
@@ -113,6 +115,10 @@ class RequestContextTests(unittest.TestCase):
 
         self.assertEqual(len(requests), 1)
         request = json.loads(requests[0])
+        user_message = json.loads(request["messages"][-1]["content"])
+        self.assertEqual(user_message["question_date"], "2022-04-04")
+        self.assertEqual(user_message["question"], "How many meals were there?")
+        self.assertEqual(user_message["memory_context"], "There were eight meals.")
         schema = request["format"]
         self.assertEqual(schema["properties"]["answer"]["type"], "string")
         message = request["messages"][0]

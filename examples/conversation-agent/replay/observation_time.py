@@ -1,0 +1,67 @@
+"""Supply historical session dates to the pinned Mem0 extraction client."""
+
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import date
+from importlib.metadata import version
+from typing import Protocol
+
+_MEM0_WITHOUT_OBSERVATION_DATE = "2.2.1"
+_DATE_FIELDS = re.compile(
+    r"\n\n## Observation Date\n(?P<observed>\d{4}-\d{2}-\d{2})"
+    r"\n\n## Current Date\n(?P<current>\d{4}-\d{2}-\d{2})\n\n# Output:\Z"
+)
+
+
+class ExtractionClient(Protocol):
+    """The reference backend's text extraction entry point."""
+
+    def generate_response(
+        self, messages: list[dict[str, str]], **options: object
+    ) -> str:
+        """Return the native completion for the supplied messages and options."""
+
+
+@contextmanager
+def historical_observation(
+    client: ExtractionClient, day: date | None
+) -> Iterator[None]:
+    """Use a source calendar day for one add on the Target's dedicated client."""
+    if day is None:
+        yield
+        return
+    installed = version("mem0ai")
+    if installed != _MEM0_WITHOUT_OBSERVATION_DATE:
+        raise RuntimeError(
+            f"Mem0 {installed} requires requalification. Verify native observation "
+            "date support and remove the historical date workaround when supported."
+        )
+
+    native = client.generate_response
+    original_override = vars(client).get("generate_response")
+
+    def extract(messages: list[dict[str, str]], **options: object) -> str:
+        if len(messages) != 2 or messages[-1].get("role") != "user":
+            raise ValueError("Unexpected Mem0 observation date request")
+        content = messages[-1]["content"]
+        fields = _DATE_FIELDS.search(content)
+        if fields is None or fields["observed"] != fields["current"]:
+            raise ValueError("Unexpected Mem0 observation date fields")
+        start, end = fields.span("observed")
+        user = {
+            **messages[-1],
+            "content": content[:start] + day.isoformat() + content[end:],
+        }
+        return native([messages[0], user], **options)
+
+    # Mem0 #4963 leaves the template's observation date set to the processing day.
+    # Replace that field at the existing call on this disposable backend instance.
+    client.generate_response = extract  # type: ignore[method-assign]
+    try:
+        yield
+    finally:
+        if original_override is None:
+            del client.generate_response
+        else:
+            client.generate_response = original_override  # type: ignore[method-assign]

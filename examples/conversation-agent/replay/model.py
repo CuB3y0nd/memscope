@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 
 from httpx import Request, RequestNotRead
 from pydantic import BaseModel, ConfigDict
@@ -50,6 +51,7 @@ def answer_question(
     recalled_text: str | None,
     *,
     on_context: Callable[[str | None], None],
+    question_date: date | None = None,
 ) -> AnswerTrace:
     """Ask the model once and attribute context from the serialized request."""
     from ollama import Client
@@ -73,6 +75,9 @@ def answer_question(
         event_hooks={"request": [observe_request]},
     )
     answer_schema = Answer.model_json_schema()
+    task_input = {"question": question, "memory_context": recalled_text}
+    if question_date is not None:
+        task_input["question_date"] = question_date.isoformat()
     response = client.chat(
         model=MODEL,
         think=False,
@@ -89,9 +94,7 @@ def answer_question(
             },
             {
                 "role": "user",
-                "content": json.dumps(
-                    {"question": question, "memory_context": recalled_text}
-                ),
+                "content": json.dumps(task_input),
             },
         ],
         format=answer_schema,

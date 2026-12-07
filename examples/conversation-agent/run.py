@@ -14,7 +14,7 @@ from replay.memory import EMBEDDING_MODEL, EXTRACTION_MODEL, ingest, open_store,
 from replay.model import answer_question
 from replay.profile import PROFILE
 
-from benchmarks.inputs import History, TaskInput, read_workload
+from benchmarks.inputs import History, TaskInput, read_workload, source_datetime
 
 
 def run(
@@ -30,6 +30,9 @@ def run(
     backend_source = os.environ["MEMSCOPE_SOURCE_ID"]
     execution_source = os.environ["MEMSCOPE_EXECUTION_SOURCE_ID"]
     capture = TaskCapture(execution, session_id)
+    question_date = (
+        source_datetime(task.original_time).date() if task.original_time else None
+    )
     with open_store(database, ollama, int(os.environ.get("QDRANT_PORT", "6333"))) as (
         store,
         collection,
@@ -64,6 +67,7 @@ def run(
             task.question,
             selected["text"] if selected else None,
             on_context=capture_context,
+            question_date=question_date,
         )
         output = reply.output.model_dump()
         capture.record_result(reply.model, output)
@@ -80,6 +84,7 @@ def run(
         "backend_source_id": backend_source,
         "execution_source_id": execution_source,
         "retrieval_event_id": retrieval,
+        "question_date": question_date.isoformat() if question_date else None,
         "runtime": {
             "mem0ai": version("mem0ai"),
             "qdrant_client": version("qdrant-client"),
@@ -87,6 +92,7 @@ def run(
             "extraction_model": EXTRACTION_MODEL,
             "embedding_model": EMBEDDING_MODEL,
             "answer_model": reply.model,
+            "observation_date_policy": "source_session_date_if_available",
             "profile": PROFILE,
         },
         "context_use": {

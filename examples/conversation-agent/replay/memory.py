@@ -8,8 +8,9 @@ from pathlib import Path
 from mem0 import Memory as Memory  # type: ignore[import-untyped]  # Mem0 2.2.1 has no py.typed marker.
 from memscope import Collector, RecallHit
 
-from benchmarks.inputs import History, Message
+from benchmarks.inputs import History, Message, source_datetime
 
+from .observation_time import historical_observation
 from .profile import PROFILE
 from .writes import observe_writes
 
@@ -78,8 +79,24 @@ def ingest(
     writes: dict[str, tuple[str, str]] = {}
     added = 0
     for session in history.sessions:
-        with observe_writes(
-            store.vector_store.client, collection, collector, writes, session.session_id
+        day = (
+            source_datetime(session.original_time).date()
+            if session.original_time
+            else None
+        )
+        if day is None:
+            print(
+                "Session date unavailable. Native extraction uses the processing date."
+            )
+        with (
+            historical_observation(store.llm, day),
+            observe_writes(
+                store.vector_store.client,
+                collection,
+                collector,
+                writes,
+                session.session_id,
+            ),
         ):
             result = store.add(
                 [_native_message(message) for message in session.messages],

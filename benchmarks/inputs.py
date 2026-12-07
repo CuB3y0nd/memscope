@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 
@@ -79,6 +80,20 @@ def text(value: object) -> str:
 def optional_text(value: object) -> str | None:
     """Preserve an absent source field."""
     return None if value is None else text(value)
+
+
+def source_datetime(value: str) -> datetime:
+    """Interpret a supported source timestamp without assigning a missing timezone."""
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        pass
+    for format_string in ("%Y/%m/%d (%a) %H:%M", "%I:%M %p on %d %B, %Y"):
+        try:
+            return datetime.strptime(value, format_string)
+        except ValueError:
+            continue
+    raise ValueError("Unsupported source timestamp")
 
 
 def integer(value: object) -> int:

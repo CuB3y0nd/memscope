@@ -1,7 +1,5 @@
 """Convert original LongMemEval histories without selecting by answer labels."""
 
-from datetime import datetime
-
 from ..inputs import (
     DatasetRef,
     History,
@@ -10,6 +8,7 @@ from ..inputs import (
     TaskInput,
     items,
     record,
+    source_datetime,
     text,
 )
 
@@ -36,15 +35,17 @@ def load_history(dataset: DatasetRef, row: dict[str, object]) -> History:
             for position, turn in enumerate(map(record, items(turns)))
         )
         sessions.append(Session(original_id, text(date), messages))
-    sessions.sort(key=lambda session: _time(session.original_time))
+    sessions.sort(key=lambda session: source_datetime(text(session.original_time)))
     return History(dataset, question_id, tuple(sessions))
 
 
 def load_task(history: History, row: dict[str, object]) -> TaskInput:
     """Bound the original history by the recorded question time."""
     asked_at = text(row["question_date"])
-    cutoff = _time(asked_at)
-    prefix = tuple(_time(session.original_time) for session in history.sessions)
+    cutoff = source_datetime(asked_at)
+    prefix = tuple(
+        source_datetime(text(session.original_time)) for session in history.sessions
+    )
     if cutoff in prefix:
         raise ValueError(
             "Question and session share a timestamp with no turn-level cutoff"
@@ -56,8 +57,3 @@ def load_task(history: History, row: dict[str, object]) -> TaskInput:
         asked_at,
         sum(when < cutoff for when in prefix),
     )
-
-
-def _time(value: str | None) -> datetime:
-    day, _weekday, time = text(value).split()
-    return datetime.strptime(f"{day} {time}", "%Y/%m/%d %H:%M")

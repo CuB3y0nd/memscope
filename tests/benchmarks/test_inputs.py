@@ -6,8 +6,29 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.inputs import DatasetRef, read_workload
+from benchmarks.inputs import DatasetRef, read_workload, source_datetime
 from benchmarks.prepare import Manifest, prepare_cases
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("2022/03/09 (Wed) 04:12", "2022-03-09T04:12:00"),
+        ("1:56 pm on 8 May, 2023", "2023-05-08T13:56:00"),
+        ("2022-03-09T23:45:00-08:00", "2022-03-09T23:45:00-08:00"),
+    ],
+)
+def test_source_time_preserves_the_local_calendar_and_known_offset(
+    value: str, expected: str
+) -> None:
+    """Interpret the original clock independently of the replay environment."""
+    assert source_datetime(value).isoformat() == expected
+
+
+def test_invalid_source_date_does_not_become_the_processing_date() -> None:
+    """Reject unsupported timestamps and impossible days explicitly."""
+    with pytest.raises(ValueError, match="Unsupported source timestamp"):
+        source_datetime("2022/02/30 (Wed) 04:12")
 
 
 def pinned_file(
