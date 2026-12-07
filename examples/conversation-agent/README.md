@@ -48,3 +48,5 @@ While the example is running, use another terminal to verify the recorded recall
 uv run --project examples/conversation-agent --locked --no-env-file \
   python examples/conversation-agent/tools/verify_trace.py TRACE_JSON
 ```
+
+To review the Journal after stopping the replay, add `--journal-output JOURNAL_JSON` to this command. Use a new output path under `benchmarks/results/` or outside the repository. The command saves the replay's run and paginated source events before it checks the selected recall. If the context link cannot be verified, use the saved events to review what was captured.

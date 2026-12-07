@@ -52,6 +52,12 @@ The command binds the original criteria to the recorded task and reports a pendi
 
 ## Interpret the evidence
 
+Before the replay, record the selected task, original turns, required facts and their time qualifiers, and the native recall limit. Save the Journal evidence while the replay is running and perform the review separately from the Target. [Export the Journal](../examples/conversation-agent/README.md#verify-a-saved-trace)
+
+1. Compare the original turns with the confirmed writes from the corresponding source sessions.
+2. Check each required fact against the native recall slots and the fragment actually sent in the model request.
+3. Check the output contract and assess the answer against the independently held reference. Record the method, version, and uncertainty. Mark a judgment inconclusive when its required evidence is unavailable.
+
 Use Oracle for fast feedback on relevant sessions. S supplies the harder distractor setting. A task answer and a historical fault location are distinct claims. Use MemTraceBench annotations only for the executions they describe. A new native replay gets its own evidence and evaluation. Keep controlled CRUD, scope, retry, and deletion tests separate from natural workload statistics.
 
 Verify use terms, evidence availability, and native execution conditions before enabling external safety benchmarks. Track MemSecBench, MemPoison, and PersistBench in feasibility work. Evaluate normal-task preservation alongside a candidate repair. [Development status](../docs/development.md)
