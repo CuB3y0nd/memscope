@@ -25,3 +25,19 @@ Write development documentation and benchmark reports in English.
 When a change affects MVP scope or release eligibility, update the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), linked issue criteria, and verification evidence together.
 
 Use Conventional Commits for commit messages. Describe changes and verification in the pull request. [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
+
+## Name your branch
+
+Create one branch per independently reviewable change. Base it on the latest `master` unless the change depends on another unmerged branch. Use `TYPE/ISSUE-SUMMARY` for tracked work and `TYPE/SUMMARY` for work without an issue. This convention applies to new contributor work branches. [GitHub flow](https://docs.github.com/en/get-started/using-github/github-flow)
+
+- Choose a prefix that describes the main change. Use `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, or `chore` as appropriate. Use `prototype` for a throwaway exploration.
+- Use lowercase English words separated by hyphens in the summary. Include the numeric issue number immediately after the slash when the branch works on a tracked issue.
+- Describe the outcome. Examples include `feat/18-capture-task-start`, `fix/19-scope-capture-gaps`, and `docs/clarify-benchmark-setup`.
+
+Check that Git accepts the name before creating the branch. [Git branch-name validation](https://git-scm.com/docs/git-check-ref-format)
+
+```sh
+git check-ref-format --branch fix/19-scope-capture-gaps
+```
+
+Link the issue in the pull request description. Use `Closes #19` when merging into `master` completes that issue. Use a reference such as `Refs #3` for partial work. [Link a pull request to an issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)

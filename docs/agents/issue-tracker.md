@@ -2,6 +2,8 @@
 
 Use `gh` to track issues and specs in `CuB3y0nd/memscope`. Before creating the first issue in a session, check the target with `gh repo view --json nameWithOwner`. Use `--repo CuB3y0nd/memscope` to target the repository explicitly.
 
+Use the contribution guide when creating a work branch or linking a pull request to its issue. [Branch names and issue references](../../CONTRIBUTING.md#name-your-branch)
+
 ## Issue operations
 
 Replace `ISSUE`, `PARENT`, `CHILD`, and `BLOCKER` with GitHub issue numbers. Replace `TITLE`, `COMMENT`, and `LABEL` with the values for the operation.
