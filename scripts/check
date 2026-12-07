@@ -30,10 +30,18 @@ check_python() {
     PYTHONPATH="$PWD/examples/conversation-agent" \
         uv run --project examples/conversation-agent --locked --no-env-file --group dev \
         python -m pytest -q python/sdk/tests tests/benchmarks examples/conversation-agent/tests tests/integration/mem0/suite tests/ci
+    check_langchain
+}
+
+check_langchain() {
+    uv run --project tests/integration/langchain --locked --no-env-file \
+        mypy --strict tests/integration/langchain
+    uv run --project tests/integration/langchain --locked --no-env-file \
+        python -m pytest -q tests/integration/langchain
 }
 
 usage() {
-    printf 'Usage: %s [check|rust|web|python|journal|browser [--install-chromium]|mem0 [--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
+    printf 'Usage: %s [check|rust|web|python|langchain|journal|browser [--install-chromium]|mem0 [--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
     exit 2
 }
 
@@ -46,6 +54,7 @@ case "${1:-check}" in
     rust) check_rust ;;
     web) check_web ;;
     python) check_python ;;
+    langchain) check_langchain ;;
     browser)
         [[ $# -eq 1 || ( $# -eq 2 && $2 == --install-chromium ) ]] || usage
         check_web
