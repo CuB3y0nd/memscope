@@ -54,9 +54,9 @@ The experiment supports inspecting more than one recall slot when diagnosing fai
 
 ## Trace an omission in one replay
 
-The required duration for Oracle case `001be529` appeared in the original history and the actual extraction request. The extractor returned ten schema-valid records and stopped normally. All ten texts matched confirmed vector writes from that session. The raw reply omitted the duration, which was also absent from the later recall and submitted fragment.
+The required duration for the Oracle question about a wait appeared in the original history and the actual extraction request. The extractor returned ten schema-valid records and stopped normally. All ten texts matched confirmed vector writes from that session. The raw reply omitted the duration, which was also absent from the later recall and submitted fragment.
 
-To inspect this boundary, prepare `001be529` from the Oracle development manifest and run the extraction probe on the prepared input. Compare the original turn, the probe's raw extraction response, and its confirmed vector writes. Use the benchmark replay to inspect recall and the answer request. [Oracle development manifest](../benchmarks/manifests/dev-oracle.json) · [Extraction probe instructions](../tests/integration/mem0/README.md#inspect-a-benchmark-extraction) · [Replay instructions](../examples/conversation-agent/README.md#run-a-case)
+To inspect this boundary, prepare the Oracle question about a wait using the publisher's `question_id` and run the extraction probe on that input. Compare the original turn, the probe's raw extraction response, and its confirmed vector writes. Use the benchmark replay to inspect recall and the answer request. [Select the public question](../benchmarks/README.md#prepare-a-split-or-run-a-task) · [Extraction probe instructions](../tests/integration/mem0/README.md#inspect-a-benchmark-extraction) · [Replay instructions](../examples/conversation-agent/README.md#run-a-case)
 
 ## Compare answer models on the same evidence
 

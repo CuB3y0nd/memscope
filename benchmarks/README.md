@@ -24,7 +24,10 @@ The manifests freeze selections by original source before execution. Keep an Ora
 
 ## Prepare a split or run a task
 
-Run from the repository root. The default task is the first in the supplied manifest. Use `--task KEY` to pick another pinned task. For LoCoMo, the key joins the original conversation ID and zero-based QA index, as in `conv-30#0`.
+Run from the repository root. The default task is the first in the supplied manifest. Use `--task KEY` to pick another pinned task.
+
+- For LongMemEval, use the publisher's `question_id`. To inspect the question about a wait, search the pinned Oracle JSON for `"question_id": "001be529"`. Pass `--task 001be529` with the Oracle development manifest to select that input for replay. [Pinned Oracle dataset](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/98d7416c24c778c2fee6e6f3006e7a073259d48f/longmemeval_oracle.json) · [Oracle development manifest](manifests/dev-oracle.json)
+- For LoCoMo, join the original conversation ID and the zero-based QA index, as in `conv-30#0`.
 
 ```sh
 uv run --no-project --no-env-file python -m benchmarks.run \
