@@ -89,6 +89,7 @@ class RequestContextTests(unittest.TestCase):
                 self.wfile.write(response)
 
         observed: list[str | None] = []
+        # The Ollama module creates a default client when first imported.
         with (
             patch.dict(environ, {"NO_PROXY": "*", "no_proxy": "*"}),
             ThreadingHTTPServer(("127.0.0.1", 0), ModelEndpoint) as server,
@@ -110,7 +111,11 @@ class RequestContextTests(unittest.TestCase):
         request = json.loads(requests[0])
         schema = request["format"]
         self.assertEqual(schema["properties"]["answer"]["type"], "string")
-        prompt = request["messages"][0]["content"]
-        self.assertEqual(json.loads(prompt[prompt.index("{") :]), schema)
+        message = request["messages"][0]
+        self.assertEqual(message["role"], "system")
+        schema_line = message["content"].splitlines()[-1]
+        _, start, content = schema_line.partition("{")
+        self.assertEqual(start, "{")
+        self.assertEqual(json.loads(start + content), schema)
         self.assertEqual(observed, ["There were eight meals."])
         self.assertEqual(reply.output.answer, "eight")
