@@ -11,6 +11,7 @@ Read and follow [CONTRIBUTING.md](CONTRIBUTING.md) before changing the repositor
 
 ## Task references
 
+- Follow [delivery and acceptance](docs/agents/delivery.md) for each implementation slice.
 - Check the [roadmap](docs/roadmap.md) for MVP scope and the [architecture](docs/architecture.md) for system boundaries.
 - Check [development status](docs/development.md) for verified capabilities and the [Journal contract](docs/journal-contract.md) for the current API.
 - Follow the [issue workflow](docs/agents/issue-tracker.md) and [triage labels](docs/agents/triage-labels.md) for GitHub issues.
