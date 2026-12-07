@@ -26,8 +26,6 @@ Write development documentation and benchmark reports in English.
 
 When a change affects MVP scope or release eligibility, update the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), linked issue criteria, and verification evidence together.
 
-Use Conventional Commits for commit messages. Describe changes and verification in the pull request. [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
-
 ## Name your branch
 
 Create one branch per independently reviewable change. Base it on the latest `master` unless the change depends on another unmerged branch. Use `TYPE/ISSUE-SUMMARY` for tracked work and `TYPE/SUMMARY` for work without an issue. This convention applies to new contributor work branches. [GitHub flow](https://docs.github.com/en/get-started/using-github/github-flow)
@@ -42,4 +40,32 @@ Check that Git accepts the name before creating the branch. [Git branch-name val
 git check-ref-format --branch fix/19-scope-capture-gaps
 ```
 
-Link the issue in the pull request description. Use `Closes #19` when merging into `master` completes that issue. Use a reference such as `Refs #3` for partial work. [Link a pull request to an issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)
+## Write commit messages
+
+Use Conventional Commits. Separate the subject, body, and any footers with blank lines. [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
+
+Include an English body for changes to behavior, shared contracts, stored data, or CI. Explain the problem and why the change addresses it. Record compatibility, migration, or rollout effects when they apply. Mention the checks you ran when they help explain the result. For a small, self-explanatory edit, the subject is sufficient.
+
+Put issue references in a footer such as `Refs: #16`. Use `BREAKING CHANGE: ...` to describe the impact and any migration steps for a breaking change.
+
+```text
+fix(benchmarks): preserve replay status during cleanup
+
+A failed Compose teardown could hide the Target exit status and leave
+temporary files behind. Preserve the original failure, report teardown
+errors separately, and still attempt local cleanup.
+
+Tested with ./scripts/check python.
+
+Refs: #16
+```
+
+## Title your pull request
+
+Use `TYPE[(SCOPE)][!]: SUMMARY` for contributor-authored pull requests. Choose the Conventional Commits type for the main change. Add a scope when it identifies the component and use `!` for a breaking change. Write a short English summary that starts with a verb. Check that the title still describes the change before merging. [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
+
+- `ci: select checks from changed files`
+- `fix(collector): preserve pending gaps on shutdown`
+- `docs: clarify benchmark acceptance`
+
+Describe the motivation and verification in the pull request description. Put issue references there too. Use `Closes #19` when merging into `master` completes that issue and `Refs #3` for partial work. [Link a pull request to an issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)
