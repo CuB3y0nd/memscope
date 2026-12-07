@@ -25,3 +25,19 @@ Compare the facts present in confirmed writes, native recall, and the actual req
 Hold the question, answer prompt, model digest, and options fixed. Compare the captured request fragment with independently verified excerpts from the allowed history. For a relative-time question, include the original question date when it is available as task input. Assess both responses against the same held criteria.
 
 In the isolated comparison, supplying the old and new recipe ratios grounded the explanation of a recipe change. Supplying the original event and question dates corrected a relative-date answer. With complete history excerpts, the same configuration still returned an incorrect sum in one case and an unusable answer string in another. The comparison shows where better evidence affected the result. Failures that persist with complete evidence also require investigation at the answer boundary. The original extraction and recall thresholds remain separate. [Measured results](development.md#verified-local-development)
+
+## Compare the answer prompt
+
+The Reference Target supplies the same string-valued answer schema in its system message and its Ollama request constraint. It validates the returned object against the existing output contract. The schema describes how the model returns a response. Independent evaluation still determines whether the response answers the question. [Answer request](../examples/conversation-agent/replay/model.py)
+
+For a prompt-only comparison, run each of the 12 frozen development tasks through native extraction and recall. Save the actual outbound answer request and confirm that its fragment matches the Journal and the referenced native write. Replay that request using the prior system prompt, with the question, fragment, schema, model, and options fixed. The paired replay uses the same real recall result and does not run native ingestion a second time.
+
+Use the frozen rubric to review both answers. Keep any requests with independently supplied complete or incomplete evidence outside the native replay counts. Those controls test the model's use of evidence and its willingness to withhold an answer when the evidence is insufficient. [Model feasibility procedure](../benchmarks/README.md#measure-model-feasibility)
+
+With complete evidence, the updated prompt corrected both arithmetic failures across three attempts per case. With only one course provider's count visible, the updated prompt reported two as the overall total in all three attempts. The answer format therefore provides no assurance that the supplied evidence supports the answer.
+
+## Investigate a fact omitted from the request
+
+Look for a Benchmark replay where a required fact is present in a confirmed write and a later recall slot, and absent from the actual answer request. Record the Run, both recall slots, their observed versions, and the independent criterion. If the observed answer fails that criterion, repeat the answer call in isolation with the recorded fragment and with the additional recalled fragment. Keep the model, prompt, schema, and question fixed. Preserve the original text and order of the selected recall slots.
+
+In the dinner recommendation case, the Journal linked the second hit to its original write and linked the submitted fragment to the first hit. A context-only comparison added the unchanged second hit after the first. Under both the current prompt and the earlier prompt on their respective recorded runs, the two-fragment input yielded the supported answer in three of three attempts. The first-hit input failed in three of three attempts in each run. This isolates a context selection problem for the selected case. Validate any general selection policy on held-out histories and verify the origin of each submitted fragment. [Verified local results](development.md#verified-local-development)
