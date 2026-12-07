@@ -25,7 +25,8 @@ def test_journal_output_keeps_all_pages_when_context_is_unverified(
     trace.write_text(
         json.dumps(
             {
-                "source_id": "replay",
+                "backend_source_id": "memory",
+                "execution_source_id": "execution",
                 "run_id": "task",
                 "journal_delivery_confirmed": True,
                 "context_use": None,
@@ -34,13 +35,15 @@ def test_journal_output_keeps_all_pages_when_context_is_unverified(
         encoding="utf-8",
     )
     output = tmp_path / "journal.json"
-    newest = {"source_id": "replay", "position": "8"}
-    oldest = {"source_id": "replay", "position": "3"}
+    newest = {"source_id": "execution", "position": "8"}
+    oldest = {"source_id": "memory", "position": "3"}
     run = (
-        {"source_id": "replay", "run_id": "task", "context": None} if has_run else None
+        {"source_id": "execution", "run_id": "task", "context": None}
+        if has_run
+        else None
     )
     responses = {
-        "/v1/runs/replay/task": run,
+        "/v1/runs/execution/task": run,
         "/v1/events/page?include_runs=true&limit=100": {
             "through": "8",
             "events": [newest],

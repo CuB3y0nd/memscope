@@ -16,13 +16,14 @@ from urllib.parse import urlencode
 
 def _save_journal(
     get: Callable[[str], dict[str, Any]],
-    source: str,
+    backend: str,
+    execution: str,
     run: dict[str, Any] | None,
     output: Path,
 ) -> None:
-    """Use authenticated reads to save the source's events at one boundary.
+    """Use authenticated reads to save the Target's events at one boundary.
 
-    The run can be absent even when the source has write or recall evidence.
+    The run can be absent even when the backend has write or recall evidence.
     Raise ValueError for mismatched pages or sources, or FileExistsError if
     the private output file cannot be published at a new path.
     """
@@ -36,10 +37,12 @@ def _save_journal(
         if page["through"] != through:
             raise ValueError("Journal pages do not share a fixed boundary")
         events.extend(page["events"])
-    if any(event["source_id"] != source for event in events) or (
-        run is not None and run["source_id"] != source
+    if any(event["source_id"] not in (backend, execution) for event in events) or (
+        run is not None and run["source_id"] != execution
     ):
-        raise ValueError("Journal events do not belong to the replay source")
+        raise ValueError(
+            "Journal evidence does not belong to the replay's registered sources"
+        )
 
     with NamedTemporaryFile(mode="w", dir=output.parent, encoding="utf-8") as file:
         json.dump({"events": events, "through": through, "run": run}, file, indent=2)
@@ -80,8 +83,11 @@ def main() -> None:
             raise ValueError(f"Expected a JSON object from {path}")
         return payload
 
-    source = trace["source_id"]
-    run_path = f"runs/{source}/{trace['run_id']}"
+    backend = trace["backend_source_id"]
+    execution = trace["execution_source_id"]
+    if backend == execution:
+        raise SystemExit("The replay requires separate backend and execution sources.")
+    run_path = f"runs/{execution}/{trace['run_id']}"
     run = None
     if args.journal_output is not None:
         try:
@@ -91,7 +97,7 @@ def main() -> None:
                 raise
             error.close()
         try:
-            _save_journal(get, source, run, args.journal_output)
+            _save_journal(get, backend, execution, run, args.journal_output)
         except FileExistsError:
             raise SystemExit(
                 "The Journal output file already exists. Choose a new path."
@@ -109,19 +115,21 @@ def main() -> None:
     retrieval_id = trace["retrieval_event_id"]
     if retrieval_id is None:
         raise SystemExit("The recall event was not queued.")
-    recall = get(f"events/{source}/{retrieval_id}")
+    recall = get(f"events/{backend}/{retrieval_id}")
     position = context["recall_position"]
     version_id = recall["recall_versions"][position]
     if version_id is None:
         raise SystemExit("The Journal could not verify the recalled version.")
     version = get(f"memory-versions/{version_id}")
-    write = get(f"events/{source}/{version['captured_by']}")
+    write = get(f"events/{backend}/{version['captured_by']}")
     if run is None:
         run = get(run_path)
     hit = recall["observation"]["payload"]["hits"][position]
 
     if (
         recall["observation"]["session_id"] != trace["session_id"]
+        or run["session_id"] != trace["session_id"]
+        or recall["observation"]["payload"]["run_id"] != run["run_id"]
         or write["observation"]["session_id"] == trace["session_id"]
     ):
         raise SystemExit(
@@ -139,7 +147,11 @@ def main() -> None:
         recorded_context["retrieval"] if recorded_context is not None else None
     )
     if recorded_slot is None or (
-        recorded_slot["event_id"] != retrieval_id
+        recorded_slot["source_id"] != backend
+        or recall["source_id"] != backend
+        or write["source_id"] != backend
+        or run["source_id"] != execution
+        or recorded_slot["event_id"] != retrieval_id
         or recorded_slot["position"] != position
         or recorded_slot["version_id"] != version_id
     ):

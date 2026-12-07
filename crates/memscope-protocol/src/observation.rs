@@ -38,6 +38,9 @@ pub enum ObservationEvent {
     },
     /// Results returned by one native search.
     Retrieval {
+        /// The task propagated from its execution boundary, when known.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        run_id: Option<String>,
         /// Query supplied to the native backend.
         query: String,
         /// Hits in their original returned order, including duplicates.
@@ -50,7 +53,7 @@ pub enum ObservationEvent {
     },
     /// Context observed in a serialized request sent by a task.
     ContextUse {
-        /// Source-local task identity.
+        /// Task identity within the Target execution scope.
         run_id: String,
         /// Exact context observed at the model client, when captured.
         fragment: Option<String>,
@@ -59,7 +62,7 @@ pub enum ObservationEvent {
     },
     /// Structured output captured at the task result boundary.
     TaskResult {
-        /// Source-local task identity.
+        /// Task identity within the Target execution scope.
         run_id: String,
         /// Model identifier captured by the producer.
         model: String,
@@ -83,7 +86,7 @@ pub struct NativeRecordTimes {
 impl ObservationEvent {
     /// Returns the task linked to a context or result observation.
     #[must_use]
-    pub fn run_id(&self) -> Option<&str> {
+    pub fn execution_run_id(&self) -> Option<&str> {
         match self {
             Self::ContextUse { run_id, .. } | Self::TaskResult { run_id, .. } => Some(run_id),
             _ => None,
@@ -95,6 +98,8 @@ impl ObservationEvent {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecallSlot {
+    /// Registered Backend Adapter source that reported the retrieval.
+    pub source_id: String,
     /// Source-local retrieval event UUID.
     pub event_id: String,
     /// Zero-based position in the original native response.

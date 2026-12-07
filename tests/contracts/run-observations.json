@@ -9,6 +9,7 @@
         "run_id": "c67d442b-ad05-4495-95a5-05f1cc08b83a",
         "fragment": "The deployment uses the west region.",
         "retrieval": {
+          "source_id": "contract-source",
           "event_id": "22af89b0-e40f-4f74-87e6-4799367482b7",
           "position": 0,
           "native_id": "deployment-region"

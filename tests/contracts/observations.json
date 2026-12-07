@@ -18,6 +18,7 @@
       "session_id": "question-session",
       "payload": {
         "kind": "retrieval",
+        "run_id": "c67d442b-ad05-4495-95a5-05f1cc08b83a",
         "query": "Which region does the deployment use?",
         "hits": [
           {

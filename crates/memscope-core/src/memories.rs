@@ -60,7 +60,7 @@ impl Journal {
              JOIN journal_events e ON e.position = v.position AND e.source_id = v.source_id
              WHERE v.source_id = $1 ORDER BY v.position DESC LIMIT 100",
         )
-        .bind(&self.source_id)
+        .bind(&self.sources.backend.id)
         .fetch_all(&self.pool)
         .await?)
     }
@@ -78,7 +78,7 @@ impl Journal {
              JOIN journal_events e ON e.position = v.position AND e.source_id = v.source_id
              WHERE v.source_id = $1 AND v.version_id = $2",
         )
-        .bind(&self.source_id)
+        .bind(&self.sources.backend.id)
         .bind(id)
         .fetch_optional(&self.pool)
         .await?
@@ -101,7 +101,7 @@ impl Journal {
             FROM memory_versions anchor
             WHERE anchor.source_id = $1 AND anchor.version_id = $2",
         )
-        .bind(&self.source_id)
+        .bind(&self.sources.backend.id)
         .bind(id)
         .fetch_optional(&self.pool)
         .await?

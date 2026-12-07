@@ -2,7 +2,17 @@
 
 This reference covers the local development preview. The HTTP API uses `/v1` and each ingest batch declares `schema_version: 1`. When the initial database schema changes during development, recreate the disposable database and recapture the example. The database migration numbers identify changes to PostgreSQL. The first release freezes the public HTTP and event semantics. [Architecture](architecture.md) · [ADR 0004](adr/0004-share-core-across-transports.md)
 
-At startup, the preview binds a fresh Journal database to the source in `MEMSCOPE_SOURCE_ID` or uses `local` if the variable is absent. The server retains the stored source on reopening and rejects a conflicting source configuration. The ingest credential can append, and the distinct read credential can query the Journal. The full design requires project, source, run, and content authorization and cross-source reference verification. [MVP roadmap](roadmap.md)
+## Register capture sources
+
+Each local Journal database serves one Target and one execution environment. At startup, the server registers the two source identities from configuration. It rejects a change to either identity on reopening. The reference launcher generates separate identities and ingest credentials for each replay. [Reference launcher](../examples/conversation-agent/demo.sh)
+
+| Role | Identity variable | Credential variable | Grant |
+| --- | --- | --- | --- |
+| Backend Adapter | `MEMSCOPE_SOURCE_ID` | `MEMSCOPE_INGEST_TOKEN` | Submit confirmed writes, native recalls, and capture gaps. |
+| Execution Hook | `MEMSCOPE_EXECUTION_SOURCE_ID` | `MEMSCOPE_EXECUTION_TOKEN` | Submit model context, task results, and capture gaps. |
+| Local reader | The configured Journal database | `MEMSCOPE_READ_TOKEN` | Read the evidence from both sources in the local database. |
+
+Use distinct source identities of 1 to 128 ASCII letters, digits, hyphens, or underscores. Supply distinct bearer credentials with at least 24 printable non-space ASCII characters. Core assigns the reporting source from the ingest credential and rejects a batch if any event falls outside that grant. The local read credential covers both sources in its database. Project-level, per-run, and content grants belong to the broader authorization design. [MVP roadmap](roadmap.md)
 
 ## Observation fields
 
@@ -18,18 +28,18 @@ An ingest receipt acknowledges a committed Journal record. The Target supplies t
 | Event kind | Payload fields and what they establish |
 | --- | --- |
 | `mutation` | `native_id` identifies the written record in its registered source. `text` is the confirmed write's captured text. Optional `native_times` holds the backend's reported `created_at` and `updated_at` when available. Core gives the capture an immutable version ID. A native revision, commit order, or verified baseline is needed separately to infer current state. |
-| `retrieval` | `query` records the query used by the Target. `hits` preserves the observed return list, including duplicates, in native order and within the 20-hit limit. Every hit records `native_id` and `text`. The optional `mutation_event_id` is an explicit link supplied by the capture producer. Core verifies the write, native ID, and body in the registered source before it resolves the exact version. |
+| `retrieval` | `query` records the native search input. Provide `run_id` and `session_id` when the task entry propagated the association. `hits` preserves up to 20 entries in native order, including duplicates. Every hit carries `native_id` and `text`. The optional `mutation_event_id` points to a confirmed write in the reporting Backend Adapter source. Core verifies its native ID and text before resolving the exact version. |
 | `capture_gap` | `dropped` counts lost observations reported by the producer. A positive count confirms a known gap. Assess coverage at the capture boundary before interpreting an empty result. |
-| `context_use` | `run_id` associates one captured client request with a local task. `fragment` contains the actual recorded memory text, or `null`. The optional `retrieval` contains `event_id`, a zero-based `position`, and `native_id` for the claimed recall slot. Core checks the event kind, source, session, slot, identity, and captured fragment. This establishes what the client submitted. |
+| `context_use` | `run_id` associates a captured client request with the task. `fragment` contains the actual recorded memory text, or `null`. The optional `retrieval` identifies the claimed slot by backend `source_id`, `event_id`, zero-based `position`, and `native_id`. Core checks the registered source, event kind, run, session, slot, native ID, and fragment. An unresolved origin preserves the original observation and produces no verified use. |
 | `task_result` | `run_id` associates the result with the same local task. `model` is the reported model identifier. `output` is the Target-owned JSON object recorded at the result boundary, up to 8 KiB when serialized. The workbench renders its fields as recorded evidence. A verified model configuration, original response bytes, task completion, and correctness require their own evidence. |
 
 Read an event's `received_at` as the Journal server's receipt time. Read `native_times` from the exact version to find the backend timestamps captured for that write. Missing fields mean the available evidence cannot establish those times. Business effective time still requires independent evidence. [Immutable history ADR](adr/0002-store-immutable-observed-history.md)
 
-The preview accepts one context event and one result event per local run. Future multi-source or multi-invocation integrations need additional identity and coverage evidence. Captured facts such as model output can be inputs to a registered independent check. Rule verdicts belong to Check Results. [Shared observations](../crates/memscope-protocol/src/observation.rs) · [Independent check design](architecture.md#diagnose-with-independent-evidence)
+The preview accepts one context event and one result event per local run. A link can resolve after the Backend Adapter delivers a delayed recall or write. Captured facts such as model output can be inputs to a registered independent check. Rule verdicts belong to Check Results. [Shared observations](../crates/memscope-protocol/src/observation.rs) · [Independent check design](architecture.md#diagnose-with-independent-evidence)
 
 ## Journal API
 
-Every path in the table starts with `/v1`. Pass the read token as a bearer credential for queries and the ingest token for the append request. The health request is public on the local listener.
+Every path in the table starts with `/v1`. Pass the read token as a bearer credential for queries and the reporting source's ingest token for the append request. The health request is public on the local listener.
 
 | Operation | Arguments and result |
 | --- | --- |
@@ -39,7 +49,7 @@ Every path in the table starts with `/v1`. Pass the read token as a bearer crede
 | `GET /events/{source_id}/{event_id}` | Resolves one captured event in the named source. Use `include_runs=true` for a context or result event. |
 | `GET /memories`, `GET /memory-versions/{version_id}` | Browse up to 100 recent observed versions or retrieve one immutable historical version by its Journal-assigned ID. |
 | `GET /memory-versions/{version_id}/head` | Resolves the native identity behind the selected version and reports what the Journal can establish about its current state. |
-| `GET /runs/{source_id}/{run_id}` | Reads the available context and result evidence for a local run. |
+| `GET /runs/{source_id}/{run_id}` | Reads the available context and result evidence in the named Execution Hook source. |
 | `GET /memory-versions/{version_id}/uses`, `GET /memory-versions/{version_id}/uses/page` | Lists contexts with verified links to that exact version in descending Journal order. The array route returns up to 100 uses, and the page route supports continuation. |
 
 | Response | Fields and what they establish |
@@ -48,7 +58,7 @@ Every path in the table starts with `/v1`. Pass the read token as a bearer crede
 | Observed version | `source_id` scopes the native identity and capture event. `version_id` is assigned by the Journal and retained across retries and index rebuilds. `native_id` identifies the Target record and `text` holds its historical content. `captured_by` is the original capture event ID, which the workbench uses with `source_id` to open the event. Optional `native_times` comes from that same event. |
 | Current state | `status` is `unknown` with the currently captured evidence. `reason` is `no_verified_baseline` for one observed version and `unordered_writes` when multiple versions share a native identity and their order is unverified. A read failure has its own HTTP status. |
 | Run | `source_id`, `run_id`, and `session_id` identify and relate local evidence. `context` and `result` are each `null` when their observation is absent. |
-| Run context | `event_id` links to the request capture. `fragment` holds the recorded text or `null`. `retrieval` contains verified links when available. Its `event_id` and `position` locate the original return slot, and `version_id` is `null` until Core can also resolve the write. |
+| Run context | `event_id` links to the request capture in the Execution Hook source. `fragment` holds the recorded text or `null`. When available, `retrieval` gives the Backend Adapter `source_id`, `event_id`, and original slot `position`. `version_id` is `null` until Core can also resolve the write. |
 | Run result | `event_id` links to the result capture. `model` and `output` carry the fields observed by the Target. |
 | Recorded use | `source_id`, `run_id`, and `session_id` locate the run. `context_event_id` links to the client request capture. `position` and `received_at` place that observation in the Journal. A verified use establishes inclusion in context. A behavioral effect needs independent evaluation. |
 | Page | `events` or `uses` holds the requested rows. `through` is the inclusive Journal boundary used to resolve rows and their links. `next_cursor` is an opaque continuation or `null` at the end. |
@@ -60,7 +70,7 @@ The Streamable HTTP MCP endpoint uses `/mcp` and requires the read credential. T
 
 ## Offline inspection fixture
 
-The `inspect-memory` command resolves a trusted local file without a service or credentials. Its resolved reference shape tests the design’s structured native keys. The local HTTP preview currently exposes a single-source native string ID.
+The `inspect-memory` command resolves a trusted local file without a service or credentials. Its resolved reference shape tests the design’s structured native keys. The local HTTP preview exposes textual native IDs in the Backend Adapter source.
 
 | Fields | Source and use |
 | --- | --- |

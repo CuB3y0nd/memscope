@@ -50,13 +50,8 @@ impl Journal {
         include_runs: bool,
     ) -> Result<Vec<JournalEvent>, Error> {
         authorize(token, &self.read_token)?;
-        let id = match reference {
-            Some((source, id)) if source == self.source_id => Some(id),
-            Some(_) => return Err(Error::NotFound),
-            None => None,
-        };
         let (_, rows) = self
-            .read_events(id, include_runs, None, i64::from(MAX_PAGE_SIZE))
+            .read_events(reference, include_runs, None, i64::from(MAX_PAGE_SIZE))
             .await?;
         Ok(rows.into_iter().map(|(_, event)| event).collect())
     }
@@ -74,7 +69,7 @@ impl Journal {
     ) -> Result<EventPage, Error> {
         authorize(token, &self.read_token)?;
         let scope = CursorScope::Timeline {
-            source: &self.source_id,
+            source: &self.sources.backend.id,
             include_runs,
         };
         let page = PageRequest::open(&self.cursor_key, scope, limit, after)?;
@@ -91,7 +86,7 @@ impl Journal {
 
     async fn read_events(
         &self,
-        id: Option<&str>,
+        reference: Option<(&str, &str)>,
         include_runs: bool,
         cursor: Option<&Cursor>,
         fetch: i64,
@@ -112,9 +107,9 @@ impl Journal {
                 FROM (SELECT COALESCE($4::bigint, position) AS through FROM journal_cursor) boundary
                 LEFT JOIN LATERAL (
                     SELECT * FROM journal_events
-                     WHERE source_id = $1
+                     WHERE ($1::text IS NULL OR source_id = $1)
                        AND ($2::text IS NULL OR event_id = $2)
-                       AND ($3 OR run_id IS NULL)
+                       AND ($3 OR observation #>> '{payload,kind}' NOT IN ('context_use', 'task_result'))
                        AND position <= boundary.through
                        AND ($5::bigint IS NULL OR position < $5)
                      ORDER BY position DESC LIMIT $6
@@ -123,8 +118,8 @@ impl Journal {
                   ON captured.source_id = e.source_id AND captured.position = e.position
                 ORDER BY e.position DESC",
         )
-        .bind(&self.source_id)
-        .bind(id)
+        .bind(reference.map(|(source, _)| source))
+        .bind(reference.map(|(_, id)| id))
         .bind(include_runs)
         .bind(cursor.map(|value| value.through))
         .bind(cursor.map(|value| value.before))

@@ -115,11 +115,13 @@ class Collector:
         hits: list[RecallHit] | tuple[RecallHit, ...],
         *,
         session_id: str | None = None,
+        run_id: str | None = None,
     ) -> str | None:
         """Queue a materialized recall in native order and return its event ID."""
         if (
             not _bounded_text(query, 4096)
             or (session_id is not None and not _bounded_text(session_id, 128))
+            or (run_id is not None and (session_id is None or not _event_id(run_id)))
             or (type(hits) is not list and type(hits) is not tuple)
             or len(hits) > 20
         ):
@@ -145,9 +147,14 @@ class Collector:
             captured.append(
                 {"native_id": native_id, "text": text, "mutation_event_id": write}
             )
-        return self.offer(
-            {"kind": "retrieval", "query": query, "hits": captured}, session_id
-        )
+        payload: dict[str, object] = {
+            "kind": "retrieval",
+            "query": query,
+            "hits": captured,
+        }
+        if run_id is not None:
+            payload["run_id"] = run_id
+        return self.offer(payload, session_id)
 
     def record_gap(self) -> None:
         """Count an observation that could not be captured at its native boundary."""

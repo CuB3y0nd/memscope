@@ -37,7 +37,10 @@ export function RunInspector({ run }: { run: RunEvidence }) {
                 <div>
                   <dt>Recall</dt>
                   <dd>
-                    <EventLink source={run.source_id} id={retrieval.event_id}>
+                    <EventLink
+                      source={retrieval.source_id}
+                      id={retrieval.event_id}
+                    >
                       Open recall · result {retrieval.position + 1}
                     </EventLink>
                   </dd>

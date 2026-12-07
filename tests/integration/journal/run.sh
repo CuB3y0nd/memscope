@@ -33,8 +33,10 @@ trap 'exit 143' TERM
 trap 'exit 130' INT
 
 export MEMSCOPE_INGEST_TOKEN="$(openssl rand -hex 18)"
+export MEMSCOPE_EXECUTION_TOKEN="$(openssl rand -hex 18)"
 export MEMSCOPE_READ_TOKEN="$(openssl rand -hex 18)"
 export MEMSCOPE_SOURCE_ID=contract-source
+export MEMSCOPE_EXECUTION_SOURCE_ID=task-source
 
 start_postgres() {
     local attempt output
@@ -93,10 +95,10 @@ if [[ "${1:-}" == --browser ]]; then
 fi
 run_smoke version_uses
 run_smoke observed_head
+run_smoke source_scopes
 stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope timeline
-unset MEMSCOPE_SOURCE_ID
 start_server timeline
 run_smoke timeline
 stop_server

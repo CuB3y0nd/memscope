@@ -12,6 +12,7 @@ export const runEvidence = z.object({
       fragment: z.string().nullable(),
       retrieval: z
         .object({
+          source_id: z.string(),
           event_id: z.string(),
           position: z.int().min(0).max(19),
           version_id: z.string().nullable(),

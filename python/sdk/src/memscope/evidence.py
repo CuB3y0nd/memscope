@@ -14,6 +14,7 @@ class RecallHit(TypedDict):
 class RecallSlot(TypedDict):
     """An explicitly selected position in a captured recall."""
 
+    source_id: str
     event_id: str
     position: int
     native_id: str

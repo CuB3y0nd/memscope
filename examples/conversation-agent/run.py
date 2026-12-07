@@ -18,22 +18,34 @@ from benchmarks.inputs import History, TaskInput, read_workload
 
 
 def run(
-    collector: Collector, database: Path, task: TaskInput, history: History
+    backend: Collector,
+    execution: Collector,
+    database: Path,
+    task: TaskInput,
+    history: History,
 ) -> dict[str, object]:
     """Run the native extraction, recall, and model request once."""
     ollama = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
     session_id = f"question-{uuid.uuid4().hex}"
-    capture = TaskCapture(collector, session_id)
+    backend_source = os.environ["MEMSCOPE_SOURCE_ID"]
+    capture = TaskCapture(execution, session_id)
     with open_store(database, ollama, int(os.environ.get("QDRANT_PORT", "6333"))) as (
         store,
         collection,
     ):
-        writes, added = ingest(store, collection, history, collector)
+        writes, added = ingest(store, collection, history, backend)
         hits = recall(store, history.history_id, task.question, writes)
-        retrieval = collector.record_recall(task.question, hits, session_id=session_id)
+        retrieval = backend.record_recall(
+            task.question, hits, session_id=session_id, run_id=capture.run_id
+        )
         selected = hits[0] if hits else None
         slot: RecallSlot | None = (
-            {"event_id": retrieval, "position": 0, "native_id": selected["native_id"]}
+            {
+                "source_id": backend_source,
+                "event_id": retrieval,
+                "position": 0,
+                "native_id": selected["native_id"],
+            }
             if retrieval is not None and selected is not None
             else None
         )
@@ -64,7 +76,8 @@ def run(
         "history_id": history.history_id,
         "run_id": capture.run_id,
         "session_id": session_id,
-        "source_id": os.environ.get("MEMSCOPE_SOURCE_ID", "local"),
+        "backend_source_id": backend_source,
+        "execution_source_id": os.environ["MEMSCOPE_EXECUTION_SOURCE_ID"],
         "retrieval_event_id": retrieval,
         "runtime": {
             "mem0ai": version("mem0ai"),
@@ -97,14 +110,19 @@ def main() -> None:
     history, task = read_workload(args.target)
 
     destination = os.environ.get("MEMSCOPE_URL", "http://127.0.0.1:5700")
-    collector = Collector(
-        http_delivery(destination, os.environ["MEMSCOPE_INGEST_TOKEN"])
-    )
+    backend_token = os.environ["MEMSCOPE_INGEST_TOKEN"]
+    execution_token = os.environ["MEMSCOPE_EXECUTION_TOKEN"]
+    backend = Collector(http_delivery(destination, backend_token))
+    execution = Collector(http_delivery(destination, execution_token))
     try:
         with TemporaryDirectory(prefix="memscope-replay-") as directory:
-            trace = run(collector, Path(directory) / "history.sqlite", task, history)
+            trace = run(
+                backend, execution, Path(directory) / "history.sqlite", task, history
+            )
     finally:
-        delivered = collector.close()
+        backend_delivered = backend.close()
+        execution_delivered = execution.close()
+    delivered = backend_delivered and execution_delivered
     if args.trace_output is not None:
         trace["journal_delivery_confirmed"] = delivered
         descriptor = os.open(

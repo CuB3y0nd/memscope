@@ -1,15 +1,19 @@
 """HTTP client and shared observation fixtures for isolated tests."""
 
+import copy
 import json
 import os
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 
 BASE_URL = os.environ.get("MEMSCOPE_URL", "http://127.0.0.1:5700")
 INGEST_TOKEN = os.environ["MEMSCOPE_INGEST_TOKEN"]
+EXECUTION_TOKEN = os.environ["MEMSCOPE_EXECUTION_TOKEN"]
 READ_TOKEN = os.environ["MEMSCOPE_READ_TOKEN"]
-SOURCE_ID = os.environ.get("MEMSCOPE_SOURCE_ID", "local")
+SOURCE_ID = os.environ["MEMSCOPE_SOURCE_ID"]
+EXECUTION_SOURCE = os.environ["MEMSCOPE_EXECUTION_SOURCE_ID"]
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 FIXTURE = Path(__file__).resolve().parents[2] / "contracts/observations.json"
 
@@ -38,3 +42,14 @@ def captured_version(event_id):
     """Resolve the formal version created by a recorded write."""
     event = request(f"events/{SOURCE_ID}/{event_id}", token=READ_TOKEN)
     return event["observed_version_id"]
+
+
+def recall_for(context, template):
+    """Create a distinct native return for the task in the context fixture."""
+    recall = copy.deepcopy(template)
+    recall["event_id"] = str(uuid.uuid4())
+    recall["payload"]["run_id"] = context["payload"]["run_id"]
+    context["payload"]["retrieval"].update(
+        source_id=SOURCE_ID, event_id=recall["event_id"]
+    )
+    return recall

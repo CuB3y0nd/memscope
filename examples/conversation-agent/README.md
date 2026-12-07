@@ -2,6 +2,8 @@
 
 Run original benchmark sessions through native Mem0. Follow the selected recall from an actual model request back to its original write in the Journal.
 
+The conversation agent is a reference Target for development, integration checks, and demos. You can run MemScope with your own Target and use the SDK at its existing memory and model boundaries. The example calls `record_write()` after a confirmed Qdrant write. Its task entry creates `TaskCapture` to connect the model request and result. [Mem0 write adapter](replay/writes.py) · [Task entry point](run.py) · [SDK setup](../../python/sdk/README.md)
+
 ## Before you begin
 
 - Install the pinned Rust and Node.js versions, pnpm, Docker with Compose, OpenSSL, curl, GNU timeout, and uv. The local Target container needs Docker host networking to reach Ollama and the local services. [Rust toolchain](../../rust-toolchain.toml) · [Node.js version](../../web/.node-version)
@@ -31,7 +33,7 @@ uv run --no-project --no-env-file python -m benchmarks.run \
 
 The launcher uses loopback ports 5700 for MemScope, 55432 for PostgreSQL, and 56333 for Qdrant. Copy `.env.example` to `.env` to change these ports or set `OLLAMA_URL` to another local HTTP origin. The launcher creates a separate database and evidence source for each task.
 
-By default, the launcher generates a fresh PostgreSQL password and separate ingest and read tokens for each replay. Compose mounts the temporary password file in PostgreSQL. Use the read token printed by the launcher to open the workbench.
+By default, the launcher generates a fresh PostgreSQL password, separate ingest tokens for the Backend Adapter and Execution Hook, and a workbench read token. Compose mounts the temporary password file in PostgreSQL. The Target receives only the two ingest tokens. Use the read token printed by the launcher to open the workbench. [Source grants](../../docs/journal-contract.md#register-capture-sources)
 
 1. Open the address and enter the read token printed in the terminal. The workbench remembers an accepted token across reloads of that tab. If the Journal rejects it, enter the token for the running replay. The default address is [http://127.0.0.1:5700](http://127.0.0.1:5700).
 2. Under **Timeline**, select **Task result recorded**, then **Open Run Inspector**. Use **Open context event** and **Open task result event** to see the original observations.

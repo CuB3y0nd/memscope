@@ -36,6 +36,8 @@ pub struct RunContext {
 /// A verified link to one slot in an observed retrieval.
 #[derive(Serialize)]
 pub struct VerifiedRecall {
+    /// Registered Backend Adapter source that reported the retrieval.
+    pub source_id: String,
     /// Event containing the original ordered recall list.
     pub event_id: String,
     /// Zero-based position in the native response.
@@ -58,7 +60,7 @@ pub struct RunResult {
 /// A captured model request linked to the exact memory version it used.
 #[derive(Serialize)]
 pub struct MemoryUse {
-    /// Registered source of the run and version.
+    /// Registered Execution Hook source of the run and context event.
     pub source_id: String,
     /// Stable task identifier within the source.
     pub run_id: String,
@@ -90,18 +92,19 @@ impl Journal {
     /// Rejects an unauthorized or unavailable reference and reports storage failure.
     pub async fn run(&self, token: &str, source: &str, id: &str) -> Result<RunEvidence, Error> {
         authorize(token, &self.read_token)?;
-        if source != self.source_id {
+        if source != self.sources.execution.id {
             return Err(Error::NotFound);
         }
 
         let rows = sqlx::query(
             r"SELECT e.observation, e.observation ->> 'session_id' AS session_id,
-                     recall.retrieval_event_id, recall.version_id
+                     recall.retrieval_source_id, recall.retrieval_event_id, recall.version_id
                 FROM journal_events e
                 LEFT JOIN verified_context_recalls recall
                   ON recall.source_id = e.source_id
                  AND recall.context_event_id = e.event_id
-               WHERE e.source_id = $1 AND e.run_id = $2",
+               WHERE e.source_id = $1 AND e.run_id = $2
+                 AND e.observation #>> '{payload,kind}' IN ('context_use', 'task_result')",
         )
         .bind(source)
         .bind(id)
@@ -127,15 +130,16 @@ impl Journal {
                     ..
                 } => {
                     let verified_id: Option<String> = row.try_get("retrieval_event_id")?;
+                    let retrieval_source: Option<String> = row.try_get("retrieval_source_id")?;
                     let version_id: Option<String> = row.try_get("version_id")?;
-                    let retrieval =
-                        verified_id
-                            .zip(retrieval)
-                            .map(|(event_id, reference)| VerifiedRecall {
-                                event_id,
-                                position: reference.position,
-                                version_id,
-                            });
+                    let retrieval = verified_id.zip(retrieval_source).zip(retrieval).map(
+                        |((event_id, source_id), reference)| VerifiedRecall {
+                            source_id,
+                            event_id,
+                            position: reference.position,
+                            version_id,
+                        },
+                    );
                     evidence.context = Some(RunContext {
                         event_id,
                         fragment,
@@ -180,7 +184,7 @@ impl Journal {
     ) -> Result<MemoryUsePage, Error> {
         authorize(token, &self.read_token)?;
         let scope = CursorScope::MemoryUses {
-            source: &self.source_id,
+            source: &self.sources.backend.id,
             version: id,
         };
         let page = PageRequest::open(&self.cursor_key, scope, limit, after)?;
@@ -213,7 +217,7 @@ impl Journal {
                 LEFT JOIN LATERAL (
                     SELECT run_id, session_id, context_event_id, context_position, received_at
                       FROM verified_context_recalls evidence
-                     WHERE evidence.source_id = version.source_id
+                     WHERE evidence.retrieval_source_id = version.source_id
                        AND evidence.recall_hits @> jsonb_build_array(
                            jsonb_build_object('mutation_event_id', capture.event_id)
                        )
@@ -228,7 +232,7 @@ impl Journal {
                  AND version.position <= COALESCE($3, watermark.position)
                ORDER BY usage.context_position DESC",
         )
-        .bind(&self.source_id)
+        .bind(&self.sources.backend.id)
         .bind(id)
         .bind(cursor.map(|value| value.through))
         .bind(cursor.map(|value| value.before))
@@ -243,7 +247,7 @@ impl Journal {
                 uses.push((
                     position,
                     MemoryUse {
-                        source_id: self.source_id.clone(),
+                        source_id: self.sources.execution.id.clone(),
                         run_id,
                         session_id: row.try_get("session_id")?,
                         context_event_id: row.try_get("context_event_id")?,

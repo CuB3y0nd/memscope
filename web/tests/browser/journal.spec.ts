@@ -103,6 +103,13 @@ test("recovers from a denied token and follows a recorded use to the original co
       "Run Inspector",
     );
   }
+  await page.getByRole("link", { name: /^Open recall/ }).click();
+  await expect(
+    page.getByText("Memory recalled", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Open observed version" }).click();
+  await expect(head).toBeVisible();
+  await expect(page.getByText(write.payload.text)).toBeVisible();
   await page.getByRole("link", { name: "Timeline", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Timeline" })).toBeVisible();
   await expect(

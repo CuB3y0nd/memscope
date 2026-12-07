@@ -6,18 +6,20 @@ import uuid
 from urllib.parse import urlencode
 
 from journal_client import (
+    EXECUTION_TOKEN,
     FIXTURE,
     INGEST_TOKEN,
     READ_TOKEN,
     SOURCE_ID,
     captured_version,
+    recall_for,
     request,
 )
 
 
-def submit(events):
+def submit(events, token=INGEST_TOKEN):
     """Store observations through the registered ingest credential."""
-    return request("events", token=INGEST_TOKEN, events=events)
+    return request("events", token=token, events=events)
 
 
 def page(*, status=200, token=READ_TOKEN, **params):
@@ -42,7 +44,7 @@ def fixed_history():
         FIXTURE.with_name("run-observations.json").read_text()
     )["events"]
     assert [r["position"] for r in submit([gap, recall])] == ["1", "2"]
-    assert [r["position"] for r in submit([context, result])] == [
+    assert [r["position"] for r in submit([context, result], EXECUTION_TOKEN)] == [
         "3",
         "4",
     ]
@@ -108,15 +110,16 @@ def fixed_history():
     )
     assert page(status=400, include_runs="unknown")["error"] == "invalid_page_query"
     page(status=401, token=INGEST_TOKEN, after=cursor, include_runs="true")
-    return version_id, context, gap
+    return version_id, context, recall, gap
 
 
-def bounded_walk(version_id, context, gap):
+def bounded_walk(version_id, context, recall, gap):
     """Traverse more than 100 rows and isolate cursor query shapes."""
     other_context = copy.deepcopy(context)
     other_context["event_id"] = str(uuid.uuid4())
     other_context["payload"]["run_id"] = str(uuid.uuid4())
-    submit([other_context])
+    submit([recall_for(other_context, recall)])
+    submit([other_context], EXECUTION_TOKEN)
     uses_path = f"memory-versions/{version_id}/uses/page"
     uses_cursor = request(f"{uses_path}?limit=1", token=READ_TOKEN)["next_cursor"]
     assert uses_cursor
@@ -147,8 +150,8 @@ def bounded_walk(version_id, context, gap):
     assert older["next_cursor"] is None
     assert event_ids(older)[0] == newest[100]
     combined = initial["events"] + older["events"]
-    assert len(combined) == len({e["observation"]["event_id"] for e in combined}) == 107
-    assert [int(e["position"]) for e in combined] == list(range(107, 0, -1))
+    assert len(combined) == len({e["observation"]["event_id"] for e in combined}) == 108
+    assert [int(e["position"]) for e in combined] == list(range(108, 0, -1))
     assert len(page(include_runs="true")["events"]) == 20
 
     filtered = page(limit=2)
@@ -158,7 +161,7 @@ def bounded_walk(version_id, context, gap):
         == "invalid_cursor"
     )
     print(
-        "Timeline paging passed: 107 events, fixed boundaries, late links, scope binding, stable order, and authorization."
+        "Timeline paging passed: 108 events, fixed boundaries, late links, scope binding, stable order, and authorization."
     )
 
 

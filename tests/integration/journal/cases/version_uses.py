@@ -5,12 +5,20 @@ import json
 import uuid
 from urllib.parse import urlencode
 
-from journal_client import FIXTURE, INGEST_TOKEN, READ_TOKEN, captured_version, request
+from journal_client import (
+    EXECUTION_TOKEN,
+    FIXTURE,
+    INGEST_TOKEN,
+    READ_TOKEN,
+    captured_version,
+    recall_for,
+    request,
+)
 
 
-def submit(events):
+def submit(events, token=INGEST_TOKEN):
     """Append fixture observations using the normal ingest operation."""
-    return request("events", token=INGEST_TOKEN, events=events)
+    return request("events", token=token, events=events)
 
 
 def pages_match_snapshot():
@@ -36,17 +44,18 @@ def pages_match_snapshot():
         "events"
     ][0]
 
-    def context(retrieval):
+    def task():
         event = copy.deepcopy(template)
         event["event_id"] = str(uuid.uuid4())
         event["payload"]["run_id"] = str(uuid.uuid4())
-        event["payload"]["retrieval"]["event_id"] = retrieval
-        return event
+        return event, recall_for(event, recall)
 
-    old, middle, latest = [context(recall["event_id"]) for _ in range(3)]
-    late_recall = {**recall, "event_id": str(uuid.uuid4())}
-    late_context = context(late_recall["event_id"])
-    submit([old, late_context, middle, latest])
+    (old, old_recall), (middle, middle_recall), (latest, latest_recall) = [
+        task() for _ in range(3)
+    ]
+    late_context, late_recall = task()
+    submit([old_recall, middle_recall, latest_recall])
+    submit([old, late_context, middle, latest], EXECUTION_TOKEN)
 
     def page(*, after=None, limit=None, path=target, status=200, token=READ_TOKEN):
         query = urlencode(
@@ -63,10 +72,11 @@ def pages_match_snapshot():
     continuation = first["next_cursor"]
     assert continuation
 
-    newer = context(recall["event_id"])
-    submit([newer])
+    newer, newer_recall = task()
+    submit([newer_recall])
+    submit([newer], EXECUTION_TOKEN)
     submit([late_recall])
-    submit([middle])
+    submit([middle], EXECUTION_TOKEN)
 
     last = page(after=continuation)
     assert ids(last) == [old["event_id"]]
@@ -96,9 +106,10 @@ def pages_match_snapshot():
         == "invalid_page_query"
     )
 
-    many = [context(recall["event_id"]) for _ in range(100)]
+    many, recalls = zip(*(task() for _ in range(100)), strict=True)
     for start in range(0, len(many), 25):
-        submit(many[start : start + 25])
+        submit(recalls[start : start + 25])
+        submit(many[start : start + 25], EXECUTION_TOKEN)
     assert len(page()["uses"]) == 20
     full_first = page(limit=100)
     assert ids(full_first) == [event["event_id"] for event in reversed(many)]

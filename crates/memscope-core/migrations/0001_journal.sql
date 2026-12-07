@@ -1,14 +1,18 @@
 CREATE TABLE journal_cursor (
     singleton boolean PRIMARY KEY CHECK (singleton),
-    position bigint NOT NULL CHECK (position >= 0),
-    source_id text CHECK (source_id <> '')
+    position bigint NOT NULL CHECK (position >= 0)
 );
 
 INSERT INTO journal_cursor (singleton, position) VALUES (true, 0);
 
+CREATE TABLE journal_sources (
+    kind text PRIMARY KEY CHECK (kind IN ('backend', 'execution')),
+    source_id text NOT NULL UNIQUE CHECK (source_id <> '')
+);
+
 CREATE TABLE journal_events (
     position bigint PRIMARY KEY,
-    source_id text NOT NULL,
+    source_id text NOT NULL REFERENCES journal_sources (source_id),
     event_id text NOT NULL,
     observation jsonb NOT NULL,
     observed_version_id text,
@@ -20,7 +24,7 @@ CREATE TABLE journal_events (
 
 CREATE UNIQUE INDEX journal_run_observation
     ON journal_events (source_id, run_id, (observation #>> '{payload,kind}'))
-    WHERE run_id IS NOT NULL;
+    WHERE observation #>> '{payload,kind}' IN ('context_use', 'task_result');
 
 CREATE TABLE memory_versions (
     source_id text NOT NULL,
