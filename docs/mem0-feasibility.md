@@ -10,4 +10,12 @@ Use the frozen benchmark histories for feasibility counts and independent model 
 
 The development extraction probe reads the existing local Ollama response before Mem0 parses it. It records the response alongside the native results and confirmed writes for the same session. Apply the schema check to the original content with its completion reason. Use the independent source turns to judge whether the content preserves the required facts. [Frozen model feasibility cases](../benchmarks/README.md#measure-model-feasibility)
 
+The loader uses original dates to order the history and enforce the task cutoff. The pinned Mem0 OSS `add` API rejects the native `timestamp` parameter, so the extraction prompt uses the run date as its observation date. Compare relative-date extractions with the original source dates and count incorrect dates as fact preservation failures. [History cutoff and normalization](../benchmarks/loaders/longmemeval.py) · [Native ingestion](../examples/conversation-agent/replay/memory.py)
+
 Mem0 can represent a semantic fact change with two native IDs. Inspect the writes that actually occurred. An exact version transition requires evidence of a native update to the same ID. Scoped retrieval verifies native filtering. Application authorization requires its own independent test.
+
+## Interpret a failed model assessment
+
+The frozen Oracle assessment found a shortfall in raw extraction shape, fact preservation, and native recall. Examine the raw reply and the confirmed writes together. The model can exhaust its output budget, and Mem0 can return zero native writes after parsing fails. Mem0 also persists text from replies with malformed attribution fields. [Measured counts](development.md#verified-local-development)
+
+Compare the facts present in confirmed writes, native recall, and the actual request separately. The reference Target requests three native recall slots and sends the first to the answer model. A fact that appears in a later slot can therefore be absent from the answer model's input. Read the saved request before interpreting the answer. The typed answer contract checks the shape, and the independent evaluator checks its meaning. [Recall selection](../examples/conversation-agent/run.py) · [Review recorded evidence](../benchmarks/README.md#interpret-the-evidence)
