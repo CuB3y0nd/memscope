@@ -4,6 +4,10 @@ Use `gh` to track issues and specs in `CuB3y0nd/memscope`. Before creating the f
 
 Follow the contribution guide when creating a work branch or opening a pull request. [Branch names](../../CONTRIBUTING.md#name-your-branch) · [Pull request titles and issue references](../../CONTRIBUTING.md#title-your-pull-request)
 
+## Staged work
+
+For an issue that spans several stages, claim it with `gh issue edit ISSUE --add-assignee @me` and use one branch through acceptance. Record each stage on the issue after pushing. Squash merge after the issue meets its acceptance criteria.
+
 ## Issue operations
 
 Replace `ISSUE`, `PARENT`, `CHILD`, and `BLOCKER` with GitHub issue numbers. Replace `TITLE` and `LABEL` with the values for the operation.
