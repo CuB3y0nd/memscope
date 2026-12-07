@@ -6,12 +6,12 @@ Follow the contribution guide when creating a work branch or opening a pull requ
 
 ## Issue operations
 
-Replace `ISSUE`, `PARENT`, `CHILD`, and `BLOCKER` with GitHub issue numbers. Replace `TITLE`, `COMMENT`, and `LABEL` with the values for the operation.
+Replace `ISSUE`, `PARENT`, `CHILD`, and `BLOCKER` with GitHub issue numbers. Replace `TITLE` and `LABEL` with the values for the operation.
 
 - Publish an issue or spec with `gh issue create --title "TITLE" --body-file "BODY_FILE"`. Replace `BODY_FILE` with the path to a temporary Markdown file containing the issue body.
 - Fetch a ticket with `gh issue view ISSUE --json number,title,body,labels,comments`.
 - List open tickets with `gh issue list --state open --json number,title,body,labels,comments`. Use `--label "LABEL"` or a different `--state` as needed.
-- Comment with `gh issue comment ISSUE --body "COMMENT"`.
+- Update the linked issue after the final push. Include the pushed commit or pull request, verified results, and any remaining acceptance work. Post the update with `gh issue comment ISSUE --body-file "BODY_FILE"`.
 - Add or remove a label with `gh issue edit ISSUE --add-label "LABEL"` or `gh issue edit ISSUE --remove-label "LABEL"`.
 - To close a ticket, post the explanation with `gh issue comment`, then run `gh issue close ISSUE`.
 
