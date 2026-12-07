@@ -62,6 +62,10 @@ Tested with ./scripts/check python.
 Refs: #16
 ```
 
+## Submit a pull request
+
+Submit changes through a pull request, regardless of repository membership or permissions. Open a draft for staged work and mark it ready when it meets its acceptance criteria. The repository owner reviews the change and decides when and how to merge. Reserve exceptions to review for the repository owner's explicit decision.
+
 ## Title your pull request
 
 Use `TYPE[(SCOPE)][!]: SUMMARY` for contributor-authored pull requests. Choose the Conventional Commits type for the main change. Add a scope when it identifies the component and use `!` for a breaking change. Write a short English summary that starts with a verb. Check that the title still describes the change before merging. [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)

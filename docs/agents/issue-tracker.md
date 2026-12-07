@@ -6,7 +6,7 @@ Follow the contribution guide when creating a work branch or opening a pull requ
 
 ## Staged work
 
-For an issue that spans several stages, claim it with `gh issue edit ISSUE --add-assignee @me` and use one branch through acceptance. Record each stage on the issue after pushing. Squash merge after the issue meets its acceptance criteria.
+For an issue that spans several stages, claim it with `gh issue edit ISSUE --add-assignee @me` and use one branch through acceptance. Open a draft pull request on that branch and record each stage on the issue after pushing. Mark the pull request ready for review when the issue meets its acceptance criteria. The repository owner decides when to merge after review. [Pull request workflow](../../CONTRIBUTING.md#submit-a-pull-request)
 
 ## Issue operations
 
