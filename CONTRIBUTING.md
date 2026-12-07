@@ -20,4 +20,6 @@ Start with an unblocked GitHub issue. Use the roadmap to check which user action
 
 Match new Rust crate names and directories using `memscope-<role>` and inherit the workspace lints. For changes to the Journal or its interfaces, consult the [architecture](docs/architecture.md) and [Journal contract](docs/journal-contract.md).
 
+Write development documentation and benchmark reports in English.
+
 Use Conventional Commits for commit messages. Describe changes and verification in the pull request. [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
