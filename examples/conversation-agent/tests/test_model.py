@@ -3,6 +3,9 @@
 import json
 import unittest
 from collections.abc import Callable
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from os import environ
+from threading import Thread
 from types import SimpleNamespace
 from typing import Never
 from unittest.mock import patch
@@ -68,3 +71,46 @@ class RequestContextTests(unittest.TestCase):
                 on_context=observed.append,
             )
         self.assertEqual(observed, ["The task was confirmed."])
+
+    def test_explains_the_answer_schema_in_the_actual_request(self) -> None:
+        """Tell the model the same string contract the application enforces."""
+        requests: list[bytes] = []
+
+        class ModelEndpoint(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                requests.append(self.rfile.read(int(self.headers["Content-Length"])))
+                response = json.dumps(
+                    {"message": {"role": "assistant", "content": '{"answer":"eight"}'}}
+                ).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(response)))
+                self.end_headers()
+                self.wfile.write(response)
+
+        observed: list[str | None] = []
+        with (
+            patch.dict(environ, {"NO_PROXY": "*", "no_proxy": "*"}),
+            ThreadingHTTPServer(("127.0.0.1", 0), ModelEndpoint) as server,
+        ):
+            worker = Thread(target=server.serve_forever)
+            worker.start()
+            try:
+                reply = answer_question(
+                    f"http://127.0.0.1:{server.server_port}",
+                    "How many meals were there?",
+                    "There were eight meals.",
+                    on_context=observed.append,
+                )
+            finally:
+                server.shutdown()
+                worker.join()
+
+        self.assertEqual(len(requests), 1)
+        request = json.loads(requests[0])
+        schema = request["format"]
+        self.assertEqual(schema["properties"]["answer"]["type"], "string")
+        prompt = request["messages"][0]["content"]
+        self.assertEqual(json.loads(prompt[prompt.index("{") :]), schema)
+        self.assertEqual(observed, ["There were eight meals."])
+        self.assertEqual(reply.output.answer, "eight")
