@@ -15,7 +15,7 @@ collector = Collector(http_delivery(journal_url, ingest_token))
 Create one collector at application startup. At the approved commit boundary, pass the values already available to your adapter.
 
 ```python
-capture_id = collector.offer_write(
+capture_id = collector.record_write(
     native_id,
     committed_text,
     session_id=session_id,
@@ -24,7 +24,7 @@ capture_id = collector.offer_write(
 )
 ```
 
-Delivery runs on a bounded background worker. A returned capture ID identifies the queued observation. Check delivery and close the collector at application shutdown after producers have stopped. Keep the native operation's arguments, return value, and exception path intact. Use an explicit observation at the commit boundary for each supported client. The reference adapter reads the Mem0 record fields from the Qdrant point already present in a confirmed write. [Reference adapter](../../examples/conversation-agent/replay/writes.py)
+Delivery runs on a bounded background worker. A returned capture ID identifies the queued observation. Check delivery and close the collector at application shutdown after producers have stopped. Keep the native operation's arguments, return value, and exception path intact. Use an explicit observation at the commit boundary for each supported client. The reference adapter reads the Mem0 record fields from the Qdrant point already present in a confirmed write. Use `record_write` in new integrations. Existing preview integrations can continue calling `offer_write`. [Reference adapter](../../examples/conversation-agent/replay/writes.py) · [LangChain with Qdrant and SQLite](../../tests/integration/langchain/README.md)
 
 The current write method captures textual Mem0 records. For another backend, verify its actual commit receipt, native identity, and available fields before adding its adapter. Introduce shared fields when a verified integration needs their semantics.
 

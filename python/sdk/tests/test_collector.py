@@ -43,7 +43,7 @@ class CollectorTests(unittest.TestCase):
 
         collector = Collector(send)
         try:
-            event_id = collector.offer_write(
+            event_id = collector.record_write(
                 "native-record",
                 "Observed text",
                 session_id="session",

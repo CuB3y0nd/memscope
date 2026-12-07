@@ -71,7 +71,7 @@ def test_observation_failure_keeps_the_native_success() -> None:
     try:
         with (
             observe_writes(client, "memory", collector, writes, "session"),
-            patch.object(collector, "offer_write", side_effect=RuntimeError),
+            patch.object(collector, "record_write", side_effect=RuntimeError),
         ):
             assert client.upsert("memory", points) is committed
     finally:

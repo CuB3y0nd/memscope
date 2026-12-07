@@ -68,7 +68,7 @@ class Collector:
             return None
         return identity
 
-    def offer_write(
+    def record_write(
         self,
         native_id: str,
         text: str,
@@ -97,6 +97,9 @@ class Collector:
         if times:
             payload["native_times"] = times
         return self.offer(payload, session_id)
+
+    # Compatibility with integrations written against the original preview.
+    offer_write = record_write
 
     def record_gap(self) -> None:
         """Count an observation that could not be captured at its native boundary."""

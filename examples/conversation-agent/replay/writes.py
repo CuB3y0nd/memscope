@@ -46,7 +46,7 @@ def observe_writes(
                     if type(body) is not str:
                         collector.record_gap()
                         continue
-                    event_id = collector.offer_write(
+                    event_id = collector.record_write(
                         native_id,
                         body,
                         session_id=session_id,
