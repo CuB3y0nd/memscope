@@ -32,6 +32,9 @@ pub enum ObservationEvent {
         native_id: String,
         /// Frozen text of the observed write.
         text: String,
+        /// Record timestamps reported by the backend at this write, when available.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        native_times: Option<NativeRecordTimes>,
     },
     /// Results returned by one native search.
     Retrieval {
@@ -63,6 +66,18 @@ pub enum ObservationEvent {
         /// Structured output observed in the response.
         output: TaskOutput,
     },
+}
+
+/// Reported times for the native record observed in one write.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativeRecordTimes {
+    /// Native creation time in ISO 8601 format with a UTC offset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    /// Native last modification time in ISO 8601 format with a UTC offset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
 }
 
 impl ObservationEvent {

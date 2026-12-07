@@ -195,8 +195,12 @@ impl Journal {
                     .fetch_optional(&mut *transaction)
                     .await?
                     .ok_or(Error::Conflict)?;
-                    if let (Some(version_id), ObservationEvent::Mutation { native_id, text }) =
-                        (version_id, event.payload)
+                    if let (
+                        Some(version_id),
+                        ObservationEvent::Mutation {
+                            native_id, text, ..
+                        },
+                    ) = (version_id, event.payload)
                     {
                         sqlx::query("INSERT INTO memory_versions (source_id, version_id, position, native_id, body) VALUES ($1, $2, $3, $4, $5)")
                             .bind(&self.source_id).bind(version_id).bind(position).bind(native_id).bind(text)
@@ -240,7 +244,20 @@ fn valid(event: &Observation) -> bool {
             ObservationEvent::Mutation {
                 native_id,
                 text: body,
-            } => text(native_id, 128) && text(body, MAX_CAPTURED_CONTENT_BYTES),
+                native_times,
+            } => {
+                text(native_id, 128)
+                    && text(body, MAX_CAPTURED_CONTENT_BYTES)
+                    && native_times.as_ref().is_none_or(|times| {
+                        (times.created_at.is_some() || times.updated_at.is_some())
+                            && [times.created_at.as_deref(), times.updated_at.as_deref()]
+                                .into_iter()
+                                .flatten()
+                                .all(|value| {
+                                    value.len() <= 35 && value.parse::<jiff::Timestamp>().is_ok()
+                                })
+                    })
+            }
             ObservationEvent::Retrieval { query, hits } => {
                 text(query, 4096)
                     && hits.len() <= 20

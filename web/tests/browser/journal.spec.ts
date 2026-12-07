@@ -5,7 +5,10 @@ import runObservations from "../../../tests/contracts/run-observations.json" wit
 
 const fixture = z.object({
   event_id: z.string(),
-  payload: z.object({ text: z.string() }),
+  payload: z.object({
+    text: z.string(),
+    native_times: z.object({ created_at: z.string() }),
+  }),
 });
 const task = z.object({ payload: z.object({ run_id: z.string() }) });
 
@@ -54,6 +57,9 @@ test("recovers from a denied token and follows a recorded use to the original co
     ),
   ).toBeVisible();
   await expect(page.getByText(write.payload.text)).toBeVisible();
+  await expect(
+    page.getByText(write.payload.native_times.created_at, { exact: true }),
+  ).toBeVisible();
   await page.getByRole("link", { name: "Open write event" }).click();
   await page.getByRole("link", { name: "Open observed version" }).click();
   await expect(head.getByText("Unknown", { exact: true })).toBeVisible();

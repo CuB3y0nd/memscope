@@ -8,3 +8,9 @@ export const journalPosition = z
 
 /** Target-owned structured output displayed as recorded evidence. */
 export const taskOutput = z.record(z.string(), z.json());
+
+/** Timestamps reported by the backend for the captured record. */
+export const nativeRecordTimes = z.object({
+  created_at: z.string().min(1).max(35).optional(),
+  updated_at: z.string().min(1).max(35).optional(),
+});

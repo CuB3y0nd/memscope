@@ -43,6 +43,10 @@ def smoke():
     later = copy.deepcopy(write)
     later["event_id"] = str(uuid.uuid4())
     later["payload"]["text"] = later["payload"]["text"].replace("west", "east")
+    later["payload"]["native_times"]["updated_at"] = "2026-04-01T12:00:00Z"
+    invalid = copy.deepcopy(later)
+    invalid["payload"]["native_times"]["updated_at"] = "2026-02-30T12:00:00Z"
+    request("events", 400, token=INGEST_TOKEN, events=[later, invalid])
     conflict = {**later, "event_id": write["event_id"]}
     request("events", 409, token=INGEST_TOKEN, events=[later, conflict])
     request(f"events/{SOURCE_ID}/{later['event_id']}", 404, token=READ_TOKEN)
@@ -50,19 +54,29 @@ def smoke():
 
     later_id = captured_version(later["event_id"])
     assert later_id != version_id
-    assert (
-        request(f"memory-versions/{later_id}", token=READ_TOKEN)["text"]
-        == later["payload"]["text"]
-    )
+    updated = request(f"memory-versions/{later_id}", token=READ_TOKEN)
+    assert updated["text"] == later["payload"]["text"]
+    assert updated["native_times"] == later["payload"]["native_times"]
     version_path = f"memory-versions/{version_id}"
     version = request(version_path, token=READ_TOKEN)
     assert version["text"] == write["payload"]["text"]
     assert version["captured_by"] == write["event_id"]
+    assert version["native_times"] == write["payload"]["native_times"]
+    capture = request(f"events/{SOURCE_ID}/{write['event_id']}", token=READ_TOKEN)
+    assert capture["observation"]["payload"]["native_times"] == version["native_times"]
     assert request(recall_path, token=READ_TOKEN)["recall_versions"] == [
         version_id,
         None,
     ]
     assert len(request("events", token=READ_TOKEN)) == 4
+    legacy = copy.deepcopy(later)
+    legacy["event_id"] = str(uuid.uuid4())
+    legacy["payload"].pop("native_times")
+    request("events", token=INGEST_TOKEN, events=[legacy])
+    legacy_id = captured_version(legacy["event_id"])
+    assert "native_times" not in request(
+        f"memory-versions/{legacy_id}", token=READ_TOKEN
+    )
     print(
         "Journal smoke passed: authorization, late links, retries, conflicts, and old versions."
     )

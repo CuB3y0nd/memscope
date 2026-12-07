@@ -43,6 +43,18 @@ export function MemoryCard({
             </EventLink>
           </dd>
         </div>
+        {detail && (
+          <>
+            <div>
+              <dt>Native creation time</dt>
+              <dd>{item.native_times?.created_at ?? "Unknown"}</dd>
+            </div>
+            <div>
+              <dt>Native modification time</dt>
+              <dd>{item.native_times?.updated_at ?? "Unknown"}</dd>
+            </div>
+          </>
+        )}
       </dl>
     </article>
   );

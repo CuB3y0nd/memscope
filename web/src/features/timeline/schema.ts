@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { journalPosition, taskOutput } from "../../journal/schema";
+import {
+  journalPosition,
+  nativeRecordTimes,
+  taskOutput,
+} from "../../journal/schema";
 import type { JournalPage } from "../../journal/use-pages";
 
 const payload = z.discriminatedUnion("kind", [
@@ -7,6 +11,7 @@ const payload = z.discriminatedUnion("kind", [
     kind: z.literal("mutation"),
     native_id: z.string(),
     text: z.string(),
+    native_times: nativeRecordTimes.optional(),
   }),
   z.object({
     kind: z.literal("retrieval"),

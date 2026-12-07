@@ -3,7 +3,7 @@
 mod observation;
 
 pub use observation::{
-    EventBatch, Observation, ObservationEvent, RecallHit, RecallSlot, TaskOutput,
+    EventBatch, NativeRecordTimes, Observation, ObservationEvent, RecallHit, RecallSlot, TaskOutput,
 };
 
 use serde::{Deserialize, Serialize};
@@ -95,6 +95,9 @@ pub struct MemoryVersion {
     pub reference: MemoryRef,
     /// Content state at the observation boundary.
     pub content: CapturedContent,
+    /// Record times from the native evidence available at capture.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub native_times: Option<NativeRecordTimes>,
     /// Reference to the event at which the version was captured.
     pub captured_by: EventRef,
 }

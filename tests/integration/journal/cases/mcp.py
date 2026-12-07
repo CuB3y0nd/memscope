@@ -106,6 +106,7 @@ def verify_history() -> None:
     assert observed["captured_by"] == write["event_id"]
     assert observed["version_id"] != observed["captured_by"]
     assert observed["text"] == write["payload"]["text"]
+    assert observed["native_times"] == write["payload"]["native_times"]
     for _ in range(2):
         result = rpc(
             "tools/call",
