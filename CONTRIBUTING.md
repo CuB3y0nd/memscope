@@ -24,6 +24,8 @@ Match new Rust crate names and directories using `memscope-<role>` and inherit t
 
 Write development documentation and benchmark reports in English.
 
+When reporting benchmark results in documentation or issues, identify the tracked workload, tested configuration, and steps to reproduce the result. Keep identifiers for private runs and hashes of local reports with their evidence files.
+
 When a change affects MVP scope or release eligibility, update the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), linked issue criteria, and verification evidence together.
 
 ## Name your branch
