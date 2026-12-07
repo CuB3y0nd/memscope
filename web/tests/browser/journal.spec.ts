@@ -69,15 +69,8 @@ test("recovers from a denied token and follows a recorded use to the original co
   const runLink = uses.getByRole("link", {
     name: new RegExp(run.payload.run_id),
   });
-  for (
-    let pageIndex = 0;
-    pageIndex < 8 && !(await runLink.isVisible());
-    pageIndex++
-  ) {
-    const before = await items.count();
-    await uses.getByRole("button", { name: "Load older uses" }).click();
-    await expect.poll(() => items.count()).toBeGreaterThan(before);
-  }
+  await expect(runLink).toHaveCount(0);
+  await uses.getByRole("button", { name: "Load older uses" }).click();
   await runLink.click();
   await expect(
     page.getByRole("heading", { name: "Recorded model context" }),

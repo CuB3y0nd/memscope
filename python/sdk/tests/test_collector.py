@@ -9,7 +9,7 @@ from typing import TypedDict, cast
 from unittest.mock import patch
 from uuid import UUID
 
-from memscope import Collector, RecallHit, TaskCapture
+from memscope import Collector, RecallHit, RecallSlot, TaskCapture
 from pydantic import TypeAdapter
 
 FIXTURES = Path(__file__).resolve().parents[3] / "tests/contracts"
@@ -88,6 +88,11 @@ class CollectorTests(unittest.TestCase):
             self.assertIsNotNone(collector.record_recall("query", []))
             self.assertIsNotNone(collector.record_recall("query", [hit] * 20))
             self.assertIsNone(collector.record_recall("query", [hit] * 21))
+            self.assertIsNone(
+                collector.record_recall(
+                    "query", [hit], run_id="827871d8-0b24-4186-91a5-ade3266fa172"
+                )
+            )
             self.assertIsNone(collector.record_recall("é" * 2049, [hit]))
             self.assertIsNone(
                 collector.record_recall(
@@ -101,7 +106,7 @@ class CollectorTests(unittest.TestCase):
         recalls = [row["hits"] for row in payloads if row["kind"] == "retrieval"]
         gaps = sum(row["dropped"] for row in payloads if row["kind"] == "capture_gap")
         self.assertEqual(recalls, [[], [hit] * 20])
-        self.assertEqual(gaps, 3)
+        self.assertEqual(gaps, 4)
 
     def test_task_capture_binds_model_evidence_and_preserves_missing_origin(
         self,
@@ -126,6 +131,70 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(context["payload"]["run_id"], output["payload"]["run_id"])
         self.assertEqual(context["payload"]["fragment"], "actual submitted fragment")
         self.assertIsNone(context["payload"]["retrieval"])
+
+    def test_sdk_methods_emit_the_shared_cross_source_reference(self) -> None:
+        """Exercise the public capture methods against the Rust wire fixtures."""
+        expected_recall = json.loads((FIXTURES / "observations.json").read_text())[
+            "events"
+        ][1]
+        expected_context = json.loads((FIXTURES / "run-observations.json").read_text())[
+            "events"
+        ][0]
+        hits = TypeAdapter(list[RecallHit]).validate_python(
+            expected_recall["payload"]["hits"]
+        )
+        origin = TypeAdapter(RecallSlot).validate_python(
+            expected_context["payload"]["retrieval"]
+        )
+        session = expected_context["session_id"]
+        backend_batches: list[bytes] = []
+        execution_batches: list[bytes] = []
+
+        def send_backend(body: bytes) -> bool:
+            backend_batches.append(body)
+            return True
+
+        def send_execution(body: bytes) -> bool:
+            execution_batches.append(body)
+            return True
+
+        backend = Collector(send_backend)
+        execution = Collector(send_execution)
+        try:
+            event_ids = [
+                expected_context["payload"]["run_id"],
+                origin["event_id"],
+                expected_context["event_id"],
+            ]
+            with patch(
+                "memscope.collector.uuid.uuid4",
+                side_effect=[UUID(item) for item in event_ids],
+            ):
+                task = TaskCapture(execution, session)
+                backend.record_recall(
+                    expected_recall["payload"]["query"],
+                    hits,
+                    session_id=session,
+                    run_id=task.run_id,
+                )
+                task.record_context(
+                    expected_context["payload"]["fragment"], origin=origin
+                )
+            task.record_context(
+                "retained fragment", origin={**origin, "source_id": "invalid source"}
+            )
+        finally:
+            self.assertTrue(backend.close())
+            self.assertTrue(execution.close())
+
+        [recall] = [json.loads(body)["events"][0] for body in backend_batches]
+        context, malformed = [
+            json.loads(body)["events"][0] for body in execution_batches
+        ]
+        self.assertEqual(recall, expected_recall)
+        self.assertEqual(context, expected_context)
+        self.assertEqual(malformed["payload"]["fragment"], "retained fragment")
+        self.assertIsNone(malformed["payload"]["retrieval"])
 
     def test_write_retains_known_time_when_other_time_is_unavailable(self) -> None:
         """Preserve valid source time and keep the write when a field is invalid."""

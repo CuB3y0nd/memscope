@@ -1,10 +1,40 @@
 """Keep request and result capture associated with one application task."""
 
+import re
 import uuid
 from dataclasses import dataclass, field
 
-from .collector import Collector
+from .collector import Collector, _bounded_text, _event_id
 from .evidence import RecallSlot
+
+_SOURCE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+
+def _recall_slot(origin: RecallSlot | None) -> RecallSlot | None:
+    if type(origin) is not dict:
+        return None
+    source_id = origin.get("source_id")
+    event_id = origin.get("event_id")
+    position = origin.get("position")
+    native_id = origin.get("native_id")
+    if (
+        type(source_id) is not str
+        or len(source_id) > 128
+        or not _SOURCE_ID.fullmatch(source_id)
+        or event_id is None
+        or not _event_id(event_id)
+        or type(position) is not int
+        or not 0 <= position < 20
+        or native_id is None
+        or not _bounded_text(native_id, 128)
+    ):
+        return None
+    return {
+        "source_id": source_id,
+        "event_id": event_id,
+        "position": position,
+        "native_id": native_id,
+    }
 
 
 @dataclass(frozen=True)
@@ -24,7 +54,7 @@ class TaskCapture:
                 "kind": "context_use",
                 "run_id": self.run_id,
                 "fragment": fragment,
-                "retrieval": origin if fragment is not None else None,
+                "retrieval": _recall_slot(origin) if fragment is not None else None,
             },
             self.session_id,
         )

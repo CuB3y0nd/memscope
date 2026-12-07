@@ -129,9 +129,13 @@ def main() -> None:
     if (
         recall["observation"]["session_id"] != trace["session_id"]
         or run["session_id"] != trace["session_id"]
-        or recall["observation"]["payload"]["run_id"] != run["run_id"]
-        or write["observation"]["session_id"] == trace["session_id"]
+        or run["run_id"] != trace["run_id"]
+        or recall["observation"]["payload"].get("run_id") != run["run_id"]
     ):
+        raise SystemExit(
+            "The recall and model result do not share the replay task and session."
+        )
+    if write["observation"]["session_id"] == trace["session_id"]:
         raise SystemExit(
             "The recall and original write must come from separate sessions."
         )

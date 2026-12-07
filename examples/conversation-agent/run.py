@@ -28,6 +28,7 @@ def run(
     ollama = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
     session_id = f"question-{uuid.uuid4().hex}"
     backend_source = os.environ["MEMSCOPE_SOURCE_ID"]
+    execution_source = os.environ["MEMSCOPE_EXECUTION_SOURCE_ID"]
     capture = TaskCapture(execution, session_id)
     with open_store(database, ollama, int(os.environ.get("QDRANT_PORT", "6333"))) as (
         store,
@@ -77,7 +78,7 @@ def run(
         "run_id": capture.run_id,
         "session_id": session_id,
         "backend_source_id": backend_source,
-        "execution_source_id": os.environ["MEMSCOPE_EXECUTION_SOURCE_ID"],
+        "execution_source_id": execution_source,
         "retrieval_event_id": retrieval,
         "runtime": {
             "mem0ai": version("mem0ai"),

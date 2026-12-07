@@ -175,6 +175,19 @@ def run_smoke():
     request(uses_path, 401, token=INGEST_TOKEN)
     request(f"memory-versions/{uuid.uuid4()}/uses", 404, token=READ_TOKEN)
 
+    # Put the original use on an older Workbench page. Each newer use has
+    # its own task and a native recall of the same version.
+    newer = []
+    recalls = []
+    for _ in range(20):
+        use = copy.deepcopy(context)
+        use["event_id"] = str(uuid.uuid4())
+        use["payload"]["run_id"] = str(uuid.uuid4())
+        recalls.append(recall_for(use, recall))
+        newer.append(use)
+    request("events", token=INGEST_TOKEN, events=recalls)
+    append(newer)
+
     default_feed = request("events", token=READ_TOKEN)
     assert {event["observation"]["payload"]["kind"] for event in default_feed} == {
         "mutation",

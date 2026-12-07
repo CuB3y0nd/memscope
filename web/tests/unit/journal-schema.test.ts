@@ -32,6 +32,32 @@ describe("Journal read contracts", () => {
     );
   });
 
+  test("requires the backend source on a resolved recall", () => {
+    const retrieval = {
+      source_id: "backend",
+      event_id: "recall",
+      position: 0,
+      version_id: null,
+    };
+    const run = {
+      source_id: "execution",
+      run_id: "task",
+      session_id: "session",
+      context: { event_id: "request", fragment: "observed", retrieval },
+      result: null,
+    };
+    expect(runEvidence.parse(run).context?.retrieval).toEqual(retrieval);
+    expect(
+      runEvidence.safeParse({
+        ...run,
+        context: {
+          ...run.context,
+          retrieval: { ...retrieval, source_id: undefined },
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   test("preserves a continuation and rejects a malformed position", () => {
     expect(
       parseEventPage({

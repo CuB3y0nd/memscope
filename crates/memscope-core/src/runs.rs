@@ -41,7 +41,7 @@ pub struct VerifiedRecall {
     /// Event containing the original ordered recall list.
     pub event_id: String,
     /// Zero-based position in the native response.
-    pub position: u8,
+    pub position: i32,
     /// Exact historical version, when verified.
     pub version_id: Option<String>,
 }
@@ -98,7 +98,8 @@ impl Journal {
 
         let rows = sqlx::query(
             r"SELECT e.observation, e.observation ->> 'session_id' AS session_id,
-                     recall.retrieval_source_id, recall.retrieval_event_id, recall.version_id
+                     recall.retrieval_source_id, recall.retrieval_event_id,
+                     recall.recall_position, recall.version_id
                 FROM journal_events e
                 LEFT JOIN verified_context_recalls recall
                   ON recall.source_id = e.source_id
@@ -124,22 +125,18 @@ impl Journal {
                 event_id, payload, ..
             } = serde_json::from_value(row.try_get("observation")?)?;
             match payload {
-                ObservationEvent::ContextUse {
-                    fragment,
-                    retrieval,
-                    ..
-                } => {
-                    let verified_id: Option<String> = row.try_get("retrieval_event_id")?;
+                ObservationEvent::ContextUse { fragment, .. } => {
                     let retrieval_source: Option<String> = row.try_get("retrieval_source_id")?;
-                    let version_id: Option<String> = row.try_get("version_id")?;
-                    let retrieval = verified_id.zip(retrieval_source).zip(retrieval).map(
-                        |((event_id, source_id), reference)| VerifiedRecall {
+                    let retrieval = if let Some(source_id) = retrieval_source {
+                        Some(VerifiedRecall {
                             source_id,
-                            event_id,
-                            position: reference.position,
-                            version_id,
-                        },
-                    );
+                            event_id: row.try_get("retrieval_event_id")?,
+                            position: row.try_get("recall_position")?,
+                            version_id: row.try_get("version_id")?,
+                        })
+                    } else {
+                        None
+                    };
                     evidence.context = Some(RunContext {
                         event_id,
                         fragment,
@@ -206,7 +203,7 @@ impl Journal {
         fetch: i64,
     ) -> Result<(i64, Vec<(i64, MemoryUse)>), Error> {
         let rows = sqlx::query(
-            r"SELECT usage.run_id, usage.session_id, usage.context_event_id,
+            r"SELECT usage.source_id, usage.run_id, usage.session_id, usage.context_event_id,
                      usage.context_position AS position,
                      COALESCE($3::bigint, watermark.position) AS through,
                      to_char(usage.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS received_at
@@ -215,7 +212,7 @@ impl Journal {
                   ON capture.source_id = version.source_id AND capture.position = version.position
                 CROSS JOIN journal_cursor watermark
                 LEFT JOIN LATERAL (
-                    SELECT run_id, session_id, context_event_id, context_position, received_at
+                    SELECT source_id, run_id, session_id, context_event_id, context_position, received_at
                       FROM verified_context_recalls evidence
                      WHERE evidence.retrieval_source_id = version.source_id
                        AND evidence.recall_hits @> jsonb_build_array(
@@ -247,7 +244,7 @@ impl Journal {
                 uses.push((
                     position,
                     MemoryUse {
-                        source_id: self.sources.execution.id.clone(),
+                        source_id: row.try_get("source_id")?,
                         run_id,
                         session_id: row.try_get("session_id")?,
                         context_event_id: row.try_get("context_event_id")?,
