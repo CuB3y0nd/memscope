@@ -51,3 +51,15 @@ All three native hits fit in each of the six comparisons, so the observed result
 The separate unanswerable control, `2698e78f_abs`, exposed a regression. All three first-hit attempts withheld the answer. With the ordered prefix, all three attempts attributed another person's appointment frequency to the person in the question.
 
 The experiment supports inspecting more than one recall slot when diagnosing failures. The selection policy remains experimental. The Journal preview can associate one recall slot with each run's context. Verify the actual fragment boundaries and their distinct origins before recording multi-fragment requests through the shared contract. [Journal contract](journal-contract.md#observation-fields)
+
+## Trace an omission in one replay
+
+In Oracle case `001be529`, the required duration appears in the original history and in the actual extraction request. The extractor returned ten schema-valid records and stopped normally. All ten texts match confirmed vector writes from that session. None carries the duration, and the later recall and submitted fragment lack it. This localizes the omission to the observed extraction response. The vector receipts establish the observed vector writes within the replay's capture coverage. [Oracle development manifest](../benchmarks/manifests/dev-oracle.json) · [Native capture boundaries](mem0-capture.md)
+
+## Compare answer models on the same evidence
+
+Repeat the actual answer client call on captured fragments while keeping the question, system message, response schema, and request options fixed. Record the model digest and quantization for each arm. Verify the text at the serialized request boundary and score the response separately. A change in the answer can change the behavioral finding. The observed write and recall references still describe the original execution.
+
+The local comparison uses Qwen 3.5 9B and Gemma 4 12B with Q4_K_M weights, and GPT-OSS 20B with MXFP4 weights. It exercises the shared answer client on local Ollama. Adding a hosted provider calls for separate checks of its actual request and result boundaries, configuration identity, and capture coverage. [Ollama GPT-OSS build](https://ollama.com/library/gpt-oss:20b) · [Ollama Gemma build](https://ollama.com/library/gemma4:12b)
+
+Across four Oracle tasks and 48 calls, the actual request hook verified every submitted fragment. All three builds withheld the duration with the original captured fragment and answered correctly when given the relevant source turn. With the same two dates, Gemma and GPT-OSS answered 30 days while Qwen answered 40. The case-specific result separates evidence availability from answer quality. Source-based manual review (version 1) used criteria fixed before replay. Every comparison was assessable, and each condition repeated twice at the same seed. The sample describes the tested builds and inputs.

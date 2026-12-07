@@ -39,6 +39,8 @@ flowchart TD
 
 The Target's agent continues to use its own memory and tools. The Backend Adapter captures native operations, and Execution Hooks capture the task evidence needed to understand them. Both use the Memory Intermediate Representation (Memory IR). Production and each isolated execution use separately registered sources and credentials, even though they share an event format. The Runner reports process completion, capture boundaries, and resource usage over a separate control path. The repair entry point belongs to the authorized demo instance and performs any native edit within that instance.
 
+Model and provider choices belong to the Target's recorded execution configuration. Map each supported client's actual request and outcome boundaries into the shared evidence contract. Core resolves writes, recall slots, and context origins from their recorded references. Evaluate behavioral effects under the model configuration that actually ran. When an extraction or embedding change alters native state or retrieval, qualify the new configuration and prepare a matching baseline. [Local evidence and model comparison](mem0-feasibility.md#compare-answer-models-on-the-same-evidence)
+
 | Implementation role | Design responsibility |
 | --- | --- |
 | `memscope-protocol` | Shared, versioned serialization types and reference contracts |
