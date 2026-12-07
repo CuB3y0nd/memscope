@@ -29,11 +29,11 @@ check_python() {
         mypy --strict benchmarks tests/benchmarks examples/conversation-agent tests/integration/mem0/suite scripts/ci tests/ci
     PYTHONPATH="$PWD/examples/conversation-agent" \
         uv run --project examples/conversation-agent --locked --no-env-file --group dev \
-        python -m pytest -q tests/benchmarks examples/conversation-agent/tests tests/ci
+        python -m pytest -q tests/benchmarks examples/conversation-agent/tests tests/integration/mem0/suite tests/ci
 }
 
 usage() {
-    printf 'Usage: %s [check|rust|web|python|journal|browser [--install-chromium]|mem0 [NEW_RESULTS_DIR]]\n' "$0" >&2
+    printf 'Usage: %s [check|rust|web|python|journal|browser [--install-chromium]|mem0 [--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
     exit 2
 }
 

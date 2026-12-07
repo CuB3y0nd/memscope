@@ -4,7 +4,8 @@ Use published histories to produce native Mem0 evidence. Use independently held 
 
 | Input | Role | Locked selection |
 | --- | --- | --- |
-| LongMemEval cleaned Oracle | Fast development and capture smoke | Six smoke tasks and 12 development tasks in total |
+| LongMemEval cleaned Oracle | Fast development and capture smoke | 12 development replay tasks, including six smoke tasks |
+| LongMemEval cleaned Oracle | Model feasibility | 20 extraction samples, 20 recall tasks, and a fixed 12-task response subset |
 | LongMemEval cleaned S | Formal long histories with distractors | Six histories disjoint from the pinned Oracle selection |
 | LoCoMo | Second original conversation format on the same Mem0 Target | Two questions each in separate development and evaluation conversations |
 | MemTraceBench | Planned offline attribution on original executions | Freeze at least 12 independent traces after evidence review |
@@ -59,5 +60,16 @@ Before the replay, record the selected task, original turns, required facts and 
 3. Check the output contract and assess the answer against the independently held reference. Record the method, version, and uncertainty. Mark a judgment inconclusive when its required evidence is unavailable.
 
 Use Oracle for fast feedback on relevant sessions. S supplies the harder distractor setting. A task answer and a historical fault location are distinct claims. Use MemTraceBench annotations only for the executions they describe. A new native replay gets its own evidence and evaluation. Keep controlled CRUD, scope, retry, and deletion tests separate from natural workload statistics.
+
+## Measure model feasibility
+
+Use the [model feasibility manifest](manifests/dev-model-feasibility.json) for the local model gate. It contains four answerable Oracle cases in each of five categories. The manifest interleaves knowledge updates, multi-session questions, temporal reasoning, and single-session questions about user and assistant statements. Select the first 12 entries for the structured response count in manifest order. The smoke and formal history splits have their own acceptance criteria.
+
+Process the five categories in the order listed above. Within each category, sort original task IDs by SHA-256 of `memscope-model-feasibility-v1:TASK_ID` and take the first four eligible cases before moving to the next category. Exclude abstention tasks, histories the loader can't map to an allowed prefix, cases whose labeled answer sessions fall outside that prefix, and cases without answer session labels. Exclude overlap with the development replay set, the formal LongMemEval S set, and entries already selected. Compare original question and session IDs and ordered role and text pairs for all original sessions in each history. Interleave the four cases per category to produce the manifest order. Keep the independent source turns, facts, time qualifiers, and answer criteria outside the execution input.
+
+1. Before any scored run, bind one extraction response per case to its original session. Use the necessary independent facts to score the top three recall candidates, then check what reached the model separately. Fix the model digests, attempt limits, case budgets, and review method before execution.
+2. Prepare the selected task using `--prepare` and check the original extraction response from its mountable `input.json`. The extraction probe uses the Target's ingestion logic and disposable native storage. [Inspect an extraction response](../tests/integration/mem0/README.md#inspect-a-benchmark-extraction)
+3. Use the same manifest with `benchmarks.run` for native recall and the captured task result. Compare them with the held review materials. Score the response shape separately from answer correctness.
+4. Record eligible, attempted, complete, assessable, and missing counts. A complete empty extraction can satisfy the schema and still omit a fact. Keep failed and inconclusive cases, and assess complete-context controls separately. [Feasibility thresholds and limits](../docs/mem0-feasibility.md)
 
 Verify use terms, evidence availability, and native execution conditions before enabling external safety benchmarks. Track MemSecBench, MemPoison, and PersistBench in feasibility work. Evaluate normal-task preservation alongside a candidate repair. [Development status](../docs/development.md)

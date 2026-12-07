@@ -8,4 +8,6 @@ Run native controls to check confirmed writes, scope filters, same-ID update, an
 
 Use the frozen benchmark histories for feasibility counts and independent model evaluation. The verified local LongMemEval Oracle and LoCoMo runs exercised inferred writes, cross-session top-three recall, the actual answer request, and structured output through the same Target. Record each run against its frozen inputs before counting it toward the extraction, recall, and output thresholds. [Verified local runs](development.md#verified-local-development) · [Feasibility gates](roadmap.md#feasibility-gates)
 
+The development extraction probe reads the existing local Ollama response before Mem0 parses it. It records the response alongside the native results and confirmed writes for the same session. Apply the schema check to the original content with its completion reason. Use the independent source turns to judge whether the content preserves the required facts. [Frozen model feasibility cases](../benchmarks/README.md#measure-model-feasibility)
+
 Mem0 can represent a semantic fact change with two native IDs. Inspect the writes that actually occurred. An exact version transition requires evidence of a native update to the same ID. Scoped retrieval verifies native filtering. Application authorization requires its own independent test.

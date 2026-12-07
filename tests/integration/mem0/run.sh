@@ -3,10 +3,19 @@
 set -euo pipefail
 umask 077
 
-if (( $# > 1 )); then
-    printf 'Usage: %s [NEW_RESULTS_DIR]\n' "$0" >&2
+usage() {
+    printf 'Usage: %s [--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]\n' "$0" >&2
     exit 2
+}
+
+extraction=()
+if [[ ${1:-} == --extraction ]]; then
+    (( $# >= 2 )) || usage
+    [[ -f $2 ]] || usage
+    extraction=(--input "$(realpath -- "$2")")
+    shift 2
 fi
+(( $# <= 1 )) || usage
 
 cd "$(dirname "$0")/../../.."
 root=$PWD
@@ -46,16 +55,27 @@ wait_for_qdrant() {
 }
 
 run_check() {
+    local phase=$1
+    shift
+    local -a deadline=()
+    if [[ $phase == extraction ]]; then
+        deadline=(timeout --signal=INT --kill-after=15s 180s)
+    fi
     env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
         MEM0_TELEMETRY=false MEM0_DIR="$scratch/mem0" PYTHONOPTIMIZE=0 \
         PYTHONPATH="$root/tests/integration/mem0:$root/examples/conversation-agent:$root" \
         uv run --project examples/conversation-agent --locked --no-env-file \
-        python -m suite "$1" --scratch "$scratch" --report "$results/$1.json" \
-        --qdrant-port "$qdrant_port" --ollama-url "${OLLAMA_URL:-http://127.0.0.1:11434}"
+        "${deadline[@]}" python -m suite "$phase" --scratch "$scratch" --report "$results/$phase.json" \
+        --qdrant-port "$qdrant_port" --ollama-url "${OLLAMA_URL:-http://127.0.0.1:11434}" "$@"
 }
 
 "${compose[@]}" up --detach --wait --wait-timeout 45 qdrant
 wait_for_qdrant
+if (( ${#extraction[@]} )); then
+    run_check extraction "${extraction[@]}"
+    printf 'Mem0 extraction evidence saved in %s/extraction.json\n' "$results"
+    exit 0
+fi
 run_check capture
 run_check update
 "${compose[@]}" restart qdrant

@@ -4,12 +4,12 @@ import json
 from threading import Event
 from unittest.mock import patch
 
-from httpx import Client, Response
 from replay.collector import Collector
 from replay.memory import Memory, RecallHit, ingest, recall
 
-from benchmarks.inputs import DatasetRef, History, Message, Session, items, record, text
+from benchmarks.inputs import DatasetRef, History, Message, Session, items, record
 
+from .extraction import observe_extraction_responses
 from .lifecycle import (
     HISTORY,
     ORIGINAL,
@@ -22,26 +22,6 @@ from .lifecycle import (
 
 def verify_capture(store: Memory, collection: str) -> dict[str, object]:
     """Check confirmed writes, extractor outcomes, recall under pressure and partial deletion."""
-    replies: list[dict[str, object]] = []
-
-    def observe_response(response: Response) -> None:
-        if response.is_success and response.request.url.path == "/api/chat":
-            response.read()
-            reply = record(response.json())
-            body = text(record(reply["message"])["content"])
-            try:
-                extracted = items(record(json.loads(body))["memory"])
-            except KeyError, ValueError:
-                extracted = None
-            replies.append(
-                {
-                    "finish": reply.get("done_reason"),
-                    "returned_records": None if extracted is None else len(extracted),
-                }
-            )
-
-    client: Client = store.llm.client._client
-    client.event_hooks["response"].append(observe_response)
 
     def capture(
         content: str, session_id: str
@@ -69,13 +49,12 @@ def verify_capture(store: Memory, collection: str) -> dict[str, object]:
         finally:
             drained = collector.close()
         assert drained
-        assert len(replies) == 1
         events = [
             record(items(record(json.loads(batch))["events"])[0]) for batch in batches
         ]
         return writes, added, events
 
-    try:
+    with observe_extraction_responses(store) as replies:
         writes, added, events = capture(ORIGINAL, "write")
         assert added == len(writes) == len(events) == 1
         native_id, (event_id, body) = next(iter(writes.items()))
@@ -87,18 +66,20 @@ def verify_capture(store: Memory, collection: str) -> dict[str, object]:
             "text": body,
         }
         assert history_events(store, native_id) == ["ADD"]
-        normal = replies.pop()
+        (normal,) = replies
+        replies.clear()
+        assert normal.finish == "stop" and normal.summary()["returned_records"] == 1
 
         with patch.object(store.llm.config, "max_tokens", 1):
             assert capture(UPDATED, "truncated") == ({}, 0, [])
-        truncated = replies.pop()
-        assert truncated["finish"] == "length"
+        (truncated,) = replies
+        replies.clear()
+        assert truncated.finish == "length"
+        assert truncated.summary()["schema_valid"] is False
 
         assert capture("Hello.", "greeting") == ({}, 0, [])
-        empty = replies.pop()
-        assert empty["finish"] == "stop" and empty["returned_records"] == 0
-    finally:
-        client.event_hooks["response"].remove(observe_response)
+        (empty,) = replies
+        assert empty.finish == "stop" and empty.summary()["returned_records"] == 0
 
     assert (
         store.vector_store.client.count(collection_name=collection, exact=True).count
@@ -111,12 +92,12 @@ def verify_capture(store: Memory, collection: str) -> dict[str, object]:
 
     return {
         "inferred_write": {
-            "model_response": normal,
+            "model_response": normal.summary(),
             "native_id": native_id,
             "event_id": event_id,
         },
-        "truncated_extraction": truncated,
-        "valid_empty_extraction": empty,
+        "truncated_extraction": truncated.summary(),
+        "valid_empty_extraction": empty.summary(),
         "recall": {
             "native_calls_under_pressure": 1,
             "same_result": True,

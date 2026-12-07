@@ -29,3 +29,15 @@ The command reports each phase and prints the results directory. The default is 
 - `verify.json` confirms that the point stays absent after a second restart, the ordered SQLite history is intact, and another scope's record remains available.
 
 The launcher removes temporary storage at exit. The reports describe controlled native behavior. [Interpret the capture evidence](../../../docs/mem0-capture.md)
+
+## Inspect a benchmark extraction
+
+Use the extraction probe to see what the local model returned before Mem0 parsed it and which texts the native store confirmed writing. Prepare one benchmark case on the host, then pass the generated `input.json` to the probe. `PREPARED_INPUT` is the path to that file. `NEW_RESULTS_DIR` is a path that doesn't exist inside an existing parent directory. Use the same pinned local Ollama setup as for the native controls. [Prepare a benchmark task](../../../benchmarks/README.md#prepare-a-split-or-run-a-task)
+
+```sh
+./scripts/check mem0 --extraction PREPARED_INPUT NEW_RESULTS_DIR
+```
+
+The probe opens a fresh Qdrant collection and SQLite history on the development host. It ingests the allowed history in session order using the reference Target's native calls. It uses the prepared input and a three-minute execution budget. For each attempted session, `extraction.json` records the unmodified response content, completion reason, schema assessment, available native result count, and confirmed write texts. Compare the expected and attempted session IDs against the separately held provenance file. The report retains confirmed writes when a later native operation fails and shows gaps when the collector drops observations. Use the separate container replay to verify the Target's mount boundary. [Run a reference replay](../../../examples/conversation-agent/README.md#run-a-case)
+
+An empty list is valid. A missing response, a token-limit stop, or a wrong JSON shape must remain visible when you score the frozen sample. The schema check verifies the pinned prompt's fields and types, sequential IDs, and allowed attribution values. Verify meaning, source attribution, and the referenced links against separate evidence. Keep the raw report local.
