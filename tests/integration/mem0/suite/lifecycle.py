@@ -4,8 +4,10 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
+from memscope import Collector
 from qdrant_client.models import UpdateResult
 from replay.memory import Memory, recall
+from replay.writes import observe_writes
 
 from benchmarks.inputs import items, record, text
 
@@ -74,12 +76,30 @@ def delete_with_history_failure(store: Memory, native_id: str) -> dict[str, obje
 def run(store: Memory, stage: str, identities: Path) -> dict[str, object]:
     """Verify the native operation for this phase and preserve IDs across restarts."""
     if stage == "update":
-        native_id = add_record(store, ORIGINAL, HISTORY)
         control_id = add_record(store, CONTROL, OTHER_HISTORY)
-        assert store.get(native_id)["memory"] == ORIGINAL
-        assert history_events(store, native_id) == ["ADD"]
+        observations: list[dict[str, object]] = []
 
-        store.update(native_id, text=UPDATED)
+        def receive(batch: bytes) -> bool:
+            observations.extend(map(record, items(record(json.loads(batch))["events"])))
+            return True
+
+        collector = Collector(receive)
+        writes: dict[str, tuple[str, str]] = {}
+        try:
+            with observe_writes(
+                store.vector_store.client,
+                store.vector_store.collection_name,
+                collector,
+                writes,
+                "native-session",
+            ):
+                native_id = add_record(store, ORIGINAL, HISTORY)
+                before = record(store.get(native_id))
+                assert before["memory"] == ORIGINAL
+                assert history_events(store, native_id) == ["ADD"]
+                store.update(native_id, text=UPDATED)
+        finally:
+            assert collector.close()
         point = store.vector_store.get(native_id)
         assert point is not None
         assert point.payload["data"] == UPDATED
@@ -87,6 +107,17 @@ def run(store: Memory, stage: str, identities: Path) -> dict[str, object]:
         assert point.payload["run_id"] == "native-session"
         assert point.payload["history_id"] == HISTORY
         assert history_events(store, native_id) == ["ADD", "UPDATE"]
+        created, updated = observations
+        assert record(created["payload"])["native_times"] == {
+            "created_at": before["created_at"],
+            "updated_at": before["updated_at"],
+        }
+        assert record(updated["payload"])["native_times"] == {
+            "created_at": before["created_at"],
+            "updated_at": point.payload["updated_at"],
+        }
+        assert record(updated["payload"])["native_id"] == native_id
+        assert point.payload["updated_at"] != before["updated_at"]
 
         identities.write_text(
             json.dumps({"native": native_id, "control": control_id}), encoding="utf-8"
@@ -95,6 +126,7 @@ def run(store: Memory, stage: str, identities: Path) -> dict[str, object]:
             "native_id": native_id,
             "sqlite_events": history_events(store, native_id),
             "scope_retained": True,
+            "observations": observations,
         }
 
     ids = record(json.loads(identities.read_text(encoding="utf-8")))

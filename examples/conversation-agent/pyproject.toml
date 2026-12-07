@@ -5,6 +5,7 @@ requires-python = ">=3.14,<3.15"
 dependencies = [
     "httpx==0.29.0",
     "mem0ai==2.2.1",
+    "memscope-sdk",
     "ollama==0.6.5",
     "pydantic==2.14.4",
     "qdrant-client==1.20.0",
@@ -15,6 +16,9 @@ dev = [
     "mypy==2.4.1",
     "pytest==9.0.3",
 ]
+
+[tool.uv.sources]
+memscope-sdk = { path = "../../python/sdk", editable = true }
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

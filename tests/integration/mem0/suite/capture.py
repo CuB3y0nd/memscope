@@ -4,7 +4,7 @@ import json
 from threading import Event
 from unittest.mock import patch
 
-from replay.collector import Collector
+from memscope import Collector
 from replay.memory import Memory, RecallHit, ingest, recall
 
 from benchmarks.inputs import DatasetRef, History, Message, Session, items, record
@@ -58,12 +58,17 @@ def verify_capture(store: Memory, collection: str) -> dict[str, object]:
         writes, added, events = capture(ORIGINAL, "write")
         assert added == len(writes) == len(events) == 1
         native_id, (event_id, body) = next(iter(writes.items()))
-        assert "west" in body.lower() and store.get(native_id)["memory"] == body
+        stored = store.get(native_id)
+        assert "west" in body.lower() and stored["memory"] == body
         assert events[0]["event_id"] == event_id
         assert events[0]["payload"] == {
             "kind": "mutation",
             "native_id": native_id,
             "text": body,
+            "native_times": {
+                "created_at": stored["created_at"],
+                "updated_at": stored["updated_at"],
+            },
         }
         assert history_events(store, native_id) == ["ADD"]
         (normal,) = replies

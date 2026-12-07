@@ -1,11 +1,37 @@
-"""Bounded background delivery for replay observations."""
+"""Bounded background delivery for observations."""
 
 import json
+import re
 import threading
 import urllib.request
 import uuid
 from collections.abc import Callable
+from datetime import datetime
 from queue import Empty, Full, Queue
+
+_TIMESTAMP = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]{1,9})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
+)
+
+
+def _native_timestamp(value: object) -> str | None:
+    if type(value) is not str or len(value) > 35 or not _TIMESTAMP.fullmatch(value):
+        return None
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return value
+
+
+def _bounded_text(value: str, limit: int) -> bool:
+    if type(value) is not str or not value or len(value) > limit or "\0" in value:
+        return False
+    try:
+        return len(value.encode()) <= limit
+    except UnicodeEncodeError:
+        return False
 
 
 class Collector:
@@ -13,6 +39,8 @@ class Collector:
 
     def __init__(self, send: Callable[[bytes], bool], capacity: int = 32) -> None:
         """Start a delivery worker with a bounded capture queue."""
+        if capacity < 1:
+            raise ValueError("Capture queue capacity must be positive")
         self._send = send
         self._queue: Queue[bytes] = Queue(capacity)
         self._closing = threading.Event()
@@ -32,13 +60,48 @@ class Collector:
         try:
             batch = self._encode(identity, session, payload)
             if len(batch) > 64 * 1024:
-                self._lost()
+                self.record_gap()
                 return None
             self._queue.put_nowait(batch)
         except Full, ValueError, TypeError:
-            self._lost()
+            self.record_gap()
             return None
         return identity
+
+    def offer_write(
+        self,
+        native_id: str,
+        text: str,
+        *,
+        session_id: str | None = None,
+        created_at: object = None,
+        updated_at: object = None,
+    ) -> str | None:
+        """Enqueue a confirmed write from fields already available at its boundary."""
+        if (
+            not _bounded_text(native_id, 128)
+            or not _bounded_text(text, 8192)
+            or (session_id is not None and not _bounded_text(session_id, 128))
+        ):
+            self.record_gap()
+            return None
+        payload: dict[str, object] = {
+            "kind": "mutation",
+            "native_id": native_id,
+            "text": text,
+        }
+        times: dict[str, str] = {}
+        for name, value in (("created_at", created_at), ("updated_at", updated_at)):
+            if (timestamp := _native_timestamp(value)) is not None:
+                times[name] = timestamp
+        if times:
+            payload["native_times"] = times
+        return self.offer(payload, session_id)
+
+    def record_gap(self) -> None:
+        """Count an observation that could not be captured at its native boundary."""
+        with self._lock:
+            self._dropped += 1
 
     def close(self, timeout: float = 12) -> bool:
         """Drain within the exit budget and report whether any evidence remains unsent."""
@@ -66,16 +129,13 @@ class Collector:
             }
         ).encode()
 
-    def _lost(self) -> None:
-        with self._lock:
-            self._dropped += 1
-
     def _retry(self, event: bytes) -> bool:
         for _ in range(3):
             try:
                 if self._send(event):
                     return True
-            except OSError:
+            except Exception:
+                # Exporter failures cannot terminate the capture worker.
                 pass
             self._closing.wait(0.3)
         return False
@@ -88,7 +148,7 @@ class Collector:
             except Empty:
                 event = None
             if event is not None and not self._retry(event):
-                self._lost()
+                self.record_gap()
                 with self._lock:
                     self._undelivered += 1
 

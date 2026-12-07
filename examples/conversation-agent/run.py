@@ -9,7 +9,7 @@ from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from replay.collector import Collector, http_delivery
+from memscope import Collector, http_delivery
 from replay.memory import EMBEDDING_MODEL, EXTRACTION_MODEL, ingest, open_store, recall
 from replay.model import answer_question
 from replay.profile import PROFILE

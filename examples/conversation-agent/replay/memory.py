@@ -1,18 +1,18 @@
 """Run the pinned Mem0 backend and capture confirmed writes and recall order."""
 
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TypedDict
 
 from mem0 import Memory as Memory  # type: ignore[import-untyped]  # Mem0 2.2.1 has no py.typed marker.
-from qdrant_client.models import PointStruct, UpdateResult
+from memscope import Collector
 
 from benchmarks.inputs import History, Message
 
-from .collector import Collector
 from .profile import PROFILE
+from .writes import observe_writes
 
 EXTRACTION_MODEL = PROFILE["extraction"]["tag"]
 EMBEDDING_MODEL = PROFILE["embedding"]["tag"]
@@ -84,49 +84,21 @@ def ingest(
     collector: Collector,
 ) -> tuple[dict[str, tuple[str, str]], int]:
     """Forward each source session and correlate its confirmed native writes."""
-    backend = store.vector_store.client
-    native_upsert = backend.upsert
     writes: dict[str, tuple[str, str]] = {}
-    session_id: str | None = None
-
-    def observe_upsert(
-        collection_name: str, points: Sequence[PointStruct], **kwargs: object
-    ) -> UpdateResult:
-        receipt: UpdateResult = native_upsert(collection_name, points, **kwargs)
-        if (
-            collection_name == collection
-            and kwargs.get("wait", True)
-            and receipt.status.value == "completed"
+    added = 0
+    for session in history.sessions:
+        with observe_writes(
+            store.vector_store.client, collection, collector, writes, session.session_id
         ):
-            for point in points:
-                native_id = str(point.id)
-                writes.pop(native_id, None)
-                body = (point.payload or {}).get("data")
-                if isinstance(body, str):
-                    event_id = collector.offer(
-                        {"kind": "mutation", "native_id": native_id, "text": body},
-                        session_id,
-                    )
-                    if event_id is not None:
-                        writes[native_id] = (event_id, body)
-        return receipt
-
-    backend.upsert = observe_upsert
-    try:
-        added = 0
-        for session in history.sessions:
-            session_id = session.session_id
             result = store.add(
                 [_native_message(message) for message in session.messages],
                 user_id=history.history_id,
-                run_id=session_id,
+                run_id=session.session_id,
                 metadata={"history_id": history.history_id},
                 infer=True,
             )
-            added += len(result["results"])
-        return writes, added
-    finally:
-        backend.upsert = native_upsert
+        added += len(result["results"])
+    return writes, added
 
 
 def _native_message(message: Message) -> dict[str, str]:

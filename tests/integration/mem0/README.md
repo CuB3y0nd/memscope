@@ -24,7 +24,7 @@ The command reports each phase and prints the results directory. The default is 
 ```
 
 - `capture.json` records the confirmed write, valid empty extraction, truncated extraction, recall with a full capture queue, and native deletion followed by a history-write error.
-- `update.json` records the exact native ID and retained scope after update.
+- `update.json` records the exact native ID, retained scope, and the creation and update observations. The check compares the observed timestamps to native readback.
 - `delete.json` confirms that the updated text was recalled after restarting Qdrant and that native deletion removed the point.
 - `verify.json` confirms that the point stays absent after a second restart, the ordered SQLite history is intact, and another scope's record remains available.
 

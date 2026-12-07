@@ -8,8 +8,8 @@ from typing import TypedDict
 from unittest.mock import patch
 from uuid import UUID
 
+from memscope import Collector
 from pydantic import TypeAdapter
-from replay.collector import Collector
 
 FIXTURES = Path(__file__).resolve().parents[3] / "tests/contracts"
 
@@ -28,6 +28,44 @@ class _FixtureBatch(TypedDict):
 class CollectorTests(unittest.TestCase):
     """Exercise the actual producer queue and wire encoding."""
 
+    def test_rejects_unbounded_queue(self) -> None:
+        """Reject a capacity that would create an unbounded queue."""
+        with self.assertRaises(ValueError):
+            Collector(lambda _: True, capacity=0)
+
+    def test_write_retains_known_time_when_other_time_is_unavailable(self) -> None:
+        """Preserve valid source time and keep the write when a field is invalid."""
+        batches: list[bytes] = []
+
+        def send(body: bytes) -> bool:
+            batches.append(body)
+            return True
+
+        collector = Collector(send)
+        try:
+            event_id = collector.offer_write(
+                "native-record",
+                "Observed text",
+                session_id="session",
+                created_at="2026-03-09T19:00:00.123456+00:00",
+                updated_at="2026-02-30T00:00:00Z",
+            )
+        finally:
+            self.assertTrue(collector.close())
+
+        [batch] = batches
+        [event] = json.loads(batch)["events"]
+        self.assertEqual(event["event_id"], event_id)
+        self.assertEqual(
+            event["payload"],
+            {
+                "kind": "mutation",
+                "native_id": "native-record",
+                "text": "Observed text",
+                "native_times": {"created_at": "2026-03-09T19:00:00.123456+00:00"},
+            },
+        )
+
     def test_frozen_retry_and_gap_from_full_queue(self) -> None:
         """Verify immutable retries, a full queue, and explicit capture loss."""
         entered = threading.Event()
@@ -40,7 +78,7 @@ class CollectorTests(unittest.TestCase):
                 entered.set()
                 if not release.wait(2):
                     return False
-                raise OSError("response lost after delivery")
+                raise RuntimeError("exporter failed after delivery")
             return True
 
         collector = Collector(send, capacity=1)
@@ -93,7 +131,7 @@ class CollectorTests(unittest.TestCase):
         collector = Collector(send)
         try:
             with patch(
-                "replay.collector.uuid.uuid4",
+                "memscope.collector.uuid.uuid4",
                 side_effect=[UUID(item["event_id"]) for item in expected],
             ):
                 for event in expected:

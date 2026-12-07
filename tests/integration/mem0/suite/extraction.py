@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from httpx import Client, Response
-from replay.collector import Collector
+from memscope import Collector
 from replay.memory import Memory, ingest
 
 from benchmarks.evaluators.extraction import extraction_count

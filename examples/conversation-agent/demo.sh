@@ -102,6 +102,7 @@ tar -cf - deploy/containers/conversation-agent.Dockerfile \
     examples/conversation-agent/pyproject.toml examples/conversation-agent/uv.lock \
     examples/conversation-agent/run.py examples/conversation-agent/model-profile.json \
     examples/conversation-agent/replay/*.py \
+    python/sdk/pyproject.toml python/sdk/src/memscope/*.py \
     benchmarks/__init__.py benchmarks/inputs.py \
     | docker build --iidfile "$scratch/image" --file deploy/containers/conversation-agent.Dockerfile -
 
