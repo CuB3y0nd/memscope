@@ -14,6 +14,20 @@ Use one multi-session question-answering Target backed by Mem0 OSS, Qdrant, SQLi
 
 A semantic fact update can produce a new native ID. Use native CRUD and small control fixtures for exact identity transitions, out-of-order events, replays, missing evidence, access, cancellation, and partial commits. Mark seeded-state interventions as controlled evidence. Select a demonstration from verified development runs and retain every frozen evaluation case, including failures.
 
+## Develop capture alongside the reference workflow
+
+Ship successive slices of the same Mem0 workflow under issue #3. Verify each slice with deterministic controls and one small live replay before expanding it.
+
+| Slice | Acceptance evidence |
+| --- | --- |
+| Preserve native version times | Use the existing bounded delivery path in the Python SDK and read the authorized creation and modification times at a confirmed Mem0 write. Resolve them from the immutable version, including after a later observation of the same native record. Keep the source session time, backend time, and Journal receipt distinct. |
+| Connect the Backend Adapter and Execution Hook | Register the two sources separately, bind `RunId` at the trusted task entry, and resolve one real recall slot to the actual submitted model context. Verify successful execution, errors, cancellation, and delivery failure without extra business calls. |
+| Qualify the reference workload | Check historical session-time input through the adapter's supported capability. Replay LongMemEval and LoCoMo with the same SDK and Mem0 path. Apply the frozen extraction, recall, and output gates while preserving original input and independent labels. |
+
+A LangChain compatibility probe can exercise the same SDK in a common Agent framework once the task and model-request boundaries are verified. Keep framework code in the Target integration. Use one isolated public replay and the direct reference path as the control. Keep the memory backend, model, prepared history, and evaluation fixed. Compare native call counts, arguments and outcomes with capture enabled and disabled, and verify the actual submitted context and its source. Framework middleware can provide task and logical model-call boundaries. Verify the final provider payload and native commits at their own boundaries. Use the probe to decide whether framework integration earns its maintenance cost. [LangChain middleware](https://docs.langchain.com/oss/python/langchain/middleware/custom) · [Capture ADR](adr/0001-observe-at-target-boundaries.md)
+
+Run Runner restore and isolation trials, Codex access and budget trials, and independent-rule fixtures alongside capture. Move the shared workflow through Journal queries and independent Findings, then through isolated repair, normal regression, and authorized application. Dashboard work follows the first verified data for each step. Use the frozen cases to qualify the resulting workflow.
+
 ## Feasibility gates
 
 Run these trials in parallel with the first LongMemEval replay. Record the exact versions, actual evidence, resource use, and available capability.
