@@ -26,6 +26,8 @@ Ship successive slices of the same Mem0 workflow under issue #3. Verify each sli
 
 A deterministic LangChain compatibility check compares confirmed write and recall capture through Qdrant local mode and SQLite. The reference Target links the actual model request to its recall slot across the registered Backend Adapter and Execution Hook in one isolated replay. The next capture work verifies task entry and terminal evidence for failures and cancellation. To verify a framework's final model-request boundary, keep the memory backend, model, prepared history, and evaluation fixed. Compare native call counts, arguments, and outcomes with capture enabled and disabled. Verify the final provider payload and native commits at their own boundaries. [LangChain compatibility check](../tests/integration/langchain/README.md) · [Capture ADR](adr/0001-observe-at-target-boundaries.md)
 
+The tool-capable Reference Target proposal keeps the direct replay as a control. Qualify the application-owned tool loop, isolated Python execution, and the complete memory-to-tool evidence chain before using it for benchmark scoring. [Reference Agent design](reference-agent.md)
+
 Run Runner restore and isolation trials, Codex access and budget trials, and independent-rule fixtures alongside capture. Move the shared workflow through Journal queries and independent Findings, then through isolated repair, normal regression, and authorized application. Dashboard work follows the first verified data for each step. Use the frozen cases to qualify the resulting workflow.
 
 ## Feasibility gates
