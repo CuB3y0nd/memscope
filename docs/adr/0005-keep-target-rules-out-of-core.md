@@ -1,6 +1,6 @@
 # Keep Target rules outside Core
 
-Published benchmark datasets often ship histories, questions, reference answers, and evidence labels in one file. Normalize execution inputs in a trusted process, preserve immutable source mappings there, and mount only the selected history prefix and question in the Reference Target. Keep raw files and labels outside Target and Analyst access. LongMemEval and LoCoMo share the same reference executable and Mem0 integration.
+Published benchmark datasets often ship histories, questions, reference answers, and evidence labels in one file. Normalize each task and its permitted history prefix in a trusted process, then mount that prepared input in the Reference Target using opaque execution identities. Keep raw files, source mappings, and labels outside Target and Analyst access. LongMemEval and LoCoMo share the same reference executable and Mem0 integration.
 
 Keep evidence resolution, authorization, registered checker execution, Coverage, and immutable Check Results in Core. Register independently sourced facts and deterministic assertions through the Memory Specification. Use the same Check Result contract across integrations and transports.
 

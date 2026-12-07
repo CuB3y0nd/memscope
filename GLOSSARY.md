@@ -12,7 +12,7 @@ The agent under investigation and the native memory backends it uses.
 
 **Reference Target**
 
-A runnable question-answering **Target** used to verify capture, investigation, and repair against original **Benchmark** histories and a real memory backend.
+A runnable question-answering **Target** used to verify capture, investigation, and repair with original **Benchmark** histories, a real memory backend, and an answering model.
 
 **Native State**
 
@@ -128,7 +128,7 @@ Whether the supporting evidence for a historical result can still be inspected. 
 
 **Memory Specification**
 
-The authorized and versioned business facts, rules, or assertions that define correctness for a scope and effective time. Authority comes from independent sources such as billing records, grants, or business tests.
+The authorized and versioned facts, rules, or assertions that define correctness for a scope and effective time. Sources include authoritative business records, grants, or independently confirmed benchmark assertions.
 
 **Registered Checker**
 
@@ -140,7 +140,7 @@ A published or frozen collection of tasks and independent evaluation criteria. O
 
 **Benchmark Replay**
 
-An actual execution of a selected history and task on the **Reference Target**. Its evidence describes that execution within its **Coverage**.
+An actual execution of a **Benchmark** task and its permitted history prefix on the **Reference Target**. Its evidence describes that execution within its **Coverage**.
 
 **Independent Evaluation**
 

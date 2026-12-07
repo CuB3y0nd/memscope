@@ -22,4 +22,6 @@ Match new Rust crate names and directories using `memscope-<role>` and inherit t
 
 Write development documentation and benchmark reports in English.
 
+When a change affects MVP scope or release eligibility, update the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), linked issue criteria, and verification evidence together.
+
 Use Conventional Commits for commit messages. Describe changes and verification in the pull request. [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)

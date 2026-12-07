@@ -1,8 +1,8 @@
 # Local Journal contract
 
-This reference covers the local development preview. The HTTP API uses `/v1` and the event envelope uses `schema_version: 1`. When the initial database schema changes during development, recreate the disposable database and recapture the example. The database migration numbers identify changes to PostgreSQL. The first release freezes the public HTTP and event semantics. [Architecture](architecture.md) · [ADR 0004](adr/0004-share-core-across-transports.md)
+This reference covers the local development preview. The HTTP API uses `/v1` and each ingest batch declares `schema_version: 1`. When the initial database schema changes during development, recreate the disposable database and recapture the example. The database migration numbers identify changes to PostgreSQL. The first release freezes the public HTTP and event semantics. [Architecture](architecture.md) · [ADR 0004](adr/0004-share-core-across-transports.md)
 
-The preview binds one source to a fresh Journal database at startup. `MEMSCOPE_SOURCE_ID` configures that source, with `local` as the default. The database retains its source when reopened. One credential can append and a different credential can read the Journal. The full design requires project, source, run, and content authorization and cross-source reference verification. [MVP roadmap](roadmap.md)
+At startup, the preview binds a fresh Journal database to the source in `MEMSCOPE_SOURCE_ID` or uses `local` if the variable is absent. The server retains the stored source on reopening and rejects a conflicting source configuration. The ingest credential can append, and the distinct read credential can query the Journal. The full design requires project, source, run, and content authorization and cross-source reference verification. [MVP roadmap](roadmap.md)
 
 ## Observation fields
 
@@ -54,7 +54,7 @@ Every path in the table starts with `/v1`. Pass the read token as a bearer crede
 
 Positions and boundaries are decimal strings to preserve PostgreSQL integer precision in JavaScript. They order what the Journal knew. Native occurrence order and a business fact’s effective time need independent evidence. Pages accept `limit` from 1 to 100 with a default of 20. Pass `next_cursor` as `after` for the same resource, parameters, and listener session. Refresh to establish a new boundary, including after server restart. [HTTP transport](../crates/memscope-server/src/transport/http.rs) · [Journal integration tests](../tests/integration/journal/)
 
-The MCP `inspect_memory` tool takes only `version_id` and calls the same authorized Core query as the HTTP version detail. Its structured result carries the same observed version fields. [MCP transport](../crates/memscope-server/src/transport/mcp.rs)
+The Streamable HTTP MCP endpoint uses `/mcp` and requires the read credential. The `inspect_memory` tool takes only `version_id` and calls the same authorized Core query as the HTTP version detail. Its structured result carries the same observed version fields. [MCP transport](../crates/memscope-server/src/transport/mcp.rs)
 
 ## Offline inspection fixture
 
