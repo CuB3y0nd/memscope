@@ -19,15 +19,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Select checks from changed files
+        id: changes
+        shell: bash
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 scripts/ci/scope.py "$CI_BASE_SHA" | tee -a "$GITHUB_OUTPUT"
 
       - name: Install Rust toolchain
+        if: steps.changes.outputs.rust == 'true'
         run: rustup toolchain install --no-self-update
 
       - name: Cache Rust dependencies
+        if: steps.changes.outputs.rust == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-bin: "false"
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
 
       - name: Check the Rust workspace
+        if: steps.changes.outputs.rust == 'true'
         run: ./scripts/check rust

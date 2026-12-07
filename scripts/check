@@ -22,14 +22,14 @@ check_web() {
 }
 
 check_python() {
-    uvx ruff@0.17.6 check examples tests/integration tests/benchmarks benchmarks
-    uvx ruff@0.17.6 format --check examples tests/integration tests/benchmarks benchmarks
+    uvx ruff@0.17.6 check examples tests/integration tests/benchmarks benchmarks scripts/ci tests/ci
+    uvx ruff@0.17.6 format --check examples tests/integration tests/benchmarks benchmarks scripts/ci tests/ci
     uv lock --check --project examples/conversation-agent
     uv run --project examples/conversation-agent --locked --no-env-file --group dev \
-        mypy --strict benchmarks tests/benchmarks examples/conversation-agent tests/integration/mem0/suite
+        mypy --strict benchmarks tests/benchmarks examples/conversation-agent tests/integration/mem0/suite scripts/ci tests/ci
     PYTHONPATH="$PWD/examples/conversation-agent" \
         uv run --project examples/conversation-agent --locked --no-env-file --group dev \
-        python -m pytest -q tests/benchmarks examples/conversation-agent/tests
+        python -m pytest -q tests/benchmarks examples/conversation-agent/tests tests/ci
 }
 
 usage() {
