@@ -4,10 +4,9 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TypedDict
 
 from mem0 import Memory as Memory  # type: ignore[import-untyped]  # Mem0 2.2.1 has no py.typed marker.
-from memscope import Collector
+from memscope import Collector, RecallHit
 
 from benchmarks.inputs import History, Message
 
@@ -16,14 +15,6 @@ from .writes import observe_writes
 
 EXTRACTION_MODEL = PROFILE["extraction"]["tag"]
 EMBEDDING_MODEL = PROFILE["embedding"]["tag"]
-
-
-class RecallHit(TypedDict):
-    """One ordered native recall slot and its observed write, when known."""
-
-    native_id: str
-    text: str
-    mutation_event_id: str | None
 
 
 def connect_store(

@@ -48,6 +48,10 @@ class RequestContextTests(unittest.TestCase):
         """Preserve the outbound observation when model inference fails."""
         observed: list[str | None] = []
 
+        def capture(fragment: str | None) -> None:
+            observed.append(fragment)
+            raise ValueError("observer failed")
+
         def model_client(
             *,
             event_hooks: dict[str, list[Callable[[Request], None]]],
@@ -68,7 +72,7 @@ class RequestContextTests(unittest.TestCase):
                 "http://127.0.0.1:11434",
                 "What did the note say?",
                 "The task was confirmed.",
-                on_context=observed.append,
+                on_context=capture,
             )
         self.assertEqual(observed, ["The task was confirmed."])
 

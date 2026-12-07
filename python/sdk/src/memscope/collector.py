@@ -9,6 +9,8 @@ from collections.abc import Callable
 from datetime import datetime
 from queue import Empty, Full, Queue
 
+from .evidence import RecallHit
+
 _TIMESTAMP = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
     r"(?:\.[0-9]{1,9})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
@@ -31,6 +33,15 @@ def _bounded_text(value: str, limit: int) -> bool:
     try:
         return len(value.encode()) <= limit
     except UnicodeEncodeError:
+        return False
+
+
+def _event_id(value: str) -> bool:
+    if type(value) is not str or len(value) != 36:
+        return False
+    try:
+        return str(uuid.UUID(value)) == value
+    except ValueError:
         return False
 
 
@@ -98,8 +109,45 @@ class Collector:
             payload["native_times"] = times
         return self.offer(payload, session_id)
 
-    # Compatibility with integrations written against the original preview.
-    offer_write = record_write
+    def record_recall(
+        self,
+        query: str,
+        hits: list[RecallHit] | tuple[RecallHit, ...],
+        *,
+        session_id: str | None = None,
+    ) -> str | None:
+        """Queue a materialized recall in native order and return its event ID."""
+        if (
+            not _bounded_text(query, 4096)
+            or (session_id is not None and not _bounded_text(session_id, 128))
+            or (type(hits) is not list and type(hits) is not tuple)
+            or len(hits) > 20
+        ):
+            self.record_gap()
+            return None
+        captured: list[RecallHit] = []
+        for hit in hits:
+            if type(hit) is not dict:
+                self.record_gap()
+                return None
+            native_id = hit.get("native_id")
+            text = hit.get("text")
+            write = hit.get("mutation_event_id")
+            if (
+                native_id is None
+                or not _bounded_text(native_id, 128)
+                or text is None
+                or not _bounded_text(text, 8192)
+                or (write is not None and not _event_id(write))
+            ):
+                self.record_gap()
+                return None
+            captured.append(
+                {"native_id": native_id, "text": text, "mutation_event_id": write}
+            )
+        return self.offer(
+            {"kind": "retrieval", "query": query, "hits": captured}, session_id
+        )
 
     def record_gap(self) -> None:
         """Count an observation that could not be captured at its native boundary."""

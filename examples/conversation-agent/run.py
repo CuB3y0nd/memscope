@@ -9,7 +9,7 @@ from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from memscope import Collector, http_delivery
+from memscope import Collector, RecallSlot, TaskCapture, http_delivery
 from replay.memory import EMBEDDING_MODEL, EXTRACTION_MODEL, ingest, open_store, recall
 from replay.model import answer_question
 from replay.profile import PROFILE
@@ -23,32 +23,27 @@ def run(
     """Run the native extraction, recall, and model request once."""
     ollama = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
     session_id = f"question-{uuid.uuid4().hex}"
-    run_id = str(uuid.uuid4())
+    capture = TaskCapture(collector, session_id)
     with open_store(database, ollama, int(os.environ.get("QDRANT_PORT", "6333"))) as (
         store,
         collection,
     ):
         writes, added = ingest(store, collection, history, collector)
         hits = recall(store, history.history_id, task.question, writes)
-        retrieval = collector.offer(
-            {"kind": "retrieval", "query": task.question, "hits": hits}, session_id
-        )
+        retrieval = collector.record_recall(task.question, hits, session_id=session_id)
         selected = hits[0] if hits else None
-        slot = (
+        slot: RecallSlot | None = (
             {"event_id": retrieval, "position": 0, "native_id": selected["native_id"]}
             if retrieval is not None and selected is not None
             else None
         )
 
         def capture_context(fragment: str | None) -> None:
-            collector.offer(
-                {
-                    "kind": "context_use",
-                    "run_id": run_id,
-                    "fragment": fragment,
-                    "retrieval": slot if fragment is not None else None,
-                },
-                session_id,
+            capture.record_context(
+                fragment,
+                origin=slot
+                if selected is not None and fragment == selected["text"]
+                else None,
             )
 
         reply = answer_question(
@@ -58,24 +53,16 @@ def run(
             on_context=capture_context,
         )
         output = reply.output.model_dump()
-        collector.offer(
-            {
-                "kind": "task_result",
-                "run_id": run_id,
-                "model": reply.model,
-                "output": output,
-            },
-            session_id,
-        )
+        capture.record_result(reply.model, output)
     print(
         f"Task {task.task_id}: {len(history.sessions)} history sessions, {added} native results, "
         f"{len(hits)} recall hits."
     )
-    print(f"Recorded task {run_id}.")
+    print(f"Recorded task {capture.run_id}.")
     return {
         "task_id": task.task_id,
         "history_id": history.history_id,
-        "run_id": run_id,
+        "run_id": capture.run_id,
         "session_id": session_id,
         "source_id": os.environ.get("MEMSCOPE_SOURCE_ID", "local"),
         "retrieval_event_id": retrieval,
@@ -93,7 +80,7 @@ def run(
             "recall_position": 0,
             "native_id": selected["native_id"],
         }
-        if reply.fragment is not None and selected
+        if selected is not None and reply.fragment == selected["text"]
         else None,
         "output": output,
     }

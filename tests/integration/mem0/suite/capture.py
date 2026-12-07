@@ -4,8 +4,8 @@ import json
 from threading import Event
 from unittest.mock import patch
 
-from memscope import Collector
-from replay.memory import Memory, RecallHit, ingest, recall
+from memscope import Collector, RecallHit
+from replay.memory import Memory, ingest, recall
 
 from benchmarks.inputs import DatasetRef, History, Message, Session, items, record
 
@@ -133,7 +133,7 @@ def verify_pressured_recall(
         assert collector.offer({"kind": "control"}, None) is not None
         with patch.object(store, "search", wraps=store.search) as search:
             hits = recall(store, HISTORY, QUESTION, writes)
-            assert collector.offer({"kind": "recall", "hits": hits}, None) is None
+            assert collector.record_recall(QUESTION, hits) is None
             search.assert_called_once_with(
                 QUESTION, filters={"user_id": HISTORY, "history_id": HISTORY}, top_k=3
             )

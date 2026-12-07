@@ -13,10 +13,11 @@ from langchain.agents import create_agent
 from langchain.messages import AIMessage, HumanMessage, ToolCall, ToolMessage
 from langchain.tools import ToolRuntime, tool
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from memscope import Collector
+from memscope import Collector, RecallHit
 
 NOTE_ID = 7
 BODY = "Send notifications by email."
+QUERY = "notifications"
 
 
 class ToolCallingModel(GenericFakeChatModel):
@@ -52,8 +53,23 @@ def save_note(note_id: int, body: str, runtime: ToolRuntime[AppContext]) -> str:
     return f"Saved note {note_id}."
 
 
-def invoke(context: AppContext) -> tuple[str, str]:
+@tool
+def find_notes(query: str, runtime: ToolRuntime[AppContext]) -> str:
+    """Find notes that match a query."""
+    app = runtime.context
+    returned = app.notes.recall(query)
+    if app.collector is not None:
+        hits: list[RecallHit] = [
+            {"native_id": str(note_id), "text": body, "mutation_event_id": None}
+            for note_id, body in returned
+        ]
+        app.collector.record_recall(query, hits, session_id=app.session_id)
+    return "\n".join(body for _, body in returned)
+
+
+def invoke(context: AppContext, *, read: bool = False) -> tuple[str, str]:
     """Return the actual tool result and final framework output."""
+    selected = find_notes if read else save_note
     chat = ToolCallingModel(
         messages=iter(
             [
@@ -61,24 +77,26 @@ def invoke(context: AppContext) -> tuple[str, str]:
                     content="",
                     tool_calls=[
                         ToolCall(
-                            id="save",
-                            name="save_note",
-                            args={"note_id": NOTE_ID, "body": BODY},
+                            id="call",
+                            name=selected.name,
+                            args={"query": QUERY}
+                            if read
+                            else {"note_id": NOTE_ID, "body": BODY},
                         )
                     ],
                 ),
-                AIMessage(content="Saved."),
+                AIMessage(content="Done." if read else "Saved."),
             ]
         )
     )
-    agent = create_agent(chat, tools=[save_note], context_schema=AppContext)
+    agent = create_agent(chat, tools=[selected], context_schema=AppContext)
     result = agent.invoke(
         {"messages": [HumanMessage(content="Save my preference.")]}, context=context
     )
     [reply] = [
         message for message in result["messages"] if isinstance(message, ToolMessage)
     ]
-    assert reply.tool_call_id == "save"
+    assert reply.tool_call_id == "call"
     return reply.text, result["messages"][-1].text
 
 
@@ -195,3 +213,55 @@ def test_failed_writes_keep_original_error_without_recording_a_commit(
     finally:
         assert collector.close()
     assert batches == []
+
+
+def test_recall_capture_uses_only_the_original_backend_call(
+    backend: str, tmp_path: Path
+) -> None:
+    """Observe existing search results without extra native reads or writes."""
+    open_notes = qdrant_notes if backend == "qdrant" else sqlite_notes
+    with open_notes(tmp_path / "baseline", reject=False) as baseline:
+        baseline.save(NOTE_ID, BODY)
+        offset = len(baseline.calls())
+        output = invoke(AppContext(baseline, "session"), read=True)
+        expected_calls = baseline.calls()[offset:]
+        if baseline.read_count is not None:
+            assert baseline.read_count() == 1
+    assert output == (BODY, "Done.")
+    if backend == "qdrant":
+        assert [method for method, _, _ in expected_calls] == ["query_points"]
+    else:
+        assert [str(args[0]).split()[0] for _, args, _ in expected_calls] == [
+            "BEGIN",
+            "UPDATE",
+            "COMMIT",
+        ]
+
+    batches: list[bytes] = []
+
+    def export(batch: bytes) -> bool:
+        batches.append(batch)
+        return True
+
+    collector = Collector(export)
+    try:
+        with open_notes(tmp_path / "observed", reject=False) as observed:
+            observed.save(NOTE_ID, BODY)
+            offset = len(observed.calls())
+            assert (
+                invoke(AppContext(observed, "session", collector), read=True) == output
+            )
+            assert observed.calls()[offset:] == expected_calls
+            assert observed.read_all() == {NOTE_ID: BODY}
+            if observed.read_count is not None:
+                assert observed.read_count() == 1
+    finally:
+        assert collector.close()
+
+    [batch] = batches
+    [event] = json.loads(batch)["events"]
+    assert event["payload"] == {
+        "kind": "retrieval",
+        "query": QUERY,
+        "hits": [{"native_id": str(NOTE_ID), "text": BODY, "mutation_event_id": None}],
+    }

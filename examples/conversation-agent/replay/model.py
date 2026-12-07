@@ -58,10 +58,13 @@ def answer_question(
 
     def observe_request(request: Request) -> None:
         if request.url.path == "/api/chat":
-            submitted = request_context(request)
-            fragment = submitted if submitted == recalled_text else None
+            fragment = request_context(request)
             observed.append(fragment)
-            on_context(fragment)
+            try:
+                on_context(fragment)
+            except Exception:
+                # A capture hook must not change the model client's result or error.
+                pass
 
     client = Client(
         host=ollama_url,
@@ -95,5 +98,5 @@ def answer_question(
         options=PROFILE["answer"]["options"],
     )
     output = Answer.model_validate_json(response.message.content or "")
-    fragment = recalled_text if observed == [recalled_text] else None
+    fragment = observed[0] if len(observed) == 1 else None
     return AnswerTrace(response.model or MODEL, output, fragment)
