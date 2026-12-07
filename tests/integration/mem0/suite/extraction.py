@@ -21,16 +21,24 @@ class ExtractionResponse:
     http_status: int
     finish: str | None = None
     content: str | None = None
+    input_tokens: int | None = None
+    generated_tokens: int | None = None
 
     def summary(self) -> dict[str, object]:
-        """Report completion and schema validity without copying the raw text."""
+        """Report completion, token counts, and schema validity."""
         count = extraction_count(self.content) if self.content is not None else None
         return {
             "http_status": self.http_status,
             "finish": self.finish,
+            "input_tokens": self.input_tokens,
+            "generated_tokens": self.generated_tokens,
             "returned_records": count,
             "schema_valid": count is not None if self.content is not None else None,
         }
+
+
+def _token_count(value: object) -> int | None:
+    return value if type(value) is int and value >= 0 else None
 
 
 @contextmanager
@@ -44,18 +52,21 @@ def observe_extraction_responses(store: Memory) -> Iterator[list[ExtractionRespo
         captured = ExtractionResponse(response.status_code)
         if response.is_success:
             response.read()
-            finish = content = None
+            body: dict[str, object] = {}
+            content = None
             try:
                 body = record(response.json())
-                finish = body.get("done_reason")
                 content = text(record(body["message"])["content"])
             except KeyError, ValueError, RecursionError:
                 # The native client still receives the original response.
                 pass
+            finish = body.get("done_reason")
             captured = ExtractionResponse(
                 response.status_code,
                 finish if isinstance(finish, str) else None,
                 content,
+                input_tokens=_token_count(body.get("prompt_eval_count")),
+                generated_tokens=_token_count(body.get("eval_count")),
             )
         responses.append(captured)
 

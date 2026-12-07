@@ -25,17 +25,30 @@ def _workload() -> tuple[History, TaskInput]:
     return history, TaskInput("task", history.history_id, "Question?", None, 2)
 
 
-def test_preserves_the_completion_reason_when_content_is_missing() -> None:
-    """Observe the completion reason even when the model returns no text."""
-    body = {"done_reason": "length", "message": {"content": None}}
+@pytest.mark.parametrize(
+    ("counts", "expected"),
+    [
+        ({"prompt_eval_count": 11503, "eval_count": 1024}, (11503, 1024)),
+        ({}, (None, None)),
+        ({"prompt_eval_count": True, "eval_count": 1024}, (None, 1024)),
+    ],
+)
+def test_preserves_completion_evidence_when_content_is_missing(
+    counts: dict[str, object], expected: tuple[int | None, int | None]
+) -> None:
+    """Keep completion evidence even when the model returns no text."""
+    body = {"done_reason": "length", "message": {"content": None}, **counts}
     with Client(transport=MockTransport(lambda _: Response(200, json=body))) as client:
         store = SimpleNamespace(
             llm=SimpleNamespace(client=SimpleNamespace(_client=client))
         )
         with extraction.observe_extraction_responses(store) as responses:
             assert client.post("http://127.0.0.1/api/chat").json() == body
-        assert responses == [extraction.ExtractionResponse(200, "length")]
-        assert responses[0].summary()["schema_valid"] is None
+        [observed] = responses
+        summary = observed.summary()
+        assert summary["finish"] == "length"
+        assert summary["schema_valid"] is None
+        assert (summary["input_tokens"], summary["generated_tokens"]) == expected
         assert not client.event_hooks["response"]
 
 
