@@ -6,16 +6,26 @@ import json
 import os
 import urllib.request
 from collections.abc import Callable
+from http import HTTPStatus
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 
 
-def save_journal(
-    get: Callable[[str], dict[str, Any]], run: dict[str, Any], output: Path
+def _save_journal(
+    get: Callable[[str], dict[str, Any]],
+    source: str,
+    run: dict[str, Any] | None,
+    output: Path,
 ) -> None:
-    """Save the replay source's Journal events at one pagination boundary."""
+    """Use authenticated reads to save the source's events at one boundary.
+
+    The run can be absent even when the source has write or recall evidence.
+    Raise ValueError for mismatched pages or sources, or FileExistsError if
+    the private output file cannot be published at a new path.
+    """
     query = {"include_runs": "true", "limit": "100"}
     page = get(f"events/page?{urlencode(query)}")
     through = page["through"]
@@ -26,7 +36,9 @@ def save_journal(
         if page["through"] != through:
             raise ValueError("Journal pages do not share a fixed boundary")
         events.extend(page["events"])
-    if any(event["source_id"] != run["source_id"] for event in events):
+    if any(event["source_id"] != source for event in events) or (
+        run is not None and run["source_id"] != source
+    ):
         raise ValueError("Journal events do not belong to the replay source")
 
     with NamedTemporaryFile(mode="w", dir=output.parent, encoding="utf-8") as file:
@@ -51,12 +63,13 @@ def main() -> None:
         parser.error("--port must be between 1 and 65535")
 
     trace = json.loads(args.trace.read_text(encoding="utf-8"))
-    token = os.environ.get("MEMSCOPE_READ_TOKEN") or getpass.getpass(
-        "Workbench read token: "
-    )
+    token = os.environ.get("MEMSCOPE_READ_TOKEN")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def get(path: str) -> dict[str, Any]:
+        nonlocal token
+        if not token:
+            token = getpass.getpass("Workbench read token: ")
         request = urllib.request.Request(
             f"http://127.0.0.1:{args.port}/v1/{path}",
             headers={"Authorization": f"Bearer {token}"},
@@ -71,36 +84,82 @@ def main() -> None:
     run_path = f"runs/{source}/{trace['run_id']}"
     run = None
     if args.journal_output is not None:
-        run = get(run_path)
-        save_journal(get, run, args.journal_output)
+        try:
+            run = get(run_path)
+        except HTTPError as error:
+            if error.code != HTTPStatus.NOT_FOUND:
+                raise
+            error.close()
+        try:
+            _save_journal(get, source, run, args.journal_output)
+        except FileExistsError:
+            raise SystemExit(
+                "The Journal output file already exists. Choose a new path."
+            ) from None
+        if run is None:
+            raise SystemExit(
+                "The Journal has no context or result for the replay. Review the saved evidence."
+            )
 
-    assert trace["journal_delivery_confirmed"], "Journal delivery was incomplete"
+    if not trace["journal_delivery_confirmed"]:
+        raise SystemExit("Journal delivery was incomplete.")
     context = trace["context_use"]
-    assert context is not None, "The model request did not verify the fragment"
-    assert trace["retrieval_event_id"] is not None, "The recall event was not queued"
-    recall = get(f"events/{source}/{trace['retrieval_event_id']}")
+    if context is None:
+        raise SystemExit("The model request did not verify the fragment.")
+    retrieval_id = trace["retrieval_event_id"]
+    if retrieval_id is None:
+        raise SystemExit("The recall event was not queued.")
+    recall = get(f"events/{source}/{retrieval_id}")
     position = context["recall_position"]
     version_id = recall["recall_versions"][position]
-    assert version_id is not None, "The Journal could not verify the recalled version"
+    if version_id is None:
+        raise SystemExit("The Journal could not verify the recalled version.")
     version = get(f"memory-versions/{version_id}")
     write = get(f"events/{source}/{version['captured_by']}")
     if run is None:
         run = get(run_path)
     hit = recall["observation"]["payload"]["hits"][position]
 
-    assert recall["observation"]["session_id"] == trace["session_id"]
-    assert write["observation"]["session_id"] != trace["session_id"]
-    assert recall["recall_versions"][position] == version["version_id"]
-    assert write["observed_version_id"] == version_id
-    assert write["observation"]["event_id"] != version_id
-    assert hit["mutation_event_id"] == write["observation"]["event_id"]
-    assert run["context"]["retrieval"]["version_id"] == version["version_id"]
-    assert hit["native_id"] == context["native_id"] == version["native_id"]
-    assert hit["text"] == context["text"] == version["text"], (
-        "The outgoing fragment differs from the recorded recall or version"
+    if (
+        recall["observation"]["session_id"] != trace["session_id"]
+        or write["observation"]["session_id"] == trace["session_id"]
+    ):
+        raise SystemExit(
+            "The recall and original write must come from separate sessions."
+        )
+    if (
+        version["version_id"] != version_id
+        or write["observed_version_id"] != version_id
+        or write["observation"]["event_id"] == version_id
+        or hit["mutation_event_id"] != write["observation"]["event_id"]
+    ):
+        raise SystemExit("The recalled version does not resolve to its original write.")
+    recorded_context = run["context"]
+    recorded_slot = (
+        recorded_context["retrieval"] if recorded_context is not None else None
     )
-    assert write["observation"]["payload"]["text"] == version["text"]
-    assert run["result"]["output"] == trace["output"]
+    if recorded_slot is None or (
+        recorded_slot["event_id"] != retrieval_id
+        or recorded_slot["position"] != position
+        or recorded_slot["version_id"] != version_id
+    ):
+        raise SystemExit(
+            "The Journal could not verify the recorded recall slot in context."
+        )
+    if not (hit["native_id"] == context["native_id"] == version["native_id"]):
+        raise SystemExit(
+            "The native memory identity differs across the recorded evidence."
+        )
+    if not (
+        hit["text"]
+        == context["text"]
+        == recorded_context["fragment"]
+        == version["text"]
+        == write["observation"]["payload"]["text"]
+    ):
+        raise SystemExit("The outgoing fragment differs from the recorded memory text.")
+    if run["result"] is None or run["result"]["output"] != trace["output"]:
+        raise SystemExit("The Journal could not verify the recorded answer.")
     print(
         f"Verified recall position {position} against its original write and model context."
     )
