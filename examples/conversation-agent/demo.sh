@@ -19,13 +19,28 @@ compose() {
         docker compose --project-directory . --file deploy/compose.yaml --project-name "$project" "$@"
 }
 cleanup() {
+    local replay_status=$? compose_status=0 scratch_status=0
     docker rm --force "$project-target" >/dev/null 2>&1 || true
     if [[ -n "$server_pid" ]]; then
         kill "$server_pid" 2>/dev/null || true
         wait "$server_pid" 2>/dev/null || true
     fi
-    compose down --volumes
-    rm -rf -- "$scratch"
+    compose down --volumes || compose_status=$?
+    rm -rf -- "$scratch" || scratch_status=$?
+
+    if (( compose_status != 0 )); then
+        printf 'Compose cleanup failed (exit %s).\n' "$compose_status" >&2
+    fi
+    if (( scratch_status != 0 )); then
+        printf 'Scratch cleanup failed (exit %s).\n' "$scratch_status" >&2
+    fi
+    if (( replay_status != 0 )); then
+        exit "$replay_status"
+    fi
+    if (( compose_status != 0 )); then
+        exit "$compose_status"
+    fi
+    exit "$scratch_status"
 }
 trap cleanup EXIT
 trap 'exit 130' INT

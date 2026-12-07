@@ -45,7 +45,7 @@ esac
     *" port postgres "*) printf '%s\n' '127.0.0.1:55432' ;;
     *" port qdrant "*) printf '%s\n' '127.0.0.1:56333' ;;
     *" build --iidfile "*) printf '%s\n' 'fixture-image' > "$3" ;;
-    *" down --volumes "*) touch "$TEST_DIRECTORY/cleaned-up" ;;
+    *" down --volumes "*) touch "$TEST_DIRECTORY/cleaned-up"; exit "$TEST_COMPOSE_DOWN_STATUS" ;;
 esac
 """,
     )
@@ -82,13 +82,21 @@ exit "$TEST_TARGET_STATUS"
 
 
 @pytest.mark.parametrize(
-    ("target_status", "delivery_confirmed", "existing", "expected_status"),
+    (
+        "target_status",
+        "delivery_confirmed",
+        "existing",
+        "cleanup_status",
+        "expected_status",
+    ),
     [
-        (1, False, False, 1),
-        (124, None, False, 124),
-        (0, True, False, 0),
-        (0, True, True, 1),
-        (7, False, True, 7),
+        (1, False, False, 0, 1),
+        (124, None, False, 0, 124),
+        (0, True, False, 0, 0),
+        (0, True, True, 0, 1),
+        (7, False, True, 0, 7),
+        (1, False, False, 42, 1),
+        (0, True, False, 42, 42),
     ],
 )
 def test_trace_export_preserves_replay_outcome(
@@ -98,6 +106,7 @@ def test_trace_export_preserves_replay_outcome(
     target_status: int,
     delivery_confirmed: bool | None,
     existing: bool,
+    cleanup_status: int,
     expected_status: int,
 ) -> None:
     """Retain available evidence and preserve the Target's failure and cleanup."""
@@ -114,6 +123,7 @@ def test_trace_export_preserves_replay_outcome(
         "runtime": {"sqlite": "fixture-version"},
     }
     monkeypatch.setenv("TEST_TARGET_STATUS", str(target_status))
+    monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", str(cleanup_status))
     monkeypatch.setenv(
         "TEST_TRACE", json.dumps(trace) if delivery_confirmed is not None else ""
     )
@@ -129,6 +139,8 @@ def test_trace_export_preserves_replay_outcome(
     assert result.returncode == expected_status, result.stderr
     assert (tmp_path / "cleaned-up").exists()
     assert not list((tmp_path / "scratch").iterdir())
+    if cleanup_status:
+        assert f"Compose cleanup failed (exit {cleanup_status})." in result.stderr
     if existing:
         assert destination.read_text(encoding="utf-8") == "previous trace"
     elif delivery_confirmed is None:
