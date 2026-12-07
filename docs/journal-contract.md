@@ -23,6 +23,8 @@ An ingest receipt acknowledges a committed Journal record. The Target supplies t
 | `context_use` | `run_id` associates one captured client request with a local task. `fragment` contains the actual recorded memory text, or `null`. The optional `retrieval` contains `event_id`, a zero-based `position`, and `native_id` for the claimed recall slot. Core checks the event kind, source, session, slot, identity, and captured fragment. This establishes what the client submitted. |
 | `task_result` | `run_id` associates the result with the same local task. `model` is the reported model identifier. `output` is the Target-owned JSON object recorded at the result boundary, up to 8 KiB when serialized. The workbench renders its fields as recorded evidence. A verified model configuration, original response bytes, task completion, and correctness require their own evidence. |
 
+Read an event's `received_at` as the Journal server's receipt time. The preview's recorded write establishes the observed text and its capture reference. An investigation of native creation, native modification, or business effective time needs the corresponding source evidence. [Immutable history ADR](adr/0002-store-immutable-observed-history.md)
+
 The preview accepts one context event and one result event per local run. Future multi-source or multi-invocation integrations need additional identity and coverage evidence. Captured facts such as model output can be inputs to a registered independent check. Rule verdicts belong to Check Results. [Shared observations](../crates/memscope-protocol/src/observation.rs) · [Independent check design](architecture.md#diagnose-with-independent-evidence)
 
 ## Journal API

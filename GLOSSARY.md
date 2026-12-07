@@ -118,6 +118,18 @@ The evidence available within a declared scope, such as a source, run, time rang
 
 The committed **Memory Journal** position that bounds what could be known from the Journal when evaluating a subject. Native occurrence time and business fact effective time describe separate aspects of the same investigation.
 
+**Native Record Time**
+
+A creation or modification time reported by a memory backend for a particular native record. An observed version preserves the time reported at its observation boundary.
+
+**Effective Time**
+
+The time or interval for which a business fact or rule applies under an independent **Memory Specification**.
+
+**Source Session Time**
+
+The time the source records for an original conversation session. During historical replay it can anchor relative expressions in that session.
+
 **Current Applicability**
 
 Whether a historical **Check Result** or **Experiment Result** still supports a claim about a current state, given the applicable rules, configuration, and other dependencies.
