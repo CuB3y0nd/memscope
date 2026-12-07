@@ -1,5 +1,7 @@
 # Agent instructions
 
+Read and follow [CONTRIBUTING.md](CONTRIBUTING.md) before changing the repository.
+
 ## Project constraints
 
 - **Production observation.** Capture evidence at existing Target operation boundaries. Preserve native call counts, arguments, results, and exceptions. Queue evidence without waiting for ingestion or analysis. Serve debug queries from the Journal and its indexes.
@@ -9,6 +11,7 @@
 
 ## Task references
 
-- Use the [contribution guide](CONTRIBUTING.md) for crate conventions, checks, and commits.
-- Follow the [issue workflow](docs/agents/issue-tracker.md) and [triage labels](docs/agents/triage-labels.md) when working with GitHub issues.
-- Read the [domain guidance](docs/agents/domain.md) before changing terminology or architectural decisions.
+- Check the [roadmap](docs/roadmap.md) for MVP scope and the [architecture](docs/architecture.md) for system boundaries.
+- Check [development status](docs/development.md) for verified capabilities and the [Journal contract](docs/journal-contract.md) for the current API.
+- Follow the [issue workflow](docs/agents/issue-tracker.md) and [triage labels](docs/agents/triage-labels.md) for GitHub issues.
+- Follow the [domain guidance](docs/agents/domain.md) for terminology and design decisions.
