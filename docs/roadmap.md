@@ -106,7 +106,7 @@ For the full workbench, use typed TanStack Router resource paths, authorization-
 | All product capabilities assigned in the implementation table and their deterministic safeguards, including authorized demo repair, bounded early detection, verified Analyst, and the full Workbench | Complete MVP |
 | A failed safeguard cannot be isolated from the available capabilities | Hold the build |
 
-Use reproducible benchmarks and a verified real run for the walkthrough. Record the workload, configuration, run ID, and independent evaluation.
+Choose a verified real development run for the walkthrough. Give reviewers a permitted source selector, the tested build and configuration, and the independent evaluation method. Keep private run identifiers with their evidence.
 
 External evidence access is an evaluation dependency. If MemTraceBench or a safety dataset cannot be evaluated within its terms and evidence requirements, record the missing comparison and limit the research claim. Keep the deterministic product gates and the independently checked native repair cases.
 
