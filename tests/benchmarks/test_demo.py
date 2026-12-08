@@ -1,9 +1,12 @@
 """Verify replay launcher behavior with controlled service commands."""
 
 import json
+import os
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -28,6 +31,8 @@ def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
     commands = tmp_path / "bin"
     commands.mkdir()
+    real_timeout = shutil.which("timeout")
+    assert real_timeout is not None
 
     def executable(path: Path, body: str) -> None:
         path.write_text(
@@ -57,13 +62,21 @@ esac
             *) exit 3 ;;
         esac
         ;;
-    *" down --volumes "*) touch "$TEST_DIRECTORY/cleaned-up"; exit "$TEST_COMPOSE_DOWN_STATUS" ;;
+    *" down --volumes "*)
+        touch "$TEST_DIRECTORY/cleanup-started"
+        if [[ ${TEST_HOLD_CLEANUP:-} == 1 ]]; then
+            until [[ -f "$TEST_DIRECTORY/release-cleanup" ]]; do sleep 0.02; done
+        fi
+        touch "$TEST_DIRECTORY/cleaned-up"
+        exit "$TEST_COMPOSE_DOWN_STATUS"
+        ;;
 esac
 """,
     )
     executable(
         commands / "timeout",
-        """capture_mounted=
+        """[[ "$1" == --foreground ]]
+capture_mounted=
 input_mounted=
 for argument in "$@"; do
     case "$argument" in
@@ -90,6 +103,12 @@ for argument in "$@"; do
     esac
 done
 [[ -n "$capture_mounted" && -n "$input_mounted" ]]
+if [[ ${TEST_HOLD_TARGET:-} == 1 ]]; then
+    exec "$TEST_REAL_TIMEOUT" "$1" "$2" bash -c '
+        touch "$TEST_DIRECTORY/target-running"
+        exec sleep "$1"
+    ' _ "$2"
+fi
 touch "$TEST_DIRECTORY/target-finished"
 exit "$TEST_TARGET_STATUS"
 """,
@@ -99,7 +118,9 @@ exit "$TEST_TARGET_STATUS"
     executable(
         server,
         '[[ -r memscope-capture.json && "$*" == "serve --listen 127.0.0.1:5700 --web-dir "* ]]\n'
-        'while [[ ! -f "$TEST_DIRECTORY/target-finished" ]]; do sleep 0.02; done\n',
+        'while [[ ! -f "$TEST_DIRECTORY/release-cleanup" && '
+        '( ! -f "$TEST_DIRECTORY/target-finished" || ${TEST_HOLD_CLEANUP:-} == 1 ) ]]; '
+        "do sleep 0.02; done\n",
     )
     scratch = tmp_path / "scratch"
     scratch.mkdir()
@@ -107,6 +128,7 @@ exit "$TEST_TARGET_STATUS"
     monkeypatch.setenv("PATH", str(commands), prepend=":")
     monkeypatch.setenv("TEST_DIRECTORY", str(tmp_path))
     monkeypatch.setenv("TEST_PYTHON", sys.executable)
+    monkeypatch.setenv("TEST_REAL_TIMEOUT", real_timeout)
     return launcher
 
 
@@ -195,3 +217,71 @@ def test_trace_export_preserves_replay_outcome(
                 "image": "fixture-image",
             },
         }
+
+
+def _wait_for(path: Path, launcher: subprocess.Popen[str]) -> None:
+    """Wait for a test service marker or fail if the launcher exits first."""
+    deadline = time.monotonic() + 10
+    while not path.exists():
+        assert launcher.poll() is None, f"Launcher exited before {path.name}"
+        assert time.monotonic() < deadline, f"Timed out waiting for {path.name}"
+        time.sleep(0.02)
+
+
+@pytest.mark.parametrize(
+    ("signum", "target_running"),
+    [(signal.SIGINT, False), (signal.SIGINT, True), (signal.SIGTERM, True)],
+)
+def test_interrupted_launcher_waits_for_cleanup(
+    demo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    signum: signal.Signals,
+    target_running: bool,
+) -> None:
+    """Forward shutdown only once and exit after Compose teardown."""
+    workload = tmp_path / "prepared.json"
+    workload.touch()
+    provenance = tmp_path / "provenance.json"
+    provenance.touch()
+    monkeypatch.setenv("TEST_HOLD_CLEANUP", "1")
+    monkeypatch.setenv("TEST_HOLD_TARGET", "1" if target_running else "0")
+    monkeypatch.setenv("TEST_TARGET_STATUS", "0")
+    monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", "0")
+    monkeypatch.setenv("TEST_TRACE", "")
+
+    command = [
+        sys.executable,
+        "-c",
+        "import sys; from benchmarks.run import _run_launcher; "
+        "raise SystemExit(_run_launcher(sys.argv[1:]))",
+        str(demo),
+        str(workload),
+        str(provenance),
+        "5",
+        "direct",
+    ]
+    with subprocess.Popen(
+        command,
+        cwd=ROOT,
+        start_new_session=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as launcher:
+        try:
+            marker = "target-running" if target_running else "target-finished"
+            _wait_for(tmp_path / marker, launcher)
+            os.killpg(launcher.pid, signum)
+            _wait_for(tmp_path / "cleanup-started", launcher)
+            os.killpg(launcher.pid, signum)
+            with pytest.raises(subprocess.TimeoutExpired):
+                launcher.wait(timeout=0.5)
+        finally:
+            (tmp_path / "release-cleanup").touch()
+            _, stderr = launcher.communicate(timeout=10)
+
+    assert launcher.returncode == 128 + signum, stderr
+    assert "Traceback" not in stderr
+    assert (tmp_path / "cleaned-up").exists()
+    assert not list((tmp_path / "scratch").iterdir())

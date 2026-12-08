@@ -1,15 +1,43 @@
 """Prepare or replay a pinned benchmark through the local Mem0 reference Target."""
 
 import argparse
+import os
 import shutil
+import signal
 import subprocess
+from contextlib import suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import FrameType
 
 from benchmarks.preparation.manifest import load_manifest
 from benchmarks.preparation.selection import prepare_cases
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def _run_launcher(command: list[str]) -> int:
+    """Forward shutdown once and wait for the replay launcher to finish."""
+    with subprocess.Popen(command, cwd=ROOT, start_new_session=True) as replay:
+        interruption: int | None = None
+
+        def forward(signum: int, _frame: FrameType | None) -> None:
+            nonlocal interruption
+            if interruption is None:
+                interruption = signum
+                with suppress(ProcessLookupError):
+                    os.killpg(replay.pid, signum)
+
+        handlers = {
+            signum: signal.signal(signum, forward)
+            for signum in (signal.SIGINT, signal.SIGTERM)
+        }
+        try:
+            status = replay.wait()
+        finally:
+            for signum, handler in handlers.items():
+                signal.signal(signum, handler)
+        return 128 + interruption if interruption is not None else status
 
 
 def main() -> None:
@@ -90,9 +118,8 @@ def main() -> None:
             ]
             if args.trace_output:
                 command.append(str(args.trace_output.resolve()))
-            result = subprocess.run(command, cwd=ROOT, check=False)
-            if result.returncode:
-                raise SystemExit(result.returncode)
+            if status := _run_launcher(command):
+                raise SystemExit(status)
     except (KeyError, OSError, ValueError) as error:
         parser.exit(1, f"Benchmark preparation failed: {error}\n")
 

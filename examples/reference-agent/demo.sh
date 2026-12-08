@@ -191,7 +191,7 @@ if [[ $(docker info --format '{{json .SecurityOptions}}') == *name=rootless* ]];
     runtime_user=0:0
 fi
 target_status=0
-timeout "$budget" docker run --rm --name "$project-target" --network host --read-only \
+timeout --foreground "$budget" docker run --rm --name "$project-target" --network host --read-only \
     --user "$runtime_user" --cap-drop ALL --security-opt=no-new-privileges \
     --tmpfs /tmp:rw,nodev,nosuid,size=512m \
     --env HOME=/tmp --env MEM0_DIR=/tmp/mem0 --env MEM0_TELEMETRY=false \
