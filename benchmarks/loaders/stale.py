@@ -1,7 +1,10 @@
 """Prepare published STALE probes with their original ordered conversation."""
 
 import json
+import re
+from collections.abc import Iterator
 from datetime import datetime
+from io import TextIOWrapper
 from typing import BinaryIO
 
 from benchmarks.inputs.json_fields import integer, items, record, text
@@ -14,6 +17,11 @@ from benchmarks.inputs.schema import (
 )
 
 _PROBES = ("dim1_query", "dim2_query", "dim3_query")
+_NON_WHITESPACE = re.compile(r"[^ \r\n\t]")
+_CHUNK_CHARS = 64 * 1024
+# The pinned publisher rows are below 2 MiB. Bound an unclosed object without
+# buffering the rest of the file while looking for its boundary.
+_MAX_ROW_CHARS = 4 * 1024 * 1024
 
 
 def load_cases(
@@ -31,6 +39,17 @@ def load_cases(
     A manifest may authorize an explicitly reduced development prefix
     through both source observations. In both cases, the probe has no
     separately published timestamp.
+
+    Args:
+        source: Verified dataset stream positioned at the beginning.
+        dataset: Pinned source identity for the prepared histories.
+        task_ids: Published identifiers of the admitted probes.
+        max_sessions: Highest allowed session count per probe.
+        session_count: Explicit development prefix, or None for full history.
+        export_labels: Include publisher annotations for private evaluation.
+
+    Returns:
+        History, task, and optional held evidence for each requested probe.
 
     Raises:
         ValueError: A selector or published history is invalid or exceeds the
@@ -83,7 +102,7 @@ def _read_rows(
 ) -> dict[str, dict[str, object]]:
     selected = {}
     seen: set[str] = set()
-    for row in map(record, items(json.load(source))):
+    for row in _array_rows(source):
         identity = text(row["uid"])
         if not identity or identity in seen:
             raise ValueError(
@@ -95,6 +114,68 @@ def _read_rows(
     if missing := requested - selected.keys():
         raise ValueError(f"STALE history not found: {min(missing)}")
     return selected
+
+
+def _array_rows(source: BinaryIO) -> Iterator[dict[str, object]]:
+    """Decode object rows incrementally and require a clean array ending."""
+    stream = TextIOWrapper(source, encoding="utf-8")
+    decoder = json.JSONDecoder()
+    buffer, offset = "", 0
+
+    def refill(count: int) -> bool:
+        nonlocal buffer, offset
+        chunk = stream.read(count)
+        buffer = buffer[offset:] + chunk
+        offset = 0
+        return bool(chunk)
+
+    def next_token() -> str:
+        nonlocal offset
+        while True:
+            if next_item := _NON_WHITESPACE.search(buffer, offset):
+                offset = next_item.start()
+                return buffer[offset]
+            offset = len(buffer)
+            if not refill(_CHUNK_CHARS):
+                return ""
+
+    try:
+        if next_token() != "[":
+            raise ValueError("STALE data must contain one JSON array")
+        offset += 1
+        if next_token() != "]":
+            while True:
+                if next_token() != "{":
+                    raise ValueError(
+                        "Expected a STALE object in the JSON array"
+                    )
+                while True:
+                    try:
+                        value, offset = decoder.raw_decode(buffer, offset)
+                        break
+                    except json.JSONDecodeError as error:
+                        kept = len(buffer) - offset
+                        available = _MAX_ROW_CHARS - kept
+                        if available <= 0:
+                            raise ValueError(
+                                "STALE JSON row exceeds the input limit"
+                            ) from error
+                        if not refill(min(max(_CHUNK_CHARS, kept), available)):
+                            raise ValueError(
+                                "Malformed or truncated STALE JSON row"
+                            ) from error
+                yield record(value)
+                separator = next_token()
+                if separator == "]":
+                    break
+                if separator != ",":
+                    raise ValueError("Unclosed or malformed STALE JSON array")
+                offset += 1
+        offset += 1
+        if next_token():
+            raise ValueError("Unexpected data after the STALE JSON array")
+    finally:
+        stream.detach()
 
 
 def _history(

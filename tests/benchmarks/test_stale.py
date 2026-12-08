@@ -56,9 +56,10 @@ def _prepare(
     probes: tuple[str, ...] = _PROBES,
     export_labels: bool = True,
     tamper: bool = False,
+    source_bytes: bytes | None = None,
 ) -> Path:
     """Prepare using the same manifest and dataset boundary as the launcher."""
-    raw = json.dumps([row]).encode()
+    raw = json.dumps([row]).encode() if source_bytes is None else source_bytes
     source = folder / "fixture.json"
     source.write_bytes(raw if not tamper else raw.replace(b"suffix", b"prefix"))
     manifest = folder / "manifest.json"
@@ -197,3 +198,45 @@ def test_stale_refuses_tampered_source_before_preparation(
     with pytest.raises(ValueError, match="SHA-256"):
         _prepare(tmp_path, _row(), tamper=True)
     assert not (tmp_path / "prepared").exists()
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [b"", b', {"unterminated": ', b', {"malformed": invalid}]', b",]", b"] []"],
+)
+def test_stale_validates_the_unselected_remainder(
+    tmp_path: Path, suffix: bytes
+) -> None:
+    """Reject a malformed suffix even after all requested histories were seen."""
+    raw = b"[" + json.dumps(_row()).encode() + suffix
+    with pytest.raises(ValueError):
+        _prepare(tmp_path, _row(), source_bytes=raw)
+    assert not (tmp_path / "prepared").exists()
+
+
+def test_stale_refuses_a_duplicate_after_the_selected_row(
+    tmp_path: Path,
+) -> None:
+    """Keep original identifiers unambiguous through the end of the input."""
+    row = _row()
+    raw = json.dumps([row, row]).encode()
+    with pytest.raises(ValueError, match="duplicate original history IDs"):
+        _prepare(tmp_path, row, source_bytes=raw)
+    assert not (tmp_path / "prepared").exists()
+
+
+def test_stale_accepts_unicode_across_input_chunks(tmp_path: Path) -> None:
+    """Read complete UTF-8 text from a row larger than one refill."""
+    row = _row()
+    dialogue = "語" * 100_000
+    row["haystack_session"] = [
+        [{"role": "user", "content": "Prefix old fact suffix"}],
+        [{"role": "assistant", "content": dialogue}],
+        [{"role": "user", "content": "Prefix new fact suffix"}],
+        [{"role": "user", "content": "Future conversation"}],
+    ]
+    raw = json.dumps([row], ensure_ascii=False).encode()
+    prepared = _prepare(tmp_path, row, source_bytes=raw)
+    for path in prepared.glob("*/input.json"):
+        history, _ = read_workload(path)
+        assert history.sessions[1].messages[0].content == dialogue
