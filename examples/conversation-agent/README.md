@@ -55,7 +55,11 @@ uv run --no-project --no-env-file python -m benchmarks.run \
   --task 8077ef71 --mode tools --trace-output benchmarks/results/bash-replay.json
 ```
 
-The launcher starts a disposable Docker sandbox for the Run. Bash and Python can use its bounded workspace. The sandbox has no network or Target credentials. The Worker limits command count, time, and output. Command results are available in the private trace alongside the selected fields in the subsequent Ollama requests. The Journal exposes the initial model context and final answer for this Run.
+The launcher starts a separate Docker container for Bash. It uses a non-root account, a read-only root filesystem, private process and network namespaces, and a 32 MiB memory-backed workspace. The shell container receives no host directory, Docker socket, or Target credential. The reference Target sends commands to the launcher-owned Worker through a private socket that the shell container cannot access.
+
+The Worker allows up to three commands per Run, with a 12-second deadline and 4 KiB each for standard output and standard error. Docker limits the shell container to one CPU, 256 MiB of memory, and 64 processes. The launcher confirms container removal before leaving the Workbench open for review. This container isolation uses the host Linux kernel. [Docker rootless mode](https://docs.docker.com/engine/security/rootless/) · [Docker network isolation](https://docs.docker.com/engine/network/drivers/none/)
+
+Command results are available in the private trace alongside the selected fields in subsequent Ollama requests. The Journal exposes the initial model context and final answer for this Run.
 
 ## Verify a saved trace
 

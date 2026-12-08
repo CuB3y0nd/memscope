@@ -20,15 +20,23 @@ compose() {
     MEMSCOPE_POSTGRES_PASSWORD_FILE="$password_file" \
         docker compose --project-directory . --file deploy/compose.yaml --project-name "$project" "$@"
 }
-cleanup() {
-    local replay_status=$? compose_status=0 scratch_status=0
-    docker rm --force "$project-target" >/dev/null 2>&1 || true
+stop_worker() {
+    local sandbox
     if [[ -n "$worker_pid" ]]; then
         kill "$worker_pid" 2>/dev/null || true
         wait "$worker_pid" 2>/dev/null || true
+        worker_pid=
     fi
+    sandbox=$(docker container ls --all --quiet --filter "name=^/$project-shell$") || return
+    if [[ -n "$sandbox" ]]; then
+        docker container rm --force "$sandbox" >/dev/null || return
+    fi
+}
+cleanup() {
+    local replay_status=$? compose_status=0 scratch_status=0 worker_status=0
+    docker rm --force "$project-target" >/dev/null 2>&1 || true
     if [[ "$mode" == tools ]]; then
-        docker rm --force "$project-shell" >/dev/null 2>&1 || true
+        stop_worker || worker_status=$?
     fi
     if [[ -n "$server_pid" ]]; then
         kill "$server_pid" 2>/dev/null || true
@@ -43,11 +51,17 @@ cleanup() {
     if (( scratch_status != 0 )); then
         printf 'Scratch cleanup failed (exit %s).\n' "$scratch_status" >&2
     fi
+    if (( worker_status != 0 )); then
+        printf 'Sandbox cleanup was not confirmed for %s-shell.\n' "$project" >&2
+    fi
     if (( replay_status != 0 )); then
         exit "$replay_status"
     fi
     if (( compose_status != 0 )); then
         exit "$compose_status"
+    fi
+    if (( worker_status != 0 )); then
+        exit "$worker_status"
     fi
     exit "$scratch_status"
 }
@@ -150,6 +164,7 @@ if [[ "$mode" == tools ]]; then
     mkdir "$scratch/worker"
     docker run --detach --rm --name "$project-shell" --init --network none --read-only \
         --user 65534:65534 --cap-drop ALL --security-opt=no-new-privileges \
+        --ipc none --cgroupns private --ulimit core=0:0 --log-driver none \
         --cpus=1 --memory=256m --memory-swap=256m --pids-limit=64 \
         --tmpfs /work:rw,nodev,nosuid,size=32m,mode=1777 --workdir /work \
         --env HOME=/work --env TMPDIR=/work \
@@ -186,12 +201,7 @@ timeout "$budget" docker run --rm --name "$project-target" --network host --read
 
 # The sandbox belongs to the task. End it before keeping the Workbench open.
 if [[ -n "$worker_pid" ]]; then
-    kill "$worker_pid" 2>/dev/null || true
-    wait "$worker_pid" 2>/dev/null || true
-    worker_pid=
-    if [[ $(docker container inspect --format '{{.State.Running}}' "$project-shell" 2>/dev/null) == true ]]; then
-        docker rm --force "$project-shell" >/dev/null
-    fi
+    stop_worker
 fi
 
 trace_status=0
