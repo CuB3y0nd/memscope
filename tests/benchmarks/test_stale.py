@@ -225,6 +225,14 @@ def test_stale_refuses_a_duplicate_after_the_selected_row(
     assert not (tmp_path / "prepared").exists()
 
 
+def test_stale_bounds_a_large_unclosed_row(tmp_path: Path) -> None:
+    """Refuse a row that cannot be decoded within the bounded input limit."""
+    raw = b'[{"unfinished":"' + b"a" * (4 * 1024 * 1024)
+    with pytest.raises(ValueError, match="row exceeds the input limit"):
+        _prepare(tmp_path, _row(), source_bytes=raw)
+    assert not (tmp_path / "prepared").exists()
+
+
 def test_stale_accepts_unicode_across_input_chunks(tmp_path: Path) -> None:
     """Read complete UTF-8 text from a row larger than one refill."""
     row = _row()
