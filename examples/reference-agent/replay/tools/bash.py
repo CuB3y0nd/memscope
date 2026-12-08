@@ -35,10 +35,14 @@ def bash_tool(worker: Path, results: dict[str, ToolResult]) -> BaseTool:
                 try:
                     outcome = json.loads(execute(worker, command))
                 except ValueError:
-                    outcome = receipt("unavailable", stderr="Invalid Worker receipt.")
+                    outcome = receipt(
+                        "unavailable", stderr="Invalid Worker receipt."
+                    )
                 results[call_id] = {
                     "call_id": call_id,
-                    "content": json.dumps({"call_id": call_id, "receipt": outcome}),
+                    "content": json.dumps(
+                        {"call_id": call_id, "receipt": outcome}
+                    ),
                 }
             return results[call_id]["content"]
 

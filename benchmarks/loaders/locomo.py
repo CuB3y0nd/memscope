@@ -2,16 +2,13 @@
 
 import re
 
-from ..inputs import (
+from benchmarks.inputs.json_fields import items, optional_text, record, text
+from benchmarks.inputs.schema import (
     DatasetRef,
     History,
     Message,
     Session,
     TaskInput,
-    items,
-    optional_text,
-    record,
-    text,
 )
 
 
@@ -49,17 +46,23 @@ def load_history(dataset: DatasetRef, row: dict[str, object]) -> History:
             )
         sessions.append(
             Session(
-                key, optional_text(dialogue.get(f"{key}_date_time")), tuple(messages)
+                key,
+                optional_text(dialogue.get(f"{key}_date_time")),
+                tuple(messages),
             )
         )
     return History(dataset, history_id, tuple(sessions))
 
 
-def load_task(history: History, row: dict[str, object], index: int) -> TaskInput:
+def load_task(
+    history: History, row: dict[str, object], index: int
+) -> TaskInput:
     """Apply the offline end-of-conversation QA cutoff."""
     questions = items(row["qa"])
     if not 0 <= index < len(questions):
-        raise ValueError(f"{history.history_id} has no question at index {index}")
+        raise ValueError(
+            f"{history.history_id} has no question at index {index}"
+        )
     question = record(questions[index])
     return TaskInput(
         f"{history.history_id}#{index}",

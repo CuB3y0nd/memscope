@@ -1,55 +1,22 @@
-"""Bounded background delivery for observations."""
+"""Freeze observations and drain the bounded delivery queue."""
 
 import json
-import re
 import threading
 import time
-import urllib.request
 import uuid
 from collections.abc import Callable
-from datetime import datetime
 from queue import Empty, Full, Queue
 
-from .evidence import RecallHit
-
-_TIMESTAMP = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
-    r"(?:\.[0-9]{1,9})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
-)
-
-
-def _native_timestamp(value: object) -> str | None:
-    if type(value) is not str or len(value) > 35 or not _TIMESTAMP.fullmatch(value):
-        return None
-    try:
-        datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return value
-
-
-def _bounded_text(value: str, limit: int) -> bool:
-    if type(value) is not str or not value or len(value) > limit or "\0" in value:
-        return False
-    try:
-        return len(value.encode()) <= limit
-    except UnicodeEncodeError:
-        return False
-
-
-def _event_id(value: str) -> bool:
-    if type(value) is not str or len(value) != 36:
-        return False
-    try:
-        return str(uuid.UUID(value)) == value
-    except ValueError:
-        return False
+from memscope.capture.evidence import RecallHit
+from memscope.capture.fields import bounded_text, event_id, native_timestamp
 
 
 class Collector:
     """Freeze observations at capture and retry delivery away from the caller."""
 
-    def __init__(self, send: Callable[[bytes], bool], capacity: int = 32) -> None:
+    def __init__(
+        self, send: Callable[[bytes], bool], capacity: int = 32
+    ) -> None:
         """Start a delivery worker with a bounded capture queue."""
         if capacity < 1:
             raise ValueError("Capture queue capacity must be positive")
@@ -91,9 +58,9 @@ class Collector:
     ) -> str | None:
         """Enqueue a confirmed write from fields already available at its boundary."""
         if (
-            not _bounded_text(native_id, 128)
-            or not _bounded_text(text, 8192)
-            or (session_id is not None and not _bounded_text(session_id, 128))
+            not bounded_text(native_id, 128)
+            or not bounded_text(text, 8192)
+            or (session_id is not None and not bounded_text(session_id, 128))
         ):
             self.record_gap()
             return None
@@ -103,8 +70,11 @@ class Collector:
             "text": text,
         }
         times: dict[str, str] = {}
-        for name, value in (("created_at", created_at), ("updated_at", updated_at)):
-            if (timestamp := _native_timestamp(value)) is not None:
+        for name, value in (
+            ("created_at", created_at),
+            ("updated_at", updated_at),
+        ):
+            if (timestamp := native_timestamp(value)) is not None:
                 times[name] = timestamp
         if times:
             payload["native_times"] = times
@@ -120,9 +90,12 @@ class Collector:
     ) -> str | None:
         """Queue a materialized recall in native order and return its event ID."""
         if (
-            not _bounded_text(query, 4096)
-            or (session_id is not None and not _bounded_text(session_id, 128))
-            or (run_id is not None and (session_id is None or not _event_id(run_id)))
+            not bounded_text(query, 4096)
+            or (session_id is not None and not bounded_text(session_id, 128))
+            or (
+                run_id is not None
+                and (session_id is None or not event_id(run_id))
+            )
             or (type(hits) is not list and type(hits) is not tuple)
             or len(hits) > 20
         ):
@@ -138,15 +111,19 @@ class Collector:
             write = hit.get("mutation_event_id")
             if (
                 native_id is None
-                or not _bounded_text(native_id, 128)
+                or not bounded_text(native_id, 128)
                 or text is None
-                or not _bounded_text(text, 8192)
-                or (write is not None and not _event_id(write))
+                or not bounded_text(text, 8192)
+                or (write is not None and not event_id(write))
             ):
                 self.record_gap()
                 return None
             captured.append(
-                {"native_id": native_id, "text": text, "mutation_event_id": write}
+                {
+                    "native_id": native_id,
+                    "text": text,
+                    "mutation_event_id": write,
+                }
             )
         payload: dict[str, object] = {
             "kind": "retrieval",
@@ -183,7 +160,11 @@ class Collector:
             {
                 "schema_version": 1,
                 "events": [
-                    {"event_id": identity, "session_id": session, "payload": payload}
+                    {
+                        "event_id": identity,
+                        "session_id": session,
+                        "payload": payload,
+                    }
                 ],
             }
         ).encode()
@@ -235,23 +216,3 @@ class Collector:
 
             if event is None and self._closing.is_set():
                 return
-
-
-def http_delivery(base_url: str, token: str) -> Callable[[bytes], bool]:
-    """Create a sender that treats only a successful Journal response as acknowledgement."""
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-
-    def send(body: bytes) -> bool:
-        request = urllib.request.Request(
-            f"{base_url.rstrip('/')}/v1/events",
-            data=body,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {token}",
-            },
-        )
-        with opener.open(request, timeout=2) as response:
-            status: object = response.status
-            return isinstance(status, int) and status == 200
-
-    return send

@@ -136,7 +136,9 @@ def answer_question(
                 ModelCallLimitMiddleware(
                     run_limit=TOOL_LIMIT + 1, exit_behavior="error"
                 ),
-                ToolCallLimitMiddleware(run_limit=TOOL_LIMIT, exit_behavior="error"),
+                ToolCallLimitMiddleware(
+                    run_limit=TOOL_LIMIT, exit_behavior="error"
+                ),
             ]
             agent = create_agent(
                 chat,
@@ -145,7 +147,8 @@ def answer_question(
                 middleware=limits,
             )
             reply = agent.invoke(
-                {"messages": [user]}, config={"recursion_limit": (TOOL_LIMIT + 1) * 8}
+                {"messages": [user]},
+                config={"recursion_limit": (TOOL_LIMIT + 1) * 8},
             )["messages"][-1]
     output = Answer.model_validate_json(reply.text)
     model = reply.response_metadata.get("model_name")

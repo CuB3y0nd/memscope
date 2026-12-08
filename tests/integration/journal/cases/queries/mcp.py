@@ -5,12 +5,13 @@ import urllib.error
 import urllib.request
 import uuid
 
-from journal_client import (
+from transport.http import (
     BASE_URL,
     FIXTURE,
     INGEST_TOKEN,
     OPENER,
     READ_TOKEN,
+    WireObject,
     captured_version,
     request,
 )
@@ -20,15 +21,15 @@ PROTOCOL_VERSION = "2025-11-25"
 
 def rpc(
     method: str,
-    params: dict | None = None,
+    params: WireObject | None = None,
     *,
     token: str | None = READ_TOKEN,
     status: int = 200,
     notification: bool = False,
     extra_headers: dict[str, str] | None = None,
-) -> dict:
+) -> WireObject:
     """Send one Streamable HTTP message and verify its transport status."""
-    message = {"jsonrpc": "2.0", "method": method}
+    message: WireObject = {"jsonrpc": "2.0", "method": method}
     if not notification:
         message["id"] = 1
     if params is not None:
@@ -58,11 +59,11 @@ def rpc(
             return {}
         assert response.headers.get_content_type() == "application/json"
         result = json.load(response)
-        assert result["id"] == 1
+        assert isinstance(result, dict) and result["id"] == 1
         return result
 
 
-def inspect_request(version_id: str) -> dict:
+def inspect_request(version_id: str) -> WireObject:
     """Build an exact lookup matching the MCP tool input schema."""
     return {"name": "inspect_memory", "arguments": {"version_id": version_id}}
 
@@ -73,7 +74,8 @@ def verify_history() -> None:
     basic_id = captured_version(write["event_id"])
     history = request("memories", token=READ_TOKEN)
     assert any(
-        row["native_id"] == write["payload"]["native_id"] and "east" in row["text"]
+        row["native_id"] == write["payload"]["native_id"]
+        and "east" in row["text"]
         for row in history
     )
     events = request("events", token=READ_TOKEN)
@@ -91,7 +93,12 @@ def verify_history() -> None:
         {"Origin": "https://external.invalid"},
         {"Host": "external.invalid"},
     ):
-        rpc("tools/call", inspect_request(basic_id), status=403, extra_headers=headers)
+        rpc(
+            "tools/call",
+            inspect_request(basic_id),
+            status=403,
+            extra_headers=headers,
+        )
 
     info = rpc("initialize", initialize)["result"]
     assert info["serverInfo"]["name"] == "memscope"
@@ -128,7 +135,9 @@ def verify_history() -> None:
         {"version_id": 42},
         {"version_id": basic_id, "source_id": "other-source"},
     ):
-        result = rpc("tools/call", {"name": "inspect_memory", "arguments": arguments})
+        result = rpc(
+            "tools/call", {"name": "inspect_memory", "arguments": arguments}
+        )
         assert "error" in result or result["result"]["isError"] is True
     result = rpc(
         "tools/call", {"name": "append", "arguments": {"version_id": basic_id}}

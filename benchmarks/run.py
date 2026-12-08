@@ -6,7 +6,8 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .prepare import load_manifest, prepare_cases
+from benchmarks.preparation.manifest import load_manifest
+from benchmarks.preparation.selection import prepare_cases
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -39,7 +40,9 @@ def main() -> None:
         help="Save this run's private evaluation inputs.",
     )
     parser.add_argument(
-        "--trace-output", type=Path, help="Save observations and workload provenance."
+        "--trace-output",
+        type=Path,
+        help="Save observations and workload provenance.",
     )
     args = parser.parse_args()
     if args.prepare and (args.trace_output or args.evaluation_output):
@@ -70,7 +73,9 @@ def main() -> None:
                 export_labels=bool(args.evaluation_output),
             )[selector]
             if args.evaluation_output:
-                shutil.copytree(workspace / "evaluation", args.evaluation_output)
+                shutil.copytree(
+                    workspace / "evaluation", args.evaluation_output
+                )
             command = [
                 str(ROOT / "examples/reference-agent/demo.sh"),
                 str(prepared.input),

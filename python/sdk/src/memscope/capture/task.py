@@ -5,8 +5,10 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Literal
 
-from .collector import Collector, _bounded_text, _event_id
-from .evidence import RecallSlot
+from memscope.capture.collector import Collector
+from memscope.capture.evidence import RecallSlot
+from memscope.capture.fields import bounded_text
+from memscope.capture.fields import event_id as valid_event_id
 
 _SOURCE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
@@ -25,11 +27,11 @@ def _recall_slot(origin: RecallSlot | None) -> RecallSlot | None:
         or len(source_id) > 128
         or not _SOURCE_ID.fullmatch(source_id)
         or event_id is None
-        or not _event_id(event_id)
+        or not valid_event_id(event_id)
         or type(position) is not int
         or not 0 <= position < 20
         or native_id is None
-        or not _bounded_text(native_id, 128)
+        or not bounded_text(native_id, 128)
     ):
         return None
     return {
@@ -57,7 +59,9 @@ class TaskCapture:
                 "kind": "context_use",
                 "run_id": self.run_id,
                 "fragment": fragment,
-                "retrieval": _recall_slot(origin) if fragment is not None else None,
+                "retrieval": _recall_slot(origin)
+                if fragment is not None
+                else None,
             },
             self.session_id,
         )

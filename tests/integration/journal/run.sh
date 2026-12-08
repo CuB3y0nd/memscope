@@ -88,20 +88,20 @@ database_address=$("${compose[@]}" port postgres 5432)
 database_base="postgresql://memscope:$password@$database_address"
 
 start_server memscope
-run_smoke ingestion
-run_smoke mcp
+run_smoke ingest.observations
+run_smoke queries.mcp
 if [[ "${1:-}" == --browser ]]; then
     pnpm --dir web test:e2e
 fi
-run_smoke version_uses
-run_smoke observed_head
-run_smoke source_scopes
-PYTHONPATH="$PWD/python/sdk/src" run_smoke delivery
+run_smoke queries.version_uses
+run_smoke queries.observed_head
+run_smoke ingest.source_scopes
+PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.delivery
 stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope timeline
 start_server timeline
-run_smoke timeline
+run_smoke queries.timeline
 stop_server
 
 DATABASE_URL="$database_base/memscope" \

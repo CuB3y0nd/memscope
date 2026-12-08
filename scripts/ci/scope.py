@@ -34,7 +34,16 @@ def changed_paths(base: str) -> list[str] | None:
         return None
     # Check both sides of a rename so moving source into docs still runs its tests.
     diff = subprocess.run(
-        ["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--"],
+        [
+            "git",
+            "diff",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            base,
+            "HEAD",
+            "--",
+        ],
         capture_output=True,
         check=False,
     )
@@ -47,15 +56,20 @@ def select_checks(paths: list[str]) -> set[str]:
     """Select check groups based on their repository inputs."""
     selected: set[str] = set()
     for path in paths:
-        if path in DOCUMENTATION or (path.startswith("docs/") and path.endswith(".md")):
-            continue
-        if path.startswith(("crates/memscope-core/", "crates/memscope-server/")) or (
-            path in {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml"}
+        if path in DOCUMENTATION or (
+            path.startswith("docs/") and path.endswith(".md")
         ):
+            continue
+        if path.startswith(
+            ("crates/memscope-core/", "crates/memscope-server/")
+        ) or (path in {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml"}):
             selected.update(("rust", "browser"))
         elif path.startswith("web/"):
             selected.add("browser")
-        elif path.startswith("tests/integration/journal/") or path == ".python-version":
+        elif (
+            path.startswith("tests/integration/journal/")
+            or path == ".python-version"
+        ):
             selected.update(("python", "browser"))
         elif (
             path.startswith(
@@ -83,7 +97,10 @@ def main() -> None:
     parser.add_argument("base", help="Base SHA from the GitHub event.")
     paths = changed_paths(parser.parse_args().base)
     if paths is None:
-        print("CI base unavailable or incomparable. Run all checks.", file=sys.stderr)
+        print(
+            "CI base unavailable or incomparable. Run all checks.",
+            file=sys.stderr,
+        )
         selected = set(CHECKS)
     else:
         selected = select_checks(paths)

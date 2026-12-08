@@ -17,7 +17,9 @@ def run(context: AppContext, *, read: bool) -> tuple[str, str]:
 
     def model(messages: list[ModelMessage], _: AgentInfo) -> ModelResponse:
         if any(isinstance(part, ToolReturnPart) for part in messages[-1].parts):
-            return ModelResponse(parts=[TextPart("Done." if read else "Saved.")])
+            return ModelResponse(
+                parts=[TextPart("Done." if read else "Saved.")]
+            )
         return ModelResponse(
             parts=[
                 ToolCallPart("find_notes", {"query": QUERY}, "call")

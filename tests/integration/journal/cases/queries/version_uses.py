@@ -3,25 +3,23 @@
 import copy
 import json
 import uuid
+from typing import Any
 from urllib.parse import urlencode
 
-from journal_client import (
+from transport.http import (
     EXECUTION_TOKEN,
     FIXTURE,
     INGEST_TOKEN,
     READ_TOKEN,
+    WireObject,
     captured_version,
     recall_for,
     request,
+    submit,
 )
 
 
-def submit(events, token=INGEST_TOKEN):
-    """Append fixture observations using the normal ingest operation."""
-    return request("events", token=token, events=events)
-
-
-def pages_match_snapshot():
+def pages_match_snapshot() -> None:
     """Check page boundaries, later arrivals, isolation, and cursor validation."""
     write, recall, _ = json.loads(FIXTURE.read_text())["events"]
     write["event_id"] = str(uuid.uuid4())
@@ -40,11 +38,11 @@ def pages_match_snapshot():
     request(target, 401)
     request(target, 401, token=INGEST_TOKEN)
 
-    template = json.loads(FIXTURE.with_name("run-observations.json").read_text())[
-        "events"
-    ][0]
+    template = json.loads(
+        FIXTURE.with_name("run-observations.json").read_text()
+    )["events"][0]
 
-    def task():
+    def task() -> tuple[WireObject, WireObject]:
         event = copy.deepcopy(template)
         event["event_id"] = str(uuid.uuid4())
         event["payload"]["run_id"] = str(uuid.uuid4())
@@ -57,13 +55,24 @@ def pages_match_snapshot():
     submit([old_recall, middle_recall, latest_recall])
     submit([old, late_context, middle, latest], EXECUTION_TOKEN)
 
-    def page(*, after=None, limit=None, path=target, status=200, token=READ_TOKEN):
+    def page(
+        *,
+        after: str | None = None,
+        limit: int | str | None = None,
+        path: str = target,
+        status: int = 200,
+        token: str = READ_TOKEN,
+    ) -> Any:
         query = urlencode(
-            {k: v for k, v in (("after", after), ("limit", limit)) if v is not None}
+            {
+                k: v
+                for k, v in (("after", after), ("limit", limit))
+                if v is not None
+            }
         )
         return request(f"{path}?{query}", status, token=token)
 
-    def ids(result):
+    def ids(result: WireObject) -> list[str]:
         return [item["context_event_id"] for item in result["uses"]]
 
     first = page(limit=2)
@@ -86,7 +95,8 @@ def pages_match_snapshot():
 
     current = page(limit=5)
     assert ids(current) == [
-        event["event_id"] for event in [newer, latest, middle, late_context, old]
+        event["event_id"]
+        for event in [newer, latest, middle, late_context, old]
     ]
     assert int(current["through"]) > int(first["through"])
     assert current["next_cursor"] is None
@@ -96,8 +106,14 @@ def pages_match_snapshot():
     tampered = ("A" if continuation[0] != "A" else "B") + continuation[1:]
     for invalid in ("", "invalid+", "A" * 2048, tampered):
         assert page(after=invalid, status=400)["error"] == "invalid_cursor"
-    assert page(after=continuation, limit=1, status=400)["error"] == "invalid_cursor"
-    assert page(after=continuation, path=other, status=400)["error"] == "invalid_cursor"
+    assert (
+        page(after=continuation, limit=1, status=400)["error"]
+        == "invalid_cursor"
+    )
+    assert (
+        page(after=continuation, path=other, status=400)["error"]
+        == "invalid_cursor"
+    )
     page(after=tampered, status=401, token=INGEST_TOKEN)
     for limit in (0, 101, 256, -1, "two"):
         page(limit=limit, status=400)

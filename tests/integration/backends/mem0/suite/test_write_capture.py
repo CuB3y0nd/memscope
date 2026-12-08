@@ -21,7 +21,10 @@ def test_observation_preserves_native_arguments_receipts_and_errors() -> None:
         PointStruct(
             id=1,
             vector=[1.0],
-            payload={"data": "Stored text", "created_at": "2026-03-09T19:00:00Z"},
+            payload={
+                "data": "Stored text",
+                "created_at": "2026-03-09T19:00:00Z",
+            },
         )
     ]
     batches: list[bytes] = []
@@ -35,9 +38,14 @@ def test_observation_preserves_native_arguments_receipts_and_errors() -> None:
     try:
         with observe_writes(client, "memory", collector, writes, "session"):
             assert client.upsert("memory", points, False) is committed
-            assert client.upsert(collection_name="memory", points=points) is committed
+            assert (
+                client.upsert(collection_name="memory", points=points)
+                is committed
+            )
             with pytest.raises(OSError) as raised:
-                client.upsert(collection_name="memory", points=points, timeout=2)
+                client.upsert(
+                    collection_name="memory", points=points, timeout=2
+                )
             assert raised.value is error
         assert client.upsert is native
     finally:
@@ -51,7 +59,9 @@ def test_observation_preserves_native_arguments_receipts_and_errors() -> None:
     [batch] = batches
     [event] = json.loads(batch)["events"]
     assert event["event_id"] == writes["1"][0]
-    assert event["payload"]["native_times"] == {"created_at": "2026-03-09T19:00:00Z"}
+    assert event["payload"]["native_times"] == {
+        "created_at": "2026-03-09T19:00:00Z"
+    }
 
 
 def test_observation_failure_keeps_the_native_success() -> None:

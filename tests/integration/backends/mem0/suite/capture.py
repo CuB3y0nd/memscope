@@ -7,10 +7,10 @@ from unittest.mock import patch
 from memscope import Collector, RecallHit
 from replay.memory.store import Memory, ingest, recall
 
-from benchmarks.inputs import DatasetRef, History, Message, Session, items, record
-
-from .extraction import observe_extraction_responses
-from .lifecycle import (
+from benchmarks.inputs.json_fields import items, record
+from benchmarks.inputs.schema import DatasetRef, History, Message, Session
+from suite.extraction import observe_extraction_responses
+from suite.lifecycle import (
     HISTORY,
     ORIGINAL,
     QUESTION,
@@ -50,7 +50,8 @@ def verify_capture(store: Memory, collection: str) -> dict[str, object]:
             drained = collector.close()
         assert drained
         events = [
-            record(items(record(json.loads(batch))["events"])[0]) for batch in batches
+            record(items(record(json.loads(batch))["events"])[0])
+            for batch in batches
         ]
         return writes, added, events
 
@@ -73,7 +74,10 @@ def verify_capture(store: Memory, collection: str) -> dict[str, object]:
         assert history_events(store, native_id) == ["ADD"]
         (normal,) = replies
         replies.clear()
-        assert normal.finish == "stop" and normal.summary()["returned_records"] == 1
+        assert (
+            normal.finish == "stop"
+            and normal.summary()["returned_records"] == 1
+        )
 
         with patch.object(store.llm.config, "max_tokens", 1):
             assert capture(UPDATED, "truncated") == ({}, 0, [])
@@ -84,13 +88,19 @@ def verify_capture(store: Memory, collection: str) -> dict[str, object]:
 
         assert capture("Hello.", "greeting") == ({}, 0, [])
         (empty,) = replies
-        assert empty.finish == "stop" and empty.summary()["returned_records"] == 0
+        assert (
+            empty.finish == "stop" and empty.summary()["returned_records"] == 0
+        )
 
     assert (
-        store.vector_store.client.count(collection_name=collection, exact=True).count
+        store.vector_store.client.count(
+            collection_name=collection, exact=True
+        ).count
         == 1
     )
-    expected = [{"native_id": native_id, "text": body, "mutation_event_id": event_id}]
+    expected = [
+        {"native_id": native_id, "text": body, "mutation_event_id": event_id}
+    ]
     assert recall(store, HISTORY, QUESTION, writes) == expected
     pressured = verify_pressured_recall(store, writes)
     assert pressured == expected
@@ -135,7 +145,9 @@ def verify_pressured_recall(
             hits = recall(store, HISTORY, QUESTION, writes)
             assert collector.record_recall(QUESTION, hits) is None
             search.assert_called_once_with(
-                QUESTION, filters={"user_id": HISTORY, "history_id": HISTORY}, top_k=3
+                QUESTION,
+                filters={"user_id": HISTORY, "history_id": HISTORY},
+                top_k=3,
             )
     finally:
         release.set()

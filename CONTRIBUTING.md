@@ -16,7 +16,7 @@ To exercise a real memory workload, run a pinned benchmark replay through Mem0, 
 
 The default checks use local fixtures. Run `./scripts/check mem0` for the native controls with pinned Ollama models and disposable Qdrant and SQLite storage. Record actual results, configuration, and evidence coverage for live integration runs. [Native Mem0 checks](tests/integration/backends/mem0/README.md)
 
-Follow Google Python Style. Use Google-style docstrings for public interfaces and keep modules grouped by responsibility. Run the repository's Ruff, strict mypy, and Python tests through `./scripts/check python`. [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html)
+Follow Google Python Style. Use Google-style docstrings for public interfaces and group modules by responsibility. Run `./scripts/check python-format` to format the repository's Python code and `./scripts/check python-lint` to lint it. Both use the same root Ruff configuration as CI. Run `./scripts/check python` for formatting verification, lint, strict mypy, and tests. [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html)
 
 ## Pick a task
 

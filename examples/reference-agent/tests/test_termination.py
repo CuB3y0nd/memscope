@@ -10,12 +10,15 @@ import pytest
 from memscope import Collector, TaskCapture, TaskOutcome
 from run import run
 
-from benchmarks.inputs import DatasetRef, History, TaskInput
+from benchmarks.inputs.schema import DatasetRef, History, TaskInput
 
 
 @pytest.mark.parametrize(
     ("error", "outcome"),
-    [(RuntimeError("provider failed"), "failed"), (KeyboardInterrupt(), "cancelled")],
+    [
+        (RuntimeError("provider failed"), "failed"),
+        (KeyboardInterrupt(), "cancelled"),
+    ],
 )
 def test_retains_context_and_original_error(
     monkeypatch: pytest.MonkeyPatch,
@@ -137,7 +140,9 @@ def test_collections_cleanup_keeps_an_observed_interrupt(
     monkeypatch.setattr("replay.memory.store.connect_store", lambda *_: store)
 
     with pytest.raises(KeyboardInterrupt) as caught:
-        with open_store(tmp_path / "history.sqlite", "http://127.0.0.1:11434", 6333):
+        with open_store(
+            tmp_path / "history.sqlite", "http://127.0.0.1:11434", 6333
+        ):
             raise interrupted
     assert caught.value is interrupted
     client.delete_collection.assert_called_once()

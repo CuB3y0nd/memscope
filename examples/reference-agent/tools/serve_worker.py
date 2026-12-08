@@ -22,7 +22,10 @@ from replay.tools.sandbox import (
 def execute(container: str, command: str) -> Receipt:
     """Capture bounded output and terminate the sandbox if dispatch stalls."""
     deadline = monotonic() + COMMAND_TIMEOUT
-    output: dict[str, bytearray] = {"stdout": bytearray(), "stderr": bytearray()}
+    output: dict[str, bytearray] = {
+        "stdout": bytearray(),
+        "stderr": bytearray(),
+    }
     truncated = False
     status = None
     with subprocess.Popen(
@@ -39,7 +42,9 @@ def execute(container: str, command: str) -> Receipt:
                 while pipes.get_map():
                     ready = pipes.select(max(0.0, deadline - monotonic()))
                     if not ready or monotonic() >= deadline:
-                        raise subprocess.TimeoutExpired(process.args, COMMAND_TIMEOUT)
+                        raise subprocess.TimeoutExpired(
+                            process.args, COMMAND_TIMEOUT
+                        )
                     for pipe, _ in ready:
                         data = os.read(pipe.fd, 4096)
                         if data:
@@ -67,12 +72,20 @@ def execute(container: str, command: str) -> Receipt:
     stdout = output["stdout"].decode(errors="replace")
     stderr = output["stderr"].decode(errors="replace")
     if status is None:
-        return receipt("timed_out", stdout=stdout, stderr=stderr, truncated=truncated)
+        return receipt(
+            "timed_out", stdout=stdout, stderr=stderr, truncated=truncated
+        )
     # Docker cannot distinguish some client/runtime failures from shell exits.
     if status in {125, 126, 127}:
-        return receipt("unavailable", stdout=stdout, stderr=stderr, truncated=truncated)
+        return receipt(
+            "unavailable", stdout=stdout, stderr=stderr, truncated=truncated
+        )
     return receipt(
-        "exited", exit_code=status, stdout=stdout, stderr=stderr, truncated=truncated
+        "exited",
+        exit_code=status,
+        stdout=stdout,
+        stderr=stderr,
+        truncated=truncated,
     )
 
 
@@ -93,18 +106,23 @@ def serve(path: Path, container: str) -> None:
             if (
                 not isinstance(command, str)
                 or not command.strip()
-                or len(command.encode("utf-8", errors="surrogatepass")) > COMMAND_BYTES
+                or len(command.encode("utf-8", errors="surrogatepass"))
+                > COMMAND_BYTES
                 or "\0" in command
             ):
                 result = receipt("rejected", stderr="Invalid command text.")
             elif remaining == 0:
-                result = receipt("rejected", stderr="Worker command limit reached.")
+                result = receipt(
+                    "rejected", stderr="Worker command limit reached."
+                )
             else:
                 remaining -= 1
                 try:
                     result = execute(container, command)
                 except OSError, ValueError, subprocess.TimeoutExpired:
-                    result = receipt("unavailable", stderr="Sandbox dispatch failed.")
+                    result = receipt(
+                        "unavailable", stderr="Sandbox dispatch failed."
+                    )
                 if result["status"] in {"timed_out", "unavailable"}:
                     remaining = 0
             self.wfile.write(json.dumps(result).encode() + b"\n")

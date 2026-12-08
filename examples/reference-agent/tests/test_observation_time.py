@@ -35,7 +35,10 @@ def test_historical_observation_changes_only_the_native_date_slot() -> None:
     ]
     native_options = {"response_format": {"type": "json_object"}}
     with historical_observation(native, date(2022, 3, 9)):
-        assert native.generate_response(messages, **native_options) == "native response"
+        assert (
+            native.generate_response(messages, **native_options)
+            == "native response"
+        )
 
     [call] = native.calls
     assert call == (
@@ -65,14 +68,18 @@ def test_no_source_date_uses_the_existing_extraction_call() -> None:
     assert native.calls == [(messages, {})]
 
 
-def test_unknown_prompt_shape_fails_before_inference_and_restores_client() -> None:
+def test_unknown_prompt_shape_fails_before_inference_and_restores_client() -> (
+    None
+):
     """Avoid silently using the wrong date if the pinned template changes."""
     native = ExtractionClient()
     with (
         pytest.raises(ValueError, match="observation date"),
         historical_observation(native, date(2022, 3, 9)),
     ):
-        native.generate_response([{"role": "user", "content": "different template"}])
+        native.generate_response(
+            [{"role": "user", "content": "different template"}]
+        )
     assert native.calls == []
     assert "generate_response" not in vars(native)
 
@@ -81,9 +88,13 @@ def test_new_mem0_version_requires_reviewing_the_native_date_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Recheck native support before upgrading the locked Mem0 version."""
-    monkeypatch.setattr("replay.memory.observation_time.version", lambda _: "2.3.0")
+    monkeypatch.setattr(
+        "replay.memory.observation_time.version", lambda _: "2.3.0"
+    )
     with (
-        pytest.raises(RuntimeError, match="remove the historical date workaround"),
+        pytest.raises(
+            RuntimeError, match="remove the historical date workaround"
+        ),
         historical_observation(ExtractionClient(), date(2022, 3, 9)),
     ):
         pytest.fail("an unverified Mem0 version must not use the workaround")

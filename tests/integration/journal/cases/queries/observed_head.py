@@ -1,14 +1,21 @@
 """Exercise current-state uncertainty without changing captured versions."""
 
 import uuid
+from typing import Any
 
-from journal_client import INGEST_TOKEN, READ_TOKEN, captured_version, request
+from transport.http import (
+    INGEST_TOKEN,
+    READ_TOKEN,
+    WireObject,
+    captured_version,
+    request,
+)
 
 NO_BASELINE = {"status": "unknown", "reason": "no_verified_baseline"}
 UNORDERED = {"status": "unknown", "reason": "unordered_writes"}
 
 
-def mutation(native_id, text):
+def mutation(native_id: str, text: str) -> WireObject:
     """Build a write with confirmed content and no trusted native order."""
     return {
         "event_id": str(uuid.uuid4()),
@@ -17,17 +24,19 @@ def mutation(native_id, text):
     }
 
 
-def append(*events, status=200):
+def append(*events: WireObject, status: int = 200) -> Any:
     """Record writes through the usual Journal authorization."""
     return request("events", status, events=list(events), token=INGEST_TOKEN)
 
 
-def head(version_id, status=200, token=READ_TOKEN):
+def head(
+    version_id: str, status: int = 200, token: str | None = READ_TOKEN
+) -> Any:
     """Read current-state evidence through an exact historical version."""
     return request(f"memory-versions/{version_id}/head", status, token=token)
 
 
-def versions_are_immutable(*events):
+def versions_are_immutable(*events: WireObject) -> None:
     """Check that each exact version still resolves with its full capture."""
     for event in events:
         version_id = captured_version(event["event_id"])
@@ -39,7 +48,7 @@ def versions_are_immutable(*events):
         assert version["text"] == event["payload"]["text"]
 
 
-def current_state_smoke():
+def current_state_smoke() -> None:
     """Cover source-local identities, arrival orders, retries, and old history."""
     missing = str(uuid.uuid4())
     head(missing, 404)
@@ -74,7 +83,9 @@ def current_state_smoke():
     head(unrelated_id, 401, token=INGEST_TOKEN)
 
     for regions in (("east", "west"), ("west", "east"), ("west", "west")):
-        first, second = (mutation("-then-".join(regions), region) for region in regions)
+        first, second = (
+            mutation("-then-".join(regions), region) for region in regions
+        )
         append(first)
         first_id = captured_version(first["event_id"])
         assert head(first_id) == NO_BASELINE

@@ -33,7 +33,9 @@ def disable_external_tracing(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(params=["langchain", "pydantic"])
-def framework(request: pytest.FixtureRequest) -> Literal["langchain", "pydantic"]:
+def framework(
+    request: pytest.FixtureRequest,
+) -> Literal["langchain", "pydantic"]:
     """Exercise two real frameworks at the same application boundary."""
     if request.param == "langchain":
         return "langchain"
@@ -139,7 +141,9 @@ def test_failed_writes_keep_original_error_without_recording_a_commit(
     collector = Collector(export)
     try:
         with open_notes(tmp_path / "observed", reject=True) as observed:
-            assert rejected_write(observed, framework, collector) == expected_error
+            assert (
+                rejected_write(observed, framework, collector) == expected_error
+            )
             assert observed.calls() == expected_calls
             assert observed.read_all() == expected_state
     finally:
@@ -181,7 +185,11 @@ def test_recall_capture_uses_only_the_original_backend_call(
             observed.save(NOTE_ID, BODY)
             offset = len(observed.calls())
             assert (
-                invoke(framework, AppContext(observed, "session", collector), read=True)
+                invoke(
+                    framework,
+                    AppContext(observed, "session", collector),
+                    read=True,
+                )
                 == output
             )
             assert observed.calls()[offset:] == expected_calls
@@ -196,5 +204,7 @@ def test_recall_capture_uses_only_the_original_backend_call(
     assert event["payload"] == {
         "kind": "retrieval",
         "query": QUERY,
-        "hits": [{"native_id": str(NOTE_ID), "text": BODY, "mutation_event_id": None}],
+        "hits": [
+            {"native_id": str(NOTE_ID), "text": BODY, "mutation_event_id": None}
+        ],
     }

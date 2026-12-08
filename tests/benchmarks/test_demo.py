@@ -18,14 +18,17 @@ def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     launcher.parent.mkdir(parents=True)
     shutil.copy2(ROOT / launcher.relative_to(tmp_path), launcher)
     (launcher.parent / "model-profile.json").write_text(
-        '{"answer": {"tag": "fixture", "digest": "fixture-digest"}}', encoding="utf-8"
+        '{"answer": {"tag": "fixture", "digest": "fixture-digest"}}',
+        encoding="utf-8",
     )
 
     commands = tmp_path / "bin"
     commands.mkdir()
 
     def executable(path: Path, body: str) -> None:
-        path.write_text("#!/usr/bin/env bash\nset -eu\n" + body, encoding="utf-8")
+        path.write_text(
+            "#!/usr/bin/env bash\nset -eu\n" + body, encoding="utf-8"
+        )
         path.chmod(0o755)
 
     for name in ("cargo", "pnpm", "tar"):
@@ -125,7 +128,8 @@ def test_trace_export_preserves_replay_outcome(
     monkeypatch.setenv("TEST_TARGET_STATUS", str(target_status))
     monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", str(cleanup_status))
     monkeypatch.setenv(
-        "TEST_TRACE", json.dumps(trace) if delivery_confirmed is not None else ""
+        "TEST_TRACE",
+        json.dumps(trace) if delivery_confirmed is not None else "",
     )
 
     result = subprocess.run(
@@ -148,7 +152,9 @@ def test_trace_export_preserves_replay_outcome(
     assert (tmp_path / "cleaned-up").exists()
     assert not list((tmp_path / "scratch").iterdir())
     if cleanup_status:
-        assert f"Compose cleanup failed (exit {cleanup_status})." in result.stderr
+        assert (
+            f"Compose cleanup failed (exit {cleanup_status})." in result.stderr
+        )
     if existing:
         assert destination.read_text(encoding="utf-8") == "previous trace"
     elif delivery_confirmed is None:

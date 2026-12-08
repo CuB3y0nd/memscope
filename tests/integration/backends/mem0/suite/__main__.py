@@ -10,11 +10,10 @@ from ollama import Client
 from replay.memory.store import connect_store, open_store
 from replay.profile import PROFILE
 
-from benchmarks.inputs import read_workload
-
-from . import lifecycle
-from .capture import verify_capture
-from .extraction import probe_extraction
+from benchmarks.inputs.prepared import read_workload
+from suite import lifecycle
+from suite.capture import verify_capture
+from suite.extraction import probe_extraction
 
 
 def local_model_url(value: str) -> str:
@@ -57,7 +56,9 @@ def verify_models(ollama_url: str) -> dict[str, str]:
     """Check the local extraction and embedding digests against the replay profile."""
     installed = {
         model.model: model.digest
-        for model in Client(host=ollama_url, trust_env=False, follow_redirects=False)
+        for model in Client(
+            host=ollama_url, trust_env=False, follow_redirects=False
+        )
         .list()
         .models
     }
@@ -77,16 +78,27 @@ def main() -> None:
     """Run the requested check and write its local report."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "stage", choices=("capture", "extraction", "update", "delete", "verify")
+        "stage",
+        choices=(
+            "capture",
+            "extraction",
+            "update",
+            "delete",
+            "verify",
+        ),
     )
-    parser.add_argument("--input", type=Path, help="Prepared history and task input")
+    parser.add_argument(
+        "--input", type=Path, help="Prepared history and task input"
+    )
     parser.add_argument("--scratch", required=True, type=Path)
     parser.add_argument("--report", required=True, type=Path)
     parser.add_argument("--qdrant-port", required=True, type=int)
     parser.add_argument("--ollama-url", required=True, type=local_model_url)
     args = parser.parse_args()
     if (args.stage == "extraction") != (args.input is not None):
-        parser.error("--input is required for extraction and only accepted there")
+        parser.error(
+            "--input is required for extraction and only accepted there"
+        )
     ollama_port = urlsplit(args.ollama_url).port
     assert ollama_port is not None
     blocked = restrict_connections({args.qdrant_port, ollama_port})
@@ -95,9 +107,13 @@ def main() -> None:
         history, task = read_workload(args.input)
         models = verify_models(args.ollama_url)
         with open_store(
-            args.scratch / "extraction.sqlite", args.ollama_url, args.qdrant_port
+            args.scratch / "extraction.sqlite",
+            args.ollama_url,
+            args.qdrant_port,
         ) as (store, collection):
-            probe_extraction(store, collection, history, task, models, args.report)
+            probe_extraction(
+                store, collection, history, task, models, args.report
+            )
         assert not blocked, f"Unexpected connection attempts: {blocked}"
         return
 
@@ -116,7 +132,9 @@ def main() -> None:
             args.qdrant_port,
             "native_lifecycle",
         )
-        checks = lifecycle.run(store, args.stage, args.scratch / "identities.json")
+        checks = lifecycle.run(
+            store, args.stage, args.scratch / "identities.json"
+        )
 
     assert not blocked, f"Unexpected connection attempts: {blocked}"
     with args.report.open("x", encoding="utf-8") as report:

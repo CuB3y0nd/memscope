@@ -31,18 +31,26 @@ def qdrant_notes(path: Path, *, reject: bool) -> Iterator[Notes]:
     ) as client:
         client.create_collection(
             "notes",
-            vectors_config=models.VectorParams(size=1, distance=models.Distance.DOT),
+            vectors_config=models.VectorParams(
+                size=1, distance=models.Distance.DOT
+            ),
         )
 
         def save(note_id: int, body: str) -> str:
-            point = models.PointStruct(id=note_id, vector=[1.0], payload={"text": body})
-            receipt = client.upsert("absent" if reject else "notes", [point], wait=True)
+            point = models.PointStruct(
+                id=note_id, vector=[1.0], payload={"text": body}
+            )
+            receipt = client.upsert(
+                "absent" if reject else "notes", [point], wait=True
+            )
             assert receipt.status == models.UpdateStatus.COMPLETED
             return body
 
         def read_all() -> dict[int, str]:
             rows, _ = client.scroll("notes", with_payload=True)
-            return {int(row.id): str((row.payload or {})["text"]) for row in rows}
+            return {
+                int(row.id): str((row.payload or {})["text"]) for row in rows
+            }
 
         def recall(query: str) -> list[tuple[int, str]]:
             rows = client.query_points(
@@ -57,14 +65,22 @@ def qdrant_notes(path: Path, *, reject: bool) -> Iterator[Notes]:
                 ),
                 with_payload=True,
             ).points
-            return [(int(row.id), str((row.payload or {})["text"])) for row in rows]
+            return [
+                (int(row.id), str((row.payload or {})["text"])) for row in rows
+            ]
 
         with ExitStack() as stack:
             spies = {
                 method: stack.enter_context(
                     patch.object(client, method, wraps=getattr(client, method))
                 )
-                for method in ("upsert", "query_points", "retrieve", "scroll", "count")
+                for method in (
+                    "upsert",
+                    "query_points",
+                    "retrieve",
+                    "scroll",
+                    "count",
+                )
             }
 
             def calls() -> tuple[NativeCall, ...]:
@@ -81,13 +97,17 @@ def qdrant_notes(path: Path, *, reject: bool) -> Iterator[Notes]:
 def sqlite_notes(path: Path, *, reject: bool) -> Iterator[Notes]:
     """Use a custom memory store with a real SQLite transaction."""
     path.mkdir()
-    with closing(sqlite3.connect(path / "notes.sqlite", check_same_thread=False)) as db:
+    with closing(
+        sqlite3.connect(path / "notes.sqlite", check_same_thread=False)
+    ) as db:
         db.execute(
             "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL, "
             "recalls INTEGER NOT NULL DEFAULT 0)"
         )
         if reject:
-            db.execute("INSERT INTO notes (id, body) VALUES (7, 'Existing note.')")
+            db.execute(
+                "INSERT INTO notes (id, body) VALUES (7, 'Existing note.')"
+            )
             db.commit()
         statements: list[str] = []
         db.set_trace_callback(statements.append)
@@ -117,7 +137,9 @@ def sqlite_notes(path: Path, *, reject: bool) -> Iterator[Notes]:
 
         def read_count() -> int:
             return int(
-                db.execute("SELECT COALESCE(SUM(recalls), 0) FROM notes").fetchone()[0]
+                db.execute(
+                    "SELECT COALESCE(SUM(recalls), 0) FROM notes"
+                ).fetchone()[0]
             )
 
         def calls() -> tuple[NativeCall, ...]:

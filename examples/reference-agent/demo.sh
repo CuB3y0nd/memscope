@@ -125,8 +125,8 @@ tar -cf - deploy/containers/reference-agent.Dockerfile \
     examples/reference-agent/pyproject.toml examples/reference-agent/uv.lock \
     examples/reference-agent/run.py examples/reference-agent/model-profile.json \
     examples/reference-agent/replay/*.py examples/reference-agent/replay/{memory,model,tools}/*.py \
-    python/sdk/pyproject.toml python/sdk/src/memscope/*.py python/sdk/src/memscope/py.typed \
-    benchmarks/__init__.py benchmarks/inputs.py \
+    python/sdk/pyproject.toml python/sdk/src/memscope/*.py python/sdk/src/memscope/capture/*.py python/sdk/src/memscope/py.typed \
+    benchmarks/__init__.py benchmarks/inputs/*.py \
     | docker build --iidfile "$scratch/image" --file deploy/containers/reference-agent.Dockerfile -
 
 compose up --detach --wait --wait-timeout 45

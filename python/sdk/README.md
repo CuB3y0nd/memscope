@@ -27,7 +27,7 @@ capture_id = backend.record_write(
 
 Delivery runs on a bounded background worker. A returned capture ID identifies the queued observation. Close both collectors and check delivery at application shutdown after producers have stopped. Keep the native operation's arguments, return value, and exception path intact. The reference adapter calls `record_write()` with the Qdrant point already present in a confirmed write. [Reference adapter](../../examples/reference-agent/replay/memory/writes.py) · [LangChain and PydanticAI compatibility checks](../../tests/integration/frameworks/README.md)
 
-Delivery retries reuse the original bytes and event ID. The background worker keeps the retry interval while draining. If retries end without an acknowledgement, the worker reports a capture gap and `close()` reports incomplete delivery. Check the original event reference to establish whether the Journal committed an event whose acknowledgement was lost. [Journal delivery checks](../../tests/integration/journal/cases/delivery.py)
+Delivery retries reuse the original bytes and event ID. The background worker keeps the retry interval while draining. If retries end without an acknowledgement, the worker reports a capture gap and `close()` reports incomplete delivery. Check the original event reference to establish whether the Journal committed an event whose acknowledgement was lost. [Journal delivery checks](../../tests/integration/journal/cases/ingest/delivery.py)
 
 `record_write()` accepts textual memory records from any adapter that can confirm a native write. When you add an adapter, verify the backend's commit receipt, native identity, and available fields.
 

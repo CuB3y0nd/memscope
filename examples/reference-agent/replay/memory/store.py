@@ -8,7 +8,7 @@ from pathlib import Path
 from mem0 import Memory as Memory  # type: ignore[import-untyped]  # Mem0 2.2.1 has no py.typed marker.
 from memscope import Collector, RecallHit
 
-from benchmarks.inputs import History, Message, source_datetime
+from benchmarks.inputs.schema import History, Message, source_datetime
 from replay.memory.observation_time import historical_observation
 from replay.memory.writes import observe_writes
 from replay.profile import PROFILE
@@ -68,7 +68,9 @@ def open_store(
         try:
             store.vector_store.client.delete_collection(collection)
         except Exception:
-            error.add_note("The disposable Qdrant collection could not be removed.")
+            error.add_note(
+                "The disposable Qdrant collection could not be removed."
+            )
         raise
     else:
         store.vector_store.client.delete_collection(collection)
@@ -118,12 +120,18 @@ def _native_message(message: Message) -> dict[str, str]:
     if message.original_role in ("user", "assistant"):
         return {"role": message.original_role, "content": message.content}
     if message.original_role is None and message.speaker is not None:
-        return {"role": "user", "content": f"{message.speaker}: {message.content}"}
+        return {
+            "role": "user",
+            "content": f"{message.speaker}: {message.content}",
+        }
     raise ValueError("Unsupported textual turn for the Mem0 adapter")
 
 
 def recall(
-    store: Memory, history_id: str, question: str, writes: dict[str, tuple[str, str]]
+    store: Memory,
+    history_id: str,
+    question: str,
+    writes: dict[str, tuple[str, str]],
 ) -> list[RecallHit]:
     """Run native recall once and keep the original slot order."""
     returned = store.search(
@@ -139,7 +147,9 @@ def recall(
             {
                 "native_id": native_id,
                 "text": text,
-                "mutation_event_id": write[0] if write and write[1] == text else None,
+                "mutation_event_id": write[0]
+                if write and write[1] == text
+                else None,
             }
         )
     return hits

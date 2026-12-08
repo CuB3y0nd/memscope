@@ -64,4 +64,6 @@ def execute(worker: Path, command: str) -> str:
                     return reply.decode().rstrip("\n")
     except OSError, UnicodeError:
         pass
-    return json.dumps(receipt("unavailable", stderr="Worker receipt unavailable."))
+    return json.dumps(
+        receipt("unavailable", stderr="Worker receipt unavailable.")
+    )

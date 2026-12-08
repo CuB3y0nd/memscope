@@ -4,7 +4,7 @@ import copy
 import json
 import uuid
 
-from journal_client import (
+from transport.http import (
     EXECUTION_SOURCE,
     EXECUTION_TOKEN,
     FIXTURE,
@@ -15,12 +15,12 @@ from journal_client import (
 )
 
 
-def cross_source_origin():
+def cross_source_origin() -> None:
     """Resolve late recall evidence within the task and its registered sources."""
     _, recall, _ = json.loads(FIXTURE.read_text())["events"]
-    context = json.loads(FIXTURE.with_name("run-observations.json").read_text())[
-        "events"
-    ][0]
+    context = json.loads(
+        FIXTURE.with_name("run-observations.json").read_text()
+    )["events"][0]
     context["event_id"] = str(uuid.uuid4())
     recall["event_id"] = context["event_id"]
     recall["payload"]["hits"][0]["mutation_event_id"] = None
@@ -70,7 +70,9 @@ def cross_source_origin():
         claim["event_id"] = str(uuid.uuid4())
         hit["event_id"] = str(uuid.uuid4())
         claim["payload"]["retrieval"]["event_id"] = hit["event_id"]
-        claim["payload"]["run_id"] = hit["payload"]["run_id"] = str(uuid.uuid4())
+        claim["payload"]["run_id"] = hit["payload"]["run_id"] = str(
+            uuid.uuid4()
+        )
         if case == "different-task":
             hit["payload"]["run_id"] = recall["payload"]["run_id"]
         elif case == "different-session":
@@ -83,7 +85,8 @@ def cross_source_origin():
         request("events", token=INGEST_TOKEN, events=[hit])
         request("events", token=EXECUTION_TOKEN, events=[claim])
         observed = request(
-            f"runs/{EXECUTION_SOURCE}/{claim['payload']['run_id']}", token=READ_TOKEN
+            f"runs/{EXECUTION_SOURCE}/{claim['payload']['run_id']}",
+            token=READ_TOKEN,
         )
         assert observed["context"]["retrieval"] is None, case
     print(

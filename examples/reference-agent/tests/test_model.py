@@ -31,7 +31,9 @@ def model_endpoint(
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
-            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            request = json.loads(
+                self.rfile.read(int(self.headers["Content-Length"]))
+            )
             response = json.dumps(responses[len(requests)]).encode()
             requests.append(request)
             self.send_response(status)
@@ -41,7 +43,9 @@ def model_endpoint(
             self.wfile.write(response)
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as endpoint:
-        thread = Thread(target=endpoint.serve_forever, kwargs={"poll_interval": 0.01})
+        thread = Thread(
+            target=endpoint.serve_forever, kwargs={"poll_interval": 0.01}
+        )
         thread.start()
         try:
             yield f"http://127.0.0.1:{endpoint.server_port}", requests
@@ -87,9 +91,7 @@ def test_tool_failure_receipt_reaches_the_next_request_once(
     """Forward one Worker failure without rewriting the native result."""
     calls: list[str] = []
     worker = tmp_path / "worker.sock"
-    result = (
-        '{"status":"exited","exit_code":7,"stdout":"","stderr":"","truncated":false}'
-    )
+    result = '{"status":"exited","exit_code":7,"stdout":"","stderr":"","truncated":false}'
 
     def execute(path: Path, command: str) -> str:
         assert path == worker
@@ -103,13 +105,21 @@ def test_tool_failure_receipt_reaches_the_next_request_once(
             "message": {
                 "role": "assistant",
                 "tool_calls": [
-                    {"function": {"name": "bash", "arguments": {"command": "exit 7"}}}
+                    {
+                        "function": {
+                            "name": "bash",
+                            "arguments": {"command": "exit 7"},
+                        }
+                    }
                 ],
             },
             "done": True,
         },
         {
-            "message": {"role": "assistant", "content": '{"answer":"It failed."}'},
+            "message": {
+                "role": "assistant",
+                "content": '{"answer":"It failed."}',
+            },
             "done": True,
         },
     ) as (url, requests):
@@ -148,16 +158,26 @@ def test_provider_and_observer_failure_preserve_native_error() -> None:
         raise ValueError("observer failed")
 
     with (
-        model_endpoint({"error": "model unavailable"}, status=503) as (url, requests),
+        model_endpoint({"error": "model unavailable"}, status=503) as (
+            url,
+            requests,
+        ),
         pytest.raises(ResponseError, match="model unavailable"),
     ):
-        answer_question(url, "What did the note say?", "Confirmed.", on_context=capture)
+        answer_question(
+            url, "What did the note say?", "Confirmed.", on_context=capture
+        )
     assert observed == ["Confirmed."]
     assert len(requests) == 1
 
 
-@pytest.mark.parametrize("body", (b"{", b'{"messages":[]}', b'{"messages":[1,{}]}'))
+@pytest.mark.parametrize(
+    "body", (b"{", b'{"messages":[]}', b'{"messages":[1,{}]}')
+)
 def test_unavailable_context_stays_unknown(body: bytes) -> None:
     """Leave unavailable or malformed payloads unattributed."""
     request = Request("POST", "http://127.0.0.1:11434/api/chat", content=body)
-    assert observe_request(request) == {"memory_context": None, "tool_results": []}
+    assert observe_request(request) == {
+        "memory_context": None,
+        "tool_results": [],
+    }

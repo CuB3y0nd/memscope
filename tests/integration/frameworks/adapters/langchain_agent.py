@@ -59,10 +59,13 @@ def run(context: AppContext, *, read: bool) -> tuple[str, str]:
     )
     agent = create_agent(chat, tools=[selected], context_schema=AppContext)
     result = agent.invoke(
-        {"messages": [HumanMessage(content="Save my preference.")]}, context=context
+        {"messages": [HumanMessage(content="Save my preference.")]},
+        context=context,
     )
     [reply] = [
-        message for message in result["messages"] if isinstance(message, ToolMessage)
+        message
+        for message in result["messages"]
+        if isinstance(message, ToolMessage)
     ]
     assert reply.tool_call_id == "call"
     return reply.text, result["messages"][-1].text

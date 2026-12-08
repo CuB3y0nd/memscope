@@ -6,8 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.inputs import DatasetRef, read_workload, source_datetime
-from benchmarks.prepare import Manifest, prepare_cases
+from benchmarks.inputs.prepared import read_workload
+from benchmarks.inputs.schema import DatasetRef, source_datetime
+from benchmarks.preparation.manifest import Manifest, load_manifest
+from benchmarks.preparation.selection import prepare_cases
 
 
 @pytest.mark.parametrize(
@@ -32,7 +34,10 @@ def test_invalid_source_date_does_not_become_the_processing_date() -> None:
 
 
 def pinned_file(
-    folder: Path, source_format: str, data: dict[str, object], task_ids: tuple[str, ...]
+    folder: Path,
+    source_format: str,
+    data: dict[str, object],
+    task_ids: tuple[str, ...],
 ) -> Path:
     """Write a small source fixture and manifest with the actual bytes pinned."""
     raw = json.dumps([data]).encode()
@@ -61,8 +66,6 @@ def pinned_file(
 
 def test_question_mount_has_only_the_ordered_cutoff(tmp_path: Path) -> None:
     """Keep early inputs, hidden labels, and future sessions on their proper sides."""
-    from benchmarks.prepare import load_manifest
-
     task = "raw-question"
     manifest = load_manifest(
         pinned_file(
@@ -116,7 +119,9 @@ def test_question_mount_has_only_the_ordered_cutoff(tmp_path: Path) -> None:
         "future statement",
     ):
         assert protected not in wire
-    labels = json.loads((output / "evaluation" / f"{request.task_id}.json").read_text())
+    labels = json.loads(
+        (output / "evaluation" / f"{request.task_id}.json").read_text()
+    )
     assert labels["reference_answer"] == "hidden answer"
     assert labels["answer_evidence"] == ["answer_hidden"]
     tampered = json.loads(wire)
@@ -126,10 +131,10 @@ def test_question_mount_has_only_the_ordered_cutoff(tmp_path: Path) -> None:
         read_workload(case.input)
 
 
-def test_locomo_keeps_two_speakers_and_separate_questions(tmp_path: Path) -> None:
+def test_locomo_keeps_two_speakers_and_separate_questions(
+    tmp_path: Path,
+) -> None:
     """Reuse source dialogue with independent opaque inputs for two questions."""
-    from benchmarks.prepare import load_manifest
-
     questions = ("sample#0", "sample#1")
     manifest = load_manifest(
         pinned_file(
@@ -153,7 +158,10 @@ def test_locomo_keeps_two_speakers_and_separate_questions(tmp_path: Path) -> Non
                 "observation": {"untrusted summary": "discard"},
                 "qa": [
                     {"question": "First question?", "answer": "hidden answer"},
-                    {"question": "Second question?", "answer": "different answer"},
+                    {
+                        "question": "Second question?",
+                        "answer": "different answer",
+                    },
                 ],
             },
             questions,
@@ -169,7 +177,8 @@ def test_locomo_keeps_two_speakers_and_separate_questions(tmp_path: Path) -> Non
     assert first_task.task_id != second_task.task_id
     assert first_task.original_time is None
     assert [
-        (m.speaker, m.original_role, m.content) for m in first.sessions[0].messages
+        (m.speaker, m.original_role, m.content)
+        for m in first.sessions[0].messages
     ] == [
         ("Avery", None, "first"),
         ("Blair", None, "second"),
@@ -194,5 +203,7 @@ def test_rejects_an_unpinned_dataset(tmp_path: Path) -> None:
     )
     destination = tmp_path / "prepared"
     with pytest.raises(ValueError, match="SHA-256"):
-        prepare_cases(manifest, data, destination, ("sample",), export_labels=False)
+        prepare_cases(
+            manifest, data, destination, ("sample",), export_labels=False
+        )
     assert not destination.exists()

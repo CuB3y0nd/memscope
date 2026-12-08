@@ -37,15 +37,19 @@ def _save_journal(
         if page["through"] != through:
             raise ValueError("Journal pages do not share a fixed boundary")
         events.extend(page["events"])
-    if any(event["source_id"] not in (backend, execution) for event in events) or (
-        run is not None and run["source_id"] != execution
-    ):
+    if any(
+        event["source_id"] not in (backend, execution) for event in events
+    ) or (run is not None and run["source_id"] != execution):
         raise ValueError(
             "Journal evidence does not belong to the replay's registered sources"
         )
 
-    with NamedTemporaryFile(mode="w", dir=output.parent, encoding="utf-8") as file:
-        json.dump({"events": events, "through": through, "run": run}, file, indent=2)
+    with NamedTemporaryFile(
+        mode="w", dir=output.parent, encoding="utf-8"
+    ) as file:
+        json.dump(
+            {"events": events, "through": through, "run": run}, file, indent=2
+        )
         file.write("\n")
         file.flush()
         os.link(file.name, output)
@@ -86,7 +90,9 @@ def main() -> None:
     backend = trace["backend_source_id"]
     execution = trace["execution_source_id"]
     if backend == execution:
-        raise SystemExit("The replay requires separate backend and execution sources.")
+        raise SystemExit(
+            "The replay requires separate backend and execution sources."
+        )
     run_path = f"runs/{execution}/{trace['run_id']}"
     run = None
     if args.journal_output is not None:
@@ -145,7 +151,9 @@ def main() -> None:
         or write["observation"]["event_id"] == version_id
         or hit["mutation_event_id"] != write["observation"]["event_id"]
     ):
-        raise SystemExit("The recalled version does not resolve to its original write.")
+        raise SystemExit(
+            "The recalled version does not resolve to its original write."
+        )
     recorded_context = run["context"]
     recorded_slot = (
         recorded_context["retrieval"] if recorded_context is not None else None
@@ -173,7 +181,9 @@ def main() -> None:
         == version["text"]
         == write["observation"]["payload"]["text"]
     ):
-        raise SystemExit("The outgoing fragment differs from the recorded memory text.")
+        raise SystemExit(
+            "The outgoing fragment differs from the recorded memory text."
+        )
     if (
         run["result"] is None
         or run["result"]["outcome"] != "completed"

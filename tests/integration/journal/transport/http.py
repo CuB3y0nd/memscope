@@ -6,7 +6,9 @@ import os
 import urllib.error
 import urllib.request
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 BASE_URL = os.environ.get("MEMSCOPE_URL", "http://127.0.0.1:5700")
 INGEST_TOKEN = os.environ["MEMSCOPE_INGEST_TOKEN"]
@@ -15,20 +17,35 @@ READ_TOKEN = os.environ["MEMSCOPE_READ_TOKEN"]
 SOURCE_ID = os.environ["MEMSCOPE_SOURCE_ID"]
 EXECUTION_SOURCE = os.environ["MEMSCOPE_EXECUTION_SOURCE_ID"]
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-FIXTURE = Path(__file__).resolve().parents[2] / "contracts/observations.json"
+FIXTURE = Path(__file__).resolve().parents[3] / "contracts/observations.json"
 
 
-def request(path, status=200, *, token=None, events=None, schema_version=1):
+# The authorized test endpoint may return a resource, page, or receipt array.
+type WireObject = dict[str, Any]
+
+
+def request(
+    path: str,
+    status: int = 200,
+    *,
+    token: str | None = None,
+    events: list[WireObject] | None = None,
+    schema_version: int = 1,
+) -> Any:
     """Make a request and require its exact HTTP status."""
     data = (
         None
         if events is None
-        else json.dumps({"schema_version": schema_version, "events": events}).encode()
+        else json.dumps(
+            {"schema_version": schema_version, "events": events}
+        ).encode()
     )
     headers = {"Content-Type": "application/json"}
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(f"{BASE_URL}/v1/{path}", data=data, headers=headers)
+    req = urllib.request.Request(
+        f"{BASE_URL}/v1/{path}", data=data, headers=headers
+    )
     try:
         result = OPENER.open(req, timeout=3)
     except urllib.error.HTTPError as error:
@@ -38,13 +55,20 @@ def request(path, status=200, *, token=None, events=None, schema_version=1):
         return json.load(result)
 
 
-def captured_version(event_id):
+def submit(events: Sequence[WireObject], token: str = INGEST_TOKEN) -> Any:
+    """Append fixture observations through a registered ingest source."""
+    return request("events", token=token, events=list(events))
+
+
+def captured_version(event_id: str) -> str:
     """Resolve the formal version created by a recorded write."""
     event = request(f"events/{SOURCE_ID}/{event_id}", token=READ_TOKEN)
-    return event["observed_version_id"]
+    version_id = event["observed_version_id"]
+    assert isinstance(version_id, str)
+    return version_id
 
 
-def recall_for(context, template):
+def recall_for(context: WireObject, template: WireObject) -> WireObject:
     """Create a distinct native return for the task in the context fixture."""
     recall = copy.deepcopy(template)
     recall["event_id"] = str(uuid.uuid4())

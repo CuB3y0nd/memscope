@@ -11,7 +11,8 @@ from memscope import Collector
 from replay.memory.store import Memory, ingest
 
 from benchmarks.evaluators.extraction import extraction_count
-from benchmarks.inputs import History, TaskInput, integer, items, record, text
+from benchmarks.inputs.json_fields import integer, items, record, text
+from benchmarks.inputs.schema import History, TaskInput
 
 
 @dataclass(frozen=True)
@@ -26,14 +27,18 @@ class ExtractionResponse:
 
     def summary(self) -> dict[str, object]:
         """Report completion, token counts, and schema validity."""
-        count = extraction_count(self.content) if self.content is not None else None
+        count = (
+            extraction_count(self.content) if self.content is not None else None
+        )
         return {
             "http_status": self.http_status,
             "finish": self.finish,
             "input_tokens": self.input_tokens,
             "generated_tokens": self.generated_tokens,
             "returned_records": count,
-            "schema_valid": count is not None if self.content is not None else None,
+            "schema_valid": count is not None
+            if self.content is not None
+            else None,
         }
 
 
@@ -42,7 +47,9 @@ def _token_count(value: object) -> int | None:
 
 
 @contextmanager
-def observe_extraction_responses(store: Memory) -> Iterator[list[ExtractionResponse]]:
+def observe_extraction_responses(
+    store: Memory,
+) -> Iterator[list[ExtractionResponse]]:
     """Read the buffered chat response without changing the request or returned bytes."""
     responses: list[ExtractionResponse] = []
 
@@ -99,8 +106,12 @@ def probe_extraction(
             event = record(row)
             payload = record(event["payload"])
             if payload["kind"] == "mutation":
-                session_writes = writes.setdefault(text(event["session_id"]), {})
-                session_writes[text(payload["native_id"])] = text(payload["text"])
+                session_writes = writes.setdefault(
+                    text(event["session_id"]), {}
+                )
+                session_writes[text(payload["native_id"])] = text(
+                    payload["text"]
+                )
             elif payload["kind"] == "capture_gap":
                 dropped += integer(payload["dropped"])
         return True
@@ -117,7 +128,9 @@ def probe_extraction(
                 one_session = replace(history, sessions=(session,))
                 with observe_extraction_responses(store) as responses:
                     try:
-                        _, added = ingest(store, collection, one_session, collector)
+                        _, added = ingest(
+                            store, collection, one_session, collector
+                        )
                     finally:
                         evidence["responses"] = [
                             {"content": response.content, **response.summary()}
@@ -130,7 +143,9 @@ def probe_extraction(
                 evidence["confirmed_writes"] = dict(
                     writes.get(text(evidence["session_id"]), {})
                 )
-            response_counts_match = len(sessions) == len(expected_sessions) and all(
+            response_counts_match = len(sessions) == len(
+                expected_sessions
+            ) and all(
                 len(items(evidence["responses"])) == 1 for evidence in sessions
             )
             json.dump(
@@ -151,4 +166,6 @@ def probe_extraction(
     if not drained or dropped:
         raise ValueError("Native write observation coverage is incomplete")
     if not response_counts_match:
-        raise ValueError("Expected one Mem0 extraction response per source session")
+        raise ValueError(
+            "Expected one Mem0 extraction response per source session"
+        )

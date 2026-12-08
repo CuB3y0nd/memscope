@@ -3,32 +3,42 @@
 import copy
 import json
 import uuid
+from typing import Any
 
-from journal_client import (
+from transport.http import (
     EXECUTION_SOURCE,
     EXECUTION_TOKEN,
     FIXTURE,
     INGEST_TOKEN,
     READ_TOKEN,
     SOURCE_ID,
+    WireObject,
     captured_version,
     recall_for,
     request,
 )
 
 
-def smoke():
+def smoke() -> None:
     """Verify authorization, idempotency, exclusive references, and atomic conflicts."""
     assert request("health") == {"status": "ok"}
     write, recall, gap = json.loads(FIXTURE.read_text())["events"]
-    assert request("events", token=READ_TOKEN) == [], "Use an empty Journal database"
+    assert request("events", token=READ_TOKEN) == [], (
+        "Use an empty Journal database"
+    )
     request("events", 401, token=INGEST_TOKEN)
     request("events", 401, token=READ_TOKEN, events=[recall])
     request("events", 401, events=[recall])
 
-    assert request("events", token=INGEST_TOKEN, events=[recall])[0]["position"] == "1"
+    assert (
+        request("events", token=INGEST_TOKEN, events=[recall])[0]["position"]
+        == "1"
+    )
     recall_path = f"events/{SOURCE_ID}/{recall['event_id']}"
-    assert request(recall_path, token=READ_TOKEN)["recall_versions"] == [None, None]
+    assert request(recall_path, token=READ_TOKEN)["recall_versions"] == [
+        None,
+        None,
+    ]
     request(f"events/wrong-source/{recall['event_id']}", 404, token=READ_TOKEN)
 
     write_receipts = request("events", token=INGEST_TOKEN, events=[write, gap])
@@ -36,7 +46,10 @@ def smoke():
     version_id = captured_version(write["event_id"])
     assert version_id != write["event_id"]
     request(f"memory-versions/{write['event_id']}", 404, token=READ_TOKEN)
-    assert request("events", token=INGEST_TOKEN, events=[write, gap]) == write_receipts
+    assert (
+        request("events", token=INGEST_TOKEN, events=[write, gap])
+        == write_receipts
+    )
     assert captured_version(write["event_id"]) == version_id
     assert request(recall_path, token=READ_TOKEN)["recall_versions"] == [
         version_id,
@@ -53,7 +66,10 @@ def smoke():
     conflict = {**later, "event_id": write["event_id"]}
     request("events", 409, token=INGEST_TOKEN, events=[later, conflict])
     request(f"events/{SOURCE_ID}/{later['event_id']}", 404, token=READ_TOKEN)
-    assert request("events", token=INGEST_TOKEN, events=[later])[0]["position"] == "4"
+    assert (
+        request("events", token=INGEST_TOKEN, events=[later])[0]["position"]
+        == "4"
+    )
 
     later_id = captured_version(later["event_id"])
     assert later_id != version_id
@@ -65,8 +81,13 @@ def smoke():
     assert version["text"] == write["payload"]["text"]
     assert version["captured_by"] == write["event_id"]
     assert version["native_times"] == write["payload"]["native_times"]
-    capture = request(f"events/{SOURCE_ID}/{write['event_id']}", token=READ_TOKEN)
-    assert capture["observation"]["payload"]["native_times"] == version["native_times"]
+    capture = request(
+        f"events/{SOURCE_ID}/{write['event_id']}", token=READ_TOKEN
+    )
+    assert (
+        capture["observation"]["payload"]["native_times"]
+        == version["native_times"]
+    )
     assert request(recall_path, token=READ_TOKEN)["recall_versions"] == [
         version_id,
         None,
@@ -85,21 +106,25 @@ def smoke():
     )
 
 
-def run_smoke():
+def run_smoke() -> None:
     """Check task evidence, delayed bindings, and rejection of false provenance."""
     fixture = json.loads(FIXTURE.with_name("run-observations.json").read_text())
     context, decision, *terminal_results = fixture["events"]
     _, recall, _ = json.loads(FIXTURE.read_text())["events"]
     recall = recall_for(context, recall)
-    version_id = captured_version(recall["payload"]["hits"][0]["mutation_event_id"])
+    version_id = captured_version(
+        recall["payload"]["hits"][0]["mutation_event_id"]
+    )
     uses_path = f"memory-versions/{version_id}/uses"
     run_id = context["payload"]["run_id"]
     path = f"runs/{EXECUTION_SOURCE}/{run_id}"
 
-    def append(events, status=200):
+    def append(events: list[WireObject], status: int = 200) -> Any:
         return request("events", status, token=EXECUTION_TOKEN, events=events)
 
-    request("events", 400, token=EXECUTION_TOKEN, events=[context], schema_version=2)
+    request(
+        "events", 400, token=EXECUTION_TOKEN, events=[context], schema_version=2
+    )
     request(path, 404, token=READ_TOKEN)
     context_receipt = append([context])
     assert append([context]) == context_receipt
@@ -207,7 +232,9 @@ def run_smoke():
     append(newer)
 
     default_feed = request("events", token=READ_TOKEN)
-    assert {event["observation"]["payload"]["kind"] for event in default_feed} == {
+    assert {
+        event["observation"]["payload"]["kind"] for event in default_feed
+    } == {
         "mutation",
         "retrieval",
         "capture_gap",
@@ -216,7 +243,8 @@ def run_smoke():
     assert all(
         event["source_id"] == EXECUTION_SOURCE
         for event in expanded
-        if event["observation"]["payload"]["kind"] in {"context_use", "task_result"}
+        if event["observation"]["payload"]["kind"]
+        in {"context_use", "task_result"}
     )
     print(
         "Run evidence smoke passed: late bindings, exact reverse uses, authorization, and event filters."

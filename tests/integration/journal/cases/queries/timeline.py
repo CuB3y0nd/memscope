@@ -3,48 +3,52 @@
 import copy
 import json
 import uuid
+from typing import Any
 from urllib.parse import urlencode
 
-from journal_client import (
+from transport.http import (
     EXECUTION_TOKEN,
     FIXTURE,
     INGEST_TOKEN,
     READ_TOKEN,
     SOURCE_ID,
+    WireObject,
     captured_version,
     recall_for,
     request,
+    submit,
 )
 
 
-def submit(events, token=INGEST_TOKEN):
-    """Store observations through the registered ingest credential."""
-    return request("events", token=token, events=events)
-
-
-def page(*, status=200, token=READ_TOKEN, **params):
+def page(
+    *, status: int = 200, token: str | None = READ_TOKEN, **params: str | int
+) -> Any:
     """Read one page of the authorized Journal history."""
     return request(f"events/page?{urlencode(params)}", status, token=token)
 
 
-def event_ids(result):
+def event_ids(result: WireObject) -> list[str]:
     """Return observation identities in Timeline order."""
     return [event["observation"]["event_id"] for event in result["events"]]
 
 
-def fixed_history():
+def fixed_history() -> tuple[str, WireObject, WireObject, WireObject]:
     """Check later writes, late recall bindings, filter scopes, and empty pages."""
     assert page() == {"events": [], "through": "0", "next_cursor": None}
     page(status=401, token=None)
     page(status=401, token=INGEST_TOKEN)
 
     write, recall, gap = json.loads(FIXTURE.read_text())["events"]
-    recall["payload"]["hits"].append(copy.deepcopy(recall["payload"]["hits"][0]))
+    recall["payload"]["hits"].append(
+        copy.deepcopy(recall["payload"]["hits"][0])
+    )
     context, result, *_ = json.loads(
         FIXTURE.with_name("run-observations.json").read_text()
     )["events"]
     assert [r["position"] for r in submit([gap, recall])] == ["1", "2"]
-    assert [r["position"] for r in submit([context, result], EXECUTION_TOKEN)] == [
+    assert [
+        r["position"] for r in submit([context, result], EXECUTION_TOKEN)
+    ] == [
         "3",
         "4",
     ]
@@ -87,9 +91,9 @@ def fixed_history():
         gap["event_id"],
     ]
     assert request("events", token=READ_TOKEN) == old_reader["events"]
-    assert request(f"events/{SOURCE_ID}/{recall['event_id']}", token=READ_TOKEN)[
-        "recall_versions"
-    ] == [version_id, None, version_id]
+    assert request(
+        f"events/{SOURCE_ID}/{recall['event_id']}", token=READ_TOKEN
+    )["recall_versions"] == [version_id, None, version_id]
 
     assert page(status=400, after=cursor)["error"] == "invalid_cursor"
     assert (
@@ -108,12 +112,17 @@ def fixed_history():
         request("events/page?limit=1&limit=2", 400, token=READ_TOKEN)["error"]
         == "invalid_page_query"
     )
-    assert page(status=400, include_runs="unknown")["error"] == "invalid_page_query"
+    assert (
+        page(status=400, include_runs="unknown")["error"]
+        == "invalid_page_query"
+    )
     page(status=401, token=INGEST_TOKEN, after=cursor, include_runs="true")
     return version_id, context, recall, gap
 
 
-def bounded_walk(version_id, context, recall, gap):
+def bounded_walk(
+    version_id: str, context: WireObject, recall: WireObject, gap: WireObject
+) -> None:
     """Traverse more than 100 rows and isolate cursor query shapes."""
     other_context = copy.deepcopy(context)
     other_context["event_id"] = str(uuid.uuid4())
@@ -121,7 +130,9 @@ def bounded_walk(version_id, context, recall, gap):
     submit([recall_for(other_context, recall)])
     submit([other_context], EXECUTION_TOKEN)
     uses_path = f"memory-versions/{version_id}/uses/page"
-    uses_cursor = request(f"{uses_path}?limit=1", token=READ_TOKEN)["next_cursor"]
+    uses_cursor = request(f"{uses_path}?limit=1", token=READ_TOKEN)[
+        "next_cursor"
+    ]
     assert uses_cursor
     assert (
         page(status=400, after=uses_cursor, include_runs="true")["error"]
@@ -138,9 +149,9 @@ def bounded_walk(version_id, context, recall, gap):
     cursor = initial["next_cursor"]
     assert cursor
     assert (
-        request(f"{uses_path}?{urlencode({'after': cursor})}", 400, token=READ_TOKEN)[
-            "error"
-        ]
+        request(
+            f"{uses_path}?{urlencode({'after': cursor})}", 400, token=READ_TOKEN
+        )["error"]
         == "invalid_cursor"
     )
     newest = sorted(observed, key=observed.__getitem__, reverse=True)
@@ -150,14 +161,20 @@ def bounded_walk(version_id, context, recall, gap):
     assert older["next_cursor"] is None
     assert event_ids(older)[0] == newest[100]
     combined = initial["events"] + older["events"]
-    assert len(combined) == len({e["observation"]["event_id"] for e in combined}) == 108
+    assert (
+        len(combined)
+        == len({e["observation"]["event_id"] for e in combined})
+        == 108
+    )
     assert [int(e["position"]) for e in combined] == list(range(108, 0, -1))
     assert len(page(include_runs="true")["events"]) == 20
 
     filtered = page(limit=2)
     assert filtered["next_cursor"]
     assert (
-        page(status=400, after=filtered["next_cursor"], include_runs="true")["error"]
+        page(status=400, after=filtered["next_cursor"], include_runs="true")[
+            "error"
+        ]
         == "invalid_cursor"
     )
     print(

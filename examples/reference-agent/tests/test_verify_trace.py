@@ -57,24 +57,34 @@ def test_journal_output_keeps_all_pages_when_context_is_unverified(
     }
 
     class Journal:
-        def open(self, request: urllib.request.Request, *, timeout: int) -> BytesIO:
-            assert request.get_header("Authorization") == "Bearer test-read-token"
+        def open(
+            self, request: urllib.request.Request, *, timeout: int
+        ) -> BytesIO:
+            assert (
+                request.get_header("Authorization") == "Bearer test-read-token"
+            )
             response = responses[request.selector]
             if response is None:
-                raise HTTPError(request.full_url, 404, "Not Found", Message(), None)
+                raise HTTPError(
+                    request.full_url, 404, "Not Found", Message(), None
+                )
             return BytesIO(json.dumps(response).encode())
 
     monkeypatch.setenv("MEMSCOPE_READ_TOKEN", "test-read-token")
     monkeypatch.setattr(urllib.request, "build_opener", lambda *_: Journal())
     monkeypatch.setattr(
-        sys, "argv", [str(VERIFIER), str(trace), "--journal-output", str(output)]
+        sys,
+        "argv",
+        [str(VERIFIER), str(trace), "--journal-output", str(output)],
     )
 
     if has_run:
         with pytest.raises(SystemExit, match="model request did not verify"):
             runpy.run_path(str(VERIFIER), run_name="__main__")
     else:
-        with pytest.raises(SystemExit, match="no context or result for the replay"):
+        with pytest.raises(
+            SystemExit, match="no context or result for the replay"
+        ):
             runpy.run_path(str(VERIFIER), run_name="__main__")
 
     assert json.loads(output.read_text(encoding="utf-8")) == {

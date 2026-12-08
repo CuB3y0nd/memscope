@@ -3,9 +3,15 @@
 import json
 from typing import Any
 
-from delivery_relay import Fault, delivery_relay
-from journal_client import BASE_URL, INGEST_TOKEN, READ_TOKEN, SOURCE_ID, request
 from memscope import Collector, http_delivery
+from transport.http import (
+    BASE_URL,
+    INGEST_TOKEN,
+    READ_TOKEN,
+    SOURCE_ID,
+    request,
+)
+from transport.relay import Fault, delivery_relay
 
 
 def choose_fault(event: dict[str, Any], attempt: int) -> Fault:
@@ -14,7 +20,9 @@ def choose_fault(event: dict[str, Any], attempt: int) -> Fault:
     if native_id == "exhausted-delivery":
         return "unavailable"
     if native_id == "recovered-delivery":
-        return ("unavailable", "lose_acknowledgement", "forward")[min(attempt, 3) - 1]
+        return ("unavailable", "lose_acknowledgement", "forward")[
+            min(attempt, 3) - 1
+        ]
     return "forward"
 
 
@@ -23,8 +31,12 @@ def smoke() -> None:
     with delivery_relay(BASE_URL, choose_fault) as (url, attempts):
         collector = Collector(http_delivery(url, INGEST_TOKEN))
         try:
-            recovered = collector.record_write("recovered-delivery", "Observed text")
-            exhausted = collector.record_write("exhausted-delivery", "Undelivered text")
+            recovered = collector.record_write(
+                "recovered-delivery", "Observed text"
+            )
+            exhausted = collector.record_write(
+                "exhausted-delivery", "Undelivered text"
+            )
             assert recovered and exhausted
         finally:
             delivered = collector.close()
@@ -51,9 +63,9 @@ def smoke() -> None:
     assert stored["observation"]["payload"]["text"] == "Observed text"
     assert stored["position"] == json.loads(committed.receipts)[0]["position"]
     assert (
-        request(f"events/{SOURCE_ID}/{observation['event_id']}", token=READ_TOKEN)[
-            "observation"
-        ]["payload"]
+        request(
+            f"events/{SOURCE_ID}/{observation['event_id']}", token=READ_TOKEN
+        )["observation"]["payload"]
         == observation["payload"]
     )
     request(f"events/{SOURCE_ID}/{exhausted}", 404, token=READ_TOKEN)

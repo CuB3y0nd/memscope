@@ -23,7 +23,9 @@ def save(app: AppContext, note_id: int, body: str) -> str:
     """Observe the actual application write after it commits."""
     committed = app.notes.save(note_id, body)
     if app.collector is not None:
-        app.collector.record_write(str(note_id), committed, session_id=app.session_id)
+        app.collector.record_write(
+            str(note_id), committed, session_id=app.session_id
+        )
     return f"Saved note {note_id}."
 
 

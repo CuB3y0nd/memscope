@@ -1,0 +1,73 @@
+"""Read one prepared task and its allowed history prefix."""
+
+import json
+from pathlib import Path
+
+from benchmarks.inputs.json_fields import (
+    integer,
+    items,
+    optional_text,
+    record,
+    text,
+)
+from benchmarks.inputs.schema import (
+    DatasetRef,
+    History,
+    Message,
+    Session,
+    TaskInput,
+)
+
+
+def read_workload(path: Path) -> tuple[History, TaskInput]:
+    """Read exactly one prepared task and the history prefix supplied to it."""
+    with path.open(encoding="utf-8") as source:
+        workload = record(json.load(source))
+    raw_history = record(workload["history"])
+    dataset = record(raw_history["dataset"])
+    raw_task = record(workload["task"])
+    task = TaskInput(
+        text(raw_task["task_id"]),
+        text(raw_task["history_id"]),
+        text(raw_task["question"]),
+        optional_text(raw_task["original_time"]),
+        integer(raw_task["session_count"]),
+    )
+    sessions = tuple(
+        _session(record(value)) for value in items(raw_history["sessions"])
+    )
+    if (
+        task.history_id != raw_history["history_id"]
+        or task.session_count != len(sessions)
+        or not sessions
+    ):
+        raise ValueError("Prepared task and history prefix do not match")
+    history = History(
+        DatasetRef(
+            text(dataset["name"]),
+            text(dataset["revision"]),
+            text(dataset["variant"]),
+            text(dataset["digest"]),
+        ),
+        task.history_id,
+        sessions,
+    )
+    return history, task
+
+
+def _session(raw: dict[str, object]) -> Session:
+    messages = tuple(
+        Message(
+            text(message["message_id"]),
+            optional_text(message["original_role"]),
+            optional_text(message["speaker"]),
+            text(message["content"]),
+            text(message["source_locator"]),
+        )
+        for message in map(record, items(raw["messages"]))
+    )
+    if not messages:
+        raise ValueError("Prepared session contains no text turns")
+    return Session(
+        text(raw["session_id"]), optional_text(raw["original_time"]), messages
+    )

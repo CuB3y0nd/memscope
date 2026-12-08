@@ -21,7 +21,8 @@ from replay.memory.store import (
 from replay.model.answer import answer_question
 from replay.profile import PROFILE
 
-from benchmarks.inputs import History, TaskInput, read_workload, source_datetime
+from benchmarks.inputs.prepared import read_workload
+from benchmarks.inputs.schema import History, TaskInput, source_datetime
 
 
 def run(
@@ -41,7 +42,9 @@ def run(
     capture = TaskCapture(execution, session_id)
     try:
         question_date = (
-            source_datetime(task.original_time).date() if task.original_time else None
+            source_datetime(task.original_time).date()
+            if task.original_time
+            else None
         )
         with open_store(
             database, ollama, int(os.environ.get("QDRANT_PORT", "6333"))
@@ -52,7 +55,10 @@ def run(
             writes, added = ingest(store, collection, history, backend)
             hits = recall(store, history.history_id, task.question, writes)
             retrieval = backend.record_recall(
-                task.question, hits, session_id=session_id, run_id=capture.run_id
+                task.question,
+                hits,
+                session_id=session_id,
+                run_id=capture.run_id,
             )
             selected = hits[0] if hits else None
             slot: RecallSlot | None = (
@@ -136,7 +142,9 @@ def run(
 def main() -> None:
     """Read the prepared workload and flush capture after its task finishes."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", type=Path, help="Prepared input for one task.")
+    parser.add_argument(
+        "target", type=Path, help="Prepared input for one task."
+    )
     parser.add_argument(
         "--trace-output", type=Path, help="Save the local observation trace."
     )

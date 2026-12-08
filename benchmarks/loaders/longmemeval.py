@@ -1,15 +1,13 @@
 """Convert original LongMemEval histories without selecting by answer labels."""
 
-from ..inputs import (
+from benchmarks.inputs.json_fields import items, record, text
+from benchmarks.inputs.schema import (
     DatasetRef,
     History,
     Message,
     Session,
     TaskInput,
-    items,
-    record,
     source_datetime,
-    text,
 )
 
 
@@ -35,7 +33,9 @@ def load_history(dataset: DatasetRef, row: dict[str, object]) -> History:
             for position, turn in enumerate(map(record, items(turns)))
         )
         sessions.append(Session(original_id, text(date), messages))
-    sessions.sort(key=lambda session: source_datetime(text(session.original_time)))
+    sessions.sort(
+        key=lambda session: source_datetime(text(session.original_time))
+    )
     return History(dataset, question_id, tuple(sessions))
 
 
@@ -44,7 +44,8 @@ def load_task(history: History, row: dict[str, object]) -> TaskInput:
     asked_at = text(row["question_date"])
     cutoff = source_datetime(asked_at)
     prefix = tuple(
-        source_datetime(text(session.original_time)) for session in history.sessions
+        source_datetime(text(session.original_time))
+        for session in history.sessions
     )
     if cutoff in prefix:
         raise ValueError(

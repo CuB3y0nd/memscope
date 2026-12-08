@@ -15,7 +15,9 @@ class WireRequest(TypedDict):
     tool_results: list[ToolResult]
 
 
-def observe_request(request: Request, user_content: str | None = None) -> WireRequest:
+def observe_request(
+    request: Request, user_content: str | None = None
+) -> WireRequest:
     """Inspect the existing payload without consuming a streaming body.
 
     Args:

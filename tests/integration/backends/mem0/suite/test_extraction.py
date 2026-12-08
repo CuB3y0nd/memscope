@@ -11,9 +11,8 @@ from httpx import Client, MockTransport, Response
 from memscope import Collector
 from replay.memory.store import Memory
 
-from benchmarks.inputs import DatasetRef, History, Session, TaskInput
-
-from . import extraction
+from benchmarks.inputs.schema import DatasetRef, History, Session, TaskInput
+from suite import extraction
 
 
 def _workload() -> tuple[History, TaskInput]:
@@ -38,7 +37,9 @@ def test_preserves_completion_evidence_when_content_is_missing(
 ) -> None:
     """Keep completion evidence even when the model returns no text."""
     body = {"done_reason": "length", "message": {"content": None}, **counts}
-    with Client(transport=MockTransport(lambda _: Response(200, json=body))) as client:
+    with Client(
+        transport=MockTransport(lambda _: Response(200, json=body))
+    ) as client:
         store = SimpleNamespace(
             llm=SimpleNamespace(client=SimpleNamespace(_client=client))
         )
@@ -48,11 +49,16 @@ def test_preserves_completion_evidence_when_content_is_missing(
         summary = observed.summary()
         assert summary["finish"] == "length"
         assert summary["schema_valid"] is None
-        assert (summary["input_tokens"], summary["generated_tokens"]) == expected
+        assert (
+            summary["input_tokens"],
+            summary["generated_tokens"],
+        ) == expected
         assert not client.event_hooks["response"]
 
 
-def test_preserves_a_write_when_the_native_call_later_raises(tmp_path: Path) -> None:
+def test_preserves_a_write_when_the_native_call_later_raises(
+    tmp_path: Path,
+) -> None:
     """Retain a confirmed native write and propagate the original exception."""
     history, task = _workload()
     path = tmp_path / "report.json"
@@ -62,7 +68,11 @@ def test_preserves_a_write_when_the_native_call_later_raises(tmp_path: Path) -> 
         _store: Memory, _collection: str, sample: History, collector: Collector
     ) -> None:
         collector.offer(
-            {"kind": "mutation", "native_id": "written", "text": "Persisted fact"},
+            {
+                "kind": "mutation",
+                "native_id": "written",
+                "text": "Persisted fact",
+            },
             sample.sessions[0].session_id,
         )
         raise original_error
@@ -70,11 +80,15 @@ def test_preserves_a_write_when_the_native_call_later_raises(tmp_path: Path) -> 
     with (
         patch.object(extraction, "ingest", ingest),
         patch.object(
-            extraction, "observe_extraction_responses", return_value=nullcontext([])
+            extraction,
+            "observe_extraction_responses",
+            return_value=nullcontext([]),
         ),
         pytest.raises(RuntimeError) as raised,
     ):
-        extraction.probe_extraction(object(), "collection", history, task, {}, path)
+        extraction.probe_extraction(
+            object(), "collection", history, task, {}, path
+        )
 
     report = json.loads(path.read_text(encoding="utf-8"))
     assert raised.value is original_error
@@ -95,11 +109,15 @@ def test_retains_the_attempt_when_observer_setup_fails(tmp_path: Path) -> None:
     path = tmp_path / "report.json"
     with (
         patch.object(
-            extraction, "observe_extraction_responses", side_effect=KeyboardInterrupt
+            extraction,
+            "observe_extraction_responses",
+            side_effect=KeyboardInterrupt,
         ),
         pytest.raises(KeyboardInterrupt),
     ):
-        extraction.probe_extraction(object(), "collection", history, task, {}, path)
+        extraction.probe_extraction(
+            object(), "collection", history, task, {}, path
+        )
 
     report = json.loads(path.read_text(encoding="utf-8"))
     assert report["response_counts_match"] is False
@@ -122,7 +140,8 @@ def test_records_a_write_gap_and_continues_after_an_unobserved_reply(
         session_id = sample.sessions[0].session_id
         text = "x" * (64 * 1024) if session_id == "first" else "Observed fact"
         collector.offer(
-            {"kind": "mutation", "native_id": session_id, "text": text}, session_id
+            {"kind": "mutation", "native_id": session_id, "text": text},
+            session_id,
         )
         return {}, 1
 
@@ -136,7 +155,9 @@ def test_records_a_write_gap_and_continues_after_an_unobserved_reply(
         ),
         pytest.raises(ValueError, match="write observation coverage"),
     ):
-        extraction.probe_extraction(object(), "collection", history, task, {}, path)
+        extraction.probe_extraction(
+            object(), "collection", history, task, {}, path
+        )
 
     report = json.loads(path.read_text(encoding="utf-8"))
     assert report["capture_drained"] is True
