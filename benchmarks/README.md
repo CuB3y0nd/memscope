@@ -64,6 +64,25 @@ Before the replay, record the selected task, original turns, required facts and 
 
 Use Oracle for fast feedback on relevant sessions. S supplies the harder distractor setting. A task answer and a historical fault location are distinct claims. Use MemTraceBench annotations only for the executions they describe. A new native replay gets its own evidence and evaluation. Keep controlled CRUD, scope, retry, and deletion tests separate from natural workload statistics.
 
+### Review extraction evidence
+
+Before running a pinned task, use the original dataset to write one private criterion containing `source_locator` and `fact`. The locator identifies the original turn. For example, `8aef76bc/haystack_sessions/0/1` is the assistant turn about the newspaper vase in the pinned LongMemEval Oracle file. Include any speaker, time, or condition needed for the fact to be correct. Keep the criterion with the evaluator's files. [Model feasibility manifest](manifests/dev-model-feasibility.json)
+
+Save the replay trace and the Journal export from the same run. Run the review on the evaluator side with a private output location. [Save the trace and Journal export](../examples/reference-agent/README.md#verify-a-saved-trace)
+
+```sh
+umask 077
+uv run --no-project --no-env-file python -m benchmarks.evaluators.extraction_review \
+  TRACE_JSON JOURNAL_JSON CRITERION_JSON > REVIEW_JSON
+```
+
+Read `new_messages`, `response`, and `confirmed_writes` in the report. If you can verify the entire fact in the new messages, submit the corresponding review decision by rerunning the command with one of these options.
+
+- Use `--omitted` if the complete extraction reply leaves out the fact or a necessary qualifier. The report requires the reference ingestion mode of one add per prepared session, a single observed extraction, and confirmed delivery before recording an extraction omission.
+- Use `--candidate INDEX` for each record that supports the fact and its qualifiers. Repeat the option when several schema-valid candidates together support the fact. Use zero-based record IDs from the reply. The report requires each exact candidate text to appear in a confirmed write for the same source, session, and operation.
+
+Incomplete evidence or a candidate without a matching write leaves the finding inconclusive. The report records schema validity separately and links a reviewed result to the extraction event and any matching versions. This checks one fact and one session at a time. [Measured extraction controls](../docs/mem0-feasibility.md#review-extraction-evidence-against-a-held-fact)
+
 ## Compare Target configurations
 
 Use direct question answering as the control for a tool-enabled run. Freeze the eligible questions, original history prefixes, model, Mem0 configuration, retrieval policy, and independent scoring before comparison. Declare tool availability, authorization, and call limits as part of the tool-enabled Target configuration. Keep Benchmark sessions and questions verbatim. Report answer correctness separately from evidence of what Mem0 stored and recalled, what reached the model, and what the Worker actually did. Keep the results from each configuration separate from the official benchmark baseline. [Reference Agent design](../docs/reference-agent.md)

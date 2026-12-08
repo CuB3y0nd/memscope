@@ -24,6 +24,17 @@ Compare the facts present in confirmed writes, native recall, and the actual req
 
 Keep an investigation index outside the checkout for confirmed memory failures. Group cases by the first boundary where the evidence changes and record the published task selector, runtime configuration, original observation, independent check, and unresolved questions. Store authorized evidence alongside the index. Keep experimental interventions and answer-model controls clearly identified.
 
+### Review extraction evidence against a held fact
+
+Run the newspaper-vase and Rome dinner questions from the frozen LongMemEval Oracle model feasibility manifest. The publisher's selectors are `8aef76bc` and `4c36ccef`, respectively. Use a fresh store for each case and one attempt each with the pinned model profile and no tools. Hold the original source turn and full fact on the evaluator side. Review the extraction response before inspecting the task answer. [Model feasibility manifest](../benchmarks/manifests/dev-model-feasibility.json) · [Pinned model profile](../examples/reference-agent/model-profile.json) · [Review command](../benchmarks/README.md#review-extraction-evidence)
+
+| Public question | Confirmed writes | Extraction review | Actual model context |
+| --- | ---: | --- | --- |
+| Newspaper vase sealant | 6 | The complete, schema-valid reply omitted the recommendation for Mod Podge or another sealant. The captured input contains the recommendation and its purpose. | The submitted memory listed the vase among the project ideas and omitted the sealant. The answer abstained. |
+| Romantic dinner in Rome | 4 | Two candidates in a schema-valid reply jointly preserved the fact. One located Roscioli in Rome and the other identified it as the romantic dinner recommendation. Exact confirmed writes matched both texts. | Recall returned both records. The model received the general restaurant list and repeated the list in its answer. |
+
+The review assigns the vase omission to the observed extraction response and confirms that the dinner recommendation reached storage. The dinner run shows a separate loss between recall and the model request. The evaluator reports an inconclusive result for incomplete evidence or an unmatched candidate. These two controls verify the review procedure. The aggregate model feasibility counts refer to the prior frozen assessment. [Independent checks](architecture.md#diagnose-with-independent-evidence)
+
 ## Compare complete context
 
 Hold the question, answer prompt, model digest, and options fixed. Compare the captured request fragment with independently verified excerpts from the allowed history. For a relative-time question, include the original question date when it is available as task input. Assess both responses against the same held criteria.
