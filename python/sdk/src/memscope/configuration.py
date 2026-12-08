@@ -1,7 +1,6 @@
 """Load the deployment's credentials and qualified observation boundaries."""
 
 import json
-import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -51,7 +50,6 @@ class CaptureConfig:
 
         Args:
             path: Trusted JSON file supplied by the deployment. Defaults to
-                the launcher-provided MEMSCOPE_CAPTURE_CONFIG path or
                 memscope-capture.json in the working directory. Keep the file
                 readable only by the service processes that use its grants.
 
@@ -63,11 +61,7 @@ class CaptureConfig:
             ValueError: The file contains invalid or conflicting settings.
         """
         if path is None:
-            path = Path(
-                os.environ.get(
-                    "MEMSCOPE_CAPTURE_CONFIG", "memscope-capture.json"
-                )
-            )
+            path = Path("memscope-capture.json")
         raw: object = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(raw, dict) or set(raw) - {
             "journal_url",

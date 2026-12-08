@@ -2,12 +2,12 @@
 //!
 //! Both transports use the same Core for authorization and evidence queries.
 
-mod configuration;
 mod http;
 mod mcp;
 
 use std::env;
 use std::net::SocketAddr;
+use std::path::Path;
 
 use axum::Router;
 use axum::http::{HeaderMap, HeaderValue, header};
@@ -15,22 +15,26 @@ use memscope_core::Journal;
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 
+use crate::deployment;
+
 /// Open the Journal with its configured source grants and serve the local Workbench.
 ///
 /// # Errors
 ///
 /// Returns an error for invalid configuration, a non-loopback listen address,
 /// or a failure to open the Journal or serve the listener.
-pub(crate) async fn serve() -> Result<(), Box<dyn std::error::Error>> {
-    let address: SocketAddr = env::var("MEMSCOPE_LISTEN")
-        .unwrap_or_else(|_| "127.0.0.1:5700".to_owned())
-        .parse()?;
+pub(crate) async fn serve(
+    address: SocketAddr,
+    web_dir: &Path,
+    capture_config: &Path,
+    native_write_registration: Option<&Path>,
+) -> Result<(), Box<dyn std::error::Error>> {
     if !address.ip().is_loopback() {
         return Err("the local workbench requires a loopback listen address".into());
     }
     let journal = Journal::open(
         &env::var("DATABASE_URL")?,
-        configuration::capture_sources()?,
+        deployment::capture_sources(capture_config, native_write_registration)?,
         env::var("MEMSCOPE_READ_TOKEN")?,
     )
     .await?;
@@ -43,9 +47,7 @@ pub(crate) async fn serve() -> Result<(), Box<dyn std::error::Error>> {
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
         ))
-        .fallback_service(ServeDir::new(
-            env::var("MEMSCOPE_WEB_DIR").unwrap_or_else(|_| "web/dist".to_owned()),
-        ));
+        .fallback_service(ServeDir::new(web_dir));
     eprintln!("MemScope listening on http://{local_address}");
     axum::serve(listener, app).await?;
     Ok(())

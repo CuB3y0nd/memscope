@@ -4,6 +4,8 @@ set -euo pipefail
 umask 077
 
 cd "$(dirname "$0")/../../.."
+repository=$PWD
+python_version=$(<.python-version)
 if [[ "${1:-}" == --continued-delivery && ( $# -ne 2 || ! -f $2 ) ]]; then
     printf 'Usage: %s --continued-delivery PREPARED_INPUT\n' "$0" >&2
     exit 2
@@ -30,6 +32,7 @@ cleanup() {
     "${compose[@]}" down --volumes
     rm -f -- "$MEMSCOPE_POSTGRES_PASSWORD_FILE" "$scratch/server.log" \
         "$scratch/memscope-capture.json" \
+        "$scratch/memscope-native-write.json" "$scratch/recreated-registration.json" \
         "$scratch/compose.log"
     rmdir -- "$scratch"
 }
@@ -38,8 +41,8 @@ trap 'exit 143' TERM
 trap 'exit 130' INT
 
 export MEMSCOPE_READ_TOKEN="$(openssl rand -hex 18)"
-export MEMSCOPE_CAPTURE_CONFIG="$scratch/memscope-capture.json"
-uv run --no-project --no-env-file python - "$MEMSCOPE_CAPTURE_CONFIG" <<'PY'
+capture_file="$scratch/memscope-capture.json"
+uv run --no-project --no-env-file python - "$capture_file" <<'PY'
 import json
 import secrets
 import sys
@@ -57,7 +60,6 @@ Path(sys.argv[1]).write_text(json.dumps({
     },
 }), encoding="utf-8")
 PY
-unset MEMSCOPE_NATIVE_WRITE_SCOPE MEMSCOPE_NATIVE_WRITE_LIFECYCLE
 
 start_postgres() {
     local attempt output
@@ -79,9 +81,11 @@ start_postgres() {
 
 start_server() {
     local database=$1
+    shift
     local attempt url
-    DATABASE_URL="$database_base/$database" MEMSCOPE_LISTEN=127.0.0.1:0 \
-        target/debug/memscope serve >"$scratch/server.log" 2>&1 &
+    DATABASE_URL="$database_base/$database" \
+        target/debug/memscope serve --listen 127.0.0.1:0 --capture-config "$capture_file" \
+        "$@" >"$scratch/server.log" 2>&1 &
     server_pid=$!
     for ((attempt = 0; attempt < 100; attempt++)); do
         url=$(awk '/^MemScope listening on / { print $4; exit }' "$scratch/server.log")
@@ -98,11 +102,13 @@ start_server() {
     return 1
 }
 
-run_smoke() {
+run_smoke() (
     local module=$1
     shift
-    (cd tests/integration/journal && uv run --no-project --no-env-file python -m "cases.$module" "$@")
-}
+    cd "$scratch"
+    PYTHONPATH="$repository/tests/integration/journal${PYTHONPATH:+:$PYTHONPATH}" \
+        uv run --no-project --no-env-file --python "$python_version" python -m "cases.$module" "$@"
+)
 
 # Use the same workspace feature set for the server and the rebuild test.
 cargo build --locked --workspace
@@ -119,11 +125,15 @@ if [[ "${1:-}" == --continued-delivery ]]; then
     curl --noproxy '*' --fail --silent --output /dev/null \
         --retry-all-errors --retry 20 --retry-delay 1 --max-time 2 \
         "http://127.0.0.1:$QDRANT_PORT/readyz"
-    env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
-        MEM0_TELEMETRY=false PYTHONOPTIMIZE=0 \
-        PYTHONPATH="$PWD/tests/integration/journal:$PWD/examples/reference-agent:$PWD" \
-        uv run --project examples/reference-agent --locked --no-env-file \
-        python -m cases.ingest.continued_delivery "$2"
+    input=$(realpath -- "$2")
+    (
+        cd "$scratch"
+        env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
+            MEM0_TELEMETRY=false PYTHONOPTIMIZE=0 \
+            PYTHONPATH="$repository/tests/integration/journal:$repository/examples/reference-agent:$repository" \
+            uv run --project "$repository/examples/reference-agent" --locked --no-env-file \
+            python -m cases.ingest.continued_delivery "$input"
+    )
     exit
 fi
 run_smoke ingest.observations
@@ -148,18 +158,32 @@ run_smoke queries.timeline
 stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope transitions
-MEMSCOPE_NATIVE_WRITE_SCOPE=version-collection \
-    MEMSCOPE_NATIVE_WRITE_LIFECYCLE=ef4265da-b1e2-4aaa-9a40-1282407545b1 \
-    start_server transitions
-run_smoke ingest.transitions
+registration="$scratch/memscope-native-write.json"
+target/debug/memscope native-write-scope prepare version-collection --output "$registration"
+if target/debug/memscope native-write-scope prepare version-collection --output "$registration" 2>/dev/null; then
+    printf '%s\n' 'An existing native write registration was overwritten.' >&2
+    exit 1
+fi
+start_server transitions --native-write-registration "$registration"
+run_smoke ingest.transitions "$registration"
 if [[ "${1:-}" == --browser ]]; then
     MEMSCOPE_TEST_TRANSITION=1 pnpm --dir web test:e2e --grep 'verified previous version'
 fi
 stop_server
 
-if MEMSCOPE_NATIVE_WRITE_SCOPE=version-collection \
-    MEMSCOPE_NATIVE_WRITE_LIFECYCLE=ef4265da-b1e2-4aaa-9a40-1282407545b1 \
-    start_server memscope >/dev/null; then
+start_server transitions --native-write-registration "$registration"
+stop_server
+
+recreated="$scratch/recreated-registration.json"
+target/debug/memscope native-write-scope prepare version-collection --output "$recreated"
+if start_server transitions --native-write-registration "$recreated" >/dev/null; then
+    printf '%s\n' 'The Journal unexpectedly accepted a recreated native scope.' >&2
+    exit 1
+fi
+grep -Fq 'observation sources do not match the local Journal' "$scratch/server.log"
+stop_server
+
+if start_server memscope --native-write-registration "$registration" >/dev/null; then
     printf '%s\n' 'An existing ordinary Journal unexpectedly accepted a new write scope.' >&2
     exit 1
 fi

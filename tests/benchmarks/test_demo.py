@@ -67,7 +67,6 @@ for argument in "$@"; do
             [[ -f "$capture_path" ]]
             capture_mounted=1
             ;;
-        MEMSCOPE_CAPTURE_CONFIG*) exit 99 ;;
         type=bind,source=*,target=/output)
             trace_dir=${argument#type=bind,source=}
             trace_dir=${trace_dir%,target=/output}
@@ -86,7 +85,7 @@ exit "$TEST_TARGET_STATUS"
     server.parent.mkdir(parents=True)
     executable(
         server,
-        '[[ -r memscope-capture.json && -z "${MEMSCOPE_CAPTURE_CONFIG:-}" ]]\n'
+        '[[ -r memscope-capture.json && "$*" == "serve --listen 127.0.0.1:5700 --web-dir "* ]]\n'
         'while [[ ! -f "$TEST_DIRECTORY/target-finished" ]]; do sleep 0.02; done\n',
     )
     scratch = tmp_path / "scratch"

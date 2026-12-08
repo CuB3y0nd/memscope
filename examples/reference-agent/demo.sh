@@ -135,12 +135,11 @@ database_address=$(compose port postgres 5432)
 qdrant_address=$(compose port qdrant 6333)
 export DATABASE_URL="postgresql://memscope:$database_password@$database_address/memscope"
 export MEMSCOPE_READ_TOKEN="${MEMSCOPE_READ_TOKEN:-$(openssl rand -hex 18)}"
-export MEMSCOPE_LISTEN="127.0.0.1:$port"
-export MEMSCOPE_URL="http://$MEMSCOPE_LISTEN"
+listen="127.0.0.1:$port"
+journal_url="http://$listen"
 capture_file="$scratch/memscope-capture.json"
 uv run --no-project --no-env-file python examples/reference-agent/tools/provision_capture.py \
-    "$capture_file" "$MEMSCOPE_URL" "$project"
-export MEMSCOPE_WEB_DIR="$repository/web/dist"
+    "$capture_file" "$journal_url" "$project"
 export OLLAMA_URL="$ollama_url"
 export QDRANT_PORT="${qdrant_address##*:}"
 
@@ -152,11 +151,11 @@ wait_http() {
 wait_http "http://$qdrant_address/readyz"
 (
     cd "$scratch"
-    unset MEMSCOPE_CAPTURE_CONFIG
-    exec "$repository/target/debug/memscope" serve
+    exec "$repository/target/debug/memscope" serve \
+        --listen "$listen" --web-dir "$repository/web/dist"
 ) >"$scratch/server.log" 2>&1 &
 server_pid=$!
-if ! wait_http "$MEMSCOPE_URL/v1/health" || ! kill -0 "$server_pid" 2>/dev/null; then
+if ! wait_http "$journal_url/v1/health" || ! kill -0 "$server_pid" 2>/dev/null; then
     cat "$scratch/server.log" >&2
     exit 1
 fi
@@ -238,6 +237,6 @@ if (( trace_status != 0 )); then
     exit "$trace_status"
 fi
 
-printf 'Open %s and enter this read token.\n%s\n' "$MEMSCOPE_URL" "$MEMSCOPE_READ_TOKEN"
+printf 'Open %s and enter this read token.\n%s\n' "$journal_url" "$MEMSCOPE_READ_TOKEN"
 printf 'Press Ctrl+C to stop the demo and discard its temporary data.\n'
 wait "$server_pid"

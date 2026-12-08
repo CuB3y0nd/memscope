@@ -4,7 +4,7 @@ This reference covers the local development preview. The HTTP API uses `/v1` and
 
 ## Register capture sources
 
-Each local Journal database serves one Target and one execution environment. The Journal and Python SDK read the deployment-owned `memscope-capture.json` in their working directory by default. A launcher can set `MEMSCOPE_CAPTURE_CONFIG` to select a different path. The reference launcher generates the private file and mounts it read-only into the Target. The Journal binds the two identities on first start and checks them again on reopening. [Reference launcher](../examples/reference-agent/demo.sh)
+Each local Journal database serves one Target and one execution environment. The Journal and Python SDK read the deployment-owned `memscope-capture.json` in their working directory by default. For a custom path, pass `memscope serve --capture-config FILE` or `CaptureConfig.load(path)` at the corresponding entry point. The reference launcher generates the private file and mounts it read-only into the Target. The Journal binds the two identities on first start and checks them again on reopening. [Reference launcher](../examples/reference-agent/demo.sh)
 
 | Capture file field | Purpose |
 | --- | --- |
@@ -15,13 +15,32 @@ Each local Journal database serves one Target and one execution environment. The
 
 Keep the capture file readable only by processes that need its ingest credentials. Set `MEMSCOPE_READ_TOKEN` separately on the Journal for investigation. Keep storage credentials, read access, and native write authority outside the capture file.
 
+### Choose deployment settings
+
+The benchmark launcher provisions the temporary database and credentials and uses loopback defaults. Use these settings when deploying the Journal directly or changing a benchmark runtime.
+
+| Where | Settings |
+| --- | --- |
+| Journal startup | `memscope serve` listens on `127.0.0.1:5700` and serves `web/dist`. Use `--listen` and `--web-dir` for different local values. |
+| Journal credentials | Supply `DATABASE_URL` and `MEMSCOPE_READ_TOKEN` from the deployment's secret configuration. The benchmark launcher supplies these automatically. |
+| Reference replay overrides | The optional root `.env` selects the Workbench, PostgreSQL, and Qdrant ports and the local Ollama URL. The launcher passes the discovered native endpoints and the capture file to the Target. |
+
+[Reference replay instructions](../examples/reference-agent/README.md#run-a-case)
+
 Use distinct source identities of 1 to 128 ASCII letters, digits, hyphens, or underscores. Supply distinct bearer credentials with at least 24 printable non-space ASCII characters. Core assigns the reporting source from the ingest credential and rejects a batch if any event falls outside that grant. The local read credential covers both sources in its database. Project-level, per-run, and content grants belong to the broader authorization design. [MVP roadmap](roadmap.md)
 
 The reference deployment supplies the Mem0 profile automatically. The reference adapter matches it to the installed release and materialized storage and provider configuration without calling Mem0. It reports the matched observation boundaries in the local trace. `GET /v1/sources` and the MCP `list_sources` tool show the authorized deployment registration without credentials. They describe the approved configuration. Use recorded events and resolved references to establish the evidence available for a particular task. A profile describes observation of existing calls. Side-effect-free native reads, active execution, and repair require their own qualification. [Source grants](../crates/memscope-core/src/sources.rs) · [Capability model](architecture.md#capture-evidence-during-existing-target-operations)
 
 ### Register an isolated native write scope
 
-For the qualified isolated writer, configure `MEMSCOPE_NATIVE_WRITE_SCOPE` and `MEMSCOPE_NATIVE_WRITE_LIFECYCLE` on the Journal process before its first start. The deployment must enforce one writer, bind the credential to that writer, and qualify the adapter's completed native positions. The lifecycle is a UUID for one incarnation of the native scope. Both values stay bound to that Journal and Backend Adapter when the service reopens. Use a fresh Journal and lifecycle for a recreated scope. Leave both unset for ordinary observation.
+For an isolated writer that has passed qualification, prepare its registration before the dedicated Journal's first start. Substitute the actual native scope for `COLLECTION`.
+
+```sh
+memscope native-write-scope prepare COLLECTION
+memscope serve --native-write-registration memscope-native-write.json
+```
+
+The prepare command generates the lifecycle ID and creates a new `memscope-native-write.json`. It rejects an existing file. The deployment must enforce one writer, bind the credential to that writer, and qualify its completed native positions. Keep the registration with the Journal and pass its scope and lifecycle to the qualified adapter through trusted deployment configuration. Reuse the same registration when restarting that Journal. If the native scope is recreated, prepare a fresh registration and use a fresh Journal. Ordinary observation starts with `memscope serve`.
 
 A confirmed mutation from this scope can carry `native_write` with `native_scope`, `scope_lifecycle`, and the completed `position` as a canonical unsigned decimal string. Use an actual `operation_id` and session. For a directly identified update, `previous` contains the predecessor's source-local `event_id`, its native `position`, and the exact `text` returned by the native operation's existing pre-state read. The adapter must have evidence that the referenced write supplied that pre-state. If a missed write, deletion, or reused identity makes continuity uncertain, omit `previous`. The exact historical query resolves the claim when both writes are available. Core requires the same source, native record, scope and lifecycle, matching before text and position, and no observed intermediate native write. A mismatch or unavailable reference leaves the write readable with its relationship unresolved. [Native validation controls](mem0-capture.md#verify-a-direct-version-transition)
 

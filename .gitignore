@@ -15,6 +15,7 @@ __pycache__/
 !/.env.example
 postgres-password
 memscope-capture.json
+memscope-native-write.json
 
 *.sqlite
 *.sqlite-*

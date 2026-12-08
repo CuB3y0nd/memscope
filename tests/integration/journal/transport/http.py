@@ -11,9 +11,7 @@ from pathlib import Path
 from typing import Any
 
 BASE_URL = os.environ.get("MEMSCOPE_URL", "http://127.0.0.1:5700")
-CAPTURE = json.loads(
-    Path(os.environ["MEMSCOPE_CAPTURE_CONFIG"]).read_text(encoding="utf-8")
-)
+CAPTURE = json.loads(Path("memscope-capture.json").read_text(encoding="utf-8"))
 INGEST_TOKEN = CAPTURE["backend"]["ingest_token"]
 EXECUTION_TOKEN = CAPTURE["execution"]["ingest_token"]
 READ_TOKEN = os.environ["MEMSCOPE_READ_TOKEN"]

@@ -1,13 +1,16 @@
 //! Validation of native evidence for direct version transitions.
 
 use memscope_protocol::NativeWrite;
+use serde::{Deserialize, Serialize};
 
-use crate::MAX_CAPTURED_CONTENT_BYTES;
+use crate::{Error, MAX_CAPTURED_CONTENT_BYTES};
 
 /// Approved scope of a qualified single-writer integration.
 ///
 /// Register it only for a dedicated Journal whose deployment enforces one
 /// writer and whose native commit positions have been qualified.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct NativeWriteScope {
     /// Backend-defined scope of the isolated writer.
     pub native_scope: String,
@@ -16,6 +19,27 @@ pub struct NativeWriteScope {
 }
 
 impl NativeWriteScope {
+    /// Allocate a fresh lifecycle for a previously qualified isolated scope.
+    ///
+    /// Persist this registration and reuse it across Journal restarts while
+    /// the native scope remains the same. Preparing it grants no authority
+    /// until the Journal opens with the registration.
+    ///
+    /// # Errors
+    /// Rejects a scope whose identifier cannot be used in native evidence.
+    pub fn prepare(native_scope: String) -> Result<Self, Error> {
+        let registration = Self {
+            native_scope,
+            scope_lifecycle: uuid::Builder::from_random_bytes(rand::random())
+                .into_uuid()
+                .to_string(),
+        };
+        if !registration.valid() {
+            return Err(Error::InvalidSource);
+        }
+        Ok(registration)
+    }
+
     /// Check format and length before the registration is persisted.
     pub(crate) fn valid(&self) -> bool {
         (1..=128).contains(&self.native_scope.len())

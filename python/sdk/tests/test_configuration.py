@@ -51,8 +51,7 @@ class CaptureConfigurationTests(unittest.TestCase):
             )
             with chdir(scratch), patch.dict(os.environ, clear=True):
                 config = CaptureConfig.load()
-            with patch.dict(os.environ, {"MEMSCOPE_CAPTURE_CONFIG": str(path)}):
-                self.assertEqual(CaptureConfig.load(), config)
+            self.assertEqual(CaptureConfig.load(path), config)
         self.assertEqual(
             (config.backend.id, config.execution.id), ("memory", "agent")
         )

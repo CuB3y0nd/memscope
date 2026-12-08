@@ -1,6 +1,7 @@
 //! MemScope executable.
 
 mod cli;
+mod deployment;
 mod fixture;
 mod transport;
 

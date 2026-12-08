@@ -17,7 +17,7 @@ fn advertises_the_public_commands_and_binary_version() {
     assert!(output.stderr.is_empty());
     let help = String::from_utf8(output.stdout).expect("help text");
     assert!(help.contains("Usage: memscope"));
-    for command in ["serve", "memory", "snapshot"] {
+    for command in ["serve", "memory", "snapshot", "native-write-scope"] {
         assert!(help.contains(command));
     }
 
@@ -27,6 +27,18 @@ fn advertises_the_public_commands_and_binary_version() {
         output.stdout,
         format!("memscope {}\n", env!("CARGO_PKG_VERSION")).as_bytes()
     );
+}
+
+#[test]
+fn shows_local_deployment_options_without_opening_the_journal() {
+    let output = invoke(&["serve", "--help"]);
+    assert!(output.status.success());
+    let help = String::from_utf8(output.stdout).expect("serve help");
+    assert!(help.contains("--listen"));
+    assert!(help.contains("--web-dir"));
+    assert!(help.contains("--capture-config"));
+    assert!(help.contains("--native-write-registration"));
+    assert!(help.contains("127.0.0.1:5700"));
 }
 
 #[test]

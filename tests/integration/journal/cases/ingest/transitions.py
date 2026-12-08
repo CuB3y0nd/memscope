@@ -4,6 +4,7 @@ import copy
 import json
 import sys
 import uuid
+from pathlib import Path
 
 from transport.http import (
     EXECUTION_TOKEN,
@@ -19,7 +20,7 @@ from transport.http import (
 from cases.queries.mcp import inspect_request, rpc
 
 
-def qualified_write(index: int) -> WireObject:
+def fixture_write(index: int) -> WireObject:
     """Load an immutable example shared with the browser acceptance test."""
     return copy.deepcopy(
         json.loads(FIXTURE.with_name("version-transitions.json").read_text())[
@@ -30,11 +31,20 @@ def qualified_write(index: int) -> WireObject:
 
 def check_denied() -> None:
     """An ordinary registered Backend Adapter cannot submit native position evidence."""
-    request("events", 401, token=INGEST_TOKEN, events=[qualified_write(0)])
+    request("events", 401, token=INGEST_TOKEN, events=[fixture_write(0)])
 
 
-def check_transitions() -> None:
+def check_transitions(registration_path: Path) -> None:
     """Verify late binding and withhold links whose predecessor evidence conflicts."""
+    registration = json.loads(registration_path.read_text(encoding="utf-8"))
+    assert registration["native_scope"] == "version-collection"
+    assert uuid.UUID(registration["scope_lifecycle"]).version == 4
+
+    def qualified_write(index: int) -> WireObject:
+        event = fixture_write(index)
+        event["payload"]["native_write"].update(registration)
+        return event
+
     before = qualified_write(0)
     after = qualified_write(1)
     request("events", 401, token=EXECUTION_TOKEN, events=[after])
@@ -131,4 +141,7 @@ def check_transitions() -> None:
 
 
 if __name__ == "__main__":
-    check_denied() if sys.argv[1:] == ["denied"] else check_transitions()
+    if sys.argv[1] == "denied":
+        check_denied()
+    else:
+        check_transitions(Path(sys.argv[1]))
