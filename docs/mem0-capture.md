@@ -64,7 +64,11 @@ The rebuild test uses the shared contract fixtures and compares the retained evi
 
 ## Check uncertain current state
 
-The replay confirms writes and lacks a trusted native order or current baseline. The workbench displays **Unknown** on the exact historical version page. The isolated test sent two versions in both arrival orders and verified each by ID. It also tested identical text from separate writes, a retry of the original event, and a version older than the most recent 100. Rebuilding the version projection preserved the current-state result. [Current-state fields](journal-contract.md#journal-api)
+Benchmark session order describes when the Target receives the source conversation. Native write order describes when the backend commits changes to a particular record. The Journal's receipt order tells you when MemScope learned about each change. Use the recorded recall and context links to establish which version a task actually saw. [Current-state fields](journal-contract.md#journal-api)
+
+The Workbench displays **Unknown** when the Journal lacks sufficient native evidence. A verified native snapshot can establish state as of its capture boundary. To advance that state, verify later commits within the same backend scope and lifecycle and account for gaps. The Journal tests send two versions in both arrival orders, verify each by its exact ID, and preserve the uncertainty after rebuilding. [Immutable history ADR](adr/0002-store-immutable-observed-history.md) · [Current-state tests](../tests/integration/journal/cases/queries/observed_head.py)
+
+Use `./scripts/check mem0` to compare Qdrant's completed operation IDs with a point's versions in a disposable single-shard, single-replica collection. The scored query reads the versions from the create and update receipts, and the updated version survives a Qdrant restart. The unscored request returns zero for both versions in this configuration. The completed delete receipt follows the update and native readback confirms the point is absent. This verifies an ordering signal for the tested Qdrant scope. SQLite history has its own commit boundary. The reference SDK records completed mutations and the Journal has no verified baseline or ordering evidence for its current-state query. [Native control reports](../tests/integration/backends/mem0/README.md#run-the-controls) · [Qdrant write API](https://api.qdrant.tech/master/api-reference/points/upsert-points)
 
 ## Verify an MCP read
 

@@ -24,8 +24,8 @@ The command reports each phase and prints the results directory. The default is 
 ```
 
 - `capture.json` records the confirmed write, valid empty extraction, truncated extraction, recall with a full capture queue, and native deletion followed by a history-write error.
-- `update.json` records the exact native ID, retained scope, and the creation and update observations. The check compares the observed timestamps to native readback.
-- `delete.json` confirms that the updated text was recalled after restarting Qdrant and that native deletion removed the point.
+- `update.json` records the exact native ID, retained scope, and the creation and update observations. The check compares the observed timestamps to native readback and compares the Qdrant completion IDs with the version reported by scored and unscored queries.
+- `delete.json` confirms that the updated text and point version survive a Qdrant restart. It checks that the completed deletion's operation ID follows the update in the same single-shard collection, and confirms the point is absent.
 - `verify.json` confirms that the point stays absent after a second restart, the ordered SQLite history is intact, and another scope's record remains available.
 - `reset.json` checks two scopes in one disposable Mem0 instance and a separate control instance. It verifies the removal of the old Qdrant points, SQLite history and recent messages, empty recall after reopening, and recall of a fresh write. An injected collection deletion failure checks which native state has already changed.
 - `retention.json` records the ten retained turns after twelve separate writes and after one batch of twelve. It checks the retained data after reopening SQLite and confirms that another scope keeps its own turn and an unused scope returns no turns. For the batch, the report records whether the retained turns match the latest ten in order.

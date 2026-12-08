@@ -11,7 +11,12 @@ from replay.memory.deletions import observe_deletion
 from replay.memory.store import Memory, recall
 from replay.memory.writes import observe_writes
 
-from benchmarks.inputs.json_fields import items, record, text
+from benchmarks.inputs.json_fields import integer, items, record, text
+from suite.vector_order import (
+    completed_positions,
+    observe_receipts,
+    point_versions,
+)
 
 HISTORY = "control-history"
 OTHER_HISTORY = "other-history"
@@ -109,6 +114,10 @@ def delete_with_history_failure(
 
 def run(store: Memory, stage: str, identities: Path) -> dict[str, object]:
     """Verify the native operation for this phase and preserve IDs across restarts."""
+    client = store.vector_store.client
+    collection = store.vector_store.collection_name
+    parameters = client.get_collection(collection).config.params
+    assert parameters.shard_number == parameters.replication_factor == 1
     if stage == "update":
         control_id = add_record(store, CONTROL, OTHER_HISTORY)
         observations: list[dict[str, object]] = []
@@ -122,20 +131,33 @@ def run(store: Memory, stage: str, identities: Path) -> dict[str, object]:
         collector = Collector(receive)
         writes: dict[str, tuple[str, str]] = {}
         try:
-            with observe_writes(
-                store.vector_store.client,
-                store.vector_store.collection_name,
-                collector,
-                writes,
-                "native-session",
+            with (
+                observe_receipts(client, "upsert") as receipts,
+                observe_writes(
+                    client, collection, collector, writes, "native-session"
+                ),
             ):
                 native_id = add_record(store, ORIGINAL, HISTORY)
+                created_position, created_unscored = point_versions(
+                    client, collection, native_id
+                )
                 before = record(store.get(native_id))
                 assert before["memory"] == ORIGINAL
                 assert history_events(store, native_id) == ["ADD"]
                 store.update(native_id, text=UPDATED)
         finally:
             assert collector.close()
+        create_operation, update_operation = completed_positions(receipts)
+        updated_position, updated_unscored = point_versions(
+            client, collection, native_id
+        )
+        assert (
+            create_operation
+            == created_position
+            < updated_position
+            == update_operation
+        )
+        assert created_unscored == updated_unscored == 0 < created_position
         point = store.vector_store.get(native_id)
         assert point is not None
         assert point.payload["data"] == UPDATED
@@ -156,7 +178,13 @@ def run(store: Memory, stage: str, identities: Path) -> dict[str, object]:
         assert point.payload["updated_at"] != before["updated_at"]
 
         identities.write_text(
-            json.dumps({"native": native_id, "control": control_id}),
+            json.dumps(
+                {
+                    "native": native_id,
+                    "control": control_id,
+                    "update_position": updated_position,
+                }
+            ),
             encoding="utf-8",
         )
         return {
@@ -164,6 +192,18 @@ def run(store: Memory, stage: str, identities: Path) -> dict[str, object]:
             "sqlite_events": history_events(store, native_id),
             "scope_retained": True,
             "observations": observations,
+            "qdrant_operation_ids": {
+                "create": create_operation,
+                "update": update_operation,
+            },
+            "qdrant_point_versions": {
+                "created": created_position,
+                "updated": updated_position,
+            },
+            "qdrant_unscored_versions": {
+                "created": created_unscored,
+                "updated": updated_unscored,
+            },
         }
 
     ids = record(json.loads(identities.read_text(encoding="utf-8")))
@@ -187,12 +227,21 @@ def run(store: Memory, stage: str, identities: Path) -> dict[str, object]:
     hits = recall(store, HISTORY, QUESTION, {})
 
     deletion: dict[str, object] = {}
+    vector_evidence: dict[str, object] = {}
     if stage == "delete":
         assert [(hit["native_id"], hit["text"]) for hit in hits] == [
             (native_id, UPDATED)
         ]
         assert history_events(store, native_id) == ["ADD", "UPDATE"]
-        with deletion_observations(store, native_id) as observations:
+        updated_position, unscored = point_versions(
+            client, collection, native_id
+        )
+        assert updated_position == integer(ids["update_position"])
+        assert unscored == 0 < updated_position
+        with (
+            observe_receipts(client, "delete") as receipts,
+            deletion_observations(store, native_id) as observations,
+        ):
             store.delete(native_id)
             try:
                 store.delete(native_id)
@@ -200,6 +249,12 @@ def run(store: Memory, stage: str, identities: Path) -> dict[str, object]:
                 pass
             else:
                 raise AssertionError("Deleting the missing record should fail")
+        (delete_operation,) = completed_positions(receipts)
+        assert updated_position < delete_operation
+        vector_evidence = {
+            "qdrant_point_version_after_restart": updated_position,
+            "qdrant_delete_operation_id": delete_operation,
+        }
         [deletion] = observations
         assert deletion["payload"] == {
             "kind": "mutation",
@@ -218,5 +273,6 @@ def run(store: Memory, stage: str, identities: Path) -> dict[str, object]:
         "point_absent": True,
         "other_scope_retained": True,
         "wrong_user_excluded": True,
+        **vector_evidence,
         **({"observation": deletion} if deletion else {}),
     }
