@@ -31,8 +31,6 @@ Use HaluMem memory-point and update annotations, STALE probe definitions, and Lo
 3. Split permitted task input from the independent evaluation files before launching. Give the Target and Analyst only authorized prepared data and opaque execution identifiers. Keep raw files, label directories, and reversible source mappings outside their environments. Adjudicate without seeing the evaluated Analyst output. Record any differences from the publisher's official workload or evaluator.
 4. Use the same Reference Target, Mem0 integration, and observation paths across historical inputs. Run original history without generating replacement replies. For independent QA, restore each task from the appropriate quiescent native baseline. Reuse a baseline only when the input cutoff, mapping, batching, scope, models and prompts, backend and index configuration, artifact identity, and authorization still match. Each writable task or experiment attempt starts independently. For interactive workloads, write permitted real feedback back into each isolated branch as the task protocol specifies and preserve that branch across rounds.
 
-The planned Memory Debugging Case Suite is a lightweight development and evaluation index. Record the pinned source and allowed cutoff, actual run or offline import, independent specification and validation references, and outcome. An annotation identifies a confirmed fault, its applicable categories, and acceptable evidence-backed causes if known. Retain local evidence for a confirmed case under `benchmarks/results/cases/` and use a primary fault category to organize it. In a shared report, cite the permitted source selector and tested configuration so readers can download and reproduce the input. The Journal and Runner remain the source of observed events and native artifacts. The case index and labels stay out of production schemas, the SDK and Memory IR. [Architecture](architecture.md#reference-target-and-benchmark-workloads) · [ADR 0005](adr/0005-keep-target-rules-out-of-core.md)
-
 ## Classify the recorded result
 
 1. Check that the Target received the intended input, used the declared configuration, and executed the expected operations. Reproduce and fix any in-scope setup or implementation defect before using the run as fault evidence.
@@ -48,6 +46,19 @@ The planned Memory Debugging Case Suite is a lightweight development and evaluat
 | Unknown | Available evidence cannot establish an outcome or reliably distinguish the cause. |
 
 For example, when the Target gives the wrong count, compare the original facts with the actual extraction response, the committed text, and the model request. If the committed text contains a total that contradicts the independently checked facts, record an integrity violation even if the final answer comes out right. If the request contains all required facts, inspect it for competing or missing memory. A matched complete-context control can help distinguish a memory fault from reasoning or tool execution. Propose a Patch only for an independently supported memory problem. Use compatibility fixes or controlled experiments for other questions, with prompts, model choice, and ingestion changes recorded as separate configurations. Record a separate answer assessment using a named independent method, its version, and uncertainty. [Extraction and recall review procedure](../benchmarks/README.md#interpret-the-evidence)
+
+## Record a reviewed case
+
+Keep the Memory Debugging Case Suite in the ignored `benchmarks/results/cases/` directory. Place each confirmed fault under its primary category and link any additional supported categories. Create a category directory when it has evidence to hold.
+
+| Directory | Evidence to record |
+| --- | --- |
+| `memory-integrity-violations/` | The original input, the actual stored representation, and the first observed loss or distortion of meaning, qualifiers, attribution, or trust. |
+| `memory-evolution-errors/` | The entity and effective scope, the expected state transition, and the observed native operations. |
+| `memory-utilization-errors/` | The relevant stored state, native recall in order, and what the model actually received. |
+| `cumulative-behavioral-drift/` | The successive real writes and effects of feedback under a fixed independent criterion and a matched control. |
+
+Record the permitted source selector and cutoff, tested configuration, actual run or offline import, independent criterion, and the first supported divergence. Link the Journal evidence, native artifacts, and any controls. Record a supported cause or mark it unknown. Keep experimental controls, non-memory outcomes, and retired workload evidence identifiable in the local index. Publish the reproducible source selector and configuration with the assessment. Keep private run IDs, labels, and artifacts with the local evidence. The index stays in the development and evaluation layer. [Architecture](architecture.md#reference-target-and-benchmark-workloads) · [ADR 0005](adr/0005-keep-target-rules-out-of-core.md)
 
 ## Freeze and evaluate two sets
 

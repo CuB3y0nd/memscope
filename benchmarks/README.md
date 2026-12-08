@@ -54,7 +54,7 @@ Before the replay, record the selected task, original turns, required facts and 
 2. Check each required fact against the native recall slots and the fragment actually sent in the model request.
 3. Check the output contract and assess the answer against the independently held reference. Record the method, version, and uncertainty. Mark a judgment inconclusive when its required evidence is unavailable.
 
-Assign a scoped outcome from the actual recorded evidence, and report a separate answer assessment. Keep controlled CRUD, scope, retry, and deletion tests separate from natural workload statistics. [Case classification](../docs/benchmark-evaluation.md#classify-the-recorded-result)
+Assign a scoped outcome from the actual recorded evidence, and report a separate answer assessment. File confirmed faults by category in the ignored local case index. Keep controlled CRUD, scope, retry, and deletion tests separate from natural workload statistics. [Case classification](../docs/benchmark-evaluation.md#classify-the-recorded-result) · [Case index and categories](../docs/benchmark-evaluation.md#record-a-reviewed-case)
 
 ### Review extraction evidence
 
