@@ -96,6 +96,7 @@ fi
 run_smoke version_uses
 run_smoke observed_head
 run_smoke source_scopes
+PYTHONPATH="$PWD/python/sdk/src" run_smoke delivery
 stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope timeline

@@ -3,6 +3,7 @@
 import json
 import re
 import threading
+import time
 import urllib.request
 import uuid
 from collections.abc import Callable
@@ -162,7 +163,7 @@ class Collector:
             self._dropped += 1
 
     def close(self, timeout: float = 12) -> bool:
-        """Drain within the exit budget and report whether any evidence remains unsent."""
+        """Drain within the exit budget and return whether delivery was acknowledged."""
         self._closing.set()
         self._thread.join(timeout)
         with self._lock:
@@ -188,14 +189,16 @@ class Collector:
         ).encode()
 
     def _retry(self, event: bytes) -> bool:
-        for _ in range(3):
+        for attempt in range(3):
+            if attempt:
+                # Keep the retry window while draining at shutdown.
+                time.sleep(0.3)
             try:
                 if self._send(event):
                     return True
             except Exception:
                 # Exporter failures cannot terminate the capture worker.
                 pass
-            self._closing.wait(0.3)
         return False
 
     def _deliver(self) -> None:

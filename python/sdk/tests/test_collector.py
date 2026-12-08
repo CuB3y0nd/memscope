@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 import unittest
 from collections.abc import Iterator
 from pathlib import Path
@@ -276,6 +277,36 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(captured[0]["payload"]["text"], "Basic")
         gaps = [event["payload"] for event in captured if event["session_id"] is None]
         self.assertEqual(gaps, [{"kind": "capture_gap", "dropped": 1}])
+
+    def test_close_preserves_the_delivery_retry_window(self) -> None:
+        """Give an unavailable exporter time to recover while draining."""
+        entered = threading.Event()
+        release = threading.Event()
+        attempts: list[bytes] = []
+        unavailable_until = 0.0
+
+        def send(body: bytes) -> bool:
+            nonlocal unavailable_until
+            attempts.append(body)
+            if len(attempts) == 1:
+                entered.set()
+                if release.wait(2):
+                    unavailable_until = time.monotonic() + 0.2
+                return False
+            return time.monotonic() >= unavailable_until
+
+        collector = Collector(send)
+        try:
+            self.assertIsNotNone(collector.record_write("note", "Observed text"))
+            self.assertTrue(entered.wait(2))
+            self.assertFalse(collector.close(timeout=0))
+        finally:
+            release.set()
+            drained = collector.close()
+
+        self.assertTrue(drained)
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(attempts[0], attempts[1])
 
     def test_wire_contract(self) -> None:
         """Check both observation schema fixtures against collector encoding."""
