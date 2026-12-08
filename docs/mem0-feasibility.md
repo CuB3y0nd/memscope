@@ -16,6 +16,18 @@ For a missing fact, compare the original authorized input with the extraction re
 
 The Reference Target requests three native recall slots and submits the first hit to the answer model. A required fact can be present in a lower slot and absent from the submitted request. Match the actual request to its verified original hit before assessing the answer. [Review extraction and recall](../benchmarks/README.md#interpret-the-evidence)
 
+## Qualify a model change
+
+Start a new generation-model qualification with quantized Qwen 3.5 9B. Use quantized Gemma 4 or GPT-OSS for a comparison that addresses a specific observed failure and fits the resource budget. The reference model profile identifies the configuration that produced the existing evidence. Keep the embedding build fixed during generation-model comparisons. Record the exact model digest, quantization, effective context and generation limits, latency, and resource usage. [Qwen 3.5 builds](https://ollama.com/library/qwen3.5/tags) · [Gemma 4 builds](https://ollama.com/library/gemma4/tags) · [GPT-OSS builds](https://ollama.com/library/gpt-oss/tags)
+
+| Observed boundary | Smallest useful comparison |
+| --- | --- |
+| An expected fact is absent from a confirmed write, the eligible recall, or the actual request | Inspect the corresponding native operation and its input and output. Test the suspected memory boundary while the answer model stays fixed. |
+| A raw response is truncated, malformed, or rejected by the declared output contract | Verify actual request settings and the completion reason. Hold the model fixed and vary only the supported output format or token budget implicated by the evidence. |
+| A complete extraction repeatedly loses or distorts an independently verified fact, or a model repeatedly fails with all required context supplied | Compare one quantized candidate in the affected role under the same independent criteria and declared resource budget. Require improvement on held cases and preservation of normal cases before changing the reference profile. |
+
+Declare the question, control, and stopping condition before running a comparison. Pin or rebuild the native state when extraction changes. For answer-only comparisons, reuse the same permitted model input and native baseline. Qualify a profile change separately from debugger acceptance. [Feasibility gates](roadmap.md#feasibility-gates)
+
 ### Compare answer models on the same evidence
 
 Use a disposable Target and preserve the exact submitted evidence for each arm. Fix the history boundary, independent evaluator, effective request settings, and repetitions before the comparison. For a complete-context control, supply all required facts from the independent source in a separate authorized run. Inspect both serialized requests to confirm what each model received. Report the response shape separately from answer correctness. [Case classification](benchmark-evaluation.md#classify-the-recorded-result)
