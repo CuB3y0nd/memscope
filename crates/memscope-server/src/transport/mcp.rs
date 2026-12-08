@@ -22,6 +22,10 @@ use serde_json::json;
 use super::bearer;
 
 /// Mount stateless read tools with loopback host and origin checks.
+///
+/// The MCP router uses the listener's address to restrict the hosts and origins
+/// accepted by the streamable HTTP transport. Its middleware checks the Journal
+/// read credential before passing requests to the tool service.
 pub(super) fn router(journal: Journal, address: SocketAddr) -> Router {
     let journal = Arc::new(journal);
     let tools = JournalTools {
@@ -48,6 +52,9 @@ pub(super) fn router(journal: Journal, address: SocketAddr) -> Router {
 }
 
 /// Require a Journal read credential for discovery and tool calls.
+///
+/// Mark the authorization header as sensitive before forwarding the request.
+/// Respond with `401` and a Bearer challenge when Core rejects the credential.
 async fn require_read(
     State(journal): State<Arc<Journal>>,
     mut request: Request,
@@ -69,10 +76,14 @@ async fn require_read(
 /// Read tools backed by the same authorized Core queries as the HTTP API.
 #[derive(Clone)]
 struct JournalTools {
+    /// Journal consulted for version content and read authorization.
     journal: Arc<Journal>,
+    /// Registry of the read-only tools exposed on this endpoint.
     tool_router: Arc<ToolRouter<Self>>,
 }
 
+// MCP arguments address an immutable Journal version. Schemars includes the
+// field documentation in the published tool schema.
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct InspectMemory {
@@ -82,6 +93,11 @@ struct InspectMemory {
 
 #[tool_router]
 impl JournalTools {
+    /// Resolve the same immutable version as HTTP, forwarding the read credential to Core.
+    ///
+    /// Return structured Journal data on success and a tool error for a missing
+    /// version or rejected credential. Other failures return a generic MCP
+    /// internal error.
     #[tool(
         description = "Read an exact observed memory version and its capture event from the Journal.",
         annotations(

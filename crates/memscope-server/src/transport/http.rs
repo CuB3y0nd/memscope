@@ -1,4 +1,8 @@
-//! Loopback HTTP transport for the local Journal workbench.
+//! Loopback HTTP endpoints for the local Journal.
+//!
+//! The handlers decode HTTP requests and map Core results to JSON. Core owns
+//! the source grants, historical query boundaries, and verification of links
+//! between observations. A query reads the Journal and its indexes.
 
 use std::time::Duration;
 
@@ -18,6 +22,10 @@ use serde::Deserialize;
 use super::bearer;
 
 /// Mount the Journal's JSON endpoints and bound incoming request bodies.
+///
+/// The server mounts this router below `/v1`. Health is available without a
+/// credential on the loopback listener. Reads pass the Journal read credential to
+/// Core, and appends pass the reporting source's ingest credential.
 pub(super) fn router(journal: Journal) -> Router {
     Router::new()
         .route("/health", get(health))
@@ -39,15 +47,20 @@ pub(super) fn router(journal: Journal) -> Router {
 }
 
 /// Map Core errors to stable HTTP status and error codes without exposing storage details.
+///
+/// Axum handles request extraction and body-limit failures. The paged handlers
+/// translate malformed queries to the Journal's `invalid_page_query` response.
 struct ApiError(Error);
 
 impl From<Error> for ApiError {
+    /// Carry the Core error to HTTP response conversion.
     fn from(error: Error) -> Self {
         Self(error)
     }
 }
 
 impl IntoResponse for ApiError {
+    /// Return a status and machine-readable error code for the client.
     fn into_response(self) -> Response {
         let (status, code) = match self.0 {
             Error::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
@@ -68,7 +81,10 @@ impl IntoResponse for ApiError {
     }
 }
 
-/// Report Journal readiness with a one-second storage check.
+/// Report whether the Journal can query PostgreSQL within one second.
+///
+/// Respond with HTTP 200 and `status: "ok"` on success. A failed or timed-out
+/// storage check returns HTTP 503 with `status: "unavailable"`.
 async fn health(State(journal): State<Journal>) -> (StatusCode, Json<serde_json::Value>) {
     match tokio::time::timeout(Duration::from_secs(1), journal.check_storage()).await {
         Ok(Ok(())) => (StatusCode::OK, Json(serde_json::json!({"status": "ok"}))),
@@ -80,6 +96,14 @@ async fn health(State(journal): State<Journal>) -> (StatusCode, Json<serde_json:
 }
 
 /// Submit a bounded batch to Core under the reporting source's ingest credential.
+///
+/// All observations in the batch commit together. Each receipt returns the
+/// committed Journal position, and an identical retry returns the same position.
+///
+/// # Errors
+///
+/// Core rejects unauthorized event kinds, invalid batches, and conflicting
+/// observations that reuse a stored identity.
 async fn append(
     State(journal): State<Journal>,
     headers: HeaderMap,
@@ -88,6 +112,10 @@ async fn append(
     Ok(Json(journal.append(bearer(&headers), batch).await?))
 }
 
+/// List up to 100 events in descending Journal receipt order.
+///
+/// Use `include_runs=true` to include task entry, model context, and task result
+/// events. Use the paged endpoint to continue past this bounded list.
 async fn events(
     State(journal): State<Journal>,
     headers: HeaderMap,
@@ -100,21 +128,35 @@ async fn events(
     ))
 }
 
+/// Filter shared by the timeline list and exact event lookup.
 #[derive(Deserialize)]
 struct EventOptions {
+    /// Include task entry, model context, and task result observations. Defaults to false.
     #[serde(default)]
     include_runs: bool,
 }
 
+/// Timeline filter and continuation parameters for a paged read.
 #[derive(Deserialize)]
 struct EventPageOptions {
+    /// Use the same filter on every page of the query. Defaults to false.
     #[serde(default)]
     include_runs: bool,
+    /// Requested page size. Core defaults the first page to 20 and accepts 1 through 100.
     limit: Option<u8>,
+    /// Previous page's opaque continuation token, when continuing a query.
     after: Option<String>,
 }
 
-/// Continue the timeline within the Journal boundary bound to the first page.
+/// Read a timeline page at the Journal position fixed by the first page.
+///
+/// The page and its resolved links use that same position. Clients use
+/// `next_cursor` for additional rows with the original filter and page size.
+///
+/// # Errors
+///
+/// Malformed pagination arguments, invalid continuations, and changes to the
+/// query bound to a continuation produce a bad request.
 async fn event_page(
     State(journal): State<Journal>,
     headers: HeaderMap,
@@ -133,6 +175,10 @@ async fn event_page(
     ))
 }
 
+/// Resolve one immutable event using its reporting source and event ID.
+///
+/// An event ID is source-local. Use `include_runs=true` for a task entry,
+/// context, or result event. A missing or filtered-out event returns HTTP 404.
 async fn event(
     State(journal): State<Journal>,
     headers: HeaderMap,
@@ -148,6 +194,11 @@ async fn event(
         .ok_or(Error::NotFound.into())
 }
 
+/// Return the observed entry, submitted context, and termination for one run.
+///
+/// The path identifies the run in its Execution Hook source. The result
+/// carries null for each missing observation. A
+/// recorded termination describes the observed outcome of the task.
 async fn run(
     State(journal): State<Journal>,
     headers: HeaderMap,
@@ -156,6 +207,10 @@ async fn run(
     Ok(Json(journal.run(bearer(&headers), &source, &id).await?))
 }
 
+/// List up to 100 recent observed versions from the registered Backend Adapter.
+///
+/// The list follows Journal receipt order and can contain several versions of
+/// the same native memory.
 async fn versions(
     State(journal): State<Journal>,
     headers: HeaderMap,
@@ -163,6 +218,10 @@ async fn versions(
     Ok(Json(journal.versions(bearer(&headers)).await?))
 }
 
+/// Read the exact captured version and its original evidence reference.
+///
+/// The path uses the Journal version ID. Later observations of the same native
+/// record leave this response's historical text and capture reference intact.
 async fn version(
     State(journal): State<Journal>,
     headers: HeaderMap,
@@ -171,6 +230,10 @@ async fn version(
     Ok(Json(journal.version(bearer(&headers), &id).await?))
 }
 
+/// List up to 100 model contexts verified to contain this exact memory version.
+///
+/// A use records inclusion in a submitted context. Whether the memory
+/// influenced the task's result requires separate evidence.
 async fn memory_uses(
     State(journal): State<Journal>,
     headers: HeaderMap,
@@ -179,7 +242,11 @@ async fn memory_uses(
     Ok(Json(journal.memory_uses(bearer(&headers), &id).await?))
 }
 
-/// Return the evidenced state for a record, including when the Journal is uncertain.
+/// Report what the Journal can establish about the native record's current state.
+///
+/// The path identifies an observed version of the record. A known version
+/// with insufficient evidence returns `unknown` and the available evidence
+/// links. A missing version produces a not-found response.
 async fn observed_head(
     State(journal): State<Journal>,
     headers: HeaderMap,
@@ -188,12 +255,25 @@ async fn observed_head(
     Ok(Json(journal.observed_head(bearer(&headers), &id).await?))
 }
 
+/// Pagination parameters for verified uses of an exact memory version.
 #[derive(Deserialize)]
 struct PageOptions {
+    /// Requested page size. Core defaults the first page to 20 and accepts 1 through 100.
     limit: Option<u8>,
+    /// Previous page's opaque continuation token, when continuing a query.
     after: Option<String>,
 }
 
+/// Read verified uses within the same Journal boundary across pages.
+///
+/// Use the returned cursor with the same version ID. Evidence that arrives
+/// after the first page's boundary becomes visible on a fresh read.
+///
+/// # Errors
+///
+/// Malformed pagination arguments and mismatched continuations produce a bad
+/// request. A missing version or a version outside the query boundary returns
+/// HTTP 404.
 async fn memory_use_page(
     State(journal): State<Journal>,
     headers: HeaderMap,

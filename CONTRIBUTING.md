@@ -24,7 +24,7 @@ Start with an unblocked GitHub issue. Use the roadmap to check which user action
 
 Match new Rust crate names and directories using `memscope-<role>` and inherit the workspace lints. For changes to the Journal or its interfaces, consult the [architecture](docs/architecture.md) and [Journal contract](docs/journal-contract.md).
 
-Document Rust modules and interfaces used across modules. Explain authorization, invariants, and failure behavior where they affect callers. Use `./scripts/check rust` to check public and crate-visible documentation.
+Document Rust modules and interfaces used across modules. Include transport handlers and request types when they define caller-visible behavior. Explain authorization, defaults, invariants, and failure behavior where they affect callers. Use `./scripts/check rust` to check public and crate-visible documentation.
 
 Write development documentation and benchmark reports in English.
 
