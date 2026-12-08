@@ -4,7 +4,7 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from benchmarks.inputs.json_fields import integer, items, record, text
 from benchmarks.inputs.schema import DatasetRef
@@ -23,16 +23,18 @@ class Manifest:
         task_ids: Allowed source task selectors.
         max_sessions: Maximum session count permitted per prepared task.
         timeout_seconds: Launcher budget for one replay.
+        session_count: Explicit exclusive STALE development cutoff, if set.
     """
 
     dataset: DatasetRef
-    format: Literal["halumem"]
+    format: Literal["halumem", "stale"]
     file: str
     bytes: int
     split: str
     task_ids: tuple[str, ...]
     max_sessions: int
     timeout_seconds: int
+    session_count: int | None = None
 
 
 def load_manifest(path: Path) -> Manifest:
@@ -50,13 +52,21 @@ def load_manifest(path: Path) -> Manifest:
     with path.open(encoding="utf-8") as source:
         fields = record(json.load(source))
     raw_format = text(fields["format"])
-    if raw_format != "halumem":
+    if raw_format != "halumem" and raw_format != "stale":
         raise ValueError(f"Unsupported benchmark format {raw_format}")
     task_ids = tuple(map(text, items(fields["task_ids"])))
     file = text(fields["file"])
     byte_count = integer(fields["bytes"])
     max_sessions = integer(fields["max_sessions"])
     timeout_seconds = integer(fields["timeout_seconds"])
+    split = text(fields["split"])
+    session_count = None
+    if "session_count" in fields:
+        if raw_format != "stale" or split != "development":
+            raise ValueError("An explicit cutoff requires STALE development")
+        session_count = integer(fields["session_count"])
+        if not 0 < session_count <= max_sessions:
+            raise ValueError("The explicit cutoff exceeds the replay budget")
     sha256 = text(fields["sha256"])
     if not (
         file == Path(file).name
@@ -76,11 +86,12 @@ def load_manifest(path: Path) -> Manifest:
             text(fields["variant"]),
             sha256,
         ),
-        "halumem",
+        cast(Literal["halumem", "stale"], raw_format),
         file,
         byte_count,
-        text(fields["split"]),
+        split,
         task_ids,
         max_sessions,
         timeout_seconds,
+        session_count,
     )

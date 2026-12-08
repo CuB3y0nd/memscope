@@ -4,7 +4,7 @@ import hashlib
 import os
 from pathlib import Path
 
-from benchmarks.loaders import halumem
+from benchmarks.loaders import halumem, stale
 from benchmarks.preparation.export import PreparedCase, export_case
 from benchmarks.preparation.manifest import Manifest
 
@@ -38,7 +38,6 @@ def prepare_cases(
         or not set(selection) <= set(manifest.task_ids)
     ):
         raise ValueError("Choose a task from the pinned manifest")
-    selectors = tuple(map(halumem.parse_selector, selection))
     with dataset.open("rb") as source:
         if (
             os.fstat(source.fileno()).st_size != manifest.bytes
@@ -49,19 +48,30 @@ def prepare_cases(
                 "Dataset size or SHA-256 differs from the manifest"
             )
         source.seek(0)
-        rows = halumem.read_rows(
-            source, {history_id for history_id, _, _ in selectors}
-        )
-    cases = [
-        halumem.load_case(
-            manifest.dataset,
-            rows[selector[0]],
-            selector,
-            manifest.max_sessions,
-            export_labels=export_labels,
-        )
-        for selector in selectors
-    ]
+        if manifest.format == "stale":
+            cases = stale.load_cases(
+                source,
+                manifest.dataset,
+                selection,
+                manifest.max_sessions,
+                manifest.session_count,
+                export_labels=export_labels,
+            )
+        else:
+            selectors = tuple(map(halumem.parse_selector, selection))
+            rows = halumem.read_rows(
+                source, {history_id for history_id, _, _ in selectors}
+            )
+            cases = [
+                halumem.load_case(
+                    manifest.dataset,
+                    rows[selector[0]],
+                    selector,
+                    manifest.max_sessions,
+                    export_labels=export_labels,
+                )
+                for selector in selectors
+            ]
     destination.mkdir(mode=0o700)
     return {
         task.task_id: export_case(destination, manifest, history, task, labels)

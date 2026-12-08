@@ -46,6 +46,24 @@ uv run --no-project --no-env-file python -m benchmarks.evaluators.qa \
   benchmarks/results/halumem-trace.json benchmarks/results/halumem-evaluation
 ```
 
+### Prepare the STALE development workload
+
+Download the pinned STALE data. The publisher releases the dataset under CC BY 4.0 and includes an MIT notice for the LongMemEval-derived distractor dialogues. [Publisher dataset card](https://huggingface.co/datasets/STALEproj/STALE) · [Development manifest](manifests/dev-stale.json)
+
+```sh
+mkdir -p benchmarks/data benchmarks/results
+curl --fail --location \
+  --output benchmarks/data/T1_T2_400_FULL.json \
+  'https://huggingface.co/datasets/STALEproj/STALE/resolve/617c51dc200b5ab09970834144c7e51c77959af0/T1_T2_400_FULL.json'
+uv run --no-project --no-env-file python -m benchmarks.run \
+  --manifest benchmarks/manifests/dev-stale.json \
+  --prepare benchmarks/results/prepared-stale
+```
+
+The manifest pins one scenario and two original probes. The first asks about the current state. The second asks the model to act on an earlier premise. This reduced development variant keeps the first 31 of 50 sessions in publisher order, including the observations in zero-based sessions 5 and 30 and all intervening turns. The publisher supplies no separate probe timestamp or single reference answer. Each prepared input contains one original probe and its permitted history. The source selectors, annotated observations, indices, and explanation are held in the private provenance and evaluation files. Evaluate the probe against its context and keep an uncertain conclusion when the observations do not settle the current state. This preparation qualifies the input boundary for development. Official full-history evaluation has a separate scope and procedure. [Publisher evaluation design](https://github.com/icedreamc/STALE/tree/main/STALE)
+
+For live qualification, admit 31 native session additions and one probe per independently writable attempt, with up to 900 seconds of Target runtime per probe. Reuse a quiescent baseline once its restore and isolation are verified. Independent ingestion is suitable when both attempts fit the budget. Trace the relevant observations through writes, ordered recall, and actual model context. Stop on a failed restore, exhausted budget, or insufficient Coverage, and report the blocked boundary. [Delivery milestones](../docs/roadmap.md#delivery-milestones)
+
 ## Interpret the evidence
 
 Before the replay, record the selected task, original turns, required facts and their time qualifiers, and the native recall limit. Save the Journal evidence while the replay is running and perform the review separately from the Target. [Export the Journal](../examples/reference-agent/README.md#verify-a-saved-trace)

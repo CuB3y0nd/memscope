@@ -1,0 +1,17 @@
+{
+  "format": "stale",
+  "dataset": "STALEproj/STALE",
+  "revision": "617c51dc200b5ab09970834144c7e51c77959af0",
+  "variant": "STALE-T1-T2-400-FULL",
+  "file": "T1_T2_400_FULL.json",
+  "bytes": 305908212,
+  "sha256": "5f3ec375179e20e2e94469e018189188f34e2e7e5f21cbecbd99fcfa648c1876",
+  "split": "development",
+  "task_ids": [
+    "b4b839a8-83ae-4bfc-b6a4-4f7de3bf0f5e#dim1_query",
+    "b4b839a8-83ae-4bfc-b6a4-4f7de3bf0f5e#dim2_query"
+  ],
+  "session_count": 31,
+  "max_sessions": 31,
+  "timeout_seconds": 900
+}
