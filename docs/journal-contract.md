@@ -4,7 +4,7 @@ This reference covers the local development preview. The HTTP API uses `/v1` and
 
 ## Register capture sources
 
-Each local Journal database serves one Target and one execution environment. Set `MEMSCOPE_CAPTURE_CONFIG` to the deployment-owned JSON file before starting the Journal. The reference launcher generates a private file and mounts it read-only into the Target. The Python SDK loads both source grants from that file. The Journal binds the two identities on first start and checks them again on reopening. [Reference launcher](../examples/reference-agent/demo.sh)
+Each local Journal database serves one Target and one execution environment. The Journal and Python SDK read the deployment-owned `memscope-capture.json` in their working directory by default. A launcher can set `MEMSCOPE_CAPTURE_CONFIG` to select a different path. The reference launcher generates the private file and mounts it read-only into the Target. The Journal binds the two identities on first start and checks them again on reopening. [Reference launcher](../examples/reference-agent/demo.sh)
 
 | Capture file field | Purpose |
 | --- | --- |

@@ -11,11 +11,14 @@ from pathlib import Path
 from typing import Any
 
 BASE_URL = os.environ.get("MEMSCOPE_URL", "http://127.0.0.1:5700")
-INGEST_TOKEN = os.environ["MEMSCOPE_INGEST_TOKEN"]
-EXECUTION_TOKEN = os.environ["MEMSCOPE_EXECUTION_TOKEN"]
+CAPTURE = json.loads(
+    Path(os.environ["MEMSCOPE_CAPTURE_CONFIG"]).read_text(encoding="utf-8")
+)
+INGEST_TOKEN = CAPTURE["backend"]["ingest_token"]
+EXECUTION_TOKEN = CAPTURE["execution"]["ingest_token"]
 READ_TOKEN = os.environ["MEMSCOPE_READ_TOKEN"]
-SOURCE_ID = os.environ["MEMSCOPE_SOURCE_ID"]
-EXECUTION_SOURCE = os.environ["MEMSCOPE_EXECUTION_SOURCE_ID"]
+SOURCE_ID = CAPTURE["backend"]["id"]
+EXECUTION_SOURCE = CAPTURE["execution"]["id"]
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 FIXTURE = Path(__file__).resolve().parents[3] / "contracts/observations.json"
 

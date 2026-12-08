@@ -61,12 +61,13 @@ esac
         """capture_mounted=
 for argument in "$@"; do
     case "$argument" in
-        type=bind,source=*,target=/memscope-capture.json,readonly)
+        type=bind,source=*,target=/opt/target/memscope-capture.json,readonly)
             capture_path=${argument#type=bind,source=}
-            capture_path=${capture_path%,target=/memscope-capture.json,readonly}
-            [[ "$capture_path" == "$MEMSCOPE_CAPTURE_CONFIG" && -f "$capture_path" ]]
+            capture_path=${capture_path%,target=/opt/target/memscope-capture.json,readonly}
+            [[ -f "$capture_path" ]]
             capture_mounted=1
             ;;
+        MEMSCOPE_CAPTURE_CONFIG*) exit 99 ;;
         type=bind,source=*,target=/output)
             trace_dir=${argument#type=bind,source=}
             trace_dir=${trace_dir%,target=/output}
@@ -85,6 +86,7 @@ exit "$TEST_TARGET_STATUS"
     server.parent.mkdir(parents=True)
     executable(
         server,
+        '[[ -r memscope-capture.json && -z "${MEMSCOPE_CAPTURE_CONFIG:-}" ]]\n'
         'while [[ ! -f "$TEST_DIRECTORY/target-finished" ]]; do sleep 0.02; done\n',
     )
     scratch = tmp_path / "scratch"

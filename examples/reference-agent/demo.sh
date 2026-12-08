@@ -9,6 +9,7 @@ budget=$3
 mode=$4
 trace_output=${5:-}
 cd "$(dirname "$0")/../.."
+repository=$PWD
 project="memscope-benchmark-$(openssl rand -hex 6)"
 scratch=$(mktemp -d)
 password_file="$scratch/postgres-password"
@@ -136,10 +137,10 @@ export DATABASE_URL="postgresql://memscope:$database_password@$database_address/
 export MEMSCOPE_READ_TOKEN="${MEMSCOPE_READ_TOKEN:-$(openssl rand -hex 18)}"
 export MEMSCOPE_LISTEN="127.0.0.1:$port"
 export MEMSCOPE_URL="http://$MEMSCOPE_LISTEN"
-export MEMSCOPE_CAPTURE_CONFIG="$scratch/memscope-capture.json"
+capture_file="$scratch/memscope-capture.json"
 uv run --no-project --no-env-file python examples/reference-agent/tools/provision_capture.py \
-    "$MEMSCOPE_CAPTURE_CONFIG" "$MEMSCOPE_URL" "$project"
-export MEMSCOPE_WEB_DIR=web/dist
+    "$capture_file" "$MEMSCOPE_URL" "$project"
+export MEMSCOPE_WEB_DIR="$repository/web/dist"
 export OLLAMA_URL="$ollama_url"
 export QDRANT_PORT="${qdrant_address##*:}"
 
@@ -149,7 +150,11 @@ wait_http() {
 }
 
 wait_http "http://$qdrant_address/readyz"
-target/debug/memscope serve >"$scratch/server.log" 2>&1 &
+(
+    cd "$scratch"
+    unset MEMSCOPE_CAPTURE_CONFIG
+    exec "$repository/target/debug/memscope" serve
+) >"$scratch/server.log" 2>&1 &
 server_pid=$!
 if ! wait_http "$MEMSCOPE_URL/v1/health" || ! kill -0 "$server_pid" 2>/dev/null; then
     cat "$scratch/server.log" >&2
@@ -190,8 +195,7 @@ timeout "$budget" docker run --rm --name "$project-target" --network host --read
     --user "$runtime_user" --cap-drop ALL --security-opt=no-new-privileges \
     --tmpfs /tmp:rw,nodev,nosuid,size=512m \
     --env HOME=/tmp --env MEM0_DIR=/tmp/mem0 --env MEM0_TELEMETRY=false \
-    --env MEMSCOPE_CAPTURE_CONFIG=/memscope-capture.json \
-    --mount "type=bind,source=$MEMSCOPE_CAPTURE_CONFIG,target=/memscope-capture.json,readonly" \
+    --mount "type=bind,source=$capture_file,target=/opt/target/memscope-capture.json,readonly" \
     --env OLLAMA_URL --env QDRANT_PORT \
     --mount "type=bind,source=$input,target=/input.json,readonly" \
     --mount "type=bind,source=$scratch/output,target=/output" \

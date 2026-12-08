@@ -187,9 +187,7 @@ def main() -> None:
     args = parser.parse_args()
     history, task = read_workload(args.target)
 
-    capture_config = CaptureConfig.load(
-        Path(os.environ["MEMSCOPE_CAPTURE_CONFIG"])
-    )
+    capture_config = CaptureConfig.load()
     backend, execution = capture_config.connect()
     try:
         with TemporaryDirectory(prefix="memscope-replay-") as directory:

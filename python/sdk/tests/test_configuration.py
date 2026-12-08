@@ -1,9 +1,11 @@
 """Verify a single deployment file keeps the capture roles separate."""
 
 import json
+import os
 import tempfile
 import unittest
 from collections.abc import Callable
+from contextlib import chdir
 from pathlib import Path
 from unittest.mock import patch
 
@@ -30,7 +32,7 @@ class CaptureConfigurationTests(unittest.TestCase):
             return send
 
         with tempfile.TemporaryDirectory() as scratch:
-            path = Path(scratch) / "capture.json"
+            path = Path(scratch) / "memscope-capture.json"
             path.write_text(
                 json.dumps(
                     {
@@ -47,7 +49,10 @@ class CaptureConfigurationTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            config = CaptureConfig.load(path)
+            with chdir(scratch), patch.dict(os.environ, clear=True):
+                config = CaptureConfig.load()
+            with patch.dict(os.environ, {"MEMSCOPE_CAPTURE_CONFIG": str(path)}):
+                self.assertEqual(CaptureConfig.load(), config)
         self.assertEqual(
             (config.backend.id, config.execution.id), ("memory", "agent")
         )

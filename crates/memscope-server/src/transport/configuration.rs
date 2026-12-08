@@ -1,6 +1,6 @@
 //! Trusted local configuration for both observation sources.
 
-use std::{env, fs};
+use std::{env, fs, path::PathBuf};
 
 use memscope_core::{BackendProfile, CaptureSource, CaptureSources, NativeWriteScope};
 use serde::Deserialize;
@@ -25,7 +25,8 @@ struct CaptureFile {
 /// The shared file contains ingest grants. The Journal's read credential and
 /// the verified native-write authority have separate configuration.
 pub(super) fn capture_sources() -> Result<CaptureSources, Box<dyn std::error::Error>> {
-    let path = env::var_os("MEMSCOPE_CAPTURE_CONFIG").ok_or("set MEMSCOPE_CAPTURE_CONFIG")?;
+    let path = env::var_os("MEMSCOPE_CAPTURE_CONFIG")
+        .map_or_else(|| PathBuf::from("memscope-capture.json"), PathBuf::from);
     let bytes = fs::read(path)?;
     let capture: CaptureFile =
         serde_json::from_slice(&bytes).map_err(|_| "invalid capture configuration")?;
