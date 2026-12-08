@@ -1,11 +1,14 @@
 """Verify capture around real native calls and controlled extraction outcomes."""
 
 import json
+from collections.abc import Callable
 from threading import Event
 from unittest.mock import patch
 
 from memscope import Collector, RecallHit
+from qdrant_client.models import UpdateResult
 from replay.memory.store import Memory, ingest, recall
+from replay.memory.writes import observe_writes
 
 from benchmarks.inputs.json_fields import items, record
 from benchmarks.inputs.schema import DatasetRef, History, Message, Session
@@ -18,10 +21,11 @@ from suite.lifecycle import (
     delete_with_history_failure,
     history_events,
 )
+from suite.vector_order import point_versions
 
 
 def verify_capture(store: Memory, collection: str) -> dict[str, object]:
-    """Check confirmed writes, extractor outcomes, recall under pressure and partial deletion."""
+    """Check capture across normal calls, pressure, and uncertain native writes."""
 
     def capture(
         content: str, session_id: str
@@ -106,6 +110,9 @@ def verify_capture(store: Memory, collection: str) -> dict[str, object]:
     assert recall(store, HISTORY, QUESTION, writes) == expected
     pressured = verify_pressured_recall(store, writes)
     assert pressured == expected
+    uncertain_update = verify_update_receipt_loss(
+        store, collection, native_id, writes
+    )
 
     return {
         "inferred_write": {
@@ -120,7 +127,77 @@ def verify_capture(store: Memory, collection: str) -> dict[str, object]:
             "same_result": True,
             "capture_gap_reported": True,
         },
+        "update_receipt_loss": uncertain_update,
         "partial_delete": delete_with_history_failure(store, native_id),
+    }
+
+
+def verify_update_receipt_loss(
+    store: Memory,
+    collection: str,
+    native_id: str,
+    writes: dict[str, tuple[str, str]],
+) -> dict[str, object]:
+    """Lose the receipt of a committed same-text update on a disposable store.
+
+    Check the new native version independently. The caller still receives the
+    original error, while the following recall returns text without asserting
+    that it came from the earlier observed write.
+    """
+    _, body = writes[native_id]
+    client = store.vector_store.client
+    before, _ = point_versions(client, collection, native_id)
+    upsert: Callable[..., UpdateResult] = client.upsert
+    lost = OSError("controlled Qdrant update receipt loss")
+    observations: list[dict[str, object]] = []
+
+    def receive(batch: bytes) -> bool:
+        observations.extend(
+            map(record, items(record(json.loads(batch))["events"]))
+        )
+        return True
+
+    def lose_receipt(*args: object, **kwargs: object) -> UpdateResult:
+        assert upsert(*args, **kwargs).status.value == "completed"
+        raise lost
+
+    collector = Collector(receive)
+    try:
+        with (
+            patch.object(
+                client, "upsert", side_effect=lose_receipt
+            ) as captured_call,
+            observe_writes(
+                client, collection, collector, writes, "native-session"
+            ),
+        ):
+            try:
+                store.update(native_id, text=body)
+            except OSError as raised:
+                assert raised is lost
+            else:
+                raise AssertionError("Mem0 did not propagate the lost receipt")
+        captured_call.assert_called_once()
+        after, _ = point_versions(client, collection, native_id)
+        assert after > before
+        assert history_events(store, native_id) == ["ADD"]
+        hits = recall(store, HISTORY, QUESTION, writes)
+        assert hits == [
+            {"native_id": native_id, "text": body, "mutation_event_id": None}
+        ]
+        assert collector.record_recall(QUESTION, hits) is not None
+    finally:
+        assert collector.close()
+
+    payloads = [record(event["payload"]) for event in observations]
+    assert len(payloads) == 2
+    assert {"kind": "capture_gap", "dropped": 1} in payloads
+    assert {"kind": "retrieval", "query": QUESTION, "hits": hits} in payloads
+    return {
+        "version_advanced": True,
+        "history_events": ["ADD"],
+        "exception_preserved": True,
+        "observations": observations,
     }
 
 

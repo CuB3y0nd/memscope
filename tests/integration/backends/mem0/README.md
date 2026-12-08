@@ -23,7 +23,7 @@ The command reports each phase and prints the results directory. The default is 
 ./scripts/check mem0 /tmp/memscope-native-results
 ```
 
-- `capture.json` records the confirmed write, valid empty extraction, truncated extraction, recall with a full capture queue, and native deletion followed by a history-write error.
+- `capture.json` records the confirmed write, valid empty extraction, truncated extraction, recall with a full capture queue, and native deletion followed by a history-write error. It also checks a real same-text update whose completion receipt is withheld from the observer. The native version advances, the caller receives the original error, and the next recall leaves its write reference empty.
 - `update.json` records the exact native ID, retained scope, and the creation and update observations. The check compares the observed timestamps to native readback and compares the Qdrant completion IDs with the version reported by scored and unscored queries.
 - `delete.json` confirms that the updated text and point version survive a Qdrant restart. It checks that the completed deletion's operation ID follows the update in the same single-shard collection, and confirms the point is absent.
 - `verify.json` confirms that the point stays absent after a second restart, the ordered SQLite history is intact, and another scope's record remains available.
