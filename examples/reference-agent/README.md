@@ -6,6 +6,8 @@ The reference agent is a reference Target for development, integration checks, a
 
 LangChain runs the agent. Pydantic validates the model profile and the structured answer. The replay keeps [memory operations](replay/memory/), [model calls and their evidence](replay/model/), and [isolated tools](replay/tools/) in separate packages.
 
+The launcher generates a private capture file for the Journal and mounts it read-only into the Target. The SDK uses it to open the backend and execution queues. The launcher supplies the approved Mem0 observation profile. The adapter includes a matching profile in the saved trace after checking the loaded client. Read the current registration through HTTP or MCP while the replay is running. [Capture registration](../../docs/journal-contract.md#register-capture-sources)
+
 ## Before you begin
 
 - Install the pinned Rust and Node.js versions, pnpm, Docker with Compose, OpenSSL, curl, GNU timeout, and uv. The local Target container needs Docker host networking to reach Ollama and the local services. [Rust toolchain](../../rust-toolchain.toml) · [Node.js version](../../web/.node-version)

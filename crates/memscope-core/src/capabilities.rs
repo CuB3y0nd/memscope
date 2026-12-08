@@ -1,0 +1,85 @@
+//! Deployment-qualified observation boundaries and their public description.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{Error, Journal};
+
+/// Evidence boundaries an adapter has qualified for its declared configuration.
+#[derive(Clone, Copy, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BackendObservation {
+    /// Input and response at the existing extraction call.
+    Extract,
+    /// Memory write confirmed by the native commit boundary.
+    Write,
+    /// Actual ordered retrieval result from the native call.
+    Recall,
+    /// Single-record removal confirmed by the native commit boundary.
+    Delete,
+}
+
+/// An approved adapter profile declared by the Target's deployment.
+///
+/// It describes supported evidence within this scope. Per-Run evidence can
+/// still be missing and production modification requires separate authority.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BackendProfile {
+    /// Adapter name, independent of runtime-instance identity.
+    pub adapter: String,
+    /// Qualified adapter or backend release.
+    pub version: String,
+    /// Credential-free settings that distinguish the qualified integration.
+    pub configuration: BTreeMap<String, String>,
+    /// Existing operation boundaries covered by the qualification.
+    pub observations: Vec<BackendObservation>,
+}
+
+impl BackendProfile {
+    /// Validate bounded metadata and unique registered observation kinds.
+    pub(crate) fn valid(&self) -> bool {
+        let valid_text = |value: &str| {
+            (1..=128).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_graphic())
+        };
+        valid_text(&self.adapter)
+            && valid_text(&self.version)
+            && self.configuration.len() <= 16
+            && self
+                .configuration
+                .iter()
+                .all(|(name, value)| valid_text(name) && valid_text(value))
+            && (1..=4).contains(&self.observations.len())
+            && self.observations.iter().collect::<BTreeSet<_>>().len() == self.observations.len()
+    }
+}
+
+/// Credential-free registration information for the current deployment.
+#[derive(Serialize)]
+pub struct RegisteredSources {
+    /// Source registered to report native memory observations.
+    pub backend_source_id: String,
+    /// Source registered to report task and execution observations.
+    pub execution_source_id: String,
+    /// Deployment's approved backend profile, if supplied.
+    pub backend_profile: Option<BackendProfile>,
+}
+
+impl Journal {
+    /// Report the registered source identities and deployment qualification.
+    ///
+    /// This describes the currently configured source, independently of the
+    /// evidence a historical task made available.
+    ///
+    /// # Errors
+    /// Returns an authorization error if the caller lacks Journal read access.
+    pub fn registered_sources(&self, token: &str) -> Result<RegisteredSources, Error> {
+        self.authorize_read(token)?;
+        Ok(RegisteredSources {
+            backend_source_id: self.sources.backend.id.clone(),
+            execution_source_id: self.sources.execution.id.clone(),
+            backend_profile: self.sources.backend_profile.clone(),
+        })
+    }
+}

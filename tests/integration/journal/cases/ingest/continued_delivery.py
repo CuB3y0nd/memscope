@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
-from memscope import Collector, http_delivery
+from memscope import CaptureConfig, CaptureSource
 from ollama import Client
 from replay.profile import PROFILE
 from transport.http import (
@@ -67,10 +67,21 @@ def run_arm(
         return "unavailable" if event["event_id"] == rejected else "forward"
 
     with delivery_relay(BASE_URL, choose) as (url, attempts):
-        backend = Collector(http_delivery(url, INGEST_TOKEN))
-        execution = Collector(http_delivery(url, EXECUTION_TOKEN))
+        config = CaptureConfig(
+            url,
+            CaptureSource(SOURCE_ID, INGEST_TOKEN),
+            CaptureSource(EXECUTION_SOURCE, EXECUTION_TOKEN),
+        )
+        backend, execution = config.connect()
         try:
-            trace = run(backend, execution, scratch, task, history)
+            trace = run(
+                backend,
+                execution,
+                scratch,
+                task,
+                history,
+                capture_config=config,
+            )
         finally:
             backend_drained = backend.close()
             execution_drained = execution.close()

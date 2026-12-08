@@ -17,6 +17,10 @@ def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     launcher = tmp_path / "examples/reference-agent/demo.sh"
     launcher.parent.mkdir(parents=True)
     shutil.copy2(ROOT / launcher.relative_to(tmp_path), launcher)
+    for relative in ("tools/provision_capture.py", "memory-profile.json"):
+        destination = launcher.parent / relative
+        destination.parent.mkdir(exist_ok=True)
+        shutil.copy2(ROOT / destination.relative_to(tmp_path), destination)
     (launcher.parent / "model-profile.json").write_text(
         '{"answer": {"tag": "fixture", "digest": "fixture-digest"}}',
         encoding="utf-8",
@@ -54,8 +58,15 @@ esac
     )
     executable(
         commands / "timeout",
-        """for argument in "$@"; do
+        """capture_mounted=
+for argument in "$@"; do
     case "$argument" in
+        type=bind,source=*,target=/memscope-capture.json,readonly)
+            capture_path=${argument#type=bind,source=}
+            capture_path=${capture_path%,target=/memscope-capture.json,readonly}
+            [[ "$capture_path" == "$MEMSCOPE_CAPTURE_CONFIG" && -f "$capture_path" ]]
+            capture_mounted=1
+            ;;
         type=bind,source=*,target=/output)
             trace_dir=${argument#type=bind,source=}
             trace_dir=${trace_dir%,target=/output}
@@ -65,6 +76,7 @@ esac
             ;;
     esac
 done
+[[ -n "$capture_mounted" ]]
 touch "$TEST_DIRECTORY/target-finished"
 exit "$TEST_TARGET_STATUS"
 """,

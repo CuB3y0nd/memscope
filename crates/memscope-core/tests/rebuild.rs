@@ -23,6 +23,7 @@ fn fixture_id(number: u8) -> String {
 fn sources(backend: &str, execution: &str) -> CaptureSources {
     CaptureSources {
         native_write_scope: None,
+        backend_profile: None,
         backend: CaptureSource {
             id: backend.into(),
             ingest_token: INGEST.into(),

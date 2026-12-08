@@ -12,9 +12,13 @@ from memscope.capture.evidence import (
     capture_text,
 )
 from memscope.capture.task import TaskCapture, TaskOutcome
+from memscope.configuration import BackendProfile, CaptureConfig, CaptureSource
 from memscope.delivery import http_delivery
 
 __all__ = [
+    "BackendProfile",
+    "CaptureConfig",
+    "CaptureSource",
     "CapturedText",
     "Collector",
     "ExtractionInputs",

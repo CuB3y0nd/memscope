@@ -7,13 +7,14 @@ Use the SDK in an Agent framework or a custom application. A Backend Adapter tra
 Add the local SDK to your Python environment with `uv add --editable PATH_TO_MEMSCOPE/python/sdk`. Replace `PATH_TO_MEMSCOPE` with the path to this repository. The reference Target pins the SDK as a local package. [Reference Target](../../examples/reference-agent/README.md)
 
 ```python
-from memscope import Collector, http_delivery
+from pathlib import Path
+from memscope import CaptureConfig
 
-backend = Collector(http_delivery(journal_url, backend_token))
-execution = Collector(http_delivery(journal_url, execution_token))
+capture = CaptureConfig.load(Path("memscope-capture.json"))
+backend, execution = capture.connect()
 ```
 
-Create one collector per registered source at application startup. Use the credentials issued to that source. At the approved commit boundary, pass the values already available to your adapter. [Local source registration](../../docs/journal-contract.md#register-capture-sources)
+Load the deployment's capture file once at application startup. It provides the Journal origin and the two separately scoped credentials. Use the backend collector at the existing native memory boundary and the execution collector at the existing task boundary. At the approved commit boundary, pass the values already available to your adapter. [Local source registration](../../docs/journal-contract.md#register-capture-sources)
 
 ```python
 capture_id = backend.record_write(

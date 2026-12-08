@@ -7,10 +7,22 @@ from pathlib import Path
 from typing import Never
 
 import pytest
-from memscope import Collector, TaskCapture, TaskOutcome
+from memscope import (
+    CaptureConfig,
+    CaptureSource,
+    Collector,
+    TaskCapture,
+    TaskOutcome,
+)
 from run import run
 
 from benchmarks.inputs.schema import DatasetRef, History, TaskInput
+
+CAPTURE_CONFIG = CaptureConfig(
+    "http://127.0.0.1:5700",
+    CaptureSource("backend", "A" * 32),
+    CaptureSource("execution", "B" * 32),
+)
 
 
 @pytest.mark.parametrize(
@@ -51,9 +63,6 @@ def test_retains_context_and_original_error(
         ],
     )
     monkeypatch.setattr("run.answer_question", answer)
-    monkeypatch.setenv("MEMSCOPE_SOURCE_ID", "backend")
-    monkeypatch.setenv("MEMSCOPE_EXECUTION_SOURCE_ID", "execution")
-
     batches: list[bytes] = []
 
     def capture(content: bytes) -> bool:
@@ -73,6 +82,7 @@ def test_retains_context_and_original_error(
                     "history",
                     (),
                 ),
+                capture_config=CAPTURE_CONFIG,
             )
         assert raised.value is error
     finally:
@@ -120,8 +130,6 @@ def test_recorder_failure_preserves_original_native_failure(
     monkeypatch.setattr("run.open_store", open_store)
     monkeypatch.setattr(TaskCapture, "record_start", record_start)
     monkeypatch.setattr(TaskCapture, "record_result", record_result)
-    monkeypatch.setenv("MEMSCOPE_SOURCE_ID", "backend")
-    monkeypatch.setenv("MEMSCOPE_EXECUTION_SOURCE_ID", "execution")
     collector = Collector(lambda _: True)
     try:
         with pytest.raises(OSError) as caught:
@@ -135,6 +143,7 @@ def test_recorder_failure_preserves_original_native_failure(
                     "history",
                     (),
                 ),
+                capture_config=CAPTURE_CONFIG,
             )
         assert caught.value is failure
         assert boundaries == ["start", "native", "result"]

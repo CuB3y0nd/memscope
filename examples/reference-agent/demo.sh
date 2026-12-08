@@ -133,13 +133,12 @@ compose up --detach --wait --wait-timeout 45
 database_address=$(compose port postgres 5432)
 qdrant_address=$(compose port qdrant 6333)
 export DATABASE_URL="postgresql://memscope:$database_password@$database_address/memscope"
-export MEMSCOPE_INGEST_TOKEN="$(openssl rand -hex 18)"
-export MEMSCOPE_EXECUTION_TOKEN="$(openssl rand -hex 18)"
 export MEMSCOPE_READ_TOKEN="${MEMSCOPE_READ_TOKEN:-$(openssl rand -hex 18)}"
 export MEMSCOPE_LISTEN="127.0.0.1:$port"
 export MEMSCOPE_URL="http://$MEMSCOPE_LISTEN"
-export MEMSCOPE_SOURCE_ID="$project-backend"
-export MEMSCOPE_EXECUTION_SOURCE_ID="$project-execution"
+export MEMSCOPE_CAPTURE_CONFIG="$scratch/memscope-capture.json"
+uv run --no-project --no-env-file python examples/reference-agent/tools/provision_capture.py \
+    "$MEMSCOPE_CAPTURE_CONFIG" "$MEMSCOPE_URL" "$project"
 export MEMSCOPE_WEB_DIR=web/dist
 export OLLAMA_URL="$ollama_url"
 export QDRANT_PORT="${qdrant_address##*:}"
@@ -191,8 +190,8 @@ timeout "$budget" docker run --rm --name "$project-target" --network host --read
     --user "$runtime_user" --cap-drop ALL --security-opt=no-new-privileges \
     --tmpfs /tmp:rw,nodev,nosuid,size=512m \
     --env HOME=/tmp --env MEM0_DIR=/tmp/mem0 --env MEM0_TELEMETRY=false \
-    --env MEMSCOPE_URL --env MEMSCOPE_SOURCE_ID --env MEMSCOPE_INGEST_TOKEN \
-    --env MEMSCOPE_EXECUTION_SOURCE_ID --env MEMSCOPE_EXECUTION_TOKEN \
+    --env MEMSCOPE_CAPTURE_CONFIG=/memscope-capture.json \
+    --mount "type=bind,source=$MEMSCOPE_CAPTURE_CONFIG,target=/memscope-capture.json,readonly" \
     --env OLLAMA_URL --env QDRANT_PORT \
     --mount "type=bind,source=$input,target=/input.json,readonly" \
     --mount "type=bind,source=$scratch/output,target=/output" \

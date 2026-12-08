@@ -14,7 +14,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use memscope_core::{
     Error, EventPage, Journal, JournalEvent, MemoryUse, MemoryUsePage, ObservedHead,
-    ObservedVersion, Receipt, RunEvidence,
+    ObservedVersion, Receipt, RegisteredSources, RunEvidence,
 };
 use memscope_protocol::EventBatch;
 use serde::Deserialize;
@@ -29,6 +29,7 @@ use super::bearer;
 pub(super) fn router(journal: Journal) -> Router {
     Router::new()
         .route("/health", get(health))
+        .route("/sources", get(sources))
         .route("/events", get(events).post(append))
         .route("/events/page", get(event_page))
         .route("/events/{source_id}/{event_id}", get(event))
@@ -93,6 +94,16 @@ async fn health(State(journal): State<Journal>) -> (StatusCode, Json<serde_json:
             Json(serde_json::json!({"status": "unavailable"})),
         ),
     }
+}
+
+/// Return current deployment source identities and qualified observations.
+///
+/// This read requires the Journal credential and never contacts the Target.
+async fn sources(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+) -> Result<Json<RegisteredSources>, ApiError> {
+    Ok(Json(journal.registered_sources(bearer(&headers))?))
 }
 
 /// Submit a bounded batch to Core under the reporting source's ingest credential.

@@ -7,10 +7,12 @@ import uuid
 
 from transport.http import (
     BASE_URL,
+    EXECUTION_SOURCE,
     FIXTURE,
     INGEST_TOKEN,
     OPENER,
     READ_TOKEN,
+    SOURCE_ID,
     WireObject,
     captured_version,
     request,
@@ -104,10 +106,25 @@ def verify_history() -> None:
     assert info["serverInfo"]["name"] == "memscope"
     assert info["protocolVersion"] == PROTOCOL_VERSION
     rpc("notifications/initialized", notification=True, status=202)
-    tools = rpc("tools/list")["result"]["tools"]
-    assert [tool["name"] for tool in tools] == ["inspect_memory"]
-    assert tools[0]["annotations"]["readOnlyHint"] is True
-    assert tools[0]["inputSchema"]["required"] == ["version_id"]
+    tools = {
+        tool["name"]: tool for tool in rpc("tools/list")["result"]["tools"]
+    }
+    assert set(tools) == {"inspect_memory", "list_sources"}
+    assert all(tool["annotations"]["readOnlyHint"] for tool in tools.values())
+    assert tools["inspect_memory"]["inputSchema"]["required"] == ["version_id"]
+    registered = request("sources", token=READ_TOKEN)
+    assert registered == {
+        "backend_source_id": SOURCE_ID,
+        "execution_source_id": EXECUTION_SOURCE,
+        "backend_profile": None,
+    }
+    assert (
+        rpc("tools/call", {"name": "list_sources", "arguments": {}})["result"][
+            "structuredContent"
+        ]
+        == registered
+    )
+    request("sources", 401, token=INGEST_TOKEN)
 
     observed = request(f"memory-versions/{basic_id}", token=READ_TOKEN)
     assert observed["captured_by"] == write["event_id"]

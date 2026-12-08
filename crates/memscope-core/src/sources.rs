@@ -1,12 +1,15 @@
 //! Registration and ingest grants for the local Target's observation sources.
 
 use memscope_protocol::ObservationEvent;
+use serde::Deserialize;
 use sqlx::PgPool;
 use subtle::ConstantTimeEq;
 
-use crate::{Error, NativeWriteScope};
+use crate::{BackendProfile, Error, NativeWriteScope};
 
 /// A source identity and the credential issued to its producer.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CaptureSource {
     /// Stable registered identity used in evidence references.
     pub id: String,
@@ -20,6 +23,8 @@ pub struct CaptureSources {
     pub backend: CaptureSource,
     /// Source authorized to report task entry, model context, and task outcomes.
     pub execution: CaptureSource,
+    /// Optional deployment qualification for this backend adapter.
+    pub backend_profile: Option<BackendProfile>,
     /// Optional isolated scope authorized to supply native write positions.
     pub native_write_scope: Option<NativeWriteScope>,
 }
@@ -86,6 +91,10 @@ impl CaptureSources {
         if self.backend.id == self.execution.id
             || !valid_source_id(&self.backend.id)
             || !valid_source_id(&self.execution.id)
+            || self
+                .backend_profile
+                .as_ref()
+                .is_some_and(|profile| !profile.valid())
             || self
                 .native_write_scope
                 .as_ref()

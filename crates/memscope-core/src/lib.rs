@@ -1,5 +1,6 @@
 //! Authorized operations on the local observation Journal.
 
+mod capabilities;
 mod cursors;
 mod events;
 mod memories;
@@ -8,6 +9,7 @@ mod snapshots;
 mod sources;
 mod transitions;
 
+pub use capabilities::{BackendObservation, BackendProfile, RegisteredSources};
 pub use events::{DeletionHistory, EventPage, JournalEvent, OperationWrites, VersionPreview};
 pub use memories::{HeadUncertainty, ObservedHead, ObservedVersion, VerifiedSnapshot};
 pub use runs::{

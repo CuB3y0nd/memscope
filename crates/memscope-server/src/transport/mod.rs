@@ -2,6 +2,7 @@
 //!
 //! Both transports use the same Core for authorization and evidence queries.
 
+mod configuration;
 mod http;
 mod mcp;
 
@@ -10,7 +11,7 @@ use std::net::SocketAddr;
 
 use axum::Router;
 use axum::http::{HeaderMap, HeaderValue, header};
-use memscope_core::{CaptureSource, CaptureSources, Journal, NativeWriteScope};
+use memscope_core::Journal;
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 
@@ -27,20 +28,9 @@ pub(crate) async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     if !address.ip().is_loopback() {
         return Err("the local workbench requires a loopback listen address".into());
     }
-    let sources = CaptureSources {
-        backend: CaptureSource {
-            id: env::var("MEMSCOPE_SOURCE_ID")?,
-            ingest_token: env::var("MEMSCOPE_INGEST_TOKEN")?,
-        },
-        execution: CaptureSource {
-            id: env::var("MEMSCOPE_EXECUTION_SOURCE_ID")?,
-            ingest_token: env::var("MEMSCOPE_EXECUTION_TOKEN")?,
-        },
-        native_write_scope: native_write_scope()?,
-    };
     let journal = Journal::open(
         &env::var("DATABASE_URL")?,
-        sources,
+        configuration::capture_sources()?,
         env::var("MEMSCOPE_READ_TOKEN")?,
     )
     .await?;
@@ -59,18 +49,6 @@ pub(crate) async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     eprintln!("MemScope listening on http://{local_address}");
     axum::serve(listener, app).await?;
     Ok(())
-}
-
-/// Read the administrator's optional scope registration as one configuration pair.
-fn native_write_scope() -> Result<Option<NativeWriteScope>, Box<dyn std::error::Error>> {
-    match (
-        env::var("MEMSCOPE_NATIVE_WRITE_SCOPE"),
-        env::var("MEMSCOPE_NATIVE_WRITE_LIFECYCLE"),
-    ) {
-        (Ok(native_scope), Ok(scope_lifecycle)) => Ok(Some(NativeWriteScope { native_scope, scope_lifecycle })),
-        (Err(env::VarError::NotPresent), Err(env::VarError::NotPresent)) => Ok(None),
-        _ => Err("set both MEMSCOPE_NATIVE_WRITE_SCOPE and MEMSCOPE_NATIVE_WRITE_LIFECYCLE for an isolated write scope".into()),
-    }
 }
 
 /// Extract a bearer credential or pass an empty credential to Core for rejection.

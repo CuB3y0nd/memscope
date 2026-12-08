@@ -29,6 +29,7 @@ cleanup() {
     stop_server
     "${compose[@]}" down --volumes
     rm -f -- "$MEMSCOPE_POSTGRES_PASSWORD_FILE" "$scratch/server.log" \
+        "$scratch/memscope-capture.json" \
         "$scratch/compose.log"
     rmdir -- "$scratch"
 }
@@ -41,6 +42,25 @@ export MEMSCOPE_EXECUTION_TOKEN="$(openssl rand -hex 18)"
 export MEMSCOPE_READ_TOKEN="$(openssl rand -hex 18)"
 export MEMSCOPE_SOURCE_ID=contract-source
 export MEMSCOPE_EXECUTION_SOURCE_ID=task-source
+export MEMSCOPE_CAPTURE_CONFIG="$scratch/memscope-capture.json"
+uv run --no-project --no-env-file python - "$MEMSCOPE_CAPTURE_CONFIG" <<'PY'
+import json
+import os
+import sys
+from pathlib import Path
+
+Path(sys.argv[1]).write_text(json.dumps({
+    "journal_url": "http://127.0.0.1:5700",
+    "backend": {
+        "id": os.environ["MEMSCOPE_SOURCE_ID"],
+        "ingest_token": os.environ["MEMSCOPE_INGEST_TOKEN"],
+    },
+    "execution": {
+        "id": os.environ["MEMSCOPE_EXECUTION_SOURCE_ID"],
+        "ingest_token": os.environ["MEMSCOPE_EXECUTION_TOKEN"],
+    },
+}), encoding="utf-8")
+PY
 unset MEMSCOPE_NATIVE_WRITE_SCOPE MEMSCOPE_NATIVE_WRITE_LIFECYCLE
 
 start_postgres() {

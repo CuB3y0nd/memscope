@@ -4,17 +4,20 @@ This reference covers the local development preview. The HTTP API uses `/v1` and
 
 ## Register capture sources
 
-Each local Journal database serves one Target and one execution environment. At startup, the server registers the two source identities from configuration. It rejects a change to either identity on reopening. The reference launcher generates separate identities and ingest credentials for each replay. [Reference launcher](../examples/reference-agent/demo.sh)
+Each local Journal database serves one Target and one execution environment. Set `MEMSCOPE_CAPTURE_CONFIG` to the deployment-owned JSON file before starting the Journal. The reference launcher generates a private file and mounts it read-only into the Target. The Python SDK loads both source grants from that file. The Journal binds the two identities on first start and checks them again on reopening. [Reference launcher](../examples/reference-agent/demo.sh)
 
-| Role | Identity variable | Credential variable | Grant |
-| --- | --- | --- | --- |
-| Backend Adapter | `MEMSCOPE_SOURCE_ID` | `MEMSCOPE_INGEST_TOKEN` | Submit native operations, confirmed writes and deletions, native recalls, and capture gaps. |
-| Execution Hook | `MEMSCOPE_EXECUTION_SOURCE_ID` | `MEMSCOPE_EXECUTION_TOKEN` | Submit task starts, model context, task results, and capture gaps. |
-| Local reader | The configured Journal database | `MEMSCOPE_READ_TOKEN` | Read the evidence from both sources in the local database. |
+| Capture file field | Purpose |
+| --- | --- |
+| `journal_url` | Origin the SDK's background workers use to submit evidence. |
+| `backend.id`, `backend.ingest_token` | Stable Backend Adapter identity and grant for native operations, mutations, retrievals, and capture gaps. |
+| `execution.id`, `execution.ingest_token` | Stable Execution Hook identity and grant for task starts, model context, outcomes, and capture gaps. |
+| `backend_profile` | Optional deployment-qualified adapter name, version, credential-free configuration, and observation boundaries. |
+
+Keep the capture file readable only by processes that need its ingest credentials. Set `MEMSCOPE_READ_TOKEN` separately on the Journal for investigation. Keep storage credentials, read access, and native write authority outside the capture file.
 
 Use distinct source identities of 1 to 128 ASCII letters, digits, hyphens, or underscores. Supply distinct bearer credentials with at least 24 printable non-space ASCII characters. Core assigns the reporting source from the ingest credential and rejects a batch if any event falls outside that grant. The local read credential covers both sources in its database. Project-level, per-run, and content grants belong to the broader authorization design. [MVP roadmap](roadmap.md)
 
-The preview registers the Backend Adapter and Execution Hook roles with fixed event grants. The granted role and the supported evidence are separate checks. Core validates the event fields and resolves any evidence references when reading. Snapshot imports use an approved native readback and its own administrative entry point. The wider capability model draws from verified adapter operations and execution scope. [Source grants](../crates/memscope-core/src/sources.rs) · [Capability model](architecture.md#capture-evidence-during-existing-target-operations)
+The reference deployment supplies the Mem0 profile automatically. The reference adapter matches it to the installed release and materialized storage and provider configuration without calling Mem0. It reports the matched observation boundaries in the local trace. `GET /v1/sources` and the MCP `list_sources` tool show the authorized deployment registration without credentials. They describe the approved configuration. Use recorded events and resolved references to establish the evidence available for a particular task. A profile describes observation of existing calls. Side-effect-free native reads, active execution, and repair require their own qualification. [Source grants](../crates/memscope-core/src/sources.rs) · [Capability model](architecture.md#capture-evidence-during-existing-target-operations)
 
 ### Register an isolated native write scope
 
@@ -78,6 +81,7 @@ Every path in the table starts with `/v1`. Pass the read token as a bearer crede
 | `GET /memories`, `GET /memory-versions/{version_id}` | Browse up to 100 recent observed versions or retrieve one immutable historical version by its Journal-assigned ID. |
 | `GET /memory-versions/{version_id}/head` | Resolves the native identity behind the selected version and reports what the Journal can establish about its current state. |
 | `GET /runs/{source_id}/{run_id}` | Reads the available entry, context, and result evidence in the named Execution Hook source. |
+| `GET /sources` | Lists the registered source IDs and optional deployment-qualified observation profile. |
 | `GET /memory-versions/{version_id}/uses`, `GET /memory-versions/{version_id}/uses/page` | Lists contexts with verified links to that exact version in descending Journal order. The array route returns up to 100 uses, and the page route supports continuation. |
 
 | Response | Fields and what they establish |

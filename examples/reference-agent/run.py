@@ -6,11 +6,13 @@ import os
 import sqlite3
 import uuid
 from contextlib import suppress
+from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from memscope import Collector, RecallSlot, TaskCapture, http_delivery
+from memscope import CaptureConfig, Collector, RecallSlot, TaskCapture
+from replay.memory.qualification import qualify_backend
 from replay.memory.store import (
     EMBEDDING_MODEL,
     EXTRACTION_MODEL,
@@ -32,6 +34,7 @@ def run(
     task: TaskInput,
     history: History,
     *,
+    capture_config: CaptureConfig,
     worker: Path | None = None,
 ) -> dict[str, object]:
     """Replay one prepared workload and emit observations from its actual calls.
@@ -42,6 +45,7 @@ def run(
         database: Disposable SQLite history file for the run.
         task: Authorized question from the prepared input.
         history: Session prefix paired with the question.
+        capture_config: Source registrations and the deployment's approved profile.
         worker: Private Worker socket when isolated tools are enabled.
 
     Returns:
@@ -53,8 +57,8 @@ def run(
     """
     ollama = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
     session_id = f"question-{uuid.uuid4().hex}"
-    backend_source = os.environ["MEMSCOPE_SOURCE_ID"]
-    execution_source = os.environ["MEMSCOPE_EXECUTION_SOURCE_ID"]
+    backend_source = capture_config.backend.id
+    execution_source = capture_config.execution.id
     capture = TaskCapture(execution, session_id)
     with suppress(Exception):
         capture.record_start(task.question)
@@ -70,6 +74,9 @@ def run(
             store,
             collection,
         ):
+            qualified_backend = qualify_backend(
+                store, capture_config.backend_profile
+            )
             writes, added = ingest(store, collection, history, backend)
             hits = recall(store, history.history_id, task.question, writes)
             retrieval = backend.record_recall(
@@ -130,6 +137,9 @@ def run(
         "session_id": session_id,
         "backend_source_id": backend_source,
         "execution_source_id": execution_source,
+        "backend_profile": asdict(qualified_backend)
+        if qualified_backend
+        else None,
         "retrieval_event_id": retrieval,
         "question_date": question_date.isoformat() if question_date else None,
         "runtime": {
@@ -177,11 +187,10 @@ def main() -> None:
     args = parser.parse_args()
     history, task = read_workload(args.target)
 
-    destination = os.environ.get("MEMSCOPE_URL", "http://127.0.0.1:5700")
-    backend_token = os.environ["MEMSCOPE_INGEST_TOKEN"]
-    execution_token = os.environ["MEMSCOPE_EXECUTION_TOKEN"]
-    backend = Collector(http_delivery(destination, backend_token))
-    execution = Collector(http_delivery(destination, execution_token))
+    capture_config = CaptureConfig.load(
+        Path(os.environ["MEMSCOPE_CAPTURE_CONFIG"])
+    )
+    backend, execution = capture_config.connect()
     try:
         with TemporaryDirectory(prefix="memscope-replay-") as directory:
             trace = run(
@@ -190,6 +199,7 @@ def main() -> None:
                 Path(directory) / "history.sqlite",
                 task,
                 history,
+                capture_config=capture_config,
                 worker=args.worker,
             )
     finally:

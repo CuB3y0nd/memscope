@@ -1,0 +1,14 @@
+{
+  "adapter": "mem0",
+  "version": "2.2.1",
+  "configuration": {
+    "vector_store": "qdrant",
+    "vector_connection": "server",
+    "history_store": "sqlite",
+    "extraction_provider": "ollama",
+    "embedding_provider": "ollama",
+    "on_disk": "true",
+    "qdrant_client": "1.20.0"
+  },
+  "observations": ["extract", "write", "recall"]
+}

@@ -93,6 +93,37 @@ struct InspectMemory {
 
 #[tool_router]
 impl JournalTools {
+    /// Read deployment source registrations under the Journal read grant.
+    #[tool(
+        description = "Read the current source identities and qualified observation boundaries.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    fn list_sources(
+        &self,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = context
+            .extensions
+            .get::<Parts>()
+            .map(|parts| bearer(&parts.headers))
+            .unwrap_or_default();
+        let sources = match self.journal.registered_sources(token) {
+            Ok(sources) => sources,
+            Err(_) => {
+                return Ok(CallToolResult::structured_error(
+                    json!({"error": "unauthorized"}),
+                ));
+            }
+        };
+        serde_json::to_value(sources)
+            .map(CallToolResult::structured)
+            .map_err(|_| ErrorData::internal_error("journal_unavailable", None))
+    }
+
     /// Resolve the same immutable version as HTTP, forwarding the read credential to Core.
     ///
     /// Return structured Journal data on success and a tool error for a missing
