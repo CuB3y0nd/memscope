@@ -25,8 +25,10 @@ const operation = z.object({
   output: capturedText,
 });
 
+const versionPreview = z.object({ version_id: z.string(), text: z.string() });
+
 const operationWrites = z.object({
-  writes: z.array(z.object({ version_id: z.string(), text: z.string() })),
+  writes: z.array(versionPreview),
   truncated: z.boolean(),
 });
 
@@ -89,6 +91,9 @@ const event = z
     observed_version_id: z.string().optional(),
     operation_event_id: z.string().optional(),
     operation_writes: operationWrites.optional(),
+    deletion_history: z
+      .object({ versions: z.array(versionPreview), truncated: z.boolean() })
+      .optional(),
     recall_versions: z.array(z.string().nullable()),
   })
   .refine(({ observation, recall_versions }) =>

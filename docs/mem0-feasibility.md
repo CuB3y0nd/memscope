@@ -22,6 +22,8 @@ The frozen Oracle assessment found a shortfall in raw extraction shape, fact pre
 
 Compare the facts present in confirmed writes, native recall, and the actual request separately. The reference Target requests three native recall slots and sends the first to the answer model. A fact that appears in a later slot can therefore be absent from the answer model's input. Read the saved request before interpreting the answer. The typed answer contract checks the shape, and the independent evaluator checks its meaning. [Recall selection](../examples/reference-agent/run.py) · [Review recorded evidence](../benchmarks/README.md#interpret-the-evidence)
 
+Keep an investigation index outside the checkout for confirmed memory failures. Group cases by the first boundary where the evidence changes and record the published task selector, runtime configuration, original observation, independent check, and unresolved questions. Store authorized evidence alongside the index. Keep experimental interventions and answer-model controls clearly identified.
+
 ## Compare complete context
 
 Hold the question, answer prompt, model digest, and options fixed. Compare the captured request fragment with independently verified excerpts from the allowed history. For a relative-time question, include the original question date when it is available as task input. Assess both responses against the same held criteria.

@@ -6,7 +6,7 @@ mod memories;
 mod runs;
 mod sources;
 
-pub use events::{EventPage, JournalEvent, OperationWrite, OperationWrites};
+pub use events::{DeletionHistory, EventPage, JournalEvent, OperationWrites, VersionPreview};
 pub use memories::{HeadUncertainty, ObservedHead, ObservedVersion};
 pub use runs::{MemoryUse, MemoryUsePage, RunContext, RunEvidence, RunResult, VerifiedRecall};
 pub use sources::{CaptureSource, CaptureSources};

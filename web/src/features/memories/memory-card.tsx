@@ -36,7 +36,7 @@ export function MemoryCard({
           )}
           <details className="mt-4 border-t border-rule pt-2 text-sm text-muted">
             <summary className="cursor-pointer">Memory details</summary>
-            <dl className="mt-2 space-y-1 wrap-anywhere">
+            <dl className="details-grid">
               <div>
                 <dt>Source</dt>
                 <dd>{item.source_id}</dd>

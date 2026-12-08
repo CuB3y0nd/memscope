@@ -177,8 +177,22 @@ def bounded_walk(
         ]
         == "invalid_cursor"
     )
+    version = request(f"memory-versions/{version_id}", token=READ_TOKEN)
+    assert all(
+        event.get("observed_version_id") != version_id
+        for event in request("events", token=READ_TOKEN)
+    )
+    _, deletion = json.loads(
+        FIXTURE.with_name("deletion-observations.json").read_text()
+    )["events"]
+    deletion["payload"]["native_id"] = version["native_id"]
+    submit([deletion])
+    assert page(limit=1)["events"][0]["deletion_history"] == {
+        "versions": [{"version_id": version_id, "text": version["text"]}],
+        "truncated": False,
+    }
     print(
-        "Timeline paging passed: 108 events, fixed boundaries, late links, scope binding, stable order, and authorization."
+        "Timeline paging passed: 108 events, fixed boundaries, late links, scope binding, stable order, authorization, and deletion history outside the recent page."
     )
 
 

@@ -10,7 +10,7 @@ function Evidence({
 }) {
   return (
     <div>
-      <dt className="text-sm font-semibold text-ink">{label}</dt>
+      <dt className="text-sm font-medium text-muted">{label}</dt>
       <dd className="my-1">
         {"text" in value ? (
           <>
@@ -47,25 +47,39 @@ export function OperationDetails({
 }) {
   return (
     <>
-      <dl className="my-3 space-y-3">
-        <Evidence label="New messages" value={operation.inputs.new_messages} />
-        <Evidence
-          label="Recent messages"
-          value={operation.inputs.recent_messages}
-        />
-        <Evidence
-          label="Existing memories"
-          value={operation.inputs.existing_memories}
-        />
-        <Evidence label="Extraction response" value={operation.output} />
-      </dl>
+      <section className="mt-4 border-t border-rule pt-3">
+        <h3 className="mb-2 text-lg font-semibold">Extraction inputs</h3>
+        <dl className="space-y-3">
+          <Evidence
+            label="New messages"
+            value={operation.inputs.new_messages}
+          />
+          <Evidence
+            label="Recent messages"
+            value={operation.inputs.recent_messages}
+          />
+          <Evidence
+            label="Existing memories"
+            value={operation.inputs.existing_memories}
+          />
+        </dl>
+      </section>
+      <section className="mt-4 border-t border-rule pt-3">
+        <h3 className="mb-2 text-lg font-semibold">Extraction response</h3>
+        <dl>
+          <Evidence label="Response text" value={operation.output} />
+        </dl>
+      </section>
       {writes && (
-        <section aria-label="Confirmed writes">
-          <h3 className="font-semibold">Confirmed writes</h3>
+        <section
+          aria-label="Confirmed writes"
+          className="mt-4 border-t border-rule pt-3"
+        >
+          <h3 className="text-lg font-semibold">Confirmed writes</h3>
           {writes.writes.length === 0 ? (
             <p>No confirmed writes recorded for this operation.</p>
           ) : (
-            <ul className="my-2 space-y-2">
+            <ul className="my-2 space-y-2 border-s-2 border-emerald-300 ps-3">
               {writes.writes.map((write) => (
                 <li key={write.version_id}>
                   <p className="whitespace-pre-wrap wrap-anywhere">

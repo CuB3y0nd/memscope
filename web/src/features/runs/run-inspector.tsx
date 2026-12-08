@@ -12,7 +12,7 @@ export function RunInspector({ run }: { run: RunEvidence }) {
         <summary className="cursor-pointer text-sm text-muted">
           Run details
         </summary>
-        <dl className="evidence">
+        <dl className="details-grid">
           <div>
             <dt>Run ID</dt>
             <dd>

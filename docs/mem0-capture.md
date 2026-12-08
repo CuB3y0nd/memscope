@@ -30,7 +30,9 @@ The Journal smoke test delivered a recall before its capture event and showed an
 
 The Target reports incomplete Journal delivery after the task finishes if evidence cannot be sent. The collector test verifies a byte-for-byte retry after a lost response and a reported gap after its in-process queue fills. The native control verifies that a full queue still allows one scoped recall to return its records. [Collector tests](../python/sdk/tests/capture/test_delivery.py)
 
-The replay records confirmed writes and actual recalls through its Backend Adapter source. A separate Execution Hook source records model context and task output. The single-record deletion observer uses the existing Qdrant completion receipt. If SQLite history fails afterward, the confirmed vector deletion remains usable evidence and the original exception reaches the caller. On a recorded memory, use **View recorded deletion** to open the matching event. The current state remains unknown when the Journal lacks native ordering evidence.
+The replay records confirmed writes and actual recalls through its Backend Adapter source. A separate Execution Hook source records model context and task output. Timeline previews the text captured in the model request. The single-record deletion observer uses the existing Qdrant completion receipt. If SQLite history fails afterward, the confirmed vector deletion remains usable evidence and the original exception reaches the caller.
+
+On a recorded memory, select **View recorded deletion** to open the matching event. **Recorded history** links to the retained versions with the same source and native ID. In an isolated vase replay, one native update kept that ID and the record's scope, and a subsequent deletion left the native point absent. The original model request still resolved to the original text. Both historical versions remained readable after deletion. Native ordering remains unknown when the Journal has no ordering evidence. [Deletion history contract](journal-contract.md#journal-api)
 
 ## Trace the recorded model answer
 

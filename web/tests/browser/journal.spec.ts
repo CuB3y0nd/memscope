@@ -29,6 +29,12 @@ test("follows extraction inputs through a confirmed write and back", async ({
     page.getByText("Memory extraction", { exact: true }),
   ).toBeVisible();
   await expect(
+    page.getByRole("heading", { name: "Extraction inputs" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Extraction response" }),
+  ).toBeVisible();
+  await expect(
     page.locator("pre > code").filter({
       hasText: "User kept a notebook in the west locker.",
     }),
@@ -77,9 +83,14 @@ test("follows a recorded deletion without losing the earlier memory", async ({
   await expect(
     page.getByRole("heading", { name: "Deletion recorded" }),
   ).toBeVisible();
-  await expect(page.getByRole("link", { name: "View memory" })).toHaveCount(0);
-  await page.goBack();
+  const history = page.getByRole("region", { name: "Recorded history" });
+  await expect(history.getByText(write.payload.text)).toBeVisible();
+  await expect(
+    history.getByText("Native order is unverified.", { exact: false }),
+  ).toBeVisible();
+  await history.getByRole("link", { name: "View historical memory" }).click();
   await expect(page.getByText(write.payload.text)).toBeVisible();
+  await expect(head.getByText("Unknown", { exact: true })).toBeVisible();
 });
 
 function journalCredentials() {
@@ -181,8 +192,17 @@ test("recovers from a denied token and follows a recorded use to the original co
   await expect(page.getByText(write.payload.text)).toBeVisible();
   await page.getByRole("link", { name: "Timeline", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Timeline" })).toBeVisible();
+  await page.getByRole("button", { name: "Load older events" }).click();
   await expect(
     page.getByRole("link", { name: "Model context recorded" }).first(),
+  ).toBeVisible();
+  const preview = page.getByRole("article").filter({
+    has: page.getByRole("heading", { name: "Model context recorded" }),
+  });
+  await expect(
+    preview
+      .getByText("The deployment uses the west region.", { exact: true })
+      .first(),
   ).toBeVisible();
 });
 

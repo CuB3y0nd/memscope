@@ -6,21 +6,25 @@ import type { Event } from "./schema";
 /** Render a captured observation and its historical links. */
 export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
   const { payload, event_id: id, session_id: session } = item.observation;
+  const deletion = payload.kind === "mutation" && payload.change === "delete";
   const label = {
     operation: "Memory extraction",
-    mutation:
-      payload.kind === "mutation" && payload.change === "delete"
-        ? "Deletion recorded"
-        : "Memory written",
+    mutation: deletion ? "Deletion recorded" : "Memory written",
     retrieval: "Memory recalled",
     capture_gap: "Capture gap",
     context_use: "Model context recorded",
     task_result: "Task result recorded",
   }[payload.kind];
+  const accent = {
+    operation: "border-s-violet-500",
+    mutation: deletion ? "border-s-rose-600" : "border-s-emerald-600",
+    retrieval: "border-s-sky-600",
+    capture_gap: "border-s-amber-600",
+    context_use: "border-s-indigo-500",
+    task_result: "border-s-slate-500",
+  }[payload.kind];
   return (
-    <article
-      className={`entry ${payload.kind === "capture_gap" ? "border-l-4 border-l-[#af7020]" : ""}`}
-    >
+    <article className={`entry border-s-4 ${accent}`}>
       <div className="entry-heading">
         <h2 className="mb-0 text-lg font-semibold">
           {"run_id" in payload ? (
@@ -39,7 +43,15 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
       </div>
       {payload.kind === "operation" && (
         <>
-          <p className="capitalize">{payload.status}</p>
+          <p className="mb-1 text-sm font-medium text-muted">
+            {
+              {
+                returned: "Model returned a response",
+                failed: "Extraction failed",
+                cancelled: "Extraction cancelled",
+              }[payload.status]
+            }
+          </p>
           {detail && (
             <OperationDetails
               operation={payload}
@@ -48,10 +60,53 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
           )}
         </>
       )}
+      {deletion && (
+        <section
+          aria-label="Recorded history"
+          className="mt-3 border-s-2 border-dashed border-rose-400 ps-3"
+        >
+          <h3 className="text-base font-semibold">Recorded history</h3>
+          {item.deletion_history?.versions.length ? (
+            <>
+              {detail && (
+                <p className="my-1 text-sm text-muted">
+                  Versions of the same record. Native order is unverified.
+                </p>
+              )}
+              <ul className="space-y-2">
+                {item.deletion_history.versions.map((version) => (
+                  <li key={version.version_id}>
+                    <p
+                      className={`my-1 whitespace-pre-wrap wrap-anywhere ${detail ? "" : "line-clamp-2"}`}
+                    >
+                      {version.text}
+                    </p>
+                    <VersionLink id={version.version_id}>
+                      View historical memory
+                    </VersionLink>
+                  </li>
+                ))}
+              </ul>
+              {item.deletion_history.truncated &&
+                (detail ? (
+                  <small>Showing the most recently recorded versions.</small>
+                ) : (
+                  <EventLink source={item.source_id} id={id}>
+                    More recorded versions
+                  </EventLink>
+                ))}
+            </>
+          ) : (
+            <p className="my-1 text-sm text-muted">
+              No historical text was captured for this record.
+            </p>
+          )}
+        </section>
+      )}
       {payload.kind === "mutation" && payload.change === "write" && (
         <>
           <p className="memory-text">{payload.text}</p>
-          <div className="flex flex-wrap gap-x-5 gap-y-2">
+          <div className="flex flex-wrap gap-x-5 gap-y-2 border-s-2 border-emerald-300 ps-3">
             {item.observed_version_id && (
               <VersionLink id={item.observed_version_id}>
                 View memory
@@ -96,10 +151,14 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
       {payload.kind === "capture_gap" && (
         <p>{payload.dropped} observation(s) could not be delivered.</p>
       )}
-      {detail && payload.kind === "context_use" && (
-        <p className="memory-text">
-          {payload.fragment ?? "No context fragment was captured."}
-        </p>
+      {payload.kind === "context_use" && (
+        <div className="mt-2 border-s-2 border-indigo-300 ps-3">
+          <p
+            className={`my-1 whitespace-pre-wrap wrap-anywhere ${detail ? "" : "line-clamp-2"}`}
+          >
+            {payload.fragment ?? "No context fragment was captured."}
+          </p>
+        </div>
       )}
       {payload.kind === "task_result" &&
         (detail ? (
@@ -110,7 +169,7 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
       {detail && (
         <details className="mt-4 border-t border-rule pt-2 text-sm text-muted">
           <summary className="cursor-pointer">Event details</summary>
-          <dl className="mt-2 space-y-1 wrap-anywhere">
+          <dl className="details-grid">
             <div>
               <dt>Source</dt>
               <dd>{item.source_id}</dd>

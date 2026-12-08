@@ -8,8 +8,10 @@ use crate::cursors::{Cursor, CursorScope, MAX_PAGE_SIZE, PageRequest};
 use crate::{Error, Journal, authorize};
 
 const MAX_OPERATION_WRITES: u8 = 20;
+const MAX_DELETION_HISTORY: u8 = 20;
+const DELETION_PREVIEW: u8 = 1;
 
-/// A persisted observation and the versions resolved for its recall slots.
+/// A persisted observation and the evidence linked to it.
 #[derive(Serialize)]
 pub struct JournalEvent {
     /// Registered source that reported the event.
@@ -29,6 +31,9 @@ pub struct JournalEvent {
     /// Confirmed writes available on an operation's detail.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operation_writes: Option<OperationWrites>,
+    /// Retained versions for the native identity named by a deletion.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deletion_history: Option<DeletionHistory>,
     /// An immutable version per recall slot when its provenance is verified.
     pub recall_versions: Vec<Option<String>>,
 }
@@ -37,15 +42,24 @@ pub struct JournalEvent {
 #[derive(Serialize)]
 pub struct OperationWrites {
     /// Immutable versions associated with the operation.
-    pub writes: Vec<OperationWrite>,
+    pub writes: Vec<VersionPreview>,
     /// The detail reached its display limit.
     pub truncated: bool,
 }
 
-/// One confirmed write recorded for a native operation.
+/// Retained versions of a deleted identity at the Journal boundary.
+#[derive(Serialize)]
+pub struct DeletionHistory {
+    /// Versions in reverse Journal receipt order.
+    pub versions: Vec<VersionPreview>,
+    /// More retained versions exist within the boundary.
+    pub truncated: bool,
+}
+
+/// A captured version reference and its retained text.
 #[derive(Deserialize, Serialize)]
-pub struct OperationWrite {
-    /// Immutable version for this write.
+pub struct VersionPreview {
+    /// Immutable reference to the captured version.
     pub version_id: String,
     /// Confirmed native text.
     pub text: String,
@@ -117,6 +131,11 @@ impl Journal {
         cursor: Option<&Cursor>,
         fetch: i64,
     ) -> Result<(i64, Vec<(i64, JournalEvent)>), Error> {
+        let deletion_limit = if reference.is_some() {
+            MAX_DELETION_HISTORY
+        } else {
+            DELETION_PREVIEW
+        };
         let rows = sqlx::query(
             r"SELECT e.source_id, e.position, e.observation, boundary.through, captured.version_id,
                      to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS received_at,
@@ -144,6 +163,19 @@ impl Journal {
                                  AND writes.position <= boundary.through
                                ORDER BY writes.position LIMIT $7
                              ) link), '[]') END AS operation_writes,
+                     CASE WHEN e.observation #>> '{payload,kind}' = 'mutation'
+                            AND e.observation #>> '{payload,change}' = 'delete'
+                       THEN COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                                  'version_id', history.version_id, 'text', history.body
+                                ) ORDER BY history.position DESC)
+                             FROM (
+                               SELECT v.version_id, v.body, v.position
+                               FROM memory_versions v
+                               WHERE v.source_id = e.source_id
+                                 AND v.native_id = e.observation #>> '{payload,native_id}'
+                                 AND v.position <= boundary.through
+                               ORDER BY v.position DESC LIMIT $8
+                             ) history), '[]') END AS deletion_history,
                      COALESCE((SELECT jsonb_agg(v.version_id ORDER BY hit.ordinality)
                          FROM jsonb_array_elements(COALESCE(e.observation #> '{payload,hits}', '[]'))
                               WITH ORDINALITY AS hit(value, ordinality)
@@ -175,6 +207,7 @@ impl Journal {
         .bind(cursor.map(|value| value.before))
         .bind(fetch)
         .bind(i64::from(MAX_OPERATION_WRITES) + 1)
+        .bind(i64::from(deletion_limit) + 1)
         .fetch_all(&self.pool)
         .await?;
         let through = rows.first().ok_or(Error::NotFound)?.try_get("through")?;
@@ -182,13 +215,25 @@ impl Journal {
         for row in rows {
             if let Some(position) = row.try_get::<Option<i64>, _>("position")? {
                 let operation_writes = row
-                    .try_get::<Option<sqlx::types::Json<Vec<OperationWrite>>>, _>(
+                    .try_get::<Option<sqlx::types::Json<Vec<VersionPreview>>>, _>(
                         "operation_writes",
                     )?
                     .map(|sqlx::types::Json(mut writes)| {
                         let truncated = writes.len() > usize::from(MAX_OPERATION_WRITES);
                         writes.truncate(usize::from(MAX_OPERATION_WRITES));
                         OperationWrites { writes, truncated }
+                    });
+                let deletion_history = row
+                    .try_get::<Option<sqlx::types::Json<Vec<VersionPreview>>>, _>(
+                        "deletion_history",
+                    )?
+                    .map(|sqlx::types::Json(mut versions)| {
+                        let truncated = versions.len() > usize::from(deletion_limit);
+                        versions.truncate(usize::from(deletion_limit));
+                        DeletionHistory {
+                            versions,
+                            truncated,
+                        }
                     });
                 events.push((
                     position,
@@ -200,6 +245,7 @@ impl Journal {
                         observed_version_id: row.try_get("version_id")?,
                         operation_event_id: row.try_get("operation_event_id")?,
                         operation_writes,
+                        deletion_history,
                         recall_versions: serde_json::from_value(row.try_get("recall_versions")?)?,
                     },
                 ));

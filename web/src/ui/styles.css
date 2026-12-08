@@ -62,4 +62,10 @@
   .evidence {
     @apply border-rule flex flex-wrap gap-x-6 gap-y-2.5 border-t pt-3;
   }
+  .details-grid {
+    @apply mt-2 divide-y divide-rule wrap-anywhere;
+  }
+  .details-grid > div {
+    @apply grid grid-cols-[8.5rem_minmax(0,1fr)] items-baseline gap-x-3 py-1.5 max-[440px]:grid-cols-[6rem_minmax(0,1fr)];
+  }
 }
