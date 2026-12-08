@@ -14,17 +14,21 @@ Each local Journal database serves one Target and one execution environment. At 
 
 Use distinct source identities of 1 to 128 ASCII letters, digits, hyphens, or underscores. Supply distinct bearer credentials with at least 24 printable non-space ASCII characters. Core assigns the reporting source from the ingest credential and rejects a batch if any event falls outside that grant. The local read credential covers both sources in its database. Project-level, per-run, and content grants belong to the broader authorization design. [MVP roadmap](roadmap.md)
 
+The preview registers the Backend Adapter and Execution Hook roles with fixed event grants. The granted role and the supported evidence are separate checks. Core validates the event fields and resolves any evidence references when reading. Snapshot imports use an approved native readback and its own administrative entry point. The wider capability model draws from verified adapter operations and execution scope. [Source grants](../crates/memscope-core/src/sources.rs) · [Capability model](architecture.md#capture-evidence-during-existing-target-operations)
+
 ## Import a verified snapshot record
 
 Use the local administrative command with `DATABASE_URL` set to an initialized Journal database on an IP loopback address or Unix socket. This command requires database access. The HTTP ingest grants permit live observations, and the snapshot import uses the local administrative path.
 
 ```sh
-memscope-server import-snapshot MANIFEST_JSON ARTIFACT_DIRECTORY
+memscope snapshot import --manifest MANIFEST_JSON --artifact-dir ARTIFACT_DIRECTORY
 ```
 
 Prepare the manifest from the adapter's approved and verified native readback while the isolated Target is quiescent. It declares `schema_version` 1, the registered Backend Adapter `source_id`, an immutable `event_id`, and one observed `native_id` and `text`. The `snapshot` records the backend-defined `native_scope`, its verified `scope_lifecycle` UUID, and the actual `captured_at` time. Its `through` field is the decimal Journal position at the capture boundary. `through_event` identifies the exact event at that position, or is `null` at position zero.
 
 The `artifacts` list contains the files the qualified preparation workflow used, with each file's `name`, decimal `byte_length`, and lowercase `sha256`. The command verifies each file and binds the manifest to the registered source and Journal boundary before writing the observation. The authorized operator establishes native consistency and the record's scope. The imported record receives its own immutable observed version. Other records keep their existing evidence and uncertainty. [Adapter capabilities](architecture.md#capture-evidence-during-existing-target-operations) · [Snapshot observation fixture](../tests/contracts/snapshot-observations.json)
+
+For the reference Mem0 stack, the bundle pairs a Qdrant collection snapshot with a SQLite backup captured at the same quiescent boundary. The former preserves the native vector store and point payloads. The latter preserves Mem0 history and recent messages. The files stay in the artifact directory. The Journal stores the approved readback for one record, its scope and capture boundary, and the file identities needed to trace that readback. [Native snapshot control](mem0-capture.md#verify-a-paired-native-snapshot)
 
 ## Observation fields
 
@@ -91,7 +95,7 @@ The Streamable HTTP MCP endpoint uses `/mcp` and requires the read credential. T
 
 ## Offline inspection fixture
 
-The `inspect-memory` command resolves a trusted local file without a service or credentials. Its resolved reference shape tests the design’s structured native keys. The local HTTP preview exposes textual native IDs in the Backend Adapter source.
+The `memscope memory inspect` command resolves a trusted local fixture without a service or credentials. Its resolved reference shape tests the design’s structured native keys. The local HTTP preview exposes textual native IDs in the Backend Adapter source.
 
 | Fields | Source and use |
 | --- | --- |

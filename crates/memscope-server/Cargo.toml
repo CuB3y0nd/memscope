@@ -7,8 +7,13 @@ description = "A cross-session memory debugger for long-running AI agents."
 readme = false
 include = ["/src/"]
 
+[[bin]]
+name = "memscope"
+path = "src/main.rs"
+
 [dependencies]
 axum = "0.8.9"
+clap = { version = "4.6.10", features = ["derive"] }
 memscope-core = { path = "../memscope-core", version = "0.0.1" }
 memscope-protocol = { path = "../memscope-protocol", version = "0.0.1" }
 rmcp = { version = "3.12.1", default-features = false, features = ["macros", "server", "transport-streamable-http-server"] }

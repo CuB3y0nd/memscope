@@ -35,6 +35,6 @@ memory_ref='{
   },
   "version_id": "earlier-observation"
 }'
-cargo run --locked -p memscope-server -- inspect-memory \
-  tests/contracts/historical-memory.json "$memory_ref"
+cargo run --locked --bin memscope -- memory inspect \
+  --fixture tests/contracts/historical-memory.json --reference "$memory_ref"
 ```

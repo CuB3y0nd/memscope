@@ -32,9 +32,12 @@ def _import(
     path.write_text(json.dumps(manifest))
     result = subprocess.run(
         [
-            ROOT / "target/debug/memscope-server",
-            "import-snapshot",
+            ROOT / "target/debug/memscope",
+            "snapshot",
+            "import",
+            "--manifest",
             path,
+            "--artifact-dir",
             directory,
         ],
         capture_output=True,

@@ -60,7 +60,7 @@ start_server() {
     local database=$1
     local attempt url
     DATABASE_URL="$database_base/$database" MEMSCOPE_LISTEN=127.0.0.1:0 \
-        target/debug/memscope-server serve >"$scratch/server.log" 2>&1 &
+        target/debug/memscope serve >"$scratch/server.log" 2>&1 &
     server_pid=$!
     for ((attempt = 0; attempt < 100; attempt++)); do
         url=$(awk '/^MemScope listening on / { print $4; exit }' "$scratch/server.log")

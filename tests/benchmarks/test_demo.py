@@ -69,7 +69,7 @@ touch "$TEST_DIRECTORY/target-finished"
 exit "$TEST_TARGET_STATUS"
 """,
     )
-    server = tmp_path / "target/debug/memscope-server"
+    server = tmp_path / "target/debug/memscope"
     server.parent.mkdir(parents=True)
     executable(
         server,

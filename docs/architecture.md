@@ -45,7 +45,7 @@ Model and provider choices belong to the Target's recorded execution configurati
 | --- | --- |
 | `memscope-protocol` | Shared, versioned serialization types and reference contracts |
 | `memscope-core` | Ingestion, Journal and indexes, Kernel operations, authorization, independent evaluation, scheduling, and budget enforcement |
-| `memscope-server` | Process configuration and HTTP, Server-Sent Events (SSE), and Model Context Protocol (MCP) transport |
+| `memscope-server` | The `memscope` executable, process configuration, and HTTP, Server-Sent Events (SSE), and Model Context Protocol (MCP) transport |
 | Python SDK and Reference Target | Native adapter and task hooks, with example-specific policies and fixtures owned by the Reference Target and its specification provider |
 | Python Runner and Codex Analyst | Separate restricted runtimes for actual Target execution and evidence-based assistance, respectively |
 | Dashboard | Browser access to Core evidence, investigation, and authorized administration |

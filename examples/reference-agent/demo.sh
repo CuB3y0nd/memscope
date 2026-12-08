@@ -150,7 +150,7 @@ wait_http() {
 }
 
 wait_http "http://$qdrant_address/readyz"
-target/debug/memscope-server serve >"$scratch/server.log" 2>&1 &
+target/debug/memscope serve >"$scratch/server.log" 2>&1 &
 server_pid=$!
 if ! wait_http "$MEMSCOPE_URL/v1/health" || ! kill -0 "$server_pid" 2>/dev/null; then
     cat "$scratch/server.log" >&2
