@@ -28,6 +28,7 @@ The command reports each phase and prints the results directory. The default is 
 - `delete.json` confirms that the updated text was recalled after restarting Qdrant and that native deletion removed the point.
 - `verify.json` confirms that the point stays absent after a second restart, the ordered SQLite history is intact, and another scope's record remains available.
 - `reset.json` checks two scopes in one disposable Mem0 instance and a separate control instance. It verifies the removal of the old Qdrant points, SQLite history and recent messages, empty recall after reopening, and recall of a fresh write. An injected collection deletion failure checks which native state has already changed.
+- `retention.json` records the ten retained turns after twelve separate writes and after one batch of twelve. It checks the retained data after reopening SQLite and confirms that another scope keeps its own turn and an unused scope returns no turns. For the batch, the report records whether the retained turns match the latest ten in order.
 
 The launcher removes temporary storage at exit. The reports describe controlled native behavior. [Interpret the capture evidence](../../../../docs/mem0-capture.md)
 

@@ -15,6 +15,7 @@ from suite import lifecycle
 from suite.capture import verify_capture
 from suite.extraction import probe_extraction
 from suite.reset import verify_reset
+from suite.retention import verify_retention
 
 
 def local_model_url(value: str) -> str:
@@ -87,6 +88,7 @@ def main() -> None:
             "delete",
             "verify",
             "reset",
+            "retention",
         ),
     )
     parser.add_argument(
@@ -130,6 +132,8 @@ def main() -> None:
     elif args.stage == "reset":
         verify_models(args.ollama_url)
         checks = verify_reset(args.scratch, args.ollama_url, args.qdrant_port)
+    elif args.stage == "retention":
+        checks = verify_retention(args.scratch)
     else:
         store = connect_store(
             args.scratch / "lifecycle.sqlite",

@@ -10,8 +10,13 @@ A Mem0 return value and a native write receipt establish different facts. Use th
 | Native update and delete | A native update preserves the ID and scope. Reopen after restarting Qdrant and recall the updated text. After delete and a second restart, the point stays absent and SQLite retains the three operations. |
 | Delete with a failed history write | The Qdrant deletion completes. A controlled SQLite write failure then surfaces as the original exception. An independent read finds the native point absent and the previous history intact. |
 | Native reset | A reset clears the Qdrant collection and SQLite history and recent messages for both tested scopes. Recall stays empty after reopening and works after a new write. The separate control instance retains its records. When collection deletion fails, the original error reaches the caller, SQLite is already clear, and the old Qdrant point remains. |
+| Recent-message retention | The tested SQLite configuration retains at most ten turns per scope, including after reopening. With distinct write times, twelve separate writes retain turns 3–12 in order. One batch shares a timestamp and has no tie-breaker. The test observed turns 1–10 on Mem0 2.2.1 and records the actual survivors without requiring that order. |
 
 Each capture observes an existing call boundary. The read-back operations run only in the test. Evidence remains incomplete when the relevant receipt, model response, or trusted identity is unavailable.
+
+## Interpret the recent-message window
+
+Mem0 uses this SQLite window as context for a later extraction in the same native scope. A new batch supplies its own turns to extraction before truncation. The reference replay assigns a distinct native scope to each prepared session, writes that session once, and answers through a vector search. This retention limit can affect a Target that adds turns to the same scope more than once. Use a same-scope native control to investigate that path. Treat the window as partial evidence when a turn is absent. [Reference ingestion and recall](../examples/reference-agent/replay/memory/store.py) · [Native retention check](../tests/integration/backends/mem0/suite/retention.py)
 
 ## Real observations in the Journal
 
