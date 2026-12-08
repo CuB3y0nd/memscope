@@ -78,6 +78,9 @@ pub struct ObservedVersion {
     #[sqlx(json(nullable))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub native_times: Option<NativeRecordTimes>,
+    /// Exact preceding version when the Journal verified the direct relationship.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_version_id: Option<String>,
 }
 
 impl Journal {
@@ -89,7 +92,8 @@ impl Journal {
         self.authorize_read(token)?;
         Ok(sqlx::query_as(
             "SELECT v.source_id, v.version_id, v.native_id, v.body AS text, e.event_id AS captured_by,
-                    e.observation #> '{payload,native_times}' AS native_times
+                    e.observation #> '{payload,native_times}' AS native_times,
+                    NULL::text AS previous_version_id
              FROM memory_versions v
              JOIN journal_events e ON e.position = v.position AND e.source_id = v.source_id
              WHERE v.source_id = $1 ORDER BY v.position DESC LIMIT 100",
@@ -110,9 +114,12 @@ impl Journal {
         self.authorize_read(token)?;
         sqlx::query_as(
             "SELECT v.source_id, v.version_id, v.native_id, v.body AS text, e.event_id AS captured_by,
-                    e.observation #> '{payload,native_times}' AS native_times
+                    e.observation #> '{payload,native_times}' AS native_times,
+                    transition.previous_version_id
              FROM memory_versions v
              JOIN journal_events e ON e.position = v.position AND e.source_id = v.source_id
+             LEFT JOIN verified_version_transitions transition
+                    ON transition.source_id = v.source_id AND transition.position = v.position
              WHERE v.source_id = $1 AND v.version_id = $2",
         )
         .bind(&self.sources.backend.id)

@@ -6,6 +6,7 @@ mod memories;
 mod runs;
 mod snapshots;
 mod sources;
+mod transitions;
 
 pub use events::{DeletionHistory, EventPage, JournalEvent, OperationWrites, VersionPreview};
 pub use memories::{HeadUncertainty, ObservedHead, ObservedVersion, VerifiedSnapshot};
@@ -14,6 +15,7 @@ pub use runs::{
 };
 pub use snapshots::{SnapshotError, import_snapshot};
 pub use sources::{CaptureSource, CaptureSources};
+pub use transitions::NativeWriteScope;
 
 use std::sync::Arc;
 
@@ -143,11 +145,9 @@ impl Journal {
     /// Rejects unauthorized, invalid, or conflicting batches, and reports storage failure.
     pub async fn append(&self, token: &str, batch: EventBatch) -> Result<Vec<Receipt>, Error> {
         let (kind, source_id) = self.sources.ingest(token)?;
-        if batch
-            .events
-            .iter()
-            .any(|event| !kind.allows(&event.payload))
-        {
+        if batch.events.iter().any(|event| {
+            !kind.allows(&event.payload) || !self.sources.allows_write_scope(&event.payload)
+        }) {
             return Err(Error::Unauthorized);
         }
         if batch.schema_version != 1
@@ -299,15 +299,26 @@ fn valid(event: &Observation) -> bool {
                 change,
                 text: body,
                 native_times,
+                native_write,
             } => match change {
                 MutationKind::Delete => {
-                    text(native_id, 128) && body.is_none() && native_times.is_none()
+                    text(native_id, 128)
+                        && body.is_none()
+                        && native_times.is_none()
+                        && native_write.is_none()
                 }
                 MutationKind::Write => {
                     text(native_id, 128)
                         && body
                             .as_deref()
                             .is_some_and(|body| text(body, MAX_CAPTURED_CONTENT_BYTES))
+                        && native_write.as_ref().is_none_or(|evidence| {
+                            transitions::valid_write(
+                                evidence,
+                                &event.event_id,
+                                event.operation_id.as_deref(),
+                            )
+                        })
                         && native_times.as_ref().is_none_or(|times| {
                             (times.created_at.is_some() || times.updated_at.is_some())
                                 && [times.created_at.as_deref(), times.updated_at.as_deref()]

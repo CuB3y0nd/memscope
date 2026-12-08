@@ -1,9 +1,11 @@
 //! Shared types for resolved memory evidence.
 
+mod native_write;
 mod observation;
 mod operation;
 mod snapshot;
 
+pub use native_write::{NativeWrite, PreviousWrite};
 pub use observation::{
     EventBatch, MutationKind, NativeRecordTimes, Observation, ObservationEvent, RecallHit,
     RecallSlot, TaskOutcome, TaskOutput,

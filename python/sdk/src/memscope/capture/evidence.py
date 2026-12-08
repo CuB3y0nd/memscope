@@ -1,6 +1,6 @@
 """Capture inputs for native recall and model context."""
 
-from typing import Literal, TypedDict
+from typing import Literal, Required, TypedDict
 
 from memscope.capture.fields import bounded_text
 
@@ -120,3 +120,31 @@ class RecallSlot(TypedDict):
     event_id: str
     position: int
     native_id: str
+
+
+class PreviousWrite(TypedDict):
+    """Exact predecessor observed by the original update read.
+
+    Attributes:
+        event_id: Source-local event that captured the earlier commit.
+        position: Canonical decimal native position of that commit.
+        text: Exact content returned by the update's existing read.
+    """
+
+    event_id: str
+    position: str
+    text: str
+
+
+class NativeWrite(TypedDict, total=False):
+    """Commit evidence for a source with a registered isolated write scope.
+
+    Supply the scope, lifecycle, and completed position together. Include
+    previous only when the original read and writer boundary identify that
+    exact captured predecessor.
+    """
+
+    native_scope: Required[str]
+    scope_lifecycle: Required[str]
+    position: Required[str]
+    previous: PreviousWrite

@@ -7,7 +7,11 @@ INSERT INTO journal_cursor (singleton, position) VALUES (true, 0);
 
 CREATE TABLE journal_sources (
     kind text PRIMARY KEY CHECK (kind IN ('backend', 'execution')),
-    source_id text NOT NULL UNIQUE CHECK (source_id <> '')
+    source_id text NOT NULL UNIQUE CHECK (source_id <> ''),
+    native_write_scope text,
+    native_write_lifecycle text,
+    CHECK ((native_write_scope IS NULL AND native_write_lifecycle IS NULL)
+        OR (kind = 'backend' AND native_write_scope IS NOT NULL AND native_write_lifecycle IS NOT NULL))
 );
 
 CREATE TABLE journal_events (
@@ -52,6 +56,14 @@ CREATE INDEX journal_capture_gaps
     ON journal_events (source_id, position)
     WHERE observation #>> '{payload,kind}' = 'capture_gap';
 
+CREATE UNIQUE INDEX journal_native_write_positions
+    ON journal_events (
+        source_id,
+        (observation #>> '{payload,native_id}'),
+        ((observation #>> '{payload,native_write,position}')::numeric)
+    )
+    WHERE observation #> '{payload,native_write}' IS NOT NULL;
+
 CREATE TABLE memory_versions (
     source_id text NOT NULL,
     version_id text NOT NULL,
@@ -63,3 +75,31 @@ CREATE TABLE memory_versions (
 
 CREATE INDEX memory_versions_by_native_id
     ON memory_versions (source_id, native_id, version_id);
+
+CREATE VIEW verified_version_transitions AS
+SELECT later.source_id, later.position, earlier.observed_version_id AS previous_version_id
+  FROM journal_events later
+  JOIN journal_events earlier
+    ON earlier.source_id = later.source_id
+   AND earlier.event_id = later.observation #>> '{payload,native_write,previous,event_id}'
+   AND earlier.observation #>> '{payload,native_id}' = later.observation #>> '{payload,native_id}'
+   AND earlier.observation #>> '{payload,native_write,native_scope}'
+       = later.observation #>> '{payload,native_write,native_scope}'
+   AND earlier.observation #>> '{payload,native_write,scope_lifecycle}'
+       = later.observation #>> '{payload,native_write,scope_lifecycle}'
+   AND earlier.observation #>> '{payload,native_write,position}'
+       = later.observation #>> '{payload,native_write,previous,position}'
+   AND earlier.observation #>> '{payload,text}'
+       = later.observation #>> '{payload,native_write,previous,text}'
+ WHERE later.observation #> '{payload,native_write,previous}' IS NOT NULL
+   AND NOT EXISTS (
+       SELECT 1
+         FROM journal_events intervening
+        WHERE intervening.source_id = later.source_id
+          AND intervening.observation #>> '{payload,native_id}' = later.observation #>> '{payload,native_id}'
+          AND intervening.observation #> '{payload,native_write}' IS NOT NULL
+          AND (intervening.observation #>> '{payload,native_write,position}')::numeric
+              > (earlier.observation #>> '{payload,native_write,position}')::numeric
+          AND (intervening.observation #>> '{payload,native_write,position}')::numeric
+              < (later.observation #>> '{payload,native_write,position}')::numeric
+   );

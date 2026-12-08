@@ -4,7 +4,7 @@ use memscope_protocol::ObservationEvent;
 use sqlx::PgPool;
 use subtle::ConstantTimeEq;
 
-use crate::Error;
+use crate::{Error, NativeWriteScope};
 
 /// A source identity and the credential issued to its producer.
 pub struct CaptureSource {
@@ -20,6 +20,8 @@ pub struct CaptureSources {
     pub backend: CaptureSource,
     /// Source authorized to report task entry, model context, and task outcomes.
     pub execution: CaptureSource,
+    /// Optional isolated scope authorized to supply native write positions.
+    pub native_write_scope: Option<NativeWriteScope>,
 }
 
 /// Registered source role used to check ingest permissions.
@@ -65,11 +67,29 @@ pub(crate) fn authorize(provided: &str, expected: &str) -> Result<(), Error> {
 }
 
 impl CaptureSources {
+    /// Admit native write evidence only within the registered isolated scope.
+    pub(crate) fn allows_write_scope(&self, observation: &ObservationEvent) -> bool {
+        match observation {
+            ObservationEvent::Mutation {
+                native_write: Some(evidence),
+                ..
+            } => self
+                .native_write_scope
+                .as_ref()
+                .is_some_and(|scope| scope.covers(evidence)),
+            _ => true,
+        }
+    }
+
     /// Require distinct valid identities and distinct ingest and read credentials.
     pub(crate) fn validate(&self, read_token: &str) -> Result<(), Error> {
         if self.backend.id == self.execution.id
             || !valid_source_id(&self.backend.id)
             || !valid_source_id(&self.execution.id)
+            || self
+                .native_write_scope
+                .as_ref()
+                .is_some_and(|scope| !scope.valid())
         {
             return Err(Error::InvalidSource);
         }
@@ -90,21 +110,36 @@ impl CaptureSources {
     /// Bind a Journal to the configured source pair and reject a different pair on reopen.
     pub(crate) async fn register(&self, pool: &PgPool) -> Result<(), Error> {
         let mut transaction = pool.begin().await?;
+        let native_scope = self
+            .native_write_scope
+            .as_ref()
+            .map(|scope| scope.native_scope.as_str());
+        let scope_lifecycle = self
+            .native_write_scope
+            .as_ref()
+            .map(|scope| scope.scope_lifecycle.as_str());
         sqlx::query(
-            "INSERT INTO journal_sources (kind, source_id) VALUES ('backend', $1), ('execution', $2)
+            "INSERT INTO journal_sources (kind, source_id, native_write_scope, native_write_lifecycle)
+             VALUES ('backend', $1, $3, $4), ('execution', $2, NULL, NULL)
              ON CONFLICT DO NOTHING",
         )
         .bind(&self.backend.id)
         .bind(&self.execution.id)
+        .bind(native_scope)
+        .bind(scope_lifecycle)
         .execute(&mut *transaction)
         .await?;
         let matches: bool = sqlx::query_scalar(
             "SELECT count(*) = 2 FROM journal_sources
-              WHERE (kind = 'backend' AND source_id = $1)
+              WHERE (kind = 'backend' AND source_id = $1
+                     AND native_write_scope IS NOT DISTINCT FROM $3
+                     AND native_write_lifecycle IS NOT DISTINCT FROM $4)
                  OR (kind = 'execution' AND source_id = $2)",
         )
         .bind(&self.backend.id)
         .bind(&self.execution.id)
+        .bind(native_scope)
+        .bind(scope_lifecycle)
         .fetch_one(&mut *transaction)
         .await?;
         if !matches {

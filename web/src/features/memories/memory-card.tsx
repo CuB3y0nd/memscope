@@ -18,6 +18,13 @@ export function MemoryCard({
           <EventLink source={item.source_id} id={item.captured_by}>
             View capture event
           </EventLink>
+          {item.previous_version_id && (
+            <p className="mt-2">
+              <VersionLink id={item.previous_version_id}>
+                View previous version
+              </VersionLink>
+            </p>
+          )}
           {item.native_times && (
             <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
               {item.native_times.created_at && (

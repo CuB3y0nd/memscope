@@ -10,6 +10,7 @@ from queue import Empty, Full, Queue
 from memscope.capture.evidence import (
     CapturedText,
     ExtractionInputs,
+    NativeWrite,
     OperationStatus,
     RecallHit,
     valid_capture,
@@ -88,6 +89,7 @@ class Collector:
         created_at: object = None,
         updated_at: object = None,
         operation_id: str | None = None,
+        native_write: NativeWrite | None = None,
     ) -> str | None:
         """Capture one native write once its commit is confirmed.
 
@@ -101,6 +103,8 @@ class Collector:
                 requirements as created_at.
             operation_id: UUID of the observed operation that produced this
                 write, when known. Requires a session ID.
+            native_write: Commit evidence within an authorized isolated scope.
+                Supply it with the observed operation ID and session.
 
         Returns:
             The queued event ID, or None when validation or enqueueing fails.
@@ -109,6 +113,7 @@ class Collector:
             not bounded_text(native_id, 128)
             or not bounded_text(text, 8192)
             or (session_id is not None and not bounded_text(session_id, 128))
+            or (native_write is not None and operation_id is None)
             or (
                 operation_id is not None
                 and (session_id is None or not event_id(operation_id))
@@ -130,6 +135,8 @@ class Collector:
                 times[name] = timestamp
         if times:
             payload["native_times"] = times
+        if native_write is not None:
+            payload["native_write"] = native_write
         return self.offer(payload, session_id, operation_id=operation_id)
 
     def record_extraction(

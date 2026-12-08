@@ -151,6 +151,24 @@ async function enterToken(page: Page, token: string) {
   await page.getByRole("button", { name: "Open Journal" }).click();
 }
 
+test("opens a verified previous version from the updated record", async ({
+  page,
+}) => {
+  test.skip(!process.env["MEMSCOPE_TEST_TRANSITION"]);
+  const { baseUrl, token } = journalCredentials();
+  await page.goto(
+    `${baseUrl}/#/timeline/contract-source/3370e812-8c5f-4f60-a6ce-ebc0441274d8`,
+  );
+  await enterToken(page, token);
+  await page.getByRole("link", { name: "View memory" }).click();
+  await expect(page.getByText("Updated observed text.")).toBeVisible();
+  await page.getByRole("link", { name: "View previous version" }).click();
+  await expect(page.getByText("Original observed text.")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "View previous version" }),
+  ).toHaveCount(0);
+});
+
 async function openFixtureVersion(page: Page) {
   const { baseUrl, token } = journalCredentials();
   const write = fixture.parse(observations.events[0]);

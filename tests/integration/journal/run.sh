@@ -37,6 +37,7 @@ export MEMSCOPE_EXECUTION_TOKEN="$(openssl rand -hex 18)"
 export MEMSCOPE_READ_TOKEN="$(openssl rand -hex 18)"
 export MEMSCOPE_SOURCE_ID=contract-source
 export MEMSCOPE_EXECUTION_SOURCE_ID=task-source
+unset MEMSCOPE_NATIVE_WRITE_SCOPE MEMSCOPE_NATIVE_WRITE_LIFECYCLE
 
 start_postgres() {
     local attempt output
@@ -78,7 +79,9 @@ start_server() {
 }
 
 run_smoke() {
-    (cd tests/integration/journal && uv run --no-project --no-env-file python -m "cases.$1")
+    local module=$1
+    shift
+    (cd tests/integration/journal && uv run --no-project --no-env-file python -m "cases.$module" "$@")
 }
 
 # Use the same workspace feature set for the server and the rebuild test.
@@ -100,12 +103,32 @@ fi
 run_smoke queries.version_uses
 run_smoke queries.observed_head
 run_smoke ingest.source_scopes
+run_smoke ingest.transitions denied
 PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.delivery
 stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope timeline
 start_server timeline
 run_smoke queries.timeline
+stop_server
+
+"${compose[@]}" exec -T postgres createdb --username memscope transitions
+MEMSCOPE_NATIVE_WRITE_SCOPE=version-collection \
+    MEMSCOPE_NATIVE_WRITE_LIFECYCLE=ef4265da-b1e2-4aaa-9a40-1282407545b1 \
+    start_server transitions
+run_smoke ingest.transitions
+if [[ "${1:-}" == --browser ]]; then
+    MEMSCOPE_TEST_TRANSITION=1 pnpm --dir web test:e2e --grep 'verified previous version'
+fi
+stop_server
+
+if MEMSCOPE_NATIVE_WRITE_SCOPE=version-collection \
+    MEMSCOPE_NATIVE_WRITE_LIFECYCLE=ef4265da-b1e2-4aaa-9a40-1282407545b1 \
+    start_server memscope >/dev/null; then
+    printf '%s\n' 'An existing ordinary Journal unexpectedly accepted a new write scope.' >&2
+    exit 1
+fi
+grep -Fq 'observation sources do not match the local Journal' "$scratch/server.log"
 stop_server
 
 DATABASE_URL="$database_base/memscope" \

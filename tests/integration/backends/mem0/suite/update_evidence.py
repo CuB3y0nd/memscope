@@ -1,10 +1,13 @@
 """Qualify direct version transitions at the native Mem0 update boundary."""
 
+import json
+import uuid
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
+from memscope import Collector, NativeWrite
 from qdrant_client.models import Record
 from replay.memory.store import Memory, connect_store, open_store
 
@@ -61,6 +64,67 @@ def _observe_update(
     return before, committed
 
 
+def capture_single_writer_update(
+    store: Memory, collector: Collector, scope_lifecycle: str
+) -> dict[str, object]:
+    """Send two real committed versions from a provisioned single writer.
+
+    Use a fresh isolated store whose collection and lifecycle are already
+    approved by the receiver. The additional point readback belongs to the
+    control and qualifies the native receipt outside the observed call.
+    """
+    client = store.vector_store.client
+    collection = store.vector_store.collection_name
+    create_operation = str(uuid.uuid4())
+    with observe_receipts(client, "upsert") as receipts:
+        native_id = add_record(store, ORIGINAL, HISTORY)
+    (initial,) = completed_positions(receipts)
+    assert point_versions(client, collection, native_id)[0] == initial
+    original = text(record(store.get(native_id))["memory"])
+    assert original == ORIGINAL
+    scope: NativeWrite = {
+        "native_scope": collection,
+        "scope_lifecycle": scope_lifecycle,
+        "position": str(initial),
+    }
+    earlier_event = collector.record_write(
+        native_id,
+        original,
+        session_id="native-session",
+        operation_id=create_operation,
+        native_write=scope,
+    )
+    assert earlier_event is not None
+
+    update_operation = str(uuid.uuid4())
+    before, committed = _observe_update(store, native_id, UPDATED)
+    assert before == original and committed > initial
+    later_event = collector.record_write(
+        native_id,
+        UPDATED,
+        session_id="native-session",
+        operation_id=update_operation,
+        native_write={
+            **scope,
+            "position": str(committed),
+            "previous": {
+                "event_id": earlier_event,
+                "position": str(initial),
+                "text": before,
+            },
+        },
+    )
+    assert later_event is not None
+    return {
+        "before_event_id": earlier_event,
+        "after_event_id": later_event,
+        "observed_read_text": before,
+        "observed_committed_text": UPDATED,
+        "initial_point_version": initial,
+        "completed_update_position": committed,
+    }
+
+
 def verify_update_evidence(
     scratch: Path, ollama_url: str, qdrant_port: int
 ) -> dict[str, object]:
@@ -84,14 +148,29 @@ def verify_update_evidence(
         params = client.get_collection(collection).config.params
         assert params.shard_number == params.replication_factor == 1
 
-        with observe_receipts(client, "upsert") as receipts:
-            native_id = add_record(store, ORIGINAL, HISTORY)
-        (initial,) = completed_positions(receipts)
-        assert point_versions(client, collection, native_id)[0] == initial
+        observations: list[dict[str, object]] = []
 
-        before, committed = _observe_update(store, native_id, UPDATED)
-        assert before == ORIGINAL
-        assert committed > initial
+        def receive(batch: bytes) -> bool:
+            observations.extend(
+                map(record, items(record(json.loads(batch))["events"]))
+            )
+            return True
+
+        collector = Collector(receive)
+        try:
+            single_writer = capture_single_writer_update(
+                store, collector, str(uuid.uuid4())
+            )
+        finally:
+            assert collector.close()
+        earlier, later = observations
+        assert earlier["event_id"] == single_writer["before_event_id"]
+        committed_evidence = record(record(later["payload"])["native_write"])
+        assert record(committed_evidence["previous"]) == {
+            "event_id": earlier["event_id"],
+            "position": str(single_writer["initial_point_version"]),
+            "text": ORIGINAL,
+        }
 
         interleaved_id = add_record(store, ORIGINAL, HISTORY)
         interleaved_initial, _ = point_versions(
@@ -141,12 +220,7 @@ def verify_update_evidence(
         )
 
     return {
-        "single_writer": {
-            "observed_read_text": before,
-            "observed_committed_text": UPDATED,
-            "initial_point_version": initial,
-            "completed_update_position": committed,
-        },
+        "single_writer": single_writer,
         "interleaved_writers": {
             "observed_read_text": stale_read,
             "actual_prior_text": CONTROL,

@@ -31,6 +31,8 @@ Delivery retries reuse the original bytes and event ID. The background worker ke
 
 `record_write()` accepts textual memory records from any adapter that can confirm a native write. When you add an adapter, verify the backend's commit receipt, native identity, and available fields.
 
+For a provisioned isolated writer, `record_write()` also accepts `NativeWrite` evidence. Pass the registered scope and lifecycle, the position from the completed native receipt, and the operation ID. Include `previous` only when the native update's original read identifies the exact captured predecessor in that writer's scope. The SDK queues the evidence, and the Journal decides whether the reference resolves. [Scope setup and evidence fields](../../docs/journal-contract.md#register-an-isolated-native-write-scope)
+
 ## Record a recall and its use
 
 Create a `TaskCapture` at task entry with the Execution Hook collector. Call `record_start()` once with the authorized input text. Pass `None` when capture policy excludes the text. The SDK omits the full text if it exceeds 4 KiB in UTF-8. After the native search returns, pass the already materialized result to the Backend Adapter collector with the task's session and run ID. Supply a plain list or tuple of `RecallHit` entries with the native ID, captured text, and original mutation event ID when known. `record_recall()` preserves order, duplicate hits, and empty results. The SDK leaves lazy results unconsumed and records a capture gap for unsupported input.
