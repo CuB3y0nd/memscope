@@ -1,6 +1,6 @@
 # Mem0 capture boundaries
 
-A Mem0 return value and a native write receipt establish different facts. Use the model response, confirmed vector operation, and separate SQLite history when investigating an empty result or a raised error. The controlled checks exercise the pinned reference configuration with disposable storage. [Run the native controls](../tests/integration/mem0/README.md)
+A Mem0 return value and a native write receipt establish different facts. Use the model response, confirmed vector operation, and separate SQLite history when investigating an empty result or a raised error. The controlled checks exercise the pinned reference configuration with disposable storage. [Run the native controls](../tests/integration/backends/mem0/README.md)
 
 | Operation | Evidence to verify |
 | --- | --- |
@@ -18,9 +18,9 @@ The LongMemEval replay runs benchmark case `01493427` through Mem0, Qdrant, and 
 
 The Journal smoke test delivered a recall before its capture event and showed an unresolved slot until the capture arrived. Repeating an identical batch preserved the original positions. Reusing an event ID with different evidence rejected the whole batch. After a later version arrived, the earlier reference still returned its original text and write event. The test also checked separate read and ingest credentials and lookup under the wrong source. [Journal smoke test](../tests/integration/journal/cases/ingestion.py)
 
-The Target reports incomplete Journal delivery after the task finishes if evidence cannot be sent. The collector test verifies a byte-for-byte retry after a lost response and a reported gap after its in-process queue fills. The native control verifies that a full queue still allows one scoped recall to return its records. [Collector tests](../examples/conversation-agent/tests/test_collector.py)
+The Target reports incomplete Journal delivery after the task finishes if evidence cannot be sent. The collector test verifies a byte-for-byte retry after a lost response and a reported gap after its in-process queue fills. The native control verifies that a full queue still allows one scoped recall to return its records. [Collector tests](../python/sdk/tests/test_collector.py)
 
-The replay covers one fixed source and confirmed native writes plus the actual recall. The controlled native tests inspect native delete and SQLite history separately. Journal integration for those operations is a future gate.
+The replay records confirmed writes and actual recalls through its Backend Adapter source. A separate Execution Hook source records model context and task output. The controlled native tests inspect native delete and SQLite history separately. Journal integration for those operations is a future gate.
 
 ## Trace the recorded model answer
 
@@ -60,4 +60,4 @@ Run `./scripts/check journal` to compare an exact historical lookup over HTTP an
 
 The local server uses the official Rust MCP SDK for Streamable HTTP. It verifies the Journal read credential for discovery and tool calls, checks the request origin when present, and limits request size. The tool resolves evidence through the same Core method as the HTTP exact-version endpoint. Demo credentials are scoped to the single local Journal. [MCP Rust SDK](https://github.com/modelcontextprotocol/rust-sdk)
 
-The local Journal binds a single configured source per database. It uses `local` by default on first open. The replay launcher creates a distinct source and database for each run. The Run Inspector displays captured structured output. Policy evaluation belongs to registered checks. [Independent check design](architecture.md#diagnose-with-independent-evidence)
+The replay launcher creates a distinct Journal database for each run and registers its Backend Adapter and Execution Hook separately. The Run Inspector displays captured structured output. Policy evaluation belongs to registered checks. [Source registration](journal-contract.md#register-capture-sources) · [Independent check design](architecture.md#diagnose-with-independent-evidence)

@@ -16,7 +16,7 @@ DOCUMENTATION = {
     "benchmarks/README.md",
     "examples/conversation-agent/README.md",
     "python/sdk/README.md",
-    "tests/integration/mem0/README.md",
+    "tests/integration/backends/mem0/README.md",
     "tests/integration/frameworks/README.md",
 }
 
@@ -64,7 +64,7 @@ def select_checks(paths: list[str]) -> set[str]:
                     "examples/conversation-agent/",
                     "python/sdk/",
                     "tests/benchmarks/",
-                    "tests/integration/mem0/",
+                    "tests/integration/backends/",
                     "tests/integration/frameworks/",
                 )
             )

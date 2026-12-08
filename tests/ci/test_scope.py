@@ -67,6 +67,8 @@ def selected_checks(repo: Path, base: str) -> set[str]:
         (("examples/conversation-agent/uv.lock",), {"python"}),
         (("tests/integration/frameworks/uv.lock",), {"python"}),
         (("tests/integration/frameworks/README.md",), set()),
+        (("tests/integration/backends/mem0/run.sh",), {"python"}),
+        (("tests/integration/backends/mem0/README.md",), set()),
         (("web/pnpm-lock.yaml",), {"browser"}),
         (("web/src/ui/styles.css", "benchmarks/run.py"), {"browser", "python"}),
         (("crates/memscope-core/migrations/example.sql",), {"rust", "browser"}),

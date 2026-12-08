@@ -4,7 +4,7 @@ The reference Target uses Mem0 OSS, Qdrant, and SQLite with Qwen 3 4B Instruct f
 
 ## Verify the backend and the models
 
-Run native controls to check confirmed writes, scope filters, same-ID update, and delete across restart. The controls use small fixed inputs so the test can attribute an observed effect to a precise native operation. Use the response and store evidence to distinguish a valid empty extraction from one interrupted by its token limit. [Native control commands](../tests/integration/mem0/README.md) · [Capture boundaries](mem0-capture.md)
+Run native controls to check confirmed writes, scope filters, same-ID update, and delete across restart. The controls use small fixed inputs so the test can attribute an observed effect to a precise native operation. Use the response and store evidence to distinguish a valid empty extraction from one interrupted by its token limit. [Native control commands](../tests/integration/backends/mem0/README.md) · [Capture boundaries](mem0-capture.md)
 
 Use the frozen benchmark histories for feasibility counts and independent model evaluation. The verified local LongMemEval Oracle and LoCoMo runs exercised inferred writes, cross-session top-three recall, the actual answer request, and structured output through the same Target. Record each run against its frozen inputs before counting it toward the extraction, recall, and output thresholds. [Verified local runs](development.md#verified-local-development) · [Feasibility gates](roadmap.md#feasibility-gates)
 
@@ -58,7 +58,7 @@ The experiment supports inspecting more than one recall slot when diagnosing fai
 
 The required duration for the Oracle question about a wait appeared in the original history and the actual extraction request. The extractor returned ten schema-valid records and stopped normally. All ten texts matched confirmed vector writes from that session. The raw reply omitted the duration, which was also absent from the later recall and submitted fragment.
 
-To inspect this boundary, prepare the Oracle question about a wait using the publisher's `question_id` and run the extraction probe on that input. Compare the original turn, the probe's raw extraction response, and its confirmed vector writes. Use the benchmark replay to inspect recall and the answer request. [Select the public question](../benchmarks/README.md#prepare-a-split-or-run-a-task) · [Extraction probe instructions](../tests/integration/mem0/README.md#inspect-a-benchmark-extraction) · [Replay instructions](../examples/conversation-agent/README.md#run-a-case)
+To inspect this boundary, prepare the Oracle question about a wait using the publisher's `question_id` and run the extraction probe on that input. Compare the original turn, the probe's raw extraction response, and its confirmed vector writes. Use the benchmark replay to inspect recall and the answer request. [Select the public question](../benchmarks/README.md#prepare-a-split-or-run-a-task) · [Extraction probe instructions](../tests/integration/backends/mem0/README.md#inspect-a-benchmark-extraction) · [Replay instructions](../examples/conversation-agent/README.md#run-a-case)
 
 ## Compare answer models on the same evidence
 
@@ -70,7 +70,7 @@ Across four Oracle tasks and 48 calls, the actual request hook verified every su
 
 ## Measure the extraction token budget
 
-Run the native extraction probe on a prepared benchmark task. Read `input_tokens`, `generated_tokens`, and `finish` from each recorded response. Subtract input and generated tokens from the configured context window to calculate remaining context. Subtract just the generated tokens from the generation limit to calculate remaining generation allowance. Check both alongside the raw response schema, required source facts, and confirmed writes. The standard probe uses the pinned Target profile. [Inspect a benchmark extraction](../tests/integration/mem0/README.md#inspect-a-benchmark-extraction)
+Run the native extraction probe on a prepared benchmark task. Read `input_tokens`, `generated_tokens`, and `finish` from each recorded response. Subtract input and generated tokens from the configured context window to calculate remaining context. Subtract just the generated tokens from the generation limit to calculate remaining generation allowance. Check both alongside the raw response schema, required source facts, and confirmed writes. The standard probe uses the pinned Target profile. [Inspect a benchmark extraction](../tests/integration/backends/mem0/README.md#inspect-a-benchmark-extraction)
 
 On the same Oracle question about a wait, Qwen 3.5 9B received 11,503 input tokens in a 16,384-token window. At a generation limit of 1,024, both attempts stopped at that limit with incomplete JSON and zero writes. Raising only the limit to 2,048 produced a complete response after 1,071 generated tokens. Mem0 wrote ten records, including the required duration. The raw records omitted attribution, so this response still failed the extraction schema check.
 

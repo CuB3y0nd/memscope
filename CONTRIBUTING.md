@@ -14,7 +14,7 @@ CI selects checks from the full change to the tested commit. For documentation-o
 
 To exercise a real memory workload, run a pinned benchmark replay through Mem0, Qdrant, and Ollama. The deterministic contract fixtures cover duplicate IDs, late references, and unauthorized reads. Keep official datasets in the ignored benchmark data directory or another local location. [Run a benchmark case](examples/conversation-agent/README.md) · [Current development and dependency gates](docs/development.md)
 
-The default checks use local fixtures. Run `./scripts/check mem0` for the native controls with pinned Ollama models and disposable Qdrant and SQLite storage. Record actual results, configuration, and evidence coverage for live integration runs. [Native Mem0 checks](tests/integration/mem0/README.md)
+The default checks use local fixtures. Run `./scripts/check mem0` for the native controls with pinned Ollama models and disposable Qdrant and SQLite storage. Record actual results, configuration, and evidence coverage for live integration runs. [Native Mem0 checks](tests/integration/backends/mem0/README.md)
 
 ## Pick a task
 
