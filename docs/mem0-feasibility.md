@@ -60,6 +60,19 @@ The required duration for the Oracle question about a wait appeared in the origi
 
 To inspect this boundary, prepare the Oracle question about a wait using the publisher's `question_id` and run the extraction probe on that input. Compare the original turn, the probe's raw extraction response, and its confirmed vector writes. Use the benchmark replay to inspect recall and the answer request. [Select the public question](../benchmarks/README.md#prepare-a-split-or-run-a-task) · [Extraction probe instructions](../tests/integration/backends/mem0/README.md#inspect-a-benchmark-extraction) · [Replay instructions](../examples/reference-agent/README.md#run-a-case)
 
+### Trace the newspaper vase recommendation
+
+Replay the sealant question from the frozen Oracle manifest with the reference model profile.
+
+```sh
+uv run --no-project --no-env-file python -m benchmarks.run \
+  --manifest benchmarks/manifests/dev-model-feasibility.json --task 8aef76bc
+```
+
+Open **Memory extraction** in Timeline. The original conversation and the complete **New messages** fragment contain the recommendation for Mod Podge. The extraction response contains six schema-valid records, including a list of project ideas that mentions the newspaper vase. It omits the sealant recommendation. All six response texts match the associated confirmed writes.
+
+All three native recall slots resolve to those writes. The first contains the vase idea and reaches the actual answer request. The recorded answer abstains. The independent reference accepts Mod Podge or another sealant. The first observed omission is in the extraction response, before persistence and recall. This replay checks the diagnostic path for one frozen case. The aggregate feasibility results retain their original counts. [Frozen Oracle selection](../benchmarks/manifests/dev-model-feasibility.json) · [Verify a saved trace](../examples/reference-agent/README.md#verify-a-saved-trace)
+
 ## Compare answer models on the same evidence
 
 Replay the actual answer client with the recorded fragment. Use verified lower-ranked recall or an original source turn for a separate context condition. Keep the question, system message, response schema, and request options fixed. Within each context condition, vary only the answer model and record its digest and quantization. Verify the text at the serialized request boundary and score the response separately. A change in the answer can change the behavioral finding. The observed write and recall references still describe the original execution.
