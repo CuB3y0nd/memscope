@@ -70,6 +70,12 @@ The Workbench displays **Unknown** when the Journal lacks sufficient native evid
 
 Use `./scripts/check mem0` to compare Qdrant's completed operation IDs with a point's versions in a disposable single-shard, single-replica collection. The point versions returned by the scored queries match the create and update operation IDs. The updated version survives a Qdrant restart. The unscored request returns zero for both versions in this configuration. The completed delete receipt follows the update and native readback confirms the point is absent. This verifies an ordering signal for the tested Qdrant scope. SQLite history has its own commit boundary. The reference SDK records completed mutations and the Journal has no verified baseline or ordering evidence for its current-state query. [Native control reports](../tests/integration/backends/mem0/README.md#run-the-controls) · [Qdrant write API](https://api.qdrant.tech/master/api-reference/points/upsert-points)
 
+## Verify a paired native snapshot
+
+The native snapshot check captures a Qdrant collection snapshot and a SQLite backup while the only writer is idle. The restored copy retains the exact point and vector, SQLite history, and recent messages from that boundary. It can recall the earlier version and accept an independent write. The source retains its later state, and both saved files retain their original checksums. Pairing the same vector snapshot with the later SQLite history produces a readback mismatch. [Native snapshot check](../tests/integration/backends/mem0/suite/snapshot.py) · [Qdrant snapshots](https://qdrant.tech/documentation/snapshots/)
+
+The restored point retains its original version number. Subsequent writes belong to the restored collection's own history. Deleting and recreating the original collection under the same name can also reuse a native position. Treat the collection lifecycle as part of an ordering source's scope. Qualifying a restore in a single-writer test leaves verification of baseline coverage and lifecycle identity to the adapter before the Journal can advance its current-state projection. [Immutable history ADR](adr/0002-store-immutable-observed-history.md)
+
 ## Verify an MCP read
 
 Run `./scripts/check journal` to compare an exact historical lookup over HTTP and MCP. The suite stores two versions of the same native memory in a disposable Journal. It checks that both transports return the earlier version and its original capture event, then compares observations and versions before and after the MCP calls.

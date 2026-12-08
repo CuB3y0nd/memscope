@@ -17,6 +17,7 @@ from suite.continuation import verify_continuation
 from suite.extraction import probe_extraction
 from suite.reset import verify_reset
 from suite.retention import verify_retention
+from suite.snapshot import verify_snapshot
 
 
 def local_model_url(value: str) -> str:
@@ -91,6 +92,7 @@ def main() -> None:
             "verify",
             "reset",
             "retention",
+            "snapshot",
         ),
     )
     parser.add_argument(
@@ -136,6 +138,11 @@ def main() -> None:
         checks = verify_reset(args.scratch, args.ollama_url, args.qdrant_port)
     elif args.stage == "retention":
         checks = verify_retention(args.scratch)
+    elif args.stage == "snapshot":
+        verify_models(args.ollama_url)
+        checks = verify_snapshot(
+            args.scratch, args.ollama_url, args.qdrant_port
+        )
     elif args.stage == "continuation":
         verify_models(args.ollama_url)
         checks = verify_continuation(
