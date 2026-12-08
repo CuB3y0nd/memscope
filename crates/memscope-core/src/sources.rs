@@ -31,9 +31,9 @@ pub(crate) enum SourceKind {
 impl SourceKind {
     pub(crate) fn allows(self, observation: &ObservationEvent) -> bool {
         match observation {
-            ObservationEvent::Mutation { .. } | ObservationEvent::Retrieval { .. } => {
-                matches!(self, Self::Backend)
-            }
+            ObservationEvent::Operation { .. }
+            | ObservationEvent::Mutation { .. }
+            | ObservationEvent::Retrieval { .. } => matches!(self, Self::Backend),
             ObservationEvent::ContextUse { .. } | ObservationEvent::TaskResult { .. } => {
                 matches!(self, Self::Execution)
             }

@@ -1,0 +1,66 @@
+//! Evidence from native memory operations.
+
+use serde::{Deserialize, Serialize};
+
+/// Operation kinds supported by the local Journal.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OperationName {
+    /// Extract candidate memories from the inputs submitted to a model.
+    Extract,
+}
+
+/// Outcome observed at the operation boundary.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OperationStatus {
+    /// The observed call returned.
+    Returned,
+    /// The observed call failed.
+    Failed,
+    /// The observed call was cancelled.
+    Cancelled,
+}
+
+/// Bounded text captured at a native operation boundary.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CapturedText {
+    /// The entire declared text fragment was captured.
+    Available {
+        /// Frozen text, which may be empty.
+        text: String,
+    },
+    /// Only a prefix was available or fit within the capture limit.
+    Truncated {
+        /// Captured prefix.
+        text: String,
+    },
+    /// Source policy omitted this field.
+    NotCaptured,
+    /// The integration could not establish the value.
+    Unavailable,
+}
+
+impl CapturedText {
+    /// Returns the stored text, when present.
+    #[must_use]
+    pub fn text(&self) -> Option<&str> {
+        match self {
+            Self::Available { text } | Self::Truncated { text } => Some(text),
+            Self::NotCaptured | Self::Unavailable => None,
+        }
+    }
+}
+
+/// Captured fragments from the request that extracted candidate memories.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExtractionInputs {
+    /// Messages submitted as new input to the native operation.
+    pub new_messages: CapturedText,
+    /// Prior conversation turns selected by the backend for the actual request.
+    pub recent_messages: CapturedText,
+    /// Previously stored memories included by the backend in the request.
+    pub existing_memories: CapturedText,
+}

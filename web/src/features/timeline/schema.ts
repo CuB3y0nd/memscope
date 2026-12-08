@@ -6,7 +6,38 @@ import {
 } from "../../journal/schema";
 import type { JournalPage } from "../../journal/use-pages";
 
+const capturedText = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("available"), text: z.string() }),
+  z.object({ status: z.literal("truncated"), text: z.string() }),
+  z.object({ status: z.literal("not_captured") }),
+  z.object({ status: z.literal("unavailable") }),
+]);
+
+const operation = z.object({
+  kind: z.literal("operation"),
+  name: z.literal("extract"),
+  status: z.enum(["returned", "failed", "cancelled"]),
+  inputs: z.object({
+    new_messages: capturedText,
+    recent_messages: capturedText,
+    existing_memories: capturedText,
+  }),
+  output: capturedText,
+});
+
+const operationWrites = z.object({
+  writes: z.array(z.object({ version_id: z.string(), text: z.string() })),
+  truncated: z.boolean(),
+});
+
+/** Evidence displayed for one extracted set of memory candidates. */
+export type Operation = z.infer<typeof operation>;
+
+/** Immutable version links for confirmed writes associated with the operation. */
+export type OperationWrites = z.infer<typeof operationWrites>;
+
 const payload = z.discriminatedUnion("kind", [
+  operation,
   z.object({
     kind: z.literal("mutation"),
     native_id: z.string(),
@@ -45,9 +76,12 @@ const event = z
     observation: z.object({
       event_id: z.string(),
       session_id: z.string().nullable(),
+      operation_id: z.string().optional(),
       payload,
     }),
     observed_version_id: z.string().optional(),
+    operation_event_id: z.string().optional(),
+    operation_writes: operationWrites.optional(),
     recall_versions: z.array(z.string().nullable()),
   })
   .refine(({ observation, recall_versions }) =>

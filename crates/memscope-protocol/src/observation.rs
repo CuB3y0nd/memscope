@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::{CapturedText, ExtractionInputs, OperationName, OperationStatus};
+
 /// A bounded batch from a registered observation source.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -18,6 +20,9 @@ pub struct Observation {
     pub event_id: String,
     /// Native session associated with the operation, when known.
     pub session_id: Option<String>,
+    /// Source-local identity of the observed native operation, when established.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operation_id: Option<String>,
     /// Evidence captured at the existing operation boundary.
     pub payload: ObservationEvent,
 }
@@ -26,6 +31,17 @@ pub struct Observation {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ObservationEvent {
+    /// Operation evidence captured before confirmed storage changes.
+    Operation {
+        /// The observed operation's meaning.
+        name: OperationName,
+        /// The outcome of the observed call.
+        status: OperationStatus,
+        /// The actual inputs by their role in extraction.
+        inputs: ExtractionInputs,
+        /// The returned candidate evidence, when captured.
+        output: CapturedText,
+    },
     /// A confirmed native write and its observed text.
     Mutation {
         /// Native memory identity in the reporting source.

@@ -56,6 +56,37 @@ def test_preserves_completion_evidence_when_content_is_missing(
         assert not client.event_hooks["response"]
 
 
+@pytest.mark.parametrize("status", [200, 429])
+@pytest.mark.parametrize("include_request", [False, True])
+def test_observes_only_the_opted_in_request_body(
+    status: int, include_request: bool
+) -> None:
+    """Keep the same provider response and retain request evidence on opt-in."""
+    body = b'{"messages":[{"role":"user","content":"Follow-up turn"}]}'
+    native_content = '{"memory": []}'
+    response_content = json.dumps(
+        {"message": {"content": native_content}}
+    ).encode()
+    with Client(
+        transport=MockTransport(
+            lambda _: Response(status, content=response_content)
+        )
+    ) as client:
+        store = SimpleNamespace(
+            llm=SimpleNamespace(client=SimpleNamespace(_client=client))
+        )
+        with extraction.observe_extraction_responses(
+            store, include_request=include_request
+        ) as evidence:
+            response = client.post("http://127.0.0.1/api/chat", content=body)
+        [reply] = evidence
+        assert response.status_code == reply.http_status == status
+        assert response.content == response_content
+        assert reply.request == (body if include_request else None)
+        assert reply.content == (native_content if status == 200 else None)
+        assert not client.event_hooks["response"]
+
+
 def test_preserves_a_write_when_the_native_call_later_raises(
     tmp_path: Path,
 ) -> None:

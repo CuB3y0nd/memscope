@@ -5,8 +5,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from memscope import Collector
-from replay.memory.store import open_store
-from replay.memory.writes import observe_writes
+from replay.memory.store import observe_add, open_store
 
 from benchmarks.inputs.json_fields import items, record
 from suite.extraction import ExtractionResponse, observe_extraction_responses
@@ -60,30 +59,28 @@ def _append(
             store,
             collection,
         ):
-            observation = (
-                observe_writes(
-                    store.vector_store.client,
-                    collection,
-                    collector,
-                    committed,
-                    CONVERSATION,
-                )
-                if capture
-                else nullcontext()
-            )
-            with (
-                observation,
-                observe_extraction_responses(
-                    store, include_request=True
-                ) as responses,
-            ):
+            with observe_extraction_responses(
+                store, include_request=True
+            ) as responses:
                 for messages in (INITIAL_BATCH, FOLLOW_UP):
-                    added = store.add(
-                        messages,
-                        user_id="retention-control",
-                        run_id=CONVERSATION,
-                        infer=True,
-                    )["results"]
+                    observation = (
+                        observe_add(
+                            store,
+                            collection,
+                            collector,
+                            committed,
+                            CONVERSATION,
+                        )
+                        if capture
+                        else nullcontext()
+                    )
+                    with observation:
+                        added = store.add(
+                            messages,
+                            user_id="retention-control",
+                            run_id=CONVERSATION,
+                            infer=True,
+                        )["results"]
                     results.append([row["memory"] for row in added])
                     if capture:
                         assert all(
@@ -101,9 +98,21 @@ def _append(
     ]
     if capture:
         assert all(event["session_id"] == CONVERSATION for event in events)
-        assert [record(event["payload"])["text"] for event in events] == [
-            value for operation in results for value in operation
+        operations = [
+            event
+            for event in events
+            if record(event["payload"])["kind"] == "operation"
         ]
+        assert len(operations) == 2
+        assert operations[0]["operation_id"] != operations[1]["operation_id"]
+        for operation, result in zip(operations, results, strict=True):
+            assert record(operation["payload"])["status"] == "returned"
+            assert [
+                record(event["payload"])["text"]
+                for event in events
+                if record(event["payload"])["kind"] == "mutation"
+                and event["operation_id"] == operation["operation_id"]
+            ] == result
     else:
         assert not events
     return responses, results

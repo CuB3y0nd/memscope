@@ -6,20 +6,21 @@ mod memories;
 mod runs;
 mod sources;
 
-pub use events::{EventPage, JournalEvent};
+pub use events::{EventPage, JournalEvent, OperationWrite, OperationWrites};
 pub use memories::{HeadUncertainty, ObservedHead, ObservedVersion};
 pub use runs::{MemoryUse, MemoryUsePage, RunContext, RunEvidence, RunResult, VerifiedRecall};
 pub use sources::{CaptureSource, CaptureSources};
 
 use std::sync::Arc;
 
-use memscope_protocol::{EventBatch, Observation, ObservationEvent};
+use memscope_protocol::{CapturedText, EventBatch, Observation, ObservationEvent, OperationStatus};
 use serde::Serialize;
 use sources::{authorize, valid_source_id};
 use sqlx::postgres::{PgPool, PgPoolOptions};
 use sqlx::types::Json;
 
 const MAX_CAPTURED_CONTENT_BYTES: usize = 8192;
+const MAX_OPERATION_TEXT_BYTES: usize = 4096;
 
 /// Errors a transport can report without exposing database internals.
 #[derive(Debug, thiserror::Error)]
@@ -226,7 +227,33 @@ fn valid(event: &Observation) -> bool {
             .session_id
             .as_ref()
             .is_none_or(|session| text(session, 128))
+        && event.operation_id.as_deref().is_none_or(|operation| {
+            id(operation)
+                && event.session_id.is_some()
+                && matches!(
+                    event.payload,
+                    ObservationEvent::Operation { .. } | ObservationEvent::Mutation { .. }
+                )
+        })
         && match &event.payload {
+            ObservationEvent::Operation {
+                status,
+                inputs,
+                output,
+                ..
+            } => {
+                event.operation_id.is_some()
+                    && (matches!(status, OperationStatus::Returned) || output.text().is_none())
+                    && [
+                        &inputs.new_messages,
+                        &inputs.recent_messages,
+                        &inputs.existing_memories,
+                        output,
+                    ]
+                    .into_iter()
+                    .filter_map(CapturedText::text)
+                    .all(|value| value.len() <= MAX_OPERATION_TEXT_BYTES && !value.contains('\0'))
+            }
             ObservationEvent::Mutation {
                 native_id,
                 text: body,

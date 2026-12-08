@@ -1,5 +1,6 @@
 import { EventLink, RunLink, VersionLink } from "../../ui/evidence-links";
 import { TaskResultDetails } from "../../ui/task-result-details";
+import { OperationDetails } from "./operation-details";
 import type { Event } from "./schema";
 
 function Session({ value }: { value: string | null }) {
@@ -10,6 +11,7 @@ function Session({ value }: { value: string | null }) {
 export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
   const { payload, event_id: id, session_id: session } = item.observation;
   const label = {
+    operation: "Memory extraction",
     mutation: "Memory written",
     retrieval: "Memory recalled",
     capture_gap: "Capture gap",
@@ -39,6 +41,17 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
         </span>
       </div>
       <Session value={session} />
+      {payload.kind === "operation" && (
+        <>
+          <p className="capitalize">{payload.status}</p>
+          {detail && (
+            <OperationDetails
+              operation={payload}
+              writes={item.operation_writes}
+            />
+          )}
+        </>
+      )}
       {payload.kind === "mutation" && (
         <>
           <p className="memory-text">{payload.text}</p>
@@ -46,6 +59,16 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
             <VersionLink id={item.observed_version_id}>
               Open observed version
             </VersionLink>
+          )}
+          {item.operation_event_id ? (
+            <EventLink source={item.source_id} id={item.operation_event_id}>
+              Open extraction event
+            </EventLink>
+          ) : (
+            detail &&
+            item.observation.operation_id && (
+              <p>Extraction event unavailable.</p>
+            )
           )}
         </>
       )}

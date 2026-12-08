@@ -50,8 +50,10 @@ def verify_capture(store: Memory, collection: str) -> dict[str, object]:
             drained = collector.close()
         assert drained
         events = [
-            record(items(record(json.loads(batch))["events"])[0])
+            record(event)
             for batch in batches
+            for event in items(record(json.loads(batch))["events"])
+            if record(record(event)["payload"])["kind"] == "mutation"
         ]
         return writes, added, events
 

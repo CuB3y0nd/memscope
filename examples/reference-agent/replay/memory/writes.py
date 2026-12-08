@@ -15,6 +15,8 @@ def observe_writes(
     collector: Collector,
     writes: dict[str, tuple[str, str]],
     session_id: str,
+    *,
+    operation_id: str | None = None,
 ) -> Iterator[None]:
     """Observe the dedicated Target client's writes for one session."""
     native = client.upsert
@@ -52,6 +54,7 @@ def observe_writes(
                         session_id=session_id,
                         created_at=payload.get("created_at"),
                         updated_at=payload.get("updated_at"),
+                        operation_id=operation_id,
                     )
                     if event_id is not None:
                         writes[native_id] = (event_id, body)

@@ -64,6 +64,10 @@ The latest state that the **Memory Journal** can establish for a **Memory Key**.
 
 Memory content or metadata captured at an actual operation, with an identity or version when the evidence establishes one. A **Recall Hit** can contain a memory observation whose version is unknown.
 
+**Operation**
+
+An observed call at a **Target** boundary with its available inputs, outcome, and returned evidence. A separate **Mutation** establishes a confirmed memory change associated with that call.
+
 **Mutation**
 
 A change to native memory whose commit is confirmed. The affected identities and the before and after states can have different levels of **Coverage**.

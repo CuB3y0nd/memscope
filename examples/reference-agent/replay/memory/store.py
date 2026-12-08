@@ -9,6 +9,7 @@ from mem0 import Memory as Memory  # type: ignore[import-untyped]  # Mem0 2.2.1 
 from memscope import Collector, RecallHit
 
 from benchmarks.inputs.schema import History, Message, source_datetime
+from replay.memory.extraction import observe_extraction
 from replay.memory.observation_time import historical_observation
 from replay.memory.writes import observe_writes
 from replay.profile import PROFILE
@@ -76,6 +77,32 @@ def open_store(
         store.vector_store.client.delete_collection(collection)
 
 
+@contextmanager
+def observe_add(
+    store: Memory,
+    collection: str,
+    collector: Collector,
+    writes: dict[str, tuple[str, str]],
+    session_id: str,
+) -> Iterator[None]:
+    """Observe one inferred add at the extractor and confirmed-write boundaries."""
+    operation_id = str(uuid.uuid4())
+    with (
+        observe_extraction(
+            store.llm.client, collector, session_id, operation_id
+        ),
+        observe_writes(
+            store.vector_store.client,
+            collection,
+            collector,
+            writes,
+            session_id,
+            operation_id=operation_id,
+        ),
+    ):
+        yield
+
+
 def ingest(
     store: Memory,
     collection: str,
@@ -97,8 +124,8 @@ def ingest(
             )
         with (
             historical_observation(store.llm, day),
-            observe_writes(
-                store.vector_store.client,
+            observe_add(
+                store,
                 collection,
                 collector,
                 writes,

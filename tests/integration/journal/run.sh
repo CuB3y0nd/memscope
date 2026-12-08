@@ -89,6 +89,7 @@ database_base="postgresql://memscope:$password@$database_address"
 
 start_server memscope
 run_smoke ingest.observations
+run_smoke ingest.operations
 run_smoke queries.mcp
 if [[ "${1:-}" == --browser ]]; then
     pnpm --dir web test:e2e

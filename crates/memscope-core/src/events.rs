@@ -1,11 +1,13 @@
 //! Scoped reads and historical pages of Journal events.
 
 use memscope_protocol::Observation;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
 use crate::cursors::{Cursor, CursorScope, MAX_PAGE_SIZE, PageRequest};
 use crate::{Error, Journal, authorize};
+
+const MAX_OPERATION_WRITES: u8 = 20;
 
 /// A persisted observation and the versions resolved for its recall slots.
 #[derive(Serialize)]
@@ -21,8 +23,32 @@ pub struct JournalEvent {
     /// Version created by this capture, when the Journal can resolve it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub observed_version_id: Option<String>,
+    /// Operation associated with this confirmed write, when available on the event detail.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operation_event_id: Option<String>,
+    /// Confirmed writes available on an operation's detail.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operation_writes: Option<OperationWrites>,
     /// An immutable version per recall slot when its provenance is verified.
     pub recall_versions: Vec<Option<String>>,
+}
+
+/// Bounded set of observed writes attributed to the same native operation.
+#[derive(Serialize)]
+pub struct OperationWrites {
+    /// Immutable versions associated with the operation.
+    pub writes: Vec<OperationWrite>,
+    /// The detail reached its display limit.
+    pub truncated: bool,
+}
+
+/// One confirmed write recorded for a native operation.
+#[derive(Deserialize, Serialize)]
+pub struct OperationWrite {
+    /// Immutable version for this write.
+    pub version_id: String,
+    /// Confirmed native text.
+    pub text: String,
 }
 
 /// Events visible at a fixed Journal knowledge boundary.
@@ -94,6 +120,30 @@ impl Journal {
         let rows = sqlx::query(
             r"SELECT e.source_id, e.position, e.observation, boundary.through, captured.version_id,
                      to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS received_at,
+                     (SELECT operation.event_id FROM journal_events operation
+                      WHERE $2::text IS NOT NULL AND e.observed_version_id IS NOT NULL
+                        AND operation.source_id = e.source_id
+                        AND operation.operation_id = e.operation_id
+                        AND operation.observation #>> '{payload,kind}' = 'operation'
+                        AND operation.observation ->> 'session_id' = e.observation ->> 'session_id'
+                        AND operation.position <= boundary.through) AS operation_event_id,
+                     CASE WHEN $2::text IS NOT NULL
+                            AND e.observation #>> '{payload,kind}' = 'operation'
+                       THEN COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                                  'version_id', link.version_id, 'text', link.text
+                                ) ORDER BY link.position)
+                             FROM (
+                               SELECT v.version_id, v.body AS text, writes.position
+                               FROM journal_events writes
+                               JOIN memory_versions v ON v.source_id = writes.source_id
+                                    AND v.position = writes.position
+                               WHERE writes.source_id = e.source_id
+                                 AND writes.operation_id = e.operation_id
+                                 AND writes.observed_version_id IS NOT NULL
+                                 AND writes.observation ->> 'session_id' = e.observation ->> 'session_id'
+                                 AND writes.position <= boundary.through
+                               ORDER BY writes.position LIMIT $7
+                             ) link), '[]') END AS operation_writes,
                      COALESCE((SELECT jsonb_agg(v.version_id ORDER BY hit.ordinality)
                          FROM jsonb_array_elements(COALESCE(e.observation #> '{payload,hits}', '[]'))
                               WITH ORDINALITY AS hit(value, ordinality)
@@ -124,12 +174,22 @@ impl Journal {
         .bind(cursor.map(|value| value.through))
         .bind(cursor.map(|value| value.before))
         .bind(fetch)
+        .bind(i64::from(MAX_OPERATION_WRITES) + 1)
         .fetch_all(&self.pool)
         .await?;
         let through = rows.first().ok_or(Error::NotFound)?.try_get("through")?;
         let mut events = Vec::with_capacity(rows.len());
         for row in rows {
             if let Some(position) = row.try_get::<Option<i64>, _>("position")? {
+                let operation_writes = row
+                    .try_get::<Option<sqlx::types::Json<Vec<OperationWrite>>>, _>(
+                        "operation_writes",
+                    )?
+                    .map(|sqlx::types::Json(mut writes)| {
+                        let truncated = writes.len() > usize::from(MAX_OPERATION_WRITES);
+                        writes.truncate(usize::from(MAX_OPERATION_WRITES));
+                        OperationWrites { writes, truncated }
+                    });
                 events.push((
                     position,
                     JournalEvent {
@@ -138,6 +198,8 @@ impl Journal {
                         received_at: row.try_get("received_at")?,
                         observation: serde_json::from_value(row.try_get("observation")?)?,
                         observed_version_id: row.try_get("version_id")?,
+                        operation_event_id: row.try_get("operation_event_id")?,
+                        operation_writes,
                         recall_versions: serde_json::from_value(row.try_get("recall_versions")?)?,
                     },
                 ));

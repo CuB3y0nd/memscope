@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 import observations from "../../../tests/contracts/observations.json" with { type: "json" };
+import extractionObservations from "../../../tests/contracts/extraction-observations.json" with { type: "json" };
 import runObservations from "../../../tests/contracts/run-observations.json" with { type: "json" };
 
 const fixture = z.object({
@@ -11,6 +12,34 @@ const fixture = z.object({
   }),
 });
 const task = z.object({ payload: z.object({ run_id: z.string() }) });
+
+test("follows extraction inputs through a confirmed write and back", async ({
+  page,
+}) => {
+  const { baseUrl, token } = journalCredentials();
+  const operation = z
+    .object({ event_id: z.string() })
+    .parse(extractionObservations.events[0]);
+  await page.goto(
+    `${baseUrl}/#/timeline/contract-source/${operation.event_id}`,
+  );
+  await enterToken(page, token);
+  await expect(
+    page.getByText("Memory extraction", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("User kept a notebook in the west locker."),
+  ).toBeVisible();
+  await expect(page.getByText("Notebook moved east.")).toBeVisible();
+  const writes = page.getByRole("region", { name: "Confirmed writes" });
+  await expect(
+    writes.getByText("The notebook is in the east locker."),
+  ).toBeVisible();
+  await writes.getByRole("link", { name: "Open observed version" }).click();
+  await page.getByRole("link", { name: "Open write event" }).click();
+  await page.getByRole("link", { name: "Open extraction event" }).click();
+  await expect(writes).toBeVisible();
+});
 
 function journalCredentials() {
   const baseUrl = process.env["MEMSCOPE_URL"];

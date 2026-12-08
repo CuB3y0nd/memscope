@@ -17,6 +17,7 @@ CREATE TABLE journal_events (
     observation jsonb NOT NULL,
     observed_version_id text,
     run_id text GENERATED ALWAYS AS (observation #>> '{payload,run_id}') STORED,
+    operation_id text GENERATED ALWAYS AS (observation ->> 'operation_id') STORED,
     received_at timestamptz NOT NULL DEFAULT now(),
     CHECK ((observed_version_id IS NOT NULL) = (observation #>> '{payload,kind}' = 'mutation')),
     UNIQUE (source_id, event_id)
@@ -25,6 +26,14 @@ CREATE TABLE journal_events (
 CREATE UNIQUE INDEX journal_run_observation
     ON journal_events (source_id, run_id, (observation #>> '{payload,kind}'))
     WHERE observation #>> '{payload,kind}' IN ('context_use', 'task_result');
+
+CREATE UNIQUE INDEX journal_operation
+    ON journal_events (source_id, operation_id)
+    WHERE observation #>> '{payload,kind}' = 'operation';
+
+CREATE INDEX journal_operation_writes
+    ON journal_events (source_id, operation_id, position)
+    WHERE observed_version_id IS NOT NULL AND operation_id IS NOT NULL;
 
 CREATE TABLE memory_versions (
     source_id text NOT NULL,

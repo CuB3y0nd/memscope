@@ -7,7 +7,13 @@ import uuid
 from collections.abc import Callable
 from queue import Empty, Full, Queue
 
-from memscope.capture.evidence import RecallHit
+from memscope.capture.evidence import (
+    CapturedText,
+    ExtractionInputs,
+    OperationStatus,
+    RecallHit,
+    valid_capture,
+)
 from memscope.capture.fields import bounded_text, event_id, native_timestamp
 
 
@@ -33,11 +39,13 @@ class Collector:
         self,
         payload: dict[str, object],
         session: str | None,
+        *,
+        operation_id: str | None = None,
     ) -> str | None:
         """Return the frozen event ID when queued, or record a dropped observation."""
         identity = str(uuid.uuid4())
         try:
-            batch = self._encode(identity, session, payload)
+            batch = self._encode(identity, session, payload, operation_id)
             if len(batch) > 64 * 1024:
                 self.record_gap()
                 return None
@@ -55,12 +63,17 @@ class Collector:
         session_id: str | None = None,
         created_at: object = None,
         updated_at: object = None,
+        operation_id: str | None = None,
     ) -> str | None:
         """Enqueue a confirmed write from fields already available at its boundary."""
         if (
             not bounded_text(native_id, 128)
             or not bounded_text(text, 8192)
             or (session_id is not None and not bounded_text(session_id, 128))
+            or (
+                operation_id is not None
+                and (session_id is None or not event_id(operation_id))
+            )
         ):
             self.record_gap()
             return None
@@ -78,7 +91,51 @@ class Collector:
                 times[name] = timestamp
         if times:
             payload["native_times"] = times
-        return self.offer(payload, session_id)
+        return self.offer(payload, session_id, operation_id=operation_id)
+
+    def record_extraction(
+        self,
+        *,
+        operation_id: str,
+        session_id: str,
+        status: OperationStatus,
+        inputs: ExtractionInputs,
+        output: CapturedText,
+    ) -> str | None:
+        """Enqueue a native extraction and return the captured event ID."""
+        if (
+            not event_id(operation_id)
+            or not bounded_text(session_id, 128)
+            or status not in ("returned", "failed", "cancelled")
+            or (
+                status != "returned"
+                and output.get("status") in ("available", "truncated")
+            )
+            or set(inputs)
+            != {"new_messages", "recent_messages", "existing_memories"}
+            or not all(
+                valid_capture(fragment)
+                for fragment in (
+                    inputs["new_messages"],
+                    inputs["recent_messages"],
+                    inputs["existing_memories"],
+                    output,
+                )
+            )
+        ):
+            self.record_gap()
+            return None
+        return self.offer(
+            {
+                "kind": "operation",
+                "name": "extract",
+                "status": status,
+                "inputs": inputs,
+                "output": output,
+            },
+            session_id,
+            operation_id=operation_id,
+        )
 
     def record_recall(
         self,
@@ -155,18 +212,17 @@ class Collector:
         identity: str,
         session: str | None,
         payload: dict[str, object],
+        operation_id: str | None = None,
     ) -> bytes:
+        event: dict[str, object] = {
+            "event_id": identity,
+            "session_id": session,
+            "payload": payload,
+        }
+        if operation_id is not None:
+            event["operation_id"] = operation_id
         return json.dumps(
-            {
-                "schema_version": 1,
-                "events": [
-                    {
-                        "event_id": identity,
-                        "session_id": session,
-                        "payload": payload,
-                    }
-                ],
-            }
+            {"schema_version": 1, "events": [event]}, ensure_ascii=False
         ).encode()
 
     def _retry(self, event: bytes) -> bool:

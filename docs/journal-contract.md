@@ -8,7 +8,7 @@ Each local Journal database serves one Target and one execution environment. At 
 
 | Role | Identity variable | Credential variable | Grant |
 | --- | --- | --- | --- |
-| Backend Adapter | `MEMSCOPE_SOURCE_ID` | `MEMSCOPE_INGEST_TOKEN` | Submit confirmed writes, native recalls, and capture gaps. |
+| Backend Adapter | `MEMSCOPE_SOURCE_ID` | `MEMSCOPE_INGEST_TOKEN` | Submit native operations, confirmed writes, native recalls, and capture gaps. |
 | Execution Hook | `MEMSCOPE_EXECUTION_SOURCE_ID` | `MEMSCOPE_EXECUTION_TOKEN` | Submit model context, task results, and capture gaps. |
 | Local reader | The configured Journal database | `MEMSCOPE_READ_TOKEN` | Read the evidence from both sources in the local database. |
 
@@ -23,10 +23,12 @@ An ingest receipt acknowledges a committed Journal record. The Target supplies t
 | `schema_version`, `events` | The SDK declares version 1 and submits one to 32 observations per batch. The HTTP body is limited to 64 KiB. Validation and deduplication apply to the whole batch. |
 | `event_id` | The producer’s stable, source-local event UUID. Retries reuse this ID and its normalized payload. A different payload for the same ID is a conflict. |
 | `session_id` | The native session supplied by the Target, or `null` when absent. Context and result observations require it. Core checks session consistency for local task evidence. A verified business principal requires independent integration evidence. |
+| `operation_id` | A source-local UUID assigned to one native operation. Extraction events require it and a session. A confirmed write can carry the same ID when the adapter observes that association. |
 | `payload.kind` | The type of observed operation or capture gap. It determines validation and what the workbench can show. |
 
 | Event kind | Payload fields and what they establish |
 | --- | --- |
+| `operation` | `name` is `extract` and `status` is `returned`, `failed`, or `cancelled`. `inputs` provides the observed `new_messages`, `recent_messages`, and `existing_memories`. `output` is the observed extraction response. A return alone establishes no confirmed commit. |
 | `mutation` | `native_id` identifies the written record in its registered source. `text` is the confirmed write's captured text. Optional `native_times` holds the backend's reported `created_at` and `updated_at` when available. Core gives the capture an immutable version ID. A native revision, commit order, or verified baseline is needed separately to infer current state. |
 | `retrieval` | `query` records the native search input. Provide `run_id` and `session_id` when the task entry propagated the association. `hits` preserves up to 20 entries in native order, including duplicates. Every hit carries `native_id` and `text`. The optional `mutation_event_id` points to a confirmed write in the reporting Backend Adapter source. Core verifies its native ID and text before resolving the exact version. |
 | `capture_gap` | `dropped` counts observations the producer could not capture or whose delivery it could not confirm within its retry budget. Treat it as a coverage gap. A lost acknowledgement can leave the original observation in the Journal. |
@@ -34,6 +36,8 @@ An ingest receipt acknowledges a committed Journal record. The Target supplies t
 | `task_result` | `run_id` associates observed task termination with the same local task. `outcome` is `completed` for a normal return, `failed` for an observed error, or `cancelled` for observed cancellation. `model` and `output` are nullable. A captured output is the Target-owned JSON object at termination, up to 8 KiB when serialized. Correctness requires an independent check. |
 
 Read an event's `received_at` as the Journal server's receipt time. Read `native_times` from the exact version to find the backend timestamps captured for that write. Missing fields mean the available evidence cannot establish those times. Business effective time still requires independent evidence. [Immutable history ADR](adr/0002-store-immutable-observed-history.md)
+
+Extraction inputs and output each carry a `status`. `available` and `truncated` carry captured `text` up to 4 KiB in UTF-8. An empty available value is valid evidence. `not_captured` records an omission by the source, and `unavailable` records an evidence gap. The reference adapter captures the selected fragments by default. It leaves system instructions, request headers, and hidden reasoning outside this observation. Supply only fields permitted by the source's data scope.
 
 The preview accepts one context event and one result event per local run. An absent result leaves the outcome unknown, including when a process exits before capture or delivery. A link can resolve after the Backend Adapter delivers a delayed recall or write. Captured facts such as model output can be inputs to a registered independent check. Rule verdicts belong to Check Results. [Shared observations](../crates/memscope-protocol/src/observation.rs) · [Independent check design](architecture.md#diagnose-with-independent-evidence)
 
@@ -56,6 +60,7 @@ Every path in the table starts with `/v1`. Pass the read token as a bearer crede
 | --- | --- |
 | Journal event | `source_id` scopes links. `position` orders committed evidence. `received_at` is the Journal’s UTC receipt time. `observation` contains the original event. `recall_versions` holds the resolved version ID or `null` for each original recall slot, or an empty list for other events. Optional `observed_version_id` links a write to the version it actually captured. |
 | Observed version | `source_id` scopes the native identity and capture event. `version_id` is assigned by the Journal and retained across retries and index rebuilds. `native_id` identifies the Target record and `text` holds its historical content. `captured_by` is the original capture event ID, which the workbench uses with `source_id` to open the event. Optional `native_times` comes from that same event. |
+| Operation detail | `operation_writes` contains the first 20 confirmed writes and whether the list reached its limit. A write detail can include `operation_event_id`. Both links require the same registered source, native session, and operation ID. Late observations become visible on a fresh detail read. These links describe an observed operation and its confirmed writes. They establish no per-input semantic derivation. |
 | Current state | `status` is `unknown` with the currently captured evidence. `reason` is `no_verified_baseline` for one observed version and `unordered_writes` when multiple versions share a native identity and their order is unverified. A read failure has its own HTTP status. |
 | Run | `source_id`, `run_id`, and `session_id` identify and relate local evidence. `context` and `result` are each `null` when their observation is absent. |
 | Run context | `event_id` links to the request capture in the Execution Hook source. `fragment` holds the recorded text or `null`. When available, `retrieval` gives the Backend Adapter `source_id`, `event_id`, and original slot `position`. `version_id` is `null` until Core can also resolve the write. |

@@ -1,11 +1,13 @@
 //! Shared types for resolved memory evidence.
 
 mod observation;
+mod operation;
 
 pub use observation::{
     EventBatch, NativeRecordTimes, Observation, ObservationEvent, RecallHit, RecallSlot,
     TaskOutcome, TaskOutput,
 };
+pub use operation::{CapturedText, ExtractionInputs, OperationName, OperationStatus};
 
 use serde::{Deserialize, Serialize};
 
