@@ -14,9 +14,17 @@ function Evidence({
       <dd className="my-1">
         {"text" in value ? (
           <>
-            <p className="whitespace-pre-wrap wrap-anywhere">
-              {value.text || "Empty"}
-            </p>
+            {value.text ? (
+              <pre
+                aria-label={label}
+                className="max-h-80 overflow-auto rounded border border-rule bg-canvas px-3 py-2 font-mono text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere focus-visible:outline-2 focus-visible:outline-link"
+                tabIndex={0}
+              >
+                <code>{value.text}</code>
+              </pre>
+            ) : (
+              <small>Empty</small>
+            )}
             {value.status === "truncated" && <small>Truncated</small>}
           </>
         ) : (

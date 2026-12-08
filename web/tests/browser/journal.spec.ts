@@ -28,9 +28,14 @@ test("follows extraction inputs through a confirmed write and back", async ({
     page.getByText("Memory extraction", { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText("User kept a notebook in the west locker."),
+    page.locator("pre > code").filter({
+      hasText: "User kept a notebook in the west locker.",
+    }),
   ).toBeVisible();
-  await expect(page.getByText("Notebook moved east.")).toBeVisible();
+  await expect(
+    page.locator("pre > code").filter({ hasText: "Notebook moved east." }),
+  ).toBeVisible();
+  await expect(page.getByText("Empty", { exact: true })).toBeVisible();
   const writes = page.getByRole("region", { name: "Confirmed writes" });
   await expect(
     writes.getByText("The notebook is in the east locker."),
