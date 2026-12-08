@@ -70,12 +70,26 @@ async fn record_history(journal: &Journal) {
     let mut later = write.clone();
     later["event_id"] = json!(LATER_CAPTURE);
     later["payload"]["text"] = json!("The deployment uses the east region.");
+    let deletion = json!({
+        "event_id": fixture_id(16),
+        "session_id": write["session_id"],
+        "payload": {
+            "kind": "mutation",
+            "change": "delete",
+            "native_id": write["payload"]["native_id"],
+        }
+    });
     let mut same_text = write;
     same_text["event_id"] = json!(SAME_TEXT);
     append(
         journal,
         INGEST,
-        vec![later, same_text, observations["events"][2].clone()],
+        vec![
+            later,
+            deletion,
+            same_text,
+            observations["events"][2].clone(),
+        ],
     )
     .await;
 
@@ -274,7 +288,11 @@ async fn reconstructs_historical_versions_and_verified_uses(pool: PgPool) {
     assert_eq!(expected["earlier"]["captured_by"], EARLIER_CAPTURE);
     assert_eq!(
         expected["observed_head"],
-        json!({"status": "unknown", "reason": "unordered_writes"})
+        json!({
+            "status": "unknown",
+            "reason": "unordered_writes",
+            "deletion": {"source_id": SOURCE, "event_id": fixture_id(16)}
+        })
     );
     assert_eq!(
         expected["earlier"]["text"],

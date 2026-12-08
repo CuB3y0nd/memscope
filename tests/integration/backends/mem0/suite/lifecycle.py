@@ -1,11 +1,13 @@
 """Verify an exact native update and delete across Qdrant restarts."""
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
 from memscope import Collector
-from qdrant_client.models import UpdateResult
+from replay.memory.deletions import observe_deletion
 from replay.memory.store import Memory, recall
 from replay.memory.writes import observe_writes
 
@@ -42,24 +44,41 @@ def add_record(
     return text(record(result)["id"])
 
 
+@contextmanager
+def deletion_observations(
+    store: Memory, native_id: str
+) -> Iterator[list[dict[str, object]]]:
+    """Collect the mutation emitted by the native delete boundary."""
+    observations: list[dict[str, object]] = []
+
+    def receive(batch: bytes) -> bool:
+        observations.extend(
+            map(record, items(record(json.loads(batch))["events"]))
+        )
+        return True
+
+    collector = Collector(receive)
+    try:
+        with observe_deletion(
+            store.vector_store.client,
+            store.vector_store.collection_name,
+            collector,
+            native_id,
+        ):
+            yield observations
+    finally:
+        drained = collector.close()
+    assert drained
+
+
 def delete_with_history_failure(
     store: Memory, native_id: str
 ) -> dict[str, object]:
-    """Observe a real Qdrant deletion followed by an injected SQLite write error."""
-    client = store.vector_store.client
-    native_delete = client.delete
-    receipts: list[str] = []
+    """Preserve a confirmed deletion followed by a real-path history failure."""
     original_events = history_events(store, native_id)
-
-    def capture_receipt(*args: object, **kwargs: object) -> UpdateResult:
-        receipt: UpdateResult = native_delete(*args, **kwargs)
-        assert kwargs.get("wait", True) is True
-        receipts.append(receipt.status.value)
-        return receipt
-
     fault = OSError("controlled SQLite history failure")
     with (
-        patch.object(client, "delete", capture_receipt),
+        deletion_observations(store, native_id) as observations,
         patch.object(store.db, "add_history", side_effect=fault),
     ):
         try:
@@ -71,14 +90,20 @@ def delete_with_history_failure(
                 "Mem0 did not raise the SQLite history failure"
             )
 
-    assert receipts == ["completed"]
+    [deletion] = observations
+    assert deletion["payload"] == {
+        "kind": "mutation",
+        "change": "delete",
+        "native_id": native_id,
+    }
     assert store.vector_store.get(native_id) is None
     assert history_events(store, native_id) == original_events
     return {
-        "receipt": receipts[0],
+        "receipt": "completed",
         "point_absent": True,
         "sqlite_events": original_events,
         "exception_preserved": True,
+        "observation": deletion,
     }
 
 
@@ -161,12 +186,26 @@ def run(store: Memory, stage: str, identities: Path) -> dict[str, object]:
     assert items(record(wrong_user)["results"]) == []
     hits = recall(store, HISTORY, QUESTION, {})
 
+    deletion: dict[str, object] = {}
     if stage == "delete":
         assert [(hit["native_id"], hit["text"]) for hit in hits] == [
             (native_id, UPDATED)
         ]
         assert history_events(store, native_id) == ["ADD", "UPDATE"]
-        store.delete(native_id)
+        with deletion_observations(store, native_id) as observations:
+            store.delete(native_id)
+            try:
+                store.delete(native_id)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Deleting the missing record should fail")
+        [deletion] = observations
+        assert deletion["payload"] == {
+            "kind": "mutation",
+            "change": "delete",
+            "native_id": native_id,
+        }
 
     assert store.vector_store.get(native_id) is None
     events = history_events(store, native_id)
@@ -179,4 +218,5 @@ def run(store: Memory, stage: str, identities: Path) -> dict[str, object]:
         "point_absent": True,
         "other_scope_retained": True,
         "wrong_user_excluded": True,
+        **({"observation": deletion} if deletion else {}),
     }

@@ -41,7 +41,7 @@ The replay uses available source session dates for extraction and the published 
 
 1. Open the address and enter the read token printed in the terminal. The workbench remembers an accepted token across reloads of that tab. If the Journal rejects it, enter the token for the running replay. The default address is [http://127.0.0.1:5700](http://127.0.0.1:5700).
 2. Under **Timeline**, select **Task result recorded**, then **Open Run Inspector**. Use **Open context event** and **Open task result event** to see the original observations.
-3. Select **Open recall** to see the native results in order. The Target sends the first returned hit to the model. Select **Open observed version** to inspect its historical text, original write, and recorded use.
+3. Select **Open recall** to see the native results in order. The Target sends the first returned hit to the model. Select **View memory** to inspect its historical text, original write, and recorded use.
 4. Press Ctrl+C in the launcher terminal to remove the temporary services and data. Ollama keeps the downloaded models.
 
 Use **Memory extraction** in Timeline to inspect the captured input sections, extraction response, and confirmed versions from the same operation. You can return to this detail from a version's original write event. [Extraction evidence](../../docs/mem0-capture.md#interpret-the-recent-message-window)

@@ -38,12 +38,19 @@ export type OperationWrites = z.infer<typeof operationWrites>;
 
 const payload = z.discriminatedUnion("kind", [
   operation,
-  z.object({
-    kind: z.literal("mutation"),
-    native_id: z.string(),
-    text: z.string(),
-    native_times: nativeRecordTimes.optional(),
-  }),
+  z
+    .object({
+      kind: z.literal("mutation"),
+      native_id: z.string(),
+      change: z.enum(["write", "delete"]).default("write"),
+      text: z.string().optional(),
+      native_times: nativeRecordTimes.optional(),
+    })
+    .refine(({ change, text, native_times }) =>
+      change === "write"
+        ? text !== undefined
+        : text === undefined && native_times === undefined,
+    ),
   z.object({
     kind: z.literal("retrieval"),
     query: z.string(),

@@ -19,7 +19,10 @@ CREATE TABLE journal_events (
     run_id text GENERATED ALWAYS AS (observation #>> '{payload,run_id}') STORED,
     operation_id text GENERATED ALWAYS AS (observation ->> 'operation_id') STORED,
     received_at timestamptz NOT NULL DEFAULT now(),
-    CHECK ((observed_version_id IS NOT NULL) = (observation #>> '{payload,kind}' = 'mutation')),
+    CHECK ((observed_version_id IS NOT NULL) = (
+        observation #>> '{payload,kind}' = 'mutation'
+        AND COALESCE(observation #>> '{payload,change}', 'write') = 'write'
+    )),
     UNIQUE (source_id, event_id)
 );
 
@@ -34,6 +37,11 @@ CREATE UNIQUE INDEX journal_operation
 CREATE INDEX journal_operation_writes
     ON journal_events (source_id, operation_id, position)
     WHERE observed_version_id IS NOT NULL AND operation_id IS NOT NULL;
+
+CREATE INDEX journal_deletions_by_identity
+    ON journal_events (source_id, (observation #>> '{payload,native_id}'), position DESC)
+    WHERE observation #>> '{payload,kind}' = 'mutation'
+      AND observation #>> '{payload,change}' = 'delete';
 
 CREATE TABLE memory_versions (
     source_id text NOT NULL,

@@ -3,16 +3,15 @@ import { TaskResultDetails } from "../../ui/task-result-details";
 import { OperationDetails } from "./operation-details";
 import type { Event } from "./schema";
 
-function Session({ value }: { value: string | null }) {
-  return value && <span className="session">{value}</span>;
-}
-
 /** Render a captured observation and its historical links. */
 export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
   const { payload, event_id: id, session_id: session } = item.observation;
   const label = {
     operation: "Memory extraction",
-    mutation: "Memory written",
+    mutation:
+      payload.kind === "mutation" && payload.change === "delete"
+        ? "Deletion recorded"
+        : "Memory written",
     retrieval: "Memory recalled",
     capture_gap: "Capture gap",
     context_use: "Model context recorded",
@@ -23,7 +22,7 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
       className={`entry ${payload.kind === "capture_gap" ? "border-l-4 border-l-[#af7020]" : ""}`}
     >
       <div className="entry-heading">
-        <strong>
+        <h2 className="mb-0 text-lg font-semibold">
           {"run_id" in payload ? (
             <RunLink source={item.source_id} id={payload.run_id}>
               {label}
@@ -35,12 +34,9 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
               {label}
             </EventLink>
           )}
-        </strong>
-        <span className="sequence">
-          #{item.position} <time>Received {item.received_at} UTC</time>
-        </span>
+        </h2>
+        <time className="text-sm text-muted">{item.received_at} UTC</time>
       </div>
-      <Session value={session} />
       {payload.kind === "operation" && (
         <>
           <p className="capitalize">{payload.status}</p>
@@ -52,24 +48,28 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
           )}
         </>
       )}
-      {payload.kind === "mutation" && (
+      {payload.kind === "mutation" && payload.change === "write" && (
         <>
           <p className="memory-text">{payload.text}</p>
-          {item.observed_version_id && (
-            <VersionLink id={item.observed_version_id}>
-              Open observed version
-            </VersionLink>
-          )}
-          {item.operation_event_id ? (
-            <EventLink source={item.source_id} id={item.operation_event_id}>
-              Open extraction event
-            </EventLink>
-          ) : (
-            detail &&
-            item.observation.operation_id && (
-              <p>Extraction event unavailable.</p>
-            )
-          )}
+          <div className="flex flex-wrap gap-x-5 gap-y-2">
+            {item.observed_version_id && (
+              <VersionLink id={item.observed_version_id}>
+                View memory
+              </VersionLink>
+            )}
+            {item.operation_event_id && (
+              <EventLink source={item.source_id} id={item.operation_event_id}>
+                View extraction
+              </EventLink>
+            )}
+          </div>
+          {detail &&
+            item.observation.operation_id &&
+            !item.operation_event_id && (
+              <p className="text-sm text-muted">
+                Extraction details are unavailable.
+              </p>
+            )}
         </>
       )}
       {payload.kind === "retrieval" && (
@@ -82,7 +82,7 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
                 <li key={index}>
                   <div>{hit.text}</div>
                   {linked ? (
-                    <VersionLink id={linked}>Open observed version</VersionLink>
+                    <VersionLink id={linked}>View memory</VersionLink>
                   ) : (
                     <small>Original version unverified</small>
                   )}
@@ -107,6 +107,33 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
         ) : (
           <p className="capitalize">{payload.outcome}</p>
         ))}
+      {detail && (
+        <details className="mt-4 border-t border-rule pt-2 text-sm text-muted">
+          <summary className="cursor-pointer">Event details</summary>
+          <dl className="mt-2 space-y-1 wrap-anywhere">
+            <div>
+              <dt>Source</dt>
+              <dd>{item.source_id}</dd>
+            </div>
+            {session && (
+              <div>
+                <dt>Session</dt>
+                <dd>{session}</dd>
+              </div>
+            )}
+            {payload.kind === "mutation" && (
+              <div>
+                <dt>Record ID</dt>
+                <dd>{payload.native_id}</dd>
+              </div>
+            )}
+            <div>
+              <dt>Journal position</dt>
+              <dd>{item.position}</dd>
+            </div>
+          </dl>
+        </details>
+      )}
     </article>
   );
 }

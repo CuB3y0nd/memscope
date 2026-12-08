@@ -8,7 +8,10 @@ export function RunInspector({ run }: { run: RunEvidence }) {
   const retrieval = context?.retrieval;
   return (
     <>
-      <div className="entry">
+      <details className="entry">
+        <summary className="cursor-pointer text-sm text-muted">
+          Run details
+        </summary>
         <dl className="evidence">
           <div>
             <dt>Run ID</dt>
@@ -27,7 +30,7 @@ export function RunInspector({ run }: { run: RunEvidence }) {
             </dd>
           </div>
         </dl>
-      </div>
+      </details>
       <section className="entry">
         <h2>Recorded model context</h2>
         {context?.fragment ? (
@@ -51,7 +54,7 @@ export function RunInspector({ run }: { run: RunEvidence }) {
                   <dd>
                     {retrieval.version_id ? (
                       <VersionLink id={retrieval.version_id}>
-                        Open observed version
+                        View memory
                       </VersionLink>
                     ) : (
                       "Original version unverified"

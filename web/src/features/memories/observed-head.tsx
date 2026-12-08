@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import type { JournalReader } from "../../journal/client";
+import { EventLink } from "../../ui/evidence-links";
 
 const head = z.object({
   status: z.literal("unknown"),
   reason: z.enum(["no_verified_baseline", "unordered_writes"]),
+  deletion: z
+    .object({ source_id: z.string(), event_id: z.string() })
+    .optional(),
 });
 
 type Head = z.infer<typeof head>;
@@ -51,6 +55,14 @@ export function ObservedHead({
             <strong className="text-[#78531c]">Unknown</strong>
           </p>
           <p>{explanation[observed.reason]}</p>
+          {observed.deletion && (
+            <EventLink
+              source={observed.deletion.source_id}
+              id={observed.deletion.event_id}
+            >
+              View recorded deletion
+            </EventLink>
+          )}
         </>
       ) : failed ? (
         <p role="alert">Current state is unavailable.</p>

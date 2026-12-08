@@ -42,12 +42,16 @@ pub enum ObservationEvent {
         /// The returned candidate evidence, when captured.
         output: CapturedText,
     },
-    /// A confirmed native write and its observed text.
+    /// A confirmed native write or deletion.
     Mutation {
         /// Native memory identity in the reporting source.
         native_id: String,
-        /// Frozen text of the observed write.
-        text: String,
+        /// The kind of confirmed change. Existing writes use the default.
+        #[serde(default, skip_serializing_if = "MutationKind::is_write")]
+        change: MutationKind,
+        /// Frozen text when the operation confirmed a write.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
         /// Record timestamps reported by the backend at this write, when available.
         #[serde(skip_serializing_if = "Option::is_none")]
         native_times: Option<NativeRecordTimes>,
@@ -87,6 +91,23 @@ pub enum ObservationEvent {
         /// Structured output captured at that boundary, if available.
         output: Option<TaskOutput>,
     },
+}
+
+/// The observed effect of a native mutation.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MutationKind {
+    /// The backend confirmed a write.
+    #[default]
+    Write,
+    /// The backend confirmed removal of the identified record.
+    Delete,
+}
+
+impl MutationKind {
+    fn is_write(&self) -> bool {
+        *self == Self::Write
+    }
 }
 
 /// Observed termination of an application task.

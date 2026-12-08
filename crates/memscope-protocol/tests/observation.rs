@@ -9,6 +9,7 @@ fn round_trip_observations() {
         include_str!("../../../tests/contracts/observations.json"),
         include_str!("../../../tests/contracts/run-observations.json"),
         include_str!("../../../tests/contracts/extraction-observations.json"),
+        include_str!("../../../tests/contracts/deletion-observations.json"),
     ] {
         let batch: EventBatch = serde_json::from_str(source).expect("valid observation contract");
         let expected: Value = serde_json::from_str(source).expect("valid JSON fixture");

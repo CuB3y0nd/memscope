@@ -13,7 +13,9 @@ pub use sources::{CaptureSource, CaptureSources};
 
 use std::sync::Arc;
 
-use memscope_protocol::{CapturedText, EventBatch, Observation, ObservationEvent, OperationStatus};
+use memscope_protocol::{
+    CapturedText, EventBatch, MutationKind, Observation, ObservationEvent, OperationStatus,
+};
 use serde::Serialize;
 use sources::{authorize, valid_source_id};
 use sqlx::postgres::{PgPool, PgPoolOptions};
@@ -172,6 +174,7 @@ impl Journal {
                             (position, source_id, event_id, observation, observed_version_id)
                          SELECT $1, $2, $3, $4,
                                 CASE WHEN $4::jsonb #>> '{payload,kind}' = 'mutation'
+                                      AND COALESCE($4::jsonb #>> '{payload,change}', 'write') = 'write'
                                      THEN gen_random_uuid()::text END
                          WHERE $5::text IS NULL OR NOT EXISTS (
                              SELECT 1 FROM journal_events
@@ -193,7 +196,9 @@ impl Journal {
                     if let (
                         Some(version_id),
                         ObservationEvent::Mutation {
-                            native_id, text, ..
+                            native_id,
+                            text: Some(text),
+                            ..
                         },
                     ) = (version_id, event.payload)
                     {
@@ -256,21 +261,30 @@ fn valid(event: &Observation) -> bool {
             }
             ObservationEvent::Mutation {
                 native_id,
+                change,
                 text: body,
                 native_times,
-            } => {
-                text(native_id, 128)
-                    && text(body, MAX_CAPTURED_CONTENT_BYTES)
-                    && native_times.as_ref().is_none_or(|times| {
-                        (times.created_at.is_some() || times.updated_at.is_some())
-                            && [times.created_at.as_deref(), times.updated_at.as_deref()]
-                                .into_iter()
-                                .flatten()
-                                .all(|value| {
-                                    value.len() <= 35 && value.parse::<jiff::Timestamp>().is_ok()
-                                })
-                    })
-            }
+            } => match change {
+                MutationKind::Delete => {
+                    text(native_id, 128) && body.is_none() && native_times.is_none()
+                }
+                MutationKind::Write => {
+                    text(native_id, 128)
+                        && body
+                            .as_deref()
+                            .is_some_and(|body| text(body, MAX_CAPTURED_CONTENT_BYTES))
+                        && native_times.as_ref().is_none_or(|times| {
+                            (times.created_at.is_some() || times.updated_at.is_some())
+                                && [times.created_at.as_deref(), times.updated_at.as_deref()]
+                                    .into_iter()
+                                    .flatten()
+                                    .all(|value| {
+                                        value.len() <= 35
+                                            && value.parse::<jiff::Timestamp>().is_ok()
+                                    })
+                        })
+                }
+            },
             ObservationEvent::Retrieval {
                 run_id,
                 query,

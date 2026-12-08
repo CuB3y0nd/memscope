@@ -10,7 +10,7 @@ function Evidence({
 }) {
   return (
     <div>
-      <dt className="font-semibold">{label}</dt>
+      <dt className="text-sm font-semibold text-ink">{label}</dt>
       <dd className="my-1">
         {"text" in value ? (
           <>
@@ -61,7 +61,7 @@ export function OperationDetails({
       </dl>
       {writes && (
         <section aria-label="Confirmed writes">
-          <h2 className="font-semibold">Confirmed writes</h2>
+          <h3 className="font-semibold">Confirmed writes</h3>
           {writes.writes.length === 0 ? (
             <p>No confirmed writes recorded for this operation.</p>
           ) : (
@@ -71,9 +71,7 @@ export function OperationDetails({
                   <p className="whitespace-pre-wrap wrap-anywhere">
                     {write.text}
                   </p>
-                  <VersionLink id={write.version_id}>
-                    Open observed version
-                  </VersionLink>
+                  <VersionLink id={write.version_id}>View memory</VersionLink>
                 </li>
               ))}
             </ul>

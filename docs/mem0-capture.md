@@ -30,7 +30,7 @@ The Journal smoke test delivered a recall before its capture event and showed an
 
 The Target reports incomplete Journal delivery after the task finishes if evidence cannot be sent. The collector test verifies a byte-for-byte retry after a lost response and a reported gap after its in-process queue fills. The native control verifies that a full queue still allows one scoped recall to return its records. [Collector tests](../python/sdk/tests/capture/test_delivery.py)
 
-The replay records confirmed writes and actual recalls through its Backend Adapter source. A separate Execution Hook source records model context and task output. The controlled native tests inspect native delete and SQLite history separately. Journal integration for those operations is a future gate.
+The replay records confirmed writes and actual recalls through its Backend Adapter source. A separate Execution Hook source records model context and task output. The single-record deletion observer uses the existing Qdrant completion receipt. If SQLite history fails afterward, the confirmed vector deletion remains usable evidence and the original exception reaches the caller. On a recorded memory, use **View recorded deletion** to open the matching event. The current state remains unknown when the Journal lacks native ordering evidence.
 
 ## Trace the recorded model answer
 

@@ -1,6 +1,6 @@
 //! Authorized queries about observed versions and current memory state.
 
-use memscope_protocol::NativeRecordTimes;
+use memscope_protocol::{EventRef, NativeRecordTimes};
 use serde::Serialize;
 use sqlx::FromRow;
 
@@ -14,6 +14,9 @@ pub enum ObservedHead {
     Unknown {
         /// What prevents the Journal from establishing a current version.
         reason: HeadUncertainty,
+        /// Last recorded deletion for the exact native identity in this source.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        deletion: Option<EventRef>,
     },
 }
 
@@ -91,14 +94,24 @@ impl Journal {
     /// Rejects unauthorized or unknown versions and reports storage failure.
     pub async fn observed_head(&self, token: &str, id: &str) -> Result<ObservedHead, Error> {
         self.authorize_read(token)?;
-        let multiple_writes: bool = sqlx::query_scalar(
+        let (multiple_writes, deletion_id): (bool, Option<String>) = sqlx::query_as(
             "SELECT EXISTS (
                 SELECT 1 FROM memory_versions other
                  WHERE other.source_id = anchor.source_id
                    AND other.native_id = anchor.native_id
                    AND other.version_id <> anchor.version_id
-            )
+            ), deletion.event_id
             FROM memory_versions anchor
+            LEFT JOIN LATERAL (
+                SELECT event_id
+                FROM journal_events e
+                WHERE e.source_id = anchor.source_id
+                  AND e.observation #>> '{payload,native_id}' = anchor.native_id
+                  AND e.observation #>> '{payload,kind}' = 'mutation'
+                  AND e.observation #>> '{payload,change}' = 'delete'
+                ORDER BY e.position DESC
+                LIMIT 1
+            ) deletion ON true
             WHERE anchor.source_id = $1 AND anchor.version_id = $2",
         )
         .bind(&self.sources.backend.id)
@@ -113,6 +126,10 @@ impl Journal {
         } else {
             HeadUncertainty::NoVerifiedBaseline
         };
-        Ok(ObservedHead::Unknown { reason })
+        let deletion = deletion_id.map(|event_id| EventRef {
+            source_id: self.sources.backend.id.clone(),
+            event_id,
+        });
+        Ok(ObservedHead::Unknown { reason, deletion })
     }
 }

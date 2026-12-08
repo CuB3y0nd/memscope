@@ -137,6 +137,20 @@ class Collector:
             operation_id=operation_id,
         )
 
+    def record_deletion(
+        self, native_id: str, *, session_id: str | None = None
+    ) -> str | None:
+        """Enqueue a confirmed native deletion of one identified record."""
+        if not bounded_text(native_id, 128) or (
+            session_id is not None and not bounded_text(session_id, 128)
+        ):
+            self.record_gap()
+            return None
+        return self.offer(
+            {"kind": "mutation", "change": "delete", "native_id": native_id},
+            session_id,
+        )
+
     def record_recall(
         self,
         query: str,

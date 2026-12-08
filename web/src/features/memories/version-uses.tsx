@@ -56,16 +56,17 @@ export function VersionUses({ id, read }: { id: string; read: JournalReader }) {
             <li key={use.context_event_id}>
               <div className="entry-heading">
                 <RunLink source={use.source_id} id={use.run_id}>
-                  Open Run Inspector <code>{use.run_id}</code>
+                  View run
                 </RunLink>
-                <span className="sequence">
+                <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
                   <EventLink source={use.source_id} id={use.context_event_id}>
-                    Context event #{use.position}
+                    View context
                   </EventLink>
-                  <time>Received {use.received_at} UTC</time>
-                </span>
+                  <time className="text-sm text-muted">
+                    {use.received_at} UTC
+                  </time>
+                </div>
               </div>
-              <span className="session">{use.session_id}</span>
             </li>
           ))}
         </ul>

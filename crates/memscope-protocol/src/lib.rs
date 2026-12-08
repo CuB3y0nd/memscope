@@ -4,8 +4,8 @@ mod observation;
 mod operation;
 
 pub use observation::{
-    EventBatch, NativeRecordTimes, Observation, ObservationEvent, RecallHit, RecallSlot,
-    TaskOutcome, TaskOutput,
+    EventBatch, MutationKind, NativeRecordTimes, Observation, ObservationEvent, RecallHit,
+    RecallSlot, TaskOutcome, TaskOutput,
 };
 pub use operation::{CapturedText, ExtractionInputs, OperationName, OperationStatus};
 

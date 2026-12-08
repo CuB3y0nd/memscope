@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
+import deletionObservations from "../../../tests/contracts/deletion-observations.json" with { type: "json" };
 import observations from "../../../tests/contracts/observations.json" with { type: "json" };
 import extractionObservations from "../../../tests/contracts/extraction-observations.json" with { type: "json" };
 import runObservations from "../../../tests/contracts/run-observations.json" with { type: "json" };
@@ -40,10 +41,45 @@ test("follows extraction inputs through a confirmed write and back", async ({
   await expect(
     writes.getByText("The notebook is in the east locker."),
   ).toBeVisible();
-  await writes.getByRole("link", { name: "Open observed version" }).click();
-  await page.getByRole("link", { name: "Open write event" }).click();
-  await page.getByRole("link", { name: "Open extraction event" }).click();
+  await writes.getByRole("link", { name: "View memory" }).click();
+  await page.getByRole("link", { name: "View write" }).click();
+  const memoryLink = page.getByRole("link", { name: "View memory" });
+  const extractionLink = page.getByRole("link", { name: "View extraction" });
+  await expect(memoryLink).toBeVisible();
+  await expect(extractionLink).toBeVisible();
+  const [memory, extraction] = await Promise.all([
+    memoryLink.boundingBox(),
+    extractionLink.boundingBox(),
+  ]);
+  if (!memory || !extraction) throw new Error("Missing write actions");
+  expect(extraction.x).toBeGreaterThan(memory.x + memory.width);
+  await extractionLink.click();
   await expect(writes).toBeVisible();
+});
+
+test("follows a recorded deletion without losing the earlier memory", async ({
+  page,
+}) => {
+  const { baseUrl, token } = journalCredentials();
+  const write = z
+    .object({
+      event_id: z.string(),
+      payload: z.object({ text: z.string() }),
+    })
+    .parse(deletionObservations.events[0]);
+  await page.goto(`${baseUrl}/#/timeline/contract-source/${write.event_id}`);
+  await enterToken(page, token);
+  await page.getByRole("link", { name: "View memory" }).click();
+  await expect(page.getByText(write.payload.text)).toBeVisible();
+  const head = page.getByRole("region", { name: "Current state" });
+  await expect(head.getByText("Unknown", { exact: true })).toBeVisible();
+  await head.getByRole("link", { name: "View recorded deletion" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Deletion recorded" }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "View memory" })).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByText(write.payload.text)).toBeVisible();
 });
 
 function journalCredentials() {
@@ -59,13 +95,20 @@ async function enterToken(page: Page, token: string) {
   await page.getByRole("button", { name: "Open Journal" }).click();
 }
 
-function openFixtureVersion(page: Page) {
+async function openFixtureVersion(page: Page) {
+  const { baseUrl, token } = journalCredentials();
   const write = fixture.parse(observations.events[0]);
-  const captureLink = page.locator(`a[href$="/${write.event_id}"]`);
+  const event = await page.request.get(
+    `${baseUrl}/v1/events/contract-source/${write.event_id}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  await expect(event).toBeOK();
+  const version = z
+    .object({ observed_version_id: z.uuid() })
+    .parse(await event.json());
   return page
-    .getByRole("article")
-    .filter({ has: captureLink })
-    .getByRole("link", { name: /^Open version/ })
+    .getByRole("link", { name: "View memory" })
+    .and(page.locator(`a[href="#/memories/${version.observed_version_id}"]`))
     .click();
 }
 
@@ -94,15 +137,13 @@ test("recovers from a denied token and follows a recorded use to the original co
   await expect(
     page.getByText(write.payload.native_times.created_at, { exact: true }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Open write event" }).click();
-  await page.getByRole("link", { name: "Open observed version" }).click();
+  await page.getByRole("link", { name: "View write" }).click();
+  await page.getByRole("link", { name: "View memory" }).click();
   await expect(head.getByText("Unknown", { exact: true })).toBeVisible();
   const uses = page.getByRole("region", { name: "Recorded uses" });
   const items = uses.getByRole("listitem");
   await expect(items.first()).toBeVisible();
-  const runLink = uses.getByRole("link", {
-    name: new RegExp(run.payload.run_id),
-  });
+  const runLink = uses.locator(`a[href$="/${run.payload.run_id}"]`);
   await expect(runLink).toHaveCount(0);
   await uses.getByRole("button", { name: "Load older uses" }).click();
   await runLink.click();
@@ -135,7 +176,7 @@ test("recovers from a denied token and follows a recorded use to the original co
   await expect(
     page.getByText("Memory recalled", { exact: true }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Open observed version" }).click();
+  await page.getByRole("link", { name: "View memory" }).first().click();
   await expect(head).toBeVisible();
   await expect(page.getByText(write.payload.text)).toBeVisible();
   await page.getByRole("link", { name: "Timeline", exact: true }).click();
