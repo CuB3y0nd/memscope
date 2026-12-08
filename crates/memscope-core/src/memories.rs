@@ -10,6 +10,11 @@ use crate::{Error, Journal};
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum ObservedHead {
+    /// State established at a snapshot with no later conflicting evidence.
+    KnownAtSnapshot {
+        /// Immutable evidence and the point in time it establishes.
+        snapshot: VerifiedSnapshot,
+    },
     /// The recorded evidence cannot establish which version is current.
     Unknown {
         /// What prevents the Journal from establishing a current version.
@@ -17,7 +22,19 @@ pub enum ObservedHead {
         /// Last recorded deletion for the exact native identity in this source.
         #[serde(skip_serializing_if = "Option::is_none")]
         deletion: Option<EventRef>,
+        /// Earlier verified evidence when a later change could affect it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        snapshot: Option<VerifiedSnapshot>,
     },
+}
+
+/// The immutable, time-bounded evidence for a known observation.
+#[derive(Serialize)]
+pub struct VerifiedSnapshot {
+    /// The event that recorded the snapshot version.
+    pub event: EventRef,
+    /// Verified snapshot capture time.
+    pub captured_at: String,
 }
 
 /// Why the Journal cannot identify a record's current observed version.
@@ -28,6 +45,17 @@ pub enum HeadUncertainty {
     NoVerifiedBaseline,
     /// Multiple versions exist without evidence of their native write order.
     UnorderedWrites,
+    /// Other evidence arrived past a verified snapshot's Journal boundary.
+    UnverifiedAfterSnapshot,
+}
+
+#[derive(FromRow)]
+struct HeadEvidence {
+    event_id: String,
+    snapshot_at: Option<String>,
+    multiple_writes: bool,
+    later_evidence: bool,
+    deletion_id: Option<String>,
 }
 
 /// One immutable observed version of a native memory.
@@ -94,14 +122,33 @@ impl Journal {
     /// Rejects unauthorized or unknown versions and reports storage failure.
     pub async fn observed_head(&self, token: &str, id: &str) -> Result<ObservedHead, Error> {
         self.authorize_read(token)?;
-        let (multiple_writes, deletion_id): (bool, Option<String>) = sqlx::query_as(
-            "SELECT EXISTS (
+        let evidence: HeadEvidence = sqlx::query_as(
+            "SELECT capture.event_id,
+                    capture.observation #>> '{payload,snapshot,captured_at}' AS snapshot_at,
+                    EXISTS (
                 SELECT 1 FROM memory_versions other
+                 JOIN journal_events write ON write.position = other.position
                  WHERE other.source_id = anchor.source_id
                    AND other.native_id = anchor.native_id
                    AND other.version_id <> anchor.version_id
-            ), deletion.event_id
+                   AND write.observation #>> '{payload,kind}' = 'mutation'
+            ) AS multiple_writes,
+            EXISTS (
+                SELECT 1 FROM journal_events later
+                WHERE later.source_id = anchor.source_id
+                  AND later.position > (capture.observation #>> '{payload,snapshot,through}')::bigint
+                  AND later.position <> anchor.position
+                  AND (
+                      later.observation #>> '{payload,kind}' = 'capture_gap'
+                      OR (
+                        later.observation #>> '{payload,kind}' IN ('mutation', 'state_observed')
+                        AND later.observation #>> '{payload,native_id}' = anchor.native_id
+                      )
+                  )
+            ) AS later_evidence,
+            deletion.event_id AS deletion_id
             FROM memory_versions anchor
+            JOIN journal_events capture ON capture.position = anchor.position
             LEFT JOIN LATERAL (
                 SELECT event_id
                 FROM journal_events e
@@ -120,16 +167,35 @@ impl Journal {
         .await?
         .ok_or(Error::NotFound)?;
 
-        // The mutation capture contract attests to a write, without a native order or baseline.
-        let reason = if multiple_writes {
+        let event_ref = |event_id| EventRef {
+            source_id: self.sources.backend.id.clone(),
+            event_id,
+        };
+        if let Some(captured_at) = evidence.snapshot_at {
+            let snapshot = VerifiedSnapshot {
+                event: event_ref(evidence.event_id),
+                captured_at,
+            };
+            return Ok(if evidence.later_evidence {
+                ObservedHead::Unknown {
+                    reason: HeadUncertainty::UnverifiedAfterSnapshot,
+                    deletion: None,
+                    snapshot: Some(snapshot),
+                }
+            } else {
+                ObservedHead::KnownAtSnapshot { snapshot }
+            });
+        }
+
+        let reason = if evidence.multiple_writes {
             HeadUncertainty::UnorderedWrites
         } else {
             HeadUncertainty::NoVerifiedBaseline
         };
-        let deletion = deletion_id.map(|event_id| EventRef {
-            source_id: self.sources.backend.id.clone(),
-            event_id,
-        });
-        Ok(ObservedHead::Unknown { reason, deletion })
+        Ok(ObservedHead::Unknown {
+            reason,
+            deletion: evidence.deletion_id.map(event_ref),
+            snapshot: None,
+        })
     }
 }

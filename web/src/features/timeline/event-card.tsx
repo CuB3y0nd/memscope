@@ -11,6 +11,7 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
   const label = {
     operation: "Memory extraction",
     mutation: deletion ? "Deletion recorded" : "Memory written",
+    state_observed: "Verified snapshot",
     retrieval: "Memory recalled",
     capture_gap: "Capture gap",
     task_started: "Task started",
@@ -20,6 +21,7 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
   const accent = {
     operation: "border-s-violet-500",
     mutation: deletion ? "border-s-rose-600" : "border-s-emerald-600",
+    state_observed: "border-s-teal-600",
     retrieval: "border-s-sky-600",
     capture_gap: "border-s-amber-600",
     task_started: "border-s-slate-500",
@@ -90,6 +92,17 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
             )}
         </>
       )}
+      {payload.kind === "state_observed" && (
+        <>
+          <p className="text-sm text-muted">
+            Snapshot at <time>{payload.snapshot.captured_at}</time>
+          </p>
+          <p className="memory-text">{payload.text}</p>
+          {item.observed_version_id && (
+            <VersionLink id={item.observed_version_id}>View memory</VersionLink>
+          )}
+        </>
+      )}
       {payload.kind === "retrieval" && (
         <>
           <p className="memory-text">{payload.query}</p>
@@ -146,11 +159,24 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
                 <dd>{session}</dd>
               </div>
             )}
-            {payload.kind === "mutation" && (
+            {(payload.kind === "mutation" ||
+              payload.kind === "state_observed") && (
               <div>
                 <dt>Record ID</dt>
                 <dd>{payload.native_id}</dd>
               </div>
+            )}
+            {payload.kind === "state_observed" && (
+              <>
+                <div>
+                  <dt>Native scope</dt>
+                  <dd>{payload.snapshot.native_scope}</dd>
+                </div>
+                <div>
+                  <dt>Scope lifecycle</dt>
+                  <dd>{payload.snapshot.scope_lifecycle}</dd>
+                </div>
+              </>
             )}
             <div>
               <dt>Journal position</dt>

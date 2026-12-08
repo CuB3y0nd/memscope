@@ -49,7 +49,7 @@ test("follows extraction inputs through a confirmed write and back", async ({
     writes.getByText("The notebook is in the east locker."),
   ).toBeVisible();
   await writes.getByRole("link", { name: "View memory" }).click();
-  await page.getByRole("link", { name: "View write" }).click();
+  await page.getByRole("link", { name: "View capture event" }).click();
   const memoryLink = page.getByRole("link", { name: "View memory" });
   const extractionLink = page.getByRole("link", { name: "View extraction" });
   await expect(memoryLink).toBeVisible();
@@ -117,6 +117,35 @@ function journalCredentials() {
   return { baseUrl, token };
 }
 
+test("opens a verified snapshot and preserves it after later evidence", async ({
+  page,
+}) => {
+  const { baseUrl, token } = journalCredentials();
+  await page.goto(
+    `${baseUrl}/#/timeline/contract-source/248f4c1c-6d3f-4e17-a7f0-7469d365f546`,
+  );
+  await enterToken(page, token);
+  await expect(
+    page.getByRole("heading", { name: "Verified snapshot" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "View memory" }).click();
+  const state = page.getByRole("region", { name: "Current state" });
+  await expect(state.getByText("Known at snapshot")).toBeVisible();
+  await state.getByRole("link", { name: "View verified snapshot" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Verified snapshot" }),
+  ).toBeVisible();
+
+  await page.goto(
+    `${baseUrl}/#/timeline/contract-source/446aed3d-606d-4e8b-a0df-c1e45765f901`,
+  );
+  await page.getByRole("link", { name: "View memory" }).click();
+  await expect(state.getByText("Unknown", { exact: true })).toBeVisible();
+  await expect(
+    state.getByRole("link", { name: "View verified snapshot" }),
+  ).toBeVisible();
+});
+
 async function enterToken(page: Page, token: string) {
   await page.getByLabel("Workbench read token").fill(token);
   await page.getByRole("button", { name: "Open Journal" }).click();
@@ -164,7 +193,7 @@ test("recovers from a denied token and follows a recorded use to the original co
   await expect(
     page.getByText(write.payload.native_times.created_at, { exact: true }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "View write" }).click();
+  await page.getByRole("link", { name: "View capture event" }).click();
   await page.getByRole("link", { name: "View memory" }).click();
   await expect(head.getByText("Unknown", { exact: true })).toBeVisible();
   const uses = page.getByRole("region", { name: "Recorded uses" });

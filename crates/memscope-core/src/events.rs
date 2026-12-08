@@ -171,9 +171,11 @@ impl Journal {
                              FROM (
                                SELECT v.version_id, v.body, v.position
                                FROM memory_versions v
+                               JOIN journal_events captured ON captured.position = v.position
                                WHERE v.source_id = e.source_id
                                  AND v.native_id = e.observation #>> '{payload,native_id}'
                                  AND v.position <= boundary.through
+                                 AND captured.observation #>> '{payload,kind}' = 'mutation'
                                ORDER BY v.position DESC LIMIT $8
                              ) history), '[]') END AS deletion_history,
                      COALESCE((SELECT jsonb_agg(v.version_id ORDER BY hit.ordinality)
@@ -181,6 +183,7 @@ impl Journal {
                               WITH ORDINALITY AS hit(value, ordinality)
                          LEFT JOIN journal_events write ON write.source_id = e.source_id
                               AND write.event_id = hit.value ->> 'mutation_event_id'
+                              AND write.observation #>> '{payload,kind}' = 'mutation'
                          LEFT JOIN memory_versions v ON v.source_id = write.source_id
                               AND v.position = write.position
                               AND v.native_id = hit.value ->> 'native_id'

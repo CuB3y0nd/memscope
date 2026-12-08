@@ -40,6 +40,7 @@ SELECT context.source_id,
   LEFT JOIN journal_events capture
     ON capture.source_id = recall.source_id
    AND capture.event_id = hit.value ->> 'mutation_event_id'
+   AND capture.observation #>> '{payload,kind}' = 'mutation'
   LEFT JOIN memory_versions version
     ON version.source_id = capture.source_id
    AND version.position = capture.position

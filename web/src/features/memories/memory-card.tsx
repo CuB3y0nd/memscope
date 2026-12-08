@@ -16,7 +16,7 @@ export function MemoryCard({
       {detail ? (
         <>
           <EventLink source={item.source_id} id={item.captured_by}>
-            View write
+            View capture event
           </EventLink>
           {item.native_times && (
             <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2">

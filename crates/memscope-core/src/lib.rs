@@ -4,13 +4,15 @@ mod cursors;
 mod events;
 mod memories;
 mod runs;
+mod snapshots;
 mod sources;
 
 pub use events::{DeletionHistory, EventPage, JournalEvent, OperationWrites, VersionPreview};
-pub use memories::{HeadUncertainty, ObservedHead, ObservedVersion};
+pub use memories::{HeadUncertainty, ObservedHead, ObservedVersion, VerifiedSnapshot};
 pub use runs::{
     MemoryUse, MemoryUsePage, RunContext, RunEvidence, RunResult, RunStart, VerifiedRecall,
 };
+pub use snapshots::{SnapshotError, import_snapshot};
 pub use sources::{CaptureSource, CaptureSources};
 
 use std::sync::Arc;
@@ -148,36 +150,57 @@ impl Journal {
         {
             return Err(Error::InvalidBatch);
         }
-        let events = batch
-            .events
-            .into_iter()
-            .map(|event| {
-                let value = serde_json::to_value(&event)?;
-                Ok((event, value))
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
-        let mut transaction = self.pool.begin().await?;
-        let mut position: i64 =
-            sqlx::query_scalar("SELECT position FROM journal_cursor FOR UPDATE")
-                .fetch_one(&mut *transaction)
-                .await?;
-        let mut receipts = Vec::with_capacity(events.len());
-        for (event, value) in events {
-            let previous: Option<(i64, bool)> = sqlx::query_as(
+        append_observations(&self.pool, source_id, batch.events).await
+    }
+}
+
+async fn append_observations(
+    pool: &PgPool,
+    source_id: &str,
+    observations: Vec<Observation>,
+) -> Result<Vec<Receipt>, Error> {
+    let events = observations
+        .into_iter()
+        .map(|event| {
+            let value = serde_json::to_value(&event)?;
+            Ok((event, value))
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    let mut transaction = pool.begin().await?;
+    let mut position: i64 = sqlx::query_scalar("SELECT position FROM journal_cursor FOR UPDATE")
+        .fetch_one(&mut *transaction)
+        .await?;
+    let mut receipts = Vec::with_capacity(events.len());
+    for (event, value) in events {
+        if let ObservationEvent::StateObserved { snapshot, .. } = &event.payload {
+            snapshots::validate_boundary(&mut transaction, source_id, snapshot, position).await?;
+        }
+        let previous: Option<(i64, bool)> = sqlx::query_as(
                 "SELECT position, observation = $3 FROM journal_events WHERE source_id = $1 AND event_id = $2",
             ).bind(source_id).bind(&event.event_id).bind(Json(&value)).fetch_optional(&mut *transaction).await?;
-            let committed = match previous {
-                Some((previous, true)) => previous,
-                Some((_, false)) => return Err(Error::Conflict),
-                None => {
-                    position += 1;
-                    let version_id = sqlx::query_scalar::<_, Option<String>>(
-                        "INSERT INTO journal_events
+        let committed = match previous {
+            Some((previous, true)) => previous,
+            Some((_, false)) => return Err(Error::Conflict),
+            None => {
+                position += 1;
+                let memory = match &event.payload {
+                    ObservationEvent::Mutation {
+                        native_id,
+                        text: Some(body),
+                        ..
+                    }
+                    | ObservationEvent::StateObserved {
+                        native_id,
+                        text: body,
+                        ..
+                    } => Some((native_id, body)),
+                    _ => None,
+                };
+                let version_id = sqlx::query_scalar::<_, Option<String>>(
+                    "INSERT INTO journal_events
                             (position, source_id, event_id, observation, observed_version_id)
                          SELECT $1, $2, $3, $4,
-                                CASE WHEN $4::jsonb #>> '{payload,kind}' = 'mutation'
-                                      AND COALESCE($4::jsonb #>> '{payload,change}', 'write') = 'write'
-                                     THEN gen_random_uuid()::text END
+                                CASE WHEN $7 THEN gen_random_uuid()::text END
                          WHERE $5::text IS NULL OR NOT EXISTS (
                              SELECT 1 FROM journal_events
                              WHERE source_id = $2 AND run_id = $5
@@ -185,44 +208,36 @@ impl Journal {
                          )
                          ON CONFLICT DO NOTHING
                          RETURNING observed_version_id",
-                    )
-                    .bind(position)
-                    .bind(source_id)
-                    .bind(&event.event_id)
-                    .bind(Json(value))
-                    .bind(event.payload.execution_run_id())
-                    .bind(event.session_id.as_deref())
-                    .fetch_optional(&mut *transaction)
-                    .await?
-                    .ok_or(Error::Conflict)?;
-                    if let (
-                        Some(version_id),
-                        ObservationEvent::Mutation {
-                            native_id,
-                            text: Some(text),
-                            ..
-                        },
-                    ) = (version_id, event.payload)
-                    {
-                        sqlx::query("INSERT INTO memory_versions (source_id, version_id, position, native_id, body) VALUES ($1, $2, $3, $4, $5)")
+                )
+                .bind(position)
+                .bind(source_id)
+                .bind(&event.event_id)
+                .bind(Json(value))
+                .bind(event.payload.execution_run_id())
+                .bind(event.session_id.as_deref())
+                .bind(memory.is_some())
+                .fetch_optional(&mut *transaction)
+                .await?
+                .ok_or(Error::Conflict)?;
+                if let (Some(version_id), Some((native_id, text))) = (version_id, memory) {
+                    sqlx::query("INSERT INTO memory_versions (source_id, version_id, position, native_id, body) VALUES ($1, $2, $3, $4, $5)")
                             .bind(source_id).bind(version_id).bind(position).bind(native_id).bind(text)
                             .execute(&mut *transaction).await?;
-                    }
-                    position
                 }
-            };
-            receipts.push(Receipt {
-                event_id: event.event_id,
-                position: committed.to_string(),
-            });
-        }
-        sqlx::query("UPDATE journal_cursor SET position = $1")
-            .bind(position)
-            .execute(&mut *transaction)
-            .await?;
-        transaction.commit().await?;
-        Ok(receipts)
+                position
+            }
+        };
+        receipts.push(Receipt {
+            event_id: event.event_id,
+            position: committed.to_string(),
+        });
     }
+    sqlx::query("UPDATE journal_cursor SET position = $1")
+        .bind(position)
+        .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(receipts)
 }
 
 fn valid_fragment(content: &CapturedText) -> bool {
@@ -309,6 +324,7 @@ fn valid(event: &Observation) -> bool {
                     })
             }
             ObservationEvent::CaptureGap { dropped } => *dropped > 0,
+            ObservationEvent::StateObserved { .. } => false,
             ObservationEvent::TaskStarted { run_id, input } => {
                 id(run_id) && event.session_id.is_some() && valid_fragment(input)
             }

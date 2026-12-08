@@ -2,12 +2,14 @@
 
 mod observation;
 mod operation;
+mod snapshot;
 
 pub use observation::{
     EventBatch, MutationKind, NativeRecordTimes, Observation, ObservationEvent, RecallHit,
     RecallSlot, TaskOutcome, TaskOutput,
 };
 pub use operation::{CapturedText, ExtractionInputs, OperationName, OperationStatus};
+pub use snapshot::{SnapshotArtifact, SnapshotBasis, SnapshotManifest};
 
 use serde::{Deserialize, Serialize};
 

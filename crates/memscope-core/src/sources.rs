@@ -38,6 +38,7 @@ impl SourceKind {
             | ObservationEvent::ContextUse { .. }
             | ObservationEvent::TaskResult { .. } => matches!(self, Self::Execution),
             ObservationEvent::CaptureGap { .. } => true,
+            ObservationEvent::StateObserved { .. } => false,
         }
     }
 }

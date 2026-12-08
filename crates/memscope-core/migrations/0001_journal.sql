@@ -20,8 +20,9 @@ CREATE TABLE journal_events (
     operation_id text GENERATED ALWAYS AS (observation ->> 'operation_id') STORED,
     received_at timestamptz NOT NULL DEFAULT now(),
     CHECK ((observed_version_id IS NOT NULL) = (
-        observation #>> '{payload,kind}' = 'mutation'
-        AND COALESCE(observation #>> '{payload,change}', 'write') = 'write'
+        observation #>> '{payload,kind}' = 'state_observed'
+        OR (observation #>> '{payload,kind}' = 'mutation'
+            AND COALESCE(observation #>> '{payload,change}', 'write') = 'write')
     )),
     UNIQUE (source_id, event_id)
 );
@@ -42,6 +43,14 @@ CREATE INDEX journal_deletions_by_identity
     ON journal_events (source_id, (observation #>> '{payload,native_id}'), position DESC)
     WHERE observation #>> '{payload,kind}' = 'mutation'
       AND observation #>> '{payload,change}' = 'delete';
+
+CREATE INDEX journal_state_by_identity
+    ON journal_events (source_id, (observation #>> '{payload,native_id}'), position)
+    WHERE observation #>> '{payload,kind}' IN ('mutation', 'state_observed');
+
+CREATE INDEX journal_capture_gaps
+    ON journal_events (source_id, position)
+    WHERE observation #>> '{payload,kind}' = 'capture_gap';
 
 CREATE TABLE memory_versions (
     source_id text NOT NULL,

@@ -48,6 +48,16 @@ const payload = z.discriminatedUnion("kind", [
         : text === undefined && native_times === undefined,
     ),
   z.object({
+    kind: z.literal("state_observed"),
+    native_id: z.string(),
+    text: z.string(),
+    snapshot: z.object({
+      native_scope: z.string(),
+      scope_lifecycle: z.uuid(),
+      captured_at: z.string(),
+    }),
+  }),
+  z.object({
     kind: z.literal("retrieval"),
     query: z.string(),
     hits: z.array(

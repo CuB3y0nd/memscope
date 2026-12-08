@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{CapturedText, ExtractionInputs, OperationName, OperationStatus};
+use crate::{CapturedText, ExtractionInputs, OperationName, OperationStatus, SnapshotBasis};
 
 /// A bounded batch from a registered observation source.
 #[derive(Debug, Deserialize, Serialize)]
@@ -55,6 +55,15 @@ pub enum ObservationEvent {
         /// Record timestamps reported by the backend at this write, when available.
         #[serde(skip_serializing_if = "Option::is_none")]
         native_times: Option<NativeRecordTimes>,
+    },
+    /// A positive state observation from an approved native snapshot.
+    StateObserved {
+        /// Record identity within the snapshot's native scope lifecycle.
+        native_id: String,
+        /// Exact state read from the authorized snapshot.
+        text: String,
+        /// Proof of the bounded snapshot scope and time.
+        snapshot: SnapshotBasis,
     },
     /// Results returned by one native search.
     Retrieval {
