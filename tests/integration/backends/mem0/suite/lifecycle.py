@@ -79,7 +79,12 @@ def deletion_observations(
 def delete_with_history_failure(
     store: Memory, native_id: str
 ) -> dict[str, object]:
-    """Preserve a confirmed deletion followed by a real-path history failure."""
+    """Verify deletion evidence when the native vector commit precedes failure.
+
+    Patch only the SQLite history call on the disposable store. Check that
+    the vector is absent, earlier history is retained, and the caller receives
+    the original error. Return the captured deletion and the checked outcome.
+    """
     original_events = history_events(store, native_id)
     fault = OSError("controlled SQLite history failure")
     with (

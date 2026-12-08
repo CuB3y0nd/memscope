@@ -9,7 +9,12 @@ from replay.tools.sandbox import REPLY_BYTES, ToolResult
 
 
 class WireRequest(TypedDict):
-    """Selected authorized fields from an actual submitted request."""
+    """Selected authorized fields from an actual submitted request.
+
+    Attributes:
+        memory_context: Memory from the matching task message, when attributable.
+        tool_results: Materialized tool response messages in request order.
+    """
 
     memory_context: str | None
     tool_results: list[ToolResult]

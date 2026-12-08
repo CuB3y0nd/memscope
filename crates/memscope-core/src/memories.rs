@@ -49,6 +49,9 @@ pub enum HeadUncertainty {
     UnverifiedAfterSnapshot,
 }
 
+/// Inputs to the current-state decision for one exact version's native record.
+///
+/// Later evidence is evaluated against the captured Journal boundary.
 #[derive(FromRow)]
 struct HeadEvidence {
     event_id: String,
@@ -98,6 +101,9 @@ impl Journal {
 
     /// Resolves one exact historical version from the local source.
     ///
+    /// Use the Journal-assigned version ID. The result preserves the original
+    /// text and capture event even after further observations of the record.
+    ///
     /// # Errors
     /// Rejects unauthorized or unknown versions and reports storage failure.
     pub async fn version(&self, token: &str, id: &str) -> Result<ObservedVersion, Error> {
@@ -117,6 +123,10 @@ impl Journal {
     }
 
     /// Resolves the known current state of the native identity behind an exact version.
+    ///
+    /// An available snapshot establishes the record at its verified time.
+    /// Later relevant evidence can make its current state uncertain, while
+    /// the original snapshot remains available for investigation.
     ///
     /// # Errors
     /// Rejects unauthorized or unknown versions and reports storage failure.

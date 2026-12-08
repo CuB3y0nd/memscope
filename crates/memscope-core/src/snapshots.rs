@@ -34,6 +34,10 @@ pub enum SnapshotError {
     Journal(#[from] Error),
 }
 
+/// Check the manifest's syntax and field bounds before opening files or storage.
+///
+/// A nonzero Journal position requires an exact event anchor. The actual
+/// registration and position match are checked inside the append transaction.
 fn valid_manifest(manifest: &SnapshotManifest) -> bool {
     let snapshot = &manifest.snapshot;
     let valid_uuid =
@@ -64,6 +68,10 @@ fn valid_manifest(manifest: &SnapshotManifest) -> bool {
         })
 }
 
+/// Check one local artifact's declared name, length, and content digest.
+///
+/// The manifest identifies a regular file directly in the approved directory.
+/// Hash at most the declared length plus one byte to detect trailing data.
 fn verify_artifact(directory: &Path, artifact: &SnapshotArtifact) -> Result<(), SnapshotError> {
     let expected = artifact.sha256.as_str();
     let name = artifact.name.as_str();
@@ -163,6 +171,9 @@ pub(crate) async fn validate_boundary(
 ///
 /// The operator attests to the native readback and scope. This operation checks
 /// the manifest's files, registered source, and boundary before appending.
+/// Supply the local Journal database URL and the administrator-approved artifact
+/// directory. The receipt identifies the observation's committed position.
+/// An identical retry reuses that position.
 ///
 /// # Errors
 /// Rejects invalid manifests, remote database access, mismatched artifacts, and

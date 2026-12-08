@@ -11,7 +11,13 @@ from benchmarks.preparation.manifest import Manifest
 
 @dataclass(frozen=True)
 class PreparedCase:
-    """The input file for one run and the trusted record of how it was prepared."""
+    """Paths produced by trusted preparation for one replay.
+
+    Attributes:
+        input: Sanitized history and task supplied to the Target.
+        provenance: Trusted original identifiers and role mapping retained by
+            the launcher for reproduction.
+    """
 
     input: Path
     provenance: Path
@@ -35,6 +41,9 @@ def export_case(
 
     Returns:
         The two paths needed by the trusted replay launcher.
+
+    Raises:
+        OSError: If the replay directory or one of the new files cannot be created.
     """
     target_id = uuid4().hex
     history_id = uuid4().hex

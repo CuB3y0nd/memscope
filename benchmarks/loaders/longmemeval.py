@@ -12,7 +12,20 @@ from benchmarks.inputs.schema import (
 
 
 def load_history(dataset: DatasetRef, row: dict[str, object]) -> History:
-    """Sort original sessions by time and retain source order for ties."""
+    """Convert the original sessions from one LongMemEval question record.
+
+    Args:
+        dataset: Identity of the pinned input file.
+        row: Original record containing parallel session, date, and ID arrays.
+
+    Returns:
+        Original session and turn contents ordered by source time. Ties retain
+        source order and source locators refer to the original arrays.
+
+    Raises:
+        ValueError: If the arrays disagree or a source field cannot be decoded.
+        KeyError: If a required source field is missing.
+    """
     question_id = text(row["question_id"])
     dates = items(row["haystack_dates"])
     session_ids = items(row["haystack_session_ids"])
@@ -40,7 +53,20 @@ def load_history(dataset: DatasetRef, row: dict[str, object]) -> History:
 
 
 def load_task(history: History, row: dict[str, object]) -> TaskInput:
-    """Bound the original history by the recorded question time."""
+    """Bound the task to sessions strictly before the question time.
+
+    Args:
+        history: Chronologically ordered history from the same source record.
+        row: Original record containing the question and its recorded time.
+
+    Returns:
+        The original question and the size of its allowed session prefix.
+
+    Raises:
+        ValueError: If the time is invalid or a session shares the question's
+            time without a supported turn-level cutoff.
+        KeyError: If an original question field is missing.
+    """
     asked_at = text(row["question_date"])
     cutoff = source_datetime(asked_at)
     prefix = tuple(

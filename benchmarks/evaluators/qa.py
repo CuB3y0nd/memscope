@@ -9,7 +9,11 @@ from benchmarks.inputs.json_fields import record, text
 
 
 def main() -> None:
-    """Print review inputs in the separate evaluator environment."""
+    """Print the trace and matching private labels in the evaluator environment.
+
+    The task ID must agree across both inputs. The printed status requests
+    independent review of the captured answer.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
     parser.add_argument(

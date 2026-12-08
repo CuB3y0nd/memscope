@@ -30,6 +30,13 @@ def extraction_inputs(messages: object) -> ExtractionInputs:
 
     Ambiguous headings are possible in user-authored text. Require each
     boundary once before interpreting any section's provenance.
+
+    Args:
+        messages: Existing request messages from the pinned extraction call.
+
+    Returns:
+        Bounded input fragments, or unavailable statuses if the request
+        shape or section markers cannot establish the boundaries.
     """
     unavailable: CapturedText = {"status": "unavailable"}
     inputs: ExtractionInputs = {
@@ -72,13 +79,26 @@ def extraction_inputs(messages: object) -> ExtractionInputs:
 def observe_extraction(
     client: Client, collector: Collector, session_id: str, operation_id: str
 ) -> Iterator[None]:
-    """Observe a native synchronous chat on the dedicated Mem0 client."""
+    """Wrap the reference client's native chat for one Mem0 extraction.
+
+    Args:
+        client: Ollama client dedicated to the reference Target.
+        collector: Backend Adapter's observation queue.
+        session_id: Session submitted to the extraction.
+        operation_id: UUID shared with the operation's observed write hooks.
+
+    Yields:
+        Control with the hook installed. A streamed response is returned
+        intact and its text is marked unavailable. Exceptions and cancellation
+        are recorded and propagated. The original method is restored on exit.
+    """
     native_chat = client.chat
     native: Callable[..., ChatResponse | Iterator[ChatResponse]] = native_chat
 
     def observe(
         *args: object, **kwargs: object
     ) -> ChatResponse | Iterator[ChatResponse]:
+        """Forward the existing request and classify its observed outcome."""
         inputs = extraction_inputs(kwargs.get("messages"))
 
         def record(status: OperationStatus, output: CapturedText) -> None:

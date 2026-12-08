@@ -35,6 +35,7 @@ class _RecordState:
 
 
 def _read_state(store: Memory, native_id: str) -> _RecordState:
+    """Read exact vector, payload, SQLite history, and scoped recent messages."""
     (point,) = store.vector_store.client.retrieve(
         collection_name=store.vector_store.collection_name,
         ids=[native_id],
@@ -70,6 +71,7 @@ def _digest(path: Path) -> str:
 def _save_vectors(
     client: QdrantClient, http: httpx.Client, collection: str, destination: Path
 ) -> str:
+    """Export a completed Qdrant snapshot and verify its size and checksum."""
     snapshot = client.create_snapshot(collection, wait=True)
     assert snapshot is not None
     path = (
@@ -120,7 +122,18 @@ def _update(store: Memory, native_id: str, text: str) -> int:
 def verify_snapshot(
     scratch: Path, ollama_url: str, qdrant_port: int
 ) -> dict[str, object]:
-    """Check native recovery, mismatched components, and collection recreation."""
+    """Qualify a paired native snapshot on a quiescent, single-writer instance.
+
+    Args:
+        scratch: Isolated directory for source, backup, and restored files.
+        ollama_url: Pinned local model endpoint.
+        qdrant_port: Disposable native vector store port.
+
+    Returns:
+        Evidence from restoring the exact pair, intentionally mismatching a
+        component, and recreating a collection. The control verifies content,
+        recall, and operation histories against the original source.
+    """
     source_history = scratch / "snapshot-source.sqlite"
     frozen_history = scratch / "snapshot-baseline.sqlite"
     frozen_vectors = scratch / "snapshot-baseline.snapshot"

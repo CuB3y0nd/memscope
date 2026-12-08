@@ -3,7 +3,12 @@ import { TaskInput } from "../../ui/task-input";
 import { TaskResultDetails } from "../../ui/task-result-details";
 import type { RunEvidence } from "./schema";
 
-/** Show the entry, context, and terminal evidence captured for a task. */
+/**
+ * Show the entry, context, and terminal evidence captured for a task.
+ *
+ * Each can arrive independently. Preserve the distinction between an absent
+ * observation, an observed failure, and an available recorded answer.
+ */
 export function RunInspector({ run }: { run: RunEvidence }) {
   const { start, context, result } = run;
   const retrieval = context?.retrieval;

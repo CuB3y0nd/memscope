@@ -18,12 +18,26 @@ from memscope.capture.fields import bounded_text, event_id, native_timestamp
 
 
 class Collector:
-    """Freeze observations at capture and retry delivery away from the caller."""
+    """Freeze observations at capture and deliver them on a background thread.
+
+    Call the record methods with fields already materialized by the Target and
+    approved for capture. A returned ID acknowledges admission to the queue.
+    Call close at shutdown to drain pending evidence within a bounded wait.
+    """
 
     def __init__(
         self, send: Callable[[bytes], bool], capacity: int = 32
     ) -> None:
-        """Start a delivery worker with a bounded capture queue."""
+        """Start a delivery worker with a bounded capture queue.
+
+        Args:
+            send: Background callback that accepts a frozen JSON batch and
+                returns True when delivery is acknowledged.
+            capacity: Maximum number of queued batches.
+
+        Raises:
+            ValueError: If capacity is less than one.
+        """
         if capacity < 1:
             raise ValueError("Capture queue capacity must be positive")
         self._send = send
@@ -42,7 +56,17 @@ class Collector:
         *,
         operation_id: str | None = None,
     ) -> str | None:
-        """Return the frozen event ID when queued, or record a dropped observation."""
+        """Freeze a payload as one event and try to enqueue it without waiting.
+
+        Args:
+            payload: Materialized JSON fields already validated by the caller.
+            session: Application session identifier, if captured.
+            operation_id: Source-local UUID of an observed native operation.
+
+        Returns:
+            The event ID if queued. Returns None and records a gap when
+            serialization fails, the batch exceeds 64 KiB, or the queue is full.
+        """
         identity = str(uuid.uuid4())
         try:
             batch = self._encode(identity, session, payload, operation_id)
@@ -65,7 +89,22 @@ class Collector:
         updated_at: object = None,
         operation_id: str | None = None,
     ) -> str | None:
-        """Enqueue a confirmed write from fields already available at its boundary."""
+        """Capture one native write once its commit is confirmed.
+
+        Args:
+            native_id: Identity assigned by the memory backend.
+            text: Exact captured content, at most 8192 UTF-8 bytes.
+            session_id: Session associated with the write, when known.
+            created_at: Backend-reported creation time. A missing or invalid
+                timestamp is omitted.
+            updated_at: Backend-reported modification time, with the same
+                requirements as created_at.
+            operation_id: UUID of the observed operation that produced this
+                write, when known. Requires a session ID.
+
+        Returns:
+            The queued event ID, or None when validation or enqueueing fails.
+        """
         if (
             not bounded_text(native_id, 128)
             or not bounded_text(text, 8192)
@@ -102,7 +141,21 @@ class Collector:
         inputs: ExtractionInputs,
         output: CapturedText,
     ) -> str | None:
-        """Enqueue a native extraction and return the captured event ID."""
+        """Capture an observed extraction at its return or failure boundary.
+
+        Args:
+            operation_id: UUID assigned to this native extraction.
+            session_id: Session whose messages the backend processed.
+            status: Whether the call returned, failed, or was cancelled.
+            inputs: Bounded evidence for new messages, recent messages, and
+                existing memory passed to the extraction.
+            output: Captured result fragment or a missing-text status. A failed
+                or cancelled call requires a missing-text status.
+
+        Returns:
+            The queued extraction event ID, or None if the evidence could not
+            be admitted. Confirmed writes use their own events.
+        """
         if (
             not event_id(operation_id)
             or not bounded_text(session_id, 128)
@@ -140,7 +193,16 @@ class Collector:
     def record_deletion(
         self, native_id: str, *, session_id: str | None = None
     ) -> str | None:
-        """Enqueue a confirmed native deletion of one identified record."""
+        """Capture a confirmed deletion of one native record.
+
+        Args:
+            native_id: Identity of the record that the backend deleted.
+            session_id: Session associated with the deletion, if available.
+
+        Returns:
+            The queued event ID, or None on validation or enqueueing failure.
+            The Journal uses the native identity to find its retained history.
+        """
         if not bounded_text(native_id, 128) or (
             session_id is not None and not bounded_text(session_id, 128)
         ):
@@ -159,7 +221,20 @@ class Collector:
         session_id: str | None = None,
         run_id: str | None = None,
     ) -> str | None:
-        """Queue a materialized recall in native order and return its event ID."""
+        """Capture the original native recall positions, including duplicates.
+
+        Args:
+            query: Actual materialized search input, up to 4096 UTF-8 bytes.
+            hits: Up to 20 returned hits in native order. Supply a write
+                reference only when the adapter observed the association.
+            session_id: Session associated with the search, when known.
+            run_id: Trusted task UUID when the search belonged to a run.
+                Requires a session ID.
+
+        Returns:
+            The queued event ID for linking the actual context, or None if the
+            evidence could not be admitted.
+        """
         if (
             not bounded_text(query, 4096)
             or (session_id is not None and not bounded_text(session_id, 128))
@@ -206,12 +281,24 @@ class Collector:
         return self.offer(payload, session_id)
 
     def record_gap(self) -> None:
-        """Count an observation that could not be captured at its native boundary."""
+        """Count one lost observation for the worker's next gap report.
+
+        Call this when the Target operation continues and its evidence could
+        not be recorded. The worker exports the count separately.
+        """
         with self._lock:
             self._dropped += 1
 
     def close(self, timeout: float = 12) -> bool:
-        """Drain within the exit budget and return whether delivery was acknowledged."""
+        """Signal shutdown and wait for the delivery thread to drain.
+
+        Args:
+            timeout: Maximum number of seconds to wait for the worker.
+
+        Returns:
+            True when the worker finished, its gap reports were acknowledged,
+            and no queued batch exhausted its delivery retries.
+        """
         self._closing.set()
         self._thread.join(timeout)
         with self._lock:
@@ -228,6 +315,7 @@ class Collector:
         payload: dict[str, object],
         operation_id: str | None = None,
     ) -> bytes:
+        """Serialize a batch once so retries reuse the same evidence identity."""
         event: dict[str, object] = {
             "event_id": identity,
             "session_id": session,
@@ -240,6 +328,7 @@ class Collector:
         ).encode()
 
     def _retry(self, event: bytes) -> bool:
+        """Retry the same bytes within three attempts, including at shutdown."""
         for attempt in range(3):
             if attempt:
                 # Keep the retry window while draining at shutdown.
@@ -253,6 +342,11 @@ class Collector:
         return False
 
     def _deliver(self) -> None:
+        """Drain queued bytes and retain each gap report until acknowledged.
+
+        Counts may increase while a report is in flight. Acknowledgement
+        subtracts only the count already frozen in that report.
+        """
         gap: tuple[int, bytes] | None = None
         while True:
             try:

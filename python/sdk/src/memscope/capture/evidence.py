@@ -6,14 +6,23 @@ from memscope.capture.fields import bounded_text
 
 
 class TextFragment(TypedDict):
-    """Materialized text from an existing operation boundary."""
+    """Materialized text from an existing operation boundary.
+
+    Attributes:
+        status: Whether the entire observed string or a bounded prefix is present.
+        text: Captured UTF-8 text, including the empty string if observed.
+    """
 
     status: Literal["available", "truncated"]
     text: str
 
 
 class MissingText(TypedDict):
-    """Reason that the source has no text to submit."""
+    """Evidence state for an absent text field.
+
+    Attributes:
+        status: An intentional omission or a source that could not obtain text.
+    """
 
     status: Literal["not_captured", "unavailable"]
 
@@ -23,7 +32,13 @@ type OperationStatus = Literal["returned", "failed", "cancelled"]
 
 
 class ExtractionInputs(TypedDict):
-    """The roles of the observed fragments in one extraction request."""
+    """Three input roles at one native extraction boundary.
+
+    Attributes:
+        new_messages: Newly submitted material in the extraction input.
+        recent_messages: Earlier conversation included by the backend.
+        existing_memories: Native memory included as extraction context.
+    """
 
     new_messages: CapturedText
     recent_messages: CapturedText
@@ -58,7 +73,11 @@ def capture_text(value: str | None, *, truncated: bool = False) -> CapturedText:
 
 
 def valid_capture(value: CapturedText) -> bool:
-    """Check a bounded text fragment before serializing an observation."""
+    """Check whether a fragment is safe to send in its declared capture state.
+
+    Available and truncated fragments carry bounded UTF-8 text. Omission and
+    unavailability statuses carry only their reason.
+    """
     match value.get("status"):
         case "available" | "truncated":
             text = value.get("text")
@@ -74,7 +93,13 @@ def valid_capture(value: CapturedText) -> bool:
 
 
 class RecallHit(TypedDict):
-    """One item in the original native response."""
+    """One materialized item from the original native response.
+
+    Attributes:
+        native_id: Record identity in the reporting backend.
+        text: Text returned at this recall position.
+        mutation_event_id: Source-local write event when its origin was observed.
+    """
 
     native_id: str
     text: str
@@ -82,7 +107,14 @@ class RecallHit(TypedDict):
 
 
 class RecallSlot(TypedDict):
-    """An explicitly selected position in a captured recall."""
+    """A claim that submitted text came from a specific native recall position.
+
+    Attributes:
+        source_id: Registered Backend Adapter that reported the recall.
+        event_id: Recall event ID in that source.
+        position: Zero-based index in the original ordered response.
+        native_id: Native record returned at that index.
+    """
 
     source_id: str
     event_id: str

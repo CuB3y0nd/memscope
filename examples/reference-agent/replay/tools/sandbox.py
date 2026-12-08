@@ -13,14 +13,27 @@ REPLY_BYTES = 64 * 1024
 
 
 class ToolResult(TypedDict):
-    """Content and identity observed at one tool boundary."""
+    """Content and identity observed at one tool boundary.
+
+    Attributes:
+        call_id: Original execution call ID if it was observable.
+        content: Actual text submitted or returned at the boundary.
+    """
 
     call_id: str | None
     content: str
 
 
 class Receipt(TypedDict):
-    """The command outcome available to the model."""
+    """The command outcome available to the model.
+
+    Attributes:
+        status: Whether the command exited, timed out, was unavailable, or was rejected.
+        exit_code: Native exit code when observed.
+        stdout: Captured standard output.
+        stderr: Captured standard error or a short failure reason.
+        truncated: Whether an output bound removed any bytes.
+    """
 
     status: Literal["exited", "timed_out", "unavailable", "rejected"]
     exit_code: int | None
@@ -37,7 +50,18 @@ def receipt(
     stderr: str = "",
     truncated: bool = False,
 ) -> Receipt:
-    """Build a result with explicit outcome and output limits."""
+    """Package an observed Worker outcome and its already bounded output.
+
+    Args:
+        status: Outcome category established by dispatch.
+        exit_code: Known process exit code, if available.
+        stdout: Materialized standard output.
+        stderr: Materialized standard error or dispatch diagnostic.
+        truncated: Whether the producer clipped output.
+
+    Returns:
+        The receipt object to serialize across the Worker boundary.
+    """
     return {
         "status": status,
         "exit_code": exit_code,
@@ -48,7 +72,16 @@ def receipt(
 
 
 def execute(worker: Path, command: str) -> str:
-    """Send one request to the launcher-owned Worker and return its receipt."""
+    """Forward a command to the launcher-owned sandbox Worker.
+
+    Args:
+        worker: Private Unix socket connected to the disposable sandbox.
+        command: Nonempty, NUL-free text of at most 4096 UTF-8 bytes.
+
+    Returns:
+        The Worker receipt as JSON text. Invalid commands return a rejection.
+        An inaccessible Worker or incomplete reply returns unavailable.
+    """
     encoded = command.encode()
     if not encoded.strip() or len(encoded) > COMMAND_BYTES or b"\0" in encoded:
         return json.dumps(receipt("rejected", stderr="Invalid command text."))

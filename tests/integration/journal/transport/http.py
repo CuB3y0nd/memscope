@@ -32,7 +32,18 @@ def request(
     events: list[WireObject] | None = None,
     schema_version: int = 1,
 ) -> Any:
-    """Make a request and require its exact HTTP status."""
+    """Exercise a Journal route through the same HTTP boundary as the client.
+
+    Args:
+        path: Resource path relative to the v1 API.
+        status: Exact status expected by the test.
+        token: Fixture credential, or None for an unauthenticated request.
+        events: When supplied, send a JSON event batch instead of a GET.
+        schema_version: Envelope version used for a batch.
+
+    Returns:
+        Decoded response, including the error body for an expected rejection.
+    """
     data = (
         None
         if events is None

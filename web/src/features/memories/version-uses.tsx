@@ -28,7 +28,12 @@ function parseUses(value: unknown) {
   };
 }
 
-/** Show model requests verified to use this exact historical version. */
+/**
+ * List submitted model contexts verified to include this exact version.
+ *
+ * Page with the same Journal boundary and link each use to its original
+ * context and run. Inclusion in context is the evidence available here.
+ */
 export function VersionUses({ id, read }: { id: string; read: JournalReader }) {
   const load = useJournalPages({
     path: `memory-versions/${encodeURIComponent(id)}/uses/page`,

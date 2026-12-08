@@ -13,7 +13,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def main() -> None:
-    """Keep preparation on the host and start only the selected prepared input."""
+    """Prepare a frozen workload and optionally launch one selected task.
+
+    The host verifies source identity and selects the allowed history prefix.
+    Only the prepared input is supplied to the Target. The evaluator labels
+    and the source mapping remain on the trusted side.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--manifest",

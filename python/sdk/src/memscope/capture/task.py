@@ -16,6 +16,7 @@ type TaskOutcome = Literal["completed", "failed", "cancelled"]
 
 
 def _recall_slot(origin: RecallSlot | None) -> RecallSlot | None:
+    """Freeze a well-formed source-local slot claim for Core to verify."""
     if type(origin) is not dict:
         return None
     source_id = origin.get("source_id")
@@ -44,7 +45,16 @@ def _recall_slot(origin: RecallSlot | None) -> RecallSlot | None:
 
 @dataclass(frozen=True)
 class TaskCapture:
-    """Bind capture for a single invocation at the application's task entry."""
+    """Bind entry, submitted context, and termination to one application task.
+
+    Create at the trusted task entry and propagate this instance with the work.
+    Report the boundary observations as the application encounters them.
+
+    Attributes:
+        collector: Queue associated with the registered Execution Hook.
+        session_id: Trusted session identity for these observations.
+        run_id: Unique identifier assigned once when the capture scope opens.
+    """
 
     collector: Collector
     session_id: str
@@ -71,7 +81,18 @@ class TaskCapture:
     def record_context(
         self, fragment: str | None, *, origin: RecallSlot | None = None
     ) -> str | None:
-        """Record a submitted fragment with its explicitly mapped slot, if known."""
+        """Record the memory fragment at the actual model request boundary.
+
+        Args:
+            fragment: Materialized text actually submitted, or None when
+                unavailable or omitted by policy.
+            origin: Claimed native recall slot, only when the application
+                observed the mapping. Invalid slots are omitted.
+
+        Returns:
+            The queued event ID, or None if capture could not enqueue it.
+            Core verifies any origin against the actual recall and write.
+        """
         return self.collector.offer(
             {
                 "kind": "context_use",
@@ -91,7 +112,18 @@ class TaskCapture:
         model: str | None = None,
         output: dict[str, object] | None = None,
     ) -> str | None:
-        """Queue observed task termination and any authorized result fields."""
+        """Capture the application's observed terminal outcome.
+
+        Args:
+            outcome: Normal return, observed failure, or observed cancellation.
+            model: Model identity if observed by the application.
+            output: Authorized structured output at termination, if available.
+
+        Returns:
+            The queued event ID, or None if validation or enqueueing failed.
+            This event records what happened at the boundary. An independent
+            check establishes whether the answer was correct.
+        """
         if type(outcome) is not str or outcome not in (
             "completed",
             "failed",

@@ -5,7 +5,18 @@ from collections.abc import Callable
 
 
 def http_delivery(base_url: str, token: str) -> Callable[[bytes], bool]:
-    """Create a sender that treats only a successful Journal response as acknowledgement."""
+    """Create a sender for the Collector's background delivery thread.
+
+    Args:
+        base_url: Journal HTTP origin.
+        token: Ingest credential issued to the reporting source.
+
+    Returns:
+        A callable that posts the original batch bytes and reports HTTP 200
+        as acknowledgement. It bypasses environment proxies and uses a
+        two-second request timeout. Network and HTTP failures propagate to the
+        Collector's retry loop.
+    """
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def send(body: bytes) -> bool:

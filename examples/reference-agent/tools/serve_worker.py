@@ -20,7 +20,17 @@ from replay.tools.sandbox import (
 
 
 def execute(container: str, command: str) -> Receipt:
-    """Capture bounded output and terminate the sandbox if dispatch stalls."""
+    """Dispatch one command to the caller's disposable sandbox container.
+
+    Args:
+        container: Container created for the current replay.
+        command: Validated shell command received over the private socket.
+
+    Returns:
+        A receipt carrying bounded stdout and stderr and any confirmed exit
+        code. On a timeout, stop the dispatch and remove the container to
+        terminate its descendants. Unconfirmed cleanup is unavailable.
+    """
     deadline = monotonic() + COMMAND_TIMEOUT
     output: dict[str, bytearray] = {
         "stdout": bytearray(),
@@ -90,10 +100,20 @@ def execute(container: str, command: str) -> Receipt:
 
 
 def serve(path: Path, container: str) -> None:
-    """Accept at most the configured number of executions on a private socket."""
+    """Serve the tool budget for one replay over an owner-only Unix socket.
+
+    Args:
+        path: Socket path in the launcher's disposable working directory.
+        container: Sandbox already created for this replay.
+
+    A timed-out or unavailable dispatch exhausts the remaining tool budget.
+    The launcher owns the lifetime of this server and its socket directory.
+    """
     remaining = TOOL_LIMIT
 
     class Dispatch(socketserver.StreamRequestHandler):
+        """Read one bounded request line and return a receipt on the socket."""
+
         timeout = 2
 
         def handle(self) -> None:

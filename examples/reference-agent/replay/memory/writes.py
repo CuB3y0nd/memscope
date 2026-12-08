@@ -18,10 +18,25 @@ def observe_writes(
     *,
     operation_id: str | None = None,
 ) -> Iterator[None]:
-    """Observe the dedicated Target client's writes for one session."""
+    """Capture completed upserts on the reference Target's dedicated client.
+
+    Args:
+        client: Qdrant client owned by this replay.
+        collection: Collection whose completed upserts may be captured.
+        collector: Backend Adapter's asynchronous queue.
+        writes: Mutable map from native IDs to the latest captured event and text.
+        session_id: Original operation's session identity.
+        operation_id: Associated extraction UUID if one was observed.
+
+    Yields:
+        Control with the upsert hook installed. It forwards the original call
+        once, preserves its return and errors, and restores the method on exit.
+        Ambiguous point data invalidates affected links and records a gap.
+    """
     native = client.upsert
 
     def observe(*args: object, **kwargs: object) -> UpdateResult:
+        """Capture only acknowledged writes from a materialized batch."""
         receipt = native(*args, **kwargs)  # type: ignore[arg-type]  # Forward native arguments without reconstruction.
         try:
             name = args[0] if args else kwargs.get("collection_name")

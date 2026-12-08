@@ -101,6 +101,10 @@ pub struct MemoryUsePage {
 impl Journal {
     /// Reads a task's evidence and resolves its context provenance in one database snapshot.
     ///
+    /// Supply the registered Execution Hook source and its run ID. Missing
+    /// observations remain absent independently. A resolved recall can still
+    /// lack a verified origin write when the backend evidence is incomplete.
+    ///
     /// # Errors
     /// Rejects an unauthorized or unavailable reference and reports storage failure.
     pub async fn run(&self, token: &str, source: &str, id: &str) -> Result<RunEvidence, Error> {
@@ -219,6 +223,10 @@ impl Journal {
         })
     }
 
+    /// Read only context observations that resolve to the exact version.
+    ///
+    /// Both the recall and submitted context must be visible at the query's
+    /// cutoff. The version can exist and have no verified uses.
     async fn read_memory_uses(
         &self,
         id: &str,

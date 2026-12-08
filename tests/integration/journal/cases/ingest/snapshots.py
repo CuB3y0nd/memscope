@@ -28,6 +28,7 @@ VISIBLE_EVENT = "248f4c1c-6d3f-4e17-a7f0-7469d365f546"
 def _import(
     directory: Path, manifest: WireObject, error: str | None = None
 ) -> WireObject:
+    """Invoke the local admin command and assert its receipt or expected failure."""
     path = directory / "manifest.json"
     path.write_text(json.dumps(manifest))
     result = subprocess.run(
@@ -55,6 +56,7 @@ def _import(
 def _assert_snapshot_is_not_a_write(
     observation: WireObject, version: str
 ) -> None:
+    """Show that a snapshot supplies state evidence without proving a write origin."""
     _, recall, _ = json.loads(FIXTURE.read_text())["events"]
     (context, *_) = json.loads(
         FIXTURE.with_name("run-observations.json").read_text()

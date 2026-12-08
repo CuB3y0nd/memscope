@@ -21,7 +21,18 @@ EMBEDDING_MODEL = PROFILE["embedding"]["tag"]
 def connect_store(
     history: Path, ollama_url: str, qdrant_port: int, collection: str
 ) -> Memory:
-    """Connect Mem0 to a named collection and its SQLite history."""
+    """Connect the pinned Mem0 model stack to local native storage.
+
+    Args:
+        history: SQLite history path for this Target.
+        ollama_url: Origin serving the pinned extraction and embedding models.
+        qdrant_port: Loopback Qdrant port.
+        collection: Collection name with the pinned embedding dimension.
+
+    Returns:
+        Mem0 instance using the configured native stores and model profile.
+        Backend initialization errors propagate to the launcher.
+    """
     return Memory.from_config(
         {
             "vector_store": {
@@ -60,7 +71,18 @@ def connect_store(
 def open_store(
     history: Path, ollama_url: str, qdrant_port: int
 ) -> Iterator[tuple[Memory, str]]:
-    """Open a fresh SQLite history and a dedicated Qdrant collection."""
+    """Open a disposable Qdrant collection for the replay's SQLite history.
+
+    Args:
+        history: SQLite path owned by the replay launcher.
+        ollama_url: Local model origin.
+        qdrant_port: Loopback Qdrant port.
+
+    Yields:
+        The native store and its unique collection name. The collection is
+        removed on exit. If the replay and cleanup both fail, cleanup is noted
+        on the original exception. The launcher owns the SQLite file.
+    """
     collection = f"replay_{uuid.uuid4().hex}"
     store = connect_store(history, ollama_url, qdrant_port, collection)
     try:
@@ -85,7 +107,19 @@ def observe_add(
     writes: dict[str, tuple[str, str]],
     session_id: str,
 ) -> Iterator[None]:
-    """Observe one inferred add at the extractor and confirmed-write boundaries."""
+    """Bind extraction and committed writes from one Mem0 add.
+
+    Args:
+        store: Dedicated Mem0 instance for the replay.
+        collection: Collection within which write receipts are observed.
+        collector: Queue for the registered Backend Adapter.
+        writes: Mutable index of captured write IDs and their exact text.
+        session_id: Source session that supplies the native add.
+
+    Yields:
+        Control to the original add call. The hooks share an operation UUID
+        and restore the native clients when the scope exits.
+    """
     operation_id = str(uuid.uuid4())
     with (
         observe_extraction(
@@ -109,7 +143,18 @@ def ingest(
     history: History,
     collector: Collector,
 ) -> tuple[dict[str, tuple[str, str]], int]:
-    """Forward each source session and correlate its confirmed native writes."""
+    """Submit each allowed source session using one native inferred add.
+
+    Args:
+        store: Dedicated Mem0 instance for this execution.
+        collection: Native vector collection scoped to the execution.
+        history: Prepared history prefix in source session order.
+        collector: Backend Adapter's evidence queue.
+
+    Returns:
+        A map from native IDs to the captured write event and exact text, and
+        the count of results reported by native add calls.
+    """
     writes: dict[str, tuple[str, str]] = {}
     added = 0
     for session in history.sessions:
@@ -144,6 +189,7 @@ def ingest(
 
 
 def _native_message(message: Message) -> dict[str, str]:
+    """Preserve original roles or include the original LoCoMo speaker in text."""
     if message.original_role in ("user", "assistant"):
         return {"role": message.original_role, "content": message.content}
     if message.original_role is None and message.speaker is not None:
@@ -160,7 +206,18 @@ def recall(
     question: str,
     writes: dict[str, tuple[str, str]],
 ) -> list[RecallHit]:
-    """Run native recall once and keep the original slot order."""
+    """Run one scoped search and preserve the order of its returned slots.
+
+    Args:
+        store: Native Mem0 instance.
+        history_id: Identity applied to both retrieval filters.
+        question: Original question passed to search.
+        writes: Captured write IDs and texts indexed by native record.
+
+    Returns:
+        The ordered results from the native call. A hit points to a recorded
+        write only when its exact text matches that write's captured content.
+    """
     returned = store.search(
         question,
         filters={"user_id": history_id, "history_id": history_id},

@@ -34,7 +34,13 @@ const explanation = {
     "The Journal received later evidence that may affect this record.",
 } satisfies Record<Extract<Head, { status: "unknown" }>["reason"], string>;
 
-/** Show what the Journal can establish about the record's current state. */
+/**
+ * Fetch state evidence for the native record behind one immutable version.
+ *
+ * A verified snapshot includes its original capture link. When the Journal
+ * reports uncertainty, show its reason and any retained snapshot or deletion
+ * evidence. Fetch failures have their own status.
+ */
 export function ObservedHead({
   version,
   read,

@@ -123,6 +123,7 @@ pub enum MutationKind {
 }
 
 impl MutationKind {
+    /// Omit the default mutation kind on the wire so existing write fixtures remain valid.
     fn is_write(&self) -> bool {
         *self == Self::Write
     }

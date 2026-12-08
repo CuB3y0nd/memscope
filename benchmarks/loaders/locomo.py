@@ -13,7 +13,20 @@ from benchmarks.inputs.schema import (
 
 
 def load_history(dataset: DatasetRef, row: dict[str, object]) -> History:
-    """Use the original session indices and keep time as provided."""
+    """Convert a LoCoMo conversation in original session and speaker order.
+
+    Args:
+        dataset: Identity of the pinned input file.
+        row: Original sample with two speakers and indexed sessions.
+
+    Returns:
+        The conversation with each speaker, turn ID, and published time retained.
+        The normalized turns carry speaker identities without assigning roles.
+
+    Raises:
+        ValueError: If session indices are incomplete or a turn is unsupported.
+        KeyError: If a required source field is missing.
+    """
     history_id = text(row["sample_id"])
     dialogue = record(row["conversation"])
     speakers = {text(dialogue["speaker_a"]), text(dialogue["speaker_b"])}
@@ -57,7 +70,20 @@ def load_history(dataset: DatasetRef, row: dict[str, object]) -> History:
 def load_task(
     history: History, row: dict[str, object], index: int
 ) -> TaskInput:
-    """Apply the offline end-of-conversation QA cutoff."""
+    """Build an offline QA task that sees the full published conversation.
+
+    Args:
+        history: Loaded history from this conversation.
+        row: Original sample containing the question list.
+        index: Zero-based index of the published question.
+
+    Returns:
+        The original question with an end-of-conversation session boundary.
+
+    Raises:
+        ValueError: If the question index is unavailable or a field is invalid.
+        KeyError: If the question list or selected text is missing.
+    """
     questions = items(row["qa"])
     if not 0 <= index < len(questions):
         raise ValueError(

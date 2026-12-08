@@ -17,7 +17,20 @@ def observe_deletion(
     *,
     session_id: str | None = None,
 ) -> Iterator[None]:
-    """Capture removal at the existing Qdrant call made by Mem0.delete."""
+    """Observe a confirmed single-record removal during the native delete.
+
+    Args:
+        client: Qdrant client owned by the reference Target.
+        collection: Collection in which the delete is expected.
+        collector: Queue for the Backend Adapter's observations.
+        native_id: Exact record selected by the native delete.
+        session_id: Session associated with the delete when available.
+
+    Yields:
+        Control with the original delete method wrapped until scope exit.
+        Capture relies on a completed receipt for the exact point selector.
+        It records the vector removal even if a later Mem0 history step fails.
+    """
     native = client.delete
 
     def observe(*args: object, **kwargs: object) -> UpdateResult:

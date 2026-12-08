@@ -34,7 +34,23 @@ def run(
     *,
     worker: Path | None = None,
 ) -> dict[str, object]:
-    """Run the native extraction, recall, and selected answer mode for one task."""
+    """Replay one prepared workload and emit observations from its actual calls.
+
+    Args:
+        backend: Collector using the registered Backend Adapter credential.
+        execution: Collector using the registered Execution Hook credential.
+        database: Disposable SQLite history file for the run.
+        task: Authorized question from the prepared input.
+        history: Session prefix paired with the question.
+        worker: Private Worker socket when isolated tools are enabled.
+
+    Returns:
+        A local trace with the captured request, observations, and journal
+        references. It contains the model's answer and its captured context.
+
+    The application records failure or cancellation before propagating the
+    original error. Its caller drains the observation queues at shutdown.
+    """
     ollama = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
     session_id = f"question-{uuid.uuid4().hex}"
     backend_source = os.environ["MEMSCOPE_SOURCE_ID"]
@@ -75,6 +91,7 @@ def run(
             )
 
             def capture_context(fragment: str | None) -> None:
+                """Claim the original slot only when its text was submitted."""
                 capture.record_context(
                     fragment,
                     origin=slot
@@ -142,7 +159,11 @@ def run(
 
 
 def main() -> None:
-    """Read the prepared workload and flush capture after its task finishes."""
+    """Load one prepared task and run it with separate source credentials.
+
+    Drain both collectors on normal exit, failure, or cancellation. When a
+    trace path is supplied, write a new owner-only file after the run.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "target", type=Path, help="Prepared input for one task."

@@ -79,7 +79,9 @@ pub struct EventPage {
 impl Journal {
     /// Reads up to 100 recent events, or an exact event when an ID is specified.
     ///
-    /// Callers opt into run observations to receive the extended event vocabulary.
+    /// Pass the Journal read credential. An exact reference names both the
+    /// registered source and its event ID. A missing or filtered event produces
+    /// an empty result. Enable `include_runs` to include task observations.
     ///
     /// # Errors
     /// Rejects an unauthorized caller and reports storage failure.
@@ -97,6 +99,10 @@ impl Journal {
     }
 
     /// Opens or continues an event page at a fixed Journal position.
+    ///
+    /// Pass the read credential and the same run filter on every page. With
+    /// no cursor, the Journal chooses the current boundary. With a cursor,
+    /// the original boundary limits both listed events and resolved links.
     ///
     /// # Errors
     /// Rejects unauthorized callers, invalid limits or continuations, and storage failures.
@@ -124,6 +130,10 @@ impl Journal {
         })
     }
 
+    /// Read descending receipt positions and derive links at the same cutoff.
+    ///
+    /// A detail can include up to twenty retained deletion versions. A list
+    /// carries one preview, independent of how recently the old write arrived.
     async fn read_events(
         &self,
         reference: Option<(&str, &str)>,

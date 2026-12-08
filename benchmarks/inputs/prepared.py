@@ -20,7 +20,19 @@ from benchmarks.inputs.schema import (
 
 
 def read_workload(path: Path) -> tuple[History, TaskInput]:
-    """Read exactly one prepared task and the history prefix supplied to it."""
+    """Load exactly one task and its prepared execution-side history.
+
+    Args:
+        path: File produced by the trusted benchmark preparation step.
+
+    Returns:
+        The allowed history prefix and the task that refers to it.
+
+    Raises:
+        ValueError: If parsing fails or the task and session prefix disagree.
+        KeyError: If a required field is missing.
+        OSError: If the workload file cannot be read.
+    """
     with path.open(encoding="utf-8") as source:
         workload = record(json.load(source))
     raw_history = record(workload["history"])
@@ -56,6 +68,7 @@ def read_workload(path: Path) -> tuple[History, TaskInput]:
 
 
 def _session(raw: dict[str, object]) -> Session:
+    """Reconstruct one text session while preserving source message order."""
     messages = tuple(
         Message(
             text(message["message_id"]),

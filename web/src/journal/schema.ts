@@ -1,12 +1,22 @@
 import { z } from "zod";
 
-/** A canonical Journal position within PostgreSQL's nonnegative bigint range. */
+/**
+ * A Journal receipt position within PostgreSQL's nonnegative bigint range.
+ *
+ * Decode it as a canonical decimal string. JavaScript numbers cannot represent
+ * every valid position exactly.
+ */
 export const journalPosition = z
   .string()
   .regex(/^(0|[1-9][0-9]{0,18})$/)
   .refine((value) => value.length < 19 || value <= "9223372036854775807");
 
-/** Bounded text and its evidence status at a capture boundary. */
+/**
+ * Bounded text and its evidence status at a capture boundary.
+ *
+ * Available and truncated evidence carries text as observed. Omitted and
+ * unavailable evidence carries its status only.
+ */
 export const capturedText = z.discriminatedUnion("status", [
   z.object({ status: z.literal("available"), text: z.string() }),
   z.object({ status: z.literal("truncated"), text: z.string() }),
@@ -20,7 +30,12 @@ export type CapturedText = z.infer<typeof capturedText>;
 /** Target-owned structured output displayed as recorded evidence. */
 const taskOutput = z.record(z.string(), z.json());
 
-/** Task termination and the authorized fields captured with it. */
+/**
+ * Observed termination and the authorized fields captured with it.
+ *
+ * The model and output are nullable. The outcome describes how the task
+ * ended, and correctness requires an independent check.
+ */
 export const taskResult = z.object({
   outcome: z.enum(["completed", "failed", "cancelled"]),
   model: z.string().nullable(),

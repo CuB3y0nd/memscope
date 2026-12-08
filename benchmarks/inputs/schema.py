@@ -6,7 +6,14 @@ from datetime import datetime
 
 @dataclass(frozen=True)
 class DatasetRef:
-    """The pinned source and variant from which a workload was prepared."""
+    """Identity of the pinned upstream input used to prepare a workload.
+
+    Attributes:
+        name: Upstream dataset name.
+        revision: Exact upstream revision.
+        variant: Dataset variant, such as LongMemEval Oracle.
+        digest: SHA-256 of the unmodified source file.
+    """
 
     name: str
     revision: str
@@ -16,7 +23,15 @@ class DatasetRef:
 
 @dataclass(frozen=True)
 class Message:
-    """An original text turn with its available identity."""
+    """Original text turn with the identity available from the source.
+
+    Attributes:
+        message_id: Source-stable identifier for this turn.
+        original_role: Source-provided application role, if present.
+        speaker: Original speaker name when the source supplies one.
+        content: Unmodified text of the turn.
+        source_locator: Location of the turn in the original dataset record.
+    """
 
     message_id: str
     original_role: str | None
@@ -27,7 +42,13 @@ class Message:
 
 @dataclass(frozen=True)
 class Session:
-    """An ordered session and its recorded time, when available."""
+    """One source session in replay order.
+
+    Attributes:
+        session_id: Identifier from the source format.
+        original_time: Timestamp exactly as published, when present.
+        messages: Original text turns in session order.
+    """
 
     session_id: str
     original_time: str | None
@@ -36,7 +57,13 @@ class Session:
 
 @dataclass(frozen=True)
 class History:
-    """A normalized conversation history from a pinned dataset."""
+    """Normalized sessions from a pinned dataset.
+
+    Attributes:
+        dataset: Provenance of the original source.
+        history_id: Identity used to join a task to this conversation.
+        sessions: Original sessions in the stable order defined by the loader.
+    """
 
     dataset: DatasetRef
     history_id: str
@@ -45,7 +72,15 @@ class History:
 
 @dataclass(frozen=True)
 class TaskInput:
-    """A question whose authorized input ends at an exclusive session boundary."""
+    """An original question and the session prefix the Target may receive.
+
+    Attributes:
+        task_id: Source-stable question identifier.
+        history_id: Conversation this question belongs to.
+        question: Unmodified task input.
+        original_time: Source question timestamp, if supplied.
+        session_count: Exclusive session cutoff. Use the first this many sessions.
+    """
 
     task_id: str
     history_id: str
@@ -55,7 +90,17 @@ class TaskInput:
 
 
 def source_datetime(value: str) -> datetime:
-    """Interpret a supported source timestamp without assigning a missing timezone."""
+    """Interpret a benchmark source timestamp for cutoff and calendar comparisons.
+
+    Args:
+        value: Published ISO, LongMemEval, or LoCoMo timestamp.
+
+    Returns:
+        The parsed datetime with its original offset if provided.
+
+    Raises:
+        ValueError: If no supported source format can parse the timestamp.
+    """
     try:
         return datetime.fromisoformat(value)
     except ValueError:

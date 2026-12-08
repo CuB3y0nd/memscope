@@ -27,7 +27,21 @@ class ExtractionClient(Protocol):
 def historical_observation(
     client: ExtractionClient, day: date | None
 ) -> Iterator[None]:
-    """Use a source calendar day for one add on the Target's dedicated client."""
+    """Supply the source calendar day at the pinned extraction boundary.
+
+    Args:
+        client: Extraction client dedicated to the disposable reference Target.
+        day: Calendar day from the prepared session if the source supplied it.
+
+    Yields:
+        Control for the native add. Only the observation date field is changed
+        and the method is restored on exit. With no source date the native
+        request is used as supplied.
+
+    Raises:
+        RuntimeError: If the installed Mem0 version needs requalification.
+        ValueError: If a dated extraction reaches an unexpected prompt shape.
+    """
     if day is None:
         yield
         return
@@ -42,6 +56,7 @@ def historical_observation(
     original_override = vars(client).get("generate_response")
 
     def extract(messages: list[dict[str, str]], **options: object) -> str:
+        """Replace the validated observation date field before the native call."""
         if len(messages) != 2 or messages[-1].get("role") != "user":
             raise ValueError("Unexpected Mem0 observation date request")
         content = messages[-1]["content"]

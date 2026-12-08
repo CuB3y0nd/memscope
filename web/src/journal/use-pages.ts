@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
 import type { JournalReader } from "./client";
 
-/** One validated page at a fixed knowledge boundary. */
+/**
+ * A validated page of Journal evidence.
+ *
+ * `through` is the inclusive receipt position used for both the rows and their
+ * evidence links. Keep it as a decimal string to preserve integer precision.
+ * A null cursor means the query has reached its last page.
+ */
 export type JournalPage<T> = {
   items: T[];
   through: string;
@@ -17,7 +23,18 @@ type Load<T> = {
   error?: string;
 };
 
-/** Continue a Journal page without replacing records already shown. */
+/**
+ * Load a page and append older records within the same Journal boundary.
+ *
+ * @param options The stable resource path, authorized reader, response parser,
+ *   and optionally the initial page already loaded by the route.
+ * @returns The loaded rows and status, plus actions to load older rows or
+ *   restart from a fresh boundary.
+ *
+ * Key the calling view by resource and access scope. The hook aborts replaced
+ * requests. If a continuation reports a changed boundary, it preserves the
+ * existing rows and shows a restartable error.
+ */
 export function useJournalPages<T>({
   path,
   read,

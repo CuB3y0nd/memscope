@@ -11,7 +11,12 @@ def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 
 def extraction_count(content: str) -> int | None:
-    """Count records in a conforming response, or return None for an invalid shape."""
+    """Check the raw extraction response against the pinned output shape.
+
+    Returns the count for a valid envelope, including zero for an empty memory
+    list. Invalid JSON, duplicate fields, and malformed records return None.
+    The count measures format compliance.
+    """
     try:
         envelope = json.loads(content, object_pairs_hook=_unique_fields)
     except ValueError, RecursionError:

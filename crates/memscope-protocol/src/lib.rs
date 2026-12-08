@@ -14,6 +14,10 @@ pub use snapshot::{SnapshotArtifact, SnapshotBasis, SnapshotManifest};
 use serde::{Deserialize, Serialize};
 
 /// The identity of one observed version of a native memory record.
+///
+/// Resolve the complete reference to read historical content after later
+/// observations of the same record. Version identity is scoped to the native
+/// key, registered source, and any known reuse of that key.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct MemoryRef {
@@ -37,6 +41,10 @@ pub struct MemoryKey {
 }
 
 /// A known native record lifecycle, encoded as a canonical decimal string in JSON.
+///
+/// Canonical strings use unsigned decimal digits with no leading zero except
+/// for zero itself. The wire string preserves the full integer range across
+/// languages.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Generation(pub u64);

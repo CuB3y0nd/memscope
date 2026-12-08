@@ -11,7 +11,18 @@ from benchmarks.inputs.schema import DatasetRef
 
 @dataclass(frozen=True)
 class Manifest:
-    """A locked dataset, case split, and replay limit."""
+    """Frozen source, task selection, and resource limits for a replay.
+
+    Attributes:
+        dataset: Identity and checksum of the original data.
+        format: Loader for the source structure.
+        file: Local filename expected for the pinned source.
+        bytes: Exact size of the original file.
+        split: Named workload partition.
+        task_ids: Allowed source task selectors.
+        max_sessions: Maximum session count permitted per prepared task.
+        timeout_seconds: Launcher budget for one replay.
+    """
 
     dataset: DatasetRef
     format: Literal["longmemeval", "locomo"]

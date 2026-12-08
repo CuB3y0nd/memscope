@@ -11,7 +11,11 @@ _TIMESTAMP = re.compile(
 
 
 def native_timestamp(value: object) -> str | None:
-    """Return an ISO 8601 native timestamp with an explicit UTC offset."""
+    """Preserve the backend's timestamp when its UTC offset is explicit.
+
+    Returns None for missing, naive, or malformed values. The caller can omit
+    the field without substituting a different clock.
+    """
     if (
         type(value) is not str
         or len(value) > 35
@@ -26,7 +30,10 @@ def native_timestamp(value: object) -> str | None:
 
 
 def bounded_text(value: str, limit: int) -> bool:
-    """Check a materialized UTF-8 string against the wire byte limit."""
+    """Check a nonempty, NUL-free string against the UTF-8 byte limit.
+
+    Invalid or unencodable text returns False so the caller can report a gap.
+    """
     if (
         type(value) is not str
         or not value

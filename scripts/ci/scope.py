@@ -22,7 +22,11 @@ DOCUMENTATION = {
 
 
 def changed_paths(base: str) -> list[str] | None:
-    """Return changed paths, or None when the checked-out history is uncertain."""
+    """Collect paths changed between an ancestor commit and the tested HEAD.
+
+    A rename contributes both paths. Return None when history cannot prove
+    the range so the caller can run all checks.
+    """
     if re.fullmatch(r"[0-9a-f]{40}", base) is None:
         return None
     ancestor = subprocess.run(
@@ -53,7 +57,12 @@ def changed_paths(base: str) -> list[str] | None:
 
 
 def select_checks(paths: list[str]) -> set[str]:
-    """Select check groups based on their repository inputs."""
+    """Select affected check groups from the complete change.
+
+    Source paths add their dependent checks. A path outside the recognized
+    scopes selects the full suite. A change confined to known documentation
+    paths yields an empty selection.
+    """
     selected: set[str] = set()
     for path in paths:
         if path in DOCUMENTATION or (

@@ -37,7 +37,12 @@ function Evidence({
   );
 }
 
-/** Show the captured extraction inputs, result, and confirmed write links. */
+/**
+ * Show what the backend received and returned during an extraction.
+ *
+ * Capture statuses explain absent or partial text. Confirmed writes come
+ * from the separate Journal links associated with the operation.
+ */
 export function OperationDetails({
   operation,
   writes,

@@ -36,7 +36,14 @@ class Answer(BaseModel):
 
 @dataclass(frozen=True)
 class AnswerTrace:
-    """Answer and observations from the model client and the Worker."""
+    """Validated result and authorized evidence from one answer execution.
+
+    Attributes:
+        model: Identity used at the model request boundary.
+        output: The Target's validated task output.
+        requests: Authorized fragments from actual provider requests, in order.
+        tool_results: Tool results captured when the framework performed calls.
+    """
 
     model: str
     output: Answer
