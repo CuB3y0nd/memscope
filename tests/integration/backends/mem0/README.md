@@ -1,6 +1,6 @@
 # Verify native Mem0 behavior
 
-Use these controls to check exact native writes, scoped recall, restart persistence, and failure handling with the reference Target's Mem0 configuration. Use published histories when evaluating model quality or preparing a workbench demo. [Benchmark replay](../../../../examples/reference-agent/README.md)
+Use these controls to check exact native writes, scoped recall, restart persistence, and failure handling with the reference Target's Mem0 configuration. Use published histories for live debugger evaluation and choose a verified development case for a Workbench demo. Keep native controls and natural fault counts separate. [Benchmark evaluation](../../../../docs/benchmark-evaluation.md) · [Benchmark replay](../../../../examples/reference-agent/README.md)
 
 ## Before you begin
 

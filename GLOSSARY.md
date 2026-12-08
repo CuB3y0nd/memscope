@@ -158,6 +158,22 @@ A published or frozen collection of tasks and independent evaluation criteria. O
 
 An actual execution of a **Benchmark** task and its permitted history prefix on the **Reference Target**. Its evidence describes that execution within its **Coverage**.
 
+**Memory Failure**
+
+An independently confirmed violation of expected memory integrity, state evolution, utilization, or behavior across successive feedback and memory changes. A run can contain several faults and can have a correct task answer.
+
+**Memory Debugging Case Suite**
+
+The development and evaluation index that binds allowed source cases to actual executions, independent outcomes, and evidence-backed fault annotations. It uses a **Fault Localization Set** of known faults and a **Detection & Repair Set** of prospectively frozen scenarios.
+
+**Fault Localization Set**
+
+Original recorded executions with independently known faults. Acceptable observable causes determine which faults can be scored for localization.
+
+**Detection & Repair Set**
+
+Prospectively frozen scenarios for evaluating discovery, false positives, repair, and preservation of normal behavior. Retains normal and non-memory controls, unknown outcomes, and incomplete executions.
+
 **Independent Evaluation**
 
 An assessment made using separately held criteria, with its method, version, evidence, and uncertainty recorded. A registered deterministic assertion can produce a **Check Result** when its required evidence permits a decision.

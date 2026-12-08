@@ -1,16 +1,15 @@
 # Benchmark workloads and evaluation
 
-Use published histories to produce native Mem0 evidence. Use independently held labels to evaluate the recorded run. The benchmark code lives in the development and evaluation layer.
+Use the pinned inputs on this page to reproduce existing Mem0 runs. For the next development cases, qualify HaluMem-Medium first and STALE second. Their loaders and manifests are planned. Follow the evaluation policy to select a memory fault, split hidden data, and measure the debugger. [Benchmark evaluation](../docs/benchmark-evaluation.md)
 
-| Input | Role | Locked selection |
+| Input | Reproduction purpose | Pinned selection |
 | --- | --- | --- |
-| LongMemEval cleaned Oracle | Fast development and capture smoke | 12 development replay tasks, including six smoke tasks |
-| LongMemEval cleaned Oracle | Model feasibility | 20 extraction samples, 20 recall tasks, and a fixed 12-task response subset |
-| LongMemEval cleaned S | Formal long histories with distractors | Six histories disjoint from the pinned Oracle selection |
-| LoCoMo | Second original conversation format on the same Mem0 Target | Two questions each in separate development and evaluation conversations |
-| MemTraceBench | Planned offline attribution on original executions | Freeze at least 12 independent traces after evidence review |
+| LongMemEval cleaned Oracle | Capture smoke and initial fallback | 12 historical development replay tasks, including six smoke tasks |
+| LongMemEval cleaned Oracle | Reproduce the earlier model assessment | 20 extraction samples, 20 recall tasks, and a fixed 12-task response subset |
+| LongMemEval cleaned S | External workload with distractors | Six pinned histories disjoint from the earlier Oracle development selection |
+| LoCoMo | Compatibility with another conversation format on the same Mem0 Target | Two questions each in two separate conversations |
 
-[LongMemEval dataset](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned) · [LoCoMo repository](https://github.com/snap-research/LoCoMo) · [MemTraceBench dataset](https://huggingface.co/datasets/zjunlp/MemTraceBench)
+[LongMemEval dataset](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned) · [LoCoMo repository](https://github.com/snap-research/LoCoMo)
 
 ## Get the pinned files
 
@@ -62,7 +61,7 @@ Before the replay, record the selected task, original turns, required facts and 
 2. Check each required fact against the native recall slots and the fragment actually sent in the model request.
 3. Check the output contract and assess the answer against the independently held reference. Record the method, version, and uncertainty. Mark a judgment inconclusive when its required evidence is unavailable.
 
-Use Oracle for fast feedback on relevant sessions. S supplies the harder distractor setting. A task answer and a historical fault location are distinct claims. Use MemTraceBench annotations only for the executions they describe. A new native replay gets its own evidence and evaluation. Keep controlled CRUD, scope, retry, and deletion tests separate from natural workload statistics.
+Oracle starts from selected evidence sessions. Use S when a comparison needs distractors. Assign a scoped outcome from the actual recorded evidence, and report a separate answer assessment. Keep controlled CRUD, scope, retry, and deletion tests separate from natural workload statistics. [Case classification](../docs/benchmark-evaluation.md#classify-the-recorded-result)
 
 ### Review extraction evidence
 
@@ -110,21 +109,13 @@ Use direct question answering as the control for a tool-enabled run. Freeze the 
 
 ## Qualify additional benchmark inputs
 
-Check permitted use, obtainable data and evidence, and required execution conditions before selecting safety workloads. Use an eligible defensive subset when the existing Target and Runner can reproduce the relevant conditions in isolation. Record skipped or unsupported conditions and any adapted evaluation. Evaluate normal-task preservation alongside a candidate repair.
-
-| Input | Evaluation role |
-| --- | --- |
-| MemSecBench | Assess persistence, subsequent task effects, and selective repair where the original task semantics and independent checks fit the isolated Target. [Paper](https://arxiv.org/abs/2607.27080) |
-| MemPoison | Consider defensive coverage of persistent or combined memory effects. Qualify the evidence and required permissions for each eligible condition. [Paper](https://arxiv.org/abs/2607.14651) |
-| PersistBench | Assess use of given memories and normal-task behavior. Report a seeded state as a controlled condition with its own provenance. [Paper](https://proceedings.mlr.press/v306/pulipaka26a.html) |
-| MemoryAgentBench | Consider after the core workflow. Preserve the order of incremental inputs and task checkpoints, and group sources that overlap other datasets. [Benchmark repository](https://github.com/HUST-AI-HYZ/MemoryAgentBench) |
-| HaluMem | Consider after the core workflow. Review mappings from independent extraction, update, and question-answering annotations to observed evidence. [Paper](https://aclanthology.org/2026.emnlp-main.220/) |
+Review permitted use, input format, native execution semantics, and independent evidence before implementing a loader or import. Follow the priority and entry criteria for each source. [Workload selection](../docs/benchmark-evaluation.md#prepare-a-real-workload)
 
 ## Measure model feasibility
 
-Use the [model feasibility manifest](manifests/dev-model-feasibility.json) for the local model gate. It contains four answerable Oracle cases in each of five categories. The manifest interleaves knowledge updates, multi-session questions, temporal reasoning, and single-session questions about user and assistant statements. Select the first 12 entries for the structured response count in manifest order. The smoke and formal history splits have their own acceptance criteria.
+Use the [model feasibility manifest](manifests/dev-model-feasibility.json) to reproduce the earlier Oracle assessment. It contains four answerable cases in each of five categories, interleaving knowledge updates, multi-session questions, temporal reasoning, and single-session questions about user and assistant statements. Select the first 12 entries for the structured response count in manifest order. Use a frozen development cohort for a new configuration's feasibility gate. [MVP feasibility thresholds](../docs/roadmap.md#feasibility-gates)
 
-Process the five categories in the order listed above. Within each category, sort original task IDs by SHA-256 of `memscope-model-feasibility-v1:TASK_ID` and take the first four eligible cases before moving to the next category. Exclude abstention tasks, histories the loader can't map to an allowed prefix, cases whose labeled answer sessions fall outside that prefix, and cases without answer session labels. Exclude overlap with the development replay set, the formal LongMemEval S set, and entries already selected. Compare original question and session IDs and ordered role and text pairs for all original sessions in each history. Interleave the four cases per category to produce the manifest order. Keep the independent source turns, facts, time qualifiers, and answer criteria outside the execution input.
+To reproduce that selection, process the five categories in the order listed above. Within each category, sort original task IDs by SHA-256 of `memscope-model-feasibility-v1:TASK_ID` and take the first four eligible cases before moving to the next category. Exclude abstention tasks, histories the loader can't map to an allowed prefix, cases whose labeled answer sessions fall outside that prefix, and cases without answer session labels. Exclude overlap with the original Oracle development and pinned S selections and entries already selected. Compare original question and session IDs and ordered role and text pairs for all original sessions in each history. Interleave the four cases per category to produce the manifest order. Keep the independent source turns, facts, time qualifiers, and answer criteria outside the execution input.
 
 1. Before any scored run, bind one extraction response per case to its original session. Use the necessary independent facts to score the top three recall candidates, then check what reached the model separately. Fix the model digests, attempt limits, case budgets, and review method before execution.
 2. Prepare the selected task using `--prepare` and check the original extraction response from its mountable `input.json`. The extraction probe uses the Target's ingestion logic and disposable native storage. [Inspect an extraction response](../tests/integration/backends/mem0/README.md#inspect-a-benchmark-extraction)

@@ -1,6 +1,6 @@
 # Replay an original benchmark conversation
 
-Run original benchmark sessions through native Mem0 and LangChain. Follow the selected recall from an actual model request back to its original write in the Journal.
+Run a supported LongMemEval or LoCoMo replay through native Mem0 and LangChain. Follow the selected recall from an actual model request back to its original write in the Journal. [Planned workloads and evidence policy](../../docs/benchmark-evaluation.md)
 
 The reference agent is a reference Target for development, integration checks, and demos. You can run MemScope with your own Target and use the SDK at its existing memory and model boundaries. The example calls `record_write()` after a confirmed Qdrant write. Its task entry creates `TaskCapture` to connect the model request and result. [Mem0 write adapter](replay/memory/writes.py) · [Task entry point](run.py) · [SDK setup](../../python/sdk/README.md)
 
