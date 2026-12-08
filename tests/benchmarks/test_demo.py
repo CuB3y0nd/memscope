@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.fixture
 def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Run the repository launcher with disposable stand-ins for its services."""
-    launcher = tmp_path / "examples/conversation-agent/demo.sh"
+    launcher = tmp_path / "examples/reference-agent/demo.sh"
     launcher.parent.mkdir(parents=True)
     shutil.copy2(ROOT / launcher.relative_to(tmp_path), launcher)
     (launcher.parent / "model-profile.json").write_text(

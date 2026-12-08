@@ -591,7 +591,7 @@ wheels = [
 ]
 
 [[package]]
-name = "memscope-mem0-replay"
+name = "memscope-reference-agent"
 version = "0.0.1"
 source = { virtual = "." }
 dependencies = [

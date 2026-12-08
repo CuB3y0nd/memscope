@@ -5,10 +5,10 @@ COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /opt/target
 ENV UV_PYTHON_DOWNLOADS=never PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/opt/target UV_PROJECT_ENVIRONMENT=/opt/target/.venv
 COPY python/sdk/ ./python/sdk/
-COPY examples/conversation-agent/pyproject.toml examples/conversation-agent/uv.lock ./examples/conversation-agent/
-RUN uv sync --project examples/conversation-agent --locked --no-dev --no-install-project --no-editable --no-cache
+COPY examples/reference-agent/pyproject.toml examples/reference-agent/uv.lock ./examples/reference-agent/
+RUN uv sync --project examples/reference-agent --locked --no-dev --no-install-project --no-editable --no-cache
 COPY benchmarks/__init__.py benchmarks/inputs.py ./benchmarks/
-COPY examples/conversation-agent/run.py ./run.py
-COPY examples/conversation-agent/model-profile.json ./model-profile.json
-COPY examples/conversation-agent/replay/ ./replay/
+COPY examples/reference-agent/run.py ./run.py
+COPY examples/reference-agent/model-profile.json ./model-profile.json
+COPY examples/reference-agent/replay/ ./replay/
 ENTRYPOINT ["/opt/target/.venv/bin/python", "run.py"]

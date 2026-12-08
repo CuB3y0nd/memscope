@@ -9,10 +9,9 @@ from mem0 import Memory as Memory  # type: ignore[import-untyped]  # Mem0 2.2.1 
 from memscope import Collector, RecallHit
 
 from benchmarks.inputs import History, Message, source_datetime
-
-from .observation_time import historical_observation
-from .profile import PROFILE
-from .writes import observe_writes
+from replay.memory.observation_time import historical_observation
+from replay.memory.writes import observe_writes
+from replay.profile import PROFILE
 
 EXTRACTION_MODEL = PROFILE["extraction"]["tag"]
 EMBEDDING_MODEL = PROFILE["embedding"]["tag"]

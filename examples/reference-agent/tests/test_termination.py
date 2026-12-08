@@ -127,14 +127,14 @@ def test_collections_cleanup_keeps_an_observed_interrupt(
     """Leave the task interruption visible when disposable storage teardown fails."""
     from unittest.mock import Mock
 
-    from replay.memory import open_store
+    from replay.memory.store import open_store
 
     interrupted = KeyboardInterrupt()
     client = Mock()
     client.delete_collection.side_effect = OSError("cleanup failed")
     store = Mock()
     store.vector_store.client = client
-    monkeypatch.setattr("replay.memory.connect_store", lambda *_: store)
+    monkeypatch.setattr("replay.memory.store.connect_store", lambda *_: store)
 
     with pytest.raises(KeyboardInterrupt) as caught:
         with open_store(tmp_path / "history.sqlite", "http://127.0.0.1:11434", 6333):

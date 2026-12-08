@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 from mem0.configs.prompts import generate_additive_extraction_prompt  # type: ignore[import-untyped]
-from replay.observation_time import historical_observation
+from replay.memory.observation_time import historical_observation
 
 
 class ExtractionClient:
@@ -81,7 +81,7 @@ def test_new_mem0_version_requires_reviewing_the_native_date_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Recheck native support before upgrading the locked Mem0 version."""
-    monkeypatch.setattr("replay.observation_time.version", lambda _: "2.3.0")
+    monkeypatch.setattr("replay.memory.observation_time.version", lambda _: "2.3.0")
     with (
         pytest.raises(RuntimeError, match="remove the historical date workaround"),
         historical_observation(ExtractionClient(), date(2022, 3, 9)),

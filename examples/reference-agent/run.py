@@ -11,8 +11,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from memscope import Collector, RecallSlot, TaskCapture, http_delivery
-from replay.memory import EMBEDDING_MODEL, EXTRACTION_MODEL, ingest, open_store, recall
-from replay.model import answer_question
+from replay.memory.store import (
+    EMBEDDING_MODEL,
+    EXTRACTION_MODEL,
+    ingest,
+    open_store,
+    recall,
+)
+from replay.model.answer import answer_question
 from replay.profile import PROFILE
 
 from benchmarks.inputs import History, TaskInput, read_workload, source_datetime

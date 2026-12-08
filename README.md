@@ -2,7 +2,7 @@
 
 ## Run locally
 
-Install the pinned Rust and Node.js versions, pnpm, Docker with Compose, and uv. Download the pinned LongMemEval Oracle file and pull the local Ollama models listed in the example setup. [Example prerequisites](examples/conversation-agent/README.md#before-you-begin)
+Install the pinned Rust and Node.js versions, pnpm, Docker with Compose, and uv. Download the pinned LongMemEval Oracle file and pull the local Ollama models listed in the example setup. [Example prerequisites](examples/reference-agent/README.md#before-you-begin)
 
 Run the example from the repository root.
 

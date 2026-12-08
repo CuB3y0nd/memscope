@@ -1,5 +1,5 @@
 [project]
-name = "memscope-mem0-replay"
+name = "memscope-reference-agent"
 version = "0.0.1"
 requires-python = ">=3.14,<3.15"
 dependencies = [

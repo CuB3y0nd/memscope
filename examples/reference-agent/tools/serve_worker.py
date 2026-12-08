@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 from time import monotonic
 
-from replay.sandbox import (
+from replay.tools.sandbox import (
     COMMAND_BYTES,
     COMMAND_TIMEOUT,
     OUTPUT_BYTES,

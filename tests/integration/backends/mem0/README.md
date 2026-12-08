@@ -1,11 +1,11 @@
 # Verify native Mem0 behavior
 
-Use these controls to check exact native writes, scoped recall, restart persistence, and failure handling with the reference Target's Mem0 configuration. Use published histories when evaluating model quality or preparing a workbench demo. [Benchmark replay](../../../../examples/conversation-agent/README.md)
+Use these controls to check exact native writes, scoped recall, restart persistence, and failure handling with the reference Target's Mem0 configuration. Use published histories when evaluating model quality or preparing a workbench demo. [Benchmark replay](../../../../examples/reference-agent/README.md)
 
 ## Before you begin
 
 - Install Docker with Compose, uv, OpenSSL, and curl.
-- Run local Ollama with cloud mode disabled and the pinned extraction and embedding models installed. The check verifies both model digests. [Set up Ollama](../../../../examples/conversation-agent/README.md#before-you-begin) · [Pinned model profile](../../../../examples/conversation-agent/model-profile.json)
+- Run local Ollama with cloud mode disabled and the pinned extraction and embedding models installed. The check verifies both model digests. [Set up Ollama](../../../../examples/reference-agent/README.md#before-you-begin) · [Pinned model profile](../../../../examples/reference-agent/model-profile.json)
 
 ## Run the controls
 
@@ -38,6 +38,6 @@ Use the extraction probe to see what the local model returned before Mem0 parsed
 ./scripts/check mem0 --extraction PREPARED_INPUT NEW_RESULTS_DIR
 ```
 
-The probe opens a fresh Qdrant collection and SQLite history on the development host. It ingests the allowed history in session order using the reference Target's native calls. It uses the prepared input and a three-minute execution budget. For each attempted session, `extraction.json` records the unmodified response content, completion reason, schema assessment, available native result count, and confirmed write texts. It includes the input and generated token counts reported by Ollama, with `null` for unavailable counts. Compare those counts with the context window and generation limit used for that run. Compare the expected and attempted session IDs against the separately held provenance file. The report retains confirmed writes when a later native operation fails and shows gaps when the collector drops observations. Use the separate container replay to verify the Target's mount boundary. [Run a reference replay](../../../../examples/conversation-agent/README.md#run-a-case)
+The probe opens a fresh Qdrant collection and SQLite history on the development host. It ingests the allowed history in session order using the reference Target's native calls. It uses the prepared input and a three-minute execution budget. For each attempted session, `extraction.json` records the unmodified response content, completion reason, schema assessment, available native result count, and confirmed write texts. It includes the input and generated token counts reported by Ollama, with `null` for unavailable counts. Compare those counts with the context window and generation limit used for that run. Compare the expected and attempted session IDs against the separately held provenance file. The report retains confirmed writes when a later native operation fails and shows gaps when the collector drops observations. Use the separate container replay to verify the Target's mount boundary. [Run a reference replay](../../../../examples/reference-agent/README.md#run-a-case)
 
 An empty list is valid. A missing response, a token-limit stop, or a wrong JSON shape must remain visible when you score the frozen sample. The schema check verifies the pinned prompt's fields and types, sequential IDs, and allowed attribution values. Verify meaning, source attribution, and the referenced links against separate evidence. Keep the raw report local.

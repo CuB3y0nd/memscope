@@ -14,7 +14,7 @@ Each capture observes an existing call boundary. The read-back operations run on
 
 ## Real observations in the Journal
 
-The LongMemEval replay runs benchmark case `01493427` through Mem0, Qdrant, and the pinned local Qwen models. Its two source sessions produced 19 native results. The subsequent question returned three recall hits. The first hit reached the model request and resolved to its original write in the Journal. LoCoMo uses the same entry point and preserves both original speaker identities. [Replay a case](../examples/conversation-agent/README.md) · [Verified runs and limits](development.md#verified-local-development)
+The LongMemEval replay runs benchmark case `01493427` through Mem0, Qdrant, and the pinned local Qwen models. Its two source sessions produced 19 native results. The subsequent question returned three recall hits. The first hit reached the model request and resolved to its original write in the Journal. LoCoMo uses the same entry point and preserves both original speaker identities. [Replay a case](../examples/reference-agent/README.md) · [Verified runs and limits](development.md#verified-local-development)
 
 The Journal smoke test delivered a recall before its capture event and showed an unresolved slot until the capture arrived. Repeating an identical batch preserved the original positions. Reusing an event ID with different evidence rejected the whole batch. After a later version arrived, the earlier reference still returned its original text and write event. The test also checked separate read and ingest credentials and lookup under the wrong source. [Journal smoke test](../tests/integration/journal/cases/ingestion.py)
 
@@ -30,7 +30,7 @@ The development v1 event envelope carries writes, recalls, capture gaps, context
 
 The Journal smoke test resolved a recall that arrived after the context event. Claims with a different session, native ID, slot, or text stayed unverified. A duplicate recall slot with a missing version retained only its recall link.
 
-The inspector reports missing request or result evidence separately. The recorded model answer establishes what the model returned. The benchmark evaluator supplies the separate reference answer. [Inspect a replay](../examples/conversation-agent/README.md#run-a-case)
+The inspector reports missing request or result evidence separately. The recorded model answer establishes what the model returned. The benchmark evaluator supplies the separate reference answer. [Inspect a replay](../examples/reference-agent/README.md#run-a-case)
 
 The version page uses the same verified links as the Run Inspector to find recorded uses in reverse. In the Journal smoke test, a context event appeared under the old version only after the matching recall arrived. A later version with the same native ID and text had an empty use list. The query kept the 100 newest uses in Journal order and listed a retried event once. [Journal API](journal-contract.md#journal-api)
 

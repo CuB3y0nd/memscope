@@ -63,8 +63,8 @@ run_check() {
     fi
     env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
         MEM0_TELEMETRY=false MEM0_DIR="$scratch/mem0" PYTHONOPTIMIZE=0 \
-        PYTHONPATH="$root/tests/integration/backends/mem0:$root/examples/conversation-agent:$root" \
-        uv run --project examples/conversation-agent --locked --no-env-file \
+        PYTHONPATH="$root/tests/integration/backends/mem0:$root/examples/reference-agent:$root" \
+        uv run --project examples/reference-agent --locked --no-env-file \
         "${deadline[@]}" python -m suite "$phase" --scratch "$scratch" --report "$results/$phase.json" \
         --qdrant-port "$qdrant_port" --ollama-url "${OLLAMA_URL:-http://127.0.0.1:11434}" "$@"
 }

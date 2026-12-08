@@ -7,7 +7,7 @@ import pytest
 from memscope import Collector
 from qdrant_client import QdrantClient
 from qdrant_client.models import PointStruct, UpdateResult, UpdateStatus
-from replay.writes import observe_writes
+from replay.memory.writes import observe_writes
 
 
 def test_observation_preserves_native_arguments_receipts_and_errors() -> None:

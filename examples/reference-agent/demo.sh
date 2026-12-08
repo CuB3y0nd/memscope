@@ -103,7 +103,7 @@ uv run --no-project --no-env-file python -c '
 import json
 import sys
 
-with open("examples/conversation-agent/model-profile.json", encoding="utf-8") as source:
+with open("examples/reference-agent/model-profile.json", encoding="utf-8") as source:
     required = {entry["tag"]: entry["digest"] for entry in json.load(source).values()}
 with open(sys.argv[1], encoding="utf-8") as source:
     models = {
@@ -121,13 +121,13 @@ pnpm --dir web build
 cargo build --locked -p memscope-server
 
 # Supply the image builder with repository code and lock files only.
-tar -cf - deploy/containers/conversation-agent.Dockerfile \
-    examples/conversation-agent/pyproject.toml examples/conversation-agent/uv.lock \
-    examples/conversation-agent/run.py examples/conversation-agent/model-profile.json \
-    examples/conversation-agent/replay/*.py \
+tar -cf - deploy/containers/reference-agent.Dockerfile \
+    examples/reference-agent/pyproject.toml examples/reference-agent/uv.lock \
+    examples/reference-agent/run.py examples/reference-agent/model-profile.json \
+    examples/reference-agent/replay/*.py examples/reference-agent/replay/{memory,model,tools}/*.py \
     python/sdk/pyproject.toml python/sdk/src/memscope/*.py python/sdk/src/memscope/py.typed \
     benchmarks/__init__.py benchmarks/inputs.py \
-    | docker build --iidfile "$scratch/image" --file deploy/containers/conversation-agent.Dockerfile -
+    | docker build --iidfile "$scratch/image" --file deploy/containers/reference-agent.Dockerfile -
 
 compose up --detach --wait --wait-timeout 45
 database_address=$(compose port postgres 5432)
@@ -170,8 +170,8 @@ if [[ "$mode" == tools ]]; then
         --env HOME=/work --env TMPDIR=/work \
         python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 \
         sleep infinity >/dev/null
-    PYTHONPATH="$PWD/examples/conversation-agent" \
-        uv run --no-project --no-env-file python examples/conversation-agent/tools/serve_worker.py \
+    PYTHONPATH="$PWD/examples/reference-agent" \
+        uv run --no-project --no-env-file python examples/reference-agent/tools/serve_worker.py \
         "$scratch/worker/bash.sock" "$project-shell" &
     worker_pid=$!
     for (( attempt=0; attempt<30; attempt++ )); do

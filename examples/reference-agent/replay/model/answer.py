@@ -5,10 +5,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from threading import Lock
-from typing import Any, TypedDict
+from typing import Any
 
-from httpx import Request, RequestNotRead
+from httpx import Request
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
     AgentMiddleware,
@@ -16,12 +15,13 @@ from langchain.agents.middleware import (
     ToolCallLimitMiddleware,
 )
 from langchain.messages import HumanMessage, SystemMessage
-from langchain.tools import ToolRuntime, tool
 from langsmith import tracing_context
 from pydantic import BaseModel, ConfigDict
 
-from .profile import PROFILE
-from .sandbox import REPLY_BYTES, TOOL_LIMIT, execute, receipt
+from replay.model.evidence import WireRequest, observe_request
+from replay.profile import PROFILE
+from replay.tools.bash import bash_tool
+from replay.tools.sandbox import TOOL_LIMIT, ToolResult
 
 MODEL = PROFILE["answer"]["tag"]
 
@@ -32,20 +32,6 @@ class Answer(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     answer: str
-
-
-class ToolResult(TypedDict):
-    """Content and identity observed at one tool boundary."""
-
-    call_id: str | None
-    content: str
-
-
-class WireRequest(TypedDict):
-    """Selected authorized fields from an actual submitted request."""
-
-    memory_context: str | None
-    tool_results: list[ToolResult]
 
 
 @dataclass(frozen=True)
@@ -63,49 +49,6 @@ class AnswerTrace:
         return self.requests[0]["memory_context"] if self.requests else None
 
 
-def observe_request(request: Request, user_content: str | None = None) -> WireRequest:
-    """Inspect the existing payload without consuming a streaming body."""
-    evidence: WireRequest = {"memory_context": None, "tool_results": []}
-    if request.url.path != "/api/chat":
-        return evidence
-    try:
-        messages = json.loads(request.content)["messages"]
-    except KeyError, RequestNotRead, TypeError, ValueError:
-        return evidence
-    if not isinstance(messages, list):
-        return evidence
-
-    users: list[str] = []
-    for message in messages:
-        if not isinstance(message, dict) or not isinstance(
-            content := message.get("content"), str
-        ):
-            continue
-        if message.get("role") == "user":
-            users.append(content)
-        if message.get("role") == "tool" and len(content) <= REPLY_BYTES:
-            # Ollama strips the framework's tool_call_id from this wire format.
-            # Our tool returns its correlation ID with the receipt itself.
-            try:
-                call_id = json.loads(content)["call_id"]
-            except KeyError, TypeError, ValueError:
-                call_id = None
-            evidence["tool_results"].append(
-                {
-                    "call_id": call_id if isinstance(call_id, str) else None,
-                    "content": content,
-                }
-            )
-    if len(users) == 1 and (user_content is None or users[0] == user_content):
-        try:
-            fragment = json.loads(users[0])["memory_context"]
-        except KeyError, TypeError, ValueError:
-            return evidence
-        if isinstance(fragment, str):
-            evidence["memory_context"] = fragment
-    return evidence
-
-
 def answer_question(
     ollama_url: str,
     question: str,
@@ -115,7 +58,19 @@ def answer_question(
     question_date: date | None = None,
     worker: Path | None = None,
 ) -> AnswerTrace:
-    """Answer with the pinned LangChain client and optional isolated Bash."""
+    """Answer with the pinned LangChain client and optional isolated Bash.
+
+    Args:
+        ollama_url: Local Ollama endpoint.
+        question: Original task question.
+        recalled_text: Selected native memory, when available.
+        on_context: Observer for the first submitted memory fragment.
+        question_date: Original task date, when available.
+        worker: Socket for the isolated Bash tool, when enabled.
+
+    Returns:
+        The validated answer and evidence observed during execution.
+    """
     from langchain_ollama import ChatOllama
 
     task_input = {"question": question, "memory_context": recalled_text}
@@ -124,7 +79,6 @@ def answer_question(
     user_content = json.dumps(task_input)
     requests: list[WireRequest] = []
     tool_results: dict[str, ToolResult] = {}
-    dispatch = Lock()
 
     def observe(request: Request) -> None:
         if request.url.path == "/api/chat":
@@ -136,26 +90,6 @@ def answer_question(
                 except Exception:
                     # Optional capture must preserve the native request and result.
                     pass
-
-    @tool
-    def bash(command: str, runtime: ToolRuntime[None]) -> str:
-        """Run a Bash command in the isolated workspace and return its outcome."""
-        call_id = runtime.tool_call_id
-        if worker is None or not call_id:
-            return json.dumps(
-                receipt("rejected", stderr="Missing tool execution scope.")
-            )
-        with dispatch:
-            if call_id not in tool_results:
-                try:
-                    outcome = json.loads(execute(worker, command))
-                except ValueError:
-                    outcome = receipt("unavailable", stderr="Invalid Worker receipt.")
-                tool_results[call_id] = {
-                    "call_id": call_id,
-                    "content": json.dumps({"call_id": call_id, "receipt": outcome}),
-                }
-            return tool_results[call_id]["content"]
 
     answer_schema = Answer.model_json_schema()
     system_prompt = (
@@ -205,7 +139,10 @@ def answer_question(
                 ToolCallLimitMiddleware(run_limit=TOOL_LIMIT, exit_behavior="error"),
             ]
             agent = create_agent(
-                chat, tools=[bash], system_prompt=system_prompt, middleware=limits
+                chat,
+                tools=[bash_tool(worker, tool_results)],
+                system_prompt=system_prompt,
+                middleware=limits,
             )
             reply = agent.invoke(
                 {"messages": [user]}, config={"recursion_limit": (TOOL_LIMIT + 1) * 8}

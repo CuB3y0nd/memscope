@@ -12,6 +12,13 @@ COMMAND_TIMEOUT = 12
 REPLY_BYTES = 64 * 1024
 
 
+class ToolResult(TypedDict):
+    """Content and identity observed at one tool boundary."""
+
+    call_id: str | None
+    content: str
+
+
 class Receipt(TypedDict):
     """The command outcome available to the model."""
 

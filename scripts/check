@@ -24,12 +24,12 @@ check_web() {
 check_python() {
     uvx ruff@0.17.6 check python/sdk examples tests/integration tests/benchmarks benchmarks scripts/ci tests/ci
     uvx ruff@0.17.6 format --check python/sdk examples tests/integration tests/benchmarks benchmarks scripts/ci tests/ci
-    uv lock --check --project examples/conversation-agent
-    uv run --project examples/conversation-agent --locked --no-env-file --group dev \
-        mypy --strict --exclude-gitignore python/sdk benchmarks tests/benchmarks examples/conversation-agent tests/integration/backends/mem0/suite scripts/ci tests/ci
-    PYTHONPATH="$PWD/examples/conversation-agent" \
-        uv run --project examples/conversation-agent --locked --no-env-file --group dev \
-        python -m pytest -q python/sdk/tests tests/benchmarks examples/conversation-agent/tests tests/integration/backends/mem0/suite tests/ci
+    uv lock --check --project examples/reference-agent
+    uv run --project examples/reference-agent --locked --no-env-file --group dev \
+        mypy --strict --exclude-gitignore python/sdk benchmarks tests/benchmarks examples/reference-agent tests/integration/backends/mem0/suite scripts/ci tests/ci
+    PYTHONPATH="$PWD/examples/reference-agent" \
+        uv run --project examples/reference-agent --locked --no-env-file --group dev \
+        python -m pytest -q python/sdk/tests tests/benchmarks examples/reference-agent/tests tests/integration/backends/mem0/suite tests/ci
     check_frameworks
 }
 

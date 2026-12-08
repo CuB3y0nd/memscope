@@ -44,7 +44,7 @@ uv run --no-project --no-env-file python -m benchmarks.run \
   --manifest benchmarks/manifests/eval-long-history.json --prepare OUTPUT_DIR
 ```
 
-The launcher mounts one task input and a writable output directory in the reference container. The input contains the allowed history prefix and question, with opaque identifiers. Raw inputs, source mappings, and evaluation labels stay on the host. The pinned development Target connects to local Qdrant, Ollama, and Journal ingestion. [Runtime setup and inspection](../examples/conversation-agent/README.md)
+The launcher mounts one task input and a writable output directory in the reference container. The input contains the allowed history prefix and question, with opaque identifiers. Raw inputs, source mappings, and evaluation labels stay on the host. The pinned development Target connects to local Qdrant, Ollama, and Journal ingestion. [Runtime setup and inspection](../examples/reference-agent/README.md)
 
 To prepare material for an independent review of an actual run, supply `--evaluation-output EVALUATOR_DIR --trace-output TRACE_JSON` at execution. Keep both outputs under `benchmarks/results/` or outside the repository. Run the review command in the separate evaluator environment.
 
@@ -56,7 +56,7 @@ The command binds the original criteria to the recorded task and reports a pendi
 
 ## Interpret the evidence
 
-Before the replay, record the selected task, original turns, required facts and their time qualifiers, and the native recall limit. Save the Journal evidence while the replay is running and perform the review separately from the Target. [Export the Journal](../examples/conversation-agent/README.md#verify-a-saved-trace)
+Before the replay, record the selected task, original turns, required facts and their time qualifiers, and the native recall limit. Save the Journal evidence while the replay is running and perform the review separately from the Target. [Export the Journal](../examples/reference-agent/README.md#verify-a-saved-trace)
 
 1. Compare the original turns with the confirmed writes from the corresponding source sessions.
 2. Check each required fact against the native recall slots and the fragment actually sent in the model request.

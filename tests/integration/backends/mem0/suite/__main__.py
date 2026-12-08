@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from ollama import Client
-from replay.memory import connect_store, open_store
+from replay.memory.store import connect_store, open_store
 from replay.profile import PROFILE
 
 from benchmarks.inputs import read_workload

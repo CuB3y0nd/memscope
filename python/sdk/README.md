@@ -4,7 +4,7 @@ Connect the SDK to an existing write boundary in your application. Use the recor
 
 Use the SDK in an Agent framework or a custom application. A Backend Adapter translates evidence at the native operation boundary, and an Execution Hook captures evidence at the existing task and model client boundaries. Keep your application lifecycle and memory client in place. [Capture architecture](../../docs/architecture.md#capture-evidence-during-existing-target-operations)
 
-Add the local SDK to your Python environment with `uv add --editable PATH_TO_MEMSCOPE/python/sdk`. Replace `PATH_TO_MEMSCOPE` with the path to this repository. The reference Target pins the SDK as a local package. [Reference Target](../../examples/conversation-agent/README.md)
+Add the local SDK to your Python environment with `uv add --editable PATH_TO_MEMSCOPE/python/sdk`. Replace `PATH_TO_MEMSCOPE` with the path to this repository. The reference Target pins the SDK as a local package. [Reference Target](../../examples/reference-agent/README.md)
 
 ```python
 from memscope import Collector, http_delivery
@@ -25,7 +25,7 @@ capture_id = backend.record_write(
 )
 ```
 
-Delivery runs on a bounded background worker. A returned capture ID identifies the queued observation. Close both collectors and check delivery at application shutdown after producers have stopped. Keep the native operation's arguments, return value, and exception path intact. The reference adapter calls `record_write()` with the Qdrant point already present in a confirmed write. [Reference adapter](../../examples/conversation-agent/replay/writes.py) · [LangChain and PydanticAI compatibility checks](../../tests/integration/frameworks/README.md)
+Delivery runs on a bounded background worker. A returned capture ID identifies the queued observation. Close both collectors and check delivery at application shutdown after producers have stopped. Keep the native operation's arguments, return value, and exception path intact. The reference adapter calls `record_write()` with the Qdrant point already present in a confirmed write. [Reference adapter](../../examples/reference-agent/replay/memory/writes.py) · [LangChain and PydanticAI compatibility checks](../../tests/integration/frameworks/README.md)
 
 `record_write()` accepts textual memory records from any adapter that can confirm a native write. When you add an adapter, verify the backend's commit receipt, native identity, and available fields.
 
@@ -49,6 +49,6 @@ task.record_result("completed", model=model_name, output=task_output)
 
 Call `record_result("failed")` or `record_result("cancelled")` when the task boundary observes that outcome. Preserve the original exception or cancellation, and pass model or output evidence only when already available and authorized. A missing terminal observation leaves the outcome unknown. [Journal contract](../../docs/journal-contract.md#observation-fields)
 
-At the model client boundary, pass the actual submitted fragment and its explicitly mapped origin to `record_context()`. Build `selected_slot` with the backend `source_id`, the `event_id` returned by `record_recall()`, the zero-based `position`, and the selected `native_id`. Pass `None` when the origin is unavailable. The SDK preserves the fragment if the origin is malformed. Record the actual output at the existing result boundary. The Journal verifies the link within the same registered Target, task, and session. [Reference task implementation](../../examples/conversation-agent/run.py)
+At the model client boundary, pass the actual submitted fragment and its explicitly mapped origin to `record_context()`. Build `selected_slot` with the backend `source_id`, the `event_id` returned by `record_recall()`, the zero-based `position`, and the selected `native_id`. Pass `None` when the origin is unavailable. The SDK preserves the fragment if the origin is malformed. Record the actual output at the existing result boundary. The Journal verifies the link within the same registered Target, task, and session. [Reference task implementation](../../examples/reference-agent/run.py)
 
 The queue and exporter failure handling follow the same design principles as OpenTelemetry. The SDK uses its own Journal protocol, and the integration keeps the underlying client call and result intact. [OpenTelemetry error handling](https://opentelemetry.io/docs/specs/otel/error-handling/) · [OpenTelemetry queue limits](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor) · [wrapt wrapper semantics](https://wrapt.readthedocs.io/en/master/wrappers.html)

@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 from httpx import Client, MockTransport, Response
 from memscope import Collector
-from replay.memory import Memory
+from replay.memory.store import Memory
 
 from benchmarks.inputs import DatasetRef, History, Session, TaskInput
 

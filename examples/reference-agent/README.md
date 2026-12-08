@@ -2,7 +2,9 @@
 
 Run original benchmark sessions through native Mem0 and LangChain. Follow the selected recall from an actual model request back to its original write in the Journal.
 
-The conversation agent is a reference Target for development, integration checks, and demos. You can run MemScope with your own Target and use the SDK at its existing memory and model boundaries. The example calls `record_write()` after a confirmed Qdrant write. Its task entry creates `TaskCapture` to connect the model request and result. [Mem0 write adapter](replay/writes.py) · [Task entry point](run.py) · [SDK setup](../../python/sdk/README.md)
+The reference agent is a reference Target for development, integration checks, and demos. You can run MemScope with your own Target and use the SDK at its existing memory and model boundaries. The example calls `record_write()` after a confirmed Qdrant write. Its task entry creates `TaskCapture` to connect the model request and result. [Mem0 write adapter](replay/memory/writes.py) · [Task entry point](run.py) · [SDK setup](../../python/sdk/README.md)
+
+LangChain runs the agent. Pydantic validates the model profile and the structured answer. The replay keeps [memory operations](replay/memory/), [model calls and their evidence](replay/model/), and [isolated tools](replay/tools/) in separate packages.
 
 ## Before you begin
 
@@ -68,8 +70,8 @@ Command results are available in the private trace alongside the selected fields
 While the example is running, use another terminal to verify the recorded recall slot and original capture. Enter the read token when prompted. Pass `--port PORT` for a different port.
 
 ```sh
-uv run --project examples/conversation-agent --locked --no-env-file \
-  python examples/conversation-agent/tools/verify_trace.py TRACE_JSON
+uv run --project examples/reference-agent --locked --no-env-file \
+  python examples/reference-agent/tools/verify_trace.py TRACE_JSON
 ```
 
 To review the Journal after stopping the replay, run this command while the replay is still running and add `--journal-output JOURNAL_JSON`. Create the output directory under `benchmarks/results/` or outside the repository and choose a new filename. The command saves the paginated source events and the available run record before it checks the selected recall. For a tool-enabled trace it also checks whether each observed receipt reached a subsequent model request. If the context or result evidence is missing, use the saved events to review what was captured.

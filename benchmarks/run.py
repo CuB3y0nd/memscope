@@ -72,7 +72,7 @@ def main() -> None:
             if args.evaluation_output:
                 shutil.copytree(workspace / "evaluation", args.evaluation_output)
             command = [
-                str(ROOT / "examples/conversation-agent/demo.sh"),
+                str(ROOT / "examples/reference-agent/demo.sh"),
                 str(prepared.input),
                 str(prepared.provenance),
                 str(manifest.timeout_seconds),

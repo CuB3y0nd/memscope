@@ -4,7 +4,7 @@ This reference covers the local development preview. The HTTP API uses `/v1` and
 
 ## Register capture sources
 
-Each local Journal database serves one Target and one execution environment. At startup, the server registers the two source identities from configuration. It rejects a change to either identity on reopening. The reference launcher generates separate identities and ingest credentials for each replay. [Reference launcher](../examples/conversation-agent/demo.sh)
+Each local Journal database serves one Target and one execution environment. At startup, the server registers the two source identities from configuration. It rejects a change to either identity on reopening. The reference launcher generates separate identities and ingest credentials for each replay. [Reference launcher](../examples/reference-agent/demo.sh)
 
 | Role | Identity variable | Credential variable | Grant |
 | --- | --- | --- | --- |

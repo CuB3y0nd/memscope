@@ -5,7 +5,7 @@ from threading import Event
 from unittest.mock import patch
 
 from memscope import Collector, RecallHit
-from replay.memory import Memory, ingest, recall
+from replay.memory.store import Memory, ingest, recall
 
 from benchmarks.inputs import DatasetRef, History, Message, Session, items, record
 

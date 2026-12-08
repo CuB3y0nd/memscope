@@ -12,9 +12,11 @@ The browser command starts the Workbench on a temporary loopback listener with a
 
 CI selects checks from the full change to the tested commit. For documentation-only changes, the workflows report their check selection and skip toolchain setup and tests. Independent changes run the relevant checks. Server and Core changes also run Workbench integration. Shared contracts, deployment or CI changes, unrecognized paths, and an unavailable Git base run the full CI suite. [Check selection](scripts/ci/scope.py)
 
-To exercise a real memory workload, run a pinned benchmark replay through Mem0, Qdrant, and Ollama. The deterministic contract fixtures cover duplicate IDs, late references, and unauthorized reads. Keep official datasets in the ignored benchmark data directory or another local location. [Run a benchmark case](examples/conversation-agent/README.md) · [Current development and dependency gates](docs/development.md)
+To exercise a real memory workload, run a pinned benchmark replay through Mem0, Qdrant, and Ollama. The deterministic contract fixtures cover duplicate IDs, late references, and unauthorized reads. Keep official datasets in the ignored benchmark data directory or another local location. [Run a benchmark case](examples/reference-agent/README.md) · [Current development and dependency gates](docs/development.md)
 
 The default checks use local fixtures. Run `./scripts/check mem0` for the native controls with pinned Ollama models and disposable Qdrant and SQLite storage. Record actual results, configuration, and evidence coverage for live integration runs. [Native Mem0 checks](tests/integration/backends/mem0/README.md)
+
+Follow Google Python Style. Use Google-style docstrings for public interfaces and keep modules grouped by responsibility. Run the repository's Ruff, strict mypy, and Python tests through `./scripts/check python`. [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html)
 
 ## Pick a task
 

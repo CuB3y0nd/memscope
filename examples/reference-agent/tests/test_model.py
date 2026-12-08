@@ -11,7 +11,8 @@ from typing import Any
 
 import pytest
 from httpx import Request
-from replay.model import answer_question, observe_request
+from replay.model.answer import answer_question
+from replay.model.evidence import observe_request
 
 
 @pytest.fixture(autouse=True)
@@ -95,7 +96,7 @@ def test_tool_failure_receipt_reaches_the_next_request_once(
         calls.append(command)
         return result
 
-    monkeypatch.setattr("replay.model.execute", execute)
+    monkeypatch.setattr("replay.tools.bash.execute", execute)
     observed: list[str | None] = []
     with model_endpoint(
         {
