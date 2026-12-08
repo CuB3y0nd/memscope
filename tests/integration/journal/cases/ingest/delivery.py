@@ -13,6 +13,8 @@ from transport.http import (
 )
 from transport.relay import Fault, delivery_relay
 
+SESSION = "continued-delivery"
+
 
 def choose_fault(event: dict[str, Any], attempt: int) -> Fault:
     """Lose a recorded acknowledgement and exhaust retries for a distinct write."""
@@ -32,12 +34,15 @@ def smoke() -> None:
         collector = Collector(http_delivery(url, INGEST_TOKEN))
         try:
             recovered = collector.record_write(
-                "recovered-delivery", "Observed text"
+                "recovered-delivery", "Observed text", session_id=SESSION
             )
             exhausted = collector.record_write(
-                "exhausted-delivery", "Undelivered text"
+                "exhausted-delivery", "Undelivered text", session_id=SESSION
             )
-            assert recovered and exhausted
+            subsequent = collector.record_write(
+                "subsequent-delivery", "Still observed", session_id=SESSION
+            )
+            assert recovered and exhausted and subsequent
         finally:
             delivered = collector.close()
         assert not delivered
@@ -53,21 +58,23 @@ def smoke() -> None:
     [gap] = (
         events[0]
         for event_id, events in attempts.items()
-        if event_id not in (recovered, exhausted)
+        if event_id not in (recovered, exhausted, subsequent)
     )
     [observation] = json.loads(gap.body)["events"]
     assert observation["payload"] == {"kind": "capture_gap", "dropped": 1}
+    assert observation["session_id"] == SESSION
     assert gap.receipts
 
     stored = request(f"events/{SOURCE_ID}/{recovered}", token=READ_TOKEN)
     assert stored["observation"]["payload"]["text"] == "Observed text"
     assert stored["position"] == json.loads(committed.receipts)[0]["position"]
-    assert (
-        request(
-            f"events/{SOURCE_ID}/{observation['event_id']}", token=READ_TOKEN
-        )["observation"]["payload"]
-        == observation["payload"]
+    stored_gap = request(
+        f"events/{SOURCE_ID}/{observation['event_id']}", token=READ_TOKEN
     )
+    assert stored_gap["observation"] == observation
+    later = request(f"events/{SOURCE_ID}/{subsequent}", token=READ_TOKEN)
+    assert later["observation"]["payload"]["text"] == "Still observed"
+    assert int(later["position"]) > int(stored_gap["position"])
     request(f"events/{SOURCE_ID}/{exhausted}", 404, token=READ_TOKEN)
     print(
         "Delivery passed: identical retries, one committed event, and an explicit capture gap."

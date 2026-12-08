@@ -129,7 +129,7 @@ class TaskCapture:
             "failed",
             "cancelled",
         ):
-            self.collector.record_gap()
+            self.collector.record_gap(session_id=self.session_id)
             return None
         return self.collector.offer(
             {

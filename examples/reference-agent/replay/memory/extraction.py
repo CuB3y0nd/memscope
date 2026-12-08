@@ -111,7 +111,7 @@ def observe_extraction(
                     output=output,
                 )
             except Exception:
-                collector.record_gap()
+                collector.record_gap(session_id=session_id)
 
         try:
             response = native(*args, **kwargs)

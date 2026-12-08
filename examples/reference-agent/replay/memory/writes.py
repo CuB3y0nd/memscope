@@ -49,7 +49,7 @@ def observe_writes(
             writes.clear()
         # Gap reporting must preserve the result or exception from the native call.
         with suppress(Exception):
-            collector.record_gap()
+            collector.record_gap(session_id=session_id)
 
     def observe(*args: object, **kwargs: object) -> UpdateResult:
         """Capture confirmed writes and keep ambiguous outcomes visible."""
@@ -82,7 +82,7 @@ def observe_writes(
                 payload = point.payload or {}
                 body = payload.get("data")
                 if type(body) is not str:
-                    collector.record_gap()
+                    collector.record_gap(session_id=session_id)
                     continue
                 event_id = collector.record_write(
                     native_id,

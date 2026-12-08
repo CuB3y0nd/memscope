@@ -30,6 +30,19 @@ The Journal smoke test delivered a recall before its capture event and showed an
 
 The Target reports incomplete Journal delivery after the task finishes if evidence cannot be sent. The collector test verifies a byte-for-byte retry after a lost response and a reported gap after its in-process queue fills. The native control verifies that a full queue still allows one scoped recall to return its records. [Collector tests](../python/sdk/tests/capture/test_delivery.py)
 
+### Check delivery during a continued conversation
+
+Prepare the public LongMemEval Oracle newspaper-vase case and use its generated `input.json`. Run the check from the repository root with the pinned local Ollama models available and Docker running.
+
+```sh
+uv run --no-project --no-env-file python -m benchmarks.run \
+  --manifest benchmarks/manifests/dev-model-feasibility.json \
+  --task 8aef76bc --prepare benchmarks/results/continued-delivery
+./scripts/check journal --continued-delivery benchmarks/results/continued-delivery/*/input.json
+```
+
+The check sends the original eight turns as three successive adds in one native session. A loopback relay refuses all three attempts to deliver one confirmed write from the second add. Compare identical turn batches in the normal and failure runs. Check that the Journal records one capture gap with the affected session, the third extraction remains readable, and the original task completes. The check compares native writes, recall, and model output across both runs. The change in batching exercises continued interaction and carries no benchmark score. [Set up Ollama](../examples/reference-agent/README.md#before-you-begin) · [Journal contract](journal-contract.md#observation-fields)
+
 The replay records confirmed writes and actual recalls through its Backend Adapter source. A separate Execution Hook source records model context and task output. Timeline previews the text captured in the model request. The single-record deletion observer uses the existing Qdrant completion receipt. If SQLite history fails afterward, the confirmed vector deletion remains usable evidence and the original exception reaches the caller.
 
 On a recorded memory, select **View recorded deletion** to open the matching event. **Recorded history** links to the retained versions with the same source and native ID. In an isolated vase replay, one native update kept that ID and the record's scope, and a subsequent deletion left the native point absent. The original model request still resolved to the original text. Both historical versions remained readable after deletion. Native ordering remains unknown when the Journal has no ordering evidence. [Deletion history contract](journal-contract.md#journal-api)

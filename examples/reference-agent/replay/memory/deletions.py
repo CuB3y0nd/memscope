@@ -49,9 +49,9 @@ def observe_deletion(
                 if wait is True and receipt.status.value == "completed":
                     collector.record_deletion(native_id, session_id=session_id)
                 else:
-                    collector.record_gap()
+                    collector.record_gap(session_id=session_id)
         except Exception:
-            collector.record_gap()
+            collector.record_gap(session_id=session_id)
         return receipt
 
     client.delete = observe  # type: ignore[method-assign]

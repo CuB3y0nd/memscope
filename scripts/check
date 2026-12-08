@@ -53,7 +53,7 @@ check_frameworks() {
 }
 
 usage() {
-    printf 'Usage: %s [check|rust|web|python|python-lint|python-format|frameworks|journal|browser [--install-chromium]|mem0 [--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
+    printf 'Usage: %s [check|rust|web|python|python-lint|python-format|frameworks|journal [--continued-delivery PREPARED_INPUT]|browser [--install-chromium]|mem0 [--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
     exit 2
 }
 
@@ -77,7 +77,7 @@ case "${1:-check}" in
         fi
         exec bash tests/integration/journal/run.sh --browser
         ;;
-    journal) exec bash tests/integration/journal/run.sh ;;
+    journal) shift; exec bash tests/integration/journal/run.sh "$@" ;;
     mem0) shift; exec bash tests/integration/backends/mem0/run.sh "$@" ;;
     *) usage ;;
 esac

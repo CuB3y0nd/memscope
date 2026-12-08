@@ -42,10 +42,10 @@ class Collector:
         if capacity < 1:
             raise ValueError("Capture queue capacity must be positive")
         self._send = send
-        self._queue: Queue[bytes] = Queue(capacity)
+        self._queue: Queue[tuple[str | None, bytes]] = Queue(capacity)
         self._closing = threading.Event()
         self._lock = threading.Lock()
-        self._dropped = 0
+        self._dropped: dict[str | None, int] = {}
         self._undelivered = 0
         self._thread = threading.Thread(target=self._deliver, daemon=True)
         self._thread.start()
@@ -72,11 +72,11 @@ class Collector:
         try:
             batch = self._encode(identity, session, payload, operation_id)
             if len(batch) > 64 * 1024:
-                self.record_gap()
+                self.record_gap(session_id=session)
                 return None
-            self._queue.put_nowait(batch)
+            self._queue.put_nowait((session, batch))
         except Full, ValueError, TypeError:
-            self.record_gap()
+            self.record_gap(session_id=session)
             return None
         return identity
 
@@ -119,7 +119,7 @@ class Collector:
                 and (session_id is None or not event_id(operation_id))
             )
         ):
-            self.record_gap()
+            self.record_gap(session_id=session_id)
             return None
         payload: dict[str, object] = {
             "kind": "mutation",
@@ -183,7 +183,7 @@ class Collector:
                 )
             )
         ):
-            self.record_gap()
+            self.record_gap(session_id=session_id)
             return None
         return self.offer(
             {
@@ -213,7 +213,7 @@ class Collector:
         if not bounded_text(native_id, 128) or (
             session_id is not None and not bounded_text(session_id, 128)
         ):
-            self.record_gap()
+            self.record_gap(session_id=session_id)
             return None
         return self.offer(
             {"kind": "mutation", "change": "delete", "native_id": native_id},
@@ -252,12 +252,12 @@ class Collector:
             or (type(hits) is not list and type(hits) is not tuple)
             or len(hits) > 20
         ):
-            self.record_gap()
+            self.record_gap(session_id=session_id)
             return None
         captured: list[RecallHit] = []
         for hit in hits:
             if type(hit) is not dict:
-                self.record_gap()
+                self.record_gap(session_id=session_id)
                 return None
             native_id = hit.get("native_id")
             text = hit.get("text")
@@ -269,7 +269,7 @@ class Collector:
                 or not bounded_text(text, 8192)
                 or (write is not None and not event_id(write))
             ):
-                self.record_gap()
+                self.record_gap(session_id=session_id)
                 return None
             captured.append(
                 {
@@ -287,14 +287,25 @@ class Collector:
             payload["run_id"] = run_id
         return self.offer(payload, session_id)
 
-    def record_gap(self) -> None:
-        """Count one lost observation for the worker's next gap report.
+    def record_gap(self, *, session_id: str | None = None) -> None:
+        """Count one observation with missing or unconfirmed evidence.
 
-        Call this when the Target operation continues and its evidence could
-        not be recorded. The worker exports the count separately.
+        Args:
+            session_id: Session of the affected observation, when known. The
+                worker tracks at most one pending scope per queue slot and
+                groups unknown, invalid, and excess scopes at source level.
         """
+        if session_id is not None and not bounded_text(session_id, 128):
+            session_id = None
         with self._lock:
-            self._dropped += 1
+            scope_limit = self._queue.maxsize + int(None in self._dropped)
+            if (
+                session_id is not None
+                and session_id not in self._dropped
+                and len(self._dropped) >= scope_limit
+            ):
+                session_id = None
+            self._dropped[session_id] = self._dropped.get(session_id, 0) + 1
 
     def close(self, timeout: float = 12) -> bool:
         """Signal shutdown and wait for the delivery thread to drain.
@@ -311,7 +322,7 @@ class Collector:
         with self._lock:
             return (
                 not self._thread.is_alive()
-                and self._dropped == 0
+                and not self._dropped
                 and self._undelivered == 0
             )
 
@@ -354,36 +365,46 @@ class Collector:
         Counts may increase while a report is in flight. Acknowledgement
         subtracts only the count already frozen in that report.
         """
-        gap: tuple[int, bytes] | None = None
+        gap: tuple[str | None, int, bytes] | None = None
         while True:
             try:
-                event = self._queue.get(timeout=0.25)
+                event = self._queue.get(
+                    timeout=0 if self._closing.is_set() else 0.25
+                )
             except Empty:
                 event = None
-            if event is not None and not self._retry(event):
-                self.record_gap()
+            if event is not None and not self._retry(event[1]):
+                self.record_gap(session_id=event[0])
                 with self._lock:
                     self._undelivered += 1
 
             if gap is None:
                 with self._lock:
-                    dropped = self._dropped
-                if dropped:
+                    pending = next(iter(self._dropped.items()), None)
+                if pending is not None:
+                    session, dropped = pending
                     gap = (
+                        session,
                         dropped,
                         self._encode(
                             str(uuid.uuid4()),
-                            None,
+                            session,
                             {
                                 "kind": "capture_gap",
                                 "dropped": dropped,
                             },
                         ),
                     )
-            if gap is not None and self._retry(gap[1]):
-                with self._lock:
-                    self._dropped -= gap[0]
-                gap = None
+            if gap is not None:
+                session, dropped, batch = gap
+                if self._retry(batch):
+                    with self._lock:
+                        remaining = self._dropped.pop(session) - dropped
+                        if remaining:
+                            self._dropped[session] = remaining
+                    gap = None
 
             if event is None and self._closing.is_set():
-                return
+                with self._lock:
+                    if gap is not None or not self._dropped:
+                        return

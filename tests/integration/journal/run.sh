@@ -4,6 +4,10 @@ set -euo pipefail
 umask 077
 
 cd "$(dirname "$0")/../../.."
+if [[ "${1:-}" == --continued-delivery && ( $# -ne 2 || ! -f $2 ) ]]; then
+    printf 'Usage: %s --continued-delivery PREPARED_INPUT\n' "$0" >&2
+    exit 2
+fi
 scratch=$(mktemp -d)
 project="memscope-check-$(openssl rand -hex 6)"
 export MEMSCOPE_POSTGRES_PASSWORD_FILE="$scratch/postgres-password"
@@ -91,6 +95,21 @@ database_address=$("${compose[@]}" port postgres 5432)
 database_base="postgresql://memscope:$password@$database_address"
 
 start_server memscope
+if [[ "${1:-}" == --continued-delivery ]]; then
+    export MEMSCOPE_QDRANT_PORT=0
+    "${compose[@]}" up --detach qdrant
+    qdrant_address=$("${compose[@]}" port qdrant 6333)
+    export QDRANT_PORT=${qdrant_address##*:}
+    curl --noproxy '*' --fail --silent --output /dev/null \
+        --retry-all-errors --retry 20 --retry-delay 1 --max-time 2 \
+        "http://127.0.0.1:$QDRANT_PORT/readyz"
+    env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
+        MEM0_TELEMETRY=false PYTHONOPTIMIZE=0 \
+        PYTHONPATH="$PWD/tests/integration/journal:$PWD/examples/reference-agent:$PWD" \
+        uv run --project examples/reference-agent --locked --no-env-file \
+        python -m cases.ingest.continued_delivery "$2"
+    exit
+fi
 run_smoke ingest.observations
 run_smoke ingest.operations
 run_smoke ingest.deletions
