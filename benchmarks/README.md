@@ -83,6 +83,27 @@ Read `new_messages`, `response`, and `confirmed_writes` in the report. If you ca
 
 Incomplete evidence or a candidate without a matching write leaves the finding inconclusive. The report records schema validity separately and links a reviewed result to the extraction event and any matching versions. This checks one fact and one session at a time. [Measured extraction controls](../docs/mem0-feasibility.md#review-extraction-evidence-against-a-held-fact)
 
+### Follow a reviewed fact through recall
+
+Use the same private criterion, replay trace, Journal export, and candidate IDs as in the extraction review. Supply a direct Reference Target replay with qualified recall capture. The review reads saved evidence and adds no calls to the Target.
+
+```sh
+umask 077
+uv run --no-project --no-env-file python -m benchmarks.evaluators.recall_review \
+  TRACE_JSON JOURNAL_JSON CRITERION_JSON --candidate 0 --candidate 1 > REVIEW_JSON
+```
+
+The report maps each candidate to its confirmed versions and the zero-based positions that returned them. It records the submitted position after the serialized memory field, original context event, and verified recall reference agree. Repeated hits retain their distinct positions.
+
+| Finding | Evidence |
+| --- | --- |
+| `not_recalled` | A complete recorded recall has no matching version for at least one required candidate. |
+| `not_submitted` | Every required candidate has a version in recall, and the single verified submitted fragment leaves at least one candidate unused. |
+| `submitted` | The verified submitted version covers all reviewed candidates. |
+| `inconclusive` | The available evidence cannot establish the required path. Examples include a capture gap, an unresolved slot that may hold a required version, and multiple model requests. |
+
+These findings describe the selected historical versions. Semantically equivalent text in other records and answer correctness require separate review. [Measured recall control](../docs/mem0-feasibility.md#follow-the-rome-recommendation-through-recall)
+
 ## Compare Target configurations
 
 Use direct question answering as the control for a tool-enabled run. Freeze the eligible questions, original history prefixes, model, Mem0 configuration, retrieval policy, and independent scoring before comparison. Declare tool availability, authorization, and call limits as part of the tool-enabled Target configuration. Keep Benchmark sessions and questions verbatim. Report answer correctness separately from evidence of what Mem0 stored and recalled, what reached the model, and what the Worker actually did. Keep the results from each configuration separate from the official benchmark baseline. [Reference Agent design](../docs/reference-agent.md)

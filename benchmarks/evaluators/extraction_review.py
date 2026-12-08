@@ -3,12 +3,32 @@
 import argparse
 import json
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NotRequired, TypedDict
 
 from benchmarks.evaluators.extraction import extraction_texts
 from benchmarks.inputs.json_fields import items, record, text
 
 type Review = tuple[int, ...] | Literal["omitted"] | None
+
+
+class ExtractionReview(TypedDict):
+    """A reviewer decision and the exact extraction evidence that supports it."""
+
+    source_locator: str
+    fact: str
+    method: str
+    method_version: int
+    journal_through: str
+    source_id: str
+    review: Review
+    finding: str
+    reason: str
+    operation_event_id: NotRequired[str]
+    new_messages: NotRequired[object]
+    response: NotRequired[dict[str, object]]
+    schema_valid: NotRequired[bool | None]
+    confirmed_writes: NotRequired[list[dict[str, str]]]
+    matching_versions: NotRequired[dict[int, list[str]]]
 
 
 def _source_session(workload: dict[str, object], locator: str) -> str:
@@ -103,7 +123,7 @@ def review_extraction(
     criterion: dict[str, object],
     *,
     reviewed: Review = None,
-) -> dict[str, object]:
+) -> ExtractionReview:
     """Return one scoped evidence report and, optionally, a reviewed finding.
 
     Supply the trusted launcher trace, the saved Journal from that same run,
@@ -125,7 +145,7 @@ def review_extraction(
     workload = record(trace["workload"])
     session_id = _source_session(workload, locator)
     backend = text(trace["backend_source_id"])
-    result: dict[str, object] = {
+    result: ExtractionReview = {
         "source_locator": locator,
         "fact": fact,
         "method": "source_based_manual_review",
@@ -133,6 +153,8 @@ def review_extraction(
         "journal_through": text(journal["through"]),
         "source_id": backend,
         "review": reviewed,
+        "finding": "inconclusive",
+        "reason": "The extraction evidence is incomplete.",
     }
     if journal["run"] is None:
         return {
