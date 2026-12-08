@@ -1,10 +1,11 @@
 import { EventLink, VersionLink } from "../../ui/evidence-links";
+import { TaskInput } from "../../ui/task-input";
 import { TaskResultDetails } from "../../ui/task-result-details";
 import type { RunEvidence } from "./schema";
 
-/** Show the context and terminal evidence captured for a task. */
+/** Show the entry, context, and terminal evidence captured for a task. */
 export function RunInspector({ run }: { run: RunEvidence }) {
-  const { context, result } = run;
+  const { start, context, result } = run;
   const retrieval = context?.retrieval;
   return (
     <>
@@ -31,6 +32,19 @@ export function RunInspector({ run }: { run: RunEvidence }) {
           </div>
         </dl>
       </details>
+      <section className="entry">
+        <h2>Recorded task input</h2>
+        {start ? (
+          <>
+            <TaskInput input={start.input} />
+            <EventLink source={run.source_id} id={start.event_id}>
+              Open task start event
+            </EventLink>
+          </>
+        ) : (
+          <p role="status">No task start was recorded.</p>
+        )}
+      </section>
       <section className="entry">
         <h2>Recorded model context</h2>
         {context?.fragment ? (

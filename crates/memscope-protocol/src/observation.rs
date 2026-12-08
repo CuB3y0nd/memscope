@@ -71,6 +71,13 @@ pub enum ObservationEvent {
         /// Count of observations lost by the producer.
         dropped: u32,
     },
+    /// Input observed at the application's task entry.
+    TaskStarted {
+        /// Task identity within the Target execution scope.
+        run_id: String,
+        /// Authorized input captured at entry, or its missing-evidence status.
+        input: CapturedText,
+    },
     /// Context observed in a serialized request sent by a task.
     ContextUse {
         /// Task identity within the Target execution scope.
@@ -135,11 +142,13 @@ pub struct NativeRecordTimes {
 }
 
 impl ObservationEvent {
-    /// Returns the task linked to a context or result observation.
+    /// Returns the task linked to an execution observation.
     #[must_use]
     pub fn execution_run_id(&self) -> Option<&str> {
         match self {
-            Self::ContextUse { run_id, .. } | Self::TaskResult { run_id, .. } => Some(run_id),
+            Self::TaskStarted { run_id, .. }
+            | Self::ContextUse { run_id, .. }
+            | Self::TaskResult { run_id, .. } => Some(run_id),
             _ => None,
         }
     }

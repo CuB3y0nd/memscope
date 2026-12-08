@@ -22,7 +22,7 @@ pub enum OperationStatus {
     Cancelled,
 }
 
-/// Bounded text captured at a native operation boundary.
+/// Bounded text captured at an observation boundary.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CapturedText {

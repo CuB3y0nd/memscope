@@ -1,6 +1,6 @@
-//! Scoped reads of the context and result captured for a task.
+//! Scoped reads of the evidence captured for a task.
 
-use memscope_protocol::{Observation, ObservationEvent, TaskOutcome, TaskOutput};
+use memscope_protocol::{CapturedText, Observation, ObservationEvent, TaskOutcome, TaskOutput};
 use serde::Serialize;
 use sqlx::Row;
 
@@ -16,10 +16,21 @@ pub struct RunEvidence {
     pub run_id: String,
     /// Session in which the task ran.
     pub session_id: String,
+    /// Task entry evidence, if delivered.
+    pub start: Option<RunStart>,
     /// Captured model request evidence, if delivered.
     pub context: Option<RunContext>,
     /// Captured task termination, if delivered.
     pub result: Option<RunResult>,
+}
+
+/// Input evidence captured at the task entry.
+#[derive(Serialize)]
+pub struct RunStart {
+    /// Immutable event that captured the task entry.
+    pub event_id: String,
+    /// Captured input or its missing-evidence status.
+    pub input: CapturedText,
 }
 
 /// Context evidence captured at the model client's request boundary.
@@ -88,7 +99,7 @@ pub struct MemoryUsePage {
 }
 
 impl Journal {
-    /// Reads the context and outcome of a task, resolving provenance from one database snapshot.
+    /// Reads a task's evidence and resolves its context provenance in one database snapshot.
     ///
     /// # Errors
     /// Rejects an unauthorized or unavailable reference and reports storage failure.
@@ -107,7 +118,7 @@ impl Journal {
                   ON recall.source_id = e.source_id
                  AND recall.context_event_id = e.event_id
                WHERE e.source_id = $1 AND e.run_id = $2
-                 AND e.observation #>> '{payload,kind}' IN ('context_use', 'task_result')",
+                 AND e.observation #>> '{payload,kind}' IN ('task_started', 'context_use', 'task_result')",
         )
         .bind(source)
         .bind(id)
@@ -119,6 +130,7 @@ impl Journal {
             source_id: source.to_owned(),
             run_id: id.to_owned(),
             session_id: first.try_get("session_id")?,
+            start: None,
             context: None,
             result: None,
         };
@@ -127,6 +139,9 @@ impl Journal {
                 event_id, payload, ..
             } = serde_json::from_value(row.try_get("observation")?)?;
             match payload {
+                ObservationEvent::TaskStarted { input, .. } => {
+                    evidence.start = Some(RunStart { event_id, input });
+                }
                 ObservationEvent::ContextUse { fragment, .. } => {
                     let retrieval_source: Option<String> = row.try_get("retrieval_source_id")?;
                     let retrieval = if let Some(source_id) = retrieval_source {

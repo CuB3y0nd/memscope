@@ -40,7 +40,7 @@ By default, the launcher generates a fresh PostgreSQL password, separate ingest 
 The replay uses available source session dates for extraction and the published question date for answering. Native record timestamps reflect when Mem0 writes each record. [Historical date compatibility](../../docs/mem0-feasibility.md#retire-the-historical-date-workaround)
 
 1. Open the address and enter the read token printed in the terminal. The workbench remembers an accepted token across reloads of that tab. If the Journal rejects it, enter the token for the running replay. The default address is [http://127.0.0.1:5700](http://127.0.0.1:5700).
-2. Under **Timeline**, select **Task result recorded**, then **Open Run Inspector**. Use **Open context event** and **Open task result event** to see the original observations.
+2. Under **Timeline**, select **Task started** to open Run Inspector. Under **Recorded task input**, confirm the original benchmark question. Select **Open task start event**, **Open context event**, or **Open task result event** to inspect the original observation.
 3. Select **Open recall** to see the native results in order. The Target sends the first returned hit to the model. Select **View memory** to inspect its historical text, original write, and recorded use.
 4. Press Ctrl+C in the launcher terminal to remove the temporary services and data. Ollama keeps the downloaded models.
 

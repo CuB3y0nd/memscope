@@ -1,4 +1,5 @@
 import { EventLink, RunLink, VersionLink } from "../../ui/evidence-links";
+import { TaskInput } from "../../ui/task-input";
 import { TaskResultDetails } from "../../ui/task-result-details";
 import { OperationDetails } from "./operation-details";
 import type { Event } from "./schema";
@@ -12,6 +13,7 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
     mutation: deletion ? "Deletion recorded" : "Memory written",
     retrieval: "Memory recalled",
     capture_gap: "Capture gap",
+    task_started: "Task started",
     context_use: "Model context recorded",
     task_result: "Task result recorded",
   }[payload.kind];
@@ -20,6 +22,7 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
     mutation: deletion ? "border-s-rose-600" : "border-s-emerald-600",
     retrieval: "border-s-sky-600",
     capture_gap: "border-s-amber-600",
+    task_started: "border-s-slate-500",
     context_use: "border-s-indigo-500",
     task_result: "border-s-slate-500",
   }[payload.kind];
@@ -110,6 +113,9 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
       )}
       {payload.kind === "capture_gap" && (
         <p>{payload.dropped} observation(s) could not be delivered.</p>
+      )}
+      {payload.kind === "task_started" && (
+        <TaskInput input={payload.input} preview={!detail} />
       )}
       {payload.kind === "context_use" && (
         <div className="mt-2 border-s-2 border-indigo-300 ps-3">

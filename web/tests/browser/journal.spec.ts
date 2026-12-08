@@ -4,6 +4,7 @@ import deletionObservations from "../../../tests/contracts/deletion-observations
 import observations from "../../../tests/contracts/observations.json" with { type: "json" };
 import extractionObservations from "../../../tests/contracts/extraction-observations.json" with { type: "json" };
 import runObservations from "../../../tests/contracts/run-observations.json" with { type: "json" };
+import taskStartObservations from "../../../tests/contracts/task-start-observations.json" with { type: "json" };
 
 const fixture = z.object({
   event_id: z.string(),
@@ -174,6 +175,12 @@ test("recovers from a denied token and follows a recorded use to the original co
   await uses.getByRole("button", { name: "Load older uses" }).click();
   await runLink.click();
   await expect(
+    page.getByRole("heading", { name: "Recorded task input" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Which region does the deployment use?", { exact: true }),
+  ).toBeVisible();
+  await expect(
     page.getByRole("heading", { name: "Recorded model context" }),
   ).toBeVisible();
   await expect(
@@ -184,6 +191,7 @@ test("recovers from a denied token and follows a recorded use to the original co
     page.getByText('"region": "west"', { exact: false }),
   ).toBeVisible();
   for (const [link, event] of [
+    ["Open task start event", "Task started"],
     ["Open context event", "Model context recorded"],
     ["Open task result event", "Task result recorded"],
   ] as const) {
@@ -235,6 +243,7 @@ test("shows explicit failure and cancellation without a model or answer", async 
     if (outcome === "failed") await enterToken(page, token);
     await expect(access).toHaveCount(0);
     await expect(page.getByText(outcome, { exact: true })).toBeVisible();
+    await expect(page.getByText("No task start was recorded.")).toBeVisible();
     await expect(page.getByText("No task output was captured.")).toBeVisible();
     await expect(page.getByText("Recorded model", { exact: true })).toHaveCount(
       0,
@@ -242,6 +251,24 @@ test("shows explicit failure and cancellation without a model or answer", async 
     await page.getByRole("link", { name: "Open task result event" }).click();
     await expect(page.getByText(outcome, { exact: true })).toBeVisible();
   }
+});
+
+test("shows an omitted input on a run with only a task start", async ({
+  page,
+}) => {
+  const { baseUrl, token } = journalCredentials();
+  const start = task.parse(taskStartObservations.events[1]);
+  await page.goto(`${baseUrl}/#/runs/task-source/${start.payload.run_id}`);
+  await enterToken(page, token);
+  await expect(page.getByText("Task input was omitted.")).toBeVisible();
+  await expect(
+    page.getByText("Task outcome unknown.", { exact: false }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Open task start event" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Task started" }),
+  ).toBeVisible();
+  await expect(page.getByText("Task input was omitted.")).toBeVisible();
 });
 
 test("mounts one current-state panel only on the version detail after navigation", async ({

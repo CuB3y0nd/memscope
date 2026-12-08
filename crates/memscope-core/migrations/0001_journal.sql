@@ -28,7 +28,7 @@ CREATE TABLE journal_events (
 
 CREATE UNIQUE INDEX journal_run_observation
     ON journal_events (source_id, run_id, (observation #>> '{payload,kind}'))
-    WHERE observation #>> '{payload,kind}' IN ('context_use', 'task_result');
+    WHERE observation #>> '{payload,kind}' IN ('task_started', 'context_use', 'task_result');
 
 CREATE UNIQUE INDEX journal_operation
     ON journal_events (source_id, operation_id)

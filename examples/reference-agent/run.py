@@ -40,6 +40,8 @@ def run(
     backend_source = os.environ["MEMSCOPE_SOURCE_ID"]
     execution_source = os.environ["MEMSCOPE_EXECUTION_SOURCE_ID"]
     capture = TaskCapture(execution, session_id)
+    with suppress(Exception):
+        capture.record_start(task.question)
     try:
         question_date = (
             source_datetime(task.original_time).date()

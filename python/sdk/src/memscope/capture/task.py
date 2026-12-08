@@ -1,4 +1,4 @@
-"""Keep request and result capture associated with one application task."""
+"""Keep entry, request, and result capture associated with one task."""
 
 import re
 import uuid
@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from memscope.capture.collector import Collector
-from memscope.capture.evidence import RecallSlot
+from memscope.capture.evidence import RecallSlot, capture_text
 from memscope.capture.fields import bounded_text
 from memscope.capture.fields import event_id as valid_event_id
 
@@ -49,6 +49,24 @@ class TaskCapture:
     collector: Collector
     session_id: str
     run_id: str = field(default_factory=lambda: str(uuid.uuid4()), init=False)
+
+    def record_start(self, input_text: str | None) -> str | None:
+        """Queue authorized task input at entry.
+
+        Args:
+            input_text: Materialized input, or None to omit its text. Text over
+                the 4096-byte UTF-8 limit is omitted in full.
+
+        Returns:
+            The queued event ID, or None if capture could not enqueue it.
+        """
+        captured = capture_text(input_text if type(input_text) is str else None)
+        if input_text is None or captured["status"] == "truncated":
+            captured = {"status": "not_captured"}
+        return self.collector.offer(
+            {"kind": "task_started", "run_id": self.run_id, "input": captured},
+            self.session_id,
+        )
 
     def record_context(
         self, fragment: str | None, *, origin: RecallSlot | None = None

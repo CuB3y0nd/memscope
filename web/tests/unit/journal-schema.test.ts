@@ -23,11 +23,15 @@ describe("Journal read contracts", () => {
       source_id: "local",
       run_id: "question-session",
       session_id: "question-session",
+      start: null,
       context: null,
       result: null,
     };
     expect(runEvidence.parse(run)).toEqual(run);
     expect(runEvidence.safeParse({ ...run, context: undefined }).success).toBe(
+      false,
+    );
+    expect(runEvidence.safeParse({ ...run, start: undefined }).success).toBe(
       false,
     );
   });
@@ -43,6 +47,7 @@ describe("Journal read contracts", () => {
       source_id: "execution",
       run_id: "task",
       session_id: "session",
+      start: null,
       context: { event_id: "request", fragment: "observed", retrieval },
       result: null,
     };

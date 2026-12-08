@@ -33,12 +33,13 @@ Delivery retries reuse the original bytes and event ID. The background worker ke
 
 ## Record a recall and its use
 
-Create a `TaskCapture` at task entry with the Execution Hook collector. After the native search returns, pass the already materialized result to the Backend Adapter collector with the task's session and run ID. Supply a plain list or tuple of `RecallHit` entries with the native ID, captured text, and original mutation event ID when known. `record_recall()` preserves order, duplicate hits, and empty results. The SDK leaves lazy results unconsumed and records a capture gap for unsupported input.
+Create a `TaskCapture` at task entry with the Execution Hook collector. Call `record_start()` once with the authorized input text. Pass `None` when capture policy excludes the text. The SDK omits the full text if it exceeds 4 KiB in UTF-8. After the native search returns, pass the already materialized result to the Backend Adapter collector with the task's session and run ID. Supply a plain list or tuple of `RecallHit` entries with the native ID, captured text, and original mutation event ID when known. `record_recall()` preserves order, duplicate hits, and empty results. The SDK leaves lazy results unconsumed and records a capture gap for unsupported input.
 
 ```python
 from memscope import TaskCapture
 
 task = TaskCapture(execution, session_id)
+task.record_start(authorized_input)
 # After the existing search returns
 recall_id = backend.record_recall(
     query, hits, session_id=task.session_id, run_id=task.run_id

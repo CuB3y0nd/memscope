@@ -8,6 +8,7 @@ fn round_trip_observations() {
     for source in [
         include_str!("../../../tests/contracts/observations.json"),
         include_str!("../../../tests/contracts/run-observations.json"),
+        include_str!("../../../tests/contracts/task-start-observations.json"),
         include_str!("../../../tests/contracts/extraction-observations.json"),
         include_str!("../../../tests/contracts/deletion-observations.json"),
     ] {

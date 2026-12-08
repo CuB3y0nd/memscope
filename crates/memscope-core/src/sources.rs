@@ -18,7 +18,7 @@ pub struct CaptureSource {
 pub struct CaptureSources {
     /// Source authorized to report native writes and recalls.
     pub backend: CaptureSource,
-    /// Source authorized to report model context and task outcomes.
+    /// Source authorized to report task entry, model context, and task outcomes.
     pub execution: CaptureSource,
 }
 
@@ -34,9 +34,9 @@ impl SourceKind {
             ObservationEvent::Operation { .. }
             | ObservationEvent::Mutation { .. }
             | ObservationEvent::Retrieval { .. } => matches!(self, Self::Backend),
-            ObservationEvent::ContextUse { .. } | ObservationEvent::TaskResult { .. } => {
-                matches!(self, Self::Execution)
-            }
+            ObservationEvent::TaskStarted { .. }
+            | ObservationEvent::ContextUse { .. }
+            | ObservationEvent::TaskResult { .. } => matches!(self, Self::Execution),
             ObservationEvent::CaptureGap { .. } => true,
         }
     }

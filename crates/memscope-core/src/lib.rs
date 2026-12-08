@@ -8,7 +8,9 @@ mod sources;
 
 pub use events::{DeletionHistory, EventPage, JournalEvent, OperationWrites, VersionPreview};
 pub use memories::{HeadUncertainty, ObservedHead, ObservedVersion};
-pub use runs::{MemoryUse, MemoryUsePage, RunContext, RunEvidence, RunResult, VerifiedRecall};
+pub use runs::{
+    MemoryUse, MemoryUsePage, RunContext, RunEvidence, RunResult, RunStart, VerifiedRecall,
+};
 pub use sources::{CaptureSource, CaptureSources};
 
 use std::sync::Arc;
@@ -22,7 +24,7 @@ use sqlx::postgres::{PgPool, PgPoolOptions};
 use sqlx::types::Json;
 
 const MAX_CAPTURED_CONTENT_BYTES: usize = 8192;
-const MAX_OPERATION_TEXT_BYTES: usize = 4096;
+const MAX_TEXT_FRAGMENT_BYTES: usize = 4096;
 
 /// Errors a transport can report without exposing database internals.
 #[derive(Debug, thiserror::Error)]
@@ -223,6 +225,12 @@ impl Journal {
     }
 }
 
+fn valid_fragment(content: &CapturedText) -> bool {
+    content
+        .text()
+        .is_none_or(|value| value.len() <= MAX_TEXT_FRAGMENT_BYTES && !value.contains('\0'))
+}
+
 fn valid(event: &Observation) -> bool {
     let id =
         |value: &str| uuid::Uuid::parse_str(value).is_ok_and(|parsed| parsed.to_string() == value);
@@ -256,8 +264,7 @@ fn valid(event: &Observation) -> bool {
                         output,
                     ]
                     .into_iter()
-                    .filter_map(CapturedText::text)
-                    .all(|value| value.len() <= MAX_OPERATION_TEXT_BYTES && !value.contains('\0'))
+                    .all(valid_fragment)
             }
             ObservationEvent::Mutation {
                 native_id,
@@ -302,6 +309,9 @@ fn valid(event: &Observation) -> bool {
                     })
             }
             ObservationEvent::CaptureGap { dropped } => *dropped > 0,
+            ObservationEvent::TaskStarted { run_id, input } => {
+                id(run_id) && event.session_id.is_some() && valid_fragment(input)
+            }
             ObservationEvent::ContextUse {
                 run_id,
                 fragment,

@@ -1,17 +1,11 @@
 import { z } from "zod";
 import {
+  capturedText,
   journalPosition,
   nativeRecordTimes,
   taskResult,
 } from "../../journal/schema";
 import type { JournalPage } from "../../journal/use-pages";
-
-const capturedText = z.discriminatedUnion("status", [
-  z.object({ status: z.literal("available"), text: z.string() }),
-  z.object({ status: z.literal("truncated"), text: z.string() }),
-  z.object({ status: z.literal("not_captured") }),
-  z.object({ status: z.literal("unavailable") }),
-]);
 
 const operation = z.object({
   kind: z.literal("operation"),
@@ -66,6 +60,11 @@ const payload = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("capture_gap"),
     dropped: z.int().positive().max(4_294_967_295),
+  }),
+  z.object({
+    kind: z.literal("task_started"),
+    run_id: z.string(),
+    input: capturedText,
   }),
   z.object({
     kind: z.literal("context_use"),

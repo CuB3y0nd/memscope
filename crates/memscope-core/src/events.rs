@@ -191,7 +191,7 @@ impl Journal {
                     SELECT * FROM journal_events
                      WHERE ($1::text IS NULL OR source_id = $1)
                        AND ($2::text IS NULL OR event_id = $2)
-                       AND ($3 OR observation #>> '{payload,kind}' NOT IN ('context_use', 'task_result'))
+                       AND ($3 OR observation #>> '{payload,kind}' NOT IN ('task_started', 'context_use', 'task_result'))
                        AND position <= boundary.through
                        AND ($5::bigint IS NULL OR position < $5)
                      ORDER BY position DESC LIMIT $6

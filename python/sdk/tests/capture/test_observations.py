@@ -11,6 +11,36 @@ from memscope import Collector, RecallHit, TaskCapture
 class ObservationTests(unittest.TestCase):
     """Exercise observation capture and its input bounds."""
 
+    def test_task_start_omits_oversized_utf8_input_in_full(self) -> None:
+        """Keep complete bounded input distinct from omitted or unavailable text."""
+        batches: list[bytes] = []
+
+        def send(body: bytes) -> bool:
+            batches.append(body)
+            return True
+
+        collector = Collector(send)
+        try:
+            for value in ("é" * 2048, "é" * 2049, None, "\0", ""):
+                task = TaskCapture(collector, "session")
+                self.assertIsNotNone(task.record_start(value))
+        finally:
+            self.assertTrue(collector.close())
+        evidence = [
+            json.loads(body)["events"][0]["payload"]["input"]
+            for body in batches
+        ]
+        self.assertEqual(
+            evidence,
+            [
+                {"status": "available", "text": "é" * 2048},
+                {"status": "not_captured"},
+                {"status": "not_captured"},
+                {"status": "unavailable"},
+                {"status": "available", "text": ""},
+            ],
+        )
+
     def test_recall_keeps_native_order_and_rejects_lazy_results(self) -> None:
         """Freeze one returned list and avoid consuming an unknown result stream."""
         batches: list[bytes] = []

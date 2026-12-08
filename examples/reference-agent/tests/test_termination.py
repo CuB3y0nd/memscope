@@ -26,7 +26,7 @@ def test_retains_context_and_original_error(
     error: BaseException,
     outcome: TaskOutcome,
 ) -> None:
-    """Keep one context and terminal event while letting the original error escape."""
+    """Keep entry, context, and outcome while letting the original error escape."""
 
     @contextmanager
     def store(*_: object) -> Iterator[tuple[object, str]]:
@@ -78,8 +78,17 @@ def test_retains_context_and_original_error(
     finally:
         assert backend.close()
         assert execution.close()
-    context, terminal = [json.loads(batch)["events"][0] for batch in batches]
-    assert context["session_id"] == terminal["session_id"]
+    started, context, terminal = [
+        json.loads(batch)["events"][0] for batch in batches
+    ]
+    assert (
+        started["session_id"] == context["session_id"] == terminal["session_id"]
+    )
+    assert started["payload"] == {
+        "kind": "task_started",
+        "run_id": context["payload"]["run_id"],
+        "input": {"status": "available", "text": "Which note?"},
+    }
     assert terminal["payload"] == {
         "kind": "task_result",
         "run_id": context["payload"]["run_id"],
@@ -92,16 +101,24 @@ def test_retains_context_and_original_error(
 def test_recorder_failure_preserves_original_native_failure(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Keep the original exception even if the terminal recorder fails."""
+    """Keep the original exception even if capture fails at both boundaries."""
     failure = OSError("native backend disconnected")
+    boundaries: list[str] = []
+
+    def record_start(*_: object) -> Never:
+        boundaries.append("start")
+        raise RuntimeError("capture unavailable")
 
     def open_store(*_: object) -> Never:
+        boundaries.append("native")
         raise failure
 
     def record_result(*_: object, **kwargs: object) -> Never:
+        boundaries.append("result")
         raise RuntimeError("capture unavailable")
 
     monkeypatch.setattr("run.open_store", open_store)
+    monkeypatch.setattr(TaskCapture, "record_start", record_start)
     monkeypatch.setattr(TaskCapture, "record_result", record_result)
     monkeypatch.setenv("MEMSCOPE_SOURCE_ID", "backend")
     monkeypatch.setenv("MEMSCOPE_EXECUTION_SOURCE_ID", "execution")
@@ -120,6 +137,7 @@ def test_recorder_failure_preserves_original_native_failure(
                 ),
             )
         assert caught.value is failure
+        assert boundaries == ["start", "native", "result"]
     finally:
         assert collector.close()
 

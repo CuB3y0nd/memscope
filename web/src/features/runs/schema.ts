@@ -1,11 +1,12 @@
 import { z } from "zod";
-import { taskResult } from "../../journal/schema";
+import { capturedText, taskResult } from "../../journal/schema";
 
 /** Wire schema for one run and its captured evidence. */
 export const runEvidence = z.object({
   source_id: z.string(),
   run_id: z.string(),
   session_id: z.string(),
+  start: z.object({ event_id: z.string(), input: capturedText }).nullable(),
   context: z
     .object({
       event_id: z.string(),
@@ -23,5 +24,5 @@ export const runEvidence = z.object({
   result: taskResult.extend({ event_id: z.string() }).nullable(),
 });
 
-/** A validated run with optional context and result evidence. */
+/** A validated run with optional entry, context, and result evidence. */
 export type RunEvidence = z.infer<typeof runEvidence>;
