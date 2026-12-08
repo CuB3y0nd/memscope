@@ -18,7 +18,7 @@ SELECT context.source_id,
        recall.event_id AS retrieval_event_id,
        slot.position AS recall_position,
        recall.observation #> '{payload,hits}' AS recall_hits,
-       version.version_id,
+       resolved.version_id,
        recall.position AS retrieval_position
   FROM journal_events context
   JOIN journal_sources execution
@@ -37,15 +37,8 @@ SELECT context.source_id,
  CROSS JOIN LATERAL (
      SELECT (recall.observation #> '{payload,hits}') -> slot.position AS value
  ) hit
-  LEFT JOIN journal_events capture
-    ON capture.source_id = recall.source_id
-   AND capture.event_id = hit.value ->> 'mutation_event_id'
-   AND capture.observation #>> '{payload,kind}' = 'mutation'
-  LEFT JOIN memory_versions version
-    ON version.source_id = capture.source_id
-   AND version.position = capture.position
-   AND version.native_id = hit.value ->> 'native_id'
-   AND version.body = hit.value ->> 'text'
+ CROSS JOIN LATERAL resolve_recall_slots(recall.source_id, jsonb_build_array(hit.value), NULL)
+     resolved
  WHERE context.observation #>> '{payload,kind}' = 'context_use'
    AND hit.value ->> 'native_id' = context.observation #>> '{payload,retrieval,native_id}'
    AND hit.value ->> 'text' = context.observation #>> '{payload,fragment}';

@@ -361,19 +361,12 @@ async fn read_run_recalls(
     let rows = sqlx::query(
         r"SELECT recall.event_id, recall.observation #>> '{payload,query}' AS query,
                  COALESCE((SELECT jsonb_agg(jsonb_build_object(
-                                'native_id', hit.value ->> 'native_id',
-                                'text', hit.value ->> 'text',
-                                'version_id', version.version_id
+                                'native_id', hit.native_id,
+                                'text', hit.body,
+                                'version_id', hit.version_id
                             ) ORDER BY hit.ordinality)
-                     FROM jsonb_array_elements(recall.observation #> '{payload,hits}')
-                          WITH ORDINALITY AS hit(value, ordinality)
-                     LEFT JOIN journal_events write
-                       ON write.source_id = $1 AND write.event_id = hit.value ->> 'mutation_event_id'
-                       AND write.observation #>> '{payload,kind}' = 'mutation'
-                     LEFT JOIN memory_versions version ON version.source_id = write.source_id
-                      AND version.position = write.position
-                      AND version.native_id = hit.value ->> 'native_id'
-                      AND version.body = hit.value ->> 'text'), '[]') AS hits
+                     FROM resolve_recall_slots($1, recall.observation #> '{payload,hits}', NULL)
+                          hit), '[]') AS hits
             FROM (
                 SELECT event_id, observation, position FROM journal_events
                  WHERE source_id = $1 AND run_id = $2 AND observation ->> 'session_id' = $3

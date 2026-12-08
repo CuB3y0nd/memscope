@@ -3,13 +3,18 @@ import { VersionLink } from "./evidence-links";
 /**
  * Show native recall slots in their returned order, preserving duplicates.
  *
- * The caller may supply the verified context slot for this exact search.
+ * Show native identities when a hit lacks a verified version. The caller may
+ * supply the verified context slot for this exact search.
  */
 export function RecallHits({
   hits,
   sentPosition,
 }: {
-  hits: readonly { text: string; version_id: string | null }[];
+  hits: readonly {
+    native_id: string;
+    text: string;
+    version_id: string | null;
+  }[];
   sentPosition?: number | undefined;
 }) {
   if (hits.length === 0) return <p>No memories returned.</p>;
@@ -22,7 +27,12 @@ export function RecallHits({
             {hit.version_id ? (
               <VersionLink id={hit.version_id}>View memory</VersionLink>
             ) : (
-              <small>Original version unverified</small>
+              <>
+                <small>Original version unverified</small>
+                <small className="text-muted">
+                  Native ID <code>{hit.native_id}</code>
+                </small>
+              </>
             )}
             {index === sentPosition && (
               <small className="font-semibold">Sent to the model</small>

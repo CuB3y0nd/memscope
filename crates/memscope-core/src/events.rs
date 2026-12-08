@@ -188,17 +188,10 @@ impl Journal {
                                  AND captured.observation #>> '{payload,kind}' = 'mutation'
                                ORDER BY v.position DESC LIMIT $8
                              ) history), '[]') END AS deletion_history,
-                     COALESCE((SELECT jsonb_agg(v.version_id ORDER BY hit.ordinality)
-                         FROM jsonb_array_elements(COALESCE(e.observation #> '{payload,hits}', '[]'))
-                              WITH ORDINALITY AS hit(value, ordinality)
-                         LEFT JOIN journal_events write ON write.source_id = e.source_id
-                              AND write.event_id = hit.value ->> 'mutation_event_id'
-                              AND write.observation #>> '{payload,kind}' = 'mutation'
-                         LEFT JOIN memory_versions v ON v.source_id = write.source_id
-                              AND v.position = write.position
-                              AND v.native_id = hit.value ->> 'native_id'
-                              AND v.body = hit.value ->> 'text'
-                              AND v.position <= boundary.through), '[]') AS recall_versions
+                     COALESCE((SELECT jsonb_agg(hit.version_id ORDER BY hit.ordinality)
+                         FROM resolve_recall_slots(
+                             e.source_id, e.observation #> '{payload,hits}', boundary.through
+                         ) hit), '[]') AS recall_versions
                 FROM (SELECT COALESCE($4::bigint, position) AS through FROM journal_cursor) boundary
                 LEFT JOIN LATERAL (
                     SELECT * FROM journal_events

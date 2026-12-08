@@ -109,7 +109,8 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
         <>
           <p className="memory-text">{payload.query}</p>
           <RecallHits
-            hits={payload.hits.map(({ text }, index) => ({
+            hits={payload.hits.map(({ native_id, text }, index) => ({
+              native_id,
               text,
               version_id: item.recall_versions[index] ?? null,
             }))}

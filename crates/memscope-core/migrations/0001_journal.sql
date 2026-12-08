@@ -84,6 +84,25 @@ CREATE TABLE memory_versions (
 CREATE INDEX memory_versions_by_native_id
     ON memory_versions (source_id, native_id, version_id);
 
+-- Resolve original recall positions without filling unknowns from current state.
+CREATE FUNCTION resolve_recall_slots(recall_source text, hits jsonb, knowledge_boundary bigint)
+RETURNS TABLE (ordinality bigint, native_id text, body text, version_id text)
+LANGUAGE sql STABLE
+AS $$
+    SELECT hit.ordinality, hit.value ->> 'native_id', hit.value ->> 'text', version.version_id
+      FROM jsonb_array_elements(hits) WITH ORDINALITY AS hit(value, ordinality)
+      LEFT JOIN journal_events capture
+        ON capture.source_id = recall_source
+       AND capture.event_id = hit.value ->> 'mutation_event_id'
+       AND capture.observation #>> '{payload,kind}' = 'mutation'
+      LEFT JOIN memory_versions version
+        ON version.source_id = capture.source_id
+       AND version.position = capture.position
+       AND version.native_id = hit.value ->> 'native_id'
+       AND version.body = hit.value ->> 'text'
+       AND (knowledge_boundary IS NULL OR version.position <= knowledge_boundary)
+$$;
+
 CREATE VIEW verified_version_transitions AS
 SELECT later.source_id, later.position, earlier.observed_version_id AS previous_version_id
   FROM journal_events later
