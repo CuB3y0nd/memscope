@@ -7,7 +7,7 @@ use serde_json::Value;
 fn inspect_memory(source_id: &str, version_id: &str) -> Output {
     let fixture = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../tests/contracts/historical-memory.json"
+        "/tests/fixtures/historical-memory.json"
     );
     inspect_fixture(fixture, source_id, version_id)
 }

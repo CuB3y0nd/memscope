@@ -6,19 +6,20 @@ umask 077
 cd "$(dirname "$0")/../../.."
 repository=$PWD
 python_version=$(<.python-version)
-case "${1:-}" in
-    --continued-delivery)
-        if [[ $# -ne 1 ]]; then
-            printf 'Usage: %s --continued-delivery\n' "$0" >&2
-            exit 2
-        fi
+usage() {
+    printf 'Usage: %s [--browser|--continued-delivery|--task-authentication PREPARED_INPUT]\n' "$0" >&2
+    exit 2
+}
+
+case "${1-}" in
+    "") (( $# == 0 )) || usage ;;
+    --browser|--continued-delivery)
+        (( $# == 1 )) || usage
         ;;
     --task-authentication)
-        if [[ $# -ne 2 || ! -f $2 ]]; then
-            printf 'Usage: %s %s PREPARED_INPUT\n' "$0" "$1" >&2
-            exit 2
-        fi
+        [[ $# -eq 2 && -f $2 ]] || usage
         ;;
+    *) usage ;;
 esac
 scratch=$(mktemp -d)
 project="memscope-check-$(openssl rand -hex 6)"
@@ -132,6 +133,7 @@ run_smoke() (
     local module=$1
     shift
     cd "$scratch"
+    PYTHONOPTIMIZE=0 \
     PYTHONPATH="$repository/tests/integration/journal${PYTHONPATH:+:$PYTHONPATH}" \
         uv run --no-project --no-env-file --python "$python_version" python -m "cases.$module" "$@"
 )
