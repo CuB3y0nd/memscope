@@ -1,6 +1,6 @@
 # Replay an original benchmark conversation
 
-Run original benchmark sessions through native Mem0. Follow the selected recall from an actual model request back to its original write in the Journal.
+Run original benchmark sessions through native Mem0 and LangChain. Follow the selected recall from an actual model request back to its original write in the Journal.
 
 The conversation agent is a reference Target for development, integration checks, and demos. You can run MemScope with your own Target and use the SDK at its existing memory and model boundaries. The example calls `record_write()` after a confirmed Qdrant write. Its task entry creates `TaskCapture` to connect the model request and result. [Mem0 write adapter](replay/writes.py) · [Task entry point](run.py) · [SDK setup](../../python/sdk/README.md)
 
@@ -44,6 +44,19 @@ The replay uses available source session dates for extraction and the published 
 
 To use LoCoMo, pass `--manifest benchmarks/manifests/dev-locomo.json`. To save evidence locally, add `--trace-output TRACE_JSON`. To save the corresponding private answer labels, add `--evaluation-output EVALUATOR_DIR`. [Independent review](../../benchmarks/README.md#prepare-a-split-or-run-a-task)
 
+## Run with isolated Bash
+
+The default `--mode direct` uses LangChain's Ollama client for the single-request control. Use `--mode tools` to let the LangChain agent choose Bash. The following example selects the public LongMemEval networking-event date question from the [tracked development manifest](../../benchmarks/manifests/dev-model-feasibility.json). Create the output directory, and choose a filename that does not already exist.
+
+```sh
+mkdir -p benchmarks/results
+uv run --no-project --no-env-file python -m benchmarks.run \
+  --manifest benchmarks/manifests/dev-model-feasibility.json \
+  --task 8077ef71 --mode tools --trace-output benchmarks/results/bash-replay.json
+```
+
+The launcher starts a disposable Docker sandbox for the Run. Bash and Python can use its bounded workspace. The sandbox has no network or Target credentials. The Worker limits command count, time, and output. Command results are available in the private trace alongside the selected fields in the subsequent Ollama requests. The Journal exposes the initial model context and final answer for this Run.
+
 ## Verify a saved trace
 
 While the example is running, use another terminal to verify the recorded recall slot and original capture. Enter the read token when prompted. Pass `--port PORT` for a different port.
@@ -53,4 +66,4 @@ uv run --project examples/conversation-agent --locked --no-env-file \
   python examples/conversation-agent/tools/verify_trace.py TRACE_JSON
 ```
 
-To review the Journal after stopping the replay, run this command while the replay is still running and add `--journal-output JOURNAL_JSON`. Create the output directory under `benchmarks/results/` or outside the repository and choose a new filename. The command saves the paginated source events and the available run record before it checks the selected recall. If the context or result evidence is missing, use the saved events to review what was captured.
+To review the Journal after stopping the replay, run this command while the replay is still running and add `--journal-output JOURNAL_JSON`. Create the output directory under `benchmarks/results/` or outside the repository and choose a new filename. The command saves the paginated source events and the available run record before it checks the selected recall. For a tool-enabled trace it also checks whether each observed receipt reached a subsequent model request. If the context or result evidence is missing, use the saved events to review what was captured.

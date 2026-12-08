@@ -64,6 +64,22 @@ Before the replay, record the selected task, original turns, required facts and 
 
 Use Oracle for fast feedback on relevant sessions. S supplies the harder distractor setting. A task answer and a historical fault location are distinct claims. Use MemTraceBench annotations only for the executions they describe. A new native replay gets its own evidence and evaluation. Keep controlled CRUD, scope, retry, and deletion tests separate from natural workload statistics.
 
+## Compare Target configurations
+
+Use direct question answering as the control for a tool-enabled run. Freeze the eligible questions, original history prefixes, model, Mem0 configuration, retrieval policy, and independent scoring before comparison. Declare tool availability, authorization, and call limits as part of the tool-enabled Target configuration. Keep Benchmark sessions and questions verbatim. Report answer correctness separately from evidence of what Mem0 stored and recalled, what reached the model, and what the Worker actually did. Keep the results from each configuration separate from the official benchmark baseline. [Reference Agent design](../docs/reference-agent.md)
+
+## Qualify additional benchmark inputs
+
+Check permitted use, obtainable data and evidence, and required execution conditions before selecting safety workloads. Use an eligible defensive subset when the existing Target and Runner can reproduce the relevant conditions in isolation. Record skipped or unsupported conditions and any adapted evaluation. Evaluate normal-task preservation alongside a candidate repair.
+
+| Input | Evaluation role |
+| --- | --- |
+| MemSecBench | Assess persistence, subsequent task effects, and selective repair where the original task semantics and independent checks fit the isolated Target. [Paper](https://arxiv.org/abs/2607.27080) |
+| MemPoison | Consider defensive coverage of persistent or combined memory effects. Qualify the evidence and required permissions for each eligible condition. [Paper](https://arxiv.org/abs/2607.14651) |
+| PersistBench | Assess use of given memories and normal-task behavior. Report a seeded state as a controlled condition with its own provenance. [Paper](https://proceedings.mlr.press/v306/pulipaka26a.html) |
+| MemoryAgentBench | Consider after the core workflow. Preserve the order of incremental inputs and task checkpoints, and group sources that overlap other datasets. [Benchmark repository](https://github.com/HUST-AI-HYZ/MemoryAgentBench) |
+| HaluMem | Consider after the core workflow. Review mappings from independent extraction, update, and question-answering annotations to observed evidence. [Paper](https://aclanthology.org/2026.emnlp-main.220/) |
+
 ## Measure model feasibility
 
 Use the [model feasibility manifest](manifests/dev-model-feasibility.json) for the local model gate. It contains four answerable Oracle cases in each of five categories. The manifest interleaves knowledge updates, multi-session questions, temporal reasoning, and single-session questions about user and assistant statements. Select the first 12 entries for the structured response count in manifest order. The smoke and formal history splits have their own acceptance criteria.
@@ -74,5 +90,3 @@ Process the five categories in the order listed above. Within each category, sor
 2. Prepare the selected task using `--prepare` and check the original extraction response from its mountable `input.json`. The extraction probe uses the Target's ingestion logic and disposable native storage. [Inspect an extraction response](../tests/integration/mem0/README.md#inspect-a-benchmark-extraction)
 3. Use the same manifest with `benchmarks.run` for native recall and the captured task result. Compare them with the held review materials. Score the response shape separately from answer correctness.
 4. Record eligible, attempted, complete, assessable, and missing counts. A complete empty extraction can satisfy the schema and still omit a fact. Keep failed and inconclusive cases, and assess complete-context controls separately. [Feasibility thresholds and limits](../docs/mem0-feasibility.md)
-
-Verify use terms, evidence availability, and native execution conditions before enabling external safety benchmarks. Track MemSecBench, MemPoison, and PersistBench in feasibility work. Evaluate normal-task preservation alongside a candidate repair. [Development status](../docs/development.md)

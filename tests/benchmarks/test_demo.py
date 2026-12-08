@@ -129,7 +129,15 @@ def test_trace_export_preserves_replay_outcome(
     )
 
     result = subprocess.run(
-        ["bash", str(demo), str(workload), str(provenance), "30", str(destination)],
+        [
+            "bash",
+            str(demo),
+            str(workload),
+            str(provenance),
+            "30",
+            "direct",
+            str(destination),
+        ],
         capture_output=True,
         text=True,
         timeout=10,

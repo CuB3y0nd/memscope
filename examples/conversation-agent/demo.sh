@@ -6,7 +6,8 @@ umask 077
 input=$1
 provenance=$2
 budget=$3
-trace_output=${4:-}
+mode=$4
+trace_output=${5:-}
 cd "$(dirname "$0")/../.."
 project="memscope-benchmark-$(openssl rand -hex 6)"
 scratch=$(mktemp -d)
@@ -14,6 +15,7 @@ password_file="$scratch/postgres-password"
 database_password=$(openssl rand -hex 16)
 printf '%s\n' "$database_password" >"$password_file"
 server_pid=
+worker_pid=
 compose() {
     MEMSCOPE_POSTGRES_PASSWORD_FILE="$password_file" \
         docker compose --project-directory . --file deploy/compose.yaml --project-name "$project" "$@"
@@ -21,6 +23,13 @@ compose() {
 cleanup() {
     local replay_status=$? compose_status=0 scratch_status=0
     docker rm --force "$project-target" >/dev/null 2>&1 || true
+    if [[ -n "$worker_pid" ]]; then
+        kill "$worker_pid" 2>/dev/null || true
+        wait "$worker_pid" 2>/dev/null || true
+    fi
+    if [[ "$mode" == tools ]]; then
+        docker rm --force "$project-shell" >/dev/null 2>&1 || true
+    fi
     if [[ -n "$server_pid" ]]; then
         kill "$server_pid" 2>/dev/null || true
         wait "$server_pid" 2>/dev/null || true
@@ -135,6 +144,29 @@ if ! wait_http "$MEMSCOPE_URL/v1/health" || ! kill -0 "$server_pid" 2>/dev/null;
 fi
 
 mkdir "$scratch/output"
+worker_mount=()
+worker_args=()
+if [[ "$mode" == tools ]]; then
+    mkdir "$scratch/worker"
+    docker run --detach --rm --name "$project-shell" --init --network none --read-only \
+        --user 65534:65534 --cap-drop ALL --security-opt=no-new-privileges \
+        --cpus=1 --memory=256m --memory-swap=256m --pids-limit=64 \
+        --tmpfs /work:rw,nodev,nosuid,size=32m,mode=1777 --workdir /work \
+        --env HOME=/work --env TMPDIR=/work \
+        python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 \
+        sleep infinity >/dev/null
+    PYTHONPATH="$PWD/examples/conversation-agent" \
+        uv run --no-project --no-env-file python examples/conversation-agent/tools/serve_worker.py \
+        "$scratch/worker/bash.sock" "$project-shell" &
+    worker_pid=$!
+    for (( attempt=0; attempt<30; attempt++ )); do
+        [[ ! -S "$scratch/worker/bash.sock" ]] || break
+        sleep 0.1
+    done
+    [[ -S "$scratch/worker/bash.sock" ]]
+    worker_mount=(--mount "type=bind,source=$scratch/worker,target=/worker,readonly")
+    worker_args=(--worker /worker/bash.sock)
+fi
 runtime_user="$(id -u):$(id -g)"
 if [[ $(docker info --format '{{json .SecurityOptions}}') == *name=rootless* ]]; then
     runtime_user=0:0
@@ -149,7 +181,18 @@ timeout "$budget" docker run --rm --name "$project-target" --network host --read
     --env OLLAMA_URL --env QDRANT_PORT \
     --mount "type=bind,source=$input,target=/input.json,readonly" \
     --mount "type=bind,source=$scratch/output,target=/output" \
-    "$(<"$scratch/image")" /input.json --trace-output /output/trace.json || target_status=$?
+    "${worker_mount[@]}" \
+    "$(<"$scratch/image")" /input.json --trace-output /output/trace.json "${worker_args[@]}" || target_status=$?
+
+# The sandbox belongs to the task. End it before keeping the Workbench open.
+if [[ -n "$worker_pid" ]]; then
+    kill "$worker_pid" 2>/dev/null || true
+    wait "$worker_pid" 2>/dev/null || true
+    worker_pid=
+    if [[ $(docker container inspect --format '{{.State.Running}}' "$project-shell" 2>/dev/null) == true ]]; then
+        docker rm --force "$project-shell" >/dev/null
+    fi
+fi
 
 trace_status=0
 if [[ -n "$trace_output" && ( "$target_status" -eq 0 || -f "$scratch/output/trace.json" ) ]]; then

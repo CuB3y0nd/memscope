@@ -179,6 +179,24 @@ def main() -> None:
     print(
         f"Verified recall position {position} against its original write and model context."
     )
+    tool_results = trace.get("tool_results", [])
+    if tool_results:
+        submitted = {
+            (result["call_id"], result["content"])
+            for request in trace.get("model_requests", [])
+            for result in request["tool_results"]
+            if result["call_id"] is not None
+        }
+        if any(
+            (result["call_id"], result["content"]) not in submitted
+            for result in tool_results
+        ):
+            raise SystemExit(
+                "A Worker receipt could not be verified in the model requests."
+            )
+        print(
+            f"Verified {len(tool_results)} Worker receipts in subsequent model requests."
+        )
     print(json.dumps(trace["output"]))
 
 

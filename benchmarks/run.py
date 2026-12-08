@@ -21,6 +21,12 @@ def main() -> None:
     )
     parser.add_argument("--backend", choices=("mem0",), default="mem0")
     parser.add_argument(
+        "--mode",
+        choices=("direct", "tools"),
+        default="direct",
+        help="Run the direct answer control or enable isolated Bash.",
+    )
+    parser.add_argument(
         "--dataset", type=Path, help="Path to the pinned local dataset file."
     )
     parser.add_argument("--task", help="Original task key from the manifest.")
@@ -70,6 +76,7 @@ def main() -> None:
                 str(prepared.input),
                 str(prepared.provenance),
                 str(manifest.timeout_seconds),
+                args.mode,
             ]
             if args.trace_output:
                 command.append(str(args.trace_output.resolve()))

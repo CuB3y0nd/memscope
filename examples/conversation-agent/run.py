@@ -23,8 +23,10 @@ def run(
     database: Path,
     task: TaskInput,
     history: History,
+    *,
+    worker: Path | None = None,
 ) -> dict[str, object]:
-    """Run the native extraction, recall, and model request once."""
+    """Run the native extraction, recall, and selected answer mode for one task."""
     ollama = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
     session_id = f"question-{uuid.uuid4().hex}"
     backend_source = os.environ["MEMSCOPE_SOURCE_ID"]
@@ -68,6 +70,7 @@ def run(
             selected["text"] if selected else None,
             on_context=capture_context,
             question_date=question_date,
+            worker=worker,
         )
         output = reply.output.model_dump()
         capture.record_result(reply.model, output)
@@ -92,6 +95,9 @@ def run(
             "extraction_model": EXTRACTION_MODEL,
             "embedding_model": EMBEDDING_MODEL,
             "answer_model": reply.model,
+            "langchain": version("langchain"),
+            "langchain_ollama": version("langchain-ollama"),
+            "mode": "tools" if worker is not None else "direct",
             "observation_date_policy": "source_session_date_if_available",
             "profile": PROFILE,
         },
@@ -102,6 +108,8 @@ def run(
         }
         if selected is not None and reply.fragment == selected["text"]
         else None,
+        "model_requests": reply.requests,
+        "tool_results": reply.tool_results,
         "output": output,
     }
 
@@ -112,6 +120,9 @@ def main() -> None:
     parser.add_argument("target", type=Path, help="Prepared input for one task.")
     parser.add_argument(
         "--trace-output", type=Path, help="Save the local observation trace."
+    )
+    parser.add_argument(
+        "--worker", type=Path, help="Enable Bash through this Worker socket."
     )
     args = parser.parse_args()
     history, task = read_workload(args.target)
@@ -124,7 +135,12 @@ def main() -> None:
     try:
         with TemporaryDirectory(prefix="memscope-replay-") as directory:
             trace = run(
-                backend, execution, Path(directory) / "history.sqlite", task, history
+                backend,
+                execution,
+                Path(directory) / "history.sqlite",
+                task,
+                history,
+                worker=args.worker,
             )
     finally:
         backend_delivered = backend.close()

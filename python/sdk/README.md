@@ -25,7 +25,7 @@ capture_id = backend.record_write(
 )
 ```
 
-Delivery runs on a bounded background worker. A returned capture ID identifies the queued observation. Close both collectors and check delivery at application shutdown after producers have stopped. Keep the native operation's arguments, return value, and exception path intact. The reference adapter calls `record_write()` with the Qdrant point already present in a confirmed write. [Reference adapter](../../examples/conversation-agent/replay/writes.py) · [LangChain with Qdrant and SQLite](../../tests/integration/langchain/README.md)
+Delivery runs on a bounded background worker. A returned capture ID identifies the queued observation. Close both collectors and check delivery at application shutdown after producers have stopped. Keep the native operation's arguments, return value, and exception path intact. The reference adapter calls `record_write()` with the Qdrant point already present in a confirmed write. [Reference adapter](../../examples/conversation-agent/replay/writes.py) · [LangChain and PydanticAI compatibility checks](../../tests/integration/frameworks/README.md)
 
 `record_write()` accepts textual memory records from any adapter that can confirm a native write. When you add an adapter, verify the backend's commit receipt, native identity, and available fields.
 
