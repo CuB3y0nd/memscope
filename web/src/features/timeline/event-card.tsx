@@ -1,4 +1,5 @@
 import { EventLink, RunLink, VersionLink } from "../../ui/evidence-links";
+import { TaskResultDetails } from "../../ui/task-result-details";
 import type { Event } from "./schema";
 
 function Session({ value }: { value: string | null }) {
@@ -77,19 +78,12 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
           {payload.fragment ?? "No context fragment was captured."}
         </p>
       )}
-      {detail && payload.kind === "task_result" && (
-        <>
-          <pre className="memory-text">
-            <code>{JSON.stringify(payload.output, null, 2)}</code>
-          </pre>
-          <dl className="evidence">
-            <div>
-              <dt>Recorded model</dt>
-              <dd>{payload.model}</dd>
-            </div>
-          </dl>
-        </>
-      )}
+      {payload.kind === "task_result" &&
+        (detail ? (
+          <TaskResultDetails result={payload} />
+        ) : (
+          <p className="capitalize">{payload.outcome}</p>
+        ))}
     </article>
   );
 }

@@ -283,12 +283,15 @@ fn valid(event: &Observation) -> bool {
                 run_id,
                 model,
                 output,
+                ..
             } => {
                 id(run_id)
                     && event.session_id.is_some()
-                    && text(model, 128)
-                    && serde_json::to_vec(output)
-                        .is_ok_and(|value| value.len() <= MAX_CAPTURED_CONTENT_BYTES)
+                    && model.as_deref().is_none_or(|value| text(value, 128))
+                    && output.as_ref().is_none_or(|value| {
+                        serde_json::to_vec(value)
+                            .is_ok_and(|bytes| bytes.len() <= MAX_CAPTURED_CONTENT_BYTES)
+                    })
             }
         }
 }

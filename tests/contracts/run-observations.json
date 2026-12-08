@@ -25,7 +25,30 @@
         "model": "gemma4:e4b-it-qat",
         "output": {
           "region": "west"
-        }
+        },
+        "outcome": "completed"
+      }
+    },
+    {
+      "event_id": "61d7adf0-6c24-4488-9279-000000000001",
+      "session_id": "failed-session",
+      "payload": {
+        "kind": "task_result",
+        "run_id": "76f73212-b788-4d6c-8453-000000000001",
+        "outcome": "failed",
+        "model": null,
+        "output": null
+      }
+    },
+    {
+      "event_id": "61d7adf0-6c24-4488-9279-000000000002",
+      "session_id": "cancelled-session",
+      "payload": {
+        "kind": "task_result",
+        "run_id": "76f73212-b788-4d6c-8453-000000000002",
+        "outcome": "cancelled",
+        "model": null,
+        "output": null
       }
     }
   ]

@@ -40,7 +40,7 @@ def fixed_history():
 
     write, recall, gap = json.loads(FIXTURE.read_text())["events"]
     recall["payload"]["hits"].append(copy.deepcopy(recall["payload"]["hits"][0]))
-    context, result = json.loads(
+    context, result, *_ = json.loads(
         FIXTURE.with_name("run-observations.json").read_text()
     )["events"]
     assert [r["position"] for r in submit([gap, recall])] == ["1", "2"]

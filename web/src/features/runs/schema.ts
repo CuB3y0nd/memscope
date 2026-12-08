@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { taskOutput } from "../../journal/schema";
+import { taskResult } from "../../journal/schema";
 
 /** Wire schema for one run and its captured evidence. */
 export const runEvidence = z.object({
@@ -20,13 +20,7 @@ export const runEvidence = z.object({
         .nullable(),
     })
     .nullable(),
-  result: z
-    .object({
-      event_id: z.string(),
-      model: z.string(),
-      output: taskOutput,
-    })
-    .nullable(),
+  result: taskResult.extend({ event_id: z.string() }).nullable(),
 });
 
 /** A validated run with optional context and result evidence. */

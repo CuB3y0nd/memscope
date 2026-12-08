@@ -60,15 +60,29 @@ pub enum ObservationEvent {
         /// Recall slot reported by the producer, pending Journal verification.
         retrieval: Option<RecallSlot>,
     },
-    /// Structured output captured at the task result boundary.
+    /// Outcome and any output observed at the task termination boundary.
     TaskResult {
         /// Task identity within the Target execution scope.
         run_id: String,
-        /// Model identifier captured by the producer.
-        model: String,
-        /// Structured output observed in the response.
-        output: TaskOutput,
+        /// How the application observed the task end.
+        outcome: TaskOutcome,
+        /// Model identifier, when observed at the result boundary.
+        model: Option<String>,
+        /// Structured output captured at that boundary, if available.
+        output: Option<TaskOutput>,
     },
+}
+
+/// Observed termination of an application task.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskOutcome {
+    /// The task ended normally. Correctness is assessed independently.
+    Completed,
+    /// The task ended with an observed failure.
+    Failed,
+    /// The task ended after observed cancellation.
+    Cancelled,
 }
 
 /// Reported times for the native record observed in one write.

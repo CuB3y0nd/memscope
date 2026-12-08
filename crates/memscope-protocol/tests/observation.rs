@@ -35,3 +35,17 @@ fn task_output_preserves_target_fields_and_requires_an_object() {
     batch["events"][1]["payload"]["output"] = json!(["unstructured"]);
     assert!(serde_json::from_value::<EventBatch>(batch).is_err());
 }
+
+#[test]
+fn task_result_requires_an_observed_outcome() {
+    let source = include_str!("../../../tests/contracts/run-observations.json");
+    let mut batch: Value = serde_json::from_str(source).expect("valid fixture");
+    batch["events"][1]["payload"]["outcome"] = json!("unknown");
+    assert!(serde_json::from_value::<EventBatch>(batch.clone()).is_err());
+
+    batch["events"][1]["payload"]
+        .as_object_mut()
+        .expect("object payload")
+        .remove("outcome");
+    assert!(serde_json::from_value::<EventBatch>(batch).is_err());
+}

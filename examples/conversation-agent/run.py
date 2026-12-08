@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import uuid
+from contextlib import suppress
 from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -32,48 +33,60 @@ def run(
     backend_source = os.environ["MEMSCOPE_SOURCE_ID"]
     execution_source = os.environ["MEMSCOPE_EXECUTION_SOURCE_ID"]
     capture = TaskCapture(execution, session_id)
-    question_date = (
-        source_datetime(task.original_time).date() if task.original_time else None
-    )
-    with open_store(database, ollama, int(os.environ.get("QDRANT_PORT", "6333"))) as (
-        store,
-        collection,
-    ):
-        writes, added = ingest(store, collection, history, backend)
-        hits = recall(store, history.history_id, task.question, writes)
-        retrieval = backend.record_recall(
-            task.question, hits, session_id=session_id, run_id=capture.run_id
+    try:
+        question_date = (
+            source_datetime(task.original_time).date() if task.original_time else None
         )
-        selected = hits[0] if hits else None
-        slot: RecallSlot | None = (
-            {
-                "source_id": backend_source,
-                "event_id": retrieval,
-                "position": 0,
-                "native_id": selected["native_id"],
-            }
-            if retrieval is not None and selected is not None
-            else None
-        )
-
-        def capture_context(fragment: str | None) -> None:
-            capture.record_context(
-                fragment,
-                origin=slot
-                if selected is not None and fragment == selected["text"]
-                else None,
+        with open_store(
+            database, ollama, int(os.environ.get("QDRANT_PORT", "6333"))
+        ) as (
+            store,
+            collection,
+        ):
+            writes, added = ingest(store, collection, history, backend)
+            hits = recall(store, history.history_id, task.question, writes)
+            retrieval = backend.record_recall(
+                task.question, hits, session_id=session_id, run_id=capture.run_id
+            )
+            selected = hits[0] if hits else None
+            slot: RecallSlot | None = (
+                {
+                    "source_id": backend_source,
+                    "event_id": retrieval,
+                    "position": 0,
+                    "native_id": selected["native_id"],
+                }
+                if retrieval is not None and selected is not None
+                else None
             )
 
-        reply = answer_question(
-            ollama,
-            task.question,
-            selected["text"] if selected else None,
-            on_context=capture_context,
-            question_date=question_date,
-            worker=worker,
-        )
-        output = reply.output.model_dump()
-        capture.record_result(reply.model, output)
+            def capture_context(fragment: str | None) -> None:
+                capture.record_context(
+                    fragment,
+                    origin=slot
+                    if selected is not None and fragment == selected["text"]
+                    else None,
+                )
+
+            reply = answer_question(
+                ollama,
+                task.question,
+                selected["text"] if selected else None,
+                on_context=capture_context,
+                question_date=question_date,
+                worker=worker,
+            )
+            output = reply.output.model_dump()
+    except KeyboardInterrupt:
+        with suppress(Exception):
+            capture.record_result("cancelled")
+        raise
+    except Exception:
+        with suppress(Exception):
+            capture.record_result("failed")
+        raise
+    with suppress(Exception):
+        capture.record_result("completed", model=reply.model, output=output)
     print(
         f"Task {task.task_id}: {len(history.sessions)} history sessions, {added} native results, "
         f"{len(hits)} recall hits."

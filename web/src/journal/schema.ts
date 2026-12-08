@@ -7,7 +7,17 @@ export const journalPosition = z
   .refine((value) => value.length < 19 || value <= "9223372036854775807");
 
 /** Target-owned structured output displayed as recorded evidence. */
-export const taskOutput = z.record(z.string(), z.json());
+const taskOutput = z.record(z.string(), z.json());
+
+/** Task termination and the authorized fields captured with it. */
+export const taskResult = z.object({
+  outcome: z.enum(["completed", "failed", "cancelled"]),
+  model: z.string().nullable(),
+  output: taskOutput.nullable(),
+});
+
+/** Validated terminal evidence from the Journal. */
+export type TaskResult = z.infer<typeof taskResult>;
 
 /** Timestamps reported by the backend for the captured record. */
 export const nativeRecordTimes = z.object({

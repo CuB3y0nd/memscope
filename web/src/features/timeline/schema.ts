@@ -2,7 +2,7 @@ import { z } from "zod";
 import {
   journalPosition,
   nativeRecordTimes,
-  taskOutput,
+  taskResult,
 } from "../../journal/schema";
 import type { JournalPage } from "../../journal/use-pages";
 
@@ -32,11 +32,9 @@ const payload = z.discriminatedUnion("kind", [
     run_id: z.string(),
     fragment: z.string().nullable(),
   }),
-  z.object({
+  taskResult.extend({
     kind: z.literal("task_result"),
     run_id: z.string(),
-    model: z.string(),
-    output: taskOutput,
   }),
 ]);
 const event = z

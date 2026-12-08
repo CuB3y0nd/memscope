@@ -1,6 +1,6 @@
 //! Scoped reads of the context and result captured for a task.
 
-use memscope_protocol::{Observation, ObservationEvent, TaskOutput};
+use memscope_protocol::{Observation, ObservationEvent, TaskOutcome, TaskOutput};
 use serde::Serialize;
 use sqlx::Row;
 
@@ -18,7 +18,7 @@ pub struct RunEvidence {
     pub session_id: String,
     /// Captured model request evidence, if delivered.
     pub context: Option<RunContext>,
-    /// Structured model outcome, if delivered.
+    /// Captured task termination, if delivered.
     pub result: Option<RunResult>,
 }
 
@@ -46,15 +46,17 @@ pub struct VerifiedRecall {
     pub version_id: Option<String>,
 }
 
-/// Structured output captured from the task model.
+/// The observed task termination and available output.
 #[derive(Serialize)]
 pub struct RunResult {
-    /// Immutable event that captured the response.
+    /// Immutable event that captured the termination.
     pub event_id: String,
-    /// Model identifier reported by the capture producer.
-    pub model: String,
-    /// Structured output in the Target's own vocabulary.
-    pub output: TaskOutput,
+    /// Observed termination at the task boundary.
+    pub outcome: TaskOutcome,
+    /// Model identifier reported by the capture producer, when available.
+    pub model: Option<String>,
+    /// Structured output in the Target's vocabulary, when available.
+    pub output: Option<TaskOutput>,
 }
 
 /// A captured model request linked to the exact memory version it used.
@@ -143,9 +145,15 @@ impl Journal {
                         retrieval,
                     });
                 }
-                ObservationEvent::TaskResult { model, output, .. } => {
+                ObservationEvent::TaskResult {
+                    outcome,
+                    model,
+                    output,
+                    ..
+                } => {
                     evidence.result = Some(RunResult {
                         event_id,
+                        outcome,
                         model,
                         output,
                     });

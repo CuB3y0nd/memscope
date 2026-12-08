@@ -42,6 +42,8 @@ The replay uses available source session dates for extraction and the published 
 3. Select **Open recall** to see the native results in order. The Target sends the first returned hit to the model. Select **Open observed version** to inspect its historical text, original write, and recorded use.
 4. Press Ctrl+C in the launcher terminal to remove the temporary services and data. Ollama keeps the downloaded models.
 
+Run Inspector displays **Completed**, **Failed**, or **Cancelled** when the Journal receives a terminal observation. A completed replay can still produce an incorrect answer. When the task process stops before it can report, the Inspector shows an unknown outcome for any recorded run context.
+
 To use LoCoMo, pass `--manifest benchmarks/manifests/dev-locomo.json`. To save evidence locally, add `--trace-output TRACE_JSON`. To save the corresponding private answer labels, add `--evaluation-output EVALUATOR_DIR`. [Independent review](../../benchmarks/README.md#prepare-a-split-or-run-a-task)
 
 ## Run with isolated Bash

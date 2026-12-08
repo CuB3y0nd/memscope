@@ -122,13 +122,18 @@ class CollectorTests(unittest.TestCase):
         try:
             capture = TaskCapture(collector, "session")
             self.assertIsNotNone(capture.record_context("actual submitted fragment"))
-            self.assertIsNotNone(capture.record_result("model", {"answer": "observed"}))
+            self.assertIsNotNone(
+                capture.record_result(
+                    "completed", model="model", output={"answer": "observed"}
+                )
+            )
         finally:
             self.assertTrue(collector.close())
 
         context, output = [json.loads(body)["events"][0] for body in batches]
         self.assertEqual(context["session_id"], output["session_id"])
         self.assertEqual(context["payload"]["run_id"], output["payload"]["run_id"])
+        self.assertEqual(output["payload"]["outcome"], "completed")
         self.assertEqual(context["payload"]["fragment"], "actual submitted fragment")
         self.assertIsNone(context["payload"]["retrieval"])
 

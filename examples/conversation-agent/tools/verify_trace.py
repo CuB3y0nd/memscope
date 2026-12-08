@@ -174,7 +174,11 @@ def main() -> None:
         == write["observation"]["payload"]["text"]
     ):
         raise SystemExit("The outgoing fragment differs from the recorded memory text.")
-    if run["result"] is None or run["result"]["output"] != trace["output"]:
+    if (
+        run["result"] is None
+        or run["result"]["outcome"] != "completed"
+        or run["result"]["output"] != trace["output"]
+    ):
         raise SystemExit("The Journal could not verify the recorded answer.")
     print(
         f"Verified recall position {position} against its original write and model context."

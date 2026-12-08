@@ -76,8 +76,9 @@ test("recovers from a denied token and follows a recorded use to the original co
     page.getByRole("heading", { name: "Recorded model context" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Recorded task output" }),
+    page.getByRole("heading", { name: "Recorded task result" }),
   ).toBeVisible();
+  await expect(page.getByText("completed", { exact: true })).toBeVisible();
   await expect(
     page.getByText('"region": "west"', { exact: false }),
   ).toBeVisible();
@@ -108,6 +109,29 @@ test("recovers from a denied token and follows a recorded use to the original co
   await expect(
     page.getByRole("link", { name: "Model context recorded" }).first(),
   ).toBeVisible();
+});
+
+test("shows explicit failure and cancellation without a model or answer", async ({
+  page,
+}) => {
+  const { baseUrl, token } = journalCredentials();
+  for (const outcome of ["failed", "cancelled"] as const) {
+    const event = runObservations.events.find(
+      (item) => item.payload.outcome === outcome,
+    );
+    if (!event) throw new Error(`Missing ${outcome} task fixture`);
+    await page.goto(`${baseUrl}/#/runs/task-source/${event.payload.run_id}`);
+    const access = page.getByLabel("Workbench read token");
+    if (outcome === "failed") await enterToken(page, token);
+    await expect(access).toHaveCount(0);
+    await expect(page.getByText(outcome, { exact: true })).toBeVisible();
+    await expect(page.getByText("No task output was captured.")).toBeVisible();
+    await expect(page.getByText("Recorded model", { exact: true })).toHaveCount(
+      0,
+    );
+    await page.getByRole("link", { name: "Open task result event" }).click();
+    await expect(page.getByText(outcome, { exact: true })).toBeVisible();
+  }
 });
 
 test("mounts one current-state panel only on the version detail after navigation", async ({

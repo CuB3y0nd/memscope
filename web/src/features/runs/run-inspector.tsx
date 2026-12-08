@@ -1,7 +1,8 @@
 import { EventLink, VersionLink } from "../../ui/evidence-links";
+import { TaskResultDetails } from "../../ui/task-result-details";
 import type { RunEvidence } from "./schema";
 
-/** Show the context and structured output captured for a task. */
+/** Show the context and terminal evidence captured for a task. */
 export function RunInspector({ run }: { run: RunEvidence }) {
   const { context, result } = run;
   const retrieval = context?.retrieval;
@@ -72,29 +73,18 @@ export function RunInspector({ run }: { run: RunEvidence }) {
         )}
       </section>
       <section className="entry">
-        <h2>Recorded task output</h2>
+        <h2>Recorded task result</h2>
         {result ? (
           <>
-            <pre className="memory-text">
-              <code>{JSON.stringify(result.output, null, 2)}</code>
-            </pre>
-            <dl className="evidence">
-              <div>
-                <dt>Recorded model</dt>
-                <dd>{result.model}</dd>
-              </div>
-              <div>
-                <dt>Evidence</dt>
-                <dd>
-                  <EventLink source={run.source_id} id={result.event_id}>
-                    Open task result event
-                  </EventLink>
-                </dd>
-              </div>
-            </dl>
+            <TaskResultDetails result={result} />
+            <EventLink source={run.source_id} id={result.event_id}>
+              Open task result event
+            </EventLink>
           </>
         ) : (
-          <p role="status">No task output was captured.</p>
+          <p role="status">
+            Task outcome unknown. No terminal event was recorded.
+          </p>
         )}
       </section>
     </>

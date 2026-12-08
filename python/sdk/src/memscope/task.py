@@ -3,11 +3,14 @@
 import re
 import uuid
 from dataclasses import dataclass, field
+from typing import Literal
 
 from .collector import Collector, _bounded_text, _event_id
 from .evidence import RecallSlot
 
 _SOURCE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+type TaskOutcome = Literal["completed", "failed", "cancelled"]
 
 
 def _recall_slot(origin: RecallSlot | None) -> RecallSlot | None:
@@ -59,12 +62,26 @@ class TaskCapture:
             self.session_id,
         )
 
-    def record_result(self, model: str, output: dict[str, object]) -> str | None:
-        """Record the structured task result observed by the application."""
+    def record_result(
+        self,
+        outcome: TaskOutcome,
+        *,
+        model: str | None = None,
+        output: dict[str, object] | None = None,
+    ) -> str | None:
+        """Queue observed task termination and any authorized result fields."""
+        if type(outcome) is not str or outcome not in (
+            "completed",
+            "failed",
+            "cancelled",
+        ):
+            self.collector.record_gap()
+            return None
         return self.collector.offer(
             {
                 "kind": "task_result",
                 "run_id": self.run_id,
+                "outcome": outcome,
                 "model": model,
                 "output": output,
             },

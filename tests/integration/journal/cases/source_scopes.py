@@ -18,9 +18,9 @@ from journal_client import (
 def cross_source_origin():
     """Resolve late recall evidence within the task and its registered sources."""
     _, recall, _ = json.loads(FIXTURE.read_text())["events"]
-    context, _ = json.loads(FIXTURE.with_name("run-observations.json").read_text())[
+    context = json.loads(FIXTURE.with_name("run-observations.json").read_text())[
         "events"
-    ]
+    ][0]
     context["event_id"] = str(uuid.uuid4())
     recall["event_id"] = context["event_id"]
     recall["payload"]["hits"][0]["mutation_event_id"] = None

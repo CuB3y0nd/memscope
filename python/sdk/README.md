@@ -44,8 +44,10 @@ recall_id = backend.record_recall(
 # At the model client boundary
 task.record_context(submitted_fragment, origin=selected_slot)
 # After the task returns
-task.record_result(model_name, task_output)
+task.record_result("completed", model=model_name, output=task_output)
 ```
+
+Call `record_result("failed")` or `record_result("cancelled")` when the task boundary observes that outcome. Preserve the original exception or cancellation, and pass model or output evidence only when already available and authorized. A missing terminal observation leaves the outcome unknown. [Journal contract](../../docs/journal-contract.md#observation-fields)
 
 At the model client boundary, pass the actual submitted fragment and its explicitly mapped origin to `record_context()`. Build `selected_slot` with the backend `source_id`, the `event_id` returned by `record_recall()`, the zero-based `position`, and the selected `native_id`. Pass `None` when the origin is unavailable. The SDK preserves the fragment if the origin is malformed. Record the actual output at the existing result boundary. The Journal verifies the link within the same registered Target, task, and session. [Reference task implementation](../../examples/conversation-agent/run.py)
 

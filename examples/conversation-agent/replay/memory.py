@@ -65,7 +65,13 @@ def open_store(
     store = connect_store(history, ollama_url, qdrant_port, collection)
     try:
         yield store, collection
-    finally:
+    except BaseException as error:
+        try:
+            store.vector_store.client.delete_collection(collection)
+        except Exception:
+            error.add_note("The disposable Qdrant collection could not be removed.")
+        raise
+    else:
         store.vector_store.client.delete_collection(collection)
 
 

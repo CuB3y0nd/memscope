@@ -88,7 +88,7 @@ def smoke():
 def run_smoke():
     """Check task evidence, delayed bindings, and rejection of false provenance."""
     fixture = json.loads(FIXTURE.with_name("run-observations.json").read_text())
-    context, decision = fixture["events"]
+    context, decision, *terminal_results = fixture["events"]
     _, recall, _ = json.loads(FIXTURE.read_text())["events"]
     recall = recall_for(context, recall)
     version_id = captured_version(recall["payload"]["hits"][0]["mutation_event_id"])
@@ -126,6 +126,24 @@ def run_smoke():
         "version_id": version_id,
     }
     assert run["result"]["output"] == decision["payload"]["output"]
+    assert run["result"]["outcome"] == "completed"
+    for terminal in terminal_results:
+        result = terminal["payload"]
+        terminal_path = f"runs/{EXECUTION_SOURCE}/{result['run_id']}"
+        request("events", 401, token=INGEST_TOKEN, events=[terminal])
+        receipts = append([terminal])
+        assert append([terminal]) == receipts
+        observed = request(terminal_path, token=READ_TOKEN)
+        assert observed["context"] is None
+        assert observed["result"] == {
+            "event_id": terminal["event_id"],
+            "outcome": result["outcome"],
+            "model": None,
+            "output": None,
+        }
+        conflicting = copy.deepcopy(terminal)
+        conflicting["payload"]["outcome"] = "completed"
+        append([conflicting], 409)
     expanded = request("events?include_runs=true", token=READ_TOKEN)
     assert {"context_use", "task_result"} <= {
         event["observation"]["payload"]["kind"] for event in expanded
