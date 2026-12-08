@@ -16,6 +16,8 @@ Check the availability, permitted use, and required execution conditions of MemS
 
 A semantic fact update can produce a new native ID. Use native CRUD and small control fixtures for exact identity transitions, out-of-order events, replays, missing evidence, access, cancellation, and partial commits. Mark seeded-state interventions as controlled evidence. Select a demonstration from verified development runs and retain every frozen evaluation case, including failures.
 
+Use Benchmark failures as reproducible inputs for the memory failure modes in the MVP. Check the Target's native execution and actual model request before assigning a failure to memory. Assess how accurately MemScope locates each failure, how well the evidence supports the diagnosis, and whether an isolated repair passes independent abnormal and normal tasks. Keep the Benchmark input and scoring fixed for the reported configuration. Track answer scores separately from those debugger capabilities.
+
 ## Develop capture alongside the reference workflow
 
 Ship successive slices of the same Mem0 workflow under issue #3. Verify each slice with deterministic controls and one small live replay before expanding it.

@@ -4,6 +4,7 @@ Read and follow [CONTRIBUTING.md](CONTRIBUTING.md) before changing the repositor
 
 ## Project constraints
 
+- **MVP scope.** Use reproducible memory failures and normal controls to validate the debugger. Verify the Target's execution before attributing failures to memory. Assess diagnosis and repair separately from answer scores.
 - **Production observation.** Capture evidence at existing Target operation boundaries. Preserve native call counts, arguments, results, and exceptions. Queue evidence without waiting for ingestion or analysis. Serve debug queries from the Journal and its indexes.
 - **Experiments and repair.** Run active probes and validate repairs on isolated Target copies. For the MVP, apply patches only to independently authorized, quiescent demo instances after checking native preconditions.
 - **Evidence.** Use immutable references for historical observations. Distinguish observed facts, independent check results, and Analyst hypotheses. Mark insufficient evidence as inconclusive.
