@@ -1,4 +1,5 @@
 import { EventLink, RunLink, VersionLink } from "../../ui/evidence-links";
+import { RecallHits } from "../../ui/recall-hits";
 import { TaskIdentity } from "../../ui/task-identity";
 import { TaskInput } from "../../ui/task-input";
 import { TaskResultDetails } from "../../ui/task-result-details";
@@ -107,22 +108,12 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
       {payload.kind === "retrieval" && (
         <>
           <p className="memory-text">{payload.query}</p>
-          <ol className="my-2 list-decimal pl-6 [&>li]:wrap-anywhere [&>li]:py-1">
-            {payload.hits.map((hit, index) => {
-              const linked = item.recall_versions[index];
-              return (
-                <li key={index}>
-                  <div>{hit.text}</div>
-                  {linked ? (
-                    <VersionLink id={linked}>View memory</VersionLink>
-                  ) : (
-                    <small>Original version unverified</small>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-          {payload.hits.length === 0 && <p>No memories returned.</p>}
+          <RecallHits
+            hits={payload.hits.map(({ text }, index) => ({
+              text,
+              version_id: item.recall_versions[index] ?? null,
+            }))}
+          />
         </>
       )}
       {payload.kind === "capture_gap" && (

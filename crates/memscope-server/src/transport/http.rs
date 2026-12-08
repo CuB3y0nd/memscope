@@ -205,7 +205,7 @@ async fn event(
         .ok_or(Error::NotFound.into())
 }
 
-/// Return the observed entry, submitted context, and termination for one run.
+/// Return the observed entry, scoped recall, submitted context, and termination for one run.
 ///
 /// The path identifies the run in its Execution Hook source. The result
 /// carries null for each missing observation. A

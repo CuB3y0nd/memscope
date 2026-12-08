@@ -89,10 +89,59 @@ def cross_source_origin() -> None:
             token=READ_TOKEN,
         )
         assert observed["context"]["retrieval"] is None, case
+        searches = observed["recalls"]["searches"]
+        if case in ("different-task", "different-session"):
+            assert searches == [], case
+        else:
+            assert [search["event_id"] for search in searches] == [
+                hit["event_id"]
+            ], case
     print(
         "Source scope passed: role grants, late links, source-local event IDs, and task isolation."
     )
 
 
+def recall_search_limit() -> None:
+    """Bound Journal searches after filtering against a run's recorded session."""
+    _, template, _ = json.loads(FIXTURE.read_text())["events"]
+    run = str(uuid.uuid4())
+    session = "bounded-recall-session"
+    result = {
+        "event_id": str(uuid.uuid4()),
+        "session_id": session,
+        "payload": {
+            "kind": "task_result",
+            "run_id": run,
+            "outcome": "completed",
+            "model": None,
+            "output": None,
+        },
+    }
+    searches = [
+        {
+            "event_id": str(uuid.uuid4()),
+            "session_id": session,
+            "payload": {**template["payload"], "run_id": run, "hits": []},
+        }
+        for _ in range(6)
+    ]
+    different_session = {
+        **searches[-1],
+        "event_id": str(uuid.uuid4()),
+        "session_id": "different-session",
+    }
+    request("events", token=INGEST_TOKEN, events=[*searches, different_session])
+    path = f"runs/{EXECUTION_SOURCE}/{run}"
+    request(path, 404, token=READ_TOKEN)
+    request("events", token=EXECUTION_TOKEN, events=[result])
+    evidence = request(path, token=READ_TOKEN)
+    assert evidence["context"] is None
+    assert evidence["recalls"]["truncated"] is True
+    assert [item["event_id"] for item in evidence["recalls"]["searches"]] == [
+        event["event_id"] for event in reversed(searches[1:])
+    ]
+
+
 if __name__ == "__main__":
     cross_source_origin()
+    recall_search_limit()

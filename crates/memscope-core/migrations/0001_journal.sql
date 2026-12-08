@@ -39,6 +39,10 @@ CREATE UNIQUE INDEX journal_run_observation
     ON journal_events (source_id, run_id, (observation #>> '{payload,kind}'))
     WHERE observation #>> '{payload,kind}' IN ('task_started', 'context_use', 'task_result');
 
+CREATE INDEX journal_recall_searches_by_run
+    ON journal_events (source_id, run_id, (observation ->> 'session_id'), position DESC)
+    WHERE observation #>> '{payload,kind}' = 'retrieval';
+
 CREATE UNIQUE INDEX journal_operation
     ON journal_events (source_id, operation_id)
     WHERE observation #>> '{payload,kind}' = 'operation';

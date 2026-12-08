@@ -2,10 +2,11 @@ import { EventLink, VersionLink } from "../../ui/evidence-links";
 import { TaskIdentity } from "../../ui/task-identity";
 import { TaskInput } from "../../ui/task-input";
 import { TaskResultDetails } from "../../ui/task-result-details";
+import { RunRecalls } from "./run-recalls";
 import type { RunEvidence } from "./schema";
 
 /**
- * Show the entry, context, and terminal evidence captured for a task.
+ * Show the entry, recall, context, and terminal evidence captured for a task.
  *
  * Each can arrive independently. Preserve the distinction between an absent
  * observation, an observed failure, and an available recorded answer.
@@ -38,7 +39,7 @@ export function RunInspector({ run }: { run: RunEvidence }) {
           </div>
         </dl>
       </details>
-      <section className="entry">
+      <section aria-label="Recorded task input" className="entry">
         <h2>Recorded task input</h2>
         <TaskIdentity authentication={start?.authentication} />
         {start ? (
@@ -52,6 +53,7 @@ export function RunInspector({ run }: { run: RunEvidence }) {
           <p role="status">No task start was recorded.</p>
         )}
       </section>
+      <RunRecalls evidence={run.recalls} context={retrieval} />
       <section className="entry">
         <h2>Recorded model context</h2>
         {context?.fragment ? (

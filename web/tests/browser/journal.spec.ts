@@ -226,7 +226,9 @@ test("recovers from a denied token and follows a recorded use to the original co
     page.getByRole("heading", { name: "Recorded task input" }),
   ).toBeVisible();
   await expect(
-    page.getByText("Which region does the deployment use?", { exact: true }),
+    page
+      .getByRole("region", { name: "Recorded task input" })
+      .getByText("Which region does the deployment use?", { exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Recorded model context" }),
@@ -234,6 +236,32 @@ test("recovers from a denied token and follows a recorded use to the original co
   await expect(
     page.getByRole("heading", { name: "Recorded task result" }),
   ).toBeVisible();
+  const recall = page.getByRole("region", { name: "Recorded recall" });
+  const searches = recall.getByRole("article");
+  await expect(searches).toHaveCount(2);
+  const sentSearch = searches.first();
+  await expect(
+    sentSearch.getByText("Which region does the deployment use?", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  const slots = sentSearch.getByRole("listitem");
+  await expect(slots).toHaveCount(2);
+  for (const slot of await slots.all()) {
+    await expect(slot.getByText(write.payload.text)).toBeVisible();
+  }
+  await expect(slots.nth(0).getByText("Sent to the model")).toBeVisible();
+  await expect(slots.nth(1).getByText("Sent to the model")).toHaveCount(0);
+  await expect(
+    slots.nth(1).getByText("Original version unverified"),
+  ).toBeVisible();
+  await expect(recall.getByText("Sent to the model")).toHaveCount(1);
+  await sentSearch.getByRole("link", { name: "Open original recall" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Memory recalled" }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(recall).toBeVisible();
   await expect(page.getByText("completed", { exact: true })).toBeVisible();
   await expect(
     page.getByText('"region": "west"', { exact: false }),
@@ -293,6 +321,16 @@ test("shows explicit failure and cancellation without a model or answer", async 
     await expect(page.getByText(outcome, { exact: true })).toBeVisible();
     await expect(page.getByText("No task start was recorded.")).toBeVisible();
     await expect(page.getByText("No task output was captured.")).toBeVisible();
+    const recall = page.getByRole("region", { name: "Recorded recall" });
+    await expect(
+      recall.getByText(
+        outcome === "failed"
+          ? "No recall was recorded for this run."
+          : "No memories returned.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(recall.getByText("Sent to the model")).toHaveCount(0);
     await expect(page.getByText("Recorded model", { exact: true })).toHaveCount(
       0,
     );

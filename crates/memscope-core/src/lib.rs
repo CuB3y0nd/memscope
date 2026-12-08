@@ -13,7 +13,8 @@ pub use capabilities::{BackendObservation, BackendProfile, RegisteredSources};
 pub use events::{DeletionHistory, EventPage, JournalEvent, OperationWrites, VersionPreview};
 pub use memories::{HeadUncertainty, ObservedHead, ObservedVersion, VerifiedSnapshot};
 pub use runs::{
-    MemoryUse, MemoryUsePage, RunContext, RunEvidence, RunResult, RunStart, VerifiedRecall,
+    MemoryUse, MemoryUsePage, RecordedRecall, RecordedRecallHit, RunContext, RunEvidence,
+    RunRecalls, RunResult, RunStart, VerifiedRecall,
 };
 pub use snapshots::{SnapshotError, import_snapshot};
 pub use sources::{AuthenticationAuthority, CaptureSource, CaptureSources};

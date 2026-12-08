@@ -26,12 +26,16 @@ describe("Journal read contracts", () => {
       start: null,
       context: null,
       result: null,
+      recalls: { searches: [], truncated: false },
     };
     expect(runEvidence.parse(run)).toEqual(run);
     expect(runEvidence.safeParse({ ...run, context: undefined }).success).toBe(
       false,
     );
     expect(runEvidence.safeParse({ ...run, start: undefined }).success).toBe(
+      false,
+    );
+    expect(runEvidence.safeParse({ ...run, recalls: undefined }).success).toBe(
       false,
     );
   });
@@ -50,6 +54,7 @@ describe("Journal read contracts", () => {
       start: null,
       context: { event_id: "request", fragment: "observed", retrieval },
       result: null,
+      recalls: { searches: [], truncated: false },
     };
     expect(runEvidence.parse(run).context?.retrieval).toEqual(retrieval);
     expect(

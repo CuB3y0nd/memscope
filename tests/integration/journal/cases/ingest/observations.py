@@ -111,6 +111,7 @@ def run_smoke() -> None:
     fixture = json.loads(FIXTURE.with_name("run-observations.json").read_text())
     context, decision, *terminal_results = fixture["events"]
     _, recall, _ = json.loads(FIXTURE.read_text())["events"]
+    original_recall = recall["event_id"]
     recall = recall_for(context, recall)
     version_id = captured_version(
         recall["payload"]["hits"][0]["mutation_event_id"]
@@ -130,6 +131,9 @@ def run_smoke() -> None:
     assert append([context]) == context_receipt
     partial = request(path, token=READ_TOKEN)
     assert partial["context"]["retrieval"] is None and partial["result"] is None
+    assert [
+        search["event_id"] for search in partial["recalls"]["searches"]
+    ] == [original_recall]
     assert partial["context"]["fragment"] == context["payload"]["fragment"]
     assert request(uses_path, token=READ_TOKEN) == []
 
@@ -144,6 +148,29 @@ def run_smoke() -> None:
     append([oversized], 400)
     append([decision])
     run = request(path, token=READ_TOKEN)
+    assert run["recalls"] == {
+        "searches": [
+            {
+                "source_id": SOURCE_ID,
+                "event_id": event_id,
+                "query": recall["payload"]["query"],
+                "hits": [
+                    {
+                        "native_id": hit["native_id"],
+                        "text": hit["text"],
+                        "version_id": version,
+                    }
+                    for hit, version in zip(
+                        recall["payload"]["hits"],
+                        [version_id, None],
+                        strict=True,
+                    )
+                ],
+            }
+            for event_id in (recall["event_id"], original_recall)
+        ],
+        "truncated": False,
+    }
     assert run["context"]["retrieval"] == {
         "source_id": SOURCE_ID,
         "event_id": recall["event_id"],
@@ -158,8 +185,33 @@ def run_smoke() -> None:
         request("events", 401, token=INGEST_TOKEN, events=[terminal])
         receipts = append([terminal])
         assert append([terminal]) == receipts
+        empty_search = None
+        if result["outcome"] == "cancelled":
+            empty_search = {
+                "event_id": str(uuid.uuid4()),
+                "session_id": terminal["session_id"],
+                "payload": {
+                    **recall["payload"],
+                    "run_id": result["run_id"],
+                    "hits": [],
+                },
+            }
+            request("events", token=INGEST_TOKEN, events=[empty_search])
         observed = request(terminal_path, token=READ_TOKEN)
         assert observed["context"] is None
+        assert observed["recalls"] == {
+            "truncated": False,
+            "searches": [
+                {
+                    "source_id": SOURCE_ID,
+                    "event_id": empty_search["event_id"],
+                    "query": empty_search["payload"]["query"],
+                    "hits": [],
+                }
+            ]
+            if empty_search
+            else [],
+        }
         assert observed["result"] == {
             "event_id": terminal["event_id"],
             "outcome": result["outcome"],

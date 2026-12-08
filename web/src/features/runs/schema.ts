@@ -32,6 +32,27 @@ export const runEvidence = z.object({
     })
     .nullable(),
   result: taskResult.extend({ event_id: z.string() }).nullable(),
+  recalls: z.object({
+    searches: z
+      .array(
+        z.object({
+          source_id: z.string(),
+          event_id: z.string(),
+          query: z.string(),
+          hits: z
+            .array(
+              z.object({
+                native_id: z.string(),
+                text: z.string(),
+                version_id: z.string().nullable(),
+              }),
+            )
+            .max(20),
+        }),
+      )
+      .max(5),
+    truncated: z.boolean(),
+  }),
 });
 
 /** A validated run with optional entry, context, and result evidence. */
