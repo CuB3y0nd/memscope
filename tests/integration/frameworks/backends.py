@@ -1,4 +1,4 @@
-"""Disposable text memory backends used by the LangChain contract test."""
+"""Disposable Qdrant and SQLite stores for the SDK compatibility tests."""
 
 import sqlite3
 from collections.abc import Callable, Iterator

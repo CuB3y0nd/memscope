@@ -1,4 +1,4 @@
-"""Compare framework tool loops across native memory backends."""
+"""Verify that SDK capture preserves native behavior in both framework integrations."""
 
 import json
 import sqlite3
