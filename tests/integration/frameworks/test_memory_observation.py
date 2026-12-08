@@ -2,165 +2,27 @@
 
 import json
 import sqlite3
-from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
 from typing import Literal
 
 import pytest
+from adapters import langchain_agent, pydantic_agent
+from application import BODY, NOTE_ID, QUERY, AppContext
 from backends import Notes, qdrant_notes, sqlite_notes
-from langchain.agents import create_agent
-from langchain.messages import AIMessage, HumanMessage, ToolCall, ToolMessage
-from langchain.tools import ToolRuntime, tool
-from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from memscope import Collector, RecallHit
-from pydantic_ai import Agent, RunContext
-from pydantic_ai.messages import (
-    ModelMessage,
-    ModelResponse,
-    TextPart,
-    ToolCallPart,
-    ToolReturnPart,
-)
-from pydantic_ai.models.function import AgentInfo, FunctionModel
-
-NOTE_ID = 7
-BODY = "Send notifications by email."
-QUERY = "notifications"
+from memscope import Collector
 
 
-class ToolCallingModel(GenericFakeChatModel):
-    """Choose one fixed tool call and answer without invoking a provider."""
-
-    def bind_tools(
-        self,
-        tools: Sequence[object],
-        *,
-        tool_choice: str | None = None,
-        **kwargs: object,
-    ) -> ToolCallingModel:
-        """Keep the scripted responses when LangChain configures tools."""
-        return self
-
-
-@dataclass(frozen=True)
-class AppContext:
-    """Existing application dependencies passed in the framework context."""
-
-    notes: Notes
-    framework: Literal["langchain", "pydantic"]
-    session_id: str
-    collector: Collector | None = None
-
-
-def save(app: AppContext, note_id: int, body: str) -> str:
-    """Observe the actual application write after it commits."""
-    committed = app.notes.save(note_id, body)
-    if app.collector is not None:
-        app.collector.record_write(str(note_id), committed, session_id=app.session_id)
-    return f"Saved note {note_id}."
-
-
-def search(app: AppContext, query: str) -> str:
-    """Observe the application recall result without another native read."""
-    returned = app.notes.recall(query)
-    if app.collector is not None:
-        hits: list[RecallHit] = [
-            {"native_id": str(note_id), "text": body, "mutation_event_id": None}
-            for note_id, body in returned
-        ]
-        app.collector.record_recall(query, hits, session_id=app.session_id)
-    return "\n".join(body for _, body in returned)
-
-
-@tool
-def save_note(note_id: int, body: str, runtime: ToolRuntime[AppContext]) -> str:
-    """Save a text note."""
-    return save(runtime.context, note_id, body)
-
-
-@tool
-def find_notes(query: str, runtime: ToolRuntime[AppContext]) -> str:
-    """Find notes that match a query."""
-    return search(runtime.context, query)
-
-
-def langchain(context: AppContext, *, read: bool) -> tuple[str, str]:
-    """Drive the real LangChain loop with a fixed model response."""
-    selected = find_notes if read else save_note
-    chat = ToolCallingModel(
-        messages=iter(
-            [
-                AIMessage(
-                    content="",
-                    tool_calls=[
-                        ToolCall(
-                            id="call",
-                            name=selected.name,
-                            args={"query": QUERY}
-                            if read
-                            else {"note_id": NOTE_ID, "body": BODY},
-                        )
-                    ],
-                ),
-                AIMessage(content="Done." if read else "Saved."),
-            ]
-        )
-    )
-    agent = create_agent(chat, tools=[selected], context_schema=AppContext)
-    result = agent.invoke(
-        {"messages": [HumanMessage(content="Save my preference.")]}, context=context
-    )
-    [reply] = [
-        message for message in result["messages"] if isinstance(message, ToolMessage)
-    ]
-    assert reply.tool_call_id == "call"
-    return reply.text, result["messages"][-1].text
-
-
-def pydantic(context: AppContext, *, read: bool) -> tuple[str, str]:
-    """Drive the real PydanticAI loop through the same application boundary."""
-
-    def model(messages: list[ModelMessage], _: AgentInfo) -> ModelResponse:
-        if any(isinstance(part, ToolReturnPart) for part in messages[-1].parts):
-            return ModelResponse(parts=[TextPart("Done." if read else "Saved.")])
-        return ModelResponse(
-            parts=[
-                ToolCallPart("find_notes", {"query": QUERY}, "call")
-                if read
-                else ToolCallPart(
-                    "save_note", {"note_id": NOTE_ID, "body": BODY}, "call"
-                )
-            ]
-        )
-
-    agent = Agent(FunctionModel(model), deps_type=AppContext)
-
-    @agent.tool
-    def save_note(ctx: RunContext[AppContext], note_id: int, body: str) -> str:
-        return save(ctx.deps, note_id, body)
-
-    @agent.tool
-    def find_notes(ctx: RunContext[AppContext], query: str) -> str:
-        return search(ctx.deps, query)
-
-    result = agent.run_sync("Save my preference.", deps=context)
-    [reply] = [
-        part
-        for message in result.all_messages()
-        for part in message.parts
-        if isinstance(part, ToolReturnPart)
-    ]
-    assert reply.tool_call_id == "call"
-    assert isinstance(reply.content, str)
-    return reply.content, result.output
-
-
-def invoke(context: AppContext, *, read: bool = False) -> tuple[str, str]:
+def invoke(
+    framework: Literal["langchain", "pydantic"],
+    context: AppContext,
+    *,
+    read: bool = False,
+) -> tuple[str, str]:
     """Return the actual tool result and final framework output."""
-    run = langchain if context.framework == "langchain" else pydantic
-    return run(context, read=read)
+    if framework == "langchain":
+        return langchain_agent.run(context, read=read)
+    return pydantic_agent.run(context, read=read)
 
 
 @pytest.fixture(autouse=True)
@@ -185,7 +47,7 @@ def test_write_capture_keeps_agent_behavior_with_blocked_delivery(
     """Return the same result and perform the same native work under backpressure."""
     open_notes = qdrant_notes if framework == "langchain" else sqlite_notes
     with open_notes(tmp_path / "baseline", reject=False) as baseline:
-        expected_output = invoke(AppContext(baseline, framework, "session"))
+        expected_output = invoke(framework, AppContext(baseline, "session"))
         expected_calls = baseline.calls()
         expected_state = baseline.read_all()
     assert expected_output == ("Saved note 7.", "Saved.")
@@ -214,7 +76,7 @@ def test_write_capture_keeps_agent_behavior_with_blocked_delivery(
     try:
         with open_notes(tmp_path / "observed", reject=False) as observed:
             assert (
-                invoke(AppContext(observed, framework, "session", collector))
+                invoke(framework, AppContext(observed, "session", collector))
                 == expected_output
             )
             assert started.wait(timeout=5)
@@ -242,7 +104,7 @@ def rejected_write(
 ) -> tuple[type[Exception], str]:
     """Read the error at the real agent entry, with its native cause intact."""
     with pytest.raises((ValueError, sqlite3.IntegrityError)) as raised:
-        invoke(AppContext(notes, framework, "session", collector))
+        invoke(framework, AppContext(notes, "session", collector))
     return type(raised.value), str(raised.value)
 
 
@@ -293,7 +155,7 @@ def test_recall_capture_uses_only_the_original_backend_call(
     with open_notes(tmp_path / "baseline", reject=False) as baseline:
         baseline.save(NOTE_ID, BODY)
         offset = len(baseline.calls())
-        output = invoke(AppContext(baseline, framework, "session"), read=True)
+        output = invoke(framework, AppContext(baseline, "session"), read=True)
         expected_calls = baseline.calls()[offset:]
         if baseline.read_count is not None:
             assert baseline.read_count() == 1
@@ -319,7 +181,7 @@ def test_recall_capture_uses_only_the_original_backend_call(
             observed.save(NOTE_ID, BODY)
             offset = len(observed.calls())
             assert (
-                invoke(AppContext(observed, framework, "session", collector), read=True)
+                invoke(framework, AppContext(observed, "session", collector), read=True)
                 == output
             )
             assert observed.calls()[offset:] == expected_calls
