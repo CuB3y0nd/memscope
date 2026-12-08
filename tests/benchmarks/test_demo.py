@@ -51,7 +51,12 @@ esac
     *" config "*) printf '%s\n' '{"x-demo":{"port":5700,"ollama_url":"http://127.0.0.1:11434"}}' ;;
     *" port postgres "*) printf '%s\n' '127.0.0.1:55432' ;;
     *" port qdrant "*) printf '%s\n' '127.0.0.1:56333' ;;
-    *" build --iidfile "*) printf '%s\n' 'fixture-image' > "$3" ;;
+    *" build --iidfile "*)
+        case " $* " in
+            *" --force-rm "*) printf '%s\n' 'fixture-image' > "$3" ;;
+            *) exit 3 ;;
+        esac
+        ;;
     *" down --volumes "*) touch "$TEST_DIRECTORY/cleaned-up"; exit "$TEST_COMPOSE_DOWN_STATUS" ;;
 esac
 """,
