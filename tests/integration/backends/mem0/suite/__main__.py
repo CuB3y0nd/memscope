@@ -18,6 +18,7 @@ from suite.extraction import probe_extraction
 from suite.reset import verify_reset
 from suite.retention import verify_retention
 from suite.snapshot import verify_snapshot
+from suite.update_evidence import verify_update_evidence
 
 
 def local_model_url(value: str) -> str:
@@ -158,6 +159,10 @@ def main() -> None:
         checks = lifecycle.run(
             store, args.stage, args.scratch / "identities.json"
         )
+        if args.stage == "update":
+            checks["version_transition"] = verify_update_evidence(
+                args.scratch, args.ollama_url, args.qdrant_port
+            )
 
     assert not blocked, f"Unexpected connection attempts: {blocked}"
     with args.report.open("x", encoding="utf-8") as report:
