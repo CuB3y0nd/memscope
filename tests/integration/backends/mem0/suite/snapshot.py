@@ -1,17 +1,20 @@
-"""Verify a quiescent Mem0 baseline and its restored copy."""
+"""Verify a quiescent Mem0 baseline and independent restored copies."""
 
 import hashlib
 import shutil
 import sqlite3
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import quote
 
 import httpx
 from qdrant_client import QdrantClient
 from qdrant_client.models import VectorStructOutput
 from replay.memory.store import Memory, connect_store, open_store, recall
+from replay.profile import PROFILE
 
 from benchmarks.inputs.json_fields import items, record
 from suite import lifecycle
@@ -24,6 +27,9 @@ from suite.vector_order import (
 _SCOPE = lifecycle.HISTORY
 _EARLY_TURN = "This message precedes the snapshot."
 _LATE_TURN = "This message follows the snapshot."
+_FIRST_COPY_TURN = "This turn belongs to the first restored copy."
+_SECOND_COPY_TURN = "This turn belongs to the second restored copy."
+_SECOND_COPY_MEMORY = "The deployment runs in the south region."
 
 
 @dataclass(frozen=True)
@@ -32,6 +38,20 @@ class _RecordState:
     vector: VectorStructOutput
     history: list[dict[str, object]]
     recent_messages: list[dict[str, object]]
+
+
+@dataclass(frozen=True)
+class _SnapshotFile:
+    path: Path
+    digest: str
+
+    def verify(self) -> None:
+        """Check the frozen file against its captured digest."""
+        assert _digest(self.path) == self.digest
+
+    def report(self) -> dict[str, str | int]:
+        """Describe the file checked by this native qualification."""
+        return {"sha256": self.digest, "byte_length": self.path.stat().st_size}
 
 
 def _read_state(store: Memory, native_id: str) -> _RecordState:
@@ -104,6 +124,58 @@ def _restore_vectors(
     assert record(response.json())["result"] is True
 
 
+@contextmanager
+def _restore_copy(
+    http: httpx.Client,
+    collection: str,
+    frozen_vectors: _SnapshotFile,
+    frozen_history: _SnapshotFile,
+    ollama_url: str,
+    qdrant_port: int,
+) -> Iterator[Memory]:
+    """Restore a fresh native collection and a byte-exact SQLite copy."""
+    frozen_vectors.verify()
+    frozen_history.verify()
+    _restore_vectors(
+        http, collection, frozen_vectors.path, frozen_vectors.digest
+    )
+    history = frozen_history.path.with_name(f"{collection}.sqlite")
+    with frozen_history.path.open("rb") as original, history.open("xb") as copy:
+        shutil.copyfileobj(original, copy)
+    assert _digest(history) == frozen_history.digest
+    with closing(
+        connect_store(history, ollama_url, qdrant_port, collection)
+    ) as store:
+        yield store
+
+
+class _FixtureEmbeddingClient:
+    """Serve a controlled vector at the model client's public boundary."""
+
+    def __init__(self, *, host: str) -> None:
+        """Accept the configured provider origin without opening a connection."""
+
+    def embed(self, *, model: str, input: str) -> dict[str, list[list[float]]]:
+        """Return a nearby but text-specific vector for native recall."""
+        assert model == PROFILE["embedding"]["tag"]
+        offset = hashlib.sha256(input.encode()).digest()[0] / 1024
+        vector = [1.0, offset] + [0.0] * (
+            PROFILE["embedding"]["dimensions"] - 2
+        )
+        return {"embeddings": [vector]}
+
+    def list(self) -> dict[str, list[dict[str, str]]]:
+        """Declare the one embedding model supported by this control."""
+        return {"models": [{"name": PROFILE["embedding"]["tag"]}]}
+
+
+def _assert_recall(store: Memory, native_id: str, expected: str) -> None:
+    hits = recall(store, _SCOPE, lifecycle.QUESTION, {})
+    assert [(hit["native_id"], hit["text"]) for hit in hits] == [
+        (native_id, expected)
+    ]
+
+
 def _update(store: Memory, native_id: str, text: str) -> int:
     with observe_receipts(store.vector_store.client, "upsert") as receipts:
         store.update(native_id, text=text)
@@ -119,8 +191,28 @@ def _update(store: Memory, native_id: str, text: str) -> int:
     return position
 
 
+def _write_copy(
+    store: Memory, native_id: str, memory: str, turn: str
+) -> tuple[int, _RecordState]:
+    """Apply and verify a copy's independent memory and session writes."""
+    position = _update(store, native_id, memory)
+    store.db.save_messages([{"role": "user", "content": turn}], _SCOPE)
+    state = _read_state(store, native_id)
+    assert state.payload["data"] == memory
+    assert state.history[-1]["new_memory"] == memory
+    assert [message["content"] for message in state.recent_messages] == [
+        _EARLY_TURN,
+        turn,
+    ]
+    return position, state
+
+
 def verify_snapshot(
-    scratch: Path, ollama_url: str, qdrant_port: int
+    scratch: Path,
+    ollama_url: str,
+    qdrant_port: int,
+    *,
+    fixture_embeddings: bool = False,
 ) -> dict[str, object]:
     """Qualify a paired native snapshot on a quiescent, single-writer instance.
 
@@ -128,16 +220,20 @@ def verify_snapshot(
         scratch: Isolated directory for source, backup, and restored files.
         ollama_url: Pinned local model endpoint.
         qdrant_port: Disposable native vector store port.
+        fixture_embeddings: Supply fixed-dimension local test vectors for a
+            storage-only check without accessing the model endpoint.
 
     Returns:
-        Evidence from restoring the exact pair, intentionally mismatching a
-        component, and recreating a collection. The control verifies content,
-        recall, and operation histories against the original source.
+        Evidence from restoring the exact pair twice, applying independent
+        writes, exposing a mismatched pair, and recreating a collection.
     """
     source_history = scratch / "snapshot-source.sqlite"
-    frozen_history = scratch / "snapshot-baseline.sqlite"
-    frozen_vectors = scratch / "snapshot-baseline.snapshot"
+    baseline_history_path = scratch / "snapshot-baseline.sqlite"
+    baseline_vectors_path = scratch / "snapshot-baseline.snapshot"
     with (
+        patch("mem0.embeddings.ollama.Client", _FixtureEmbeddingClient)
+        if fixture_embeddings
+        else nullcontext(),
         open_store(source_history, ollama_url, qdrant_port) as (
             source,
             collection,
@@ -153,6 +249,13 @@ def verify_snapshot(
         params = client.get_collection(collection).config.params
         assert params.shard_number == params.replication_factor == 1
         native_id = lifecycle.add_record(source, lifecycle.ORIGINAL, _SCOPE)
+        other_history_id = lifecycle.add_record(
+            source, lifecycle.ORIGINAL, lifecycle.OTHER_HISTORY
+        )
+        other_user_id = lifecycle.add_record(
+            source, lifecycle.ORIGINAL, _SCOPE, user_id=lifecycle.OTHER_HISTORY
+        )
+        assert len({native_id, other_history_id, other_user_id}) == 3
         source.db.save_messages(
             [{"role": "user", "content": _EARLY_TURN}], _SCOPE
         )
@@ -165,9 +268,14 @@ def verify_snapshot(
         ]
 
         # This disposable source has one synchronous writer, idle during both captures.
-        vector_digest = _save_vectors(client, http, collection, frozen_vectors)
-        _backup_history(source_history, frozen_history)
-        history_digest = _digest(frozen_history)
+        vector_digest = _save_vectors(
+            client, http, collection, baseline_vectors_path
+        )
+        _backup_history(source_history, baseline_history_path)
+        frozen_vectors = _SnapshotFile(baseline_vectors_path, vector_digest)
+        frozen_history = _SnapshotFile(
+            baseline_history_path, _digest(baseline_history_path)
+        )
         assert _read_state(source, native_id) == baseline
         assert (
             point_versions(client, collection, native_id)[0] == baseline_version
@@ -180,24 +288,40 @@ def verify_snapshot(
         )
         after_snapshot = _read_state(source, native_id)
 
-        copy_collection = f"{collection}_copy"
-        _restore_vectors(http, copy_collection, frozen_vectors, vector_digest)
-        restored_history = scratch / "snapshot-copy.sqlite"
-        shutil.copyfile(frozen_history, restored_history)
-        with closing(
-            connect_store(
-                restored_history, ollama_url, qdrant_port, copy_collection
-            )
-        ) as restored:
-            assert _read_state(restored, native_id) == baseline
-            hits = recall(restored, _SCOPE, lifecycle.QUESTION, {})
-            assert [(hit["native_id"], hit["text"]) for hit in hits] == [
-                (native_id, lifecycle.ORIGINAL)
-            ]
-            original_on_copy, _ = point_versions(
-                restored.vector_store.client, copy_collection, native_id
-            )
-            assert original_on_copy == baseline_version
+        copy_collection = f"{collection}_first"
+        second_collection = f"{collection}_second"
+        with (
+            _restore_copy(
+                http,
+                copy_collection,
+                frozen_vectors,
+                frozen_history,
+                ollama_url,
+                qdrant_port,
+            ) as restored,
+            _restore_copy(
+                http,
+                second_collection,
+                frozen_vectors,
+                frozen_history,
+                ollama_url,
+                qdrant_port,
+            ) as second,
+        ):
+            for copy, copy_name in (
+                (restored, copy_collection),
+                (second, second_collection),
+            ):
+                assert _read_state(copy, native_id) == baseline
+                assert copy.vector_store.get(other_history_id) is not None
+                assert copy.vector_store.get(other_user_id) is not None
+                _assert_recall(copy, native_id, lifecycle.ORIGINAL)
+                assert (
+                    point_versions(
+                        copy.vector_store.client, copy_name, native_id
+                    )[0]
+                    == baseline_version
+                )
 
             mismatched_history = scratch / "snapshot-later.sqlite"
             _backup_history(source_history, mismatched_history)
@@ -215,14 +339,22 @@ def verify_snapshot(
                 != wrong_pair.payload["data"]
             )
 
-            restored_position = _update(restored, native_id, lifecycle.CONTROL)
-            updated_copy = _read_state(restored, native_id)
-            assert updated_copy.payload["data"] == lifecycle.CONTROL
-            assert updated_copy.history[-1]["new_memory"] == lifecycle.CONTROL
+            restored_position, updated_copy = _write_copy(
+                restored, native_id, lifecycle.CONTROL, _FIRST_COPY_TURN
+            )
+            assert _read_state(second, native_id) == baseline
+            _assert_recall(second, native_id, lifecycle.ORIGINAL)
+
+            second_position, _ = _write_copy(
+                second, native_id, _SECOND_COPY_MEMORY, _SECOND_COPY_TURN
+            )
+            assert _read_state(restored, native_id) == updated_copy
+            _assert_recall(restored, native_id, lifecycle.CONTROL)
+            _assert_recall(second, native_id, _SECOND_COPY_MEMORY)
             assert _read_state(source, native_id) == after_snapshot
 
-        assert _digest(frozen_vectors) == vector_digest
-        assert _digest(frozen_history) == history_digest
+        frozen_vectors.verify()
+        frozen_history.verify()
         source.reset()
         assert source.vector_store.collection_name == collection
         assert source.vector_store.get(native_id) is None
@@ -236,10 +368,19 @@ def verify_snapshot(
     return {
         "baseline_point_version": baseline_version,
         "source_update_position": source_position,
-        "restored_baseline_point_version": original_on_copy,
+        "restored_baseline_point_version": baseline_version,
         "restored_update_position": restored_position,
+        "second_restored_update_position": second_position,
         "same_name_recreated_write_position": recreated_position,
+        "embedding_source": "fixture" if fixture_embeddings else "ollama",
+        "artifacts": {
+            "qdrant": frozen_vectors.report(),
+            "sqlite": frozen_history.report(),
+        },
         "paired_native_readback_matched": True,
         "mismatched_sqlite_history_detected": True,
         "source_and_artifacts_unchanged_by_copy_update": True,
+        "restored_copies": 2,
+        "scoped_recall_verified_in_both_copies": True,
+        "copy_writes_and_recent_messages_isolated": True,
     }

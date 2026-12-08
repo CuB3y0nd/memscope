@@ -99,6 +99,11 @@ def main() -> None:
     parser.add_argument(
         "--input", type=Path, help="Prepared history and task input"
     )
+    parser.add_argument(
+        "--fixture-embeddings",
+        action="store_true",
+        help="Use controlled vectors for the native snapshot check.",
+    )
     parser.add_argument("--scratch", required=True, type=Path)
     parser.add_argument("--report", required=True, type=Path)
     parser.add_argument("--qdrant-port", required=True, type=int)
@@ -108,9 +113,14 @@ def main() -> None:
         parser.error(
             "--input is required for extraction and only accepted there"
         )
+    if args.fixture_embeddings and args.stage != "snapshot":
+        parser.error("--fixture-embeddings is only accepted for snapshot")
     ollama_port = urlsplit(args.ollama_url).port
     assert ollama_port is not None
-    blocked = restrict_connections({args.qdrant_port, ollama_port})
+    allowed_ports = {args.qdrant_port}
+    if not args.fixture_embeddings:
+        allowed_ports.add(ollama_port)
+    blocked = restrict_connections(allowed_ports)
 
     if args.input is not None:
         history, task = read_workload(args.input)
@@ -140,9 +150,13 @@ def main() -> None:
     elif args.stage == "retention":
         checks = verify_retention(args.scratch)
     elif args.stage == "snapshot":
-        verify_models(args.ollama_url)
+        if not args.fixture_embeddings:
+            verify_models(args.ollama_url)
         checks = verify_snapshot(
-            args.scratch, args.ollama_url, args.qdrant_port
+            args.scratch,
+            args.ollama_url,
+            args.qdrant_port,
+            fixture_embeddings=args.fixture_embeddings,
         )
     elif args.stage == "continuation":
         verify_models(args.ollama_url)

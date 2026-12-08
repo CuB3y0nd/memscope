@@ -4,18 +4,27 @@ set -euo pipefail
 umask 077
 
 usage() {
-    printf 'Usage: %s [--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]\n' "$0" >&2
+    printf 'Usage: %s [--snapshot | --extraction PREPARED_INPUT] [NEW_RESULTS_DIR]\n' "$0" >&2
     exit 2
 }
 
 extraction=()
-if [[ ${1:-} == --extraction ]]; then
-    (( $# >= 2 )) || usage
-    [[ -f $2 ]] || usage
-    extraction=(--input "$(realpath -- "$2")")
-    shift 2
-fi
+snapshot=false
+case ${1:-} in
+    --snapshot)
+        snapshot=true
+        shift
+        ;;
+    --extraction)
+        (( $# >= 2 )) || usage
+        [[ -f $2 ]] || usage
+        extraction=(--input "$(realpath -- "$2")")
+        shift 2
+        ;;
+    -*) usage ;;
+esac
 (( $# <= 1 )) || usage
+[[ ${1:-} != -* ]] || usage
 
 cd "$(dirname "$0")/../../../.."
 root=$PWD
@@ -74,6 +83,11 @@ wait_for_qdrant
 if (( ${#extraction[@]} )); then
     run_check extraction "${extraction[@]}"
     printf 'Mem0 extraction evidence saved in %s/extraction.json\n' "$results"
+    exit 0
+fi
+if [[ $snapshot == true ]]; then
+    run_check snapshot --fixture-embeddings
+    printf 'Native baseline restore evidence saved in %s/snapshot.json\n' "$results"
     exit 0
 fi
 run_check capture
