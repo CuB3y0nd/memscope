@@ -67,7 +67,7 @@ pub struct ObservedVersion {
     pub version_id: String,
     /// Native identity in the source.
     pub native_id: String,
-    /// Frozen text observed at the write boundary.
+    /// Frozen text from the version's write or snapshot observation.
     pub text: String,
     /// Source event that captured this version.
     pub captured_by: String,

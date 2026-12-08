@@ -31,7 +31,7 @@ pub struct JournalEvent {
     /// Confirmed writes available on an operation's detail.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operation_writes: Option<OperationWrites>,
-    /// Retained versions for the native identity named by a deletion.
+    /// Versions captured by writes for the native identity named by a deletion.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deletion_history: Option<DeletionHistory>,
     /// An immutable version per recall slot when its provenance is verified.
@@ -47,7 +47,7 @@ pub struct OperationWrites {
     pub truncated: bool,
 }
 
-/// Retained versions of a deleted identity at the Journal boundary.
+/// Retained write evidence for a deleted identity at the Journal boundary.
 #[derive(Serialize)]
 pub struct DeletionHistory {
     /// Versions in reverse Journal receipt order.
