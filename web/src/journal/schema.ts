@@ -1,5 +1,14 @@
 import { z } from "zod";
 
+/** Credential-free authentication evidence from the task start event. */
+export const taskAuthentication = z.object({
+  principal: z.object({ issuer: z.string(), subject: z.string() }),
+  method: z.string(),
+});
+
+/** Authentication details accepted from an authorized Execution Hook. */
+export type TaskAuthentication = z.infer<typeof taskAuthentication>;
+
 /**
  * A Journal receipt position within PostgreSQL's nonnegative bigint range.
  *

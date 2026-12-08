@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Callable
 from queue import Empty, Full, Queue
 
+from memscope.capture.authentication import AuthenticationFields
 from memscope.capture.evidence import (
     CapturedText,
     ExtractionInputs,
@@ -56,6 +57,7 @@ class Collector:
         session: str | None,
         *,
         operation_id: str | None = None,
+        authentication: AuthenticationFields | None = None,
     ) -> str | None:
         """Freeze a payload as one event and try to enqueue it without waiting.
 
@@ -63,6 +65,7 @@ class Collector:
             payload: Materialized JSON fields already validated by the caller.
             session: Application session identifier, if captured.
             operation_id: Source-local UUID of an observed native operation.
+            authentication: Bounded authentication evidence for a task start.
 
         Returns:
             The event ID if queued. Returns None and records a gap when
@@ -70,7 +73,9 @@ class Collector:
         """
         identity = str(uuid.uuid4())
         try:
-            batch = self._encode(identity, session, payload, operation_id)
+            batch = self._encode(
+                identity, session, payload, operation_id, authentication
+            )
             if len(batch) > 64 * 1024:
                 self.record_gap(session_id=session)
                 return None
@@ -332,6 +337,7 @@ class Collector:
         session: str | None,
         payload: dict[str, object],
         operation_id: str | None = None,
+        authentication: AuthenticationFields | None = None,
     ) -> bytes:
         """Serialize a batch once so retries reuse the same evidence identity."""
         event: dict[str, object] = {
@@ -341,6 +347,8 @@ class Collector:
         }
         if operation_id is not None:
             event["operation_id"] = operation_id
+        if authentication is not None:
+            event["authentication"] = authentication
         return json.dumps(
             {"schema_version": 1, "events": [event]}, ensure_ascii=False
         ).encode()

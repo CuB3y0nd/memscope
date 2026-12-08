@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from memscope.capture.authentication import authority_identifier
 from memscope.capture.collector import Collector
 from memscope.delivery import http_delivery
 
@@ -36,6 +37,18 @@ class BackendProfile:
 
 
 @dataclass(frozen=True)
+class AuthenticationAuthority:
+    """Deployment grant for one authentication boundary of an Execution Hook.
+
+    This describes what the Journal will admit. The application still obtains
+    each caller's identity from its own authenticated entry.
+    """
+
+    issuer: str
+    method: str
+
+
+@dataclass(frozen=True)
 class CaptureConfig:
     """Connect both roles to a Journal using one deployment-owned file."""
 
@@ -43,6 +56,7 @@ class CaptureConfig:
     backend: CaptureSource
     execution: CaptureSource
     backend_profile: BackendProfile | None = None
+    execution_authentication: AuthenticationAuthority | None = None
 
     @classmethod
     def load(cls, path: Path | None = None) -> CaptureConfig:
@@ -54,7 +68,7 @@ class CaptureConfig:
                 readable only by the service processes that use its grants.
 
         Returns:
-            The connection settings and optional approved adapter profile.
+            The connection settings and optional deployment qualifications.
 
         Raises:
             OSError: The deployment file cannot be read.
@@ -68,6 +82,7 @@ class CaptureConfig:
             "backend",
             "execution",
             "backend_profile",
+            "execution_authentication",
         }:
             raise ValueError("Invalid capture configuration")
         url = raw.get("journal_url")
@@ -99,11 +114,13 @@ class CaptureConfig:
                 "Capture roles require separate identities and credentials"
             )
         profile = raw.get("backend_profile")
+        authority = raw.get("execution_authentication")
         return cls(
             url,
             backend,
             execution,
             _profile(profile) if profile is not None else None,
+            _authority(authority) if authority is not None else None,
         )
 
     def connect(self) -> tuple[Collector, Collector]:
@@ -135,6 +152,15 @@ def _source(raw: object) -> CaptureSource:
         ):
             return CaptureSource(identity, token)
     raise ValueError("Invalid capture source")
+
+
+def _authority(raw: object) -> AuthenticationAuthority:
+    """Validate the deployment's bounded, credential-free authority metadata."""
+    if isinstance(raw, dict) and set(raw) == {"issuer", "method"}:
+        issuer, method = raw["issuer"], raw["method"]
+        if authority_identifier(issuer) and authority_identifier(method):
+            return AuthenticationAuthority(issuer, method)
+    raise ValueError("Invalid execution authentication authority")
 
 
 def _profile(raw: object) -> BackendProfile:

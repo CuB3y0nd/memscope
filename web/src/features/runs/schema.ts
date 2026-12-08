@@ -1,12 +1,22 @@
 import { z } from "zod";
-import { capturedText, taskResult } from "../../journal/schema";
+import {
+  capturedText,
+  taskAuthentication,
+  taskResult,
+} from "../../journal/schema";
 
 /** Wire schema for one run and its captured evidence. */
 export const runEvidence = z.object({
   source_id: z.string(),
   run_id: z.string(),
   session_id: z.string(),
-  start: z.object({ event_id: z.string(), input: capturedText }).nullable(),
+  start: z
+    .object({
+      event_id: z.string(),
+      input: capturedText,
+      authentication: taskAuthentication.optional(),
+    })
+    .nullable(),
   context: z
     .object({
       event_id: z.string(),

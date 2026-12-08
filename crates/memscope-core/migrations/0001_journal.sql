@@ -10,8 +10,12 @@ CREATE TABLE journal_sources (
     source_id text NOT NULL UNIQUE CHECK (source_id <> ''),
     native_write_scope text,
     native_write_lifecycle text,
+    authentication_issuer text,
+    authentication_method text,
     CHECK ((native_write_scope IS NULL AND native_write_lifecycle IS NULL)
-        OR (kind = 'backend' AND native_write_scope IS NOT NULL AND native_write_lifecycle IS NOT NULL))
+        OR (kind = 'backend' AND native_write_scope IS NOT NULL AND native_write_lifecycle IS NOT NULL)),
+    CHECK ((authentication_issuer IS NULL AND authentication_method IS NULL)
+        OR (kind = 'execution' AND authentication_issuer IS NOT NULL AND authentication_method IS NOT NULL))
 );
 
 CREATE TABLE journal_events (

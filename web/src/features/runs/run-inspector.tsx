@@ -1,4 +1,5 @@
 import { EventLink, VersionLink } from "../../ui/evidence-links";
+import { TaskIdentity } from "../../ui/task-identity";
 import { TaskInput } from "../../ui/task-input";
 import { TaskResultDetails } from "../../ui/task-result-details";
 import type { RunEvidence } from "./schema";
@@ -39,6 +40,7 @@ export function RunInspector({ run }: { run: RunEvidence }) {
       </details>
       <section className="entry">
         <h2>Recorded task input</h2>
+        <TaskIdentity authentication={start?.authentication} />
         {start ? (
           <>
             <TaskInput input={start.input} />

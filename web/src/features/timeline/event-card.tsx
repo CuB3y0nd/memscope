@@ -1,4 +1,5 @@
 import { EventLink, RunLink, VersionLink } from "../../ui/evidence-links";
+import { TaskIdentity } from "../../ui/task-identity";
 import { TaskInput } from "../../ui/task-input";
 import { TaskResultDetails } from "../../ui/task-result-details";
 import { OperationDetails } from "./operation-details";
@@ -128,7 +129,12 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
         <p>{payload.dropped} observation(s) could not be delivered.</p>
       )}
       {payload.kind === "task_started" && (
-        <TaskInput input={payload.input} preview={!detail} />
+        <>
+          {detail && (
+            <TaskIdentity authentication={item.observation.authentication} />
+          )}
+          <TaskInput input={payload.input} preview={!detail} />
+        </>
       )}
       {payload.kind === "context_use" && (
         <div className="mt-2 border-s-2 border-indigo-300 ps-3">

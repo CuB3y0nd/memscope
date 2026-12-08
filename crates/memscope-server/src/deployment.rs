@@ -4,7 +4,9 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
 
-use memscope_core::{BackendProfile, CaptureSource, CaptureSources, NativeWriteScope};
+use memscope_core::{
+    AuthenticationAuthority, BackendProfile, CaptureSource, CaptureSources, NativeWriteScope,
+};
 use serde::Deserialize;
 
 #[cfg(unix)]
@@ -23,6 +25,8 @@ struct CaptureFile {
     execution: CaptureSource,
     /// Verified adapter profile supplied by the deployment, when available.
     backend_profile: Option<BackendProfile>,
+    /// Deployment-approved identity issuer and method for the Execution Hook.
+    execution_authentication: Option<AuthenticationAuthority>,
 }
 
 /// Load the deployment's source grants and optional Journal-only registration.
@@ -53,6 +57,7 @@ pub(crate) fn capture_sources(
         execution: capture.execution,
         backend_profile: capture.backend_profile,
         native_write_scope,
+        execution_authentication: capture.execution_authentication,
     })
 }
 

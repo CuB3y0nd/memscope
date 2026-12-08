@@ -12,6 +12,7 @@ Each local Journal database serves one Target and one execution environment. The
 | `backend.id`, `backend.ingest_token` | Stable Backend Adapter identity and grant for native operations, mutations, retrievals, and capture gaps. |
 | `execution.id`, `execution.ingest_token` | Stable Execution Hook identity and grant for task starts, model context, outcomes, and capture gaps. |
 | `backend_profile` | Optional deployment-qualified adapter name, version, credential-free configuration, and observation boundaries. |
+| `execution_authentication` | Optional grant for the registered Execution Hook to submit actual task authentication from one approved `issuer` and `method`. Omit it for ordinary file replay. |
 
 Keep the capture file readable only by processes that need its ingest credentials. Set `MEMSCOPE_READ_TOKEN` separately on the Journal for investigation. Keep storage credentials, read access, and native write authority outside the capture file.
 
@@ -30,6 +31,12 @@ The benchmark launcher provisions the temporary database and credentials and use
 Use distinct source identities of 1 to 128 ASCII letters, digits, hyphens, or underscores. Supply distinct bearer credentials with at least 24 printable non-space ASCII characters. Core assigns the reporting source from the ingest credential and rejects a batch if any event falls outside that grant. The local read credential covers both sources in its database. Project-level, per-run, and content grants belong to the broader authorization design. [MVP roadmap](roadmap.md)
 
 The reference deployment supplies the Mem0 profile automatically. The reference adapter matches it to the installed release and materialized storage and provider configuration without calling Mem0. It reports the matched observation boundaries in the local trace. `GET /v1/sources` and the MCP `list_sources` tool show the authorized deployment registration without credentials. They describe the approved configuration. Use recorded events and resolved references to establish the evidence available for a particular task. A profile describes observation of existing calls. Side-effect-free native reads, active execution, and repair require their own qualification. [Source grants](../crates/memscope-core/src/sources.rs) · [Capability model](architecture.md#capture-evidence-during-existing-target-operations)
+
+### Register a task authentication boundary
+
+When your Target provides an authenticated task entry, qualify that boundary with a positive and a missing-evidence control. Set `execution_authentication` in the deployment capture file before the Journal's first start. Its `issuer` is the identity authority and its `method` names the mechanism the Target actually uses. Each value is 1 to 128 printable, non-space ASCII characters. Reuse the same registration on restart. To try a different authority during development, start a fresh Journal.
+
+Core accepts this evidence only on `task_started` from that Execution Hook, with an exact issuer and method match. The registration appears in the existing source queries under the Journal read grant. The grant lets the Hook report evidence and requires the deployment to keep its ingest credential with the trusted producer. Journal read access, Target resource access, and native writes have separate authorization. [SDK example](reference-agent.md#record-task-authentication)
 
 ### Register an isolated native write scope
 
@@ -66,7 +73,8 @@ An ingest receipt acknowledges a committed Journal record. The Target supplies t
 | --- | --- |
 | `schema_version`, `events` | The SDK declares version 1 and submits one to 32 observations per batch. The HTTP body is limited to 64 KiB. Validation and deduplication apply to the whole batch. |
 | `event_id` | The producer’s stable, source-local event UUID. Retries reuse this ID and its normalized payload. A different payload for the same ID is a conflict. |
-| `session_id` | The native session supplied by the Target, or `null` when absent. Task start, context, and result observations require it. Core checks session consistency for local task evidence. A verified business principal requires independent integration evidence. |
+| `session_id` | The native session supplied by the Target, or `null` when absent. Task start, context, and result observations require it. Core checks session consistency for local task evidence. |
+| `authentication` | Optional task-start envelope evidence. `principal.issuer` scopes the identity, `principal.subject` contains the subject identifier established by the Target, and `method` records how the Target authenticated it. Subject identifiers can use up to 128 UTF-8 bytes and must exclude control characters. The task-start event itself is the immutable authentication evidence reference. |
 | `operation_id` | A source-local UUID assigned to one native operation. Extraction events require it and a session. A confirmed write can carry the same ID when the adapter observes that association. |
 | `payload.kind` | The type of observed operation or capture gap. It determines validation and what the workbench can show. |
 
@@ -85,7 +93,7 @@ Read an event's `received_at` as the Journal server's receipt time. Read `native
 
 Extraction inputs and output each carry a `status`. `available` and `truncated` carry captured `text` up to 4 KiB in UTF-8. An empty available value is valid evidence. `not_captured` records an omission by the source, and `unavailable` records an evidence gap. The reference adapter captures the selected fragments by default. It leaves system instructions, request headers, and hidden reasoning outside this observation. Supply only fields permitted by the source's data scope.
 
-The preview accepts one start, one context, and one result event per local run. The start can arrive with or after other run evidence. An absent start leaves the task entry unobserved. An absent result leaves the outcome unknown, including when a process exits before capture or delivery. Historical configuration and a verified business principal require separate evidence. A link can resolve after the Backend Adapter delivers a delayed recall or write. Captured facts such as model output can be inputs to a registered independent check. Rule verdicts belong to Check Results. [Shared observations](../crates/memscope-protocol/src/observation.rs) · [Independent check design](architecture.md#diagnose-with-independent-evidence)
+The preview accepts one start, one context, and one result event per local run. The start can arrive with or after other run evidence. An absent start leaves the task entry unobserved. An absent result leaves the outcome unknown, including when a process exits before capture or delivery. An absent authentication field leaves the caller unknown. Historical configuration requires separate evidence. A link can resolve after the Backend Adapter delivers a delayed recall or write. Captured facts such as model output can be inputs to a registered independent check. Rule verdicts belong to Check Results. [Shared observations](../crates/memscope-protocol/src/observation.rs) · [Independent check design](architecture.md#diagnose-with-independent-evidence)
 
 ## Journal API
 
@@ -112,7 +120,7 @@ Every path in the table starts with `/v1`. Pass the read token as a bearer crede
 | Deletion history | `deletion_history.versions` contains the retained `version_id` and `text` pairs from matching writes for the deletion's source and native ID. It is empty when no matching write is available within the read boundary. Event lists include one preview and event details include up to 20 versions in reverse Journal order. `truncated` indicates that more matching versions exist within the boundary. The order of the record's native operations remains unverified. |
 | Current state | `known_at_snapshot` links the verified evidence and its capture time. Later evidence that may affect the record yields `unknown` with `unverified_after_snapshot` and preserves the snapshot reference. For observed writes, the reasons are `no_verified_baseline` or `unordered_writes`. Where available, `deletion` links to recorded deletion evidence for the write's source and native ID. A read failure has its own HTTP status. |
 | Run | `source_id`, `run_id`, and `session_id` identify and relate local evidence. `start`, `context`, and `result` are each `null` when their observation is absent. |
-| Run start | `event_id` links to the task entry capture. `input` carries the recorded text or a capture status such as `not_captured` for omitted text. |
+| Run start | `event_id` links to the task entry capture. `input` carries the recorded text or its capture status. When present, `authentication` shows the principal and method recorded at that same boundary. |
 | Run context | `event_id` links to the request capture in the Execution Hook source. `fragment` holds the recorded text or `null`. When available, `retrieval` gives the Backend Adapter `source_id`, `event_id`, and original slot `position`. `version_id` is `null` until Core can also resolve the write. |
 | Run result | `event_id` links to the terminal observation. `outcome` carries the observed task termination. `model` and `output` are `null` when their evidence is unavailable. |
 | Recorded use | `source_id`, `run_id`, and `session_id` locate the run. `context_event_id` links to the client request capture. `position` and `received_at` place that observation in the Journal. A verified use establishes inclusion in context. A behavioral effect needs independent evaluation. |

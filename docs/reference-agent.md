@@ -49,6 +49,41 @@ Framework events establish the call and result visible at the hook. Capture actu
 
 An observation wrapper calls or awaits the original handler once with its original arguments. It preserves the return value, exception, cancellation, and native effects. At the observation boundary, copy only bounded, authorized, already materialized fields to immutable values. Observe streams in their existing consumption order. Enqueue observations within event and byte limits for asynchronous delivery, without waiting for ingestion or analysis. Capture failures leave business behavior intact and record gaps where possible. The SDK adds zero retrieval, model, tool, or authorization calls. Investigations read the Journal and its indexes. [Capture ADR](adr/0001-observe-at-target-boundaries.md)
 
+### Record task authentication
+
+Call `record_start` at your application's existing task entry. Pass the issuer, opaque subject, and method from the authentication result that the application already accepted.
+
+```python
+from memscope import TaskAuthentication, TaskCapture
+
+capture = TaskCapture(execution, session_id)
+capture.record_start(
+    question,
+    authentication=TaskAuthentication(
+        issuer=verified_issuer,
+        subject=verified_subject,
+        method=verified_method,
+    ),
+)
+```
+
+The deployment registers the approved issuer and method for the Execution Hook. Keep raw credentials in your authentication layer. Omit `authentication` when the caller has no verified identity or the integration has no grant for that evidence. The ordinary reference replay starts from a file and displays the caller as unknown. [Register the boundary](journal-contract.md#register-a-task-authentication-boundary)
+
+### Verify task authentication
+
+On Linux, start the pinned local Ollama runtime and prepare the LongMemEval Oracle newspaper-vase case. The value passed to `--task` is the original public dataset key listed in the tracked manifest. Run the control from the repository root. [Replay prerequisites](../examples/reference-agent/README.md) · [Pinned manifest](../benchmarks/manifests/dev-model-feasibility.json)
+
+```sh
+workload_dir=$(mktemp -d)
+uv run --no-project --no-env-file python -m benchmarks.run \
+  --manifest benchmarks/manifests/dev-model-feasibility.json \
+  --task 8aef76bc --prepare "$workload_dir"
+prepared_input=$(find "$workload_dir" -name input.json)
+./scripts/check journal --task-authentication "$prepared_input"
+```
+
+The control starts a disposable Journal and Qdrant, then runs the same prepared history and question with a fresh Mem0 store for each entry. Expect the file run to report unknown task authentication. Expect the socket run to record the subject mapped from the actual local peer. Each run verifies its original recall link from the Journal. The test socket is a local qualification control. Application integrations use their existing authentication boundary.
+
 ### Capability registration and Coverage
 
 Core reads the same trusted deployment configuration used to qualify the integration. It identifies the registered Evidence Source, pinned backend or framework version and configuration, approved event fields, verified operation semantics and conditions, and applicable Target, environment, and data scope. The Backend Adapter registers native operations and their receipt semantics. Execution Hooks register observable task, provider, tool, and business boundaries. The Runner registers real task entry points, supported interventions, and isolated execution conditions. Observation grants and intervention authorization are independent. Requalify a capability when its version, effective configuration, or scope changes. Capability matching uses the registered configuration at deployment and the evidence available to Core for each check, with no runtime capability RPC or plugin ABI. [Access, retention, and recovery](architecture.md#access-retention-and-recovery) · [Journal contract](journal-contract.md)

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Journal};
+use crate::{AuthenticationAuthority, Error, Journal};
 
 /// Evidence boundaries an adapter has qualified for its declared configuration.
 #[derive(Clone, Copy, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -64,6 +64,9 @@ pub struct RegisteredSources {
     pub execution_source_id: String,
     /// Deployment's approved backend profile, if supplied.
     pub backend_profile: Option<BackendProfile>,
+    /// Registered authority for authentication evidence at the task entry, when qualified.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub execution_authentication: Option<AuthenticationAuthority>,
 }
 
 impl Journal {
@@ -80,6 +83,7 @@ impl Journal {
             backend_source_id: self.sources.backend.id.clone(),
             execution_source_id: self.sources.execution.id.clone(),
             backend_profile: self.sources.backend_profile.clone(),
+            execution_authentication: self.sources.execution_authentication.clone(),
         })
     }
 }

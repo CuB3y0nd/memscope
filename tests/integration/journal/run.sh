@@ -6,10 +6,14 @@ umask 077
 cd "$(dirname "$0")/../../.."
 repository=$PWD
 python_version=$(<.python-version)
-if [[ "${1:-}" == --continued-delivery && ( $# -ne 2 || ! -f $2 ) ]]; then
-    printf 'Usage: %s --continued-delivery PREPARED_INPUT\n' "$0" >&2
-    exit 2
-fi
+case "${1:-}" in
+    --continued-delivery|--task-authentication)
+        if [[ $# -ne 2 || ! -f $2 ]]; then
+            printf 'Usage: %s %s PREPARED_INPUT\n' "$0" "$1" >&2
+            exit 2
+        fi
+        ;;
+esac
 scratch=$(mktemp -d)
 project="memscope-check-$(openssl rand -hex 6)"
 export MEMSCOPE_POSTGRES_PASSWORD_FILE="$scratch/postgres-password"
@@ -60,6 +64,22 @@ Path(sys.argv[1]).write_text(json.dumps({
     },
 }), encoding="utf-8")
 PY
+
+set_authentication() {
+    uv run --no-project --no-env-file python - "$capture_file" "$1" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+config = json.loads(path.read_text(encoding="utf-8"))
+config["execution_authentication"] = {
+    "issuer": sys.argv[2],
+    "method": "unix_peer_credentials",
+}
+path.write_text(json.dumps(config), encoding="utf-8")
+PY
+}
 
 start_postgres() {
     local attempt output
@@ -116,8 +136,11 @@ start_postgres
 database_address=$("${compose[@]}" port postgres 5432)
 database_base="postgresql://memscope:$password@$database_address"
 
+if [[ "${1:-}" == --task-authentication ]]; then
+    set_authentication local-entry
+fi
 start_server memscope
-if [[ "${1:-}" == --continued-delivery ]]; then
+if [[ "${1:-}" == --continued-delivery || "${1:-}" == --task-authentication ]]; then
     export MEMSCOPE_QDRANT_PORT=0
     "${compose[@]}" up --detach qdrant
     qdrant_address=$("${compose[@]}" port qdrant 6333)
@@ -126,13 +149,17 @@ if [[ "${1:-}" == --continued-delivery ]]; then
         --retry-all-errors --retry 20 --retry-delay 1 --max-time 2 \
         "http://127.0.0.1:$QDRANT_PORT/readyz"
     input=$(realpath -- "$2")
+    module=continued_delivery
+    if [[ "$1" == --task-authentication ]]; then
+        module=authenticated_replay
+    fi
     (
         cd "$scratch"
         env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
             MEM0_TELEMETRY=false PYTHONOPTIMIZE=0 \
             PYTHONPATH="$repository/tests/integration/journal:$repository/examples/reference-agent:$repository" \
             uv run --project "$repository/examples/reference-agent" --locked --no-env-file \
-            python -m cases.ingest.continued_delivery "$input"
+            python -m "cases.ingest.$module" "$input"
     )
     exit
 fi
@@ -192,3 +219,29 @@ stop_server
 
 DATABASE_URL="$database_base/memscope" \
     cargo test --locked --workspace --test rebuild -- --ignored
+
+set_authentication local-entry
+if start_server memscope >/dev/null; then
+    printf '%s\n' 'An existing Journal unexpectedly accepted a new authentication grant.' >&2
+    exit 1
+fi
+grep -Fq 'observation sources do not match the local Journal' "$scratch/server.log"
+stop_server
+
+"${compose[@]}" exec -T postgres createdb --username memscope authenticated
+start_server authenticated
+run_smoke ingest.task_authentication
+if [[ "${1:-}" == --browser ]]; then
+    MEMSCOPE_TEST_AUTHENTICATION=1 pnpm --dir web test:e2e --grep 'authenticated caller'
+fi
+stop_server
+
+start_server authenticated
+stop_server
+set_authentication different-entry
+if start_server authenticated >/dev/null; then
+    printf '%s\n' 'The Journal unexpectedly accepted a different authentication issuer.' >&2
+    exit 1
+fi
+grep -Fq 'observation sources do not match the local Journal' "$scratch/server.log"
+stop_server

@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "events": [
+    {
+      "event_id": "00000000-0000-4000-8000-00000000a110",
+      "session_id": "authenticated-session",
+      "authentication": {
+        "principal": {"issuer": "local-entry", "subject": "fixture-user"},
+        "method": "unix_peer_credentials"
+      },
+      "payload": {
+        "kind": "task_started",
+        "run_id": "00000000-0000-4000-8000-00000000a111",
+        "input": {"status": "available", "text": "Where is the notebook?"}
+      }
+    }
+  ]
+}

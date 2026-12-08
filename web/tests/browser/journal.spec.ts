@@ -4,6 +4,7 @@ import deletionObservations from "../../../tests/contracts/deletion-observations
 import observations from "../../../tests/contracts/observations.json" with { type: "json" };
 import extractionObservations from "../../../tests/contracts/extraction-observations.json" with { type: "json" };
 import runObservations from "../../../tests/contracts/run-observations.json" with { type: "json" };
+import authenticatedObservations from "../../../tests/contracts/task-authentication-observations.json" with { type: "json" };
 import taskStartObservations from "../../../tests/contracts/task-start-observations.json" with { type: "json" };
 
 const fixture = z.object({
@@ -308,6 +309,7 @@ test("shows an omitted input on a run with only a task start", async ({
   await page.goto(`${baseUrl}/#/runs/task-source/${start.payload.run_id}`);
   await enterToken(page, token);
   await expect(page.getByText("Task input was omitted.")).toBeVisible();
+  await expect(page.getByText("Unknown", { exact: true })).toBeVisible();
   await expect(
     page.getByText("Task outcome unknown.", { exact: false }),
   ).toBeVisible();
@@ -316,6 +318,24 @@ test("shows an omitted input on a run with only a task start", async ({
     page.getByRole("heading", { name: "Task started" }),
   ).toBeVisible();
   await expect(page.getByText("Task input was omitted.")).toBeVisible();
+});
+
+test("traces an authenticated caller to the original task start", async ({
+  page,
+}) => {
+  test.skip(!process.env["MEMSCOPE_TEST_AUTHENTICATION"]);
+  const { baseUrl, token } = journalCredentials();
+  const start = task.parse(authenticatedObservations.events[0]);
+  await page.goto(`${baseUrl}/#/runs/task-source/${start.payload.run_id}`);
+  await enterToken(page, token);
+  const subject = page.getByText("fixture-user · local-entry");
+  await expect(subject).toBeVisible();
+  await expect(page.getByText("unix peer credentials")).toBeVisible();
+  await page.getByRole("link", { name: "Open task start event" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Task started" }),
+  ).toBeVisible();
+  await expect(subject).toBeVisible();
 });
 
 test("mounts one current-state panel only on the version detail after navigation", async ({

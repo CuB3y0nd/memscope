@@ -3,6 +3,7 @@ import {
   capturedText,
   journalPosition,
   nativeRecordTimes,
+  taskAuthentication,
   taskResult,
 } from "../../journal/schema";
 import type { JournalPage } from "../../journal/use-pages";
@@ -95,6 +96,7 @@ const event = z
       event_id: z.string(),
       session_id: z.string().nullable(),
       operation_id: z.string().optional(),
+      authentication: taskAuthentication.optional(),
       payload,
     }),
     observed_version_id: z.string().optional(),

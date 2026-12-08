@@ -82,6 +82,15 @@ def task_starts() -> None:
     run = request(omitted_path, token=READ_TOKEN)
     assert run["start"] == _start_evidence(omitted)
     assert run["context"] is None and run["result"] is None
+    [identity_claim] = json.loads(
+        FIXTURE.with_name("task-authentication-observations.json").read_text()
+    )["events"]
+    request("events", 401, token=EXECUTION_TOKEN, events=[identity_claim])
+    request(
+        f"runs/{EXECUTION_SOURCE}/{identity_claim['payload']['run_id']}",
+        404,
+        token=READ_TOKEN,
+    )
     print(
         "Task starts passed: late and standalone starts, scoped reads, bounds, retries, and conflicts."
     )

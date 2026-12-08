@@ -1,6 +1,8 @@
 //! Scoped reads of the evidence captured for a task.
 
-use memscope_protocol::{CapturedText, Observation, ObservationEvent, TaskOutcome, TaskOutput};
+use memscope_protocol::{
+    CapturedText, Observation, ObservationEvent, TaskAuthentication, TaskOutcome, TaskOutput,
+};
 use serde::Serialize;
 use sqlx::Row;
 
@@ -31,6 +33,9 @@ pub struct RunStart {
     pub event_id: String,
     /// Captured input or its missing-evidence status.
     pub input: CapturedText,
+    /// Credential-free authentication evidence in the start event, when available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub authentication: Option<TaskAuthentication>,
 }
 
 /// Context evidence captured at the model client's request boundary.
@@ -140,11 +145,18 @@ impl Journal {
         };
         for row in rows {
             let Observation {
-                event_id, payload, ..
+                event_id,
+                payload,
+                authentication,
+                ..
             } = serde_json::from_value(row.try_get("observation")?)?;
             match payload {
                 ObservationEvent::TaskStarted { input, .. } => {
-                    evidence.start = Some(RunStart { event_id, input });
+                    evidence.start = Some(RunStart {
+                        event_id,
+                        input,
+                        authentication,
+                    });
                 }
                 ObservationEvent::ContextUse { fragment, .. } => {
                     let retrieval_source: Option<String> = row.try_get("retrieval_source_id")?;

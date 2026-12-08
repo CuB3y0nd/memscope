@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     CapturedText, ExtractionInputs, NativeWrite, OperationName, OperationStatus, SnapshotBasis,
+    TaskAuthentication,
 };
 
 /// A bounded batch from a registered observation source.
@@ -27,6 +28,9 @@ pub struct Observation {
     /// Source-local identity of the observed native operation, when established.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operation_id: Option<String>,
+    /// Identity evidence from the authenticated task entry, when authorized and available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub authentication: Option<TaskAuthentication>,
     /// Evidence captured at the existing operation boundary.
     pub payload: ObservationEvent,
 }

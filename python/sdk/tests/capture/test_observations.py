@@ -3,9 +3,10 @@
 import json
 import unittest
 from collections.abc import Iterator
+from pathlib import Path
 from typing import cast
 
-from memscope import Collector, RecallHit, TaskCapture
+from memscope import Collector, RecallHit, TaskAuthentication, TaskCapture
 
 
 class ObservationTests(unittest.TestCase):
@@ -39,6 +40,41 @@ class ObservationTests(unittest.TestCase):
                 {"status": "unavailable"},
                 {"status": "available", "text": ""},
             ],
+        )
+
+    def test_task_start_captures_only_bounded_authentication_evidence(
+        self,
+    ) -> None:
+        """Match the shared envelope and keep the start if identity is absent."""
+        fixture = (
+            Path(__file__).resolve().parents[4]
+            / "tests/contracts/task-authentication-observations.json"
+        )
+        [expected] = json.loads(fixture.read_text(encoding="utf-8"))["events"]
+        batches: list[bytes] = []
+
+        def send(body: bytes) -> bool:
+            batches.append(body)
+            return True
+
+        collector = Collector(send)
+        try:
+            for subject in ("fixture-user", "é" * 65, "user\u0085test"):
+                caller = TaskAuthentication(
+                    "local-entry", subject, "unix_peer_credentials"
+                )
+                TaskCapture(collector, "session").record_start(
+                    "Question", authentication=caller
+                )
+        finally:
+            self.assertTrue(collector.close())
+        events = [json.loads(body)["events"][0] for body in batches]
+        self.assertEqual(
+            [event.get("authentication") for event in events],
+            [expected["authentication"], None, None],
+        )
+        self.assertTrue(
+            all(event["payload"]["kind"] == "task_started" for event in events)
         )
 
     def test_recall_keeps_native_order_and_rejects_lazy_results(self) -> None:

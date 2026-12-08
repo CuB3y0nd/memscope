@@ -1,10 +1,12 @@
 //! Shared types for resolved memory evidence.
 
+mod authentication;
 mod native_write;
 mod observation;
 mod operation;
 mod snapshot;
 
+pub use authentication::{PrincipalRef, TaskAuthentication};
 pub use native_write::{NativeWrite, PreviousWrite};
 pub use observation::{
     EventBatch, MutationKind, NativeRecordTimes, Observation, ObservationEvent, RecallHit,

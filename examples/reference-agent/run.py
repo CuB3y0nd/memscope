@@ -11,7 +11,13 @@ from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from memscope import CaptureConfig, Collector, RecallSlot, TaskCapture
+from memscope import (
+    CaptureConfig,
+    Collector,
+    RecallSlot,
+    TaskAuthentication,
+    TaskCapture,
+)
 from replay.memory.qualification import qualify_backend
 from replay.memory.store import (
     EMBEDDING_MODEL,
@@ -36,6 +42,7 @@ def run(
     *,
     capture_config: CaptureConfig,
     worker: Path | None = None,
+    authentication: TaskAuthentication | None = None,
 ) -> dict[str, object]:
     """Replay one prepared workload and emit observations from its actual calls.
 
@@ -47,6 +54,8 @@ def run(
         history: Session prefix paired with the question.
         capture_config: Source registrations and the deployment's approved profile.
         worker: Private Worker socket when isolated tools are enabled.
+        authentication: Credential-free evidence from an authenticated task
+            entry. A prepared file by itself supplies no caller identity.
 
     Returns:
         A local trace with the captured request, observations, and journal
@@ -61,7 +70,7 @@ def run(
     execution_source = capture_config.execution.id
     capture = TaskCapture(execution, session_id)
     with suppress(Exception):
-        capture.record_start(task.question)
+        capture.record_start(task.question, authentication=authentication)
     try:
         question_date = (
             source_datetime(task.original_time).date()

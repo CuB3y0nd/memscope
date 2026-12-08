@@ -115,7 +115,7 @@ def test_recorder_failure_preserves_original_native_failure(
     failure = OSError("native backend disconnected")
     boundaries: list[str] = []
 
-    def record_start(*_: object) -> Never:
+    def record_start(*_: object, **_fields: object) -> Never:
         boundaries.append("start")
         raise RuntimeError("capture unavailable")
 

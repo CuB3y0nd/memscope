@@ -16,7 +16,7 @@ pub use runs::{
     MemoryUse, MemoryUsePage, RunContext, RunEvidence, RunResult, RunStart, VerifiedRecall,
 };
 pub use snapshots::{SnapshotError, import_snapshot};
-pub use sources::{CaptureSource, CaptureSources};
+pub use sources::{AuthenticationAuthority, CaptureSource, CaptureSources};
 pub use transitions::NativeWriteScope;
 
 use std::sync::Arc;
@@ -108,7 +108,7 @@ impl Journal {
 
     /// Opens the local Journal and registers its two observation sources.
     ///
-    /// An existing database keeps the registered pair and rejects a change to either identity.
+    /// An existing database keeps the registered source identities and evidence grants.
     ///
     /// # Errors
     /// Returns an error for invalid credentials or source, conflicting source history, unavailable
@@ -148,7 +148,9 @@ impl Journal {
     pub async fn append(&self, token: &str, batch: EventBatch) -> Result<Vec<Receipt>, Error> {
         let (kind, source_id) = self.sources.ingest(token)?;
         if batch.events.iter().any(|event| {
-            !kind.allows(&event.payload) || !self.sources.allows_write_scope(&event.payload)
+            !kind.allows(&event.payload)
+                || !self.sources.allows_write_scope(&event.payload)
+                || !self.sources.allows_authentication(event)
         }) {
             return Err(Error::Unauthorized);
         }
@@ -277,6 +279,10 @@ fn valid(event: &Observation) -> bool {
                     event.payload,
                     ObservationEvent::Operation { .. } | ObservationEvent::Mutation { .. }
                 )
+        })
+        && event.authentication.as_ref().is_none_or(|evidence| {
+            let subject = &evidence.principal.subject;
+            (1..=128).contains(&subject.len()) && !subject.chars().any(char::is_control)
         })
         && match &event.payload {
             ObservationEvent::Operation {

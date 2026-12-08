@@ -1,7 +1,7 @@
 //! Registration and ingest grants for the local Target's observation sources.
 
-use memscope_protocol::ObservationEvent;
-use serde::Deserialize;
+use memscope_protocol::{Observation, ObservationEvent, TaskAuthentication};
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use subtle::ConstantTimeEq;
 
@@ -27,6 +27,36 @@ pub struct CaptureSources {
     pub backend_profile: Option<BackendProfile>,
     /// Optional isolated scope authorized to supply native write positions.
     pub native_write_scope: Option<NativeWriteScope>,
+    /// Optional grant for the Execution Hook to report authentication at task entry.
+    pub execution_authentication: Option<AuthenticationAuthority>,
+}
+
+/// Deployment-approved authentication boundary for the registered Execution Hook.
+///
+/// The issuer and method must match the evidence captured at task entry. This
+/// grant concerns business identity evidence and carries no Journal read or
+/// native modification rights.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthenticationAuthority {
+    /// Target identity issuer approved for this source.
+    pub issuer: String,
+    /// Authentication method verified at the Target boundary.
+    pub method: String,
+}
+
+impl AuthenticationAuthority {
+    /// Require bounded identifiers before persisting the source grant.
+    fn valid(&self) -> bool {
+        [&self.issuer, &self.method].into_iter().all(|value| {
+            (1..=128).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_graphic())
+        })
+    }
+
+    /// Compare both dimensions of the approved authentication boundary.
+    fn covers(&self, evidence: &TaskAuthentication) -> bool {
+        self.issuer == evidence.principal.issuer && self.method == evidence.method
+    }
 }
 
 /// Registered source role used to check ingest permissions.
@@ -72,6 +102,17 @@ pub(crate) fn authorize(provided: &str, expected: &str) -> Result<(), Error> {
 }
 
 impl CaptureSources {
+    /// Accept authentication evidence only from the authorized task entry.
+    pub(crate) fn allows_authentication(&self, observation: &Observation) -> bool {
+        observation.authentication.as_ref().is_none_or(|evidence| {
+            matches!(observation.payload, ObservationEvent::TaskStarted { .. })
+                && self
+                    .execution_authentication
+                    .as_ref()
+                    .is_some_and(|authority| authority.covers(evidence))
+        })
+    }
+
     /// Admit native write evidence only within the registered isolated scope.
     pub(crate) fn allows_write_scope(&self, observation: &ObservationEvent) -> bool {
         match observation {
@@ -99,6 +140,10 @@ impl CaptureSources {
                 .native_write_scope
                 .as_ref()
                 .is_some_and(|scope| !scope.valid())
+            || self
+                .execution_authentication
+                .as_ref()
+                .is_some_and(|authority| !authority.valid())
         {
             return Err(Error::InvalidSource);
         }
@@ -127,15 +172,21 @@ impl CaptureSources {
             .native_write_scope
             .as_ref()
             .map(|scope| scope.scope_lifecycle.as_str());
+        let authority = self.execution_authentication.as_ref();
+        let issuer = authority.map(|authority| authority.issuer.as_str());
+        let method = authority.map(|authority| authority.method.as_str());
         sqlx::query(
-            "INSERT INTO journal_sources (kind, source_id, native_write_scope, native_write_lifecycle)
-             VALUES ('backend', $1, $3, $4), ('execution', $2, NULL, NULL)
+            "INSERT INTO journal_sources (kind, source_id, native_write_scope, native_write_lifecycle,
+                                          authentication_issuer, authentication_method)
+             VALUES ('backend', $1, $3, $4, NULL, NULL), ('execution', $2, NULL, NULL, $5, $6)
              ON CONFLICT DO NOTHING",
         )
         .bind(&self.backend.id)
         .bind(&self.execution.id)
         .bind(native_scope)
         .bind(scope_lifecycle)
+        .bind(issuer)
+        .bind(method)
         .execute(&mut *transaction)
         .await?;
         let matches: bool = sqlx::query_scalar(
@@ -143,12 +194,16 @@ impl CaptureSources {
               WHERE (kind = 'backend' AND source_id = $1
                      AND native_write_scope IS NOT DISTINCT FROM $3
                      AND native_write_lifecycle IS NOT DISTINCT FROM $4)
-                 OR (kind = 'execution' AND source_id = $2)",
+                 OR (kind = 'execution' AND source_id = $2
+                     AND authentication_issuer IS NOT DISTINCT FROM $5
+                     AND authentication_method IS NOT DISTINCT FROM $6)",
         )
         .bind(&self.backend.id)
         .bind(&self.execution.id)
         .bind(native_scope)
         .bind(scope_lifecycle)
+        .bind(issuer)
+        .bind(method)
         .fetch_one(&mut *transaction)
         .await?;
         if !matches {
