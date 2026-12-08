@@ -27,11 +27,13 @@ def history_events(store: Memory, native_id: str) -> list[str]:
     ]
 
 
-def add_record(store: Memory, body: str, scope: str) -> str:
+def add_record(
+    store: Memory, body: str, scope: str, *, user_id: str = HISTORY
+) -> str:
     """Create a native record directly so its text and identity are controlled."""
     added = store.add(
         body,
-        user_id=HISTORY,
+        user_id=user_id,
         run_id="native-session",
         metadata={"history_id": scope},
         infer=False,

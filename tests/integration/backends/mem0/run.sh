@@ -84,4 +84,5 @@ run_check delete
 "${compose[@]}" restart qdrant
 wait_for_qdrant
 run_check verify
+run_check reset
 printf 'Controlled Mem0 checks passed. Reports are in %s\n' "$results"

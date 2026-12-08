@@ -9,6 +9,7 @@ A Mem0 return value and a native write receipt establish different facts. Use th
 | Recall under capture pressure | A full capture queue leaves the results of one scoped native recall intact. The collector reports a gap after delivery resumes. |
 | Native update and delete | A native update preserves the ID and scope. Reopen after restarting Qdrant and recall the updated text. After delete and a second restart, the point stays absent and SQLite retains the three operations. |
 | Delete with a failed history write | The Qdrant deletion completes. A controlled SQLite write failure then surfaces as the original exception. An independent read finds the native point absent and the previous history intact. |
+| Native reset | A reset clears the Qdrant collection and SQLite history and recent messages for both tested scopes. Recall stays empty after reopening and works after a new write. The separate control instance retains its records. When collection deletion fails, the original error reaches the caller, SQLite is already clear, and the old Qdrant point remains. |
 
 Each capture observes an existing call boundary. The read-back operations run only in the test. Evidence remains incomplete when the relevant receipt, model response, or trusted identity is unavailable.
 

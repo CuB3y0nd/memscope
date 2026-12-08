@@ -14,6 +14,7 @@ from benchmarks.inputs.prepared import read_workload
 from suite import lifecycle
 from suite.capture import verify_capture
 from suite.extraction import probe_extraction
+from suite.reset import verify_reset
 
 
 def local_model_url(value: str) -> str:
@@ -85,6 +86,7 @@ def main() -> None:
             "update",
             "delete",
             "verify",
+            "reset",
         ),
     )
     parser.add_argument(
@@ -125,6 +127,9 @@ def main() -> None:
         ) as (store, collection):
             checks = verify_capture(store, collection)
         checks["model_digests"] = models
+    elif args.stage == "reset":
+        verify_models(args.ollama_url)
+        checks = verify_reset(args.scratch, args.ollama_url, args.qdrant_port)
     else:
         store = connect_store(
             args.scratch / "lifecycle.sqlite",
