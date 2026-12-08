@@ -1,4 +1,4 @@
-"""Observe Mem0's existing Ollama responses during disposable integration checks."""
+"""Observe Mem0's existing Ollama traffic during disposable integration checks."""
 
 import json
 from collections.abc import Iterator
@@ -17,13 +17,14 @@ from benchmarks.inputs.schema import History, TaskInput
 
 @dataclass(frozen=True)
 class ExtractionResponse:
-    """The model's original content and completion reason before Mem0 parses it."""
+    """The original response and optionally the submitted extraction request."""
 
     http_status: int
     finish: str | None = None
     content: str | None = None
     input_tokens: int | None = None
     generated_tokens: int | None = None
+    request: bytes | None = None
 
     def summary(self) -> dict[str, object]:
         """Report completion, token counts, and schema validity."""
@@ -48,15 +49,24 @@ def _token_count(value: object) -> int | None:
 
 @contextmanager
 def observe_extraction_responses(
-    store: Memory,
+    store: Memory, *, include_request: bool = False
 ) -> Iterator[list[ExtractionResponse]]:
-    """Read the buffered chat response without changing the request or returned bytes."""
+    """Read buffered chat traffic without changing its contents.
+
+    Args:
+        store: Disposable Mem0 instance under test.
+        include_request: Retain the already buffered request body in test memory.
+
+    Yields:
+        The observations made while the hook is installed.
+    """
     responses: list[ExtractionResponse] = []
 
     def observe(response: Response) -> None:
         if response.request.url.path != "/api/chat":
             return
-        captured = ExtractionResponse(response.status_code)
+        request = response.request.content if include_request else None
+        captured = ExtractionResponse(response.status_code, request=request)
         if response.is_success:
             response.read()
             body: dict[str, object] = {}
@@ -68,10 +78,10 @@ def observe_extraction_responses(
                 # The native client still receives the original response.
                 pass
             finish = body.get("done_reason")
-            captured = ExtractionResponse(
-                response.status_code,
-                finish if isinstance(finish, str) else None,
-                content,
+            captured = replace(
+                captured,
+                finish=finish if isinstance(finish, str) else None,
+                content=content,
                 input_tokens=_token_count(body.get("prompt_eval_count")),
                 generated_tokens=_token_count(body.get("eval_count")),
             )

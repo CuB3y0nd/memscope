@@ -18,6 +18,8 @@ Each capture observes an existing call boundary. The read-back operations run on
 
 Mem0 uses this SQLite window as context for a later extraction in the same native scope. A new batch supplies its own turns to extraction before truncation. The reference replay assigns a distinct native scope to each prepared session, writes that session once, and answers through a vector search. This retention limit can affect a Target that adds turns to the same scope more than once. Use a same-scope native control to investigate that path. Treat the window as partial evidence when a turn is absent. [Reference ingestion and recall](../examples/reference-agent/replay/memory/store.py) · [Native retention check](../tests/integration/backends/mem0/suite/retention.py)
 
+Mem0 2.2.1 sets the window size in its SQLite eviction and extraction code. Configure the Target's own context policy independently when the application supplies more history. A larger model context or a larger vector search result limit addresses a different boundary. [Pinned Mem0 configuration](https://github.com/mem0ai/mem0/blob/v2.2.1/mem0/configs/base.py#L29-L57) · [Mem0 batch retention issue](https://github.com/mem0ai/mem0/issues/5661)
+
 ## Real observations in the Journal
 
 The LongMemEval replay runs benchmark case `01493427` through Mem0, Qdrant, and the pinned local Qwen models. Its two source sessions produced 19 native results. The subsequent question returned three recall hits. The first hit reached the model request and resolved to its original write in the Journal. LoCoMo uses the same entry point and preserves both original speaker identities. [Replay a case](../examples/reference-agent/README.md) · [Verified runs and limits](development.md#verified-local-development)

@@ -2,6 +2,8 @@
 
 Use LangChain `create_agent` on LangGraph with `ChatOllama` for the first tool-capable Reference Target. Let the framework manage one model–tool loop. Expose a single general-purpose `bash` tool through an isolated Worker, and keep the existing direct-answer replay as the Benchmark control. The Target owns orchestration and tool authorization. The MemScope SDK observes existing execution boundaries through framework-specific hooks and application-owned capture points. [Reference Target architecture](architecture.md#reference-target-and-benchmark-workloads) · [Delivery and acceptance](agents/delivery.md)
 
+Use a separate same-session native check for repeated appends. Benchmark replay supplies each original session as one batch. [Production memory configurations](production-memory.md) · [Native controls](../tests/integration/backends/mem0/README.md)
+
 ## Verified starting point
 
 The reference Target uses LangChain `ChatOllama` for both profiles. The tool-enabled profile runs `create_agent` and dispatches Bash through the local Worker. Six deterministic compatibility cases compare capture on and off for writes, native write failures, and recalls. They use LangChain with Qdrant local mode and PydanticAI with SQLite. [Framework compatibility checks](../tests/integration/frameworks/README.md) · [Verified local development](development.md#verified-local-development) · [Reference replay](../examples/reference-agent/README.md)

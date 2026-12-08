@@ -13,6 +13,7 @@ from replay.profile import PROFILE
 from benchmarks.inputs.prepared import read_workload
 from suite import lifecycle
 from suite.capture import verify_capture
+from suite.continuation import verify_continuation
 from suite.extraction import probe_extraction
 from suite.reset import verify_reset
 from suite.retention import verify_retention
@@ -83,6 +84,7 @@ def main() -> None:
         "stage",
         choices=(
             "capture",
+            "continuation",
             "extraction",
             "update",
             "delete",
@@ -134,6 +136,11 @@ def main() -> None:
         checks = verify_reset(args.scratch, args.ollama_url, args.qdrant_port)
     elif args.stage == "retention":
         checks = verify_retention(args.scratch)
+    elif args.stage == "continuation":
+        verify_models(args.ollama_url)
+        checks = verify_continuation(
+            args.scratch, args.ollama_url, args.qdrant_port
+        )
     else:
         store = connect_store(
             args.scratch / "lifecycle.sqlite",
