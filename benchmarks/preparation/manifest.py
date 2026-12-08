@@ -1,6 +1,7 @@
 """Load a frozen dataset selection and replay budget."""
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -25,7 +26,7 @@ class Manifest:
     """
 
     dataset: DatasetRef
-    format: Literal["longmemeval", "locomo"]
+    format: Literal["halumem"]
     file: str
     bytes: int
     split: str
@@ -49,19 +50,18 @@ def load_manifest(path: Path) -> Manifest:
     with path.open(encoding="utf-8") as source:
         fields = record(json.load(source))
     raw_format = text(fields["format"])
-    if raw_format == "longmemeval":
-        data_format: Literal["longmemeval", "locomo"] = "longmemeval"
-    elif raw_format == "locomo":
-        data_format = "locomo"
-    else:
+    if raw_format != "halumem":
         raise ValueError(f"Unsupported benchmark format {raw_format}")
     task_ids = tuple(map(text, items(fields["task_ids"])))
     file = text(fields["file"])
     byte_count = integer(fields["bytes"])
     max_sessions = integer(fields["max_sessions"])
     timeout_seconds = integer(fields["timeout_seconds"])
+    sha256 = text(fields["sha256"])
     if not (
         file == Path(file).name
+        and file not in ("", ".", "..")
+        and re.fullmatch("[0-9a-f]{64}", sha256)
         and 0 < byte_count <= 512 * 1024 * 1024
         and 0 < max_sessions
         and 0 < timeout_seconds
@@ -74,9 +74,9 @@ def load_manifest(path: Path) -> Manifest:
             text(fields["dataset"]),
             text(fields["revision"]),
             text(fields["variant"]),
-            text(fields["sha256"]),
+            sha256,
         ),
-        data_format,
+        "halumem",
         file,
         byte_count,
         text(fields["split"]),

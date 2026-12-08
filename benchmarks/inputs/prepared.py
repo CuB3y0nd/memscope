@@ -76,11 +76,15 @@ def _session(raw: dict[str, object]) -> Session:
             optional_text(message["speaker"]),
             text(message["content"]),
             text(message["source_locator"]),
+            optional_text(message.get("original_time")),
         )
         for message in map(record, items(raw["messages"]))
     )
     if not messages:
         raise ValueError("Prepared session contains no text turns")
     return Session(
-        text(raw["session_id"]), optional_text(raw["original_time"]), messages
+        text(raw["session_id"]),
+        optional_text(raw["original_time"]),
+        messages,
+        optional_text(raw.get("original_end_time")),
     )

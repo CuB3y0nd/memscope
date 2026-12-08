@@ -1,4 +1,4 @@
-"""Check what the trusted loaders hand to the execution process."""
+"""Check trusted benchmark selection, cutoff, and label separation."""
 
 import hashlib
 import json
@@ -7,41 +7,91 @@ from pathlib import Path
 import pytest
 
 from benchmarks.inputs.prepared import read_workload
-from benchmarks.inputs.schema import DatasetRef, source_datetime
+from benchmarks.inputs.schema import source_datetime
 from benchmarks.preparation.manifest import Manifest, load_manifest
 from benchmarks.preparation.selection import prepare_cases
+
+HISTORY = "source-history"
+TASK = f"{HISTORY}#1#0"
+FILENAME = "source.jsonl"
 
 
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
-        ("2022/03/09 (Wed) 04:12", "2022-03-09T04:12:00"),
-        ("1:56 pm on 8 May, 2023", "2023-05-08T13:56:00"),
+        ("Sep 04, 2025, 18:42:18", "2025-09-04T18:42:18"),
         ("2022-03-09T23:45:00-08:00", "2022-03-09T23:45:00-08:00"),
     ],
 )
 def test_source_time_preserves_the_local_calendar_and_known_offset(
     value: str, expected: str
 ) -> None:
-    """Interpret the original clock independently of the replay environment."""
+    """Interpret the original clock independently of replay processing time."""
     assert source_datetime(value).isoformat() == expected
 
 
 def test_invalid_source_date_does_not_become_the_processing_date() -> None:
     """Reject unsupported timestamps and impossible days explicitly."""
     with pytest.raises(ValueError, match="Unsupported source timestamp"):
-        source_datetime("2022/02/30 (Wed) 04:12")
+        source_datetime("Feb 30, 2025, 18:42:18")
 
 
-def pinned_file(
+def _session(
+    day: int, content: str, *, role: str = "user"
+) -> dict[str, object]:
+    start = f"Sep {day:02d}, 2025, 18:42:18"
+    return {
+        "start_time": start,
+        "end_time": f"Sep {day:02d}, 2025, 21:12:18",
+        "dialogue": [
+            {
+                "role": role,
+                "content": content,
+                "timestamp": start,
+                "dialogue_turn": 0,
+            },
+            {
+                "role": "assistant",
+                "content": " recorded assistant reply ",
+                "timestamp": start,
+                "dialogue_turn": 0,
+            },
+        ],
+        "memory_points": [
+            {
+                "memory_content": "private annotation",
+                "is_update": "True",
+                "original_memories": ["private previous annotation"],
+            }
+        ],
+        "questions": [
+            {
+                "question": "What changed?",
+                "answer": "private answer",
+                "evidence": [{"memory_content": "private annotation"}],
+            }
+        ],
+    }
+
+
+def _source(*sessions: dict[str, object]) -> dict[str, object]:
+    return {
+        "uuid": HISTORY,
+        "persona_info": "private persona",
+        "sessions": sessions,
+    }
+
+
+def _pinned_fixture(
     folder: Path,
-    source_format: str,
-    data: dict[str, object],
-    task_ids: tuple[str, ...],
-) -> Path:
-    """Write a small source fixture and manifest with the actual bytes pinned."""
-    raw = json.dumps([data]).encode()
-    (folder / "data.json").write_bytes(raw)
+    source: tuple[dict[str, object], ...],
+    *,
+    task_ids: tuple[str, ...] = (TASK,),
+    max_sessions: int = 2,
+    source_format: str = "halumem",
+) -> Manifest:
+    raw = "".join(json.dumps(row) + "\n" for row in source).encode()
+    (folder / FILENAME).write_bytes(raw)
     manifest = folder / "manifest.json"
     manifest.write_text(
         json.dumps(
@@ -50,80 +100,91 @@ def pinned_file(
                 "dataset": "fixture",
                 "revision": "fixture-revision",
                 "variant": "text",
-                "file": "data.json",
+                "file": FILENAME,
                 "bytes": len(raw),
                 "sha256": hashlib.sha256(raw).hexdigest(),
                 "split": "development",
                 "task_ids": task_ids,
-                "max_sessions": 4,
+                "max_sessions": max_sessions,
                 "timeout_seconds": 30,
             }
         ),
         encoding="utf-8",
     )
-    return manifest
+    return load_manifest(manifest)
 
 
-def test_question_mount_has_only_the_ordered_cutoff(tmp_path: Path) -> None:
-    """Keep early inputs, hidden labels, and future sessions on their proper sides."""
-    task = "raw-question"
-    manifest = load_manifest(
-        pinned_file(
-            tmp_path,
-            "longmemeval",
-            {
-                "question_id": task,
-                "question": "What changed?",
-                "question_date": "2026/05/05 (Tue) 12:00",
-                "haystack_dates": [
-                    "2026/05/06 (Wed) 12:00",
-                    "2026/05/04 (Mon) 12:00",
-                    "2026/05/03 (Sun) 12:00",
-                ],
-                "haystack_session_ids": ["future", "answer_hidden", "earliest"],
-                "haystack_sessions": [
-                    [{"role": "user", "content": "future statement"}],
-                    [
-                        {
-                            "role": "assistant",
-                            "content": "historical reply",
-                            "has_answer": True,
-                        }
-                    ],
-                    [{"role": "user", "content": "original statement"}],
-                ],
-                "answer": "hidden answer",
-                "answer_session_ids": ["answer_hidden"],
-            },
-            (task,),
-        )
+def test_mount_preserves_the_whole_prefix_and_excludes_source_labels(
+    tmp_path: Path,
+) -> None:
+    """Preserve original dialogue, historical replies, and opaque identity."""
+    manifest = _pinned_fixture(
+        tmp_path,
+        (
+            _source(
+                _session(4, "original distractor"),
+                _session(5, "original correction"),
+                _session(6, "future statement"),
+            ),
+        ),
     )
     output = tmp_path / "prepared"
     case = prepare_cases(
-        manifest, tmp_path / "data.json", output, (task,), export_labels=True
-    )[task]
+        manifest, tmp_path / FILENAME, output, (TASK,), export_labels=True
+    )[TASK]
     history, request = read_workload(case.input)
-    assert request.history_id == history.history_id
+    assert request.history_id == history.history_id != HISTORY
+    assert request.task_id != TASK
+    assert request.question == "What changed?"
     assert request.session_count == 2
-    assert [s.messages[0].content for s in history.sessions] == [
-        "original statement",
-        "historical reply",
+    assert request.original_time is None
+    assert [s.original_time for s in history.sessions] == [
+        "Sep 04, 2025, 18:42:18",
+        "Sep 05, 2025, 18:42:18",
     ]
-    assert history.sessions[1].messages[0].original_role == "assistant"
+    assert [m.content for s in history.sessions for m in s.messages] == [
+        "original distractor",
+        " recorded assistant reply ",
+        "original correction",
+        " recorded assistant reply ",
+    ]
+    assert [m.original_role for m in history.sessions[1].messages] == [
+        "user",
+        "assistant",
+    ]
     wire = case.input.read_text(encoding="utf-8")
     for protected in (
-        task,
-        "has_answer",
-        "hidden answer",
-        "answer_hidden",
+        HISTORY,
+        "private persona",
+        "private annotation",
+        "private previous annotation",
+        "private answer",
+        "original_memories",
         "future statement",
     ):
         assert protected not in wire
     labels = json.loads(
         (output / "evaluation" / f"{request.task_id}.json").read_text()
     )
-    assert labels["reference_answer"] == "hidden answer"
-    assert labels["answer_evidence"] == ["answer_hidden"]
+    assert labels["reference_answer"] == "private answer"
+    assert labels["source_task_id"] == TASK
+    assert labels["answer_evidence"] == [
+        {"memory_content": "private annotation"}
+    ]
+    assert set(labels["memory_annotations"]) == {"sessions/0", "sessions/1"}
+    assert labels["memory_annotations"]["sessions/1"][0]["is_update"] == "True"
+    provenance = json.loads(case.provenance.read_text())
+    assert provenance["source_history_id"] == HISTORY
+    assert provenance["role_mapping"] == "original-role-v1"
+    source_session = provenance["sessions"][history.sessions[0].session_id]
+    assert source_session["original_end_time"] == "Sep 04, 2025, 21:12:18"
+    assert (
+        source_session["messages"][history.sessions[0].messages[0].message_id][
+            "original_time"
+        ]
+        == "Sep 04, 2025, 18:42:18"
+    )
+
     tampered = json.loads(wire)
     tampered["task"]["session_count"] = 1
     case.input.write_text(json.dumps(tampered), encoding="utf-8")
@@ -131,79 +192,123 @@ def test_question_mount_has_only_the_ordered_cutoff(tmp_path: Path) -> None:
         read_workload(case.input)
 
 
-def test_locomo_keeps_two_speakers_and_separate_questions(
+def test_exporting_multiple_tasks_gives_them_distinct_identities(
     tmp_path: Path,
 ) -> None:
-    """Reuse source dialogue with independent opaque inputs for two questions."""
-    questions = ("sample#0", "sample#1")
-    manifest = load_manifest(
-        pinned_file(
-            tmp_path,
-            "locomo",
-            {
-                "sample_id": "sample",
-                "conversation": {
-                    "speaker_a": "Avery",
-                    "speaker_b": "Blair",
-                    "session_1": [
-                        {"dia_id": "D1:1", "speaker": "Avery", "text": "first"},
-                        {
-                            "dia_id": "D1:2",
-                            "speaker": "Blair",
-                            "text": "second",
-                            "img_url": "media",
-                        },
-                    ],
-                },
-                "observation": {"untrusted summary": "discard"},
-                "qa": [
-                    {"question": "First question?", "answer": "hidden answer"},
-                    {
-                        "question": "Second question?",
-                        "answer": "different answer",
-                    },
-                ],
-            },
-            questions,
-        )
+    """Prepare two cutoffs for the same source with labels disabled."""
+    selection = (f"{HISTORY}#0#0", TASK)
+    manifest = _pinned_fixture(
+        tmp_path,
+        (_source(_session(4, "first"), _session(5, "second")),),
+        task_ids=selection,
     )
     output = tmp_path / "prepared"
     cases = prepare_cases(
-        manifest, tmp_path / "data.json", output, questions, export_labels=False
+        manifest, tmp_path / FILENAME, output, selection, export_labels=False
     )
-    first, first_task = read_workload(cases[questions[0]].input)
-    second, second_task = read_workload(cases[questions[1]].input)
-    assert first.history_id != second.history_id
+    first, first_task = read_workload(cases[selection[0]].input)
+    second, second_task = read_workload(cases[TASK].input)
+    assert len(first.sessions) == 1
+    assert len(second.sessions) == 2
     assert first_task.task_id != second_task.task_id
-    assert first_task.original_time is None
-    assert [
-        (m.speaker, m.original_role, m.content)
-        for m in first.sessions[0].messages
-    ] == [
-        ("Avery", None, "first"),
-        ("Blair", None, "second"),
-    ]
+    assert first.history_id != second.history_id
     assert not (output / "evaluation").exists()
-    assert "untrusted summary" not in cases[questions[0]].input.read_text()
+
+
+@pytest.mark.parametrize(
+    ("selector", "limit", "reason"),
+    [
+        (f"{HISTORY}#-1#0", 2, "HaluMem history ID, session, and question"),
+        (TASK, 1, "history prefix exceeds the manifest budget"),
+        (f"{HISTORY}#1#1", 2, "question not found"),
+        (f"{HISTORY}#2#0", 3, "question session not found"),
+        ("absent#0#0", 2, "history not found"),
+    ],
+)
+def test_rejects_an_illegal_selection(
+    tmp_path: Path, selector: str, limit: int, reason: str
+) -> None:
+    """Require a published question and a complete prefix within the budget."""
+    manifest = _pinned_fixture(
+        tmp_path,
+        (_source(_session(4, "first"), _session(5, "second")),),
+        task_ids=(selector,),
+        max_sessions=limit,
+    )
+    destination = tmp_path / "prepared"
+    with pytest.raises(ValueError, match=reason):
+        prepare_cases(
+            manifest,
+            tmp_path / FILENAME,
+            destination,
+            (selector,),
+            export_labels=False,
+        )
+    assert not destination.exists()
+
+
+@pytest.mark.parametrize(
+    ("second", "third", "reason"),
+    [
+        (_session(3, "too early"), _session(6, "future"), "out of order"),
+        (
+            _session(5, "text", role="tool"),
+            _session(6, "future"),
+            "role or text",
+        ),
+        (_session(5, "second"), _session(5, "overlap"), "cutoff overlaps"),
+    ],
+)
+def test_rejects_unrepresentable_history(
+    tmp_path: Path,
+    second: dict[str, object],
+    third: dict[str, object],
+    reason: str,
+) -> None:
+    """Reject data whose declared cutoff or original turns cannot be trusted."""
+    manifest = _pinned_fixture(
+        tmp_path, (_source(_session(4, "first"), second, third),)
+    )
+    with pytest.raises(ValueError, match=reason):
+        prepare_cases(
+            manifest,
+            tmp_path / FILENAME,
+            tmp_path / "prepared",
+            (TASK,),
+            export_labels=False,
+        )
+
+
+def test_rejects_duplicate_original_history_identifiers(tmp_path: Path) -> None:
+    """An ambiguous source history cannot supply a stable task identity."""
+    row = _source(_session(4, "first"), _session(5, "second"))
+    manifest = _pinned_fixture(tmp_path, (row, row))
+    with pytest.raises(ValueError, match="duplicate original history IDs"):
+        prepare_cases(
+            manifest,
+            tmp_path / FILENAME,
+            tmp_path / "prepared",
+            (TASK,),
+            export_labels=False,
+        )
 
 
 def test_rejects_an_unpinned_dataset(tmp_path: Path) -> None:
-    """Require a matching SHA-256 even when a file has the expected length."""
-    data = tmp_path / "source.json"
-    data.write_bytes(b"[]")
-    manifest = Manifest(
-        DatasetRef("fixture", "fixture", "oracle", "0" * 64),
-        "longmemeval",
-        data.name,
-        2,
-        "development",
-        ("sample",),
-        2,
-        10,
-    )
+    """Require a matching digest even when the file has the expected length."""
+    manifest = _pinned_fixture(tmp_path, (_source(_session(4, "first")),))
+    data = tmp_path / FILENAME
+    data.write_bytes(data.read_bytes().replace(b"first", b"other"))
     destination = tmp_path / "prepared"
     with pytest.raises(ValueError, match="SHA-256"):
-        prepare_cases(
-            manifest, data, destination, ("sample",), export_labels=False
-        )
+        prepare_cases(manifest, data, destination, (TASK,), export_labels=False)
     assert not destination.exists()
+
+
+def test_rejects_an_unrecognized_loader(tmp_path: Path) -> None:
+    """Fail early when a manifest requests an unsupported input format."""
+    with pytest.raises(ValueError, match="Unsupported benchmark format"):
+        _pinned_fixture(
+            tmp_path,
+            (_source(_session(4, "first")),),
+            source_format="unsupported",
+        )

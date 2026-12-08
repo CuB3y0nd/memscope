@@ -2,8 +2,8 @@
 
 import json
 import os
-import sys
 from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
@@ -23,8 +23,47 @@ from transport.http import (
 )
 from transport.relay import Fault, delivery_relay
 
-from benchmarks.inputs.prepared import read_workload
-from benchmarks.inputs.schema import History, TaskInput
+from benchmarks.inputs.schema import (
+    DatasetRef,
+    History,
+    Message,
+    Session,
+    TaskInput,
+)
+
+
+def _controlled_workload() -> tuple[History, TaskInput]:
+    """Provide precise same-session appends for the delivery control."""
+    history_id = "continued-conversation"
+    session_id = "garage-inventory"
+    messages = (
+        "I keep my telescope in locker ASTER-218.",
+        "I keep my indigo notebook in locker ORBIT-419.",
+        "I keep my folding bicycle in locker COBALT-560.",
+    )
+    sessions = tuple(
+        Session(
+            session_id,
+            None,
+            (Message(f"turn-{number}", "user", None, line, f"turn-{number}"),),
+        )
+        for number, line in enumerate(messages, start=1)
+    )
+    source_digest = sha256("\n".join(messages).encode()).hexdigest()
+    return (
+        History(
+            DatasetRef("control", "local", "same-session", source_digest),
+            history_id,
+            sessions,
+        ),
+        TaskInput(
+            "find-notebook",
+            history_id,
+            "Where do I keep my indigo notebook?",
+            None,
+            len(sessions),
+        ),
+    )
 
 
 def run_arm(
@@ -32,7 +71,7 @@ def run_arm(
 ) -> dict[str, object]:
     """Exercise three appends followed by recall and the original task.
 
-    Use the same prepared prefix and pinned Target in both arms. The relay
+    Use the same controlled turns and pinned Target in both arms. The relay
     refuses every delivery attempt for the first write of the middle append
     in the failure arm. All native calls and other observations proceed.
     """
@@ -154,22 +193,9 @@ def run_arm(
     }
 
 
-def verify(prepared: Path) -> None:
-    """Open the pinned whole history as three turn batches without editing turns."""
-    history, task = read_workload(prepared)
-    if len(history.sessions) != 1 or len(history.sessions[0].messages) != 8:
-        raise ValueError(
-            "Use a prepared Oracle case with one eight-turn session"
-        )
-    (session,) = history.sessions
-    messages = session.messages
-    history = replace(
-        history,
-        sessions=tuple(
-            replace(session, messages=turns)
-            for turns in (messages[:2], messages[2:6], messages[6:])
-        ),
-    )
+def verify() -> None:
+    """Compare three controlled appends with and without one delivery loss."""
+    history, task = _controlled_workload()
     ollama = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
     parsed = urlsplit(ollama)
     if parsed.scheme != "http" or parsed.netloc != f"127.0.0.1:{parsed.port}":
@@ -207,4 +233,4 @@ def verify(prepared: Path) -> None:
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]))
+    verify()

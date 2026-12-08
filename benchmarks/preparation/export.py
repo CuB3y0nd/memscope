@@ -69,12 +69,15 @@ def export_case(
             sources[opaque] = {
                 "message_id": message.message_id,
                 "source_locator": message.source_locator,
+                "original_time": message.original_time,
             }
         target_sessions.append(
             Session(session_id, original.original_time, tuple(messages))
         )
         source_sessions[session_id] = {
             "session_id": original.session_id,
+            "original_time": original.original_time,
+            "original_end_time": original.original_end_time,
             "messages": sources,
         }
 
@@ -107,11 +110,7 @@ def export_case(
             "source_history_id": history.history_id,
             "session_count": task.session_count,
             "ingest": "one_native_add_per_session",
-            "role_mapping": (
-                "speaker-prefixed-user-v1"
-                if manifest.format == "locomo"
-                else "original-role-v1"
-            ),
+            "role_mapping": "original-role-v1",
             "sessions": source_sessions,
         },
     )
@@ -124,10 +123,7 @@ def export_case(
                 "task_id": target_id,
                 "evaluator_id": "independent-qa-review",
                 "source_task_id": task.task_id,
-                "reference_answer": labels.get("answer"),
-                "answer_evidence": labels.get(
-                    "answer_session_ids", labels.get("evidence")
-                ),
+                **labels,
             },
         )
     return PreparedCase(target_file, provenance)

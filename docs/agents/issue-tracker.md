@@ -16,6 +16,7 @@ Replace `ISSUE`, `PARENT`, `CHILD`, and `BLOCKER` with GitHub issue numbers. Rep
 - Fetch a ticket with `gh issue view ISSUE --json number,title,body,labels,comments`.
 - List open tickets with `gh issue list --state open --json number,title,body,labels,comments`. Use `--label "LABEL"` or a different `--state` as needed.
 - Update the linked issue after the final push. Include the pushed commit or pull request, verified results, and any remaining acceptance work. Post the update with `gh issue comment ISSUE --body-file "BODY_FILE"`.
+- Mark each completed acceptance checkbox in the issue body and link the evidence that covers it. Leave partially verified criteria open or split them into independently verifiable criteria.
 - Add or remove a label with `gh issue edit ISSUE --add-label "LABEL"` or `gh issue edit ISSUE --remove-label "LABEL"`.
 - To close a ticket, post the explanation with `gh issue comment`, then run `gh issue close ISSUE`.
 

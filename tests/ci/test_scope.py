@@ -63,7 +63,7 @@ def selected_checks(repo: Path, base: str) -> set[str]:
     ("paths", "expected"),
     [
         (("AGENTS.md", "docs/adr/example.md", "benchmarks/README.md"), set()),
-        (("benchmarks/manifests/dev-smoke.json",), {"python"}),
+        (("benchmarks/manifests/dev-halumem.json",), {"python"}),
         (("examples/reference-agent/uv.lock",), {"python"}),
         (("tests/integration/frameworks/uv.lock",), {"python"}),
         (("tests/integration/frameworks/README.md",), set()),

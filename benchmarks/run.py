@@ -23,7 +23,7 @@ def main() -> None:
     parser.add_argument(
         "--manifest",
         type=Path,
-        default=ROOT / "benchmarks/manifests/dev-smoke.json",
+        default=ROOT / "benchmarks/manifests/dev-halumem.json",
     )
     parser.add_argument("--backend", choices=("mem0",), default="mem0")
     parser.add_argument(

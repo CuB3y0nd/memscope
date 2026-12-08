@@ -1,7 +1,13 @@
 """History and task data supplied to a benchmark Target."""
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
+
+_ENGLISH_MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+_HALUMEM_TIME = re.compile(
+    r"([A-Z][a-z]{2}) ([0-9]{2}), ([0-9]{4}), ([0-9]{2}:[0-9]{2}:[0-9]{2})"
+)
 
 
 @dataclass(frozen=True)
@@ -11,7 +17,7 @@ class DatasetRef:
     Attributes:
         name: Upstream dataset name.
         revision: Exact upstream revision.
-        variant: Dataset variant, such as LongMemEval Oracle.
+        variant: Dataset variant, such as HaluMem-Medium.
         digest: SHA-256 of the unmodified source file.
     """
 
@@ -31,6 +37,7 @@ class Message:
         speaker: Original speaker name when the source supplies one.
         content: Unmodified text of the turn.
         source_locator: Location of the turn in the original dataset record.
+        original_time: Published turn time when available.
     """
 
     message_id: str
@@ -38,6 +45,7 @@ class Message:
     speaker: str | None
     content: str
     source_locator: str
+    original_time: str | None = None
 
 
 @dataclass(frozen=True)
@@ -48,11 +56,13 @@ class Session:
         session_id: Identifier from the source format.
         original_time: Timestamp exactly as published, when present.
         messages: Original text turns in session order.
+        original_end_time: Published end of the session when available.
     """
 
     session_id: str
     original_time: str | None
     messages: tuple[Message, ...]
+    original_end_time: str | None = None
 
 
 @dataclass(frozen=True)
@@ -93,7 +103,7 @@ def source_datetime(value: str) -> datetime:
     """Interpret a benchmark source timestamp for cutoff and calendar comparisons.
 
     Args:
-        value: Published ISO, LongMemEval, or LoCoMo timestamp.
+        value: Published ISO or HaluMem timestamp.
 
     Returns:
         The parsed datetime with its original offset if provided.
@@ -105,9 +115,12 @@ def source_datetime(value: str) -> datetime:
         return datetime.fromisoformat(value)
     except ValueError:
         pass
-    for format_string in ("%Y/%m/%d (%a) %H:%M", "%I:%M %p on %d %B, %Y"):
-        try:
-            return datetime.strptime(value, format_string)
-        except ValueError:
-            continue
+    try:
+        if match := _HALUMEM_TIME.fullmatch(value):
+            month = _ENGLISH_MONTHS.index(match[1]) + 1
+            return datetime.fromisoformat(
+                f"{match[3]}-{month:02d}-{match[2]}T{match[4]}"
+            )
+    except ValueError as error:
+        raise ValueError("Unsupported source timestamp") from error
     raise ValueError("Unsupported source timestamp")

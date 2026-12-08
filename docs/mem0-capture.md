@@ -39,7 +39,7 @@ Open **Memory extraction** in Timeline to see the new messages, recent conversat
 
 ## Real observations in the Journal
 
-The LongMemEval replay runs benchmark case `01493427` through Mem0, Qdrant, and the pinned local Qwen models. Its two source sessions produced 19 native results. The subsequent question returned three recall hits. The first hit reached the model request and resolved to its original write in the Journal. LoCoMo uses the same entry point and preserves both original speaker identities. [Replay a case](../examples/reference-agent/README.md) · [Verified runs and limits](development.md#verified-local-development)
+The HaluMem development replay ingests the allowed source sessions through Mem0, Qdrant, and the pinned local Qwen models. Inspect the recorded extraction, ordered recall, actual model request, and task result to locate the earliest evidenced difference from an independent expectation. [Replay a case](../examples/reference-agent/README.md) · [Verified runs and limits](development.md#verified-local-development)
 
 The Journal smoke test delivered a recall before its capture event and showed an unresolved slot until the capture arrived. Repeating an identical batch preserved the original positions. Reusing an event ID with different evidence rejected the whole batch. After a later version arrived, the earlier reference still returned its original text and write event. The test also checked separate read and ingest credentials and lookup under the wrong source. [Journal smoke test](../tests/integration/journal/cases/ingest/observations.py)
 
@@ -47,26 +47,23 @@ The Target reports incomplete Journal delivery after the task finishes if eviden
 
 ### Check delivery during a continued conversation
 
-Prepare the public LongMemEval Oracle newspaper-vase case and use its generated `input.json`. Run the check from the repository root with the pinned local Ollama models available and Docker running.
+Run the controlled continued-session check from the repository root with the pinned local Ollama models available and Docker running.
 
 ```sh
-uv run --no-project --no-env-file python -m benchmarks.run \
-  --manifest benchmarks/manifests/dev-model-feasibility.json \
-  --task 8aef76bc --prepare benchmarks/results/continued-delivery
-./scripts/check journal --continued-delivery benchmarks/results/continued-delivery/*/input.json
+./scripts/check journal --continued-delivery
 ```
 
-The check sends the original eight turns as three successive adds in one native session. A loopback relay refuses all three attempts to deliver one confirmed write from the second add. Compare identical turn batches in the normal and failure runs. Check that the Journal records one capture gap with the affected session, the third extraction remains readable, and the original task completes. The check compares native writes, recall, and model output across both runs. The change in batching exercises continued interaction and carries no benchmark score. [Set up Ollama](../examples/reference-agent/README.md#before-you-begin) · [Journal contract](journal-contract.md#observation-fields)
+The check sends three successive adds in one native session. A loopback relay refuses all attempts to deliver one confirmed write from the second add. Compare the normal and failure runs. Check that the Journal records a gap scoped to the affected session, later extraction remains readable, and the original task completes. The paired control tests delivery behavior separately from benchmark evaluation. [Set up Ollama](../examples/reference-agent/README.md#before-you-begin) · [Journal contract](journal-contract.md#observation-fields)
 
 The replay records confirmed writes and actual recalls through its Backend Adapter source. A separate Execution Hook source records model context and task output. Timeline previews the text captured in the model request. The single-record deletion observer uses the existing Qdrant completion receipt. If SQLite history fails afterward, the confirmed vector deletion remains usable evidence and the original exception reaches the caller.
 
-On a recorded memory, select **View recorded deletion** to open the matching event. **Recorded history** links to the retained versions with the same source and native ID. In an isolated vase replay, one native update kept that ID and the record's scope, and a subsequent deletion left the native point absent. The original model request still resolved to the original text. Both historical versions remained readable after deletion. Native ordering remains unknown when the Journal has no ordering evidence. [Deletion history contract](journal-contract.md#journal-api)
+On a recorded memory, select **View recorded deletion** to open the matching event. **Recorded history** links to the retained versions with the same source and native ID. Historical references continue to resolve the observed text after a later update or confirmed deletion while the evidence remains authorized and retained. Native ordering remains unknown when the Journal has no ordering evidence. [Deletion history contract](journal-contract.md#journal-api)
 
 The pinned integration observes a confirmed same-ID update at Qdrant's completed upsert. The Journal stores the resulting text as a new immutable write observation. When the receipt is missing or only acknowledges a pending write, the observer reports a gap and drops the affected lookup links. The native error or result reaches the caller unchanged. A later recall can still return text but carries no write reference from the invalidated lookup, even when its text matches the earlier version. [Native capture control](../tests/integration/backends/mem0/suite/capture.py) · [Write observer](../examples/reference-agent/replay/memory/writes.py)
 
 ## Trace the recorded model answer
 
-The replay records the selected text at the Ollama client's HTTP request boundary and links it to the exact recall slot. It records the structured answer separately. The replay case returned 25 postcards, matching the pinned reference answer when checked after the run. In the workbench, the model context and the result each open their own source event. The Journal serves both events from its stored evidence.
+The replay records the selected text at the Ollama client's HTTP request boundary and links it to the exact recall slot. It records the structured answer separately. In the workbench, the model context and the result each open their own source event. The Journal serves both events from its stored evidence.
 
 The development v1 event envelope carries writes, recalls, capture gaps, context, and task results. The Timeline requests the context and result kinds explicitly. The standard event list defaults to memory observations and gaps. A fresh v1 Journal and the example verify the recorded result as Target-owned fields. Recreate a disposable development database if it predates the current initial migration. [Journal API and event fields](journal-contract.md)
 

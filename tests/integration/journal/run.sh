@@ -7,7 +7,13 @@ cd "$(dirname "$0")/../../.."
 repository=$PWD
 python_version=$(<.python-version)
 case "${1:-}" in
-    --continued-delivery|--task-authentication)
+    --continued-delivery)
+        if [[ $# -ne 1 ]]; then
+            printf 'Usage: %s --continued-delivery\n' "$0" >&2
+            exit 2
+        fi
+        ;;
+    --task-authentication)
         if [[ $# -ne 2 || ! -f $2 ]]; then
             printf 'Usage: %s %s PREPARED_INPUT\n' "$0" "$1" >&2
             exit 2
@@ -148,10 +154,11 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --task-authentication ]]; 
     curl --noproxy '*' --fail --silent --output /dev/null \
         --retry-all-errors --retry 20 --retry-delay 1 --max-time 2 \
         "http://127.0.0.1:$QDRANT_PORT/readyz"
-    input=$(realpath -- "$2")
     module=continued_delivery
+    replay_args=()
     if [[ "$1" == --task-authentication ]]; then
         module=authenticated_replay
+        replay_args=("$(realpath -- "$2")")
     fi
     (
         cd "$scratch"
@@ -159,7 +166,7 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --task-authentication ]]; 
             MEM0_TELEMETRY=false PYTHONOPTIMIZE=0 \
             PYTHONPATH="$repository/tests/integration/journal:$repository/examples/reference-agent:$repository" \
             uv run --project "$repository/examples/reference-agent" --locked --no-env-file \
-            python -m "cases.ingest.$module" "$input"
+            python -m "cases.ingest.$module" "${replay_args[@]}"
     )
     exit
 fi

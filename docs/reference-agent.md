@@ -71,15 +71,15 @@ The deployment registers the approved issuer and method for the Execution Hook. 
 
 ### Verify task authentication
 
-On Linux, start the pinned local Ollama runtime and prepare the LongMemEval Oracle newspaper-vase case. The value passed to `--task` is the original public dataset key listed in the tracked manifest. Run the control from the repository root. [Replay prerequisites](../examples/reference-agent/README.md) · [Pinned manifest](../benchmarks/manifests/dev-model-feasibility.json)
+On Linux, start the pinned local Ollama runtime and prepare the HaluMem development case. Use a fresh output directory under `benchmarks/results/`. Run the control from the repository root. [Replay prerequisites](../examples/reference-agent/README.md)
 
 ```sh
-workload_dir=$(mktemp -d)
+mkdir -p benchmarks/results
 uv run --no-project --no-env-file python -m benchmarks.run \
-  --manifest benchmarks/manifests/dev-model-feasibility.json \
-  --task 8aef76bc --prepare "$workload_dir"
-prepared_input=$(find "$workload_dir" -name input.json)
-./scripts/check journal --task-authentication "$prepared_input"
+  --manifest benchmarks/manifests/dev-halumem.json \
+  --prepare benchmarks/results/authentication-input
+./scripts/check journal --task-authentication \
+  benchmarks/results/authentication-input/*/input.json
 ```
 
 The control starts a disposable Journal and Qdrant, then runs the same prepared history and question with a fresh Mem0 store for each entry. Expect the file run to report unknown task authentication. Expect the socket run to record the subject mapped from the actual local peer. Each run verifies its original recall link from the Journal. The test socket is a local qualification control. Application integrations use their existing authentication boundary.
@@ -108,4 +108,4 @@ The replay reads the original user context and tool results from the actual Olla
 
 After qualifying the first live integration, exercise the same execution evidence with one other framework or an application-owned wrapper. Use the same source scope, tool operation, and Worker receipt, and verify the expected Coverage when a hook lacks a field. Keep this compatibility check independent of the Reference Target's framework choice. [Execution Hook integration](#execution-hook-integration)
 
-Use the same Target for each eligible historical loader. Treat the existing LongMemEval and LoCoMo runs as compatibility evidence. Keep MemTraceBench on the offline import path. Admit safety and feedback workloads only after evaluating their protocol and isolation requirements, and grant tools according to each workload's approved scope. [Benchmark workload policy](benchmark-evaluation.md#prepare-a-real-workload)
+Use the same Target for each eligible historical loader. Keep MemTraceBench on the offline import path. Admit safety and feedback workloads only after evaluating their protocol and isolation requirements, and grant tools according to each workload's approved scope. [Benchmark workload policy](benchmark-evaluation.md#prepare-a-real-workload)

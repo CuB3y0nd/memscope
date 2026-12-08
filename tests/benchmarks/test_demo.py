@@ -64,6 +64,7 @@ esac
     executable(
         commands / "timeout",
         """capture_mounted=
+input_mounted=
 for argument in "$@"; do
     case "$argument" in
         type=bind,source=*,target=/opt/target/memscope-capture.json,readonly)
@@ -72,6 +73,12 @@ for argument in "$@"; do
             [[ -f "$capture_path" ]]
             capture_mounted=1
             ;;
+        type=bind,source=*,target=/input.json,readonly)
+            input_path=${argument#type=bind,source=}
+            input_path=${input_path%,target=/input.json,readonly}
+            [[ "$input_path" == "$TEST_DIRECTORY/prepared.json" ]]
+            input_mounted=1
+            ;;
         type=bind,source=*,target=/output)
             trace_dir=${argument#type=bind,source=}
             trace_dir=${trace_dir%,target=/output}
@@ -79,9 +86,10 @@ for argument in "$@"; do
                 printf '%s\n' "$TEST_TRACE" > "$trace_dir/trace.json"
             fi
             ;;
+        type=bind,*) exit 10 ;;
     esac
 done
-[[ -n "$capture_mounted" ]]
+[[ -n "$capture_mounted" && -n "$input_mounted" ]]
 touch "$TEST_DIRECTORY/target-finished"
 exit "$TEST_TARGET_STATUS"
 """,

@@ -189,14 +189,9 @@ def ingest(
 
 
 def _native_message(message: Message) -> dict[str, str]:
-    """Preserve original roles or include the original LoCoMo speaker in text."""
+    """Preserve a supported original role and its exact text for Mem0."""
     if message.original_role in ("user", "assistant"):
         return {"role": message.original_role, "content": message.content}
-    if message.original_role is None and message.speaker is not None:
-        return {
-            "role": "user",
-            "content": f"{message.speaker}: {message.content}",
-        }
     raise ValueError("Unsupported textual turn for the Mem0 adapter")
 
 

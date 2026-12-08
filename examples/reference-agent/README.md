@@ -1,6 +1,6 @@
 # Replay an original benchmark conversation
 
-Run a supported LongMemEval or LoCoMo replay through native Mem0 and LangChain. Follow the selected recall from an actual model request back to its original write in the Journal. [Planned workloads and evidence policy](../../docs/benchmark-evaluation.md)
+Run an original HaluMem-Medium history prefix through Mem0 and LangChain. Follow the selected recall from the model request to its original write in the Journal. [Workloads and evidence policy](../../docs/benchmark-evaluation.md)
 
 The reference agent is a reference Target for development, integration checks, and demos. You can run MemScope with your own Target and use the SDK at its existing memory and model boundaries. The example calls `record_write()` after a confirmed Qdrant write. Its task entry creates `TaskCapture` to connect the model request and result. [Mem0 write adapter](replay/memory/writes.py) · [Task entry point](run.py) · [SDK setup](../../python/sdk/README.md)
 
@@ -11,7 +11,7 @@ The launcher generates a private capture file for the Journal and mounts it read
 ## Before you begin
 
 - Install the pinned Rust and Node.js versions, pnpm, Docker with Compose, OpenSSL, curl, GNU timeout, and uv. The local Target container needs Docker host networking to reach Ollama and the local services. [Rust toolchain](../../rust-toolchain.toml) · [Node.js version](../../web/.node-version)
-- Save the pinned Oracle or LoCoMo JSON locally. The benchmark guide lists download links and use terms. [Benchmark inputs](../../benchmarks/README.md#get-the-pinned-files)
+- Save the pinned HaluMem-Medium JSON Lines file in `benchmarks/data/`. Check the publisher terms before use. [Benchmark inputs](../../benchmarks/README.md#get-the-pinned-files)
 - Run Ollama locally with cloud mode disabled and at least 16,384 context tokens. If you start the server manually, run this in a separate terminal.
 
   ```sh
@@ -28,18 +28,18 @@ The launcher generates a private capture file for the Journal and mounts it read
 
 ## Run a case
 
-From the repository root, run the default LongMemEval case.
+From the repository root, run the pinned HaluMem development case.
 
 ```sh
 uv run --no-project --no-env-file python -m benchmarks.run \
-  --manifest benchmarks/manifests/dev-smoke.json --backend mem0
+  --manifest benchmarks/manifests/dev-halumem.json --backend mem0
 ```
 
 The launcher uses loopback ports 5700 for MemScope, 55432 for PostgreSQL, and 56333 for Qdrant. Copy `.env.example` to `.env` to change these ports or set `OLLAMA_URL` to another local HTTP origin. Each replay creates a separate database with its own pair of evidence sources.
 
 By default, the launcher generates a fresh PostgreSQL password, separate ingest tokens for the Backend Adapter and Execution Hook, and a workbench read token. Compose mounts the temporary password file in PostgreSQL. The Target receives only the two ingest tokens. Use the read token printed by the launcher to open the workbench. [Source grants](../../docs/journal-contract.md#register-capture-sources)
 
-The replay uses available source session dates for extraction and the published question date for answering. Native record timestamps reflect when Mem0 writes each record. [Historical date compatibility](../../docs/mem0-feasibility.md#retire-the-historical-date-workaround)
+The replay uses available source session dates for extraction. The answer model gets a question date only when the dataset supplies one. Native record timestamps reflect when Mem0 writes each record. [Historical date compatibility](../../docs/mem0-feasibility.md#retire-the-historical-date-workaround)
 
 1. Open the address and enter the read token printed in the terminal. The workbench remembers an accepted token across reloads of that tab. If the Journal rejects it, enter the token for the running replay. The default address is [http://127.0.0.1:5700](http://127.0.0.1:5700).
 2. Under **Timeline**, select **Task started** to open Run Inspector. Under **Recorded task input**, confirm the original benchmark question. Select **Open task start event**, **Open context event**, or **Open task result event** to inspect the original observation.
@@ -50,17 +50,17 @@ Use **Memory extraction** in Timeline to inspect the captured input sections, ex
 
 Run Inspector displays **Completed**, **Failed**, or **Cancelled** when the Journal receives a terminal observation. A completed replay can still produce an incorrect answer. When the task process stops before it can report, the Inspector shows an unknown outcome for any recorded run context.
 
-To use LoCoMo, pass `--manifest benchmarks/manifests/dev-locomo.json`. To save evidence locally, add `--trace-output TRACE_JSON`. To save the corresponding private answer labels, add `--evaluation-output EVALUATOR_DIR`. [Independent review](../../benchmarks/README.md#prepare-a-split-or-run-a-task)
+To retain evidence in the checkout, add `--trace-output TRACE_JSON` and `--evaluation-output EVALUATOR_DIR` with new destinations under `benchmarks/results/`. [Independent review](../../benchmarks/README.md#prepare-a-split-or-run-a-task)
 
 ## Run with isolated Bash
 
-The default `--mode direct` uses LangChain's Ollama client for the single-request control. Use `--mode tools` to let the LangChain agent choose Bash. The following example selects the public LongMemEval networking-event date question from the [tracked development manifest](../../benchmarks/manifests/dev-model-feasibility.json). Create the output directory, and choose a filename that does not already exist.
+The default `--mode direct` uses LangChain's Ollama client for the single-request control. Use `--mode tools` to let the LangChain agent choose Bash. The task determines whether the agent calls Bash. The example uses a fresh output filename.
 
 ```sh
 mkdir -p benchmarks/results
 uv run --no-project --no-env-file python -m benchmarks.run \
-  --manifest benchmarks/manifests/dev-model-feasibility.json \
-  --task 8077ef71 --mode tools --trace-output benchmarks/results/bash-replay.json
+  --manifest benchmarks/manifests/dev-halumem.json --mode tools \
+  --trace-output benchmarks/results/bash-replay.json
 ```
 
 The launcher starts a separate Docker container for Bash. It uses a non-root account, a read-only root filesystem, private process and network namespaces, and a 32 MiB memory-backed workspace. The shell container receives no host directory, Docker socket, or Target credential. The reference Target sends commands to the launcher-owned Worker through a private socket that the shell container cannot access.
@@ -78,4 +78,4 @@ uv run --project examples/reference-agent --locked --no-env-file \
   python examples/reference-agent/tools/verify_trace.py TRACE_JSON
 ```
 
-To review the Journal after stopping the replay, run this command while the replay is still running and add `--journal-output JOURNAL_JSON`. Create the output directory under `benchmarks/results/` or outside the repository and choose a new filename. The command saves the paginated source events and the available run record before it checks the selected recall. For a tool-enabled trace it also checks whether each observed receipt reached a subsequent model request. If the context or result evidence is missing, use the saved events to review what was captured.
+To review the Journal after stopping the replay, run this command while the replay is still running and add `--journal-output JOURNAL_JSON`. Create the output directory under `benchmarks/results/` and choose a new filename. The command saves the paginated source events and the available run record before it checks the selected recall. For a tool-enabled trace it also checks whether each observed receipt reached a subsequent model request. If the context or result evidence is missing, use the saved events to review what was captured.

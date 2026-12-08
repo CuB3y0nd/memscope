@@ -21,5 +21,7 @@ memscope-native-write.json
 *.sqlite-*
 *.sqlite3
 *.sqlite3-*
-/benchmarks/results/
+
+# Publisher downloads and private replay evidence stay in the working tree.
 /benchmarks/data/
+/benchmarks/results/
