@@ -61,47 +61,7 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
         </>
       )}
       {deletion && (
-        <section
-          aria-label="Recorded history"
-          className="mt-3 border-s-2 border-dashed border-rose-400 ps-3"
-        >
-          <h3 className="text-base font-semibold">Recorded history</h3>
-          {item.deletion_history?.versions.length ? (
-            <>
-              {detail && (
-                <p className="my-1 text-sm text-muted">
-                  Versions of the same record. Native order is unverified.
-                </p>
-              )}
-              <ul className="space-y-2">
-                {item.deletion_history.versions.map((version) => (
-                  <li key={version.version_id}>
-                    <p
-                      className={`my-1 whitespace-pre-wrap wrap-anywhere ${detail ? "" : "line-clamp-2"}`}
-                    >
-                      {version.text}
-                    </p>
-                    <VersionLink id={version.version_id}>
-                      View historical memory
-                    </VersionLink>
-                  </li>
-                ))}
-              </ul>
-              {item.deletion_history.truncated &&
-                (detail ? (
-                  <small>Showing the most recently recorded versions.</small>
-                ) : (
-                  <EventLink source={item.source_id} id={id}>
-                    More recorded versions
-                  </EventLink>
-                ))}
-            </>
-          ) : (
-            <p className="my-1 text-sm text-muted">
-              No historical text was captured for this record.
-            </p>
-          )}
-        </section>
+        <DeletionHistory history={item.deletion_history} detail={detail} />
       )}
       {payload.kind === "mutation" && payload.change === "write" && (
         <>
@@ -194,5 +154,52 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
         </details>
       )}
     </article>
+  );
+}
+
+function DeletionHistory({
+  history,
+  detail,
+}: {
+  history: Event["deletion_history"];
+  detail: boolean;
+}) {
+  const preview = history?.versions[0];
+  if (!preview) {
+    return (
+      <p className="my-1 text-sm text-muted">
+        No historical text was captured for this record.
+      </p>
+    );
+  }
+  if (!detail) {
+    return (
+      <p className="my-1 line-clamp-2 whitespace-pre-wrap wrap-anywhere">
+        {preview.text}
+      </p>
+    );
+  }
+  return (
+    <section aria-label="Recorded history" className="mt-3">
+      <h3 className="text-base font-semibold">Recorded history</h3>
+      {history.versions.length > 1 && (
+        <p className="my-1 text-sm text-muted">
+          Ordered by when the Journal received each version.
+        </p>
+      )}
+      <ul className="divide-y divide-rule">
+        {history.versions.map((version) => (
+          <li className="py-2" key={version.version_id}>
+            <p className="my-1 whitespace-pre-wrap wrap-anywhere">
+              {version.text}
+            </p>
+            <VersionLink id={version.version_id}>View version</VersionLink>
+          </li>
+        ))}
+      </ul>
+      {history.truncated && (
+        <small>Showing the 20 most recently recorded versions.</small>
+      )}
+    </section>
   );
 }

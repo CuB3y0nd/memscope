@@ -85,12 +85,27 @@ test("follows a recorded deletion without losing the earlier memory", async ({
   ).toBeVisible();
   const history = page.getByRole("region", { name: "Recorded history" });
   await expect(history.getByText(write.payload.text)).toBeVisible();
-  await expect(
-    history.getByText("Native order is unverified.", { exact: false }),
-  ).toBeVisible();
-  await history.getByRole("link", { name: "View historical memory" }).click();
+  await history.getByRole("link", { name: "View version" }).click();
   await expect(page.getByText(write.payload.text)).toBeVisible();
   await expect(head.getByText("Unknown", { exact: true })).toBeVisible();
+
+  await page.getByRole("link", { name: "Timeline", exact: true }).click();
+  const deletion = page
+    .getByRole("article")
+    .filter({
+      has: page.getByText("Observed text 21", { exact: true }),
+    })
+    .filter({
+      has: page.getByRole("heading", { name: "Deletion recorded" }),
+    });
+  await expect(deletion.getByRole("link")).toHaveCount(1);
+  await deletion.getByRole("link", { name: "Deletion recorded" }).click();
+  await expect(history.getByRole("link", { name: "View version" })).toHaveCount(
+    20,
+  );
+  await expect(
+    history.getByText("Ordered by when the Journal received each version."),
+  ).toBeVisible();
 });
 
 function journalCredentials() {
