@@ -116,6 +116,10 @@ fn verify_artifact(directory: &Path, artifact: &SnapshotArtifact) -> Result<(), 
     Ok(())
 }
 
+/// Bind a snapshot's claimed boundary to an existing position and event.
+///
+/// Use the append transaction's locked position and require the importing
+/// source to be a registered Backend Adapter.
 pub(crate) async fn validate_boundary(
     connection: &mut PgConnection,
     source_id: &str,

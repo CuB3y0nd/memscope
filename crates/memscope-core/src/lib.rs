@@ -25,7 +25,9 @@ use sources::{authorize, valid_source_id};
 use sqlx::postgres::{PgPool, PgPoolOptions};
 use sqlx::types::Json;
 
+/// Byte limit for captured memory text and encoded task output.
 const MAX_CAPTURED_CONTENT_BYTES: usize = 8192;
+/// Maximum UTF-8 byte length for an individual captured text fragment.
 const MAX_TEXT_FRAGMENT_BYTES: usize = 4096;
 
 /// Errors a transport can report without exposing database internals.
@@ -81,9 +83,13 @@ pub struct Receipt {
 /// The local Journal scoped to one Target and execution environment.
 #[derive(Clone)]
 pub struct Journal {
+    /// Shared pool for the Target's event log and read indexes.
     pool: PgPool,
+    /// Registered grants for the Backend Adapter and Execution Hook.
     sources: Arc<CaptureSources>,
+    /// Credential required by the read interface.
     read_token: String,
+    /// Per-instance key that authenticates continuation tokens.
     cursor_key: [u8; 32],
 }
 
@@ -154,6 +160,11 @@ impl Journal {
     }
 }
 
+/// Commit authorized observations and index their versions in one transaction.
+///
+/// The caller validates the ingest grant or administrative authority. The
+/// transaction checks snapshot boundaries and reuses receipts for identical
+/// retries.
 async fn append_observations(
     pool: &PgPool,
     source_id: &str,
@@ -240,12 +251,14 @@ async fn append_observations(
     Ok(receipts)
 }
 
+/// Check the storage bounds of a captured fragment, if text was available.
 fn valid_fragment(content: &CapturedText) -> bool {
     content
         .text()
         .is_none_or(|value| value.len() <= MAX_TEXT_FRAGMENT_BYTES && !value.contains('\0'))
 }
 
+/// Check the identity, payload bounds, and field combinations for live ingest.
 fn valid(event: &Observation) -> bool {
     let id =
         |value: &str| uuid::Uuid::parse_str(value).is_ok_and(|parsed| parsed.to_string() == value);

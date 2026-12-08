@@ -21,6 +21,7 @@ use serde_json::json;
 
 use super::bearer;
 
+/// Mount stateless read tools with loopback host and origin checks.
 pub(super) fn router(journal: Journal, address: SocketAddr) -> Router {
     let journal = Arc::new(journal);
     let tools = JournalTools {
@@ -46,6 +47,7 @@ pub(super) fn router(journal: Journal, address: SocketAddr) -> Router {
         .route_layer(middleware::from_fn_with_state(journal, require_read))
 }
 
+/// Require a Journal read credential for discovery and tool calls.
 async fn require_read(
     State(journal): State<Arc<Journal>>,
     mut request: Request,
@@ -64,6 +66,7 @@ async fn require_read(
     next.run(request).await
 }
 
+/// Read tools backed by the same authorized Core queries as the HTTP API.
 #[derive(Clone)]
 struct JournalTools {
     journal: Arc<Journal>,

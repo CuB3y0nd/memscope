@@ -22,13 +22,17 @@ pub struct CaptureSources {
     pub execution: CaptureSource,
 }
 
+/// Registered source role used to check ingest permissions.
 #[derive(Clone, Copy)]
 pub(crate) enum SourceKind {
+    /// Backend Adapter reporting native memory activity.
     Backend,
+    /// Execution Hook reporting task and model activity.
     Execution,
 }
 
 impl SourceKind {
+    /// Check which event types the role may submit through live ingest.
     pub(crate) fn allows(self, observation: &ObservationEvent) -> bool {
         match observation {
             ObservationEvent::Operation { .. }
@@ -43,6 +47,7 @@ impl SourceKind {
     }
 }
 
+/// Check the source identifier's allowed ASCII characters and length.
 pub(crate) fn valid_source_id(id: &str) -> bool {
     (1..=128).contains(&id.len())
         && id
@@ -50,6 +55,7 @@ pub(crate) fn valid_source_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
+/// Compare bearer credentials using a constant-time equality check.
 pub(crate) fn authorize(provided: &str, expected: &str) -> Result<(), Error> {
     if provided.as_bytes().ct_eq(expected.as_bytes()).into() {
         Ok(())
@@ -59,6 +65,7 @@ pub(crate) fn authorize(provided: &str, expected: &str) -> Result<(), Error> {
 }
 
 impl CaptureSources {
+    /// Require distinct valid identities and distinct ingest and read credentials.
     pub(crate) fn validate(&self, read_token: &str) -> Result<(), Error> {
         if self.backend.id == self.execution.id
             || !valid_source_id(&self.backend.id)
@@ -80,6 +87,7 @@ impl CaptureSources {
         Ok(())
     }
 
+    /// Bind a Journal to the configured source pair and reject a different pair on reopen.
     pub(crate) async fn register(&self, pool: &PgPool) -> Result<(), Error> {
         let mut transaction = pool.begin().await?;
         sqlx::query(
@@ -106,6 +114,7 @@ impl CaptureSources {
         Ok(())
     }
 
+    /// Resolve an ingest credential to its registered role and source identity.
     pub(crate) fn ingest(&self, token: &str) -> Result<(SourceKind, &str), Error> {
         let backend = authorize(token, &self.backend.ingest_token).is_ok();
         let execution = authorize(token, &self.execution.ingest_token).is_ok();

@@ -6,28 +6,48 @@ use sha2::Sha256;
 
 use crate::Error;
 
+/// Largest page a historical read can request.
 pub(super) const MAX_PAGE_SIZE: u8 = 100;
 const PAYLOAD_LEN: usize = 17;
 const TAG_LEN: usize = 32;
 
+/// Bounds and page size recovered from an authenticated continuation token.
 pub(super) struct Cursor {
+    /// Inclusive Journal position at which the result set was frozen.
     pub through: i64,
+    /// Exclusive upper bound for the next page in descending position order.
     pub before: i64,
+    /// Page size fixed by the original request.
     pub limit: u8,
 }
 
+/// Query identity covered by a continuation token's signature.
 #[derive(Clone, Copy)]
 pub(super) enum CursorScope<'a> {
-    MemoryUses { source: &'a str, version: &'a str },
-    Timeline { source: &'a str, include_runs: bool },
+    /// Recorded uses of one exact version.
+    MemoryUses {
+        /// Backend source registered with the Journal.
+        source: &'a str,
+        /// Immutable version selected by the query.
+        version: &'a str,
+    },
+    /// Timeline events for the Journal.
+    Timeline {
+        /// Backend source registered with the Journal.
+        source: &'a str,
+        /// Whether the query includes execution events.
+        include_runs: bool,
+    },
 }
 
+/// Validated page size and optional continuation for a scoped query.
 pub(super) struct PageRequest {
     cursor: Option<Cursor>,
     limit: u8,
 }
 
 impl PageRequest {
+    /// Validate the page size and any continuation against the query's scope.
     pub fn open(
         key: &[u8; 32],
         scope: CursorScope<'_>,
@@ -48,14 +68,17 @@ impl PageRequest {
         Ok(Self { cursor, limit })
     }
 
+    /// Return the frozen query bounds when continuing an existing result set.
     pub fn cursor(&self) -> Option<&Cursor> {
         self.cursor.as_ref()
     }
 
+    /// Include one extra row in the fetch to detect whether another page exists.
     pub fn fetch_count(&self) -> i64 {
         i64::from(self.limit) + 1
     }
 
+    /// Trim descending rows to the page size and sign a continuation if more rows exist.
     pub fn finish<T>(
         &self,
         mut rows: Vec<(i64, T)>,

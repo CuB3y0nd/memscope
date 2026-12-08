@@ -1,4 +1,6 @@
-//! Loopback transports for the local Journal workbench.
+//! Loopback HTTP and MCP transports for one local Journal.
+//!
+//! Both transports use the same Core for authorization and evidence queries.
 
 mod http;
 mod mcp;
@@ -12,6 +14,12 @@ use memscope_core::{CaptureSource, CaptureSources, Journal};
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 
+/// Open the Journal with its configured source grants and serve the local Workbench.
+///
+/// # Errors
+///
+/// Returns an error for invalid configuration, a non-loopback listen address,
+/// or a failure to open the Journal or serve the listener.
 pub(crate) async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     let address: SocketAddr = env::var("MEMSCOPE_LISTEN")
         .unwrap_or_else(|_| "127.0.0.1:5700".to_owned())
@@ -52,6 +60,7 @@ pub(crate) async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Extract a bearer credential or pass an empty credential to Core for rejection.
 fn bearer(headers: &HeaderMap) -> &str {
     headers
         .get(header::AUTHORIZATION)

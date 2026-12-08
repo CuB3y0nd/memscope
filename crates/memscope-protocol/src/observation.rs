@@ -1,3 +1,5 @@
+//! Captured evidence shared by the SDK and Journal.
+
 use serde::{Deserialize, Serialize};
 
 use crate::{CapturedText, ExtractionInputs, OperationName, OperationStatus, SnapshotBasis};

@@ -17,6 +17,7 @@ use serde::Deserialize;
 
 use super::bearer;
 
+/// Mount the Journal's JSON endpoints and bound incoming request bodies.
 pub(super) fn router(journal: Journal) -> Router {
     Router::new()
         .route("/health", get(health))
@@ -37,6 +38,7 @@ pub(super) fn router(journal: Journal) -> Router {
         .with_state(journal)
 }
 
+/// Map Core errors to stable HTTP status and error codes without exposing storage details.
 struct ApiError(Error);
 
 impl From<Error> for ApiError {
@@ -66,6 +68,7 @@ impl IntoResponse for ApiError {
     }
 }
 
+/// Report Journal readiness with a one-second storage check.
 async fn health(State(journal): State<Journal>) -> (StatusCode, Json<serde_json::Value>) {
     match tokio::time::timeout(Duration::from_secs(1), journal.check_storage()).await {
         Ok(Ok(())) => (StatusCode::OK, Json(serde_json::json!({"status": "ok"}))),
@@ -76,6 +79,7 @@ async fn health(State(journal): State<Journal>) -> (StatusCode, Json<serde_json:
     }
 }
 
+/// Submit a bounded batch to Core under the reporting source's ingest credential.
 async fn append(
     State(journal): State<Journal>,
     headers: HeaderMap,
@@ -110,6 +114,7 @@ struct EventPageOptions {
     after: Option<String>,
 }
 
+/// Continue the timeline within the Journal boundary bound to the first page.
 async fn event_page(
     State(journal): State<Journal>,
     headers: HeaderMap,
@@ -174,6 +179,7 @@ async fn memory_uses(
     Ok(Json(journal.memory_uses(bearer(&headers), &id).await?))
 }
 
+/// Return the evidenced state for a record, including when the Journal is uncertain.
 async fn observed_head(
     State(journal): State<Journal>,
     headers: HeaderMap,
