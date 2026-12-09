@@ -1,17 +1,25 @@
-"""Verify Runner isolation and cleanup without admitting a live workload."""
+"""Verify Runner isolation and cleanup with fixed qualification fixtures."""
 
+import argparse
 import os
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from runner.model import verify_model_gateway
 from runner.worker import run_fixture
 
 FIXTURE = Path(__file__).resolve().with_name("fixture")
 
 
 def main() -> None:
-    """Build the pinned control and exercise completion and deadline handling."""
+    """Select the offline control or the pinned direct-answer gateway check."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", metavar="OLLAMA_PORT", type=int)
+    args = parser.parse_args()
+    if args.model is not None:
+        verify_model_gateway(args.model)
+        return
     os.environ["MEMSCOPE_RUNNER_PROBE_CREDENTIAL"] = "host-only control"
     with TemporaryDirectory(prefix="memscope-runner-image-") as scratch:
         identity = Path(scratch) / "image-id"

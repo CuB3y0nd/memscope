@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from httpx import Request
+from httpx import AsyncHTTPTransport, HTTPTransport, Request
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
     AgentMiddleware,
@@ -64,6 +64,7 @@ def answer_question(
     on_context: Callable[[str | None], None],
     question_date: date | None = None,
     worker: Path | None = None,
+    model_socket: Path | None = None,
 ) -> AnswerTrace:
     """Answer with the pinned LangChain client and optional isolated Bash.
 
@@ -74,6 +75,8 @@ def answer_question(
         on_context: Observer for the first submitted memory fragment.
         question_date: Original task date, when available.
         worker: Socket for the isolated Bash tool, when enabled.
+        model_socket: Private Runner model gateway. When supplied, both
+            clients use the Unix socket for every model request.
 
     Returns:
         The validated answer and evidence observed during execution.
@@ -115,6 +118,11 @@ def answer_question(
     )
 
     options = PROFILE["answer"]["options"]
+    sync_client = {}
+    async_client = {}
+    if model_socket is not None:
+        sync_client = {"transport": HTTPTransport(uds=str(model_socket))}
+        async_client = {"transport": AsyncHTTPTransport(uds=str(model_socket))}
     chat = ChatOllama(
         base_url=ollama_url,
         model=MODEL,
@@ -124,6 +132,8 @@ def answer_question(
         num_ctx=options["num_ctx"],
         num_predict=options["num_predict"],
         seed=options["seed"],
+        sync_client_kwargs=sync_client,
+        async_client_kwargs=async_client,
         client_kwargs={
             "trust_env": False,
             "follow_redirects": False,

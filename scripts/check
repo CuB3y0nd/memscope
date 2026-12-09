@@ -54,7 +54,7 @@ check_frameworks() {
 }
 
 usage() {
-    printf 'Usage: %s [check|rust|web|python|python-lint|python-format|frameworks|runner|journal [--analyst|--continued-delivery|--task-authentication PREPARED_INPUT]|browser [--install-chromium]|mem0 [--snapshot|--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
+    printf 'Usage: %s [check|rust|web|python|python-lint|python-format|frameworks|runner [--model OLLAMA_PORT]|journal [--analyst|--continued-delivery|--task-authentication PREPARED_INPUT]|browser [--install-chromium]|mem0 [--snapshot|--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
     exit 2
 }
 
@@ -71,9 +71,9 @@ case "${1:-check}" in
     python-format) ruff_python format ;;
     frameworks) check_frameworks ;;
     runner)
-        [[ $# -eq 1 ]] || usage
+        shift
         PYTHONPATH="$PWD/tests/integration" \
-            exec uv run --no-project --no-env-file --python "$(<.python-version)" python -m runner
+            exec uv run --no-project --no-env-file --python "$(<.python-version)" python -m runner "$@"
         ;;
     browser)
         [[ $# -eq 1 || ( $# -eq 2 && $2 == --install-chromium ) ]] || usage

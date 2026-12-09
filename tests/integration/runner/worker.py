@@ -8,7 +8,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal
 
-type Fixture = Literal["complete", "hold"]
+from runner.gateway import MODEL_SOCKET
+
+type Fixture = Literal["complete", "hold", "gateway"]
 type Outcome = Literal["completed", "failed", "timed_out"]
 
 DOCKER_TIMEOUT = 15
@@ -84,12 +86,15 @@ def _remove(owner: str) -> None:
         ) from error
 
 
-def run_fixture(image: str, fixture: Fixture) -> Attempt:
+def run_fixture(
+    image: str, fixture: Fixture, *, model_socket: Path | None = None
+) -> Attempt:
     """Run the baked-in control with the offline policy and bounded lifetime.
 
     Args:
         image: Local immutable image ID of the approved control build.
-        fixture: Complete immediately or hold a child process past the deadline.
+        fixture: Registered completed, overdue, or direct-answer fixture.
+        model_socket: Host-owned model capability, required for the answer check.
 
     Returns:
         The observed process outcome and captured diagnostics. A timeout
@@ -101,11 +106,29 @@ def run_fixture(image: str, fixture: Fixture) -> Attempt:
         OSError: The local Docker client could not start.
         subprocess.SubprocessError: The local Docker setup failed or timed out.
     """
-    if not IMAGE_ID.fullmatch(image) or fixture not in ("complete", "hold"):
+    if not IMAGE_ID.fullmatch(image) or fixture not in (
+        "complete",
+        "hold",
+        "gateway",
+    ):
         raise ValueError("Expected an immutable image and a registered fixture")
+    if (fixture == "gateway") != (model_socket is not None):
+        raise ValueError("Only the gateway fixture requires a model socket")
+    mounts = []
+    if model_socket is not None:
+        if (
+            not model_socket.is_absolute()
+            or not model_socket.is_socket()
+            or "," in str(model_socket)
+        ):
+            raise ValueError("Expected a private model gateway socket")
+        mounts = [
+            "--mount",
+            f"type=bind,src={model_socket},dst={MODEL_SOCKET},readonly",
+        ]
 
     owner = f"{OWNER_LABEL}={uuid.uuid4().hex}"
-    timeout = 3 if fixture == "hold" else DOCKER_TIMEOUT
+    timeout = {"complete": DOCKER_TIMEOUT, "hold": 3, "gateway": 50}[fixture]
     with TemporaryDirectory(prefix="memscope-runner-preflight-") as scratch:
         canary = Path(scratch) / "host-only"
         canary.touch()
@@ -143,6 +166,7 @@ def run_fixture(image: str, fixture: Fixture) -> Attempt:
                     "32",
                     "--tmpfs",
                     "/work:uid=65532,gid=65532,mode=0700,nosuid,nodev,noexec,size=16m",
+                    *mounts,
                     *[
                         argument
                         for name in PROXY_VARIABLES
