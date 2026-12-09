@@ -82,7 +82,9 @@ For the full workbench, use typed TanStack Router resource paths, authorization-
 
 ## Delivery milestones
 
-The shortest path from recorded evidence to a verified repair is an authorized evidence query, an independent Finding, an isolated native comparison, and a fresh check after authorized application. Start feasibility work for Runner and Analyst while the observation and query work proceeds. Coordinate integration with the issue dependencies above.
+The main implementation path starts with manual diagnosis. From a recorded Run, investigators should be able to follow the original source, native writes or updates, ordered recall, submitted context, and task outcome as far as the evidence permits. When an investigation stops, identify the first missing observation or query capability, independent criterion, or isolated comparison required to proceed. Use replay cases to verify these capabilities in the Workbench and shared Kernel queries. [Evidence queries](architecture.md#journal-and-historical-queries) · [Benchmark evidence policy](benchmark-evaluation.md)
+
+Carry a supported Finding through an isolated native comparison and a fresh independent check after authorized application. Start feasibility work for Runner and Analyst while manual diagnosis proceeds. Coordinate integration with the issue dependencies above.
 
 ### Parallel qualification work
 
@@ -101,8 +103,8 @@ Run model-backed checks in sequence on a shared Ollama host. Keep offline input,
 | Issue | Acceptance for the next slice |
 | --- | --- |
 | #3 | Verify a scoped extraction observation when the relevant source turn falls outside its capture limit. Preserve the difference between omitted evidence and an omitted native write. Qualify a restored baseline before reusing it. |
-| #4 | Verify one scoped evidence query across HTTP and MCP, including an allowed Run and a denial at the project, source, and content boundary. Preserve the difference between unavailable observations and unknown state. |
-| #5 | Persist one independent `current_fact` verdict with positive, normal, and inconclusive controls. Deliver `tenant_access`, `task_assertion`, and revisioned Finding rechecks as separate slices with their own independent conditions. |
+| #4 | Verify one scoped Run investigation across the Workbench, HTTP, and MCP. Follow a recalled version to its observed write and show where capture stops. Cover a recorded recall with zero hits, incomplete evidence, and denials at project, source, and content boundaries. Deliver remaining provenance and comparison queries as separate slices. |
+| #5 | Persist one independent `current_fact` verdict tied to its observed evidence and applicable time. Cover a confirmed violation, normal memory behavior, a separate task failure, and insufficient evidence. Deliver `tenant_access`, `task_assertion`, and revisioned Finding rechecks as separate slices with their own independent conditions. |
 | #6 | Run one real task from a verified native artifact under admission, usage measurement, cancellation, and cleanup controls. Verify separate experimental arms and durable recovery in the following slice. |
 | #7 | Compare one supported native edit with a matched control and a normal task. Confirm with independent repetitions under the operating limits. Qualify a safety candidate and each remaining promised native edit in separate comparisons. |
 | #8 | Apply one independently approved repair to a quiescent demo instance. Record the native commit and run a fresh independent recheck. Verify stale, revoked, partial, and uncertain applications separately. |
