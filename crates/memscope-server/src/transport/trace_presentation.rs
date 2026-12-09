@@ -13,14 +13,14 @@ pub(super) fn relationships(trace: &MemorySourceTrace) -> String {
     ];
     if let (Some(extraction), Some(write)) = (&trace.extraction, &trace.write) {
         lines.push(format!(
-            "Extraction {} and write {} belong to the same backend operation.",
+            "Extraction {} and write {} belong to the same backend operation. [same_operation]",
             event_ref(extraction),
             event_ref(write)
         ));
     }
     if let (Some(write), Some(version)) = (&trace.write, &trace.version) {
         lines.push(format!(
-            "Write {} captured historical version {}/{}.",
+            "Write {} captured historical version {}/{}. [captured_version]",
             event_ref(write),
             write.source_id,
             version.version_id
@@ -30,12 +30,12 @@ pub(super) fn relationships(trace: &MemorySourceTrace) -> String {
         let observed_recall = event_ref(&recall.event);
         if let Some(version) = &trace.version {
             lines.push(format!(
-                "Recall {} returned version {}/{} at zero-based position {}.",
+                "Recall {} returned version {}/{} at zero-based position {}. [returned_version]",
                 observed_recall, recall.event.source_id, version.version_id, recall.position
             ));
         }
         lines.push(format!(
-            "Model request {} included the fragment from recall {} at zero-based position {}.",
+            "Model request {} included the fragment from recall {} at zero-based position {}. [included_fragment]",
             event_ref(&trace.context),
             observed_recall,
             recall.position

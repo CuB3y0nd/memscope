@@ -88,10 +88,25 @@ def read_trace(context: WireObject) -> WireObject:
         expected_kinds.extend(("Write", "Recall"))
     if http["recall"]:
         expected_kinds.append("Model")
-        assert f"zero-based position {http['recall']['position']}" in presentation
+        assert (
+            f"zero-based position {http['recall']['position']}" in presentation
+        )
     if http["stop"]:
         expected_kinds.append("Evidence")
     assert observed_kinds == expected_kinds
+    expected_labels = {
+        "Extraction": "same_operation",
+        "Write": "captured_version",
+        "Recall": "returned_version",
+        "Model": "included_fragment",
+    }
+    assert [
+        line.split("[")[-1].removesuffix("]")
+        for line in lines[1:-1]
+        if line.endswith("]")
+    ] == [
+        expected_labels[kind] for kind in expected_kinds if kind != "Evidence"
+    ]
     assert "task outcome requires independent evidence" in lines[-1]
     return http
 
