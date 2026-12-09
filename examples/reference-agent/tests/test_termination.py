@@ -161,10 +161,16 @@ def test_collections_cleanup_keeps_an_observed_interrupt(
 
     interrupted = KeyboardInterrupt()
     client = Mock()
+    client.collection_exists.side_effect = lambda name: (
+        not name.endswith("_entities")
+    )
     client.delete_collection.side_effect = OSError("cleanup failed")
     store = Mock()
     store.vector_store.client = client
-    monkeypatch.setattr("replay.memory.store.connect_store", lambda *_: store)
+    monkeypatch.setattr("replay.memory.store.QdrantClient", lambda **_: client)
+    monkeypatch.setattr(
+        "replay.memory.store.connect_store", lambda *_, **__: store
+    )
 
     with pytest.raises(KeyboardInterrupt) as caught:
         with open_store(
@@ -173,3 +179,47 @@ def test_collections_cleanup_keeps_an_observed_interrupt(
             raise interrupted
     assert caught.value is interrupted
     client.delete_collection.assert_called_once()
+
+
+def test_disposes_collection_when_mem0_constructor_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Clean native state created before the pinned Mem0 SQLite constructor."""
+    from unittest.mock import Mock
+
+    from qdrant_client import QdrantClient
+    from qdrant_client.models import CollectionsResponse
+    from replay.memory.store import open_store
+
+    client = Mock(spec=QdrantClient)
+    client.get_collections.return_value = CollectionsResponse(collections=[])
+    client.delete_collection.return_value = True
+
+    def exists(name: str) -> bool:
+        """Model the collection created just before SQLite fails."""
+        created = client.create_collection.call_args
+        return created is not None and created.kwargs["collection_name"] == name
+
+    error = OSError("controlled SQLite creation failure")
+
+    def fail_sqlite(_: str) -> Never:
+        """Check that native initialization has already created the collection."""
+        client.create_collection.assert_called_once()
+        raise error
+
+    client.collection_exists.side_effect = exists
+    monkeypatch.setattr("replay.memory.store.QdrantClient", lambda **_: client)
+    monkeypatch.setattr("mem0.memory.main.EmbedderFactory.create", Mock())
+    monkeypatch.setattr("mem0.memory.main.LlmFactory.create", Mock())
+    monkeypatch.setattr("mem0.memory.main.SQLiteManager", fail_sqlite)
+    with pytest.raises(OSError) as caught:
+        with open_store(
+            tmp_path / "history.sqlite", "http://127.0.0.1:11434", 6333
+        ):
+            pytest.fail("A partial native store was exposed")
+
+    assert caught.value is error
+    client.delete_collection.assert_called_once_with(
+        client.create_collection.call_args.kwargs["collection_name"]
+    )
+    client.close.assert_called_once()

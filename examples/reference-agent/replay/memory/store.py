@@ -2,13 +2,15 @@
 
 import uuid
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from mem0 import Memory as Memory  # type: ignore[import-untyped]  # Mem0 2.2.1 has no py.typed marker.
 from memscope import Collector, RecallHit
+from qdrant_client import QdrantClient
 
 from replay.memory.extraction import observe_extraction
+from replay.memory.native_collections import disposable_collections
 from replay.memory.writes import observe_writes
 from replay.profile import PROFILE
 
@@ -17,7 +19,12 @@ EMBEDDING_MODEL = PROFILE["embedding"]["tag"]
 
 
 def connect_store(
-    history: Path, ollama_url: str, qdrant_port: int, collection: str
+    history: Path,
+    ollama_url: str,
+    qdrant_port: int,
+    collection: str,
+    *,
+    qdrant: QdrantClient | None = None,
 ) -> Memory:
     """Connect the pinned Mem0 model stack to local native storage.
 
@@ -26,6 +33,7 @@ def connect_store(
         ollama_url: Origin serving the pinned extraction and embedding models.
         qdrant_port: Loopback Qdrant port.
         collection: Collection name with the pinned embedding dimension.
+        qdrant: Optional existing client. Its owner closes it.
 
     Returns:
         Mem0 instance using the configured native stores and model profile.
@@ -36,6 +44,7 @@ def connect_store(
             "vector_store": {
                 "provider": "qdrant",
                 "config": {
+                    "client": qdrant,
                     "host": "127.0.0.1",
                     "port": qdrant_port,
                     "collection_name": collection,
@@ -77,24 +86,23 @@ def open_store(
         qdrant_port: Loopback Qdrant port.
 
     Yields:
-        The native store and its unique collection name. The collection is
-        removed on exit. If the replay and cleanup both fail, cleanup is noted
-        on the original exception. The launcher owns the SQLite file.
+        The native store and its unique collection name. On exit, remove
+        its Qdrant collections and close its clients. Preserve any original
+        failure if collection cleanup fails. The launcher owns the SQLite file.
     """
     collection = f"replay_{uuid.uuid4().hex}"
-    store = connect_store(history, ollama_url, qdrant_port, collection)
-    try:
-        yield store, collection
-    except BaseException as error:
-        try:
-            store.vector_store.client.delete_collection(collection)
-        except Exception:
-            error.add_note(
-                "The disposable Qdrant collection could not be removed."
+    with (
+        closing(
+            QdrantClient(host="127.0.0.1", port=qdrant_port, trust_env=False)
+        ) as qdrant,
+        disposable_collections(qdrant, collection),
+        closing(
+            connect_store(
+                history, ollama_url, qdrant_port, collection, qdrant=qdrant
             )
-        raise
-    else:
-        store.vector_store.client.delete_collection(collection)
+        ) as store,
+    ):
+        yield store, collection
 
 
 @contextmanager

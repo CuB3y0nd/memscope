@@ -28,7 +28,7 @@ The command reports each phase and prints the results directory. The default is 
 - `delete.json` confirms that the updated text and point version survive a Qdrant restart. It checks that the completed deletion's operation ID follows the update in the same single-shard collection, and confirms the point is absent.
 - `verify.json` confirms that the point stays absent after a second restart, the ordered SQLite history is intact, and another scope's record remains available.
 - `reset.json` checks two scopes in one disposable Mem0 instance and a separate control instance. It verifies the removal of the old Qdrant points, SQLite history and recent messages, empty recall after reopening, and recall of a fresh write. An injected collection deletion failure checks which native state has already changed.
-- `snapshot.json` records a quiescent Qdrant snapshot and SQLite backup restored into two writable copies. The check compares point versions, payloads, vectors, history, recent messages, and scoped native recall after extra searches in one copy. It verifies that writes in each copy leave the other copy, the source, and the frozen artifacts intact. It also exposes a mismatched restore and checks a recreated collection under the same name.
+- `snapshot.json` records a quiescent Qdrant snapshot and SQLite backup restored into two writable copies. The manifest binds the exact history prefix, ingestion policy, logical scope, native runtime, model profile, and index settings to the files. The check rejects different approved inputs, changed artifacts, and an incompatible restored index. It compares point versions, payloads, vectors, history, recent messages, and scoped native recall after extra searches in one copy. It verifies that independent writes leave the other copy, the source, and the frozen artifacts intact and checks a recreated collection under the same name.
 - `retention.json` records the ten retained turns after twelve separate writes and after one batch of twelve. It checks the retained data after reopening SQLite and confirms that another scope keeps its own turn and an unused scope returns no turns. For the batch, the report records whether the retained turns match the latest ten in order.
 - `continuation.json` records a real Mem0 follow-up in the same session. It compares the extraction requests and native write texts with confirmed-write capture enabled and disabled. The test records the recent messages that reached the follow-up extraction and checks the delivered write observations against the native results.
 
@@ -36,13 +36,15 @@ The launcher removes temporary storage at exit. The reports describe controlled 
 
 ## Check native baseline restoration
 
-From the repository root, restore the same Qdrant snapshot and SQLite backup twice on disposable storage.
+From the repository root, restore a quiescent baseline twice on disposable storage. This command also checks the native entity index that Mem0 can use to rank recall results.
 
 ```sh
 ./scripts/check mem0 --snapshot
 ```
 
-This check uses controlled embeddings and native Mem0 writes, updates, and recall. It runs without Ollama and does not make a model-quality claim. The report includes SHA-256 digests and file sizes for the frozen pair, and the temporary artifacts are removed at exit. This proves independence at the Qdrant collection and SQLite history boundaries. Runner job isolation, credentials, and admission have their own checks. [Runner acceptance](../../../../docs/roadmap.md#slices-on-the-path-to-release)
+The check uses fixed embeddings, and the entity control also supplies a fixed extraction response and entity classification. Mem0 performs the actual writes, updates, and recall against real Qdrant and SQLite. The check runs without Ollama. Compare the entity control's result order, scores, point IDs, and links before and after restoration. Removing entity matching from the same query reverses the order, which makes the ranking check sensitive to a missing index. Writes to one restored copy leave the other copy and the source intact. The report records the baseline identity and file digests. The check rejects damaged entity snapshot bytes and verifies cleanup after a failure following both native uploads. The launcher removes the temporary stores and artifacts at exit. [Runner acceptance](../../../../docs/roadmap.md#slices-on-the-path-to-release)
+
+The reference adapter takes the expected manifest digest and workload from a trusted caller. Start with dedicated native stores for the admitted history, authorize the complete files, verify installed model digests, and keep the stores quiescent until capture finishes. The adapter checks the visible SQLite rows, primary memory records, and any entity index against the pinned Mem0 layout both before capture and after restoration. Every entity link must resolve to a live memory in the same admitted user and session. A missing target or a link across sessions rejects the baseline. The scope checks cover readable records. Authorization, including obsolete storage pages, remains the caller's responsibility.
 
 ## Inspect a benchmark extraction
 
