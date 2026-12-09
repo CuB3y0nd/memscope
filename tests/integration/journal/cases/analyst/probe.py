@@ -13,11 +13,11 @@ from pathlib import Path
 
 from transport.http import READ_TOKEN, request
 
-from cases.analyst.app_server import AppServerRpc
 from cases.analyst.bridge import MAX_FRAME, JournalBridge
 from cases.queries.mcp import rpc
 
 ENTRY_TIMEOUT = 20
+APP_SERVER_TIMEOUT = 180
 ISOLATION_SCRIPT = """
 test "$(id -u)" = 65532
 test "$(ls /sys/class/net)" = lo
@@ -100,98 +100,49 @@ def bridge_at(endpoint: Path) -> Iterator[None]:
             endpoint.unlink()
 
 
-def verify_app_server(run: Sequence[str], name: str, endpoint: Path) -> None:
-    """Read registered sources through a clean temporary App Server Thread."""
+def verify_app_server(run: Sequence[str], endpoint: Path, driver: Path) -> None:
+    """Compare the Rust client's App Server read with the authorized HTTP read.
+
+    The anonymous socketpair carries the App Server's stdio. The launcher owns
+    Compose and the relay grant, and the Rust driver inherits only its socket.
+    """
     expected = request("sources", token=READ_TOKEN)
     rpc("tools/list", token=None, status=401)
-    with subprocess.Popen(
-        [
-            *run,
-            "--volume",
-            f"{endpoint}:/run/memscope/journal.sock:ro",
-            "analyst",
-        ],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-    ) as process:
-        assert process.stdin is not None and process.stdout is not None
-        client = AppServerRpc(process.stdin, process.stdout, ENTRY_TIMEOUT)
+    app_stdio, client_stdio = socket.socketpair()
+    with (
+        app_stdio,
+        client_stdio,
+        subprocess.Popen(
+            [
+                *run,
+                "--volume",
+                f"{endpoint}:/run/memscope/journal.sock:ro",
+                "analyst",
+            ],
+            stdin=app_stdio.fileno(),
+            stdout=app_stdio.fileno(),
+        ) as process,
+    ):
+        app_stdio.close()
         try:
-            info = client.apply(
-                "initialize",
-                {"clientInfo": {"name": "memscope-check", "version": "1"}},
-                ident=1,
+            result = subprocess.run(
+                [driver],
+                stdin=client_stdio.fileno(),
+                stdout=subprocess.PIPE,
+                env={},
+                check=True,
+                timeout=APP_SERVER_TIMEOUT,
             )
-            assert "0.174.0" in info["userAgent"]
-            client.apply("initialized", {})
-            account = client.apply("account/read", {}, ident=2)
-            assert account["account"] is None
-            thread = client.apply(
-                "thread/start",
-                {
-                    "ephemeral": True,
-                    "sandbox": "read-only",
-                    "approvalPolicy": "never",
-                    "cwd": "/work",
-                },
-                ident=3,
-            )["thread"]
-            assert thread["ephemeral"] is True
-            args = {
-                "threadId": thread["id"],
-                "server": "memscope",
-                "arguments": {},
-            }
-            available = client.apply(
-                "mcpServerStatus/list",
-                {
-                    "threadId": thread["id"],
-                    "serverName": "memscope",
-                    "detail": "toolsAndAuthOnly",
-                },
-                ident=4,
-            )
-            assert available["nextCursor"] is None
-            (server,) = available["data"]
-            assert server["name"] == "memscope"
-            assert set(server["tools"]) == {"list_sources"}
-            result = client.apply(
-                "mcpServer/tool/call",
-                dict(args, tool="list_sources"),
-                ident=5,
-            )
-            assert (
-                result["structuredContent"] == expected
-                and not result["isError"]
-            )
-            denied = client.apply(
-                "mcpServer/tool/call",
-                dict(
-                    args,
-                    tool="inspect_memory",
-                    arguments={
-                        "version_id": "00000000-0000-4000-8000-000000000000"
-                    },
-                ),
-                ident=6,
-                error=True,
-            )
-            assert denied["code"] == -32601, denied
         finally:
-            process.stdin.close()
+            client_stdio.close()
             try:
                 process.wait(timeout=15)
             except subprocess.TimeoutExpired:
-                subprocess.run(
-                    ["docker", "rm", "-f", name],
-                    check=False,
-                    timeout=5,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-                process.wait(timeout=5)
-        client.finish()
+                # The shell's cleanup trap also removes the named container.
+                process.kill()
+                process.wait()
         assert process.returncode == 0, process.returncode
+        assert json.loads(result.stdout) == expected
 
 
 def verify_bridge(endpoint: Path) -> None:
@@ -243,7 +194,7 @@ def main() -> None:
         endpoint = Path.cwd() / "analyst-journal.sock"
         with bridge_at(endpoint):
             verify_bridge(endpoint)
-            verify_app_server(run, name, endpoint)
+            verify_app_server(run, endpoint, Path(sys.argv[3]))
     finally:
         canary.unlink()
     print(

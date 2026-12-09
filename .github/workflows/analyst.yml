@@ -10,6 +10,7 @@ on:
       - Cargo.lock
       - Cargo.toml
       - rust-toolchain.toml
+      - crates/memscope-analyst/**
       - crates/memscope-core/**
       - crates/memscope-protocol/**
       - crates/memscope-server/**

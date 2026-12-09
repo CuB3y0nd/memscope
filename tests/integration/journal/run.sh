@@ -154,8 +154,10 @@ fi
 start_server memscope
 if [[ ${1:-} == --analyst ]]; then
     analyst_container="$project-analyst"
-    run_smoke analyst.test_app_server
-    run_smoke analyst.probe "$repository/deploy/analyst/compose.yaml" "$analyst_container"
+    cargo test --locked -p memscope-analyst --test stdio
+    cargo build --locked -p memscope-analyst --example app-server-preflight
+    run_smoke analyst.probe "$repository/deploy/analyst/compose.yaml" "$analyst_container" \
+        "$repository/target/debug/examples/app-server-preflight"
     exit
 fi
 if [[ "${1:-}" == --continued-delivery || "${1:-}" == --task-authentication ]]; then

@@ -1,0 +1,19 @@
+[package]
+name = "memscope-analyst"
+version = "0.0.1"
+edition.workspace = true
+license-file.workspace = true
+description = "Codex App Server client for MemScope."
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror = "2.0"
+tokio = { version = "1.54", features = ["io-util", "rt", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1.54", features = ["macros", "net", "test-util"] }
+
+[lints]
+workspace = true
