@@ -67,7 +67,7 @@ def record_use(
 
 
 def read_trace(context: WireObject) -> WireObject:
-    """Check the HTTP response and MCP structured output are identical."""
+    """Check structured parity and bound MCP text to the verified relationships."""
     event = context["event_id"]
     http: WireObject = request(
         f"events/{EXECUTION_SOURCE}/{event}/sources", token=READ_TOKEN
@@ -75,6 +75,24 @@ def read_trace(context: WireObject) -> WireObject:
     tool = rpc("tools/call", trace_request(EXECUTION_SOURCE, event))["result"]
     assert tool["isError"] is False
     assert tool["structuredContent"] == http
+    original, presentation = (block["text"] for block in tool["content"])
+    assert json.loads(original) == http
+    lines = presentation.splitlines()
+    observed_kinds = [line.split(" ", 1)[0] for line in lines[1:-1]]
+    expected_kinds = []
+    if http["extraction"]:
+        expected_kinds.append("Extraction")
+        assert http["extraction"]["event_id"] in lines[1]
+        assert http["write"]["event_id"] in lines[1]
+    if http["version"]:
+        expected_kinds.extend(("Write", "Recall"))
+    if http["recall"]:
+        expected_kinds.append("Model")
+        assert f"zero-based position {http['recall']['position']}" in presentation
+    if http["stop"]:
+        expected_kinds.append("Evidence")
+    assert observed_kinds == expected_kinds
+    assert "task outcome requires independent evidence" in lines[-1]
     return http
 
 
@@ -132,6 +150,8 @@ def verify_trace() -> None:
         "stop": "extraction_unavailable",
     }
     assert read_trace(context) == expected
+    # The extraction is received after the model request. Its relationship
+    # still belongs on the source side of the presentation.
     submit([operation])
     assert read_trace(context) == {
         **expected,

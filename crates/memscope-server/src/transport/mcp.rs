@@ -10,7 +10,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use memscope_core::{Error, Journal};
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
-use rmcp::model::CallToolResult;
+use rmcp::model::{CallToolResult, ContentBlock};
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
@@ -19,7 +19,7 @@ use rmcp::{ErrorData, ServerHandler, schemars, tool, tool_handler, tool_router};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::bearer;
+use super::{bearer, trace_presentation};
 
 /// Mount stateless read tools with loopback host and origin checks.
 ///
@@ -260,11 +260,16 @@ impl JournalTools {
         Parameters(args): Parameters<TraceMemorySources>,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        read_result(
-            self.journal
-                .trace_memory_sources(read_token(&context), &args.source_id, &args.event_id)
-                .await,
-        )
+        let trace = self
+            .journal
+            .trace_memory_sources(read_token(&context), &args.source_id, &args.event_id)
+            .await;
+        let relationships = trace.as_ref().ok().map(trace_presentation::relationships);
+        let mut result = read_result(trace)?;
+        if let Some(relationships) = relationships {
+            result.content.push(ContentBlock::text(relationships));
+        }
+        Ok(result)
     }
 }
 
