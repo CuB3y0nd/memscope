@@ -4,6 +4,7 @@ import { ObservedContent } from "../../ui/observed-content";
 import { TaskIdentity } from "../../ui/task-identity";
 import { TaskInput } from "../../ui/task-input";
 import { TaskResultDetails } from "../../ui/task-result-details";
+import { RunEvidenceNote } from "./run-evidence-note";
 import { RunRecalls } from "./run-recalls";
 import type { RunEvidence } from "./schema";
 
@@ -27,6 +28,7 @@ export function RunInspector({
   );
   return (
     <>
+      <RunEvidenceNote run={run} />
       <details className="entry">
         <summary className="cursor-pointer text-sm text-muted">
           Run details

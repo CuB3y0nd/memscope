@@ -351,7 +351,13 @@ test("shows an omitted input on a run with only a task start", async ({
   await expect(
     page.getByText("Task outcome unknown.", { exact: false }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Open task start event" }).click();
+  const note = page.getByRole("complementary", {
+    name: "What to inspect first",
+  });
+  await expect(
+    note.getByText("The recorded task input is incomplete or unavailable."),
+  ).toBeVisible();
+  await note.getByRole("link", { name: "Inspect task entry" }).click();
   await expect(
     page.getByRole("heading", { name: "Task started" }),
   ).toBeVisible();
