@@ -18,7 +18,6 @@ export function MemoryCollection({
   const [input, setInput] = useState("");
   const [completed, setCompleted] = useState<{
     query: string;
-    similar: boolean;
     result: MemorySearchResults;
   }>();
   const [error, setError] = useState<string>();
@@ -55,26 +54,8 @@ export function MemoryCollection({
     setError(undefined);
     try {
       const body = await read("memories/search", controller.signal, { query });
-      if (active.current !== controller) return;
-      const exact = memorySearchResults.parse(body);
-      // Short, numeric-only, and punctuation-only terms remain literal.
-      if (exact.versions.length || !/\p{L}{3}/u.test(query)) {
-        setCompleted({ query, similar: false, result: exact });
-        return;
-      }
-      const candidates = await read(
-        "memories/search/similar",
-        controller.signal,
-        {
-          query,
-        },
-      );
       if (active.current === controller)
-        setCompleted({
-          query,
-          similar: true,
-          result: memorySearchResults.parse(candidates),
-        });
+        setCompleted({ query, result: memorySearchResults.parse(body) });
     } catch (cause: unknown) {
       if (active.current === controller)
         setError(
@@ -100,7 +81,6 @@ export function MemoryCollection({
   }
 
   const result = completed?.result;
-  const similar = completed?.similar ?? false;
   const versions = result?.versions ?? (error || pending ? [] : initial);
   return (
     <Fragment>
@@ -138,19 +118,13 @@ export function MemoryCollection({
         )}
         {result?.truncated && (
           <p role="status">
-            {similar
-              ? "Showing the 100 closest results."
-              : "Showing the 100 most recent matches. Narrow the search to find older matching versions."}
+            Showing the 100 most recent matches. Narrow the search to find older
+            matching versions.
           </p>
         )}
       </section>
       {result?.versions.length === 0 && (
         <p role="status">No recorded memories match this search.</p>
-      )}
-      {similar && versions.length > 0 && (
-        <p role="status" className="font-semibold">
-          No exact matches. Showing similar text.
-        </p>
       )}
       {!result && !pending && !error && initial.length === 0 && (
         <p className="text-muted">
@@ -163,7 +137,6 @@ export function MemoryCollection({
           item={item}
           detail={false}
           query={completed?.query}
-          similar={similar}
         />
       ))}
     </Fragment>

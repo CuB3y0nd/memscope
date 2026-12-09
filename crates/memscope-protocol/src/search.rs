@@ -1,13 +1,13 @@
-//! Shared input and evidence references for observed-memory searches.
+//! Shared contract for literal observed-memory search.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// A search of authorized text already retained by the Journal.
+/// A literal search of authorized text already retained by the Journal.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MemorySearch {
-    /// Search text of 1 to 128 Unicode scalar values, excluding NUL.
+    /// Literal substring of 1 to 128 Unicode scalar values, excluding NUL.
     pub query: String,
 }
 
@@ -24,7 +24,7 @@ pub struct MemorySearchHit {
     pub text: String,
 }
 
-/// A bounded result in the requested search operation's order.
+/// A bounded search result in descending Journal receipt order.
 #[derive(Debug, Serialize)]
 pub struct MemorySearchResults {
     /// Up to 100 matching historical versions.

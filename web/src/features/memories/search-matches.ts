@@ -46,62 +46,6 @@ export function searchMatchParts(text: string, query: string): TextPart[] {
     else matches.push({ start: first.start, end: last.end });
   }
 
-  return splitAtMatches(text, matches);
-}
-
-/** Mark nearby spellings in original text as a display hint for similar results.
- *
- * PostgreSQL ranks the full result. For display, mark words with at least half
- * their trigrams in the query, and only mark numeric words when identical.
- */
-export function similarMatchParts(text: string, query: string): TextPart[] {
-  const words = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu;
-  const queryWords = new Set(
-    Array.from(query.matchAll(words), ([word]) =>
-      Array.from(word, caseFold).join(""),
-    ),
-  );
-  const lookup = new Set<string>();
-  for (const word of queryWords) {
-    if (/\p{N}/u.test(word)) continue;
-    for (const trigram of paddedTrigrams(word)) lookup.add(trigram);
-  }
-
-  const matches: Range[] = [];
-  for (const { 0: word, index: start } of text.matchAll(words)) {
-    const folded = Array.from(word, caseFold).join("");
-    if (Array.from(folded).length < 3) continue;
-    if (/\p{N}/u.test(folded)) {
-      if (!queryWords.has(folded)) continue;
-    } else {
-      const trigrams = paddedTrigrams(folded);
-      let shared = 0;
-      for (const trigram of trigrams) {
-        if (lookup.has(trigram)) shared += 1;
-      }
-      if (shared * 2 < trigrams.size) continue;
-    }
-    const end = start + word.length;
-    const previous = matches.at(-1);
-    if (previous && /^\s+$/u.test(text.slice(previous.end, start)))
-      previous.end = end;
-    else matches.push({ start, end });
-  }
-  return splitAtMatches(text, matches);
-}
-
-/** Return distinct three-character groups with PostgreSQL-style word padding. */
-function paddedTrigrams(word: string): Set<string> {
-  const chars = Array.from(`  ${word} `);
-  const trigrams = new Set<string>();
-  for (let index = 0; index + 2 < chars.length; index += 1) {
-    trigrams.add(chars.slice(index, index + 3).join(""));
-  }
-  return trigrams;
-}
-
-/** Preserve the original text while splitting it into marked and unmarked parts. */
-function splitAtMatches(text: string, matches: Range[]): TextPart[] {
   const parts: TextPart[] = [];
   let cursor = 0;
   for (const { start, end } of matches) {

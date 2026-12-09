@@ -196,27 +196,6 @@ impl JournalTools {
         )
     }
 
-    /// Find likely text matches through the same authorized query as the Workbench.
-    #[tool(
-        description = "Find similar observed memory text by word spelling. Results rank retained versions by text similarity.",
-        annotations(
-            read_only_hint = true,
-            destructive_hint = false,
-            open_world_hint = false
-        )
-    )]
-    async fn find_similar_memories(
-        &self,
-        Parameters(args): Parameters<MemorySearch>,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        read_result(
-            self.journal
-                .find_similar_versions(read_token(&context), &args.query)
-                .await,
-        )
-    }
-
     /// Resolve the same immutable version as HTTP, forwarding the read credential to Core.
     ///
     /// Return structured Journal data on success and a tool error for a missing
