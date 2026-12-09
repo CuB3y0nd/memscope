@@ -7,6 +7,8 @@ type TraceRequest = {
   source: string;
   event: string;
   read: JournalReader;
+  atContextEvent?: boolean;
+  displayedFragment?: string | null;
 };
 
 type TraceLoad =
@@ -22,7 +24,7 @@ const stopText: Record<NonNullable<MemorySourceTrace["stop"]>, string> = {
 };
 
 /** Inspect original evidence behind the model request when the investigator opens it. */
-export function RunMemoryTrace(request: TraceRequest) {
+export function MemorySources(request: TraceRequest) {
   const [open, setOpen] = useState(false);
   return (
     <details
@@ -39,7 +41,13 @@ export function RunMemoryTrace(request: TraceRequest) {
   );
 }
 
-function TraceEvidence({ source, event, read }: TraceRequest) {
+function TraceEvidence({
+  source,
+  event,
+  read,
+  atContextEvent = false,
+  displayedFragment,
+}: TraceRequest) {
   const [load, setLoad] = useState<TraceLoad>();
   useEffect(() => {
     const controller = new AbortController();
@@ -78,8 +86,10 @@ function TraceEvidence({ source, event, read }: TraceRequest) {
   const { context, recall, version, write, extraction, stop } = load.trace;
   return (
     <div className="space-y-3 border-t border-rule p-3 text-sm">
-      <ol className="space-y-3 border-s-2 border-rule ps-3">
-        <TraceEvent event={context} label="Model request" />
+      <ol className="space-y-3 border-s-2 border-rule ps-3 empty:hidden">
+        {!atContextEvent && (
+          <TraceEvent event={context} label="Model request" />
+        )}
         {recall && (
           <TraceEvent
             event={recall.event}
@@ -91,10 +101,12 @@ function TraceEvidence({ source, event, read }: TraceRequest) {
             <VersionLink id={version.version_id}>
               Original memory version
             </VersionLink>
-            <p className="my-2 max-h-36 overflow-auto whitespace-pre-wrap wrap-anywhere">
-              {version.text}
-            </p>
-            <dl className="details-grid">
+            {version.text !== displayedFragment && (
+              <p className="my-2 max-h-36 overflow-auto whitespace-pre-wrap wrap-anywhere">
+                {version.text}
+              </p>
+            )}
+            <dl className="details-grid max-sm:[&>div]:block">
               <div>
                 <dt>Created by backend</dt>
                 <dd>{version.native_times?.created_at ?? "Unknown"}</dd>

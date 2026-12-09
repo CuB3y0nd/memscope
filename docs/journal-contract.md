@@ -144,7 +144,9 @@ The Streamable HTTP MCP endpoint uses `/mcp` and requires the read credential. T
 
 ### Trace submitted memory
 
-Open **Trace submitted memory** in the Run Inspector to follow the evidence behind a recorded model request. The trace starts with that exact `context` event. When the Journal verifies a recall link, `recall` identifies the original event and its zero-based slot. A verified version includes its immutable text and reported `native_times`. `write` identifies the capture of that version. `extraction` identifies the operation linked to that write in the same backend source and session.
+Open **Trace submitted memory** from a model context event or the model context section of the Run Inspector. In Timeline, each event title opens that exact observation. **View run** opens the wider task from an execution event. **Sent to the model** opens the recorded context from its verified recall position.
+
+The trace starts with that exact `context` event. When the Journal verifies a recall link, `recall` identifies the original event and its zero-based slot. A verified version includes its immutable text and reported `native_times`. `write` identifies the capture of that version. `extraction` identifies the operation linked to that write in the same backend source and session.
 
 Each event carries its Journal receipt time in UTC. `native_times` describes the backend's reported creation and modification times for the version. The trace preserves unknown native times and does not infer business effective dates from text. The extraction link reaches the observed operation. It supports inspection of the actual request and response at that boundary. A per-turn derivation requires its own evidence.
 

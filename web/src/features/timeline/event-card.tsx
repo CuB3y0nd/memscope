@@ -1,10 +1,12 @@
 import type { JournalReader } from "../../journal/client";
+import { MemorySources } from "../evidence/memory-sources";
 import { EventLink, RunLink, VersionLink } from "../../ui/evidence-links";
 import { ObservedContent } from "../../ui/observed-content";
 import { RecallHits } from "../../ui/recall-hits";
 import { TaskIdentity } from "../../ui/task-identity";
 import { TaskInput } from "../../ui/task-input";
 import { TaskResultDetails } from "../../ui/task-result-details";
+import { eventTitle } from "./event-title";
 import { OperationDetails } from "./operation-details";
 import type { Event } from "./schema";
 
@@ -28,16 +30,12 @@ export function EventCard(
     ({ field }) => field === "model_context",
   );
   const deletion = payload.kind === "mutation" && payload.change === "delete";
-  const label = {
-    operation: "Memory extraction",
-    mutation: deletion ? "Deletion recorded" : "Memory written",
-    state_observed: "Verified snapshot",
-    retrieval: "Memory recalled",
-    capture_gap: "Capture gap",
-    task_started: "Task started",
-    context_use: "Model context recorded",
-    task_result: "Task result recorded",
-  }[payload.kind];
+  const runId =
+    payload.kind === "task_started" ||
+    payload.kind === "context_use" ||
+    payload.kind === "task_result"
+      ? payload.run_id
+      : undefined;
   const accent = {
     operation: "border-s-violet-500",
     mutation: deletion ? "border-s-rose-600" : "border-s-emerald-600",
@@ -51,20 +49,17 @@ export function EventCard(
   return (
     <article className={`entry border-s-4 ${accent}`}>
       <div className="entry-heading">
-        <h2 className="mb-0 text-lg font-semibold">
-          {"run_id" in payload ? (
-            <RunLink source={item.source_id} id={payload.run_id}>
-              {label}
-            </RunLink>
-          ) : detail ? (
-            label
-          ) : (
+        {!detail && (
+          <h2 className="mb-0 text-lg font-semibold">
             <EventLink source={item.source_id} id={id}>
-              {label}
+              {eventTitle(item)}
             </EventLink>
-          )}
-        </h2>
-        <time className="text-sm text-muted">{item.received_at} UTC</time>
+          </h2>
+        )}
+        <time className="text-sm text-muted">
+          {detail && "Journal received "}
+          {item.received_at} UTC
+        </time>
       </div>
       {payload.kind === "operation" && (
         <>
@@ -91,7 +86,9 @@ export function EventCard(
       )}
       {payload.kind === "mutation" && payload.change === "write" && (
         <>
-          <p className="memory-text">{payload.text}</p>
+          <p className={detail ? "memory-text" : "memory-text line-clamp-2"}>
+            {payload.text}
+          </p>
           <div className="flex flex-wrap gap-x-5 gap-y-2 border-s-2 border-emerald-300 ps-3">
             {item.observed_version_id && (
               <VersionLink id={item.observed_version_id}>
@@ -126,14 +123,24 @@ export function EventCard(
       )}
       {payload.kind === "retrieval" && (
         <>
-          <p className="memory-text">{payload.query}</p>
-          <RecallHits
-            hits={payload.hits.map(({ native_id, text }, index) => ({
-              native_id,
-              text,
-              version_id: item.recall_versions[index] ?? null,
-            }))}
-          />
+          <p className={detail ? "memory-text" : "memory-text line-clamp-2"}>
+            {payload.query}
+          </p>
+          {detail ? (
+            <RecallHits
+              hits={payload.hits.map(({ native_id, text }, index) => ({
+                native_id,
+                text,
+                version_id: item.recall_versions[index] ?? null,
+              }))}
+            />
+          ) : (
+            <p className="my-1 text-sm text-muted">
+              {payload.hits.length === 0
+                ? "No memories returned"
+                : `${payload.hits.length.toString(10)} returned`}
+            </p>
+          )}
         </>
       )}
       {payload.kind === "capture_gap" && (
@@ -141,10 +148,10 @@ export function EventCard(
       )}
       {payload.kind === "task_started" && (
         <>
+          <TaskInput input={payload.input} preview={!detail} />
           {detail && (
             <TaskIdentity authentication={item.observation.authentication} />
           )}
-          <TaskInput input={payload.input} preview={!detail} />
         </>
       )}
       {payload.kind === "context_use" && (
@@ -162,10 +169,19 @@ export function EventCard(
               {payload.fragment ??
                 (detail
                   ? "No context fragment was captured."
-                  : "Open the run to review context evidence.")}
+                  : "Open the event to inspect model context.")}
             </p>
           )}
         </div>
+      )}
+      {payload.kind === "context_use" && props.detail && (
+        <MemorySources
+          source={item.source_id}
+          event={id}
+          read={props.read}
+          atContextEvent
+          displayedFragment={contextContent ? null : payload.fragment}
+        />
       )}
       {payload.kind === "task_result" &&
         (scope ? (
@@ -173,6 +189,13 @@ export function EventCard(
         ) : (
           <p className="capitalize">{payload.outcome}</p>
         ))}
+      {detail && runId && (
+        <div className="mt-4 border-t border-rule pt-3 text-sm">
+          <RunLink source={item.source_id} id={runId}>
+            View run
+          </RunLink>
+        </div>
+      )}
       {detail && (
         <details className="mt-4 border-t border-rule pt-2 text-sm text-muted">
           <summary className="cursor-pointer">Event details</summary>
@@ -210,6 +233,12 @@ export function EventCard(
               <dt>Journal position</dt>
               <dd>{item.position}</dd>
             </div>
+            {runId && (
+              <div>
+                <dt>Run ID</dt>
+                <dd>{runId}</dd>
+              </div>
+            )}
           </dl>
         </details>
       )}

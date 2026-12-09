@@ -1,4 +1,4 @@
-import { VersionLink } from "./evidence-links";
+import { EventLink, VersionLink } from "./evidence-links";
 
 /**
  * Show native recall slots in their returned order, preserving duplicates.
@@ -8,14 +8,15 @@ import { VersionLink } from "./evidence-links";
  */
 export function RecallHits({
   hits,
-  sentPosition,
+  modelRequest,
 }: {
   hits: readonly {
     native_id: string;
     text: string;
     version_id: string | null;
   }[];
-  sentPosition?: number | undefined;
+  modelRequest?:
+    { source: string; event: string; position: number } | undefined;
 }) {
   if (hits.length === 0) return <p>No memories returned.</p>;
   return (
@@ -29,13 +30,16 @@ export function RecallHits({
             ) : (
               <>
                 <small>Original version unverified</small>
-                <small className="text-muted">
-                  Native ID <code>{hit.native_id}</code>
-                </small>
+                <details className="text-sm text-muted">
+                  <summary className="cursor-pointer">Record ID</summary>
+                  <code>{hit.native_id}</code>
+                </details>
               </>
             )}
-            {index === sentPosition && (
-              <small className="font-semibold">Sent to the model</small>
+            {modelRequest?.position === index && (
+              <EventLink source={modelRequest.source} id={modelRequest.event}>
+                Sent to the model
+              </EventLink>
             )}
           </div>
         </li>

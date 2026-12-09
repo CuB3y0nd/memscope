@@ -275,6 +275,23 @@ test("recovers from a denied token and follows a recorded use to the original co
     trace.getByRole("link", { name: "Original write" }),
   ).toBeVisible();
   await traceSummary.click();
+  await slots.nth(0).getByRole("link", { name: "Sent to the model" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Model context recorded",
+  );
+  await traceSummary.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    trace.getByRole("link", { name: "Original write" }),
+  ).toBeVisible();
+  await expect(trace.getByRole("link", { name: "Model request" })).toHaveCount(
+    0,
+  );
+  await expect(
+    trace.getByText(write.payload.text, { exact: true }),
+  ).toHaveCount(0);
+  await expect(page.getByText("Recorded task result")).toHaveCount(0);
+  await page.getByRole("link", { name: "View run" }).click();
   await sentSearch.getByRole("link", { name: "Open original recall" }).click();
   await expect(
     page.getByRole("heading", { name: "Memory recalled" }),
@@ -291,17 +308,15 @@ test("recovers from a denied token and follows a recorded use to the original co
     ["Open task result event", "Task result recorded"],
   ] as const) {
     await page.getByRole("link", { name: link }).click();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      "Timeline",
-    );
-    await expect(page.getByText(event, { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(event);
+    await expect(page.getByRole("link", { name: "View run" })).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await page.goBack();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
       "Run Inspector",
     );
   }
-  await page.getByRole("link", { name: /^Open recall/ }).click();
+  await sentSearch.getByRole("link", { name: "Open original recall" }).click();
   await expect(
     page.getByText("Memory recalled", { exact: true }),
   ).toBeVisible();
@@ -322,6 +337,14 @@ test("recovers from a denied token and follows a recorded use to the original co
       .getByText("The deployment uses the west region.", { exact: true })
       .first(),
   ).toBeVisible();
+  await preview
+    .getByRole("link", { name: "Model context recorded" })
+    .first()
+    .click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Model context recorded",
+  );
+  await expect(traceSummary).toBeVisible();
 });
 
 test("shows explicit failure and cancellation without a model or answer", async ({
@@ -381,6 +404,11 @@ test("shows an omitted input on a run with only a task start", async ({
     page.getByRole("heading", { name: "Task started" }),
   ).toBeVisible();
   await expect(page.getByText("Task input was omitted.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "View run" })).toBeVisible();
+  await expect(
+    page.getByText("Task outcome unknown.", { exact: false }),
+  ).toHaveCount(0);
+  await expect(page.getByText("Trace submitted memory")).toHaveCount(0);
 });
 
 test("traces an authenticated caller to the original task start", async ({

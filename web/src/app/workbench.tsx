@@ -4,6 +4,7 @@ import { ObservedHead } from "../features/memories/observed-head";
 import { VersionUses } from "../features/memories/version-uses";
 import { RunInspector } from "../features/runs/run-inspector";
 import { EventCard } from "../features/timeline/event-card";
+import { eventTitle } from "../features/timeline/event-title";
 import { TimelineFeed } from "../features/timeline/timeline-feed";
 import type { JournalReader } from "../journal/client";
 import { useReadSession } from "./read-session";
@@ -90,7 +91,7 @@ export function Workbench() {
         <div className="flex items-start justify-between gap-4 border-b border-rule pb-4">
           <div>
             <h1 className="text-2xl leading-tight font-bold tracking-tight min-[651px]:text-3xl">
-              {title}
+              {data?.kind === "event" ? eventTitle(data.event) : title}
             </h1>
           </div>
           {read && (
