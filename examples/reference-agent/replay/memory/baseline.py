@@ -19,6 +19,7 @@ from urllib.parse import quote
 import httpx
 from pydantic import TypeAdapter
 from qdrant_client import QdrantClient
+from qdrant_client.models import Distance, Modifier, VectorParams
 
 from replay.memory.baseline_scope import verify_visible_scope
 from replay.memory.native_collections import (
@@ -152,15 +153,28 @@ def _runtime(qdrant: QdrantClient) -> dict[str, object]:
     }
 
 
-def _index(qdrant: QdrantClient, collection: str) -> dict[str, object]:
-    return qdrant.get_collection(collection).config.model_dump(mode="json")
-
-
-def _entity_index_settings(
-    qdrant: QdrantClient, collection: str
+def _index_settings(
+    qdrant: QdrantClient, collection: str, *, description: str
 ) -> dict[str, object]:
-    """Bind persisted vector settings and payload index schemas."""
+    """Validate physical Mem0 vectors and bind settings and payload indexes.
+
+    Mem0 reuses existing collections and does not validate their vector layout.
+    Qdrant's indexed-point counts are observations rather than index settings.
+    """
     info = qdrant.get_collection(collection)
+    vectors = info.config.params.vectors
+    sparse = info.config.params.sparse_vectors or {}
+    if (
+        not isinstance(vectors, VectorParams)
+        or vectors.size != PROFILE["embedding"]["dimensions"]
+        or vectors.distance != Distance.COSINE
+        or vectors.on_disk is not True
+        or set(sparse) != {"bm25"}
+        or sparse["bm25"].modifier != Modifier.IDF
+    ):
+        raise ValueError(
+            f"Baseline contains an unsupported {description} vector layout"
+        )
     return {
         "config": info.config.model_dump(mode="json"),
         "payload_schema": {
@@ -281,6 +295,9 @@ def prepare_baseline(
     if store.collection_name != collection:
         raise ValueError("Baseline cannot verify the Mem0 collection name")
     entities, initialized = _source_entity_index(store, collection)
+    index = _index_settings(
+        qdrant, collection, description="primary collection"
+    )
     directory.mkdir(mode=0o700)
     try:
         history_path = directory / _HISTORY
@@ -310,10 +327,14 @@ def prepare_baseline(
             entity_index = None
             if entities is not None:
                 entity_index = _EntityIndex(
+                    settings=_index_settings(
+                        qdrant,
+                        entities,
+                        description="auxiliary entity collection",
+                    ),
                     snapshot=_capture_vectors(
                         qdrant, http, entities, directory / _ENTITIES
                     ),
-                    settings=_entity_index_settings(qdrant, entities),
                     initialized=initialized,
                 )
         manifest: _Manifest = {
@@ -321,7 +342,7 @@ def prepare_baseline(
             "workload": workload,
             "runtime": _runtime(qdrant),
             "source_collection": collection,
-            "index": _index(qdrant, collection),
+            "index": index,
             "files": {
                 "qdrant": vectors,
                 "sqlite": _file_identity(history_path),
@@ -427,7 +448,12 @@ def restore_baseline(
                 _upload_vectors(
                     http, collection, vectors, manifest["files"]["qdrant"]
                 )
-                if _index(qdrant, collection) != manifest["index"]:
+                if (
+                    _index_settings(
+                        qdrant, collection, description="primary collection"
+                    )
+                    != manifest["index"]
+                ):
                     raise ValueError(
                         "Restored index does not match the baseline"
                     )
@@ -449,9 +475,18 @@ def restore_baseline(
                     else None,
                 )
                 store = connect_store(
-                    history, ollama_url, qdrant_port, collection
+                    history, ollama_url, qdrant_port, collection, qdrant=qdrant
                 )
-                with closing(store.vector_store.client), closing(store):
+                with closing(store):
+                    if (
+                        _index_settings(
+                            qdrant, collection, description="primary collection"
+                        )
+                        != manifest["index"]
+                    ):
+                        raise ValueError(
+                            "Reopened index does not match the baseline"
+                        )
                     if entity_index is not None and entity_index["initialized"]:
                         active = store.entity_store
                         if (
@@ -463,7 +498,11 @@ def restore_baseline(
                             )
                     if (
                         entity_index is not None
-                        and _entity_index_settings(qdrant, entities)
+                        and _index_settings(
+                            qdrant,
+                            entities,
+                            description="auxiliary entity collection",
+                        )
                         != entity_index["settings"]
                     ):
                         raise ValueError(

@@ -5,9 +5,7 @@ from contextlib import closing
 from pathlib import Path
 
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, ExtendedPointId, VectorParams
-
-from replay.profile import PROFILE
+from qdrant_client.models import ExtendedPointId
 
 
 def _escape_scope_value(value: str) -> str:
@@ -22,17 +20,6 @@ def _verify_entity_links(
     live_records: dict[str, str],
 ) -> None:
     """Require pinned entity payloads linked to live memories in the same session."""
-    vectors = qdrant.get_collection(collection).config.params.vectors
-    if (
-        not isinstance(vectors, VectorParams)
-        or vectors.size != PROFILE["embedding"]["dimensions"]
-        or vectors.distance != Distance.COSINE
-        or not vectors.on_disk
-    ):
-        raise ValueError(
-            "Baseline contains an unsupported auxiliary entity collection"
-        )
-
     expected_fields = {
         "data",
         "entity_type",

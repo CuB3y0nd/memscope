@@ -7,6 +7,7 @@ from pathlib import Path
 
 from mem0 import Memory as Memory  # type: ignore[import-untyped]  # Mem0 2.2.1 has no py.typed marker.
 from memscope import Collector, RecallHit
+from qdrant_client import QdrantClient
 
 from replay.memory.extraction import observe_extraction
 from replay.memory.native_collections import disposable_collections
@@ -18,7 +19,12 @@ EMBEDDING_MODEL = PROFILE["embedding"]["tag"]
 
 
 def connect_store(
-    history: Path, ollama_url: str, qdrant_port: int, collection: str
+    history: Path,
+    ollama_url: str,
+    qdrant_port: int,
+    collection: str,
+    *,
+    qdrant: QdrantClient | None = None,
 ) -> Memory:
     """Connect the pinned Mem0 model stack to local native storage.
 
@@ -27,6 +33,7 @@ def connect_store(
         ollama_url: Origin serving the pinned extraction and embedding models.
         qdrant_port: Loopback Qdrant port.
         collection: Collection name with the pinned embedding dimension.
+        qdrant: Optional existing client. Its owner closes it.
 
     Returns:
         Mem0 instance using the configured native stores and model profile.
@@ -37,6 +44,7 @@ def connect_store(
             "vector_store": {
                 "provider": "qdrant",
                 "config": {
+                    "client": qdrant,
                     "host": "127.0.0.1",
                     "port": qdrant_port,
                     "collection_name": collection,
@@ -83,12 +91,16 @@ def open_store(
         failure if collection cleanup fails. The launcher owns the SQLite file.
     """
     collection = f"replay_{uuid.uuid4().hex}"
-    store = connect_store(history, ollama_url, qdrant_port, collection)
-    qdrant = store.vector_store.client
     with (
-        closing(qdrant),
-        closing(store),
+        closing(
+            QdrantClient(host="127.0.0.1", port=qdrant_port, trust_env=False)
+        ) as qdrant,
         disposable_collections(qdrant, collection),
+        closing(
+            connect_store(
+                history, ollama_url, qdrant_port, collection, qdrant=qdrant
+            )
+        ) as store,
     ):
         yield store, collection
 

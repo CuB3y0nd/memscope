@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import pytest
 from qdrant_client.http.exceptions import ResponseHandlingException
-from qdrant_client.models import VectorStructOutput
+from qdrant_client.models import Distance, VectorParams, VectorStructOutput
 from replay.memory.baseline import (
     BaselineArtifact,
     WorkloadBinding,
@@ -233,6 +233,45 @@ def _verify_rejections(
                 raise AssertionError("A changed artifact was admitted")
 
 
+def _verify_reopened_payload_indexes(
+    source: Memory,
+    scratch: Path,
+    workload: WorkloadBinding,
+    ollama_url: str,
+    qdrant_port: int,
+) -> None:
+    """Reject a restore if Mem0 rebuilds a missing index when reopening it."""
+    client = source.vector_store.client
+    collection = source.vector_store.collection_name
+    client.delete_payload_index(collection, "actor_id", wait=True)
+    assert "actor_id" not in client.get_collection(collection).payload_schema
+    artifact = prepare_baseline(
+        source,
+        scratch / "missing-payload-index",
+        workload,
+        qdrant_port,
+        ollama_url=ollama_url,
+    )
+    collections_before = {
+        item.name for item in client.get_collections().collections
+    }
+    restore_dir = scratch / "rejected-index-restores"
+    restore_dir.mkdir()
+    with pytest.raises(ValueError, match="Reopened index"):
+        with restore_baseline(
+            artifact,
+            workload,
+            scratch=restore_dir,
+            ollama_url=ollama_url,
+            qdrant_port=qdrant_port,
+        ):
+            pytest.fail("Mem0 changed the payload index on restore")
+    assert not list(restore_dir.iterdir())
+    assert {
+        item.name for item in client.get_collections().collections
+    } == collections_before
+
+
 def _verify_preparation_guards(
     scratch: Path, ollama_url: str, qdrant_port: int, workload: WorkloadBinding
 ) -> None:
@@ -339,6 +378,33 @@ def _verify_preparation_guards(
         with pytest.raises(ValueError, match="Qdrant endpoint"):
             prepare_baseline(
                 source, destination, workload, 1, ollama_url=ollama_url
+            )
+        assert not destination.exists()
+
+        _verify_reopened_payload_indexes(
+            source, scratch, workload, ollama_url, qdrant_port
+        )
+        primary = source.vector_store.collection_name
+        previous = native.get_collection(primary).config.params
+        native.delete_collection(primary)
+        native.create_collection(
+            primary,
+            vectors_config=VectorParams(
+                size=PROFILE["embedding"]["dimensions"] + 1,
+                distance=Distance.COSINE,
+                on_disk=True,
+            ),
+            sparse_vectors_config=previous.sparse_vectors,
+        )
+        with pytest.raises(
+            ValueError, match="primary collection vector layout"
+        ):
+            prepare_baseline(
+                source,
+                destination,
+                workload,
+                qdrant_port,
+                ollama_url=ollama_url,
             )
         assert not destination.exists()
 
@@ -549,6 +615,8 @@ def verify_snapshot(
         "unapproved_source_and_native_scope_denied": True,
         "restored_clients_closed": True,
         "mismatched_native_profile_denied": True,
+        "wrong_physical_vector_layout_denied": True,
+        "reopened_payload_index_drift_denied": True,
         "mismatched_baseline_inputs_denied": True,
         "unapproved_manifest_and_file_denied": True,
         "restore_index_mismatch_cleaned_up": True,
