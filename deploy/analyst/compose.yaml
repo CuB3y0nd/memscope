@@ -22,5 +22,6 @@ services:
       - /tmp:uid=65532,gid=65532,mode=0700,nosuid,nodev,noexec,size=16m
     cpus: 1.0
     mem_limit: 512m
+    memswap_limit: 512m
     pids_limit: 64
     stdin_open: true

@@ -10,7 +10,8 @@ publish = false
 serde.workspace = true
 serde_json.workspace = true
 thiserror = "2.0"
-tokio = { version = "1.54", features = ["io-util", "rt", "time"] }
+uuid = { version = "1.29", features = ["v4"] }
+tokio = { version = "1.54", features = ["io-util", "process", "rt", "time"] }
 
 [dev-dependencies]
 tokio = { version = "1.54", features = ["macros", "net", "test-util"] }
