@@ -7,13 +7,13 @@ cd "$(dirname "$0")/../../.."
 repository=$PWD
 python_version=$(<.python-version)
 usage() {
-    printf 'Usage: %s [--browser|--continued-delivery|--task-authentication PREPARED_INPUT]\n' "$0" >&2
+    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication PREPARED_INPUT]\n' "$0" >&2
     exit 2
 }
 
 case "${1-}" in
     "") (( $# == 0 )) || usage ;;
-    --browser|--continued-delivery)
+    --analyst|--browser|--continued-delivery)
         (( $# == 1 )) || usage
         ;;
     --task-authentication)
@@ -29,6 +29,7 @@ password=$(openssl rand -hex 16)
 printf '%s\n' "$password" >"$MEMSCOPE_POSTGRES_PASSWORD_FILE"
 compose=(docker compose --env-file /dev/null --project-directory . --file deploy/compose.yaml --project-name "$project")
 server_pid=
+analyst_container=
 
 stop_server() {
     if [[ -n "$server_pid" ]]; then
@@ -40,11 +41,14 @@ stop_server() {
 
 cleanup() {
     stop_server
+    if [[ -n "$analyst_container" ]]; then
+        docker rm -f "$analyst_container" >/dev/null 2>&1 || true
+    fi
     "${compose[@]}" down --volumes
     rm -f -- "$MEMSCOPE_POSTGRES_PASSWORD_FILE" "$scratch/server.log" \
         "$scratch/memscope-capture.json" \
         "$scratch/memscope-native-write.json" "$scratch/recreated-registration.json" \
-        "$scratch/compose.log"
+        "$scratch/compose.log" "$scratch/analyst-host-canary" "$scratch/analyst-journal.sock"
     rmdir -- "$scratch"
 }
 trap cleanup EXIT
@@ -148,6 +152,14 @@ if [[ "${1:-}" == --task-authentication ]]; then
     set_authentication local-entry
 fi
 start_server memscope
+if [[ ${1:-} == --analyst ]]; then
+    analyst_container="$project-analyst"
+    cargo test --locked -p memscope-analyst --test stdio
+    cargo build --locked -p memscope-analyst --example app-server-preflight
+    run_smoke analyst.probe "$repository/deploy/analyst/compose.yaml" "$analyst_container" \
+        "$repository/target/debug/examples/app-server-preflight"
+    exit
+fi
 if [[ "${1:-}" == --continued-delivery || "${1:-}" == --task-authentication ]]; then
     export MEMSCOPE_QDRANT_PORT=0
     "${compose[@]}" up --detach qdrant

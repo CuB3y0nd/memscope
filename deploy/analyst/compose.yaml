@@ -1,0 +1,26 @@
+services:
+  analyst:
+    build: .
+    image: memscope-local/analyst:codex-0.174.0
+    network_mode: none
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      ALL_PROXY: ""
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      NO_PROXY: ""
+      all_proxy: ""
+      http_proxy: ""
+      https_proxy: ""
+      no_proxy: ""
+    tmpfs:
+      - /state:uid=65532,gid=65532,mode=0700,nosuid,nodev,noexec,size=32m
+      - /work:uid=65532,gid=65532,mode=0700,nosuid,nodev,noexec,size=16m
+      - /tmp:uid=65532,gid=65532,mode=0700,nosuid,nodev,noexec,size=16m
+    cpus: 1.0
+    mem_limit: 512m
+    pids_limit: 64
+    stdin_open: true

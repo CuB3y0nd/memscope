@@ -53,7 +53,7 @@ check_frameworks() {
 }
 
 usage() {
-    printf 'Usage: %s [check|rust|web|python|python-lint|python-format|frameworks|journal [--continued-delivery|--task-authentication PREPARED_INPUT]|browser [--install-chromium]|mem0 [--snapshot|--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
+    printf 'Usage: %s [check|rust|web|python|python-lint|python-format|frameworks|journal [--analyst|--continued-delivery|--task-authentication PREPARED_INPUT]|browser [--install-chromium]|mem0 [--snapshot|--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
     exit 2
 }
 

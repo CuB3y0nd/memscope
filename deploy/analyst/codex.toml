@@ -1,0 +1,18 @@
+sandbox_mode = "read-only"
+approval_policy = "never"
+web_search = "disabled"
+
+[memories]
+generate_memories = false
+use_memories = false
+
+[features]
+apps = false
+code_mode = false
+plugins = false
+shell_tool = false
+unified_exec = false
+
+[mcp_servers.memscope]
+command = "/usr/bin/nc"
+args = ["-U", "/run/memscope/journal.sock"]

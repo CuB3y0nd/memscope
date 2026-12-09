@@ -71,6 +71,7 @@ def selected_checks(repo: Path, base: str) -> set[str]:
         (("tests/integration/backends/mem0/README.md",), set()),
         (("web/pnpm-lock.yaml",), {"browser"}),
         (("web/src/ui/styles.css", "benchmarks/run.py"), {"browser", "python"}),
+        (("crates/memscope-analyst/src/app_server.rs",), {"rust"}),
         (("crates/memscope-core/migrations/example.sql",), {"rust", "browser"}),
         (("tests/integration/journal/run.sh",), {"python", "browser"}),
         (("crates/memscope-protocol/src/lib.rs",), ALL_CHECKS),

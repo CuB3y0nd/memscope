@@ -1,5 +1,10 @@
 [workspace]
-members = ["crates/memscope-core", "crates/memscope-protocol", "crates/memscope-server"]
+members = [
+    "crates/memscope-analyst",
+    "crates/memscope-core",
+    "crates/memscope-protocol",
+    "crates/memscope-server",
+]
 resolver = "3"
 
 [workspace.package]
