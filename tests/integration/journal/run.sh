@@ -154,6 +154,7 @@ fi
 start_server memscope
 if [[ ${1:-} == --analyst ]]; then
     analyst_container="$project-analyst"
+    run_smoke analyst.test_app_server
     run_smoke analyst.probe "$repository/deploy/analyst/compose.yaml" "$analyst_container"
     exit
 fi

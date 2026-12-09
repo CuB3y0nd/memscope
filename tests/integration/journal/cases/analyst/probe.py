@@ -2,7 +2,6 @@
 
 import json
 import os
-import queue
 import socket
 import socketserver
 import subprocess
@@ -11,10 +10,10 @@ import threading
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import IO
 
-from transport.http import READ_TOKEN, WireObject, request
+from transport.http import READ_TOKEN, request
 
+from cases.analyst.app_server import AppServerRpc
 from cases.analyst.bridge import MAX_FRAME, JournalBridge
 from cases.queries.mcp import rpc
 
@@ -64,10 +63,20 @@ def verify_container(run: Sequence[str], canary: Path) -> None:
         print(
             "Nested bwrap started a harmless command under this Docker policy."
         )
-    elif "permissions to create a new namespace" in nested.stderr:
-        print(
-            "Docker denied a nested bwrap namespace under the effective policy."
+    elif nested.returncode == 1 and any(
+        line.startswith("bwrap:")
+        and ("namespace" in line or "loopback" in line)
+        and any(
+            reason in line
+            for reason in (
+                "no permissions",
+                "operation not permitted",
+                "permission denied",
+            )
         )
+        for line in nested.stderr.lower().splitlines()
+    ):
+        print("Nested bwrap namespace setup was denied in this environment.")
     else:
         raise RuntimeError(
             f"Unexpected nested bwrap result: {nested.stderr.strip()}"
@@ -91,47 +100,6 @@ def bridge_at(endpoint: Path) -> Iterator[None]:
             endpoint.unlink()
 
 
-def receive(stream: IO[str], inbox: queue.Queue[WireObject | None]) -> None:
-    """Read bounded App Server replies and signal when its stream closes."""
-    try:
-        while line := stream.readline(MAX_FRAME + 1):
-            if len(line) > MAX_FRAME or not line.endswith("\n"):
-                raise RuntimeError(
-                    "App Server exceeded the test frame boundary"
-                )
-            message = json.loads(line)
-            if isinstance(message, dict):
-                inbox.put(message)
-    finally:
-        inbox.put(None)
-
-
-def apply(
-    stream: IO[str],
-    inbox: queue.Queue[WireObject | None],
-    method: str,
-    params: WireObject,
-    *,
-    ident: int | None = None,
-    error: bool = False,
-) -> WireObject:
-    """Send one App Server message and verify its matching result or refusal."""
-    message: WireObject = {"jsonrpc": "2.0", "method": method, "params": params}
-    if ident is not None:
-        message["id"] = ident
-    stream.write(json.dumps(message) + "\n")
-    stream.flush()
-    if ident is None:
-        return {}
-    while (received := inbox.get(timeout=ENTRY_TIMEOUT)) is not None:
-        if received.get("id") == ident:
-            key = "error" if error else "result"
-            value = received.get(key)
-            assert isinstance(value, dict), (method, received)
-            return value
-    raise RuntimeError(f"App Server closed its stream during {method}")
-
-
 def verify_app_server(run: Sequence[str], name: str, endpoint: Path) -> None:
     """Read registered sources through a clean temporary App Server Thread."""
     expected = request("sources", token=READ_TOKEN)
@@ -145,31 +113,20 @@ def verify_app_server(run: Sequence[str], name: str, endpoint: Path) -> None:
         ],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
     ) as process:
         assert process.stdin is not None and process.stdout is not None
-        inbox: queue.Queue[WireObject | None] = queue.Queue()
-        reader = threading.Thread(
-            target=receive, args=(process.stdout, inbox), daemon=True
-        )
-        reader.start()
-        stream = process.stdin
+        client = AppServerRpc(process.stdin, process.stdout, ENTRY_TIMEOUT)
         try:
-            info = apply(
-                stream,
-                inbox,
+            info = client.apply(
                 "initialize",
                 {"clientInfo": {"name": "memscope-check", "version": "1"}},
                 ident=1,
             )
             assert "0.174.0" in info["userAgent"]
-            apply(stream, inbox, "initialized", {})
-            account = apply(stream, inbox, "account/read", {}, ident=2)
+            client.apply("initialized", {})
+            account = client.apply("account/read", {}, ident=2)
             assert account["account"] is None
-            thread = apply(
-                stream,
-                inbox,
+            thread = client.apply(
                 "thread/start",
                 {
                     "ephemeral": True,
@@ -185,27 +142,43 @@ def verify_app_server(run: Sequence[str], name: str, endpoint: Path) -> None:
                 "server": "memscope",
                 "arguments": {},
             }
-            result = apply(
-                stream,
-                inbox,
+            available = client.apply(
+                "mcpServerStatus/list",
+                {
+                    "threadId": thread["id"],
+                    "serverName": "memscope",
+                    "detail": "toolsAndAuthOnly",
+                },
+                ident=4,
+            )
+            assert available["nextCursor"] is None
+            (server,) = available["data"]
+            assert server["name"] == "memscope"
+            assert set(server["tools"]) == {"list_sources"}
+            result = client.apply(
                 "mcpServer/tool/call",
                 dict(args, tool="list_sources"),
-                ident=4,
+                ident=5,
             )
             assert (
                 result["structuredContent"] == expected
                 and not result["isError"]
             )
-            apply(
-                stream,
-                inbox,
+            denied = client.apply(
                 "mcpServer/tool/call",
-                dict(args, tool="inspect_memory"),
-                ident=5,
+                dict(
+                    args,
+                    tool="inspect_memory",
+                    arguments={
+                        "version_id": "00000000-0000-4000-8000-000000000000"
+                    },
+                ),
+                ident=6,
                 error=True,
             )
+            assert denied["code"] == -32601, denied
         finally:
-            stream.close()
+            process.stdin.close()
             try:
                 process.wait(timeout=15)
             except subprocess.TimeoutExpired:
@@ -217,7 +190,7 @@ def verify_app_server(run: Sequence[str], name: str, endpoint: Path) -> None:
                     stderr=subprocess.DEVNULL,
                 )
                 process.wait(timeout=5)
-            reader.join(timeout=1)
+        client.finish()
         assert process.returncode == 0, process.returncode
 
 
