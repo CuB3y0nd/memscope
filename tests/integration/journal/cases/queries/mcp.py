@@ -4,7 +4,6 @@ import json
 import urllib.error
 import urllib.request
 import uuid
-from urllib.parse import urlencode
 
 from transport.http import (
     BASE_URL,
@@ -158,7 +157,6 @@ def verify_history() -> None:
         rpc("tools/call", inspect_request(basic_id), token=token, status=401)
         rpc("tools/call", search_request("west"), token=token, status=401)
         request(f"memory-versions/{basic_id}", 401, token=token)
-        request("memories/search?query=west", 401, token=token)
     for headers in (
         {"Origin": "https://external.invalid"},
         {"Host": "external.invalid"},
@@ -212,8 +210,8 @@ def verify_history() -> None:
     assert observed["text"] == write["payload"]["text"]
     assert observed["native_times"] == write["payload"]["native_times"]
 
-    path = f"memories/search?{urlencode({'query': 'WEST'})}"
-    matches = request(path, token=READ_TOKEN)
+    search_path = "memories/search"
+    matches = request(search_path, body={"query": "WEST"}, token=READ_TOKEN)
     assert matches["truncated"] is False
     assert any(row["version_id"] == basic_id for row in matches["versions"])
     assert all("west" in row["text"].lower() for row in matches["versions"])
@@ -221,23 +219,34 @@ def verify_history() -> None:
     assert result["isError"] is False
     assert result["structuredContent"] == matches
     assert json.loads(result["content"][0]["text"]) == matches
-
-    wildcard_path = f"memories/search?{urlencode({'query': '%'})}"
     empty = {"versions": [], "truncated": False}
-    assert request(wildcard_path, token=READ_TOKEN) == empty
+    assert request(search_path, body={"query": "%"}, token=READ_TOKEN) == empty
     assert (
         rpc("tools/call", search_request("%"))["result"]["structuredContent"]
         == empty
     )
-    for path in (
-        "memories/search",
-        "memories/search?query=",
-        f"memories/search?query={'x' * 129}",
-    ):
-        assert request(path, 400, token=READ_TOKEN) == {
+    for token in (None, INGEST_TOKEN, "invalid"):
+        assert request(search_path, 401, token=token, body={}) == {
+            "error": "unauthorized"
+        }
+        rpc("tools/call", search_request("west"), token=token, status=401)
+
+    for invalid in ({}, {"query": None}, {"query": "x", "extra": 1}):
+        assert request(search_path, 400, body=invalid, token=READ_TOKEN) == {
             "error": "invalid_search_query"
         }
-    for query in ("", "x" * 129):
+        response = rpc(
+            "tools/call", {"name": "search_memories", "arguments": invalid}
+        )
+        assert (
+            response.get("error", {}).get("code") == -32602
+            or response["result"]["isError"]
+        )
+
+    for query in ("", "x" * 129, "\0"):
+        assert request(
+            search_path, 400, body={"query": query}, token=READ_TOKEN
+        ) == {"error": "invalid_search_query"}
         result = rpc("tools/call", search_request(query))["result"]
         assert result["isError"] is True
         assert result["structuredContent"] == {"error": "invalid_search_query"}

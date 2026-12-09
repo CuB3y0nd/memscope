@@ -9,6 +9,7 @@ use axum::http::{StatusCode, header, request::Parts};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use memscope_core::{Error, Journal};
+use memscope_protocol::MemorySearch;
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
 use rmcp::model::CallToolResult;
 use rmcp::service::{RequestContext, RoleServer};
@@ -136,15 +137,14 @@ fn read_result(result: Result<impl Serialize, Error>) -> Result<CallToolResult, 
         Err(Error::Unauthorized) => Ok(CallToolResult::structured_error(
             json!({"error": "unauthorized"}),
         )),
+        Err(Error::InvalidSearchQuery) => Ok(CallToolResult::structured_error(
+            json!({"error": "invalid_search_query"}),
+        )),
+        Err(Error::SearchTimedOut) => Ok(CallToolResult::structured_error(
+            json!({"error": "search_timeout"}),
+        )),
         Err(_) => Err(ErrorData::internal_error("journal_unavailable", None)),
     }
-}
-
-#[derive(Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct SearchMemories {
-    /// Case-insensitive literal substring containing 1 to 128 Unicode characters.
-    query: String,
 }
 
 #[tool_router]
@@ -176,26 +176,14 @@ impl JournalTools {
     )]
     async fn search_memories(
         &self,
-        Parameters(args): Parameters<SearchMemories>,
+        Parameters(args): Parameters<MemorySearch>,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        let token = context
-            .extensions
-            .get::<Parts>()
-            .map(|parts| bearer(&parts.headers))
-            .unwrap_or_default();
-        match self.journal.search_versions(token, &args.query).await {
-            Ok(results) => serde_json::to_value(results)
-                .map(CallToolResult::structured)
-                .map_err(|_| ErrorData::internal_error("journal_unavailable", None)),
-            Err(Error::Unauthorized) => Ok(CallToolResult::structured_error(
-                json!({"error": "unauthorized"}),
-            )),
-            Err(Error::InvalidSearchQuery) => Ok(CallToolResult::structured_error(
-                json!({"error": "invalid_search_query"}),
-            )),
-            Err(_) => Err(ErrorData::internal_error("journal_unavailable", None)),
-        }
+        read_result(
+            self.journal
+                .search_versions(read_token(&context), &args.query)
+                .await,
+        )
     }
 
     /// Resolve the same immutable version as HTTP, forwarding the read credential to Core.

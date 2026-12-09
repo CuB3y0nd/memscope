@@ -14,9 +14,19 @@ export const version = z.object({
 /** A validated memory version and its capture reference. */
 export type Version = z.infer<typeof version>;
 
+const memorySearchHit = version.pick({
+  source_id: true,
+  version_id: true,
+  captured_by: true,
+  text: true,
+});
+
+/** One matched version and its original evidence references. */
+export type MemorySearchHit = z.infer<typeof memorySearchHit>;
+
 /** Bounded literal-text search results from the Journal. */
 export const memorySearchResults = z.object({
-  versions: z.array(version),
+  versions: z.array(memorySearchHit).max(100),
   truncated: z.boolean(),
 });
 

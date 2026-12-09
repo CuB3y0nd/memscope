@@ -29,24 +29,28 @@ export function MemoryCollection({
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    void search(input.trim());
+    void search(input);
   }
 
   async function search(query: string) {
+    active.current?.abort();
+    active.current = null;
+    setResult(undefined);
+    setPending(false);
     if (!query) {
       setError("Enter text to search recorded memories.");
       return;
     }
-    active.current?.abort();
+    if (Array.from(query).length > 128 || query.includes("\0")) {
+      setError("Use up to 128 Unicode characters without a null character.");
+      return;
+    }
     const controller = new AbortController();
     active.current = controller;
     setPending(true);
     setError(undefined);
     try {
-      const body = await read(
-        `memories/search?query=${encodeURIComponent(query)}`,
-        controller.signal,
-      );
+      const body = await read("memories/search", controller.signal, { query });
       if (active.current === controller)
         setResult(memorySearchResults.parse(body));
     } catch (cause: unknown) {
@@ -73,7 +77,7 @@ export function MemoryCollection({
     setPending(false);
   }
 
-  const versions = result?.versions ?? initial;
+  const versions = result?.versions ?? (error || pending ? [] : initial);
   return (
     <Fragment>
       <section aria-label="Memory search" className="entry">
@@ -86,7 +90,6 @@ export function MemoryCollection({
               id="memory-search"
               type="search"
               autoComplete="off"
-              maxLength={128}
               value={input}
               onChange={(event) => {
                 setInput(event.target.value);
@@ -96,7 +99,7 @@ export function MemoryCollection({
             <button type="submit" disabled={pending}>
               Search
             </button>
-            {result && (
+            {input.length > 0 && (
               <button type="button" onClick={clear}>
                 Clear search
               </button>
@@ -119,7 +122,7 @@ export function MemoryCollection({
       {result?.versions.length === 0 && (
         <p role="status">No recorded memories match this search.</p>
       )}
-      {!result && initial.length === 0 && (
+      {!result && !pending && !error && initial.length === 0 && (
         <p className="text-muted">
           No evidence recorded yet. Connect a Target to record evidence.
         </p>

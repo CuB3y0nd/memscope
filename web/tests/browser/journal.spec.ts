@@ -383,8 +383,16 @@ test("searches observed memory text and restores recent versions", async ({
   await page.goto(`${baseUrl}/#/memories`);
   await enterToken(page, token);
   const input = page.getByLabel("Search recorded memory text");
-  await input.fill("WEST");
-  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await input.fill(" WEST ");
+  const [searchRequest] = await Promise.all([
+    page.waitForRequest((request) =>
+      request.url().includes("/v1/memories/search"),
+    ),
+    page.getByRole("button", { name: "Search", exact: true }).click(),
+  ]);
+  expect(new URL(searchRequest.url()).search).toBe("");
+  expect(searchRequest.method()).toBe("POST");
+  expect(searchRequest.postDataJSON()).toEqual({ query: " WEST " });
   await expect(
     page
       .getByText("The deployment uses the west region.", { exact: true })
@@ -396,6 +404,36 @@ test("searches observed memory text and restores recent versions", async ({
   for (const article of await page.getByRole("article").all()) {
     await expect(article).toContainText(/west/i);
   }
+
+  await page.getByRole("link", { name: "View memory" }).first().click();
+  await expect(
+    page.getByRole("link", { name: "View capture event" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Back to memories" }).click();
+
+  const unicodeQuery = "🚀".repeat(65);
+  await input.fill(unicodeQuery);
+  const [unicodeRequest] = await Promise.all([
+    page.waitForRequest((request) =>
+      request.url().includes("/v1/memories/search"),
+    ),
+    page.getByRole("button", { name: "Search", exact: true }).click(),
+  ]);
+  expect(unicodeRequest.postDataJSON()).toEqual({ query: unicodeQuery });
+  await expect(
+    page.getByText("No recorded memories match this search."),
+  ).toBeVisible();
+
+  await page.route("**/v1/memories/search", (route) =>
+    route.fulfill({ status: 503, json: { error: "search_timeout" } }),
+  );
+  await input.fill("New search");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(
+    page.getByText("No recorded memories match this search."),
+  ).toHaveCount(0);
+  await page.unroute("**/v1/memories/search");
 
   await input.fill("%");
   await page.getByRole("button", { name: "Search", exact: true }).click();
