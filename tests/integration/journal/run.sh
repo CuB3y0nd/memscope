@@ -178,6 +178,7 @@ run_smoke ingest.deletions
 run_smoke ingest.task_starts
 DATABASE_URL="$database_base/memscope" run_smoke ingest.snapshots
 run_smoke queries.mcp
+run_smoke queries.non_interference
 if [[ "${1:-}" == --browser ]]; then
     pnpm --dir web test:e2e
 fi

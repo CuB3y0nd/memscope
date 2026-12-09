@@ -308,14 +308,23 @@ def verify_snapshot(
                 qdrant_port,
             ) as second,
         ):
+            for copy in (restored, second):
+                assert _read_state(copy, native_id) == baseline
+                assert copy.vector_store.get(other_history_id) is not None
+                assert copy.vector_store.get(other_user_id) is not None
+
+            # Use one restored copy for extra native searches and hold the other
+            # for the same subsequent recall from the same frozen state.
+            for _ in range(3):
+                _assert_recall(restored, native_id, lifecycle.ORIGINAL)
+
             for copy, copy_name in (
                 (restored, copy_collection),
                 (second, second_collection),
             ):
                 assert _read_state(copy, native_id) == baseline
-                assert copy.vector_store.get(other_history_id) is not None
-                assert copy.vector_store.get(other_user_id) is not None
                 _assert_recall(copy, native_id, lifecycle.ORIGINAL)
+                assert _read_state(copy, native_id) == baseline
                 assert (
                     point_versions(
                         copy.vector_store.client, copy_name, native_id
@@ -382,5 +391,6 @@ def verify_snapshot(
         "source_and_artifacts_unchanged_by_copy_update": True,
         "restored_copies": 2,
         "scoped_recall_verified_in_both_copies": True,
+        "repeated_search_preserved_observed_native_state": True,
         "copy_writes_and_recent_messages_isolated": True,
     }
