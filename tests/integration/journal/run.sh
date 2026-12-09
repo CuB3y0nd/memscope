@@ -174,7 +174,6 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --task-authentication ]]; 
 fi
 run_smoke ingest.observations
 run_smoke ingest.operations
-PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.content
 run_smoke ingest.deletions
 run_smoke ingest.task_starts
 DATABASE_URL="$database_base/memscope" run_smoke ingest.snapshots
@@ -183,6 +182,7 @@ run_smoke queries.non_interference
 if [[ "${1:-}" == --browser ]]; then
     pnpm --dir web test:e2e
 fi
+PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.content
 run_smoke queries.version_uses
 run_smoke queries.observed_head
 run_smoke ingest.source_scopes
