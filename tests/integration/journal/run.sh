@@ -189,6 +189,8 @@ run_smoke ingest.operations
 run_smoke ingest.deletions
 run_smoke ingest.task_starts
 DATABASE_URL="$database_base/memscope" run_smoke ingest.snapshots
+DATABASE_URL="$database_base/memscope" run_smoke checks.current_fact \
+    "$repository/target/debug/memscope" "$("${compose[@]}" ps -q postgres)"
 run_smoke queries.mcp
 run_smoke queries.non_interference
 if [[ "${1:-}" == --browser ]]; then

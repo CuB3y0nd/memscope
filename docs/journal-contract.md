@@ -65,6 +65,58 @@ The `artifacts` list contains the files the qualified preparation workflow used,
 
 For the reference Mem0 stack, the bundle pairs a Qdrant collection snapshot with a SQLite backup captured at the same quiescent boundary. The former preserves the native vector store and point payloads. The latter preserves Mem0 history and recent messages. The files stay in the artifact directory. The Journal stores the approved readback for one record, its scope and capture boundary, and the file identities needed to trace that readback. [Native snapshot control](mem0-capture.md#verify-a-paired-native-snapshot)
 
+## Check a recorded current fact
+
+A local administrator can compare a completed, inline, structured task claim
+with one independently approved fact. Use the Journal's local administrative
+database connection and the registered Execution Hook's Run ID. The check saves
+a result with the original event, the fact revision when used, the rule and
+checker versions, and the Journal position used for the check.
+
+```sh
+memscope check current-fact --specification SPECIFICATION_JSON --run-id RUN_ID \
+  --as-of 2025-06-02T00:00:00Z
+```
+
+Replace `SPECIFICATION_JSON` with the JSON file for the approved rule and
+`RUN_ID` with the recorded task identifier. Set `DATABASE_URL` for the local
+administrative connection. For `--as-of`, supply the applicable business time
+with an explicit offset. Omitting the time records an inconclusive result.
+
+The specification names a single scalar field on an identified entity. This
+sample uses an independently controlled facility record.
+
+```json
+{
+  "id": "facility-register",
+  "version": 1,
+  "rule_id": "operating-state",
+  "source_id": "registered-execution-source",
+  "approved_by": "facility-operator",
+  "entity_field": "device",
+  "entity": "pump-1",
+  "state_key": "operating",
+  "fact": {
+    "reference": { "id": "maintenance-order", "version": "2" },
+    "effective_from": "2025-06-01T00:00:00Z",
+    "effective_until": "2025-07-01T00:00:00Z",
+    "value": true
+  }
+}
+```
+
+Set `source_id` to your registered Execution Hook. Use the exact field names
+already emitted by the Target and supply the fact from a separate authority.
+Booleans, signed 64-bit integers, and strings compare by exact type and value.
+`effective_from` is inclusive. `effective_until` is optional and exclusive.
+A failed task, absent or mismatched claim field, attached output, or unavailable
+applicable time yields `inconclusive`. A verdict applies only to the recorded
+claim. Use memory and execution evidence to investigate its cause.
+
+Submitting changed content under an existing rule identity and version fails.
+Use a new version for a changed rule or fact. Rechecking appends an independent
+result and preserves the original evaluation. [Independent rules ADR](adr/0005-keep-target-rules-out-of-core.md)
+
 ## Observation fields
 
 An ingest receipt acknowledges a committed Journal record. The Target supplies the captured evidence, and the Journal verifies references against that evidence.

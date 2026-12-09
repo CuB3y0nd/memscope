@@ -17,7 +17,7 @@ fn advertises_the_public_commands_and_binary_version() {
     assert!(output.stderr.is_empty());
     let help = String::from_utf8(output.stdout).expect("help text");
     assert!(help.contains("Usage: memscope"));
-    for command in ["serve", "memory", "snapshot", "native-write-scope"] {
+    for command in ["serve", "memory", "snapshot", "check", "native-write-scope"] {
         assert!(help.contains(command));
     }
 

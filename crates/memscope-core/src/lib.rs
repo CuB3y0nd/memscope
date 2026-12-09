@@ -1,6 +1,7 @@
 //! Authorized operations on the local observation Journal.
 
 mod capabilities;
+mod checks;
 mod content;
 mod cursors;
 mod events;
@@ -12,6 +13,10 @@ mod sources;
 mod transitions;
 
 pub use capabilities::{BackendObservation, BackendProfile, RegisteredSources};
+pub use checks::{
+    CheckError, CheckEvidence, CheckObservation, CheckOutcome, CheckResult, ClaimCoverage,
+    CurrentFactSpecification, FactReference, RuleReference, check_current_fact,
+};
 pub use content::{ContentChunk, ContentStatus, ContentSummary};
 pub use events::{DeletionHistory, EventPage, JournalEvent, OperationWrites, VersionPreview};
 pub use memories::{HeadUncertainty, ObservedHead, ObservedVersion, VerifiedSnapshot};
@@ -23,14 +28,14 @@ pub use snapshots::{SnapshotError, import_snapshot};
 pub use sources::{AuthenticationAuthority, CaptureSource, CaptureSources};
 pub use transitions::NativeWriteScope;
 
-use std::sync::Arc;
+use std::{net::IpAddr, sync::Arc};
 
 use memscope_protocol::{
     CapturedText, EventBatch, MutationKind, Observation, ObservationEvent, OperationStatus,
 };
 use serde::Serialize;
 use sources::{authorize, valid_source_id};
-use sqlx::postgres::{PgPool, PgPoolOptions};
+use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use sqlx::types::Json;
 
 /// Byte limit for captured memory text and encoded task output.
@@ -83,6 +88,19 @@ pub enum Error {
     /// Stored evidence could not be decoded.
     #[error("invalid journal data")]
     Json(#[from] serde_json::Error),
+}
+
+/// Resolve database options allowed by local-only administrative operations.
+///
+/// The socket or an explicit loopback address defines the local boundary.
+fn local_database_options(url: &str) -> Result<Option<PgConnectOptions>, Error> {
+    let options = url.parse::<PgConnectOptions>()?;
+    let local = options.get_socket().is_some()
+        || options
+            .get_host()
+            .parse::<IpAddr>()
+            .is_ok_and(|address| address.is_loopback());
+    Ok(local.then_some(options))
 }
 
 /// A committed position for an observation in an accepted batch.

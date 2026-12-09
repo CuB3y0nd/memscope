@@ -2,7 +2,6 @@
 
 use std::fs::File;
 use std::io::{self, Read};
-use std::net::IpAddr;
 use std::path::Path;
 
 use memscope_protocol::{
@@ -10,11 +9,11 @@ use memscope_protocol::{
 };
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::postgres::PgPoolOptions;
 
 use crate::{
     Error, MAX_CAPTURED_CONTENT_BYTES, Receipt, append_observations, content::EventManifests,
-    digest_matches, valid_source_id,
+    digest_matches, local_database_options, valid_source_id,
 };
 
 /// Failure to verify or import a native snapshot.
@@ -182,17 +181,7 @@ pub async fn import_snapshot(
     if !valid_manifest(&manifest) {
         return Err(SnapshotError::InvalidManifest);
     }
-    let options = database_url
-        .parse::<PgConnectOptions>()
-        .map_err(Error::from)?;
-    if options.get_socket().is_none()
-        && !options
-            .get_host()
-            .parse::<IpAddr>()
-            .is_ok_and(|address| address.is_loopback())
-    {
-        return Err(SnapshotError::NonLocalDatabase);
-    }
+    let options = local_database_options(database_url)?.ok_or(SnapshotError::NonLocalDatabase)?;
     let mut names = HashSet::new();
     for artifact in &manifest.snapshot.artifacts {
         if !names.insert(&artifact.name) {
