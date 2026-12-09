@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, useMemo } from "react";
 import { EventLink, VersionLink } from "../../ui/evidence-links";
 import type { MemorySearchHit, Version } from "./schema";
 import { searchMatchParts } from "./search-matches";
@@ -11,12 +11,16 @@ export function MemoryCard(
 ) {
   const { item, detail } = props;
   const query = detail ? undefined : props.query;
+  const parts = useMemo(
+    () => (query ? searchMatchParts(item.text, query) : null),
+    [item.text, query],
+  );
   return (
     <article className="entry">
       {detail && <h2>Recorded memory</h2>}
       <p className="memory-text">
-        {query
-          ? searchMatchParts(item.text, query).map(({ start, text, match }) =>
+        {parts
+          ? parts.map(({ start, text, match }) =>
               match ? (
                 <mark key={start} className="rounded-xs bg-amber-200 text-ink">
                   {text}
