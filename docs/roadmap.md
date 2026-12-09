@@ -84,14 +84,14 @@ For the full workbench, use typed TanStack Router resource paths, authorization-
 
 The shortest path from recorded evidence to a verified repair is an authorized evidence query, an independent Finding, an isolated native comparison, and a fresh check after authorized application. Start feasibility work for Runner and Analyst while the observation and query work proceeds. Coordinate integration with the issue dependencies above.
 
-### Work that can start in parallel
+### Parallel qualification work
 
 | Issue | One independently reviewable slice |
 | --- | --- |
-| #3 | Prepare one permitted STALE development history and two preselected probes. Verify the consecutive prefix, both facts at their source positions, the time cutoff, and the separation of hidden labels. Fix a resource budget and stopping condition for the live run. |
-| #25 and #4 | Show the recorded native recall slots for the HaluMem case in Run Inspector. Verify order, duplicates, absent and empty recall, and the actual injected slot against the Journal. Check that opening the view performs no native recall. |
-| #6 | Restore a quiescent Mem0 baseline into independent native copies. Verify identities, artifact digests, and absence of writable state shared with the baseline or another copy. |
-| #9 | Qualify one real Codex App Server session with an authorized read-only MCP call. Verify identity, egress, usage tracking, and provider spending controls before enabling dispatch. |
+| #3 and #24 | Use the completed STALE development pair as a control for scoped capture. Qualify extraction configuration separately on the held HaluMem cohort. |
+| #4 and #5 | Verify scoped access on the recorded evidence path. Prepare independent fact and time criteria while qualifying shared access. |
+| #6 | Use the controlled native restore path in a bounded task admission trial. Requalify the native state, including any index changed by the approved workload configuration. |
+| #9 | Use the packaged offline App Server and Rust client as the control for provider authentication, egress, usage, and spending checks before enabling dispatch. |
 | #11 and #12 | Freeze development and formal input groups and independent evaluation criteria before scoring. Verify original MemTraceBench provenance and artifact eligibility as a separate evaluation task. |
 
 Run model-backed checks in sequence on a shared Ollama host. Keep offline input, contract, and browser checks moving while it is occupied. Use a verified baseline to avoid repeated native ingestion when it fits the workload and isolation constraints.
@@ -100,8 +100,8 @@ Run model-backed checks in sequence on a shared Ollama host. Keep offline input,
 
 | Issue | Acceptance for the next slice |
 | --- | --- |
-| #3 | Run the two STALE probes on independently writable native state and trace at least one relevant fact through storage, ordered recall, and actual context. Qualify a restored baseline before reusing it. Use independent ingestion if reuse is unqualified and the whole plan fits the declared budget. Record any unavailable evidence. |
-| #4 | Trace one authorized Run to the exact version with the same HTTP and MCP rules. Verify denied cross-scope queries and the distinction between missing evidence and unknown state. |
+| #3 | Verify a scoped extraction observation when the relevant source turn falls outside its capture limit. Preserve the difference between omitted evidence and an omitted native write. Qualify a restored baseline before reusing it. |
+| #4 | Verify one scoped evidence query across HTTP and MCP, including an allowed Run and a denial at the project, source, and content boundary. Preserve the difference between unavailable observations and unknown state. |
 | #5 | Persist one independent `current_fact` verdict with positive, normal, and inconclusive controls. Deliver `tenant_access`, `task_assertion`, and revisioned Finding rechecks as separate slices with their own independent conditions. |
 | #6 | Run one real task from a verified native artifact under admission, usage measurement, cancellation, and cleanup controls. Verify separate experimental arms and durable recovery in the following slice. |
 | #7 | Compare one supported native edit with a matched control and a normal task. Confirm with independent repetitions under the operating limits. Qualify a safety candidate and each remaining promised native edit in separate comparisons. |
