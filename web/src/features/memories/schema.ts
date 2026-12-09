@@ -13,3 +13,12 @@ export const version = z.object({
 });
 /** A validated memory version and its capture reference. */
 export type Version = z.infer<typeof version>;
+
+/** Bounded literal-text search results from the Journal. */
+export const memorySearchResults = z.object({
+  versions: z.array(version),
+  truncated: z.boolean(),
+});
+
+/** Validated observed versions and their truncation state. */
+export type MemorySearchResults = z.infer<typeof memorySearchResults>;

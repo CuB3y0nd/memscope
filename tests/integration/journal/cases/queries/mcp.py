@@ -4,6 +4,7 @@ import json
 import urllib.error
 import urllib.request
 import uuid
+from urllib.parse import urlencode
 
 from transport.http import (
     BASE_URL,
@@ -69,6 +70,11 @@ def rpc(
 def inspect_request(version_id: str) -> WireObject:
     """Build an exact lookup matching the MCP tool input schema."""
     return {"name": "inspect_memory", "arguments": {"version_id": version_id}}
+
+
+def search_request(query: str) -> WireObject:
+    """Build a literal memory search matching the MCP tool input schema."""
+    return {"name": "search_memories", "arguments": {"query": query}}
 
 
 def verify_run_queries() -> None:
@@ -150,7 +156,9 @@ def verify_history() -> None:
         rpc("initialize", initialize, token=token, status=401)
         rpc("tools/list", token=token, status=401)
         rpc("tools/call", inspect_request(basic_id), token=token, status=401)
+        rpc("tools/call", search_request("west"), token=token, status=401)
         request(f"memory-versions/{basic_id}", 401, token=token)
+        request("memories/search?query=west", 401, token=token)
     for headers in (
         {"Origin": "https://external.invalid"},
         {"Host": "external.invalid"},
@@ -174,6 +182,7 @@ def verify_history() -> None:
         "inspect_run",
         "list_sources",
         "read_content",
+        "search_memories",
     }
     assert all(tool["annotations"]["readOnlyHint"] for tool in tools.values())
     assert tools["inspect_memory"]["inputSchema"]["required"] == ["version_id"]
@@ -182,6 +191,7 @@ def verify_history() -> None:
         "run_id",
     ]
     assert tools["inspect_run"]["inputSchema"]["additionalProperties"] is False
+    assert tools["search_memories"]["inputSchema"]["required"] == ["query"]
     registered = request("sources", token=READ_TOKEN)
     assert registered == {
         "backend_source_id": SOURCE_ID,
@@ -201,6 +211,37 @@ def verify_history() -> None:
     assert observed["version_id"] != observed["captured_by"]
     assert observed["text"] == write["payload"]["text"]
     assert observed["native_times"] == write["payload"]["native_times"]
+
+    path = f"memories/search?{urlencode({'query': 'WEST'})}"
+    matches = request(path, token=READ_TOKEN)
+    assert matches["truncated"] is False
+    assert any(row["version_id"] == basic_id for row in matches["versions"])
+    assert all("west" in row["text"].lower() for row in matches["versions"])
+    result = rpc("tools/call", search_request("WEST"))["result"]
+    assert result["isError"] is False
+    assert result["structuredContent"] == matches
+    assert json.loads(result["content"][0]["text"]) == matches
+
+    wildcard_path = f"memories/search?{urlencode({'query': '%'})}"
+    empty = {"versions": [], "truncated": False}
+    assert request(wildcard_path, token=READ_TOKEN) == empty
+    assert (
+        rpc("tools/call", search_request("%"))["result"]["structuredContent"]
+        == empty
+    )
+    for path in (
+        "memories/search",
+        "memories/search?query=",
+        f"memories/search?query={'x' * 129}",
+    ):
+        assert request(path, 400, token=READ_TOKEN) == {
+            "error": "invalid_search_query"
+        }
+    for query in ("", "x" * 129):
+        result = rpc("tools/call", search_request(query))["result"]
+        assert result["isError"] is True
+        assert result["structuredContent"] == {"error": "invalid_search_query"}
+
     for _ in range(2):
         result = rpc(
             "tools/call",

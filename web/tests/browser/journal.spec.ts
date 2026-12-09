@@ -376,6 +376,42 @@ test("traces an authenticated caller to the original task start", async ({
   await expect(subject).toBeVisible();
 });
 
+test("searches observed memory text and restores recent versions", async ({
+  page,
+}) => {
+  const { baseUrl, token } = journalCredentials();
+  await page.goto(`${baseUrl}/#/memories`);
+  await enterToken(page, token);
+  const input = page.getByLabel("Search recorded memory text");
+  await input.fill("WEST");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(
+    page
+      .getByText("The deployment uses the west region.", { exact: true })
+      .first(),
+  ).toBeVisible();
+  await expect(
+    page.getByText("The deployment uses the east region.", { exact: true }),
+  ).toHaveCount(0);
+  for (const article of await page.getByRole("article").all()) {
+    await expect(article).toContainText(/west/i);
+  }
+
+  await input.fill("%");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(
+    page.getByText("No recorded memories match this search.", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "View memory" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(input).toHaveValue("");
+  await expect(
+    page
+      .getByText("The deployment uses the west region.", { exact: true })
+      .first(),
+  ).toBeVisible();
+});
+
 test("mounts one current-state panel only on the version detail after navigation", async ({
   page,
 }) => {

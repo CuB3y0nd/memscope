@@ -83,6 +83,15 @@ pub struct ObservedVersion {
     pub previous_version_id: Option<String>,
 }
 
+/// A bounded set of observed versions matching a literal text query.
+#[derive(Serialize)]
+pub struct MemorySearchResults {
+    /// Matching versions in descending Journal receipt order.
+    pub versions: Vec<ObservedVersion>,
+    /// Whether more than the returned 100 versions matched.
+    pub truncated: bool,
+}
+
 impl Journal {
     /// Reads the 100 most recently observed versions.
     ///
@@ -101,6 +110,44 @@ impl Journal {
         .bind(&self.sources.backend.id)
         .fetch_all(&self.pool)
         .await?)
+    }
+
+    /// Searches observed version text with a case-insensitive literal substring.
+    ///
+    /// The query contains 1 to 128 Unicode characters. Results are limited to
+    /// the 100 most recently received matches and disclose any additional match.
+    /// This reads only the Journal index and never calls the Target.
+    ///
+    /// # Errors
+    /// Rejects an unauthorized caller or invalid query and reports storage failure.
+    pub async fn search_versions(
+        &self,
+        token: &str,
+        query: &str,
+    ) -> Result<MemorySearchResults, Error> {
+        self.authorize_read(token)?;
+        if query.is_empty() || query.chars().count() > 128 {
+            return Err(Error::InvalidSearchQuery);
+        }
+        let mut versions: Vec<ObservedVersion> = sqlx::query_as(
+            "SELECT v.source_id, v.version_id, v.native_id, v.body AS text, e.event_id AS captured_by,
+                    e.observation #> '{payload,native_times}' AS native_times,
+                    NULL::text AS previous_version_id
+             FROM memory_versions v
+             JOIN journal_events e ON e.position = v.position AND e.source_id = v.source_id
+             WHERE v.source_id = $1 AND strpos(lower(v.body), lower($2)) > 0
+             ORDER BY v.position DESC LIMIT 101",
+        )
+        .bind(&self.sources.backend.id)
+        .bind(query)
+        .fetch_all(&self.pool)
+        .await?;
+        let truncated = versions.len() > 100;
+        versions.truncate(100);
+        Ok(MemorySearchResults {
+            versions,
+            truncated,
+        })
     }
 
     /// Resolves one exact historical version from the local source.

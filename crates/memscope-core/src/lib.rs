@@ -13,7 +13,9 @@ mod transitions;
 pub use capabilities::{BackendObservation, BackendProfile, RegisteredSources};
 pub use content::{ContentChunk, ContentStatus, ContentSummary};
 pub use events::{DeletionHistory, EventPage, JournalEvent, OperationWrites, VersionPreview};
-pub use memories::{HeadUncertainty, ObservedHead, ObservedVersion, VerifiedSnapshot};
+pub use memories::{
+    HeadUncertainty, MemorySearchResults, ObservedHead, ObservedVersion, VerifiedSnapshot,
+};
 pub use runs::{
     MemoryUse, MemoryUsePage, RecordedRecall, RecordedRecallHit, RunContext, RunEvidence,
     RunRecalls, RunResult, RunStart, VerifiedRecall,
@@ -61,6 +63,9 @@ pub enum Error {
     /// The page query parameters could not be decoded.
     #[error("invalid page query")]
     InvalidPageQuery,
+    /// The memory search query is missing, empty, or exceeds its character limit.
+    #[error("invalid memory search query")]
+    InvalidSearchQuery,
     /// The continuation is unavailable, altered, or belongs to another query.
     #[error("invalid page cursor")]
     InvalidCursor,

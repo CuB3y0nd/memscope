@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState, type SubmitEvent } from "react";
 import { MemoryCard } from "../features/memories/memory-card";
+import { MemoryCollection } from "../features/memories/memory-collection";
 import { ObservedHead } from "../features/memories/observed-head";
 import { VersionUses } from "../features/memories/version-uses";
 import { RunInspector } from "../features/runs/run-inspector";
@@ -139,11 +140,6 @@ export function Workbench() {
         {read && !data && !error && (
           <p role="status">Loading recorded evidence…</p>
         )}
-        {data?.kind === "versions" && data.values.length === 0 && (
-          <p className="text-muted">
-            No evidence recorded yet. Connect a Target to record evidence.
-          </p>
-        )}
         <div className="mt-5 grid gap-4">
           {read && data?.kind === "run" && (
             <RunInspector run={data.run} read={read} />
@@ -155,10 +151,13 @@ export function Workbench() {
               <VersionUses id={data.version.version_id} read={read} />
             </Fragment>
           )}
-          {data?.kind === "versions" &&
-            data.values.map((item) => (
-              <MemoryCard key={item.version_id} item={item} detail={false} />
-            ))}
+          {read && data?.kind === "versions" && (
+            <MemoryCollection
+              key={revision}
+              initial={data.values}
+              read={read}
+            />
+          )}
           {read && data?.kind === "event" && (
             <EventCard item={data.event} detail read={read} />
           )}

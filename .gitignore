@@ -25,3 +25,7 @@ memscope-native-write.json
 # Publisher downloads and private replay evidence stay in the working tree.
 /benchmarks/data/
 /benchmarks/results/
+description.md
+progress.md
+prompt.md
+auth.md

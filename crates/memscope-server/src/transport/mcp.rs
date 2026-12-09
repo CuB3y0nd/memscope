@@ -140,6 +140,13 @@ fn read_result(result: Result<impl Serialize, Error>) -> Result<CallToolResult, 
     }
 }
 
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SearchMemories {
+    /// Case-insensitive literal substring containing 1 to 128 Unicode characters.
+    query: String,
+}
+
 #[tool_router]
 impl JournalTools {
     /// Read deployment source registrations under the Journal read grant.
@@ -156,6 +163,39 @@ impl JournalTools {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         read_result(self.journal.registered_sources(read_token(&context)))
+    }
+
+    /// Search the same observed versions as HTTP through the authorized Core query.
+    #[tool(
+        description = "Search observed memory text in the Journal with a case-insensitive literal substring.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn search_memories(
+        &self,
+        Parameters(args): Parameters<SearchMemories>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = context
+            .extensions
+            .get::<Parts>()
+            .map(|parts| bearer(&parts.headers))
+            .unwrap_or_default();
+        match self.journal.search_versions(token, &args.query).await {
+            Ok(results) => serde_json::to_value(results)
+                .map(CallToolResult::structured)
+                .map_err(|_| ErrorData::internal_error("journal_unavailable", None)),
+            Err(Error::Unauthorized) => Ok(CallToolResult::structured_error(
+                json!({"error": "unauthorized"}),
+            )),
+            Err(Error::InvalidSearchQuery) => Ok(CallToolResult::structured_error(
+                json!({"error": "invalid_search_query"}),
+            )),
+            Err(_) => Err(ErrorData::internal_error("journal_unavailable", None)),
+        }
     }
 
     /// Resolve the same immutable version as HTTP, forwarding the read credential to Core.
