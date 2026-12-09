@@ -234,8 +234,13 @@ if (( target_status == 0 )); then
 fi
 
 # The sandbox belongs to the task. End it before keeping the Workbench open.
+worker_status=0
 if [[ -n "$worker_pid" ]]; then
-    stop_worker
+    stop_worker || worker_status=$?
+    if (( worker_status != 0 )); then
+        printf 'Sandbox cleanup after replay failed for %s-shell (exit %s).\n' \
+            "$project" "$worker_status" >&2
+    fi
 fi
 
 trace_status=0
@@ -277,8 +282,14 @@ fi
 if (( trace_status != 0 )); then
     exit "$trace_status"
 fi
-if [[ -n "$journal_output" ]]; then
+if (( journal_status != 0 )); then
     exit "$journal_status"
+fi
+if (( worker_status != 0 )); then
+    exit "$worker_status"
+fi
+if [[ -n "$journal_output" ]]; then
+    exit 0
 fi
 
 printf 'Open %s and enter this read token.\n%s\n' "$journal_url" "$MEMSCOPE_READ_TOKEN"

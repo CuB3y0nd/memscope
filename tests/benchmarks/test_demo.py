@@ -46,6 +46,17 @@ with output.open('x') as evidence:
 """,
         encoding="utf-8",
     )
+    (launcher.parent / "tools/serve_worker.py").write_text(
+        """import signal
+import socket
+import sys
+
+with socket.socket(socket.AF_UNIX) as endpoint:
+    endpoint.bind(sys.argv[1])
+    signal.pause()
+""",
+        encoding="utf-8",
+    )
 
     commands = tmp_path / "bin"
     commands.mkdir()
@@ -86,6 +97,8 @@ esac
         printf '%s\n' "$TEST_TARGET_STATUS"
         ;;
     *" stop --timeout 3 "*) touch "$TEST_DIRECTORY/target-stopped" ;;
+    *" container ls --all --quiet "*) printf '%s\n' 'fixture-sandbox' ;;
+    *" container rm --force fixture-sandbox "*) exit "${TEST_WORKER_REMOVE_STATUS:-0}" ;;
     *" down --volumes "*)
         touch "$TEST_DIRECTORY/cleanup-started"
         if [[ ${TEST_HOLD_CLEANUP:-} == 1 ]]; then
@@ -121,6 +134,11 @@ for argument in "$@"; do
             if [[ -n "$TEST_TRACE" ]]; then
                 printf '%s\n' "$TEST_TRACE" > "$trace_dir/trace.json"
             fi
+            ;;
+        type=bind,source=*,target=/worker,readonly)
+            worker_dir=${argument#type=bind,source=}
+            worker_dir=${worker_dir%,target=/worker,readonly}
+            [[ -S "$worker_dir/bash.sock" ]]
             ;;
         type=bind,*) exit 10 ;;
     esac
@@ -211,6 +229,64 @@ def test_journal_export_exits_without_waiting_for_preview(
         "earlier Journal" if existing else "saved Journal"
     )
     assert "enter this read token" not in result.stdout
+    assert (tmp_path / "cleaned-up").exists()
+
+
+@pytest.mark.parametrize(
+    ("target_status", "existing_trace", "expected_status"),
+    [(124, False, 124), (0, True, 1), (0, False, 42)],
+)
+def test_worker_cleanup_failure_preserves_batch_evidence(
+    demo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    target_status: int,
+    existing_trace: bool,
+    expected_status: int,
+) -> None:
+    """Attempt both exports before teardown even when the sandbox remains."""
+    workload = tmp_path / "prepared.json"
+    workload.touch()
+    provenance = tmp_path / "provenance.json"
+    provenance.write_text("{}", encoding="utf-8")
+    trace = tmp_path / "trace.json"
+    journal = tmp_path / "journal.json"
+    if existing_trace:
+        trace.write_text("previous trace", encoding="utf-8")
+    if target_status:
+        monkeypatch.setenv("TEST_WAIT_STATUS", str(target_status))
+    monkeypatch.setenv("TEST_TARGET_STATUS", "0")
+    monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", "0")
+    monkeypatch.setenv("TEST_WORKER_REMOVE_STATUS", "42")
+    monkeypatch.setenv(
+        "TEST_TRACE", '{"runtime": {}}' if not target_status else ""
+    )
+
+    result = subprocess.run(
+        [
+            "bash",
+            str(demo),
+            str(workload),
+            str(provenance),
+            "30",
+            "tools",
+            str(trace),
+            str(journal),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+
+    assert result.returncode == expected_status, result.stderr
+    assert journal.read_text(encoding="utf-8") == "saved Journal"
+    if existing_trace:
+        assert trace.read_text(encoding="utf-8") == "previous trace"
+    elif not target_status:
+        assert json.loads(trace.read_text(encoding="utf-8"))["workload"] == {}
+    assert "Sandbox cleanup after replay failed" in result.stderr
+    assert "Sandbox cleanup was not confirmed" in result.stderr
     assert (tmp_path / "cleaned-up").exists()
 
 
