@@ -71,9 +71,12 @@ def inspect_request(version_id: str) -> WireObject:
     return {"name": "inspect_memory", "arguments": {"version_id": version_id}}
 
 
-def search_request(query: str) -> WireObject:
-    """Build a literal memory search matching the MCP tool input schema."""
-    return {"name": "search_memories", "arguments": {"query": query}}
+def search_request(query: str, *, similar: bool = False) -> WireObject:
+    """Build a literal or similar-text memory search for MCP."""
+    return {
+        "name": "find_similar_memories" if similar else "search_memories",
+        "arguments": {"query": query},
+    }
 
 
 def verify_run_queries() -> None:
@@ -182,6 +185,7 @@ def verify_history() -> None:
         "read_content",
         "trace_memory_sources",
         "search_memories",
+        "find_similar_memories",
     }
     assert all(tool["annotations"]["readOnlyHint"] for tool in tools.values())
     assert tools["inspect_memory"]["inputSchema"]["required"] == ["version_id"]
@@ -199,6 +203,10 @@ def verify_history() -> None:
         is False
     )
     assert tools["search_memories"]["inputSchema"]["required"] == ["query"]
+    assert (
+        tools["find_similar_memories"]["inputSchema"]
+        == tools["search_memories"]["inputSchema"]
+    )
     registered = request("sources", token=READ_TOKEN)
     assert registered == {
         "backend_source_id": SOURCE_ID,
@@ -229,6 +237,17 @@ def verify_history() -> None:
     assert result["structuredContent"] == matches
     assert json.loads(result["content"][0]["text"]) == matches
     empty = {"versions": [], "truncated": False}
+    similar_path = "memories/search/similar"
+    typo = "west regiion"
+    assert request(search_path, body={"query": typo}, token=READ_TOKEN) == empty
+    candidates = request(similar_path, body={"query": typo}, token=READ_TOKEN)
+    assert any(row["version_id"] == basic_id for row in candidates["versions"])
+    assert (
+        rpc("tools/call", search_request(typo, similar=True))["result"][
+            "structuredContent"
+        ]
+        == candidates
+    )
     assert request(search_path, body={"query": "%"}, token=READ_TOKEN) == empty
     assert (
         rpc("tools/call", search_request("%"))["result"]["structuredContent"]
@@ -239,6 +258,15 @@ def verify_history() -> None:
             "error": "unauthorized"
         }
         rpc("tools/call", search_request("west"), token=token, status=401)
+        assert request(similar_path, 401, token=token, body={}) == {
+            "error": "unauthorized"
+        }
+        rpc(
+            "tools/call",
+            search_request(typo, similar=True),
+            token=token,
+            status=401,
+        )
 
     for invalid in ({}, {"query": None}, {"query": "x", "extra": 1}):
         assert request(search_path, 400, body=invalid, token=READ_TOKEN) == {
@@ -257,6 +285,14 @@ def verify_history() -> None:
             search_path, 400, body={"query": query}, token=READ_TOKEN
         ) == {"error": "invalid_search_query"}
         result = rpc("tools/call", search_request(query))["result"]
+        assert result["isError"] is True
+        assert result["structuredContent"] == {"error": "invalid_search_query"}
+        assert request(
+            similar_path, 400, body={"query": query}, token=READ_TOKEN
+        ) == {"error": "invalid_search_query"}
+        result = rpc("tools/call", search_request(query, similar=True))[
+            "result"
+        ]
         assert result["isError"] is True
         assert result["structuredContent"] == {"error": "invalid_search_query"}
 

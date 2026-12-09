@@ -498,6 +498,32 @@ test("searches observed memory text and restores recent versions", async ({
     page.getByText("No recorded memories match this search.", { exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("link", { name: "View memory" })).toHaveCount(0);
+
+  await input.fill("west regiion");
+  await input.press("Enter");
+  await expect(
+    page.getByText("No recorded memories match this search."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Find similar text" }).click();
+  await expect(
+    page.getByText("Similar text matches", { exact: true }),
+  ).toBeVisible();
+  const similar = page
+    .getByRole("article")
+    .filter({ hasText: "The deployment uses the west region." });
+  await expect(similar.first()).toBeVisible();
+  await expect(similar.locator("mark")).toHaveCount(0);
+  await similar.first().getByRole("link", { name: "View memory" }).click();
+  await expect(
+    page.getByRole("link", { name: "View capture event" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Back to memories" }).click();
+
+  await input.fill("%_");
+  await page.getByRole("button", { name: "Find similar text" }).click();
+  await expect(
+    page.getByText("No similar recorded memory text found."),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Clear search" }).click();
   await expect(input).toHaveValue("");
   await expect(marks).toHaveCount(0);

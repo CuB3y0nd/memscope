@@ -7,6 +7,12 @@ import {
   type Version,
 } from "./schema";
 
+/** Journal search operations with the same historical result shape. */
+const searchPaths = {
+  literal: "memories/search",
+  similar: "memories/search/similar",
+} as const;
+
 /** Search observed memory text and show exact versions already in the Journal. */
 export function MemoryCollection({
   initial,
@@ -18,6 +24,7 @@ export function MemoryCollection({
   const [input, setInput] = useState("");
   const [completed, setCompleted] = useState<{
     query: string;
+    mode: keyof typeof searchPaths;
     result: MemorySearchResults;
   }>();
   const [error, setError] = useState<string>();
@@ -32,10 +39,14 @@ export function MemoryCollection({
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    void search(input);
+    const mode =
+      event.nativeEvent.submitter?.getAttribute("value") === "similar"
+        ? "similar"
+        : "literal";
+    void search(input, mode);
   }
 
-  async function search(query: string) {
+  async function search(query: string, mode: keyof typeof searchPaths) {
     active.current?.abort();
     active.current = null;
     setCompleted(undefined);
@@ -53,9 +64,9 @@ export function MemoryCollection({
     setPending(true);
     setError(undefined);
     try {
-      const body = await read("memories/search", controller.signal, { query });
+      const body = await read(searchPaths[mode], controller.signal, { query });
       if (active.current === controller)
-        setCompleted({ query, result: memorySearchResults.parse(body) });
+        setCompleted({ query, mode, result: memorySearchResults.parse(body) });
     } catch (cause: unknown) {
       if (active.current === controller)
         setError(
@@ -81,6 +92,7 @@ export function MemoryCollection({
   }
 
   const result = completed?.result;
+  const similar = completed?.mode === "similar";
   const versions = result?.versions ?? (error || pending ? [] : initial);
   return (
     <Fragment>
@@ -103,6 +115,9 @@ export function MemoryCollection({
             <button type="submit" disabled={pending}>
               Search
             </button>
+            <button type="submit" value="similar" disabled={pending}>
+              Find similar text
+            </button>
             {input.length > 0 && (
               <button type="button" onClick={clear}>
                 Clear search
@@ -118,13 +133,23 @@ export function MemoryCollection({
         )}
         {result?.truncated && (
           <p role="status">
-            Showing the 100 most recent matches. Narrow the search to find older
-            matching versions.
+            {similar
+              ? "Showing the 100 closest matches. Refine the search to narrow the results."
+              : "Showing the 100 most recent matches. Narrow the search to find older matching versions."}
           </p>
         )}
       </section>
       {result?.versions.length === 0 && (
-        <p role="status">No recorded memories match this search.</p>
+        <p role="status">
+          {similar
+            ? "No similar recorded memory text found."
+            : "No recorded memories match this search."}
+        </p>
+      )}
+      {similar && versions.length > 0 && (
+        <p role="status" className="font-semibold">
+          Similar text matches
+        </p>
       )}
       {!result && !pending && !error && initial.length === 0 && (
         <p className="text-muted">

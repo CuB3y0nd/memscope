@@ -49,6 +49,10 @@ pub(super) fn router(journal: Journal) -> Router {
             "/memories/search",
             post(search_memories).layer(DefaultBodyLimit::max(2 * 1024)),
         )
+        .route(
+            "/memories/search/similar",
+            post(find_similar_memories).layer(DefaultBodyLimit::max(2 * 1024)),
+        )
         .route("/memory-versions/{version_id}", get(version))
         .route("/memory-versions/{version_id}/head", get(observed_head))
         .route("/memory-versions/{version_id}/uses", get(memory_uses))
@@ -286,6 +290,20 @@ async fn search_memories(
     journal.authorize_read(token)?;
     let Json(search) = body.map_err(|_| Error::InvalidSearchQuery)?;
     Ok(Json(journal.search_versions(token, &search.query).await?))
+}
+
+/// Find likely text matches within the same scope as the literal search.
+async fn find_similar_memories(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    body: Result<Json<MemorySearch>, JsonRejection>,
+) -> Result<Json<MemorySearchResults>, ApiError> {
+    let token = bearer(&headers);
+    journal.authorize_read(token)?;
+    let Json(search) = body.map_err(|_| Error::InvalidSearchQuery)?;
+    Ok(Json(
+        journal.find_similar_versions(token, &search.query).await?,
+    ))
 }
 
 /// Read the exact captured version and its original evidence reference.
