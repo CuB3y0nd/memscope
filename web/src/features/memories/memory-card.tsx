@@ -1,19 +1,26 @@
 import { Fragment, useMemo } from "react";
 import { EventLink, VersionLink } from "../../ui/evidence-links";
 import type { MemorySearchHit, Version } from "./schema";
-import { searchMatchParts } from "./search-matches";
+import { searchMatchParts, similarMatchParts } from "./search-matches";
 
 /** Display the immutable text and capture reference for a memory. */
 export function MemoryCard(
   props:
     | { item: Version; detail: true }
-    | { item: MemorySearchHit; detail: false; query?: string | undefined },
+    | {
+        item: MemorySearchHit;
+        detail: false;
+        query?: string | undefined;
+        similar: boolean;
+      },
 ) {
   const { item, detail } = props;
   const query = detail ? undefined : props.query;
+  const matchParts =
+    !detail && props.similar ? similarMatchParts : searchMatchParts;
   const parts = useMemo(
-    () => (query ? searchMatchParts(item.text, query) : null),
-    [item.text, query],
+    () => (query ? matchParts(item.text, query) : null),
+    [item.text, query, matchParts],
   );
   return (
     <article className="entry">

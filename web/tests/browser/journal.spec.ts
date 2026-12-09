@@ -436,6 +436,11 @@ test("searches observed memory text and restores recent versions", async ({
   await page.goto(`${baseUrl}/#/memories`);
   await enterToken(page, token);
   const input = page.getByLabel("Search recorded memory text");
+  const searchPaths: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith("/v1/memories/search")) searchPaths.push(pathname);
+  });
   await input.fill(" WEST ");
   const [searchRequest] = await Promise.all([
     page.waitForRequest((request) =>
@@ -459,6 +464,7 @@ test("searches observed memory text and restores recent versions", async ({
   }
   const marks = page.getByRole("article").locator("mark");
   await expect(marks.first()).toHaveText("west");
+  expect(searchPaths).toEqual(["/v1/memories/search"]);
   await input.fill("draft query");
   await expect(marks.first()).toHaveText("west");
 
@@ -487,6 +493,9 @@ test("searches observed memory text and restores recent versions", async ({
   await input.fill("New search");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByRole("alert")).toBeVisible();
+  expect(searchPaths.every((path) => path === "/v1/memories/search")).toBe(
+    true,
+  );
   await expect(
     page.getByText("No recorded memories match this search."),
   ).toHaveCount(0);
@@ -502,28 +511,46 @@ test("searches observed memory text and restores recent versions", async ({
   await input.fill("west regiion");
   await input.press("Enter");
   await expect(
-    page.getByText("No recorded memories match this search."),
+    page.getByText("No exact matches. Showing similar text."),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Find similar text" }).click();
-  await expect(
-    page.getByText("Similar text matches", { exact: true }),
-  ).toBeVisible();
+  expect(searchPaths.slice(-2)).toEqual([
+    "/v1/memories/search",
+    "/v1/memories/search/similar",
+  ]);
   const similar = page
     .getByRole("article")
     .filter({ hasText: "The deployment uses the west region." });
   await expect(similar.first()).toBeVisible();
-  await expect(similar.locator("mark")).toHaveCount(0);
+  await expect(similar.first().locator("mark")).toHaveText("west region");
   await similar.first().getByRole("link", { name: "View memory" }).click();
   await expect(
     page.getByRole("link", { name: "View capture event" }),
   ).toBeVisible();
   await page.getByRole("link", { name: "Back to memories" }).click();
 
-  await input.fill("%_");
-  await page.getByRole("button", { name: "Find similar text" }).click();
+  await page.route("**/v1/memories/search/similar", (route) =>
+    route.fulfill({ status: 503, json: { error: "search_timeout" } }),
+  );
+  await input.fill("unmatched phrase");
+  await input.press("Enter");
+  await expect(page.getByRole("alert")).toBeVisible();
   await expect(
-    page.getByText("No similar recorded memory text found."),
+    page.getByText("No recorded memories match this search."),
+  ).toHaveCount(0);
+  await page.unroute("**/v1/memories/search/similar");
+
+  await input.press("Enter");
+  await expect(
+    page.getByText("No recorded memories match this search."),
   ).toBeVisible();
+  expect(searchPaths.at(-1)).toBe("/v1/memories/search/similar");
+
+  await input.fill("2099");
+  await input.press("Enter");
+  await expect(
+    page.getByText("No recorded memories match this search."),
+  ).toBeVisible();
+  expect(searchPaths.at(-1)).toBe("/v1/memories/search");
   await page.getByRole("button", { name: "Clear search" }).click();
   await expect(input).toHaveValue("");
   await expect(marks).toHaveCount(0);
