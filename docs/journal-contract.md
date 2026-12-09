@@ -141,6 +141,8 @@ Positions and boundaries are decimal strings to preserve PostgreSQL integer prec
 
 The Streamable HTTP MCP endpoint uses `/mcp` and requires the read credential. The `inspect_memory` and `read_content` tools call the same authorized Core queries as their HTTP counterparts. `read_content` takes `source_id`, `event_id`, `field`, and `index`. [MCP transport](../crates/memscope-server/src/transport/mcp.rs)
 
+Use `inspect_run` with the registered Execution Hook `source_id` and its `run_id`. It calls the same authorized Core query as `GET /v1/runs/{source_id}/{run_id}`. The structured result preserves the observed start, bounded ordered recall, actual context links, and task outcome. Missing observations remain null. Unknown Runs and mismatched sources return the same `not_found` tool error. [Run query](../crates/memscope-core/src/runs.rs) · [HTTP and MCP verification](../tests/integration/journal/cases/queries/mcp.py)
+
 ## Offline inspection fixture
 
 The `memscope memory inspect` command resolves a trusted local fixture without a service or credentials. Its resolved reference shape tests the design’s structured native keys. The local HTTP preview exposes textual native IDs in the Backend Adapter source.

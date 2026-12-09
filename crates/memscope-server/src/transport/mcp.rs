@@ -105,6 +105,16 @@ struct ReadContent {
     index: u32,
 }
 
+/// A task reference scoped to the Execution Hook source that recorded it.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct InspectRun {
+    /// Registered Execution Hook source identifier.
+    source_id: String,
+    /// Run identifier within that source.
+    run_id: String,
+}
+
 /// Forward the MCP middleware's credential so Core also authorizes each query.
 fn read_token(context: &RequestContext<RoleServer>) -> &str {
     context
@@ -198,6 +208,28 @@ impl JournalTools {
                     field,
                     args.index,
                 )
+                .await,
+        )
+    }
+
+    /// Return the same recorded task evidence as HTTP for an authorized Run.
+    /// Core resolves the source and task together and retains missing evidence.
+    #[tool(
+        description = "Read a recorded task's start, ordered recalls, model context, and outcome.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn inspect_run(
+        &self,
+        Parameters(args): Parameters<InspectRun>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        read_result(
+            self.journal
+                .run(read_token(&context), &args.source_id, &args.run_id)
                 .await,
         )
     }

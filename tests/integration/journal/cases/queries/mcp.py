@@ -8,6 +8,7 @@ import uuid
 from transport.http import (
     BASE_URL,
     EXECUTION_SOURCE,
+    EXECUTION_TOKEN,
     FIXTURE,
     INGEST_TOKEN,
     OPENER,
@@ -70,6 +71,65 @@ def inspect_request(version_id: str) -> WireObject:
     return {"name": "inspect_memory", "arguments": {"version_id": version_id}}
 
 
+def verify_run_queries() -> None:
+    """Compare complete and partial Run evidence and denial across transports."""
+    observed = json.loads(
+        FIXTURE.with_name("run-observations.json").read_text()
+    )
+    run_id = observed["events"][0]["payload"]["run_id"]
+    starts = json.loads(
+        FIXTURE.with_name("task-start-observations.json").read_text()
+    )
+    partial_id = starts["events"][1]["payload"]["run_id"]
+
+    def inspect_run(source: str, identity: str) -> WireObject:
+        return {
+            "name": "inspect_run",
+            "arguments": {"source_id": source, "run_id": identity},
+        }
+
+    for identity in (run_id, partial_id):
+        call = inspect_run(EXECUTION_SOURCE, identity)
+        path = f"runs/{EXECUTION_SOURCE}/{identity}"
+        http = request(path, token=READ_TOKEN)
+        tool = rpc("tools/call", call)["result"]
+        assert tool["isError"] is False
+        assert tool["structuredContent"] == http
+        assert http["run_id"] == identity
+        if identity == run_id:
+            assert http["context"]["retrieval"]["version_id"]
+            assert http["recalls"]["searches"]
+        else:
+            assert http["context"] is None and http["result"] is None
+        for token in (None, INGEST_TOKEN, EXECUTION_TOKEN, "invalid"):
+            request(path, 401, token=token)
+            rpc("tools/call", call, token=token, status=401)
+
+    for source, identity in (
+        (SOURCE_ID, run_id),
+        ("unregistered-source", run_id),
+        (EXECUTION_SOURCE, str(uuid.uuid4())),
+    ):
+        request(f"runs/{source}/{identity}", 404, token=READ_TOKEN)
+        result = rpc("tools/call", inspect_run(source, identity))["result"]
+        assert result["isError"] is True
+        assert result["structuredContent"] == {"error": "not_found"}
+
+    for arguments in (
+        {"run_id": run_id},
+        {"source_id": EXECUTION_SOURCE, "run_id": 42},
+        {
+            "source_id": EXECUTION_SOURCE,
+            "run_id": run_id,
+            "session_id": "other",
+        },
+    ):
+        result = rpc(
+            "tools/call", {"name": "inspect_run", "arguments": arguments}
+        )
+        assert "error" in result or result["result"]["isError"] is True
+
+
 def verify_history() -> None:
     """Verify discovery, observed data, denial paths, and read-only behavior."""
     write = json.loads(FIXTURE.read_text())["events"][0]
@@ -109,9 +169,14 @@ def verify_history() -> None:
     tools = {
         tool["name"]: tool for tool in rpc("tools/list")["result"]["tools"]
     }
-    assert set(tools) == {"inspect_memory", "list_sources", "read_content"}
+    assert set(tools) == {"inspect_memory", "inspect_run", "list_sources", "read_content"}
     assert all(tool["annotations"]["readOnlyHint"] for tool in tools.values())
     assert tools["inspect_memory"]["inputSchema"]["required"] == ["version_id"]
+    assert tools["inspect_run"]["inputSchema"]["required"] == [
+        "source_id",
+        "run_id",
+    ]
+    assert tools["inspect_run"]["inputSchema"]["additionalProperties"] is False
     registered = request("sources", token=READ_TOKEN)
     assert registered == {
         "backend_source_id": SOURCE_ID,
@@ -162,10 +227,11 @@ def verify_history() -> None:
     assert "error" in result or result["result"]["isError"] is True
     rpc("tools/call", inspect_request("x" * 16_384), status=413)
 
+    verify_run_queries()
     assert request("events", token=READ_TOKEN) == events
     assert request("memories", token=READ_TOKEN) == history
     print(
-        "MCP smoke passed: exact-version parity, denied access, and read-only behavior."
+        "MCP smoke passed: version and Run parity, denied access, and read-only behavior."
     )
 
 
