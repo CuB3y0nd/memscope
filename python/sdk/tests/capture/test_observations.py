@@ -202,6 +202,53 @@ class ObservationTests(unittest.TestCase):
         )
         self.assertIsNone(context["payload"]["retrieval"])
 
+    def test_task_capture_keeps_boundaries_when_optional_content_is_oversized(
+        self,
+    ) -> None:
+        """Retain request and result evidence despite omitted optional content."""
+        batches: list[bytes] = []
+
+        def send(body: bytes) -> bool:
+            batches.append(body)
+            return True
+
+        collector = Collector(send)
+        try:
+            capture = TaskCapture(collector, "session")
+            self.assertIsNotNone(capture.record_context("测" * 3000))
+            self.assertIsNotNone(
+                capture.record_result(
+                    "completed", model="m" * 129, output={"answer": "测" * 3000}
+                )
+            )
+        finally:
+            self.assertTrue(collector.close())
+
+        events = [json.loads(body)["events"][0] for body in batches]
+        payloads = {
+            event["payload"]["kind"]: event["payload"] for event in events
+        }
+        self.assertIsNone(payloads["context_use"]["fragment"])
+        self.assertEqual(
+            payloads["task_result"],
+            {
+                "kind": "task_result",
+                "run_id": capture.run_id,
+                "outcome": "completed",
+                "model": None,
+                "output": None,
+            },
+        )
+        self.assertEqual(
+            sum(
+                event["payload"]["dropped"]
+                for event in events
+                if event["payload"]["kind"] == "capture_gap"
+                and event["session_id"] == "session"
+            ),
+            2,
+        )
+
     def test_write_retains_known_time_when_other_time_is_unavailable(
         self,
     ) -> None:

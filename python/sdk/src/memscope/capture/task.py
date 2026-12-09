@@ -1,5 +1,6 @@
 """Keep entry, request, and result capture associated with one task."""
 
+import json
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -12,6 +13,7 @@ from memscope.capture.fields import bounded_text
 from memscope.capture.fields import event_id as valid_event_id
 
 _SOURCE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+_MAX_CONTENT_BYTES = 8192
 
 type TaskOutcome = Literal["completed", "failed", "cancelled"]
 
@@ -42,6 +44,17 @@ def _recall_slot(origin: RecallSlot | None) -> RecallSlot | None:
         "position": position,
         "native_id": native_id,
     }
+
+
+def _valid_output(output: dict[str, object]) -> bool:
+    """Check that an optional output fits the Journal's structured content limit."""
+    if type(output) is not dict:
+        return False
+    try:
+        body = json.dumps(output, ensure_ascii=False, allow_nan=False)
+        return len(body.encode()) <= _MAX_CONTENT_BYTES
+    except TypeError, ValueError, RecursionError:
+        return False
 
 
 @dataclass(frozen=True)
@@ -95,7 +108,8 @@ class TaskCapture:
 
         Args:
             fragment: Materialized text actually submitted, or None when
-                unavailable or omitted by policy.
+                unavailable or omitted by policy. Invalid or oversized text
+                is omitted and a scoped capture gap is recorded.
             origin: Claimed native recall slot, only when the application
                 observed the mapping. Invalid slots are omitted.
 
@@ -103,6 +117,11 @@ class TaskCapture:
             The queued event ID, or None if capture could not enqueue it.
             Core verifies any origin against the actual recall and write.
         """
+        if fragment is not None and not bounded_text(
+            fragment, _MAX_CONTENT_BYTES
+        ):
+            self.collector.record_gap(session_id=self.session_id)
+            fragment = None
         return self.collector.offer(
             {
                 "kind": "context_use",
@@ -128,6 +147,8 @@ class TaskCapture:
             outcome: Normal return, observed failure, or observed cancellation.
             model: Model identity if observed by the application.
             output: Authorized structured output at termination, if available.
+                Invalid or oversized optional fields are omitted and a scoped
+                capture gap is recorded. The terminal outcome is still queued.
 
         Returns:
             The queued event ID, or None if validation or enqueueing failed.
@@ -141,6 +162,15 @@ class TaskCapture:
         ):
             self.collector.record_gap(session_id=self.session_id)
             return None
+        omitted = False
+        if model is not None and not bounded_text(model, 128):
+            model = None
+            omitted = True
+        if output is not None and not _valid_output(output):
+            output = None
+            omitted = True
+        if omitted:
+            self.collector.record_gap(session_id=self.session_id)
         return self.collector.offer(
             {
                 "kind": "task_result",
