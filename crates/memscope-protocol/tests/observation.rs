@@ -1,6 +1,6 @@
 //! Cross-language observation fixtures.
 
-use memscope_protocol::EventBatch;
+use memscope_protocol::{ContentField, ContentRecord, EventBatch};
 use serde_json::{Value, json};
 
 #[test]
@@ -54,4 +54,43 @@ fn task_result_requires_an_observed_outcome() {
         .expect("object payload")
         .remove("outcome");
     assert!(serde_json::from_value::<EventBatch>(batch).is_err());
+}
+
+#[test]
+fn content_packets_preserve_declared_completeness_and_utf8() {
+    let event_id = "267fe8b5-c430-45a5-9633-1979d018f4bc";
+    let chunk = json!({
+        "kind": "chunk",
+        "event_id": event_id,
+        "field": "task_output",
+        "index": 0,
+        "text": "證🙂",
+    });
+    let incomplete = json!({
+        "schema_version": 1,
+        "events": [],
+        "contents": [{
+            "kind": "manifest",
+            "event_id": event_id,
+            "field": "task_output",
+            "byte_length": "7",
+            "chunks": 1,
+            "sha256": "a".repeat(64),
+            "complete": false,
+        }],
+    });
+    let batch: EventBatch = serde_json::from_value(incomplete.clone()).expect("manifest shape");
+    assert_eq!(
+        serde_json::to_value(batch).expect("encode manifest"),
+        incomplete
+    );
+
+    let packets = json!({"schema_version": 1, "events": [], "contents": [chunk]});
+    let batch: EventBatch = serde_json::from_value(packets.clone()).expect("chunk shape");
+    let [ContentRecord::Chunk(part)] = batch.contents.as_slice() else {
+        panic!("expected a content chunk");
+    };
+    assert_eq!(part.field, ContentField::TaskOutput);
+    assert_eq!(part.text.len(), 7);
+    assert_eq!(serde_json::to_value(batch).expect("encode chunk"), packets);
 }

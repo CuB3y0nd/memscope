@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CapturedText, ExtractionInputs, NativeWrite, OperationName, OperationStatus, SnapshotBasis,
-    TaskAuthentication,
+    CapturedText, ContentRecord, ExtractionInputs, NativeWrite, OperationName, OperationStatus,
+    SnapshotBasis, TaskAuthentication,
 };
 
 /// A bounded batch from a registered observation source.
@@ -15,6 +15,9 @@ pub struct EventBatch {
     pub schema_version: u32,
     /// Observations in capture order within this batch.
     pub events: Vec<Observation>,
+    /// Declarations for these observations, or chunks in a content-only batch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contents: Vec<ContentRecord>,
 }
 
 /// A frozen observation, which can be retried with the same identity and payload.

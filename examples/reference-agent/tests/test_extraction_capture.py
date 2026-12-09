@@ -45,13 +45,27 @@ def test_ambiguous_input_remains_unavailable() -> None:
     }
 
 
-@pytest.mark.parametrize("failed", [False, True])
+@pytest.mark.parametrize(
+    ("failed", "done_reason"),
+    [(False, "stop"), (False, "length"), (True, "stop")],
+)
 def test_preserves_native_call_and_records_observed_extraction(
-    failed: bool,
+    failed: bool, done_reason: str
 ) -> None:
-    """Record bounded evidence on a return or preserve the provider exception."""
+    """Capture long observed input and output while retaining native behavior."""
+    new_text = "原始输入📓\n" * 5000
+    messages = [
+        MESSAGES[0],
+        {
+            "role": "user",
+            "content": MESSAGES[1]["content"].replace(
+                "Move the notebook.", new_text
+            ),
+        },
+    ]
+    output = "📓" * 2100
     result = SimpleNamespace(
-        message=SimpleNamespace(content="📓" * 1025), done_reason="stop"
+        message=SimpleNamespace(content=output), done_reason=done_reason
     )
     error = OSError("private provider error")
     native = Mock(return_value=result, side_effect=error if failed else None)
@@ -67,10 +81,10 @@ def test_preserves_native_call_and_records_observed_extraction(
         with observe_extraction(client, collector, "session", OPERATION_ID):
             if failed:
                 with pytest.raises(OSError) as raised:
-                    client.chat(model="model", messages=MESSAGES)
+                    client.chat(model="model", messages=messages)
                 assert raised.value is error
             else:
-                assert client.chat(model="model", messages=MESSAGES) is cast(
+                assert client.chat(model="model", messages=messages) is cast(
                     object, result
                 )
         assert client.chat is native
@@ -78,28 +92,40 @@ def test_preserves_native_call_and_records_observed_extraction(
         drained = collector.close()
 
     assert drained
-    native.assert_called_once_with(model="model", messages=MESSAGES)
-    [batch] = batches
-    [event] = json.loads(batch)["events"]
+    native.assert_called_once_with(model="model", messages=messages)
+    batch, *packets = map(json.loads, batches)
+    [event] = batch["events"]
     assert event["operation_id"] == OPERATION_ID
     assert event["payload"] == {
         "kind": "operation",
         "name": "extract",
         "status": "failed" if failed else "returned",
         "inputs": {
-            "new_messages": {
-                "status": "available",
-                "text": "Move the notebook.",
-            },
+            "new_messages": {"status": "not_captured"},
             "recent_messages": {"status": "available", "text": ""},
             "existing_memories": {
                 "status": "available",
                 "text": "Previous location.",
             },
         },
-        "output": (
-            {"status": "unavailable"}
-            if failed
-            else {"status": "truncated", "text": "📓" * 1024}
-        ),
+        "output": {"status": "unavailable" if failed else "not_captured"},
     }
+    expected = {"extraction_new_messages": (new_text, True)}
+    if not failed:
+        expected["extraction_response"] = (output, done_reason != "length")
+    assert set(expected) == {
+        manifest["field"] for manifest in batch["contents"]
+    }
+    for manifest in batch["contents"]:
+        field = manifest["field"]
+        text, complete = expected[field]
+        chunks = [
+            chunk
+            for packet in packets
+            for chunk in packet["contents"]
+            if chunk["field"] == field
+        ]
+        assert manifest["event_id"] == event["event_id"]
+        assert manifest["complete"] is complete
+        assert manifest["chunks"] == len(chunks)
+        assert "".join(chunk["text"] for chunk in chunks) == text

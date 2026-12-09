@@ -16,7 +16,7 @@ use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
 };
 use rmcp::{ErrorData, ServerHandler, schemars, tool, tool_handler, tool_router};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::bearer;
@@ -91,6 +91,45 @@ struct InspectMemory {
     version_id: String,
 }
 
+/// Address a chunk by its parent event and evidence slot.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ReadContent {
+    /// Registered source that reported the event.
+    source_id: String,
+    /// Immutable event whose field owns the content.
+    event_id: String,
+    /// Field name from the event's content summaries.
+    field: String,
+    /// Zero-based index of the stored chunk.
+    index: u32,
+}
+
+/// Forward the MCP middleware's credential so Core also authorizes each query.
+fn read_token(context: &RequestContext<RoleServer>) -> &str {
+    context
+        .extensions
+        .get::<Parts>()
+        .map(|parts| bearer(&parts.headers))
+        .unwrap_or_default()
+}
+
+/// Encode read results while keeping internal Journal failures out of tool output.
+fn read_result(result: Result<impl Serialize, Error>) -> Result<CallToolResult, ErrorData> {
+    match result {
+        Ok(value) => serde_json::to_value(value)
+            .map(CallToolResult::structured)
+            .map_err(|_| ErrorData::internal_error("journal_unavailable", None)),
+        Err(Error::NotFound) => Ok(CallToolResult::structured_error(
+            json!({"error": "not_found"}),
+        )),
+        Err(Error::Unauthorized) => Ok(CallToolResult::structured_error(
+            json!({"error": "unauthorized"}),
+        )),
+        Err(_) => Err(ErrorData::internal_error("journal_unavailable", None)),
+    }
+}
+
 #[tool_router]
 impl JournalTools {
     /// Read deployment source registrations under the Journal read grant.
@@ -106,22 +145,7 @@ impl JournalTools {
         &self,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        let token = context
-            .extensions
-            .get::<Parts>()
-            .map(|parts| bearer(&parts.headers))
-            .unwrap_or_default();
-        let sources = match self.journal.registered_sources(token) {
-            Ok(sources) => sources,
-            Err(_) => {
-                return Ok(CallToolResult::structured_error(
-                    json!({"error": "unauthorized"}),
-                ));
-            }
-        };
-        serde_json::to_value(sources)
-            .map(CallToolResult::structured)
-            .map_err(|_| ErrorData::internal_error("journal_unavailable", None))
+        read_result(self.journal.registered_sources(read_token(&context)))
     }
 
     /// Resolve the same immutable version as HTTP, forwarding the read credential to Core.
@@ -142,23 +166,40 @@ impl JournalTools {
         Parameters(args): Parameters<InspectMemory>,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        let token = context
-            .extensions
-            .get::<Parts>()
-            .map(|parts| bearer(&parts.headers))
-            .unwrap_or_default();
-        match self.journal.version(token, &args.version_id).await {
-            Ok(version) => serde_json::to_value(version)
-                .map(CallToolResult::structured)
-                .map_err(|_| ErrorData::internal_error("journal_unavailable", None)),
-            Err(Error::NotFound) => Ok(CallToolResult::structured_error(
-                json!({"error": "not_found"}),
-            )),
-            Err(Error::Unauthorized) => Ok(CallToolResult::structured_error(
-                json!({"error": "unauthorized"}),
-            )),
-            Err(_) => Err(ErrorData::internal_error("journal_unavailable", None)),
-        }
+        read_result(
+            self.journal
+                .version(read_token(&context), &args.version_id)
+                .await,
+        )
+    }
+
+    /// Return a bounded chunk belonging to an authorized parent event field.
+    #[tool(
+        description = "Read one ordered evidence chunk from a recorded event field.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn read_content(
+        &self,
+        Parameters(args): Parameters<ReadContent>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let field = serde_json::from_value(json!(args.field))
+            .map_err(|_| ErrorData::invalid_params("unknown content field", None))?;
+        read_result(
+            self.journal
+                .content_chunk(
+                    read_token(&context),
+                    &args.source_id,
+                    &args.event_id,
+                    field,
+                    args.index,
+                )
+                .await,
+        )
     }
 }
 

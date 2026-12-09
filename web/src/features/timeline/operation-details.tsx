@@ -1,18 +1,31 @@
+import type { ContentScope, ContentSummary } from "../../journal/content";
 import { VersionLink } from "../../ui/evidence-links";
+import { ObservedContent } from "../../ui/observed-content";
 import type { Operation, OperationWrites } from "./schema";
 
 function Evidence({
   label,
   value,
+  field,
+  scope,
 }: {
   label: string;
   value: Operation["output"];
+  field: ContentSummary["field"];
+  scope: ContentScope;
 }) {
+  const summary = scope.summaries?.find((content) => content.field === field);
   return (
     <div>
       <dt className="text-sm font-medium text-muted">{label}</dt>
       <dd className="my-1">
-        {"text" in value ? (
+        {summary ? (
+          <ObservedContent
+            scope={scope}
+            summary={summary}
+            label={`Read ${label.toLowerCase()}`}
+          />
+        ) : "text" in value ? (
           <>
             {value.text ? (
               <pre
@@ -46,9 +59,11 @@ function Evidence({
 export function OperationDetails({
   operation,
   writes,
+  scope,
 }: {
   operation: Operation;
   writes: OperationWrites | undefined;
+  scope: ContentScope;
 }) {
   return (
     <>
@@ -58,21 +73,32 @@ export function OperationDetails({
           <Evidence
             label="New messages"
             value={operation.inputs.new_messages}
+            field="extraction_new_messages"
+            scope={scope}
           />
           <Evidence
             label="Recent messages"
             value={operation.inputs.recent_messages}
+            field="extraction_recent_messages"
+            scope={scope}
           />
           <Evidence
             label="Existing memories"
             value={operation.inputs.existing_memories}
+            field="extraction_existing_memories"
+            scope={scope}
           />
         </dl>
       </section>
       <section className="mt-4 border-t border-rule pt-3">
         <h3 className="mb-2 text-lg font-semibold">Extraction response</h3>
         <dl>
-          <Evidence label="Response text" value={operation.output} />
+          <Evidence
+            label="Response text"
+            value={operation.output}
+            field="extraction_response"
+            scope={scope}
+          />
         </dl>
       </section>
       {writes && (

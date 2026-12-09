@@ -71,7 +71,7 @@ An ingest receipt acknowledges a committed Journal record. The Target supplies t
 
 | Fields | Source and use |
 | --- | --- |
-| `schema_version`, `events` | The SDK declares version 1 and submits one to 32 observations per batch. The HTTP body is limited to 64 KiB. Validation and deduplication apply to the whole batch. |
+| `schema_version`, `events`, `contents` | The SDK declares version 1 and submits up to 32 observations per batch. Optional `contents` declares attached fields with the events that own them. A later content-only batch has an empty `events` array and carries chunks. The HTTP body limit is 64 KiB per batch. |
 | `event_id` | The producer’s stable, source-local event UUID. Retries reuse this ID and its normalized payload. A different payload for the same ID is a conflict. |
 | `session_id` | The native session supplied by the Target, or `null` when absent. Task start, context, and result observations require it. Core checks session consistency for local task evidence. |
 | `authentication` | Optional task-start envelope evidence. `principal.issuer` scopes the identity, `principal.subject` contains the subject identifier established by the Target, and `method` records how the Target authenticated it. Subject identifiers can use up to 128 UTF-8 bytes and must exclude control characters. The task-start event itself is the immutable authentication evidence reference. |
@@ -87,11 +87,19 @@ An ingest receipt acknowledges a committed Journal record. The Target supplies t
 | `capture_gap` | `dropped` counts observations the producer could not capture or whose delivery it could not confirm within its retry budget. The envelope's `session_id` scopes the gap to a known session. A null session leaves the gap at source level. A lost acknowledgement can leave the original observation in the Journal. |
 | `task_started` | `run_id` identifies the task at its entry boundary. `input` holds authorized text with a capture status and a 4 KiB UTF-8 limit. The reference Target submits the prepared question. The SDK omits the entire text when it exceeds the limit. |
 | `context_use` | `run_id` associates a captured client request with the task. `fragment` contains the actual recorded memory text, or `null`. The optional `retrieval` identifies the claimed slot by backend `source_id`, `event_id`, zero-based `position`, and `native_id`. Core checks the registered source, event kind, run, session, slot, native ID, and fragment. An unresolved origin preserves the original observation and produces no verified use. |
-| `task_result` | `run_id` associates observed task termination with the same local task. `outcome` is `completed` for a normal return, `failed` for an observed error, or `cancelled` for observed cancellation. `model` and `output` are nullable. A captured output is the Target-owned JSON object at termination, up to 8 KiB when serialized. Correctness requires an independent check. |
+| `task_result` | `run_id` associates observed task termination with the same local task. `outcome` is `completed` for a normal return, `failed` for an observed error, or `cancelled` for observed cancellation. `model` and `output` are nullable. The Target-owned JSON output can be sent inline up to 8 KiB or attached to the result event. Correctness requires an independent check. |
 
 Read an event's `received_at` as the Journal server's receipt time. Read `native_times` from the exact version to find the backend timestamps captured for that write. Missing fields mean the available evidence cannot establish those times. Business effective time still requires independent evidence. [Immutable history ADR](adr/0002-store-immutable-observed-history.md)
 
 Extraction inputs and output each carry a `status`. `available` and `truncated` carry captured `text` up to 4 KiB in UTF-8. An empty available value is valid evidence. `not_captured` records an omission by the source, and `unavailable` records an evidence gap. The reference adapter captures the selected fragments by default. It leaves system instructions, request headers, and hidden reasoning outside this observation. Supply only fields permitted by the source's data scope.
+
+### Attach longer evidence
+
+Use attached content for task output, submitted model context, and the three extraction input fields and response. The event retains its observed boundary, and its manifest identifies the event and exact field. The manifest carries the captured byte length as a decimal string, chunk count, and SHA-256 digest. Its `complete` flag is false if the source observed only a prefix.
+
+Send indexed UTF-8 chunks of at most 8 KiB each. A content object can span batches. Retries reuse identical manifests and indexed bytes. The Journal reports `available` after verifying the complete content. It reports `partial` when chunks are missing or the source observed only a prefix. Available chunks remain readable with the event's grant. Queue pressure can leave incomplete evidence while the Target continues operating.
+
+An event list flags attached content with `has_content`. Event details and Run context and result responses expose `contents` summaries. Each summary carries the field, status, declared byte and chunk counts, and received chunk count. An inline placeholder for an attached field is interpreted together with its summary. Read individual chunks by the parent source, event, field, and index. The Workbench loads them after expansion.
 
 The preview accepts one start, one context, and one result event per local run. The start can arrive with or after other run evidence. An absent start leaves the task entry unobserved. An absent result leaves the outcome unknown, including when a process exits before capture or delivery. An absent authentication field leaves the caller unknown. Historical configuration requires separate evidence. A link can resolve after the Backend Adapter delivers a delayed recall or write. Captured facts such as model output can be inputs to a registered independent check. Rule verdicts belong to Check Results. [Shared observations](../crates/memscope-protocol/src/observation.rs) · [Independent check design](architecture.md#diagnose-with-independent-evidence)
 
@@ -105,6 +113,7 @@ Every path in the table starts with `/v1`. Pass the read token as a bearer crede
 | `POST /events` | Accepts the observation batch. Each receipt contains `event_id` for the producer and the committed Journal `position`. Identical retries return the original positions. |
 | `GET /events`, `GET /events/page` | List stored events in descending Journal order. `include_runs=true` includes task start, context, and result events. The array route returns up to 100 events, and the page route supports continuation. |
 | `GET /events/{source_id}/{event_id}` | Resolves one captured event in the named source. Use `include_runs=true` for a task start, context, or result event. |
+| `GET /events/{source_id}/{event_id}/content/{field}/{index}` | Reads one authorized chunk from the named parent event and field. A missing chunk returns 404. |
 | `GET /memories`, `GET /memory-versions/{version_id}` | Browse up to 100 recent observed versions or retrieve one immutable historical version by its Journal-assigned ID. |
 | `GET /memory-versions/{version_id}/head` | Resolves the native identity behind the selected version and reports what the Journal can establish about its current state. |
 | `GET /runs/{source_id}/{run_id}` | Reads the available entry, native recall, context, and result evidence for a run in the named Execution Hook source. |
@@ -130,7 +139,7 @@ Every path in the table starts with `/v1`. Pass the read token as a bearer crede
 
 Positions and boundaries are decimal strings to preserve PostgreSQL integer precision in JavaScript. They order what the Journal knew. Native occurrence order and a business fact’s effective time need independent evidence. Pages accept `limit` from 1 to 100 with a default of 20. Pass `next_cursor` as `after` for the same resource, parameters, and listener session. Refresh to establish a new boundary, including after server restart. [HTTP transport](../crates/memscope-server/src/transport/http.rs) · [Journal integration tests](../tests/integration/journal/)
 
-The Streamable HTTP MCP endpoint uses `/mcp` and requires the read credential. The `inspect_memory` tool takes only `version_id` and calls the same authorized Core query as the HTTP version detail. Its structured result carries the same observed version fields. [MCP transport](../crates/memscope-server/src/transport/mcp.rs)
+The Streamable HTTP MCP endpoint uses `/mcp` and requires the read credential. The `inspect_memory` and `read_content` tools call the same authorized Core queries as their HTTP counterparts. `read_content` takes `source_id`, `event_id`, `field`, and `index`. [MCP transport](../crates/memscope-server/src/transport/mcp.rs)
 
 ## Offline inspection fixture
 

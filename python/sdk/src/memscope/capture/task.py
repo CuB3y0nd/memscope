@@ -8,12 +8,12 @@ from typing import Literal
 
 from memscope.capture.authentication import TaskAuthentication
 from memscope.capture.collector import Collector
-from memscope.capture.evidence import RecallSlot, capture_text
+from memscope.capture.content import CHUNK_BYTES, FrozenContent
+from memscope.capture.evidence import CapturedText, RecallSlot, capture_text
 from memscope.capture.fields import bounded_text
 from memscope.capture.fields import event_id as valid_event_id
 
 _SOURCE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
-_MAX_CONTENT_BYTES = 8192
 
 type TaskOutcome = Literal["completed", "failed", "cancelled"]
 
@@ -46,15 +46,19 @@ def _recall_slot(origin: RecallSlot | None) -> RecallSlot | None:
     }
 
 
-def _valid_output(output: dict[str, object]) -> bool:
-    """Check that an optional output fits the Journal's structured content limit."""
-    if type(output) is not dict:
-        return False
+def _task_input(text: str | None) -> CapturedText:
+    """Preserve the existing authorization and size rules for task input."""
     try:
-        body = json.dumps(output, ensure_ascii=False, allow_nan=False)
-        return len(body.encode()) <= _MAX_CONTENT_BYTES
-    except TypeError, ValueError, RecursionError:
-        return False
+        if text is None or (
+            type(text) is str
+            and (len(text) > 4096 or len(text.encode()) > 4096)
+        ):
+            return {"status": "not_captured"}
+    except UnicodeEncodeError:
+        return {"status": "unavailable"}
+    if type(text) is str and "\0" in text:
+        return {"status": "unavailable"}
+    return capture_text(text)
 
 
 @dataclass(frozen=True)
@@ -92,11 +96,12 @@ class TaskCapture:
         Returns:
             The queued event ID, or None if capture could not enqueue it.
         """
-        captured = capture_text(input_text if type(input_text) is str else None)
-        if input_text is None or captured["status"] == "truncated":
-            captured = {"status": "not_captured"}
         return self.collector.offer(
-            {"kind": "task_started", "run_id": self.run_id, "input": captured},
+            {
+                "kind": "task_started",
+                "run_id": self.run_id,
+                "input": _task_input(input_text),
+            },
             self.session_id,
             authentication=authentication.fields() if authentication else None,
         )
@@ -108,8 +113,8 @@ class TaskCapture:
 
         Args:
             fragment: Materialized text actually submitted, or None when
-                unavailable or omitted by policy. Invalid or oversized text
-                is omitted and a scoped capture gap is recorded.
+                unavailable or omitted by policy. Longer text is attached in
+                chunks. A resource limit can leave the captured text partial.
             origin: Claimed native recall slot, only when the application
                 observed the mapping. Invalid slots are omitted.
 
@@ -117,12 +122,22 @@ class TaskCapture:
             The queued event ID, or None if capture could not enqueue it.
             Core verifies any origin against the actual recall and write.
         """
-        if fragment is not None and not bounded_text(
-            fragment, _MAX_CONTENT_BYTES
-        ):
-            self.collector.record_gap(session_id=self.session_id)
+        content: dict[str, FrozenContent] = {}
+        incomplete = False
+        if fragment is not None and not bounded_text(fragment, CHUNK_BYTES):
+            try:
+                if type(fragment) is not str or not fragment:
+                    raise ValueError("Expected a nonempty submitted fragment")
+                frozen = FrozenContent.text(
+                    fragment, self.collector._content_budget
+                )
+                incomplete = not frozen.complete
+                if frozen.body:
+                    content["model_context"] = frozen
+            except ValueError:
+                incomplete = True
             fragment = None
-        return self.collector.offer(
+        return self.collector._offer(
             {
                 "kind": "context_use",
                 "run_id": self.run_id,
@@ -132,6 +147,8 @@ class TaskCapture:
                 else None,
             },
             self.session_id,
+            content=content,
+            incomplete=incomplete,
         )
 
     def record_result(
@@ -147,8 +164,8 @@ class TaskCapture:
             outcome: Normal return, observed failure, or observed cancellation.
             model: Model identity if observed by the application.
             output: Authorized structured output at termination, if available.
-                Invalid or oversized optional fields are omitted and a scoped
-                capture gap is recorded. The terminal outcome is still queued.
+                Longer output is attached in chunks. A resource limit can
+                leave the attached output partial.
 
         Returns:
             The queued event ID, or None if validation or enqueueing failed.
@@ -162,16 +179,26 @@ class TaskCapture:
         ):
             self.collector.record_gap(session_id=self.session_id)
             return None
-        omitted = False
+        incomplete = False
         if model is not None and not bounded_text(model, 128):
             model = None
-            omitted = True
-        if output is not None and not _valid_output(output):
-            output = None
-            omitted = True
-        if omitted:
-            self.collector.record_gap(session_id=self.session_id)
-        return self.collector.offer(
+            incomplete = True
+        content: dict[str, FrozenContent] = {}
+        if output is not None:
+            try:
+                captured = FrozenContent.structured(
+                    output, self.collector._content_budget
+                )
+                if captured.complete and len(captured.body) <= CHUNK_BYTES:
+                    output = json.loads(captured.body)
+                else:
+                    content["task_output"] = captured
+                    incomplete = incomplete or not captured.complete
+                    output = None
+            except TypeError, ValueError, RuntimeError:
+                output = None
+                incomplete = True
+        return self.collector._offer(
             {
                 "kind": "task_result",
                 "run_id": self.run_id,
@@ -180,4 +207,6 @@ class TaskCapture:
                 "output": output,
             },
             self.session_id,
+            content=content,
+            incomplete=incomplete,
         )

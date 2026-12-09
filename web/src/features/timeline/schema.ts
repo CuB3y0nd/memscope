@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { contentSummaries } from "../../journal/content";
 import {
   capturedText,
   journalPosition,
@@ -100,6 +101,7 @@ const event = z
       payload,
     }),
     observed_version_id: z.string().optional(),
+    contents: contentSummaries.optional(),
     operation_event_id: z.string().optional(),
     operation_writes: operationWrites.optional(),
     deletion_history: z

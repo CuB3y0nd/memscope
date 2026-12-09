@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { version } from "../../src/features/memories/schema";
 import { runEvidence } from "../../src/features/runs/schema";
 import { parseEventPage } from "../../src/features/timeline/schema";
+import { contentSummaries, readContentPart } from "../../src/journal/content";
 
 describe("Journal read contracts", () => {
   test("keeps immutable capture provenance and accepts extra fields", () => {
@@ -86,5 +87,41 @@ describe("Journal read contracts", () => {
         next_cursor: null,
       }),
     ).toThrow();
+  });
+
+  test("rejects a claim that missing parts form a complete capture", () => {
+    const summary = {
+      field: "model_context",
+      status: "available",
+      byte_length: "8193",
+      chunks: 2,
+      received: 1,
+    };
+    expect(contentSummaries.safeParse([summary]).success).toBe(false);
+    expect(contentSummaries.parse([{ ...summary, status: "partial" }])).toEqual(
+      [{ ...summary, status: "partial" }],
+    );
+  });
+
+  test("reads a scoped content part and rejects a different part identity", async () => {
+    const { signal } = new AbortController();
+    await expect(
+      readContentPart(
+        {
+          event: "captured event",
+          source: "scope/backend",
+          read: (path, cancellation) => {
+            expect(path).toBe(
+              "events/scope%2Fbackend/captured%20event/content/model_context/1",
+            );
+            expect(cancellation).toBe(signal);
+            return Promise.resolve({ index: 0, text: "Stale content" });
+          },
+        },
+        "model_context",
+        1,
+        signal,
+      ),
+    ).rejects.toThrow("wrong part");
   });
 });

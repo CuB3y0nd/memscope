@@ -31,6 +31,7 @@ def request(
     *,
     token: str | None = None,
     events: list[WireObject] | None = None,
+    contents: list[WireObject] | None = None,
     schema_version: int = 1,
 ) -> Any:
     """Exercise a Journal route through the same HTTP boundary as the client.
@@ -40,18 +41,21 @@ def request(
         status: Exact status expected by the test.
         token: Fixture credential, or None for an unauthenticated request.
         events: When supplied, send a JSON event batch instead of a GET.
+        contents: Optional manifests or chunks sent in the observation batch.
         schema_version: Envelope version used for a batch.
 
     Returns:
         Decoded response, including the error body for an expected rejection.
     """
-    data = (
-        None
-        if events is None
-        else json.dumps(
-            {"schema_version": schema_version, "events": events}
-        ).encode()
-    )
+    data = None
+    if events is not None or contents is not None:
+        batch: WireObject = {
+            "schema_version": schema_version,
+            "events": events if events is not None else [],
+        }
+        if contents is not None:
+            batch["contents"] = contents
+        data = json.dumps(batch, ensure_ascii=False).encode()
     headers = {"Content-Type": "application/json"}
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"

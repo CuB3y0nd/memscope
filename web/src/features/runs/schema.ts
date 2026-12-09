@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { contentSummaries } from "../../journal/content";
 import {
   capturedText,
   taskAuthentication,
@@ -21,6 +22,7 @@ export const runEvidence = z.object({
     .object({
       event_id: z.string(),
       fragment: z.string().nullable(),
+      contents: contentSummaries.optional(),
       retrieval: z
         .object({
           source_id: z.string(),
@@ -31,7 +33,9 @@ export const runEvidence = z.object({
         .nullable(),
     })
     .nullable(),
-  result: taskResult.extend({ event_id: z.string() }).nullable(),
+  result: taskResult
+    .extend({ event_id: z.string(), contents: contentSummaries.optional() })
+    .nullable(),
   recalls: z.object({
     searches: z
       .array(

@@ -1,6 +1,7 @@
 //! Authorized operations on the local observation Journal.
 
 mod capabilities;
+mod content;
 mod cursors;
 mod events;
 mod memories;
@@ -10,6 +11,7 @@ mod sources;
 mod transitions;
 
 pub use capabilities::{BackendObservation, BackendProfile, RegisteredSources};
+pub use content::{ContentChunk, ContentStatus, ContentSummary};
 pub use events::{DeletionHistory, EventPage, JournalEvent, OperationWrites, VersionPreview};
 pub use memories::{HeadUncertainty, ObservedHead, ObservedVersion, VerifiedSnapshot};
 pub use runs::{
@@ -142,7 +144,9 @@ impl Journal {
         Ok(())
     }
 
-    /// Appends a batch atomically. Identical retries reuse their committed positions.
+    /// Appends observations and ownership declarations or a batch of content chunks.
+    /// Identical observation retries reuse their committed positions. A content-only
+    /// batch returns no observation receipts.
     ///
     /// # Errors
     /// Rejects unauthorized, invalid, or conflicting batches, and reports storage failure.
@@ -156,24 +160,32 @@ impl Journal {
             return Err(Error::Unauthorized);
         }
         if batch.schema_version != 1
-            || !(1..=32).contains(&batch.events.len())
+            || batch.events.len() > 32
+            || batch.contents.len() > 32
+            || (batch.events.is_empty() && batch.contents.is_empty())
             || batch.events.iter().any(|event| !valid(event))
         {
             return Err(Error::InvalidBatch);
         }
-        append_observations(&self.pool, source_id, batch.events).await
+        if batch.events.is_empty() {
+            content::append_chunks(&self.pool, source_id, batch.contents).await?;
+            return Ok(Vec::new());
+        }
+        let manifests = content::validate_manifests(&batch.events, batch.contents)?;
+        append_observations(&self.pool, source_id, batch.events, &manifests).await
     }
 }
 
 /// Commit authorized observations and index their versions in one transaction.
 ///
 /// The caller validates the ingest grant or administrative authority. The
-/// transaction checks snapshot boundaries and reuses receipts for identical
-/// retries.
+/// transaction checks snapshot boundaries, records content ownership, and
+/// reuses receipts for identical retries.
 async fn append_observations(
     pool: &PgPool,
     source_id: &str,
     observations: Vec<Observation>,
+    manifests: &content::EventManifests,
 ) -> Result<Vec<Receipt>, Error> {
     let events = observations
         .into_iter()
@@ -194,8 +206,20 @@ async fn append_observations(
         let previous: Option<(i64, bool)> = sqlx::query_as(
                 "SELECT position, observation = $3 FROM journal_events WHERE source_id = $1 AND event_id = $2",
             ).bind(source_id).bind(&event.event_id).bind(Json(&value)).fetch_optional(&mut *transaction).await?;
+        let declared = manifests
+            .get(&event.event_id)
+            .map_or(&[][..], Vec::as_slice);
         let committed = match previous {
-            Some((previous, true)) => previous,
+            Some((previous, true)) => {
+                content::verify_manifest_retry(
+                    &mut transaction,
+                    source_id,
+                    &event.event_id,
+                    declared,
+                )
+                .await?;
+                previous
+            }
             Some((_, false)) => return Err(Error::Conflict),
             None => {
                 position += 1;
@@ -240,6 +264,8 @@ async fn append_observations(
                             .bind(source_id).bind(version_id).bind(position).bind(native_id).bind(text)
                             .execute(&mut *transaction).await?;
                 }
+                content::insert_manifests(&mut transaction, source_id, &event.event_id, declared)
+                    .await?;
                 position
             }
         };
@@ -256,6 +282,20 @@ async fn append_observations(
     Ok(receipts)
 }
 
+/// Check a canonical source-local UUID before using it as an evidence reference.
+fn valid_event_id(value: &str) -> bool {
+    uuid::Uuid::parse_str(value).is_ok_and(|parsed| parsed.to_string() == value)
+}
+
+/// Compare a computed digest with its lowercase hexadecimal representation.
+fn digest_matches(digest: &[u8], expected: &str) -> bool {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    digest
+        .iter()
+        .flat_map(|byte| [HEX[usize::from(byte >> 4)], HEX[usize::from(byte & 0xf)]])
+        .eq(expected.bytes())
+}
+
 /// Check the storage bounds of a captured fragment, if text was available.
 fn valid_fragment(content: &CapturedText) -> bool {
     content
@@ -265,16 +305,14 @@ fn valid_fragment(content: &CapturedText) -> bool {
 
 /// Check the identity, payload bounds, and field combinations for live ingest.
 fn valid(event: &Observation) -> bool {
-    let id =
-        |value: &str| uuid::Uuid::parse_str(value).is_ok_and(|parsed| parsed.to_string() == value);
     let text = |value: &str, max| !value.is_empty() && value.len() <= max && !value.contains('\0');
-    id(&event.event_id)
+    valid_event_id(&event.event_id)
         && event
             .session_id
             .as_ref()
             .is_none_or(|session| text(session, 128))
         && event.operation_id.as_deref().is_none_or(|operation| {
-            id(operation)
+            valid_event_id(operation)
                 && event.session_id.is_some()
                 && matches!(
                     event.payload,
@@ -347,26 +385,26 @@ fn valid(event: &Observation) -> bool {
             } => {
                 run_id
                     .as_deref()
-                    .is_none_or(|run| id(run) && event.session_id.is_some())
+                    .is_none_or(|run| valid_event_id(run) && event.session_id.is_some())
                     && text(query, 4096)
                     && hits.len() <= 20
                     && hits.iter().all(|hit| {
                         text(&hit.native_id, 128)
                             && text(&hit.text, MAX_CAPTURED_CONTENT_BYTES)
-                            && hit.mutation_event_id.as_deref().is_none_or(id)
+                            && hit.mutation_event_id.as_deref().is_none_or(valid_event_id)
                     })
             }
             ObservationEvent::CaptureGap { dropped } => *dropped > 0,
             ObservationEvent::StateObserved { .. } => false,
             ObservationEvent::TaskStarted { run_id, input } => {
-                id(run_id) && event.session_id.is_some() && valid_fragment(input)
+                valid_event_id(run_id) && event.session_id.is_some() && valid_fragment(input)
             }
             ObservationEvent::ContextUse {
                 run_id,
                 fragment,
                 retrieval,
             } => {
-                id(run_id)
+                valid_event_id(run_id)
                     && event.session_id.is_some()
                     && fragment
                         .as_deref()
@@ -374,7 +412,7 @@ fn valid(event: &Observation) -> bool {
                     && retrieval.as_ref().is_none_or(|reference| {
                         fragment.is_some()
                             && valid_source_id(&reference.source_id)
-                            && id(&reference.event_id)
+                            && valid_event_id(&reference.event_id)
                             && reference.position < 20
                             && text(&reference.native_id, 128)
                     })
@@ -385,7 +423,7 @@ fn valid(event: &Observation) -> bool {
                 output,
                 ..
             } => {
-                id(run_id)
+                valid_event_id(run_id)
                     && event.session_id.is_some()
                     && model.as_deref().is_none_or(|value| text(value, 128))
                     && output.as_ref().is_none_or(|value| {

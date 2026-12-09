@@ -174,6 +174,7 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --task-authentication ]]; 
 fi
 run_smoke ingest.observations
 run_smoke ingest.operations
+PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.content
 run_smoke ingest.deletions
 run_smoke ingest.task_starts
 DATABASE_URL="$database_base/memscope" run_smoke ingest.snapshots

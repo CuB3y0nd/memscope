@@ -1,4 +1,6 @@
+import type { JournalReader } from "../../journal/client";
 import { EventLink, VersionLink } from "../../ui/evidence-links";
+import { ObservedContent } from "../../ui/observed-content";
 import { TaskIdentity } from "../../ui/task-identity";
 import { TaskInput } from "../../ui/task-input";
 import { TaskResultDetails } from "../../ui/task-result-details";
@@ -11,9 +13,18 @@ import type { RunEvidence } from "./schema";
  * Each can arrive independently. Preserve the distinction between an absent
  * observation, an observed failure, and an available recorded answer.
  */
-export function RunInspector({ run }: { run: RunEvidence }) {
+export function RunInspector({
+  run,
+  read,
+}: {
+  run: RunEvidence;
+  read: JournalReader;
+}) {
   const { start, context, result } = run;
   const retrieval = context?.retrieval;
+  const contextContent = context?.contents?.find(
+    ({ field }) => field === "model_context",
+  );
   return (
     <>
       <details className="entry">
@@ -56,9 +67,24 @@ export function RunInspector({ run }: { run: RunEvidence }) {
       <RunRecalls evidence={run.recalls} context={retrieval} />
       <section className="entry">
         <h2>Recorded model context</h2>
-        {context?.fragment ? (
+        {context && contextContent ? (
+          <ObservedContent
+            scope={{
+              source: run.source_id,
+              event: context.event_id,
+              read,
+              summaries: context.contents,
+            }}
+            summary={contextContent}
+            label="Read model context"
+          />
+        ) : context?.fragment ? (
+          <p className="memory-text">{context.fragment}</p>
+        ) : (
+          <p role="status">No context fragment was captured.</p>
+        )}
+        {(context?.fragment || contextContent) && (
           <>
-            <p className="memory-text">{context.fragment}</p>
             {retrieval ? (
               <dl className="evidence">
                 <div>
@@ -89,8 +115,6 @@ export function RunInspector({ run }: { run: RunEvidence }) {
               <p role="status">The source of this fragment is unverified.</p>
             )}
           </>
-        ) : (
-          <p role="status">No context fragment was captured.</p>
         )}
         {context && (
           <EventLink source={run.source_id} id={context.event_id}>
@@ -102,7 +126,15 @@ export function RunInspector({ run }: { run: RunEvidence }) {
         <h2>Recorded task result</h2>
         {result ? (
           <>
-            <TaskResultDetails result={result} />
+            <TaskResultDetails
+              result={result}
+              scope={{
+                source: run.source_id,
+                event: result.event_id,
+                read,
+                summaries: result.contents,
+              }}
+            />
             <EventLink source={run.source_id} id={result.event_id}>
               Open task result event
             </EventLink>

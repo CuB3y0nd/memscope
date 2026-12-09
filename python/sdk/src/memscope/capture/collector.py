@@ -8,6 +8,7 @@ from collections.abc import Callable
 from queue import Empty, Full, Queue
 
 from memscope.capture.authentication import AuthenticationFields
+from memscope.capture.content import CHUNK_BYTES, FrozenContent
 from memscope.capture.evidence import (
     CapturedText,
     ExtractionInputs,
@@ -71,10 +72,42 @@ class Collector:
             The event ID if queued. Returns None and records a gap when
             serialization fails, the batch exceeds 64 KiB, or the queue is full.
         """
+        return self._offer(
+            payload,
+            session,
+            operation_id=operation_id,
+            authentication=authentication,
+        )
+
+    @property
+    def _content_budget(self) -> int:
+        """Cap working memory using the deployment's bounded queue capacity."""
+        return self._queue.maxsize * CHUNK_BYTES
+
+    def _offer(
+        self,
+        payload: dict[str, object],
+        session: str | None,
+        *,
+        operation_id: str | None = None,
+        authentication: AuthenticationFields | None = None,
+        content: dict[str, FrozenContent] | None = None,
+        incomplete: bool = False,
+    ) -> str | None:
+        """Queue the event before its contents and count a gap if evidence is lost."""
+        content = content or {}
         identity = str(uuid.uuid4())
         try:
             batch = self._encode(
-                identity, session, payload, operation_id, authentication
+                identity,
+                session,
+                payload,
+                operation_id,
+                authentication,
+                manifests=[
+                    body.manifest(identity, field)
+                    for field, body in content.items()
+                ],
             )
             if len(batch) > 64 * 1024:
                 self.record_gap(session_id=session)
@@ -83,6 +116,15 @@ class Collector:
         except Full, ValueError, TypeError:
             self.record_gap(session_id=session)
             return None
+
+        try:
+            for field, body in content.items():
+                for packet in body.packets(identity, field):
+                    self._queue.put_nowait((session, packet))
+        except Full:
+            incomplete = True
+        if incomplete:
+            self.record_gap(session_id=session)
         return identity
 
     def record_write(
@@ -159,7 +201,7 @@ class Collector:
             operation_id: UUID assigned to this native extraction.
             session_id: Session whose messages the backend processed.
             status: Whether the call returned, failed, or was cancelled.
-            inputs: Bounded evidence for new messages, recent messages, and
+            inputs: Observed new messages, recent messages, and
                 existing memory passed to the extraction.
             output: Captured result fragment or a missing-text status. A failed
                 or cancelled call requires a missing-text status.
@@ -190,16 +232,64 @@ class Collector:
         ):
             self.record_gap(session_id=session_id)
             return None
-        return self.offer(
+        attachments: dict[str, FrozenContent] = {}
+        remaining = self._content_budget
+        incomplete = False
+
+        def capture(field: str, fragment: CapturedText) -> CapturedText:
+            """Choose inline or attached storage for this observed fragment."""
+            nonlocal remaining, incomplete
+            text = fragment.get("text")
+            if type(text) is not str:
+                return fragment
+            try:
+                if (
+                    len(text) <= 4096
+                    and "\0" not in text
+                    and len(text.encode()) <= 4096
+                    and len(json.dumps(text, ensure_ascii=False).encode())
+                    <= CHUNK_BYTES
+                ):
+                    return fragment
+                frozen = FrozenContent.text(text, remaining)
+            except UnicodeEncodeError:
+                incomplete = True
+                return {"status": "unavailable"}
+            if not frozen.complete:
+                incomplete = True
+            if not frozen.body:
+                return {"status": "truncated", "text": ""}
+            remaining -= len(frozen.body)
+            attachments[field] = FrozenContent(
+                frozen.body,
+                frozen.complete and fragment["status"] == "available",
+            )
+            return {"status": "not_captured"}
+
+        captured: ExtractionInputs = {
+            "new_messages": capture(
+                "extraction_new_messages", inputs["new_messages"]
+            ),
+            "recent_messages": capture(
+                "extraction_recent_messages", inputs["recent_messages"]
+            ),
+            "existing_memories": capture(
+                "extraction_existing_memories", inputs["existing_memories"]
+            ),
+        }
+        response = capture("extraction_response", output)
+        return self._offer(
             {
                 "kind": "operation",
                 "name": "extract",
                 "status": status,
-                "inputs": inputs,
-                "output": output,
+                "inputs": captured,
+                "output": response,
             },
             session_id,
             operation_id=operation_id,
+            content=attachments,
+            incomplete=incomplete,
         )
 
     def record_deletion(
@@ -338,6 +428,8 @@ class Collector:
         payload: dict[str, object],
         operation_id: str | None = None,
         authentication: AuthenticationFields | None = None,
+        *,
+        manifests: list[dict[str, object]] | None = None,
     ) -> bytes:
         """Serialize a batch once so retries reuse the same evidence identity."""
         event: dict[str, object] = {
@@ -349,9 +441,10 @@ class Collector:
             event["operation_id"] = operation_id
         if authentication is not None:
             event["authentication"] = authentication
-        return json.dumps(
-            {"schema_version": 1, "events": [event]}, ensure_ascii=False
-        ).encode()
+        batch: dict[str, object] = {"schema_version": 1, "events": [event]}
+        if manifests:
+            batch["contents"] = manifests
+        return json.dumps(batch, ensure_ascii=False).encode()
 
     def _retry(self, event: bytes) -> bool:
         """Retry the same bytes within three attempts, including at shutdown."""

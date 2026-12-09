@@ -4,8 +4,9 @@ use memscope_protocol::Observation;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
+use crate::content::content_summaries;
 use crate::cursors::{Cursor, CursorScope, MAX_PAGE_SIZE, PageRequest};
-use crate::{Error, Journal, authorize};
+use crate::{ContentSummary, Error, Journal, authorize};
 
 const MAX_OPERATION_WRITES: u8 = 20;
 const MAX_DELETION_HISTORY: u8 = 20;
@@ -36,6 +37,12 @@ pub struct JournalEvent {
     pub deletion_history: Option<DeletionHistory>,
     /// An immutable version per recall slot when its provenance is verified.
     pub recall_versions: Vec<Option<String>>,
+    /// The event admitted one or more separately stored content fields.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_content: bool,
+    /// Separately stored evidence attached to this event's exact slots.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub contents: Vec<ContentSummary>,
 }
 
 /// Bounded set of observed writes attributed to the same native operation.
@@ -92,9 +99,12 @@ impl Journal {
         include_runs: bool,
     ) -> Result<Vec<JournalEvent>, Error> {
         authorize(token, &self.read_token)?;
-        let (_, rows) = self
+        let (_, mut rows) = self
             .read_events(reference, include_runs, None, i64::from(MAX_PAGE_SIZE))
             .await?;
+        if let (Some((source, event)), Some((_, detail))) = (reference, rows.first_mut()) {
+            detail.contents = content_summaries(&self.pool, source, event).await?;
+        }
         Ok(rows.into_iter().map(|(_, event)| event).collect())
     }
 
@@ -148,6 +158,9 @@ impl Journal {
         };
         let rows = sqlx::query(
             r"SELECT e.source_id, e.position, e.observation, boundary.through, captured.version_id,
+                     EXISTS (SELECT 1 FROM content_refs content
+                             WHERE content.source_id = e.source_id
+                               AND content.event_id = e.event_id) AS has_content,
                      to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS received_at,
                      (SELECT operation.event_id FROM journal_events operation
                       WHERE $2::text IS NOT NULL AND e.observed_version_id IS NOT NULL
@@ -253,6 +266,8 @@ impl Journal {
                         operation_writes,
                         deletion_history,
                         recall_versions: serde_json::from_value(row.try_get("recall_versions")?)?,
+                        has_content: row.try_get("has_content")?,
+                        contents: Vec::new(),
                     },
                 ));
             }

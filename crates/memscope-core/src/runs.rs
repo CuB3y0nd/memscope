@@ -6,8 +6,9 @@ use memscope_protocol::{
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Row};
 
+use crate::content::content_summaries;
 use crate::cursors::{Cursor, CursorScope, MAX_PAGE_SIZE, PageRequest};
-use crate::{Error, Journal, authorize};
+use crate::{ContentSummary, Error, Journal, authorize};
 
 const MAX_RECALL_SEARCHES: u8 = 5;
 
@@ -84,6 +85,9 @@ pub struct RunContext {
     pub fragment: Option<String>,
     /// Verified link to the original recall slot, when resolvable.
     pub retrieval: Option<VerifiedRecall>,
+    /// Separately stored context evidence owned by this event.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub contents: Vec<ContentSummary>,
 }
 
 /// A verified link to one slot in an observed retrieval.
@@ -110,6 +114,9 @@ pub struct RunResult {
     pub model: Option<String>,
     /// Structured output in the Target's vocabulary, when available.
     pub output: Option<TaskOutput>,
+    /// Separately stored output evidence owned by this event.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub contents: Vec<ContentSummary>,
 }
 
 /// A captured model request linked to the exact memory version it used.
@@ -213,6 +220,7 @@ impl Journal {
                         None
                     };
                     evidence.context = Some(RunContext {
+                        contents: content_summaries(&mut *snapshot, source, &event_id).await?,
                         event_id,
                         fragment,
                         retrieval,
@@ -225,6 +233,7 @@ impl Journal {
                     ..
                 } => {
                     evidence.result = Some(RunResult {
+                        contents: content_summaries(&mut *snapshot, source, &event_id).await?,
                         event_id,
                         outcome,
                         model,

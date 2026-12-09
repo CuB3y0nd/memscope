@@ -202,7 +202,7 @@ class ObservationTests(unittest.TestCase):
         )
         self.assertIsNone(context["payload"]["retrieval"])
 
-    def test_task_capture_keeps_boundaries_when_optional_content_is_oversized(
+    def test_task_capture_keeps_boundaries_when_optional_content_is_invalid(
         self,
     ) -> None:
         """Retain request and result evidence despite omitted optional content."""
@@ -215,10 +215,12 @@ class ObservationTests(unittest.TestCase):
         collector = Collector(send)
         try:
             capture = TaskCapture(collector, "session")
-            self.assertIsNotNone(capture.record_context("测" * 3000))
+            self.assertIsNotNone(capture.record_context(""))
             self.assertIsNotNone(
                 capture.record_result(
-                    "completed", model="m" * 129, output={"answer": "测" * 3000}
+                    "completed",
+                    model="m" * 129,
+                    output={"answer": float("nan")},
                 )
             )
         finally:

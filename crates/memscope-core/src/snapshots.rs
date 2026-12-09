@@ -12,7 +12,10 @@ use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
-use crate::{Error, MAX_CAPTURED_CONTENT_BYTES, Receipt, append_observations, valid_source_id};
+use crate::{
+    Error, MAX_CAPTURED_CONTENT_BYTES, Receipt, append_observations, content::EventManifests,
+    digest_matches, valid_source_id,
+};
 
 /// Failure to verify or import a native snapshot.
 #[derive(Debug, thiserror::Error)]
@@ -111,14 +114,7 @@ fn verify_artifact(directory: &Path, artifact: &SnapshotArtifact) -> Result<(), 
         }
         hasher.update(&buffer[..count]);
     }
-    let hex = b"0123456789abcdef";
-    let mut digest = [0; 64];
-    let (pairs, _) = digest.as_chunks_mut::<2>();
-    for (byte, pair) in hasher.finalize().iter().zip(pairs) {
-        pair[0] = hex[usize::from(byte >> 4)];
-        pair[1] = hex[usize::from(byte & 0xf)];
-    }
-    if digest != expected.as_bytes() || file.limit() != 1 {
+    if !digest_matches(&hasher.finalize(), expected) || file.limit() != 1 {
         return Err(SnapshotError::ArtifactMismatch);
     }
     Ok(())
@@ -221,9 +217,14 @@ pub async fn import_snapshot(
             snapshot: manifest.snapshot,
         },
     };
-    append_observations(&pool, &manifest.source_id, vec![event])
-        .await?
-        .pop()
-        .ok_or(SnapshotError::InvalidManifest)
+    append_observations(
+        &pool,
+        &manifest.source_id,
+        vec![event],
+        &EventManifests::new(),
+    )
+    .await?
+    .pop()
+    .ok_or(SnapshotError::InvalidManifest)
 }
 use std::collections::HashSet;

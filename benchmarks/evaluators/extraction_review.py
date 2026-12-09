@@ -186,8 +186,8 @@ def review_extraction(
             observations.append((row, event, payload))
 
     operations = [
-        (event, payload)
-        for _, event, payload in observations
+        (row, event, payload)
+        for row, event, payload in observations
         if payload["kind"] == "operation" and payload["name"] == "extract"
     ]
     if (
@@ -199,7 +199,19 @@ def review_extraction(
             "finding": "inconclusive",
             "reason": "Expected one observed extraction from a single add in the prepared session.",
         }
-    event, operation = operations[0]
+    row, event, operation = operations[0]
+    exported = record(row.get("content_evidence", {}))
+    inputs = record(operation["inputs"])
+    operation = {
+        **operation,
+        "inputs": {
+            **inputs,
+            "new_messages": exported.get(
+                "extraction_new_messages", inputs["new_messages"]
+            ),
+        },
+        "output": exported.get("extraction_response", operation["output"]),
+    }
     operation_id = text(event["operation_id"])
     writes = [
         {

@@ -84,6 +84,39 @@ CREATE TABLE memory_versions (
 CREATE INDEX memory_versions_by_native_id
     ON memory_versions (source_id, native_id, version_id);
 
+CREATE TABLE content_objects (
+    content_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    byte_length bigint NOT NULL,
+    chunk_count bigint NOT NULL CHECK (chunk_count BETWEEN 1 AND 4294967295),
+    sha256 text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+    source_complete boolean NOT NULL,
+    received_chunks bigint NOT NULL DEFAULT 0 CHECK (received_chunks >= 0),
+    received_bytes bigint NOT NULL DEFAULT 0 CHECK (received_bytes >= 0),
+    verified boolean NOT NULL DEFAULT false,
+    CHECK (byte_length BETWEEN chunk_count AND chunk_count * 8192),
+    CHECK (received_chunks <= chunk_count AND received_bytes <= byte_length),
+    CHECK (NOT verified OR (received_chunks = chunk_count AND received_bytes = byte_length))
+);
+
+CREATE TABLE content_refs (
+    source_id text NOT NULL,
+    event_id text NOT NULL,
+    field text NOT NULL CHECK (field IN (
+        'task_output', 'model_context', 'extraction_new_messages',
+        'extraction_recent_messages', 'extraction_existing_memories', 'extraction_response'
+    )),
+    content_id bigint NOT NULL UNIQUE REFERENCES content_objects (content_id),
+    PRIMARY KEY (source_id, event_id, field),
+    FOREIGN KEY (source_id, event_id) REFERENCES journal_events (source_id, event_id)
+);
+
+CREATE TABLE content_chunks (
+    content_id bigint NOT NULL REFERENCES content_objects (content_id),
+    chunk_index bigint NOT NULL CHECK (chunk_index BETWEEN 0 AND 4294967294),
+    bytes bytea NOT NULL CHECK (octet_length(bytes) BETWEEN 1 AND 8192),
+    PRIMARY KEY (content_id, chunk_index)
+);
+
 -- Resolve original recall positions without filling unknowns from current state.
 CREATE FUNCTION resolve_recall_slots(recall_source text, hits jsonb, knowledge_boundary bigint)
 RETURNS TABLE (ordinality bigint, native_id text, body text, version_id text)

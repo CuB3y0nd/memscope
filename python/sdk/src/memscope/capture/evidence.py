@@ -2,8 +2,6 @@
 
 from typing import Literal, Required, TypedDict
 
-from memscope.capture.fields import bounded_text
-
 
 class TextFragment(TypedDict):
     """Materialized text from an existing operation boundary.
@@ -46,46 +44,32 @@ class ExtractionInputs(TypedDict):
 
 
 def capture_text(value: str | None, *, truncated: bool = False) -> CapturedText:
-    """Freeze up to 4096 UTF-8 bytes of an authorized text fragment.
+    """Describe an immutable authorized string at the observed boundary.
 
     Args:
         value: Already materialized text, or None when unavailable.
         truncated: Whether the source stopped before completing the text.
 
     Returns:
-        The text and a status that preserves whether it was complete.
+        The text and a status that preserves whether it was complete. The
+        collector applies its resource budget when recording the observation.
     """
-    if value is None:
+    if type(value) is not str:
         return {"status": "unavailable"}
-    prefix = value[:4096]
-    try:
-        encoded = prefix.encode()
-    except UnicodeEncodeError:
-        return {"status": "unavailable"}
-    if "\0" in prefix:
-        return {"status": "unavailable"}
-    if truncated or len(prefix) != len(value) or len(encoded) > 4096:
-        return {
-            "status": "truncated",
-            "text": encoded[:4096].decode(errors="ignore"),
-        }
-    return {"status": "available", "text": prefix}
+    return {"status": "truncated" if truncated else "available", "text": value}
 
 
 def valid_capture(value: CapturedText) -> bool:
     """Check whether a fragment is safe to send in its declared capture state.
 
-    Available and truncated fragments carry bounded UTF-8 text. Omission and
-    unavailability statuses carry only their reason.
+    Available and truncated fragments carry materialized text. The collector
+    checks its encoding and size separately. Omission and unavailability
+    statuses carry only their reason.
     """
     match value.get("status"):
         case "available" | "truncated":
             text = value.get("text")
-            return (
-                len(value) == 2
-                and type(text) is str
-                and (text == "" or bounded_text(text, 4096))
-            )
+            return len(value) == 2 and type(text) is str
         case "not_captured" | "unavailable":
             return len(value) == 1
         case _:

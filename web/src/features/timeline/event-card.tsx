@@ -1,4 +1,6 @@
+import type { JournalReader } from "../../journal/client";
 import { EventLink, RunLink, VersionLink } from "../../ui/evidence-links";
+import { ObservedContent } from "../../ui/observed-content";
 import { RecallHits } from "../../ui/recall-hits";
 import { TaskIdentity } from "../../ui/task-identity";
 import { TaskInput } from "../../ui/task-input";
@@ -7,8 +9,24 @@ import { OperationDetails } from "./operation-details";
 import type { Event } from "./schema";
 
 /** Render a captured observation and its historical links. */
-export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
+export function EventCard(
+  props: { item: Event } & (
+    { detail: false } | { detail: true; read: JournalReader }
+  ),
+) {
+  const { item, detail } = props;
   const { payload, event_id: id, session_id: session } = item.observation;
+  const scope = props.detail
+    ? {
+        source: item.source_id,
+        event: id,
+        read: props.read,
+        summaries: item.contents,
+      }
+    : undefined;
+  const contextContent = scope?.summaries?.find(
+    ({ field }) => field === "model_context",
+  );
   const deletion = payload.kind === "mutation" && payload.change === "delete";
   const label = {
     operation: "Memory extraction",
@@ -59,10 +77,11 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
               }[payload.status]
             }
           </p>
-          {detail && (
+          {scope && (
             <OperationDetails
               operation={payload}
               writes={item.operation_writes}
+              scope={scope}
             />
           )}
         </>
@@ -130,16 +149,27 @@ export function EventCard({ item, detail }: { item: Event; detail: boolean }) {
       )}
       {payload.kind === "context_use" && (
         <div className="mt-2 border-s-2 border-indigo-300 ps-3">
-          <p
-            className={`my-1 whitespace-pre-wrap wrap-anywhere ${detail ? "" : "line-clamp-2"}`}
-          >
-            {payload.fragment ?? "No context fragment was captured."}
-          </p>
+          {scope && contextContent ? (
+            <ObservedContent
+              scope={scope}
+              summary={contextContent}
+              label="Read model context"
+            />
+          ) : (
+            <p
+              className={`my-1 whitespace-pre-wrap wrap-anywhere ${detail ? "" : "line-clamp-2"}`}
+            >
+              {payload.fragment ??
+                (detail
+                  ? "No context fragment was captured."
+                  : "Open the run to review context evidence.")}
+            </p>
+          )}
         </div>
       )}
       {payload.kind === "task_result" &&
-        (detail ? (
-          <TaskResultDetails result={payload} />
+        (scope ? (
+          <TaskResultDetails result={payload} scope={scope} />
         ) : (
           <p className="capitalize">{payload.outcome}</p>
         ))}

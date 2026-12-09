@@ -13,10 +13,10 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use memscope_core::{
-    Error, EventPage, Journal, JournalEvent, MemoryUse, MemoryUsePage, ObservedHead,
+    ContentChunk, Error, EventPage, Journal, JournalEvent, MemoryUse, MemoryUsePage, ObservedHead,
     ObservedVersion, Receipt, RegisteredSources, RunEvidence,
 };
-use memscope_protocol::EventBatch;
+use memscope_protocol::{ContentField, EventBatch};
 use serde::Deserialize;
 
 use super::bearer;
@@ -33,6 +33,10 @@ pub(super) fn router(journal: Journal) -> Router {
         .route("/events", get(events).post(append))
         .route("/events/page", get(event_page))
         .route("/events/{source_id}/{event_id}", get(event))
+        .route(
+            "/events/{source_id}/{event_id}/content/{field}/{index}",
+            get(content),
+        )
         .route("/runs/{source_id}/{run_id}", get(run))
         .route("/memories", get(versions))
         .route("/memory-versions/{version_id}", get(version))
@@ -203,6 +207,21 @@ async fn event(
         .next()
         .map(Json)
         .ok_or(Error::NotFound.into())
+}
+
+/// Read one authorized chunk from a specific event field, in capture order.
+/// The caller supplies the parent source and event. A chunk that has not
+/// arrived returns HTTP 404 and leaves the event's coverage partial.
+async fn content(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    Path((source, event, field, index)): Path<(String, String, ContentField, u32)>,
+) -> Result<Json<ContentChunk>, ApiError> {
+    Ok(Json(
+        journal
+            .content_chunk(bearer(&headers), &source, &event, field, index)
+            .await?,
+    ))
 }
 
 /// Return the observed entry, scoped recall, submitted context, and termination for one run.

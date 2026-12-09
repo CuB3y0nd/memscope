@@ -1,8 +1,8 @@
 """Capture the pinned Mem0 extraction request at its native Ollama boundary."""
 
+import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from memscope import (
@@ -23,6 +23,7 @@ _SECTIONS = (
     "New Messages",
     "Observation Date",
 )
+_SECTION_HEADING = re.compile(r"\n\n## (" + "|".join(_SECTIONS) + r")\n")
 
 
 def extraction_inputs(messages: object) -> ExtractionInputs:
@@ -35,7 +36,7 @@ def extraction_inputs(messages: object) -> ExtractionInputs:
         messages: Existing request messages from the pinned extraction call.
 
     Returns:
-        Bounded input fragments, or unavailable statuses if the request
+        Observed input fragments, or unavailable statuses if the request
         shape or section markers cannot establish the boundaries.
     """
     unavailable: CapturedText = {"status": "unavailable"}
@@ -52,21 +53,23 @@ def extraction_inputs(messages: object) -> ExtractionInputs:
     ):
         return inputs
     content = messages[1].get("content")
-    if type(content) is not str or len(content) > 64 * 1024:
+    if type(content) is not str:
         return inputs
 
-    markers = [f"\n\n## {section}\n" for section in _SECTIONS]
-    positions = [content.find(marker) for marker in markers]
-    if (
-        positions[0] < 0
-        or any(start >= end for start, end in pairwise(positions))
-        or any(content.count(marker) != 1 for marker in markers)
-    ):
+    headings = _SECTION_HEADING.finditer(content)
+    positions: list[tuple[int, int]] = []
+    for expected in _SECTIONS:
+        heading = next(headings, None)
+        if heading is None or heading.group(1) != expected:
+            return inputs
+        positions.append(heading.span())
+    if next(headings, None) is not None:
         return inputs
 
     def section(start: int) -> CapturedText:
-        left = positions[start] + len(markers[start])
-        return capture_text(content[left : positions[start + 1]])
+        return capture_text(
+            content[positions[start][1] : positions[start + 1][0]]
+        )
 
     return {
         "new_messages": section(3),

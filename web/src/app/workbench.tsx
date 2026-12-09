@@ -145,7 +145,9 @@ export function Workbench() {
           </p>
         )}
         <div className="mt-5 grid gap-4">
-          {data?.kind === "run" && <RunInspector run={data.run} />}
+          {read && data?.kind === "run" && (
+            <RunInspector run={data.run} read={read} />
+          )}
           {read && data?.kind === "version" && (
             <Fragment key={data.version.version_id}>
               <ObservedHead version={data.version.version_id} read={read} />
@@ -157,7 +159,9 @@ export function Workbench() {
             data.values.map((item) => (
               <MemoryCard key={item.version_id} item={item} detail={false} />
             ))}
-          {data?.kind === "event" && <EventCard item={data.event} detail />}
+          {read && data?.kind === "event" && (
+            <EventCard item={data.event} detail read={read} />
+          )}
           {read && data?.kind === "timeline" && (
             <TimelineFeed initial={data.page} read={read} />
           )}
