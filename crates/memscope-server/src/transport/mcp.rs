@@ -9,6 +9,7 @@ use axum::http::{StatusCode, header, request::Parts};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use memscope_core::{Error, Journal};
+use memscope_protocol::MemorySearch;
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
 use rmcp::model::{CallToolResult, ContentBlock};
 use rmcp::service::{RequestContext, RoleServer};
@@ -146,6 +147,12 @@ fn read_result(result: Result<impl Serialize, Error>) -> Result<CallToolResult, 
         Err(Error::Unauthorized) => Ok(CallToolResult::structured_error(
             json!({"error": "unauthorized"}),
         )),
+        Err(Error::InvalidSearchQuery) => Ok(CallToolResult::structured_error(
+            json!({"error": "invalid_search_query"}),
+        )),
+        Err(Error::SearchTimedOut) => Ok(CallToolResult::structured_error(
+            json!({"error": "search_timeout"}),
+        )),
         Err(_) => Err(ErrorData::internal_error("journal_unavailable", None)),
     }
 }
@@ -166,6 +173,27 @@ impl JournalTools {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         read_result(self.journal.registered_sources(read_token(&context)))
+    }
+
+    /// Search the same observed versions as HTTP through the authorized Core query.
+    #[tool(
+        description = "Search observed memory text in the Journal with a case-insensitive literal substring.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn search_memories(
+        &self,
+        Parameters(args): Parameters<MemorySearch>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        read_result(
+            self.journal
+                .search_versions(read_token(&context), &args.query)
+                .await,
+        )
     }
 
     /// Resolve the same immutable version as HTTP, forwarding the read credential to Core.

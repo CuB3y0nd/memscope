@@ -5,6 +5,7 @@ mod content;
 mod native_write;
 mod observation;
 mod operation;
+mod search;
 mod snapshot;
 mod trace;
 
@@ -16,6 +17,7 @@ pub use observation::{
     RecallSlot, TaskOutcome, TaskOutput,
 };
 pub use operation::{CapturedText, ExtractionInputs, OperationName, OperationStatus};
+pub use search::{MemorySearch, MemorySearchHit, MemorySearchResults};
 pub use snapshot::{SnapshotArtifact, SnapshotBasis, SnapshotManifest};
 pub use trace::{MemorySourceTrace, TraceEvent, TraceRecall, TraceStop, TraceVersion};
 

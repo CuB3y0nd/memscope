@@ -1,14 +1,11 @@
 import { EventLink, VersionLink } from "../../ui/evidence-links";
-import type { Version } from "./schema";
+import type { MemorySearchHit, Version } from "./schema";
 
 /** Display the immutable text and capture reference for a memory. */
 export function MemoryCard({
   item,
   detail,
-}: {
-  item: Version;
-  detail: boolean;
-}) {
+}: { item: Version; detail: true } | { item: MemorySearchHit; detail: false }) {
   return (
     <article className="entry">
       {detail && <h2>Recorded memory</h2>}
