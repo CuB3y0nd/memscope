@@ -39,10 +39,11 @@ check_python() {
     check_python_types examples/reference-agent \
         python/sdk benchmarks tests/benchmarks examples/reference-agent \
         tests/integration/backends/mem0/suite tests/integration/journal \
+        tests/integration/runner \
         scripts/ci tests/ci
-    PYTHONPATH="$PWD/examples/reference-agent" \
+    PYTHONPATH="$PWD/examples/reference-agent:$PWD/tests/integration" \
         uv run --project examples/reference-agent --locked --no-env-file --group dev \
-        python -m pytest -q python/sdk/tests tests/benchmarks examples/reference-agent/tests tests/integration/backends/mem0/suite tests/ci
+        python -m pytest -q python/sdk/tests tests/benchmarks examples/reference-agent/tests tests/integration/backends/mem0/suite tests/integration/runner tests/ci
     check_frameworks
 }
 
@@ -53,7 +54,7 @@ check_frameworks() {
 }
 
 usage() {
-    printf 'Usage: %s [check|rust|web|python|python-lint|python-format|frameworks|journal [--analyst|--continued-delivery|--task-authentication PREPARED_INPUT]|browser [--install-chromium]|mem0 [--snapshot|--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
+    printf 'Usage: %s [check|rust|web|python|python-lint|python-format|frameworks|runner|journal [--analyst|--continued-delivery|--task-authentication PREPARED_INPUT]|browser [--install-chromium]|mem0 [--snapshot|--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
     exit 2
 }
 
@@ -69,6 +70,11 @@ case "${1:-check}" in
     python-lint) ruff_python check ;;
     python-format) ruff_python format ;;
     frameworks) check_frameworks ;;
+    runner)
+        [[ $# -eq 1 ]] || usage
+        PYTHONPATH="$PWD/tests/integration" \
+            exec uv run --no-project --no-env-file --python "$(<.python-version)" python -m runner
+        ;;
     browser)
         [[ $# -eq 1 || ( $# -eq 2 && $2 == --install-chromium ) ]] || usage
         check_web

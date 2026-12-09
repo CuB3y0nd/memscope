@@ -1,0 +1,96 @@
+"""Verify the enforced environment before running the fixed offline control."""
+
+import errno
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+MIB = 1024 * 1024
+CGROUP = Path("/sys/fs/cgroup")
+
+
+def verify_policy(host_canary: Path) -> None:
+    """Fail before the task starts if an effective runtime restriction is absent."""
+    if (os.getuid(), os.getgid()) != (65532, 65532):
+        raise RuntimeError("The Runner fixture requires its non-root identity")
+    if {item.name for item in Path("/sys/class/net").iterdir()} != {"lo"}:
+        raise RuntimeError("The offline Runner has an external interface")
+    if len(Path("/proc/net/route").read_text().splitlines()) != 1:
+        raise RuntimeError("The offline Runner has an IP route")
+    if host_canary.exists() or Path("/var/run/docker.sock").exists():
+        raise RuntimeError("The Runner can see a host file or control socket")
+    for variable in (
+        "MEMSCOPE_RUNNER_PROBE_CREDENTIAL",
+        "OPENAI_API_KEY",
+        "MEMSCOPE_READ_TOKEN",
+    ):
+        if variable in os.environ:
+            raise RuntimeError(f"The Runner inherited host variable {variable}")
+    if any(
+        value
+        for name, value in os.environ.items()
+        if name.lower().endswith("_proxy")
+    ):
+        raise RuntimeError("The offline Runner received a proxy setting")
+
+    status = {
+        key: value.strip()
+        for key, _, value in (
+            line.partition(":")
+            for line in Path("/proc/self/status").read_text().splitlines()
+        )
+    }
+    if (int(status["CapEff"], 16), status["NoNewPrivs"], status["Seccomp"]) != (
+        0,
+        "1",
+        "2",
+    ):
+        raise RuntimeError(
+            "The Runner has unexpected privilege or seccomp settings"
+        )
+    try:
+        Path("/tmp/runner-preflight-write").touch()
+    except OSError as error:
+        if error.errno != errno.EROFS:
+            raise
+    else:
+        raise RuntimeError("The Runner root filesystem is writable")
+
+    quota, period = (CGROUP / "cpu.max").read_text().split()
+    if quota != period or not quota.isdecimal():
+        raise RuntimeError("The Runner CPU quota does not equal one core")
+    if int((CGROUP / "memory.max").read_text()) != 128 * MIB:
+        raise RuntimeError("The Runner memory limit differs from 128 MiB")
+    if int((CGROUP / "memory.swap.max").read_text()) != 0:
+        raise RuntimeError("The Runner can use swap")
+    if int((CGROUP / "pids.max").read_text()) != 32:
+        raise RuntimeError("The Runner PID limit differs from 32")
+
+    work = os.statvfs("/work")
+    if work.f_blocks * work.f_frsize != 16 * MIB:
+        raise RuntimeError("The Runner workspace limit differs from 16 MiB")
+
+
+def main() -> None:
+    """Run the same policy check before the completed or overdue fixture."""
+    _, mode, canary = sys.argv
+    verify_policy(Path(canary))
+    print("Runner restrictions verified.")
+    Path("/work/probe").write_text(
+        "disposable fixture state\n", encoding="utf-8"
+    )
+    if mode == "hold":
+        with subprocess.Popen(
+            [sys.executable, "-I", "-c", "from time import sleep; sleep(60)"]
+        ) as child:
+            print("Runner fixture process tree started.")
+            child.wait()
+        raise RuntimeError("The Runner fixture outlasted its deadline")
+    if mode != "complete":
+        raise ValueError("Unknown Runner fixture mode")
+    print("Runner fixture completed.")
+
+
+if __name__ == "__main__":
+    main()
