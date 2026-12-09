@@ -20,6 +20,7 @@ import httpx
 from pydantic import TypeAdapter
 from qdrant_client import QdrantClient
 
+from replay.memory.baseline_scope import verify_visible_scope
 from replay.memory.store import Memory, connect_store
 from replay.profile import PROFILE
 
@@ -34,13 +35,15 @@ class WorkloadBinding:
 
     The digest describes the exact admitted prefix, before its task runs.
     Ingestion policy names the fixed role, time, ordering, and batching rules.
-    Scope is the native logical history identity. Keep test vectors distinct
-    from a real model's embeddings even when their dimension matches.
+    Scope is the native logical history identity. Session IDs enumerate the
+    authorized prefix. The embedding source distinguishes controlled vectors
+    from model-generated embeddings with the same dimension.
     """
 
     history_sha256: str
     ingestion_policy: str
     scope: str
+    session_ids: tuple[str, ...]
     embedding_source: Literal["ollama", "fixture"]
 
     def __post_init__(self) -> None:
@@ -53,6 +56,12 @@ class WorkloadBinding:
             raise ValueError(
                 "Expected a named ingestion policy and native scope"
             )
+        if (
+            not self.session_ids
+            or any(not session.strip() for session in self.session_ids)
+            or len(self.session_ids) != len(set(self.session_ids))
+        ):
+            raise ValueError("Expected unique admitted native session IDs")
 
 
 class _FileIdentity(TypedDict):
@@ -182,22 +191,55 @@ def _capture_vectors(
     return identity
 
 
+def _check_source_configuration(store: Memory, ollama_url: str) -> None:
+    """Require the reference adapter and actual model settings used at capture."""
+    if type(store) is not Memory or version("mem0ai") != "2.2.1":
+        raise ValueError("Baseline requires the approved Mem0 configuration")
+    extraction = store.llm.config
+    embedding = store.embedding_model.config
+    vector = store.config.vector_store
+    if (
+        store.config.llm.provider != "ollama"
+        or store.config.embedder.provider != "ollama"
+        or vector.provider != "qdrant"
+        or vector.config.embedding_model_dims
+        != PROFILE["embedding"]["dimensions"]
+        or store.vector_store.is_local
+        or not store.vector_store.on_disk
+        or type(store.db).__name__ != "SQLiteManager"
+        or store.reranker is not None
+        or store.custom_instructions is not None
+        or extraction.model != PROFILE["extraction"]["tag"]
+        or extraction.max_tokens != PROFILE["extraction"]["max_tokens"]
+        or extraction.temperature != 0
+        or extraction.ollama_base_url != ollama_url
+        or embedding.model != PROFILE["embedding"]["tag"]
+        or embedding.embedding_dims != PROFILE["embedding"]["dimensions"]
+        or embedding.ollama_base_url != ollama_url
+    ):
+        raise ValueError("Baseline requires the approved Mem0 configuration")
+
+
 def prepare_baseline(
     store: Memory,
     directory: Path,
     workload: WorkloadBinding,
     qdrant_port: int,
+    *,
+    ollama_url: str,
 ) -> BaselineArtifact:
     """Seal a Qdrant snapshot and SQLite backup as one local artifact.
 
     The caller keeps the isolated source quiescent across both captures and
     verifies that the complete contents fall within the admitted workload
-    and scope. Both native stores come from the supplied Mem0 instance.
-    This operation copies the stores without filtering individual records.
+    and scope. Verify the installed model digests separately. Both native
+    stores come from the supplied Mem0 instance. Visible membership is
+    checked for the pinned single-collection layout before sealing.
     The manifest is written to a new private directory after both files
     complete. On failure, discard the partial artifact and propagate the
     original error.
     """
+    _check_source_configuration(store, ollama_url)
     if store.db.db_path == ":memory:":
         raise ValueError("Baseline preparation requires a native SQLite file")
     history = Path(store.db.db_path).resolve(strict=True)
@@ -207,9 +249,13 @@ def prepare_baseline(
         raise ValueError(
             "The Qdrant endpoint must match the supplied Mem0 store"
         )
+    collection = store.vector_store.collection_name
+    if qdrant.collection_exists(f"{collection}_entities"):
+        raise ValueError(
+            "Baseline does not yet support Mem0's auxiliary entity collection"
+        )
     directory.mkdir(mode=0o700)
     try:
-        collection = store.vector_store.collection_name
         with httpx.Client(
             base_url=base_url,
             timeout=30,
@@ -226,6 +272,13 @@ def prepare_baseline(
             closing(sqlite3.connect(history_path)) as backup,
         ):
             live.backup(backup)
+        verify_visible_scope(
+            qdrant,
+            collection,
+            history_path,
+            scope=workload.scope,
+            session_ids=workload.session_ids,
+        )
         manifest: _Manifest = {
             "schema_version": 1,
             "workload": workload,
@@ -316,6 +369,7 @@ def restore_baseline(
             shutil.copyfile(artifact.directory / _HISTORY, history)
             _verify_file(history, manifest["files"]["sqlite"])
             collection = f"replay_{uuid.uuid4().hex}"
+            entities = f"{collection}_entities"
             with (
                 httpx.Client(
                     base_url=f"http://127.0.0.1:{qdrant_port}",
@@ -326,6 +380,13 @@ def restore_baseline(
                     lambda: qdrant.delete_collection(collection),
                     "restored collection",
                 ),
+                _remove_on_exit(
+                    lambda: (
+                        not qdrant.collection_exists(entities)
+                        or qdrant.delete_collection(entities)
+                    ),
+                    "restored entity collection",
+                ),
             ):
                 _upload_vectors(
                     http, collection, vectors, manifest["files"]["qdrant"]
@@ -334,7 +395,15 @@ def restore_baseline(
                     raise ValueError(
                         "Restored index does not match the baseline"
                     )
-                with closing(
-                    connect_store(history, ollama_url, qdrant_port, collection)
-                ) as store:
+                verify_visible_scope(
+                    qdrant,
+                    collection,
+                    history,
+                    scope=expected.scope,
+                    session_ids=expected.session_ids,
+                )
+                store = connect_store(
+                    history, ollama_url, qdrant_port, collection
+                )
+                with closing(store.vector_store.client), closing(store):
                     yield store
