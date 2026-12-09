@@ -48,9 +48,9 @@ export function useReadSession() {
 
   const read = useMemo<JournalReader | null>(() => {
     if (!credential) return null;
-    return async (path, signal) => {
+    return async (path, signal, body) => {
       try {
-        const result = await readJournal(path, credential.token, signal);
+        const result = await readJournal(path, credential.token, signal, body);
         if (!signal.aborted) {
           setAccess((current) =>
             current.status === "pending" && current.credential === credential

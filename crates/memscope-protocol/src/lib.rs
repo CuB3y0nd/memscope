@@ -5,6 +5,7 @@ mod content;
 mod native_write;
 mod observation;
 mod operation;
+mod search;
 mod snapshot;
 
 pub use authentication::{PrincipalRef, TaskAuthentication};
@@ -15,6 +16,7 @@ pub use observation::{
     RecallSlot, TaskOutcome, TaskOutput,
 };
 pub use operation::{CapturedText, ExtractionInputs, OperationName, OperationStatus};
+pub use search::{MemorySearch, MemorySearchHit, MemorySearchResults};
 pub use snapshot::{SnapshotArtifact, SnapshotBasis, SnapshotManifest};
 
 use serde::{Deserialize, Serialize};
