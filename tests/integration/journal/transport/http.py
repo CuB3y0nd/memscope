@@ -30,6 +30,7 @@ def request(
     status: int = 200,
     *,
     token: str | None = None,
+    body: WireObject | None = None,
     events: list[WireObject] | None = None,
     contents: list[WireObject] | None = None,
     schema_version: int = 1,
@@ -40,6 +41,7 @@ def request(
         path: Resource path relative to the v1 API.
         status: Exact status expected by the test.
         token: Fixture credential, or None for an unauthenticated request.
+        body: Optional JSON body for a POST read.
         events: When supplied, send a JSON event batch instead of a GET.
         contents: Optional manifests or chunks sent in the observation batch.
         schema_version: Envelope version used for a batch.
@@ -47,7 +49,9 @@ def request(
     Returns:
         Decoded response, including the error body for an expected rejection.
     """
-    data = None
+    data = (
+        None if body is None else json.dumps(body, ensure_ascii=False).encode()
+    )
     if events is not None or contents is not None:
         batch: WireObject = {
             "schema_version": schema_version,

@@ -4,6 +4,7 @@
 
 mod http;
 mod mcp;
+mod trace_presentation;
 
 use std::env;
 use std::net::SocketAddr;

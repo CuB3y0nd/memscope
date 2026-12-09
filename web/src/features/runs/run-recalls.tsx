@@ -6,9 +6,11 @@ import type { RunEvidence } from "./schema";
 export function RunRecalls({
   evidence,
   context,
+  source,
 }: {
   evidence: RunEvidence["recalls"];
-  context: NonNullable<RunEvidence["context"]>["retrieval"] | undefined;
+  context: RunEvidence["context"];
+  source: string;
 }) {
   return (
     <section aria-label="Recorded recall" className="entry">
@@ -24,15 +26,19 @@ export function RunRecalls({
         </p>
       )}
       {evidence.searches.map((search) => {
-        const sentPosition =
-          context?.source_id === search.source_id &&
-          context.event_id === search.event_id
-            ? context.position
+        const modelRequest =
+          context?.retrieval?.source_id === search.source_id &&
+          context.retrieval.event_id === search.event_id
+            ? {
+                source,
+                event: context.event_id,
+                position: context.retrieval.position,
+              }
             : undefined;
         return (
           <article key={search.event_id} className="border-t border-rule py-2">
             <p className="memory-text">{search.query}</p>
-            <RecallHits hits={search.hits} sentPosition={sentPosition} />
+            <RecallHits hits={search.hits} modelRequest={modelRequest} />
             <EventLink source={search.source_id} id={search.event_id}>
               Open original recall
             </EventLink>

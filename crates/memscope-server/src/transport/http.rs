@@ -6,17 +6,19 @@
 
 use std::time::Duration;
 
-use axum::extract::rejection::QueryRejection;
+use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use memscope_core::{
     ContentChunk, Error, EventPage, Journal, JournalEvent, MemoryUse, MemoryUsePage, ObservedHead,
     ObservedVersion, Receipt, RegisteredSources, RunEvidence,
 };
-use memscope_protocol::{ContentField, EventBatch, MemorySourceTrace};
+use memscope_protocol::{
+    ContentField, EventBatch, MemorySearch, MemorySearchResults, MemorySourceTrace,
+};
 use serde::Deserialize;
 
 use super::bearer;
@@ -43,6 +45,10 @@ pub(super) fn router(journal: Journal) -> Router {
         )
         .route("/runs/{source_id}/{run_id}", get(run))
         .route("/memories", get(versions))
+        .route(
+            "/memories/search",
+            post(search_memories).layer(DefaultBodyLimit::max(2 * 1024)),
+        )
         .route("/memory-versions/{version_id}", get(version))
         .route("/memory-versions/{version_id}/head", get(observed_head))
         .route("/memory-versions/{version_id}/uses", get(memory_uses))
@@ -79,6 +85,8 @@ impl IntoResponse for ApiError {
             Error::InvalidBatch => (StatusCode::BAD_REQUEST, "invalid_batch"),
             Error::InvalidPageSize => (StatusCode::BAD_REQUEST, "invalid_page_size"),
             Error::InvalidPageQuery => (StatusCode::BAD_REQUEST, "invalid_page_query"),
+            Error::InvalidSearchQuery => (StatusCode::BAD_REQUEST, "invalid_search_query"),
+            Error::SearchTimedOut => (StatusCode::SERVICE_UNAVAILABLE, "search_timeout"),
             Error::InvalidCursor => (StatusCode::BAD_REQUEST, "invalid_cursor"),
             Error::Conflict => (StatusCode::CONFLICT, "event_conflict"),
             Error::NotFound => (StatusCode::NOT_FOUND, "not_found"),
@@ -266,6 +274,18 @@ async fn versions(
     headers: HeaderMap,
 ) -> Result<Json<Vec<ObservedVersion>>, ApiError> {
     Ok(Json(journal.versions(bearer(&headers)).await?))
+}
+
+/// Search retained memory text from an authorized JSON request.
+async fn search_memories(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    body: Result<Json<MemorySearch>, JsonRejection>,
+) -> Result<Json<MemorySearchResults>, ApiError> {
+    let token = bearer(&headers);
+    journal.authorize_read(token)?;
+    let Json(search) = body.map_err(|_| Error::InvalidSearchQuery)?;
+    Ok(Json(journal.search_versions(token, &search.query).await?))
 }
 
 /// Read the exact captured version and its original evidence reference.

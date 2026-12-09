@@ -6,6 +6,7 @@ mod cursors;
 mod events;
 mod memories;
 mod runs;
+mod search;
 mod snapshots;
 mod sources;
 mod trace;
@@ -62,6 +63,12 @@ pub enum Error {
     /// The page query parameters could not be decoded.
     #[error("invalid page query")]
     InvalidPageQuery,
+    /// The memory search query is missing, empty, or exceeds its character limit.
+    #[error("invalid memory search query")]
+    InvalidSearchQuery,
+    /// The Journal did not complete the search within its database deadline.
+    #[error("search timed out")]
+    SearchTimedOut,
     /// The continuation is unavailable, altered, or belongs to another query.
     #[error("invalid page cursor")]
     InvalidCursor,

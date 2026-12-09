@@ -1,9 +1,11 @@
 import { Fragment, useEffect, useState, type SubmitEvent } from "react";
 import { MemoryCard } from "../features/memories/memory-card";
+import { MemoryCollection } from "../features/memories/memory-collection";
 import { ObservedHead } from "../features/memories/observed-head";
 import { VersionUses } from "../features/memories/version-uses";
 import { RunInspector } from "../features/runs/run-inspector";
 import { EventCard } from "../features/timeline/event-card";
+import { eventTitle } from "../features/timeline/event-title";
 import { TimelineFeed } from "../features/timeline/timeline-feed";
 import type { JournalReader } from "../journal/client";
 import { useReadSession } from "./read-session";
@@ -90,7 +92,7 @@ export function Workbench() {
         <div className="flex items-start justify-between gap-4 border-b border-rule pb-4">
           <div>
             <h1 className="text-2xl leading-tight font-bold tracking-tight min-[651px]:text-3xl">
-              {title}
+              {data?.kind === "event" ? eventTitle(data.event) : title}
             </h1>
           </div>
           {read && (
@@ -139,11 +141,6 @@ export function Workbench() {
         {read && !data && !error && (
           <p role="status">Loading recorded evidence…</p>
         )}
-        {data?.kind === "versions" && data.values.length === 0 && (
-          <p className="text-muted">
-            No evidence recorded yet. Connect a Target to record evidence.
-          </p>
-        )}
         <div className="mt-5 grid gap-4">
           {read && data?.kind === "run" && (
             <RunInspector run={data.run} read={read} />
@@ -155,10 +152,13 @@ export function Workbench() {
               <VersionUses id={data.version.version_id} read={read} />
             </Fragment>
           )}
-          {data?.kind === "versions" &&
-            data.values.map((item) => (
-              <MemoryCard key={item.version_id} item={item} detail={false} />
-            ))}
+          {read && data?.kind === "versions" && (
+            <MemoryCollection
+              key={revision}
+              initial={data.values}
+              read={read}
+            />
+          )}
           {read && data?.kind === "event" && (
             <EventCard item={data.event} detail read={read} />
           )}
