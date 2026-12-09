@@ -256,6 +256,25 @@ test("recovers from a denied token and follows a recorded use to the original co
     slots.nth(1).getByText("Original version unverified"),
   ).toBeVisible();
   await expect(recall.getByText("Sent to the model")).toHaveCount(1);
+  const traceSummary = page.getByText("Trace submitted memory", {
+    exact: true,
+  });
+  await traceSummary.click();
+  const trace = traceSummary.locator("..");
+  await expect(
+    trace.getByRole("link", { name: "Recall · result 1" }),
+  ).toBeVisible();
+  await expect(
+    trace.getByRole("link", { name: "Original memory version" }),
+  ).toBeVisible();
+  await expect(
+    trace.getByText(write.payload.text, { exact: true }),
+  ).toBeVisible();
+  await expect(trace.getByText(/^Journal received/).first()).toBeVisible();
+  await expect(
+    trace.getByRole("link", { name: "Original write" }),
+  ).toBeVisible();
+  await traceSummary.click();
   await sentSearch.getByRole("link", { name: "Open original recall" }).click();
   await expect(
     page.getByRole("heading", { name: "Memory recalled" }),

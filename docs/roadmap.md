@@ -91,7 +91,7 @@ Carry a supported Finding through an isolated native comparison and a fresh inde
 | Issue | One independently reviewable slice |
 | --- | --- |
 | #3 and #24 | Use the completed STALE development pair as a control for scoped capture. Qualify extraction configuration separately on the held HaluMem cohort. |
-| #4 and #5 | Verify scoped access on the recorded evidence path. Prepare independent fact and time criteria while qualifying shared access. |
+| #4 and #5 | Start manual investigation with a shared trace from the submitted memory to its recorded source. Prepare independent criteria for cases with a decidable claim and applicable evidence. |
 | #6 | Use the controlled native restore path in a bounded task admission trial. Requalify the native state, including any index changed by the approved workload configuration. |
 | #9 | Use the packaged offline App Server and Rust client as the control for provider authentication, egress, usage, and spending checks before enabling dispatch. |
 | #11 and #12 | Freeze development and formal input groups and independent evaluation criteria before scoring. Verify original MemTraceBench provenance and artifact eligibility as a separate evaluation task. |
@@ -103,7 +103,7 @@ Run model-backed checks in sequence on a shared Ollama host. Keep offline input,
 | Issue | Acceptance for the next slice |
 | --- | --- |
 | #3 | Verify a scoped extraction observation when the relevant source turn falls outside its capture limit. Preserve the difference between omitted evidence and an omitted native write. Qualify a restored baseline before reusing it. |
-| #4 | Verify one scoped Run investigation across the Workbench, HTTP, and MCP. Follow a recalled version to its observed write and show where capture stops. Cover a recorded recall with zero hits, incomplete evidence, and denials at project, source, and content boundaries. Deliver remaining provenance and comparison queries as separate slices. |
+| #4 | Follow the verified source of one submitted fragment through the recall slot, immutable version, original write, and extraction event. Expose the same bounded trace in the Workbench and MCP. Identify the first unsupported link and label captured times by their authority. Deliver broader relation traversal, coverage, comparison, and authorization as separate slices. |
 | #5 | Persist one independent `current_fact` verdict tied to its observed evidence and applicable time. Cover a confirmed violation, normal memory behavior, a separate task failure, and insufficient evidence. Deliver `tenant_access`, `task_assertion`, and revisioned Finding rechecks as separate slices with their own independent conditions. |
 | #6 | Run one real task from a verified native artifact under admission, usage measurement, cancellation, and cleanup controls. Verify separate experimental arms and durable recovery in the following slice. |
 | #7 | Compare one supported native edit with a matched control and a normal task. Confirm with independent repetitions under the operating limits. Qualify a safety candidate and each remaining promised native edit in separate comparisons. |

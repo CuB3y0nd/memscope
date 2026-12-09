@@ -5,6 +5,7 @@ import { TaskIdentity } from "../../ui/task-identity";
 import { TaskInput } from "../../ui/task-input";
 import { TaskResultDetails } from "../../ui/task-result-details";
 import { RunEvidenceNote } from "./run-evidence-note";
+import { RunMemoryTrace } from "./run-memory-trace";
 import { RunRecalls } from "./run-recalls";
 import type { RunEvidence } from "./schema";
 
@@ -119,9 +120,16 @@ export function RunInspector({
           </>
         )}
         {context && (
-          <EventLink source={run.source_id} id={context.event_id}>
-            Open context event
-          </EventLink>
+          <>
+            <EventLink source={run.source_id} id={context.event_id}>
+              Open context event
+            </EventLink>
+            <RunMemoryTrace
+              source={run.source_id}
+              event={context.event_id}
+              read={read}
+            />
+          </>
         )}
       </section>
       <section className="entry">

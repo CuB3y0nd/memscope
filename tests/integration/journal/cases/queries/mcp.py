@@ -174,6 +174,7 @@ def verify_history() -> None:
         "inspect_run",
         "list_sources",
         "read_content",
+        "trace_memory_sources",
     }
     assert all(tool["annotations"]["readOnlyHint"] for tool in tools.values())
     assert tools["inspect_memory"]["inputSchema"]["required"] == ["version_id"]
@@ -182,6 +183,14 @@ def verify_history() -> None:
         "run_id",
     ]
     assert tools["inspect_run"]["inputSchema"]["additionalProperties"] is False
+    assert tools["trace_memory_sources"]["inputSchema"]["required"] == [
+        "source_id",
+        "event_id",
+    ]
+    assert (
+        tools["trace_memory_sources"]["inputSchema"]["additionalProperties"]
+        is False
+    )
     registered = request("sources", token=READ_TOKEN)
     assert registered == {
         "backend_source_id": SOURCE_ID,

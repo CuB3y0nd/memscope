@@ -114,6 +114,7 @@ Every path in the table starts with `/v1`. Pass the read token as a bearer crede
 | `GET /events`, `GET /events/page` | List stored events in descending Journal order. `include_runs=true` includes task start, context, and result events. The array route returns up to 100 events, and the page route supports continuation. |
 | `GET /events/{source_id}/{event_id}` | Resolves one captured event in the named source. Use `include_runs=true` for a task start, context, or result event. |
 | `GET /events/{source_id}/{event_id}/content/{field}/{index}` | Reads one authorized chunk from the named parent event and field. A missing chunk returns 404. |
+| `GET /events/{source_id}/{event_id}/sources` | Follows the verified evidence behind a recorded model request in the registered Execution Hook source. A wrong source or event kind returns 404. |
 | `GET /memories`, `GET /memory-versions/{version_id}` | Browse up to 100 recent observed versions or retrieve one immutable historical version by its Journal-assigned ID. |
 | `GET /memory-versions/{version_id}/head` | Resolves the native identity behind the selected version and reports what the Journal can establish about its current state. |
 | `GET /runs/{source_id}/{run_id}` | Reads the available entry, native recall, context, and result evidence for a run in the named Execution Hook source. |
@@ -139,7 +140,15 @@ Every path in the table starts with `/v1`. Pass the read token as a bearer crede
 
 Positions and boundaries are decimal strings to preserve PostgreSQL integer precision in JavaScript. They order what the Journal knew. Native occurrence order and a business fact’s effective time need independent evidence. Pages accept `limit` from 1 to 100 with a default of 20. Pass `next_cursor` as `after` for the same resource, parameters, and listener session. Refresh to establish a new boundary, including after server restart. [HTTP transport](../crates/memscope-server/src/transport/http.rs) · [Journal integration tests](../tests/integration/journal/)
 
-The Streamable HTTP MCP endpoint uses `/mcp` and requires the read credential. The `inspect_memory` and `read_content` tools call the same authorized Core queries as their HTTP counterparts. `read_content` takes `source_id`, `event_id`, `field`, and `index`. [MCP transport](../crates/memscope-server/src/transport/mcp.rs)
+The Streamable HTTP MCP endpoint uses `/mcp` and requires the read credential. The read tools call the same authorized Core queries as HTTP. `read_content` takes `source_id`, `event_id`, `field`, and `index`. `trace_memory_sources` takes the source and event IDs of a recorded model request. [MCP transport](../crates/memscope-server/src/transport/mcp.rs)
+
+### Trace submitted memory
+
+Open **Trace submitted memory** in the Run Inspector to follow the evidence behind a recorded model request. The trace starts with that exact `context` event. When the Journal verifies a recall link, `recall` identifies the original event and its zero-based slot. A verified version includes its immutable text and reported `native_times`. `write` identifies the capture of that version. `extraction` identifies the operation linked to that write in the same backend source and session.
+
+Each event carries its Journal receipt time in UTC. `native_times` describes the backend's reported creation and modification times for the version. The trace preserves unknown native times and does not infer business effective dates from text. The extraction link reaches the observed operation. It supports inspection of the actual request and response at that boundary. A per-turn derivation requires its own evidence.
+
+`stop` identifies the first unverified recall link, original version, or extraction association. Each unavailable step remains `null`. A `null` stop means the trace reached the captured extraction, which is the scope of this query. The query reads only from the Journal and uses the local read grant. [Evidence and independent diagnosis](architecture.md#diagnose-with-independent-evidence)
 
 Use `inspect_run` with the registered Execution Hook `source_id` and its `run_id`. It calls the same authorized Core query as `GET /v1/runs/{source_id}/{run_id}`. The structured result preserves the observed start, bounded ordered recall, actual context links, and task outcome. Missing observations remain null. Unknown Runs and mismatched sources return the same `not_found` tool error. [Run query](../crates/memscope-core/src/runs.rs) · [HTTP and MCP verification](../tests/integration/journal/cases/queries/mcp.py)
 

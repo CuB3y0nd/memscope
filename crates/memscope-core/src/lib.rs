@@ -8,6 +8,7 @@ mod memories;
 mod runs;
 mod snapshots;
 mod sources;
+mod trace;
 mod transitions;
 
 pub use capabilities::{BackendObservation, BackendProfile, RegisteredSources};

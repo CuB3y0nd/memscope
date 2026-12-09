@@ -16,7 +16,7 @@ use memscope_core::{
     ContentChunk, Error, EventPage, Journal, JournalEvent, MemoryUse, MemoryUsePage, ObservedHead,
     ObservedVersion, Receipt, RegisteredSources, RunEvidence,
 };
-use memscope_protocol::{ContentField, EventBatch};
+use memscope_protocol::{ContentField, EventBatch, MemorySourceTrace};
 use serde::Deserialize;
 
 use super::bearer;
@@ -33,6 +33,10 @@ pub(super) fn router(journal: Journal) -> Router {
         .route("/events", get(events).post(append))
         .route("/events/page", get(event_page))
         .route("/events/{source_id}/{event_id}", get(event))
+        .route(
+            "/events/{source_id}/{event_id}/sources",
+            get(memory_sources),
+        )
         .route(
             "/events/{source_id}/{event_id}/content/{field}/{index}",
             get(content),
@@ -207,6 +211,22 @@ async fn event(
         .next()
         .map(Json)
         .ok_or(Error::NotFound.into())
+}
+
+/// Follow the verified memory evidence for an exact recorded model context.
+///
+/// Core supplies the same authorized links to HTTP and MCP. The response
+/// retains the verified prefix when evidence for a further link is absent.
+async fn memory_sources(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    Path((source, event)): Path<(String, String)>,
+) -> Result<Json<MemorySourceTrace>, ApiError> {
+    Ok(Json(
+        journal
+            .trace_memory_sources(bearer(&headers), &source, &event)
+            .await?,
+    ))
 }
 
 /// Read one authorized chunk from a specific event field, in capture order.

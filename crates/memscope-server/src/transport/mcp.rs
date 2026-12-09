@@ -115,6 +115,16 @@ struct InspectRun {
     run_id: String,
 }
 
+/// A recorded model context event scoped to its Execution Hook source.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TraceMemorySources {
+    /// Registered Execution Hook source identifier.
+    source_id: String,
+    /// The context event identifier returned by inspect_run.
+    event_id: String,
+}
+
 /// Forward the MCP middleware's credential so Core also authorizes each query.
 fn read_token(context: &RequestContext<RoleServer>) -> &str {
     context
@@ -230,6 +240,29 @@ impl JournalTools {
         read_result(
             self.journal
                 .run(read_token(&context), &args.source_id, &args.run_id)
+                .await,
+        )
+    }
+
+    /// Follow verified links for a recorded model context through Core.
+    ///
+    /// Missing evidence ends the trace at the last verified observation.
+    #[tool(
+        description = "Trace a recorded model context to its verified recall result, historical memory, write, and extraction.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn trace_memory_sources(
+        &self,
+        Parameters(args): Parameters<TraceMemorySources>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        read_result(
+            self.journal
+                .trace_memory_sources(read_token(&context), &args.source_id, &args.event_id)
                 .await,
         )
     }

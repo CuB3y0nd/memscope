@@ -6,6 +6,7 @@ mod native_write;
 mod observation;
 mod operation;
 mod snapshot;
+mod trace;
 
 pub use authentication::{PrincipalRef, TaskAuthentication};
 pub use content::{ContentField, ContentManifest, ContentPart, ContentRecord};
@@ -16,6 +17,7 @@ pub use observation::{
 };
 pub use operation::{CapturedText, ExtractionInputs, OperationName, OperationStatus};
 pub use snapshot::{SnapshotArtifact, SnapshotBasis, SnapshotManifest};
+pub use trace::{MemorySourceTrace, TraceEvent, TraceRecall, TraceStop, TraceVersion};
 
 use serde::{Deserialize, Serialize};
 

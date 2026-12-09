@@ -195,6 +195,7 @@ if [[ "${1:-}" == --browser ]]; then
     pnpm --dir web test:e2e
 fi
 PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.content
+run_smoke queries.memory_sources
 run_smoke queries.version_uses
 run_smoke queries.observed_head
 run_smoke ingest.source_scopes
