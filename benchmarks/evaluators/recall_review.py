@@ -1,0 +1,247 @@
+"""Trace reviewed memory versions through a saved reference replay."""
+
+import argparse
+import json
+from pathlib import Path
+
+from benchmarks.evaluators.extraction_review import review_extraction
+from benchmarks.inputs.json_fields import items, record
+
+
+def _events(
+    journal: dict[str, object], trace: dict[str, object]
+) -> tuple[bool, list[dict[str, object]], list[dict[str, object]]]:
+    """Find run-scoped observations and gaps affecting either source."""
+    backend = trace["backend_source_id"]
+    execution = trace["execution_source_id"]
+    session = trace["session_id"]
+    gap = False
+    recalls: list[dict[str, object]] = []
+    contexts: list[dict[str, object]] = []
+    for row in map(record, items(journal["events"])):
+        source = row["source_id"]
+        if source not in (backend, execution):
+            continue
+        event = record(row["observation"])
+        payload = record(event["payload"])
+        kind = payload["kind"]
+        if kind == "capture_gap" and event["session_id"] in (None, session):
+            gap = True
+        if (
+            event["session_id"] != session
+            or payload.get("run_id") != trace["run_id"]
+        ):
+            continue
+        if source == backend and kind == "retrieval":
+            recalls.append(row)
+        if source == execution and kind == "context_use":
+            contexts.append(event)
+    return gap, recalls, contexts
+
+
+def _submitted_position(
+    requests: object,
+    context: dict[str, object],
+    context_event: dict[str, object],
+    recall: dict[str, object],
+) -> int | None:
+    """Verify one client request, captured fragment, and resolved recall origin.
+
+    The projected context and immutable event must agree. A matching string
+    alone establishes no provenance. Return None when the single-fragment
+    reference request lacks a complete verified path.
+    """
+    if not isinstance(requests, list) or len(requests) != 1:
+        return None
+    request = record(requests[0])
+    payload = record(context_event["payload"])
+    fragment = context["fragment"]
+    verified = context.get("retrieval")
+    claimed = payload.get("retrieval")
+    if (
+        not isinstance(fragment, str)
+        or not fragment
+        or fragment != payload["fragment"]
+        or request.get("memory_context") != fragment
+        or request.get("tool_results") != []
+        or context["event_id"] != context_event["event_id"]
+        or not isinstance(verified, dict)
+        or not isinstance(claimed, dict)
+    ):
+        return None
+
+    observation = record(recall["observation"])
+    versions = items(recall["recall_versions"])
+    position = verified.get("position")
+    if (
+        type(position) is not int
+        or not 0 <= position < len(versions)
+        or not isinstance(versions[position], str)
+        or verified.get("version_id") != versions[position]
+    ):
+        return None
+    hit = record(items(record(observation["payload"])["hits"])[position])
+    expected = {
+        "source_id": recall["source_id"],
+        "event_id": observation["event_id"],
+        "position": position,
+    }
+    if (
+        any(
+            verified.get(key) != value or claimed.get(key) != value
+            for key, value in expected.items()
+        )
+        or claimed.get("native_id") != hit["native_id"]
+        or hit["text"] != fragment
+    ):
+        return None
+    return position
+
+
+def review_recall(
+    trace: dict[str, object],
+    journal: dict[str, object],
+    criterion: dict[str, object],
+    *,
+    candidates: tuple[int, ...],
+) -> dict[str, object]:
+    """Follow the exact candidate versions from extraction to a model request.
+
+    Supply the same replay export and held source criterion used for extraction
+    review. Candidate IDs identify the records that jointly support the fact.
+    The result reports only the paths of these versions in a direct reference
+    replay with one native retrieval and one submitted memory fragment.
+
+    Raises:
+        KeyError: A required export or criterion field is missing.
+        ValueError: The inputs disagree or a candidate ID is invalid.
+    """
+    extraction = review_extraction(
+        trace, journal, criterion, reviewed=candidates
+    )
+    output: dict[str, object] = {
+        "fact": extraction["fact"],
+        "source_locator": extraction["source_locator"],
+        "journal_through": extraction["journal_through"],
+        "finding": "inconclusive",
+    }
+    if extraction["finding"] != "preserved":
+        return {
+            **output,
+            "reason": "The reviewed writes lack complete evidence.",
+        }
+    matches = extraction["matching_versions"]
+    output["candidate_versions"] = matches
+
+    profile = trace.get("backend_profile")
+    if (
+        record(trace["runtime"]).get("mode") != "direct"
+        or profile is None
+        or "recall" not in items(record(profile).get("observations", []))
+        or record(journal["run"])["session_id"] != trace["session_id"]
+    ):
+        return {**output, "reason": "A qualified direct replay is required."}
+    gap, recalls, contexts = _events(journal, trace)
+    if gap or trace.get("journal_delivery_confirmed") is not True:
+        return {
+            **output,
+            "reason": "Capture delivery for this run is unverified.",
+        }
+    if len(recalls) != 1:
+        return {
+            **output,
+            "reason": "Expected one recall for the run and session.",
+        }
+    recall = recalls[0]
+    observation = record(recall["observation"])
+    hits = items(record(observation["payload"])["hits"])
+    versions = items(recall["recall_versions"])
+    if observation["event_id"] != trace["retrieval_event_id"] or len(
+        hits
+    ) != len(versions):
+        return {
+            **output,
+            "reason": "The recorded recall could not be verified.",
+        }
+
+    positions = {
+        candidate: [
+            position
+            for position, version in enumerate(versions)
+            if isinstance(version, str) and version in expected
+        ]
+        for candidate, expected in matches.items()
+    }
+    output.update(
+        recall_event_id=observation["event_id"],
+        backend_source_id=recall["source_id"],
+        candidate_recall_positions=positions,
+    )
+    if not all(positions.values()):
+        if any(not isinstance(version, str) for version in versions):
+            return {
+                **output,
+                "reason": "Unresolved recall slots leave version presence uncertain.",
+            }
+        return {
+            **output,
+            "finding": "not_recalled",
+            "reason": "At least one reviewed candidate has no version in the recorded recall.",
+        }
+
+    context = record(journal["run"])["context"]
+    submitted = (
+        _submitted_position(
+            trace.get("model_requests"), record(context), contexts[0], recall
+        )
+        if context is not None and len(contexts) == 1
+        else None
+    )
+    if submitted is None:
+        return {
+            **output,
+            "reason": "The submitted fragment or its recall origin is unverified.",
+        }
+    output.update(
+        context_event_id=record(context)["event_id"],
+        execution_source_id=trace["execution_source_id"],
+        submitted_recall_position=submitted,
+    )
+    if all(submitted in slots for slots in positions.values()):
+        return {**output, "finding": "submitted"}
+    return {**output, "finding": "not_submitted"}
+
+
+def main() -> None:
+    """Print a private recall review from the saved evidence."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("trace", type=Path, help="Trusted replay trace.")
+    parser.add_argument(
+        "journal", type=Path, help="Journal export for the replay."
+    )
+    parser.add_argument(
+        "criterion", type=Path, help="Held source locator and fact."
+    )
+    parser.add_argument(
+        "--candidate",
+        type=int,
+        action="append",
+        required=True,
+        help="Reviewed zero-based candidate ID. Repeat for additional records.",
+    )
+    args = parser.parse_args()
+    try:
+        trace, journal, criterion = (
+            record(json.loads(path.read_text(encoding="utf-8")))
+            for path in (args.trace, args.journal, args.criterion)
+        )
+        result = review_recall(
+            trace, journal, criterion, candidates=tuple(args.candidate)
+        )
+    except (KeyError, OSError, ValueError) as error:
+        parser.exit(1, f"Recall review failed: {error}\n")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

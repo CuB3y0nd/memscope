@@ -11,7 +11,7 @@ import {
   type Event,
 } from "../features/timeline/schema";
 
-/** A workbench route and its reference parts. */
+/** The selected view and its ordered source, event, run, or version reference parts. */
 export type Page = { view: "memories" | "timeline" | "run"; detail: string[] };
 /** Data available to an individual workbench view. */
 export type Data =
@@ -42,7 +42,15 @@ export function usePage() {
   return current;
 }
 
-/** Load and validate evidence for the selected route. */
+/**
+ * Load the validated evidence for the route using its scoped reader.
+ *
+ * @param route Workbench view and reference parts from the current hash.
+ * @param read Session-bound Journal reader.
+ * @param signal Cancels the request when the route or session changes.
+ * @returns The matching view data after runtime schema validation.
+ * @throws {Error} The route is incomplete or its resource cannot be read or parsed.
+ */
 export async function fetchData(
   route: Page,
   read: JournalReader,

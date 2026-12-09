@@ -4,14 +4,19 @@ Use `gh` to track issues and specs in `CuB3y0nd/memscope`. Before creating the f
 
 Follow the contribution guide when creating a work branch or opening a pull request. [Branch names](../../CONTRIBUTING.md#name-your-branch) · [Pull request titles and issue references](../../CONTRIBUTING.md#title-your-pull-request)
 
+## Staged work
+
+For an issue that spans several stages, claim it with `gh issue edit ISSUE --add-assignee @me` and use one branch through acceptance. Open a draft pull request on that branch and record each stage on the issue after pushing. Mark the pull request ready for review when the issue meets its acceptance criteria. The repository owner decides when to merge after review. [Pull request workflow](../../CONTRIBUTING.md#submit-a-pull-request)
+
 ## Issue operations
 
-Replace `ISSUE`, `PARENT`, `CHILD`, and `BLOCKER` with GitHub issue numbers. Replace `TITLE`, `COMMENT`, and `LABEL` with the values for the operation.
+Replace `ISSUE`, `PARENT`, `CHILD`, and `BLOCKER` with GitHub issue numbers. Replace `TITLE` and `LABEL` with the values for the operation.
 
 - Publish an issue or spec with `gh issue create --title "TITLE" --body-file "BODY_FILE"`. Replace `BODY_FILE` with the path to a temporary Markdown file containing the issue body.
 - Fetch a ticket with `gh issue view ISSUE --json number,title,body,labels,comments`.
 - List open tickets with `gh issue list --state open --json number,title,body,labels,comments`. Use `--label "LABEL"` or a different `--state` as needed.
-- Comment with `gh issue comment ISSUE --body "COMMENT"`.
+- Update each issue whose acceptance criteria the pushed slice advances. Include the commit or pull request, verified results, and remaining acceptance work. Post the update with `gh issue comment ISSUE --body-file "BODY_FILE"`.
+- Mark each completed acceptance checkbox in the issue body and link the evidence that covers it. Leave partially verified criteria open or split them into independently verifiable criteria.
 - Add or remove a label with `gh issue edit ISSUE --add-label "LABEL"` or `gh issue edit ISSUE --remove-label "LABEL"`.
 - To close a ticket, post the explanation with `gh issue comment`, then run `gh issue close ISSUE`.
 

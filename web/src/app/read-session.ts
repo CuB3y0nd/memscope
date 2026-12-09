@@ -21,7 +21,16 @@ function restoreAccess(): Access {
   return { status: "locked" };
 }
 
-/** Remember a verified read token for this tab and reset access on rejection. */
+/**
+ * Provide a reader scoped to the active tab credential.
+ *
+ * A newly entered token persists only after a successful request. A 401 clears
+ * the active token and locks the view. An aborted request or a response from
+ * an older credential leaves the active access state intact.
+ *
+ * @returns A reader when access exists, a function to submit a credential, and
+ *   the rejection message when the view is locked.
+ */
 export function useReadSession() {
   const [access, setAccess] = useState(restoreAccess);
   const credential = access.status === "locked" ? null : access.credential;

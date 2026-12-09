@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "events": [
+    {
+      "event_id": "327b4136-4d56-4590-bd5f-7313a83eb165",
+      "session_id": "version-session",
+      "operation_id": "001e5d52-09d4-4d85-9c67-757b288003af",
+      "payload": {
+        "kind": "mutation",
+        "native_id": "version-record",
+        "text": "Original observed text.",
+        "native_write": {
+          "native_scope": "version-collection",
+          "scope_lifecycle": "ef4265da-b1e2-4aaa-9a40-1282407545b1",
+          "position": "9007199254740993"
+        }
+      }
+    },
+    {
+      "event_id": "3370e812-8c5f-4f60-a6ce-ebc0441274d8",
+      "session_id": "version-session",
+      "operation_id": "ee4d60e5-9b85-4a5c-b338-b3c2cc467a8a",
+      "payload": {
+        "kind": "mutation",
+        "native_id": "version-record",
+        "text": "Updated observed text.",
+        "native_write": {
+          "native_scope": "version-collection",
+          "scope_lifecycle": "ef4265da-b1e2-4aaa-9a40-1282407545b1",
+          "position": "9007199254740995",
+          "previous": {
+            "event_id": "327b4136-4d56-4590-bd5f-7313a83eb165",
+            "position": "9007199254740993",
+            "text": "Original observed text."
+          }
+        }
+      }
+    }
+  ]
+}

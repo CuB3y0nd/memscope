@@ -19,9 +19,18 @@ export function TimelineFeed({
   });
   return (
     <>
-      {page.items.map((item) => (
-        <EventCard key={item.position} item={item} detail={false} />
-      ))}
+      {page.items.length > 0 && (
+        <ol
+          className="space-y-4 border-s border-rule ps-3 sm:ps-5"
+          aria-label="Recent events"
+        >
+          {page.items.map((item) => (
+            <li key={item.position}>
+              <EventCard item={item} detail={false} />
+            </li>
+          ))}
+        </ol>
+      )}
       {!page.pending && !page.error && page.items.length === 0 && (
         <p className="text-muted">
           No evidence recorded yet. Connect a Target to record evidence.

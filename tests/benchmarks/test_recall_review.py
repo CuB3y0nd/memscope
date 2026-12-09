@@ -1,0 +1,296 @@
+"""Check the offline review of an exact write through recall and model context."""
+
+import json
+
+import pytest
+
+from benchmarks.evaluators.recall_review import review_recall
+from benchmarks.inputs.json_fields import items, record
+
+
+def test_locates_a_recalled_qualifier_absent_from_the_submitted_context() -> (
+    None
+):
+    """The two required versions reach recall, and only the first is sent."""
+    trace, journal, criterion = _replay()
+
+    result = review_recall(trace, journal, criterion, candidates=(0, 1))
+
+    assert result["finding"] == "not_submitted"
+    assert result["candidate_recall_positions"] == {0: [0], 1: [1]}
+    assert result["submitted_recall_position"] == 0
+
+
+def test_verified_slot_carries_the_required_version() -> None:
+    """The selected version reaches the serialized request with its provenance."""
+    trace, journal, criterion = _replay()
+
+    result = review_recall(trace, journal, criterion, candidates=(0,))
+
+    assert result["finding"] == "submitted"
+    assert result["submitted_recall_position"] == 0
+
+
+@pytest.mark.parametrize("kept", [0, 1])
+def test_complete_recall_can_establish_a_version_miss(kept: int) -> None:
+    """A fully captured return can exclude a reviewed version, even if empty."""
+    trace, journal, criterion = _replay()
+    recall = _entry(journal, "retrieval")
+    payload = _payload(recall)
+    payload["hits"] = items(payload["hits"])[:kept]
+    recall["recall_versions"] = items(recall["recall_versions"])[:kept]
+    items(journal["events"]).remove(_entry(journal, "context_use"))
+    record(journal["run"])["context"] = None
+
+    result = review_recall(trace, journal, criterion, candidates=(1,))
+
+    assert result["finding"] == "not_recalled"
+    assert result["candidate_recall_positions"] == {1: []}
+    assert "submitted_recall_position" not in result
+
+
+def test_unresolved_slot_keeps_a_possible_version_miss_inconclusive() -> None:
+    """Even identical text cannot stand in for the absent version reference."""
+    trace, journal, criterion = _replay()
+    _entry(journal, "retrieval")["recall_versions"] = ["version-0", None]
+
+    result = review_recall(trace, journal, criterion, candidates=(1,))
+
+    assert result["finding"] == "inconclusive"
+    assert result["candidate_recall_positions"] == {1: []}
+
+
+def test_preserves_duplicate_slots_in_their_original_positions() -> None:
+    """Repeated native return slots identify the same version independently."""
+    trace, journal, criterion = _replay()
+    recall = _entry(journal, "retrieval")
+    hits = items(_payload(recall)["hits"])
+    hits.append(hits[1])
+    items(recall["recall_versions"]).append("version-1")
+
+    result = review_recall(trace, journal, criterion, candidates=(1,))
+
+    assert result["finding"] == "not_submitted"
+    assert result["candidate_recall_positions"] == {1: [1, 2]}
+
+
+@pytest.mark.parametrize("session", [None, "task-session"])
+def test_a_relevant_capture_gap_keeps_the_finding_inconclusive(
+    session: str | None,
+) -> None:
+    """A source-wide or run-session gap can hide a consequential observation."""
+    trace, journal, criterion = _replay()
+    items(journal["events"]).append(
+        _event(
+            "execution", "gap", session, {"kind": "capture_gap", "dropped": 1}
+        )
+    )
+
+    result = review_recall(trace, journal, criterion, candidates=(0, 1))
+
+    assert result["finding"] == "inconclusive"
+    assert "candidate_recall_positions" not in result
+
+
+def test_does_not_use_a_recall_from_another_run() -> None:
+    """A recall and its hits must belong to the current run and session."""
+    trace, journal, criterion = _replay()
+    _payload(_entry(journal, "retrieval"))["run_id"] = "other-run"
+
+    result = review_recall(trace, journal, criterion, candidates=(0, 1))
+
+    assert result["finding"] == "inconclusive"
+    assert "candidate_recall_positions" not in result
+
+
+def test_incomplete_slot_list_does_not_establish_a_recall_miss() -> None:
+    """The stored references must account for every returned slot."""
+    trace, journal, criterion = _replay()
+    _entry(journal, "retrieval")["recall_versions"] = ["version-0"]
+
+    result = review_recall(trace, journal, criterion, candidates=(1,))
+
+    assert result["finding"] == "inconclusive"
+    assert "candidate_recall_positions" not in result
+
+
+def test_equal_request_text_without_the_context_origin_is_inconclusive() -> (
+    None
+):
+    """Matching text without an explicit origin cannot determine the used version."""
+    trace, journal, criterion = _replay()
+    _payload(_entry(journal, "context_use"))["retrieval"] = None
+
+    result = review_recall(trace, journal, criterion, candidates=(0, 1))
+
+    assert result["finding"] == "inconclusive"
+    assert result["candidate_recall_positions"] == {0: [0], 1: [1]}
+    assert "submitted_recall_position" not in result
+
+
+def test_fragment_different_from_the_serialized_request_is_inconclusive() -> (
+    None
+):
+    """An SDK observation alone cannot establish what was sent."""
+    trace, journal, criterion = _replay()
+    record(items(trace["model_requests"])[0])["memory_context"] = "Different"
+
+    result = review_recall(trace, journal, criterion, candidates=(0,))
+
+    assert result["finding"] == "inconclusive"
+    assert "submitted_recall_position" not in result
+
+
+def test_no_negative_context_finding_when_a_second_request_exists() -> None:
+    """The first captured request cannot establish absence from later calls."""
+    trace, journal, criterion = _replay()
+    items(trace["model_requests"]).append(
+        {"memory_context": "Another fragment"}
+    )
+
+    result = review_recall(trace, journal, criterion, candidates=(0, 1))
+
+    assert result["finding"] == "inconclusive"
+    assert "submitted_recall_position" not in result
+
+
+def _entry(journal: dict[str, object], kind: str) -> dict[str, object]:
+    """Find a fixture row by its public observation kind."""
+    return next(
+        row
+        for row in map(record, items(journal["events"]))
+        if _payload(row)["kind"] == kind
+    )
+
+
+def _payload(row: dict[str, object]) -> dict[str, object]:
+    """Read the materialized payload from a fixture row."""
+    return record(record(row["observation"])["payload"])
+
+
+def _event(
+    source: str,
+    event_id: str,
+    session: str | None,
+    payload: dict[str, object],
+    *,
+    operation_id: str | None = None,
+    **fields: object,
+) -> dict[str, object]:
+    """Make one exported Journal row at a specified source and session."""
+    return {
+        "source_id": source,
+        "observation": {
+            "event_id": event_id,
+            "session_id": session,
+            "payload": payload,
+            "operation_id": operation_id,
+        },
+        **fields,
+    }
+
+
+def _replay() -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
+    """Use unique scoped writes and one request that selects the first hit."""
+    first = "The blue notebook is in the east locker."
+    qualifier = "Use the east locker only while the west locker is wet."
+    fact = f"{first} {qualifier}"
+    locator = "question/haystack_sessions/0/2"
+    trace: dict[str, object] = {
+        "backend_source_id": "backend",
+        "execution_source_id": "execution",
+        "run_id": "run",
+        "session_id": "task-session",
+        "retrieval_event_id": "recall",
+        "journal_delivery_confirmed": True,
+        "runtime": {"mode": "direct"},
+        "backend_profile": {"observations": ["extract", "write", "recall"]},
+        "model_requests": [{"memory_context": first, "tool_results": []}],
+        "workload": {
+            "ingest": "one_native_add_per_session",
+            "sessions": {
+                "history-session": {
+                    "messages": {"turn": {"source_locator": locator}}
+                }
+            },
+        },
+    }
+    extraction = _event(
+        "backend",
+        "extraction",
+        "history-session",
+        {
+            "kind": "operation",
+            "name": "extract",
+            "status": "returned",
+            "inputs": {"new_messages": {"status": "available", "text": fact}},
+            "output": {
+                "status": "available",
+                "text": json.dumps(
+                    {
+                        "memory": [
+                            {
+                                "id": str(index),
+                                "text": body,
+                                "attributed_to": "user",
+                            }
+                            for index, body in enumerate((first, qualifier))
+                        ]
+                    }
+                ),
+            },
+        },
+        operation_id="add",
+    )
+    writes = [
+        _event(
+            "backend",
+            f"write-{index}",
+            "history-session",
+            {"kind": "mutation", "native_id": f"native-{index}", "text": body},
+            operation_id="add",
+            observed_version_id=f"version-{index}",
+        )
+        for index, body in enumerate((first, qualifier))
+    ]
+    recall = _event(
+        "backend",
+        "recall",
+        "task-session",
+        {
+            "kind": "retrieval",
+            "run_id": "run",
+            "hits": [
+                {"native_id": "native-0", "text": first},
+                {"native_id": "native-1", "text": qualifier},
+            ],
+        },
+        recall_versions=["version-0", "version-1"],
+    )
+    slot = {"source_id": "backend", "event_id": "recall", "position": 0}
+    context = _event(
+        "execution",
+        "context",
+        "task-session",
+        {
+            "kind": "context_use",
+            "run_id": "run",
+            "fragment": first,
+            "retrieval": {**slot, "native_id": "native-0"},
+        },
+    )
+    journal: dict[str, object] = {
+        "through": "5",
+        "run": {
+            "source_id": "execution",
+            "run_id": "run",
+            "session_id": "task-session",
+            "context": {
+                "event_id": "context",
+                "fragment": first,
+                "retrieval": {**slot, "version_id": "version-0"},
+            },
+        },
+        "events": [context, recall, *writes, extraction],
+    }
+    return trace, journal, {"source_locator": locator, "fact": fact}

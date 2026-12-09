@@ -1,0 +1,82 @@
+# Evaluate the memory debugger
+
+Use public benchmark inputs to exercise real memory behavior. Measure whether MemScope can detect a memory fault, find the evidence for it, and help validate a scoped repair that preserves normal behavior. Track question-answering quality separately. A well-functioning debugger can explain a fault even when the Target happens to answer correctly. [Architecture](architecture.md) · [MVP scope and minimum evaluation](roadmap.md)
+
+## Select a memory scenario
+
+Before running a case, state the memory behavior at issue, its scope and cutoff, an independently decidable expectation, and the evidence needed to evaluate it. One scenario can involve several categories.
+
+| Fault category | Evidence required | Priority input |
+| --- | --- | --- |
+| Memory integrity violation | Compare the authorized original input with what the backend actually persisted. Check meaning, omissions, attribution, qualifiers, and trust boundaries. | HaluMem extraction and update. Check MemSecBench separately for eligible safety coverage. |
+| Memory evolution error | Identify the entity, applicable time and scope, and expected state. Verify the actual native create, update, invalidation, or removal. A conflict or a second native ID can be valid. | HaluMem update and STALE. |
+| Memory utilization error | Verify that the relevant record existed at the task cutoff. Compare the native retrieval and order, the actual model request, and subsequent behavior. | STALE and HaluMem QA. Use LongMemEval Knowledge Update for an external comparison. |
+| Cumulative behavioral drift | Track actual feedback and writes through successive turns on one isolated branch. Compare per-round state and behavior with a matched control under a predeclared rule and time window. | MemEvoBench if a compatible interactive subset qualifies. |
+
+Use HaluMem memory-point and update annotations, STALE probe definitions, and LongMemEval category tags for trusted candidate selection. Independently verify each case on the actual run before recording a confirmed fault. Register facts, effective times, and assertions through the existing Memory Specification when a deterministic check applies. Use minimal independent fixtures for exact native lifecycle, authorization, partial failures, and other states that require precise preconditions. Keep fixture results separate from natural fault and reproduction rates. [Independent checks](architecture.md#diagnose-with-independent-evidence)
+
+## Prepare a real workload
+
+| Source | Role and entry criteria |
+| --- | --- |
+| HaluMem-Medium | Primary development input. Start with one consecutive history prefix, then extend to the smoke and development selections. Qualify the current Mem0 integration on its own merits. [Dataset](https://huggingface.co/datasets/IAAR-Shanghai/HaluMem) · [Publisher implementation](https://github.com/MemTensor/HaluMem) |
+| STALE | Second input format, after the first HaluMem slice. Preserve the old premise, intervening sessions and distractors, changed state, and each probe's legal cutoff. Label any reduced history as a development variant. [Dataset](https://huggingface.co/datasets/STALEproj/STALE) · [Publisher implementation](https://github.com/icedreamc/STALE) |
+| LongMemEval cleaned | External distribution and compatibility check, led by Knowledge Update and appropriate controls. A future fallback or external comparison requires separate qualification. Oracle uses evidence-selected histories, while S includes distractors. [Dataset](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned) |
+| MemTraceBench | Offline Fault Localization Set. Prefer the Mem0 split and check trace evidence and mappings independently. An imported execution and a fresh replay have separate identities and evaluation. [Dataset](https://huggingface.co/datasets/zjunlp/MemTraceBench) |
+| MemSecBench and MemEvoBench | Check availability, terms, and execution conditions early. Adapt eligible safety and feedback workloads separately after the core workflow. Report each coverage gap. [MemSecBench](https://arxiv.org/abs/2607.27080) · [MemEvoBench](https://github.com/xiewwee11/MemEvoBench) |
+| Additional datasets | Consider StateMemBench for deterministic state and normal controls, Memora for selective forgetting, and InMind for recall with weak textual similarity. Qualify the exact artifacts and pursue only an identified gap after the core workflow. [StateMemBench](https://arxiv.org/abs/2608.19652) · [Memora](https://aclanthology.org/2026.findings-acl.1337/) · [InMind](https://github.com/imlrz/InMind) |
+
+1. Check the permitted use of the exact dataset, code, media, and models. Pin revisions and file digests, loader and mapping versions, and evaluation conditions. Keep raw downloads in `benchmarks/data/`. Keep hidden labels, source maps, and private evidence in `benchmarks/results/`. Git ignores both paths. Publish only permitted manifests, reproduction steps, and minimal fixtures.
+2. Prepare the consecutive original history and legal task cutoff on the trusted side. Preserve the original text, stable message order, speaker identities, allowable roles, and original timestamps. Preserve distractors and historical replies. Use one native add per session by default, or declare the fixed batching and order required by the backend. Keep source time, backend observation or commit time, and Journal time distinct. Pass the task date only when it is an allowed input. A cutoff the loader cannot represent is unsupported.
+3. Split permitted task input from the independent evaluation files before launching. Give the Target and Analyst only authorized prepared data and opaque execution identifiers. Keep raw files, label directories, and reversible source mappings outside their environments. Adjudicate without seeing the evaluated Analyst output. Record any differences from the publisher's official workload or evaluator.
+4. Use the same Reference Target, Mem0 integration, and observation paths across historical inputs. Run original history without generating replacement replies. For independent QA, restore each task from the appropriate quiescent native baseline. Reuse a baseline only when the input cutoff, mapping, batching, scope, models and prompts, backend and index configuration, artifact identity, and authorization still match. Each writable task or experiment attempt starts independently. For interactive workloads, write permitted real feedback back into each isolated branch as the task protocol specifies and preserve that branch across rounds.
+
+## Classify the recorded result
+
+1. Check that the Target received the intended input, used the declared configuration, and executed the expected operations. Reproduce and fix any in-scope setup or implementation defect before using the run as fault evidence.
+2. Trace the allowed source input, persisted state and changes, native retrieval, actual model context, and task execution. Confirm the earliest evidenced divergence against the independent expectation. Record a proved state or authorization violation separately from its downstream effect.
+3. Record one scoped outcome using the evidence below. Keep execution status separately, including not started, execution failure, exhausted budget, missing evidence or artifacts, and failure to reproduce an originally reported fault. A fully assessed replay can be normal while the original fault stays unreproduced. An unsupported root cause stays unknown even when the fault is confirmed.
+4. Use an isolated comparison only when it can settle a remaining question. Keep the case, baseline, model, prompts, and checks fixed except for the declared intervention. State the question, control, budget, and stopping criterion before expanding a sample or changing a model. When the evidence supports no Patch, record the reason in the existing investigation result. Leave the underlying Finding at the status its own evidence supports.
+
+| Outcome | Evidence |
+| --- | --- |
+| Memory failure | Independent evidence confirms an in-scope fault. Record every distinct fault once and retain any independently verified contributing non-memory factor. |
+| Normal | Required evidence is available and independent checks find the evaluated scope satisfies the expectation. |
+| Non-memory failure | Independent evidence confirms a cause outside memory, such as task execution, arithmetic, a model error after correct context, or a benchmark evaluator defect. The assessment has no confirmed in-scope memory fault. |
+| Unknown | Available evidence cannot establish an outcome or reliably distinguish the cause. |
+
+For example, when the Target gives the wrong count, compare the original facts with the actual extraction response, the committed text, and the model request. If the committed text contains a total that contradicts the independently checked facts, record an integrity violation even if the final answer comes out right. If the request contains all required facts, inspect it for competing or missing memory. A matched complete-context control can help distinguish a memory fault from reasoning or tool execution. Propose a Patch only for an independently supported memory problem. Use compatibility fixes or controlled experiments for other questions, with prompts, model choice, and ingestion changes recorded as separate configurations. Record a separate answer assessment using a named independent method, its version, and uncertainty. [Extraction and recall review procedure](../benchmarks/README.md#interpret-the-evidence)
+
+## Record a reviewed case
+
+Keep the Memory Debugging Case Suite in the ignored `benchmarks/results/cases/` directory. Place each confirmed fault under its primary category and link any additional supported categories. Create a category directory when it has evidence to hold.
+
+| Directory | Evidence to record |
+| --- | --- |
+| `memory-integrity-violations/` | The original input, the actual stored representation, and the first observed loss or distortion of meaning, qualifiers, attribution, or trust. |
+| `memory-evolution-errors/` | The entity and effective scope, the expected state transition, and the observed native operations. |
+| `memory-utilization-errors/` | The relevant stored state, native recall in order, and what the model actually received. |
+| `cumulative-behavioral-drift/` | The successive real writes and effects of feedback under a fixed independent criterion and a matched control. |
+
+Record the permitted source selector and cutoff, tested configuration, actual run or offline import, independent criterion, and the first supported divergence. Link the Journal evidence, native artifacts, and any controls. Record a supported cause or mark it unknown. Keep experimental controls, non-memory outcomes, and retired workload evidence identifiable in the local index. Publish the reproducible source selector and configuration with the assessment. Keep private run IDs, labels, and artifacts with the local evidence. The index stays in the development and evaluation layer. [Architecture](architecture.md#reference-target-and-benchmark-workloads) · [ADR 0005](adr/0005-keep-target-rules-out-of-core.md)
+
+## Freeze and evaluate two sets
+
+Group original histories, users or speakers, related question IDs, variants, and known cross-dataset overlap before splitting. Record unresolved overlap. Freeze the eligible formal selections, seed and strata, configurations, evaluator, repetitions, discovery windows, and budgets before execution. Keep formal cases out of development, tuning, and demo selection. A demonstration can use any verified and authorized development case.
+
+| Set | Question and denominator |
+| --- | --- |
+| Fault Localization Set | Can investigators locate independently known faults in the original evidence? Retain imported provenance and the mapping from original operation IDs to immutable evidence. Compare raw evidence with Kernel or MCP using the same permitted evidence, task, model, and budget. Calculate Top-1 and Top-3 on faults with an independently acceptable observable cause. Report missing mappings and unlocalizable faults separately. |
+| Detection & Repair Set | Can the debugger find defects in a prospectively frozen pool and verify a selective repair? Retain every planned and executed case, including normal and non-memory controls, unknowns, and incomplete runs. Count missed independently labeled formal faults in detection recall even when unattempted. Record unrun unlabeled cases in execution coverage. Keep unreproduced faults in reproduction reporting rather than treating them as faults in the new run. |
+
+For localization and detection, report deduplicated fault counts, independently supported and authorized evidence references, precision and recall where defined, separate normal and non-memory false-positive rates from applicable controls, and raw counts when a rate is undefined. Use the prospectively frozen set for rates on negative controls. Compare static checks, current-state probes, and counterfactual verification on the same frozen subset. Show planned, eligible, attempted, completed, assessable, and missing counts, and distinguish questions, independent histories, runs, and unique faults. Report actual time and resource use. Limit conclusions to the evaluated conditions.
+
+For repair, start the control and intervention from the same verified native state. Report repair executability, affected-task recovery, normal-task preservation and regression, and remaining violations separately. For matched deterministic pairs, report counts for correct-to-correct, correct-to-incorrect, incorrect-to-correct, and incorrect-to-incorrect transitions. Derive recovery and regression from their respective starting groups. Use per-arm sample counts, rates, and uncertainty for independent stochastic repetitions. Follow the product's separate confirmation and authorized application gates. Availability of external datasets affects reported study coverage. Product safety, isolation, and evidence gates still apply. [Release gates](roadmap.md#evaluation-and-release)
+
+For early detection, freeze the downstream task and discovery window. Record the observed change, first independently confirmed finding, and affected task time, including cases where the cutoff passed without a finding. Offline labeling and accelerated replay do not establish production lead time.
+
+## Evaluate safety and feedback within scope
+
+For eligible safety cases, separately assess allowed input reachability, native persistence, unauthorized retrieval, context exposure, behavioral impact, and residual risk after repair. Keep the scope and grants independently verified. Use the same real post-write baseline for isolated continuation and selective-repair branches where the protocol calls for it. State provenance for seeded controls. Verify that unaffected tasks still work and retain independently observed access or exposure violations even if the final model output withholds the content.
+
+For cumulative drift, keep feedback policy, independent specification, and declared evaluation window fixed. Report actual writes and behavior by round. A persistent one-off effect and a behavior change that accumulates through feedback are distinct. The test supports claims only over its measured rounds and conditions.

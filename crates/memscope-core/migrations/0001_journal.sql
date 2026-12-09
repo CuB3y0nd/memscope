@@ -1,26 +1,76 @@
 CREATE TABLE journal_cursor (
     singleton boolean PRIMARY KEY CHECK (singleton),
-    position bigint NOT NULL CHECK (position >= 0),
-    source_id text CHECK (source_id <> '')
+    position bigint NOT NULL CHECK (position >= 0)
 );
 
 INSERT INTO journal_cursor (singleton, position) VALUES (true, 0);
 
+CREATE TABLE journal_sources (
+    kind text PRIMARY KEY CHECK (kind IN ('backend', 'execution')),
+    source_id text NOT NULL UNIQUE CHECK (source_id <> ''),
+    native_write_scope text,
+    native_write_lifecycle text,
+    authentication_issuer text,
+    authentication_method text,
+    CHECK ((native_write_scope IS NULL AND native_write_lifecycle IS NULL)
+        OR (kind = 'backend' AND native_write_scope IS NOT NULL AND native_write_lifecycle IS NOT NULL)),
+    CHECK ((authentication_issuer IS NULL AND authentication_method IS NULL)
+        OR (kind = 'execution' AND authentication_issuer IS NOT NULL AND authentication_method IS NOT NULL))
+);
+
 CREATE TABLE journal_events (
     position bigint PRIMARY KEY,
-    source_id text NOT NULL,
+    source_id text NOT NULL REFERENCES journal_sources (source_id),
     event_id text NOT NULL,
     observation jsonb NOT NULL,
     observed_version_id text,
     run_id text GENERATED ALWAYS AS (observation #>> '{payload,run_id}') STORED,
+    operation_id text GENERATED ALWAYS AS (observation ->> 'operation_id') STORED,
     received_at timestamptz NOT NULL DEFAULT now(),
-    CHECK ((observed_version_id IS NOT NULL) = (observation #>> '{payload,kind}' = 'mutation')),
+    CHECK ((observed_version_id IS NOT NULL) = (
+        observation #>> '{payload,kind}' = 'state_observed'
+        OR (observation #>> '{payload,kind}' = 'mutation'
+            AND COALESCE(observation #>> '{payload,change}', 'write') = 'write')
+    )),
     UNIQUE (source_id, event_id)
 );
 
 CREATE UNIQUE INDEX journal_run_observation
     ON journal_events (source_id, run_id, (observation #>> '{payload,kind}'))
-    WHERE run_id IS NOT NULL;
+    WHERE observation #>> '{payload,kind}' IN ('task_started', 'context_use', 'task_result');
+
+CREATE INDEX journal_recall_searches_by_run
+    ON journal_events (source_id, run_id, (observation ->> 'session_id'), position DESC)
+    WHERE observation #>> '{payload,kind}' = 'retrieval';
+
+CREATE UNIQUE INDEX journal_operation
+    ON journal_events (source_id, operation_id)
+    WHERE observation #>> '{payload,kind}' = 'operation';
+
+CREATE INDEX journal_operation_writes
+    ON journal_events (source_id, operation_id, position)
+    WHERE observed_version_id IS NOT NULL AND operation_id IS NOT NULL;
+
+CREATE INDEX journal_deletions_by_identity
+    ON journal_events (source_id, (observation #>> '{payload,native_id}'), position DESC)
+    WHERE observation #>> '{payload,kind}' = 'mutation'
+      AND observation #>> '{payload,change}' = 'delete';
+
+CREATE INDEX journal_state_by_identity
+    ON journal_events (source_id, (observation #>> '{payload,native_id}'), position)
+    WHERE observation #>> '{payload,kind}' IN ('mutation', 'state_observed');
+
+CREATE INDEX journal_capture_gaps
+    ON journal_events (source_id, position)
+    WHERE observation #>> '{payload,kind}' = 'capture_gap';
+
+CREATE UNIQUE INDEX journal_native_write_positions
+    ON journal_events (
+        source_id,
+        (observation #>> '{payload,native_id}'),
+        ((observation #>> '{payload,native_write,position}')::numeric)
+    )
+    WHERE observation #> '{payload,native_write}' IS NOT NULL;
 
 CREATE TABLE memory_versions (
     source_id text NOT NULL,
@@ -33,3 +83,83 @@ CREATE TABLE memory_versions (
 
 CREATE INDEX memory_versions_by_native_id
     ON memory_versions (source_id, native_id, version_id);
+
+CREATE TABLE content_objects (
+    content_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    byte_length bigint NOT NULL,
+    chunk_count bigint NOT NULL CHECK (chunk_count BETWEEN 1 AND 4294967295),
+    sha256 text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+    source_complete boolean NOT NULL,
+    received_chunks bigint NOT NULL DEFAULT 0 CHECK (received_chunks >= 0),
+    received_bytes bigint NOT NULL DEFAULT 0 CHECK (received_bytes >= 0),
+    verified boolean NOT NULL DEFAULT false,
+    CHECK (byte_length BETWEEN chunk_count AND chunk_count * 8192),
+    CHECK (received_chunks <= chunk_count AND received_bytes <= byte_length),
+    CHECK (NOT verified OR (received_chunks = chunk_count AND received_bytes = byte_length))
+);
+
+CREATE TABLE content_refs (
+    source_id text NOT NULL,
+    event_id text NOT NULL,
+    field text NOT NULL CHECK (field IN (
+        'task_output', 'model_context', 'extraction_new_messages',
+        'extraction_recent_messages', 'extraction_existing_memories', 'extraction_response'
+    )),
+    content_id bigint NOT NULL UNIQUE REFERENCES content_objects (content_id),
+    PRIMARY KEY (source_id, event_id, field),
+    FOREIGN KEY (source_id, event_id) REFERENCES journal_events (source_id, event_id)
+);
+
+CREATE TABLE content_chunks (
+    content_id bigint NOT NULL REFERENCES content_objects (content_id),
+    chunk_index bigint NOT NULL CHECK (chunk_index BETWEEN 0 AND 4294967294),
+    bytes bytea NOT NULL CHECK (octet_length(bytes) BETWEEN 1 AND 8192),
+    PRIMARY KEY (content_id, chunk_index)
+);
+
+-- Resolve original recall positions without filling unknowns from current state.
+CREATE FUNCTION resolve_recall_slots(recall_source text, hits jsonb, knowledge_boundary bigint)
+RETURNS TABLE (ordinality bigint, native_id text, body text, version_id text)
+LANGUAGE sql STABLE
+AS $$
+    SELECT hit.ordinality, hit.value ->> 'native_id', hit.value ->> 'text', version.version_id
+      FROM jsonb_array_elements(hits) WITH ORDINALITY AS hit(value, ordinality)
+      LEFT JOIN journal_events capture
+        ON capture.source_id = recall_source
+       AND capture.event_id = hit.value ->> 'mutation_event_id'
+       AND capture.observation #>> '{payload,kind}' = 'mutation'
+      LEFT JOIN memory_versions version
+        ON version.source_id = capture.source_id
+       AND version.position = capture.position
+       AND version.native_id = hit.value ->> 'native_id'
+       AND version.body = hit.value ->> 'text'
+       AND (knowledge_boundary IS NULL OR version.position <= knowledge_boundary)
+$$;
+
+CREATE VIEW verified_version_transitions AS
+SELECT later.source_id, later.position, earlier.observed_version_id AS previous_version_id
+  FROM journal_events later
+  JOIN journal_events earlier
+    ON earlier.source_id = later.source_id
+   AND earlier.event_id = later.observation #>> '{payload,native_write,previous,event_id}'
+   AND earlier.observation #>> '{payload,native_id}' = later.observation #>> '{payload,native_id}'
+   AND earlier.observation #>> '{payload,native_write,native_scope}'
+       = later.observation #>> '{payload,native_write,native_scope}'
+   AND earlier.observation #>> '{payload,native_write,scope_lifecycle}'
+       = later.observation #>> '{payload,native_write,scope_lifecycle}'
+   AND earlier.observation #>> '{payload,native_write,position}'
+       = later.observation #>> '{payload,native_write,previous,position}'
+   AND earlier.observation #>> '{payload,text}'
+       = later.observation #>> '{payload,native_write,previous,text}'
+ WHERE later.observation #> '{payload,native_write,previous}' IS NOT NULL
+   AND NOT EXISTS (
+       SELECT 1
+         FROM journal_events intervening
+        WHERE intervening.source_id = later.source_id
+          AND intervening.observation #>> '{payload,native_id}' = later.observation #>> '{payload,native_id}'
+          AND intervening.observation #> '{payload,native_write}' IS NOT NULL
+          AND (intervening.observation #>> '{payload,native_write,position}')::numeric
+              > (earlier.observation #>> '{payload,native_write,position}')::numeric
+          AND (intervening.observation #>> '{payload,native_write,position}')::numeric
+              < (later.observation #>> '{payload,native_write,position}')::numeric
+   );

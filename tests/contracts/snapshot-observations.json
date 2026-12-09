@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "events": [
+    {
+      "event_id": "446aed3d-606d-4e8b-a0df-c1e45765f901",
+      "session_id": null,
+      "payload": {
+        "kind": "state_observed",
+        "native_id": "snapshot-region",
+        "text": "The verified region is west.",
+        "snapshot": {
+          "native_scope": "deployment-region",
+          "scope_lifecycle": "fefff5a2-e11a-47b0-b06c-7e56da8bbc96",
+          "captured_at": "2026-01-02T12:00:00Z",
+          "through": "0",
+          "through_event": null,
+          "artifacts": [
+            {
+              "name": "native.archive",
+              "byte_length": "3",
+              "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

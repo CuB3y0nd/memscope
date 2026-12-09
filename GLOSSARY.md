@@ -64,6 +64,10 @@ The latest state that the **Memory Journal** can establish for a **Memory Key**.
 
 Memory content or metadata captured at an actual operation, with an identity or version when the evidence establishes one. A **Recall Hit** can contain a memory observation whose version is unknown.
 
+**Operation**
+
+An observed call at a **Target** boundary with its available inputs, outcome, and returned evidence. A separate **Mutation** establishes a confirmed memory change associated with that call.
+
 **Mutation**
 
 A change to native memory whose commit is confirmed. The affected identities and the before and after states can have different levels of **Coverage**.
@@ -118,6 +122,18 @@ The evidence available within a declared scope, such as a source, run, time rang
 
 The committed **Memory Journal** position that bounds what could be known from the Journal when evaluating a subject. Native occurrence time and business fact effective time describe separate aspects of the same investigation.
 
+**Native Record Time**
+
+A creation or modification time reported by a memory backend for a particular native record. An observed version preserves the time reported at its observation boundary.
+
+**Effective Time**
+
+The time or interval for which a business fact or rule applies under an independent **Memory Specification**.
+
+**Source Session Time**
+
+The time the source records for an original conversation session. During historical replay it can anchor relative expressions in that session.
+
 **Current Applicability**
 
 Whether a historical **Check Result** or **Experiment Result** still supports a claim about a current state, given the applicable rules, configuration, and other dependencies.
@@ -141,6 +157,22 @@ A published or frozen collection of tasks and independent evaluation criteria. O
 **Benchmark Replay**
 
 An actual execution of a **Benchmark** task and its permitted history prefix on the **Reference Target**. Its evidence describes that execution within its **Coverage**.
+
+**Memory Failure**
+
+An independently confirmed violation of expected memory integrity, state evolution, utilization, or behavior across successive feedback and memory changes. A run can contain several faults and can have a correct task answer.
+
+**Memory Debugging Case Suite**
+
+The development and evaluation index that binds allowed source cases to actual executions, independent outcomes, and evidence-backed fault annotations. It uses a **Fault Localization Set** of known faults and a **Detection & Repair Set** of prospectively frozen scenarios.
+
+**Fault Localization Set**
+
+Original recorded executions with independently known faults. Acceptable observable causes determine which faults can be scored for localization.
+
+**Detection & Repair Set**
+
+Prospectively frozen scenarios for evaluating discovery, false positives, repair, and preservation of normal behavior. Retains normal and non-memory controls, unknown outcomes, and incomplete executions.
 
 **Independent Evaluation**
 

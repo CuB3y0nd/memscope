@@ -11,39 +11,57 @@ export function MemoryCard({
 }) {
   return (
     <article className="entry">
-      <div className="entry-heading">
-        <strong>Observed memory</strong>
-        <span className="source">{item.source_id}</span>
-      </div>
+      {detail && <h2>Recorded memory</h2>}
       <p className="memory-text">{item.text}</p>
-      <dl className="evidence">
-        <div>
-          <dt>Version</dt>
-          <dd>
-            {detail ? (
-              <code>{item.version_id}</code>
-            ) : (
-              <VersionLink id={item.version_id}>
-                Open version <code>{item.version_id}</code>
+      {detail ? (
+        <>
+          <EventLink source={item.source_id} id={item.captured_by}>
+            View capture event
+          </EventLink>
+          {item.previous_version_id && (
+            <p className="mt-2">
+              <VersionLink id={item.previous_version_id}>
+                View previous version
               </VersionLink>
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt>Native ID</dt>
-          <dd>
-            <code>{item.native_id}</code>
-          </dd>
-        </div>
-        <div>
-          <dt>Captured by</dt>
-          <dd>
-            <EventLink source={item.source_id} id={item.captured_by}>
-              Open write event
-            </EventLink>
-          </dd>
-        </div>
-      </dl>
+            </p>
+          )}
+          {item.native_times && (
+            <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
+              {item.native_times.created_at && (
+                <div>
+                  <dt>Native creation time</dt>
+                  <dd>{item.native_times.created_at}</dd>
+                </div>
+              )}
+              {item.native_times.updated_at && (
+                <div>
+                  <dt>Native modification time</dt>
+                  <dd>{item.native_times.updated_at}</dd>
+                </div>
+              )}
+            </dl>
+          )}
+          <details className="mt-4 border-t border-rule pt-2 text-sm text-muted">
+            <summary className="cursor-pointer">Memory details</summary>
+            <dl className="details-grid">
+              <div>
+                <dt>Source</dt>
+                <dd>{item.source_id}</dd>
+              </div>
+              <div>
+                <dt>Version</dt>
+                <dd>{item.version_id}</dd>
+              </div>
+              <div>
+                <dt>Native ID</dt>
+                <dd>{item.native_id}</dd>
+              </div>
+            </dl>
+          </details>
+        </>
+      ) : (
+        <VersionLink id={item.version_id}>View memory</VersionLink>
+      )}
     </article>
   );
 }

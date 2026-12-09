@@ -1,63 +1,129 @@
-# Benchmark workloads and evaluation
+# Replay a pinned memory workload
 
-Use published histories to produce native Mem0 evidence. Use independently held labels to evaluate the recorded run. The benchmark code lives in the development and evaluation layer.
-
-| Input | Role | Locked selection |
-| --- | --- | --- |
-| LongMemEval cleaned Oracle | Fast development and capture smoke | Six smoke tasks and 12 development tasks in total |
-| LongMemEval cleaned S | Formal long histories with distractors | Six histories disjoint from the pinned Oracle selection |
-| LoCoMo | Second original conversation format on the same Mem0 Target | Two questions each in separate development and evaluation conversations |
-| MemTraceBench | Planned offline attribution on original executions | Freeze at least 12 independent traces after evidence review |
-
-[LongMemEval dataset](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned) · [LoCoMo repository](https://github.com/snap-research/LoCoMo) · [MemTraceBench dataset](https://huggingface.co/datasets/zjunlp/MemTraceBench)
+Use the HaluMem-Medium development manifest to run an original conversation prefix through Mem0. The manifest pins one cross-session smoke task. Assess memory evidence independently from answer quality. [Development roadmap](../docs/roadmap.md) · [Benchmark evidence policy](../docs/benchmark-evaluation.md)
 
 ## Get the pinned files
 
-Save the files you need under the ignored local `benchmarks/data/` directory. You can use another location with `--dataset PATH`. The launcher verifies the file size and SHA-256 from its manifest.
+Download the pinned HaluMem-Medium source to the ignored `benchmarks/data/` directory. Review the publisher's CC BY-NC-ND 4.0 terms before using the data. Keep the original download, prepared cases, private labels, and local run results in the checkout's ignored paths. [Publisher dataset card](https://huggingface.co/datasets/IAAR-Shanghai/HaluMem) · [Source pin and task selector](manifests/dev-halumem.json)
 
-- [LongMemEval Oracle](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/98d7416c24c778c2fee6e6f3006e7a073259d48f/longmemeval_oracle.json) uses the MIT-licensed cleaned revision.
-- [LongMemEval S](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/98d7416c24c778c2fee6e6f3006e7a073259d48f/longmemeval_s_cleaned.json) uses the same revision. Loaders preserve all allowed sessions in the declared time prefix, including distractors.
-- [LoCoMo text source](https://raw.githubusercontent.com/snap-research/locomo/3eb6f2c585f5e1699204e3c3bdf7adc5c28cb376/data/locomo10.json) uses the publisher's pinned CC BY-NC 4.0 terms. Use it for permitted noncommercial evaluation and give attribution. The Target receives original dialogue text, original times, and both speaker names. It uses a fixed speaker-prefixed text mapping at Mem0 ingestion. This profile measures text QA. [LoCoMo license](https://github.com/snap-research/locomo/blob/3eb6f2c585f5e1699204e3c3bdf7adc5c28cb376/LICENSE.txt)
+```sh
+mkdir -p benchmarks/data
+curl --fail --location \
+  --output benchmarks/data/HaluMem-Medium.jsonl \
+  'https://huggingface.co/datasets/IAAR-Shanghai/HaluMem/resolve/cb04336aa1b732d4b24f5186c552456b4099806e/HaluMem-Medium.jsonl'
+```
 
-The manifests freeze selections by original source before execution. Keep an Oracle task and its S variant in the same split. Group known overlapping histories across datasets. Keep every question from a LoCoMo conversation in one split. The checked selections are in `benchmarks/manifests`.
+The launcher checks the file size and SHA-256. The loader selects the original consecutive session prefix through the question's session and preserves source text, roles, and session times. The pinned task's question has no separate source timestamp. The prepared input uses opaque identifiers. The source selectors and hidden memory and answer annotations stay on the trusted side.
 
 ## Prepare a split or run a task
 
-Run from the repository root. The default task is the first in the supplied manifest. Use `--task KEY` to pick another pinned task. For LoCoMo, the key joins the original conversation ID and zero-based QA index, as in `conv-30#0`.
+From the repository root, prepare the pinned case in a new output directory. This step checks the source file and exports the input without running the model.
+
+```sh
+mkdir -p benchmarks/results
+uv run --no-project --no-env-file python -m benchmarks.run \
+  --manifest benchmarks/manifests/dev-halumem.json \
+  --prepare benchmarks/results/prepared-halumem
+```
+
+The case directory contains executable `input.json` and a separate `provenance.json`. The preparation also writes the matching labels under `evaluation/`. Mount only `input.json` into a Target. Keep the full preparation directory private.
+
+To run the case, first start local Ollama with the pinned models. The launcher starts the reference Target and disposable storage. [Setup and Workbench inspection](../examples/reference-agent/README.md)
 
 ```sh
 uv run --no-project --no-env-file python -m benchmarks.run \
-  --manifest benchmarks/manifests/dev-smoke.json --backend mem0
-
-uv run --no-project --no-env-file python -m benchmarks.run \
-  --manifest benchmarks/manifests/dev-locomo.json --backend mem0
+  --manifest benchmarks/manifests/dev-halumem.json --backend mem0 \
+  --trace-output benchmarks/results/halumem-trace.json \
+  --evaluation-output benchmarks/results/halumem-evaluation
 ```
 
-To normalize a frozen split and review its provenance without model calls, use a fresh output directory.
+For a shared reproduction, publish the manifest or permitted source selector, tested code and model configuration, and independent evaluation method. Keep the actual Journal export, source mapping, labels, and run identifiers with the local evidence under `benchmarks/results/`. Use fresh output paths for subsequent runs.
+
+The QA review command binds the independent label to the trace and reports a pending judgment. Record the assessment method, version, and uncertainty on the evaluator side.
 
 ```sh
-uv run --no-project --no-env-file python -m benchmarks.run \
-  --manifest benchmarks/manifests/eval-long-history.json --prepare OUTPUT_DIR
+uv run --no-project --no-env-file python -m benchmarks.evaluators.qa \
+  benchmarks/results/halumem-trace.json benchmarks/results/halumem-evaluation
 ```
 
-The launcher mounts one task input and a writable output directory in the reference container. The input contains the allowed history prefix and question, with opaque identifiers. Raw inputs, source mappings, and evaluation labels stay on the host. The pinned development Target connects to local Qdrant, Ollama, and Journal ingestion. [Runtime setup and inspection](../examples/conversation-agent/README.md)
+### Prepare the STALE development workload
 
-To prepare material for an independent review of an actual run, supply `--evaluation-output EVALUATOR_DIR --trace-output TRACE_JSON` at execution. Keep both outputs under `benchmarks/results/` or outside the repository. Run the review command in the separate evaluator environment.
+Download the pinned STALE data. The publisher releases the dataset under CC BY 4.0 and includes an MIT notice for the LongMemEval-derived distractor dialogues. [Publisher dataset card](https://huggingface.co/datasets/STALEproj/STALE) · [Development manifest](manifests/dev-stale.json)
 
 ```sh
-uv run --no-project --no-env-file python -m benchmarks.evaluators.qa TRACE_JSON EVALUATOR_DIR
+mkdir -p benchmarks/data benchmarks/results
+curl --fail --location \
+  --output benchmarks/data/T1_T2_400_FULL.json \
+  'https://huggingface.co/datasets/STALEproj/STALE/resolve/617c51dc200b5ab09970834144c7e51c77959af0/T1_T2_400_FULL.json'
+uv run --no-project --no-env-file python -m benchmarks.run \
+  --manifest benchmarks/manifests/dev-stale.json \
+  --prepare benchmarks/results/prepared-stale
 ```
 
-The command binds the original criteria to the recorded task and reports a pending review. An independent assessment records its method, version, and uncertainty. A deterministic task assertion requires a separately verified rule and enough evidence to decide it.
+The manifest pins one scenario and two original probes. The first asks about the current state. The second asks the model to act on an earlier premise. This reduced development variant keeps the first 31 of 50 sessions in publisher order, including the observations in zero-based sessions 5 and 30 and all intervening turns. The annotated fact positions informed the cutoff just after the newer observation. That choice favors access to the newer fact relative to the full history with its remaining 19 sessions. The publisher supplies no separate probe timestamp or single reference answer. Each prepared input contains one original probe and its permitted history. The source selectors, annotated observations, indices, and explanation are held in the private provenance and evaluation files. Evaluate the probe against its context and keep an uncertain conclusion when the observations do not settle the current state. This preparation qualifies the input boundary for development. Official full-history evaluation has a separate scope and procedure. [Publisher evaluation design](https://github.com/icedreamc/STALE/tree/main/STALE)
+
+For live qualification, admit 31 native session additions and one probe per independently writable attempt, with up to 2,100 seconds of Target runtime per probe. A 900-second trial covered 19 sessions when Ollama partly placed extraction on the CPU. The observed upper-tail interval between completed requests was about 65 seconds, which motivates a 35-minute cap for the same development profile. Keep the model, context window, and input fixed when checking this budget. Reuse a quiescent baseline once its restore and isolation are verified. Independent ingestion is suitable when both attempts fit the budget. Trace the relevant observations through writes, ordered recall, and actual model context. Stop on a failed restore, exhausted budget, or insufficient Coverage, and report the blocked boundary. [Delivery milestones](../docs/roadmap.md#delivery-milestones)
+
+Pass `--journal-output` with a new local file for a batch replay. The launcher uses a disposable Journal and exports its committed events before teardown, including when the Target times out. Use `--trace-output` and `--evaluation-output` to keep the Target trace and independently held labels in separate paths. A missing trace can leave the exported Run empty while committed events remain available. [Replay and evidence export](../examples/reference-agent/README.md#export-evidence-in-batch-mode)
 
 ## Interpret the evidence
 
-Before the replay, record the selected task, original turns, required facts and their time qualifiers, and the native recall limit. Save the Journal evidence while the replay is running and perform the review separately from the Target. [Export the Journal](../examples/conversation-agent/README.md#verify-a-saved-trace)
+Before the replay, record the selected task, original turns, required facts and their time qualifiers, and the native recall limit. Save the Journal evidence while the replay is running and perform the review separately from the Target. [Export the Journal](../examples/reference-agent/README.md#verify-a-saved-trace)
 
 1. Compare the original turns with the confirmed writes from the corresponding source sessions.
 2. Check each required fact against the native recall slots and the fragment actually sent in the model request.
 3. Check the output contract and assess the answer against the independently held reference. Record the method, version, and uncertainty. Mark a judgment inconclusive when its required evidence is unavailable.
 
-Use Oracle for fast feedback on relevant sessions. S supplies the harder distractor setting. A task answer and a historical fault location are distinct claims. Use MemTraceBench annotations only for the executions they describe. A new native replay gets its own evidence and evaluation. Keep controlled CRUD, scope, retry, and deletion tests separate from natural workload statistics.
+Assign a scoped outcome from the actual recorded evidence, and report a separate answer assessment. File confirmed faults by category in the ignored local case index. Keep controlled CRUD, scope, retry, and deletion tests separate from natural workload statistics. [Case classification](../docs/benchmark-evaluation.md#classify-the-recorded-result) · [Case index and categories](../docs/benchmark-evaluation.md#record-a-reviewed-case)
 
-Verify use terms, evidence availability, and native execution conditions before enabling external safety benchmarks. Track MemSecBench, MemPoison, and PersistBench in feasibility work. Evaluate normal-task preservation alongside a candidate repair. [Development status](../docs/development.md)
+### Review extraction evidence
+
+Before running a pinned task, use the original dataset to write one private criterion containing `source_locator` and `fact`. The locator identifies the original turn. Include any speaker, time, or condition needed for the fact to be correct. Keep the criterion with the evaluator's files.
+
+Save the replay trace and the Journal export from the same run. Run the review on the evaluator side with a private output location. [Save the trace and Journal export](../examples/reference-agent/README.md#verify-a-saved-trace)
+
+```sh
+umask 077
+uv run --no-project --no-env-file python -m benchmarks.evaluators.extraction_review \
+  TRACE_JSON JOURNAL_JSON CRITERION_JSON > REVIEW_JSON
+```
+
+Read `new_messages`, `response`, and `confirmed_writes` in the report. If you can verify the entire fact in the new messages, submit the corresponding review decision by rerunning the command with one of these options.
+
+- Use `--omitted` if the complete extraction reply leaves out the fact or a necessary qualifier. The report requires the reference ingestion mode of one add per prepared session, a single observed extraction, and confirmed delivery before recording an extraction omission.
+- Use `--candidate INDEX` for each record that supports the fact and its qualifiers. Repeat the option when several schema-valid candidates together support the fact. Use zero-based record IDs from the reply. The report requires each exact candidate text to appear in a confirmed write for the same source, session, and operation.
+
+Incomplete evidence or a candidate without a matching write leaves the finding inconclusive. The report records schema validity separately and links a reviewed result to the extraction event and any matching versions. This checks one fact and one session at a time.
+
+### Follow a reviewed fact through recall
+
+Use the same private criterion, replay trace, Journal export, and candidate IDs as in the extraction review. Supply a direct Reference Target replay with qualified recall capture. The review reads saved evidence and adds no calls to the Target.
+
+```sh
+umask 077
+uv run --no-project --no-env-file python -m benchmarks.evaluators.recall_review \
+  TRACE_JSON JOURNAL_JSON CRITERION_JSON --candidate 0 --candidate 1 > REVIEW_JSON
+```
+
+The report maps each candidate to its confirmed versions and the zero-based positions that returned them. It records the submitted position after the serialized memory field, original context event, and verified recall reference agree. Repeated hits retain their distinct positions.
+
+| Finding | Evidence |
+| --- | --- |
+| `not_recalled` | A complete recorded recall has no matching version for at least one required candidate. |
+| `not_submitted` | Every required candidate has a version in recall, and the single verified submitted fragment leaves at least one candidate unused. |
+| `submitted` | The verified submitted version covers all reviewed candidates. |
+| `inconclusive` | The available evidence cannot establish the required path. Examples include a capture gap, an unresolved slot that may hold a required version, and multiple model requests. |
+
+These findings describe the selected historical versions. Semantically equivalent text in other records and answer correctness require separate review.
+
+## Compare Target configurations
+
+Use direct question answering as the control for a tool-enabled run. Freeze the eligible questions, original history prefixes, model, Mem0 configuration, retrieval policy, and independent scoring before comparison. Declare tool availability, authorization, and call limits as part of the tool-enabled Target configuration. Keep Benchmark sessions and questions verbatim. Report answer correctness separately from evidence of what Mem0 stored and recalled, what reached the model, and what the Worker actually did. Keep the results from each configuration separate from the official benchmark baseline. [Reference Agent design](../docs/reference-agent.md)
+
+## Measure model feasibility
+
+Freeze a separate development cohort before evaluating a model change. Keep independently verified facts and qualifiers on the evaluator side. Pin the model digests, native configuration, request settings, allowed history boundary, attempt limits, and evaluation method. Record eligible, attempted, completed, assessable, and missing cases for each measure. The pinned smoke manifest verifies one execution path. Use the cohort and the published acceptance thresholds for aggregate qualification. [Feasibility gates](../docs/roadmap.md#feasibility-gates)
+
+1. Run the native extraction probe for each case. Check the response shape, completion reason, required facts and qualifiers, and associated confirmed writes. [Extract and inspect](../tests/integration/backends/mem0/README.md#inspect-a-benchmark-extraction)
+2. Run fresh native replays to verify the required evidence in the declared top-k recall. Compare those hits with what the model actually receives.
+3. Assess the Target's response shape and answer correctness separately. Use an isolated complete-context control to assess model behavior when independently verified evidence reaches the request.

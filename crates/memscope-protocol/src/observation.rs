@@ -1,4 +1,11 @@
+//! Captured evidence shared by the SDK and Journal.
+
 use serde::{Deserialize, Serialize};
+
+use crate::{
+    CapturedText, ContentRecord, ExtractionInputs, NativeWrite, OperationName, OperationStatus,
+    SnapshotBasis, TaskAuthentication,
+};
 
 /// A bounded batch from a registered observation source.
 #[derive(Debug, Deserialize, Serialize)]
@@ -8,6 +15,9 @@ pub struct EventBatch {
     pub schema_version: u32,
     /// Observations in capture order within this batch.
     pub events: Vec<Observation>,
+    /// Declarations for these observations, or chunks in a content-only batch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contents: Vec<ContentRecord>,
 }
 
 /// A frozen observation, which can be retried with the same identity and payload.
@@ -18,6 +28,12 @@ pub struct Observation {
     pub event_id: String,
     /// Native session associated with the operation, when known.
     pub session_id: Option<String>,
+    /// Source-local identity of the observed native operation, when established.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operation_id: Option<String>,
+    /// Identity evidence from the authenticated task entry, when authorized and available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub authentication: Option<TaskAuthentication>,
     /// Evidence captured at the existing operation boundary.
     pub payload: ObservationEvent,
 }
@@ -26,15 +42,48 @@ pub struct Observation {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ObservationEvent {
-    /// A confirmed native write and its observed text.
+    /// Operation evidence captured before confirmed storage changes.
+    Operation {
+        /// The observed operation's meaning.
+        name: OperationName,
+        /// The outcome of the observed call.
+        status: OperationStatus,
+        /// The actual inputs by their role in extraction.
+        inputs: ExtractionInputs,
+        /// The returned candidate evidence, when captured.
+        output: CapturedText,
+    },
+    /// A confirmed native write or deletion.
     Mutation {
         /// Native memory identity in the reporting source.
         native_id: String,
-        /// Frozen text of the observed write.
+        /// The kind of confirmed change. Existing writes use the default.
+        #[serde(default, skip_serializing_if = "MutationKind::is_write")]
+        change: MutationKind,
+        /// Frozen text when the operation confirmed a write.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        /// Record timestamps reported by the backend at this write, when available.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        native_times: Option<NativeRecordTimes>,
+        /// Native commit evidence from a registered write scope.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        native_write: Option<NativeWrite>,
+    },
+    /// A positive state observation from an approved native snapshot.
+    StateObserved {
+        /// Record identity within the snapshot's native scope lifecycle.
+        native_id: String,
+        /// Exact state read from the authorized snapshot.
         text: String,
+        /// Proof of the bounded snapshot scope and time.
+        snapshot: SnapshotBasis,
     },
     /// Results returned by one native search.
     Retrieval {
+        /// The task propagated from its execution boundary, when known.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        run_id: Option<String>,
         /// Query supplied to the native backend.
         query: String,
         /// Hits in their original returned order, including duplicates.
@@ -45,32 +94,85 @@ pub enum ObservationEvent {
         /// Count of observations lost by the producer.
         dropped: u32,
     },
+    /// Input observed at the application's task entry.
+    TaskStarted {
+        /// Task identity within the Target execution scope.
+        run_id: String,
+        /// Authorized input captured at entry, or its missing-evidence status.
+        input: CapturedText,
+    },
     /// Context observed in a serialized request sent by a task.
     ContextUse {
-        /// Source-local task identity.
+        /// Task identity within the Target execution scope.
         run_id: String,
         /// Exact context observed at the model client, when captured.
         fragment: Option<String>,
         /// Recall slot reported by the producer, pending Journal verification.
         retrieval: Option<RecallSlot>,
     },
-    /// Structured output captured at the task result boundary.
+    /// Outcome and any output observed at the task termination boundary.
     TaskResult {
-        /// Source-local task identity.
+        /// Task identity within the Target execution scope.
         run_id: String,
-        /// Model identifier captured by the producer.
-        model: String,
-        /// Structured output observed in the response.
-        output: TaskOutput,
+        /// How the application observed the task end.
+        outcome: TaskOutcome,
+        /// Model identifier, when observed at the result boundary.
+        model: Option<String>,
+        /// Structured output captured at that boundary, if available.
+        output: Option<TaskOutput>,
     },
 }
 
+/// The observed effect of a native mutation.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MutationKind {
+    /// The backend confirmed a write.
+    #[default]
+    Write,
+    /// The backend confirmed removal of the identified record.
+    Delete,
+}
+
+impl MutationKind {
+    /// Omit the default mutation kind on the wire so existing write fixtures remain valid.
+    fn is_write(&self) -> bool {
+        *self == Self::Write
+    }
+}
+
+/// Observed termination of an application task.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskOutcome {
+    /// The task ended normally. Correctness is assessed independently.
+    Completed,
+    /// The task ended with an observed failure.
+    Failed,
+    /// The task ended after observed cancellation.
+    Cancelled,
+}
+
+/// Reported times for the native record observed in one write.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativeRecordTimes {
+    /// Native creation time in ISO 8601 format with a UTC offset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    /// Native last modification time in ISO 8601 format with a UTC offset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+}
+
 impl ObservationEvent {
-    /// Returns the task linked to a context or result observation.
+    /// Returns the task linked to an execution observation.
     #[must_use]
-    pub fn run_id(&self) -> Option<&str> {
+    pub fn execution_run_id(&self) -> Option<&str> {
         match self {
-            Self::ContextUse { run_id, .. } | Self::TaskResult { run_id, .. } => Some(run_id),
+            Self::TaskStarted { run_id, .. }
+            | Self::ContextUse { run_id, .. }
+            | Self::TaskResult { run_id, .. } => Some(run_id),
             _ => None,
         }
     }
@@ -80,6 +182,8 @@ impl ObservationEvent {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecallSlot {
+    /// Registered Backend Adapter source that reported the retrieval.
+    pub source_id: String,
     /// Source-local retrieval event UUID.
     pub event_id: String,
     /// Zero-based position in the original native response.

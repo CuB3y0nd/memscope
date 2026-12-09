@@ -7,7 +7,10 @@
       "payload": {
         "kind": "mutation",
         "native_id": "deployment-region",
-        "text": "The deployment uses the west region."
+        "text": "The deployment uses the west region.",
+        "native_times": {
+          "created_at": "2026-03-09T19:00:00.123456+00:00"
+        }
       }
     },
     {
@@ -15,6 +18,7 @@
       "session_id": "question-session",
       "payload": {
         "kind": "retrieval",
+        "run_id": "c67d442b-ad05-4495-95a5-05f1cc08b83a",
         "query": "Which region does the deployment use?",
         "hits": [
           {

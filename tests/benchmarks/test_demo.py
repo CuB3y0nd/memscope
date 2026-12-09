@@ -1,9 +1,12 @@
 """Verify replay launcher behavior with controlled service commands."""
 
 import json
+import os
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -14,18 +17,56 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.fixture
 def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Run the repository launcher with disposable stand-ins for its services."""
-    launcher = tmp_path / "examples/conversation-agent/demo.sh"
+    launcher = tmp_path / "examples/reference-agent/demo.sh"
     launcher.parent.mkdir(parents=True)
     shutil.copy2(ROOT / launcher.relative_to(tmp_path), launcher)
+    for relative in ("tools/provision_capture.py", "memory-profile.json"):
+        destination = launcher.parent / relative
+        destination.parent.mkdir(exist_ok=True)
+        shutil.copy2(ROOT / destination.relative_to(tmp_path), destination)
     (launcher.parent / "model-profile.json").write_text(
-        '{"answer": {"tag": "fixture", "digest": "fixture-digest"}}', encoding="utf-8"
+        '{"answer": {"tag": "fixture", "digest": "fixture-digest"}}',
+        encoding="utf-8",
+    )
+    (launcher.parent / "tools/export_journal.py").write_text(
+        """import os
+import sys
+from pathlib import Path
+
+config, trace, output = map(Path, sys.argv[1:4])
+assert sys.argv[4:] == ['--port', '5700']
+assert config.is_file()
+assert os.environ['MEMSCOPE_READ_TOKEN']
+assert not (Path(os.environ['TEST_DIRECTORY']) / 'cleanup-started').exists()
+assert trace.is_file() == bool(os.environ['TEST_TRACE'])
+if os.environ.get('TEST_WAIT_STATUS'):
+    assert (Path(os.environ['TEST_DIRECTORY']) / 'target-stopped').exists()
+with output.open('x') as evidence:
+    evidence.write('saved Journal')
+""",
+        encoding="utf-8",
+    )
+    (launcher.parent / "tools/serve_worker.py").write_text(
+        """import signal
+import socket
+import sys
+
+with socket.socket(socket.AF_UNIX) as endpoint:
+    endpoint.bind(sys.argv[1])
+    signal.pause()
+""",
+        encoding="utf-8",
     )
 
     commands = tmp_path / "bin"
     commands.mkdir()
+    real_timeout = shutil.which("timeout")
+    assert real_timeout is not None
 
     def executable(path: Path, body: str) -> None:
-        path.write_text("#!/usr/bin/env bash\nset -eu\n" + body, encoding="utf-8")
+        path.write_text(
+            "#!/usr/bin/env bash\nset -eu\n" + body, encoding="utf-8"
+        )
         path.chmod(0o755)
 
     for name in ("cargo", "pnpm", "tar"):
@@ -44,15 +85,49 @@ esac
     *" config "*) printf '%s\n' '{"x-demo":{"port":5700,"ollama_url":"http://127.0.0.1:11434"}}' ;;
     *" port postgres "*) printf '%s\n' '127.0.0.1:55432' ;;
     *" port qdrant "*) printf '%s\n' '127.0.0.1:56333' ;;
-    *" build --iidfile "*) printf '%s\n' 'fixture-image' > "$3" ;;
-    *" down --volumes "*) touch "$TEST_DIRECTORY/cleaned-up"; exit "$TEST_COMPOSE_DOWN_STATUS" ;;
+    *" build --iidfile "*)
+        case " $* " in
+            *" --force-rm "*) printf '%s\n' 'fixture-image' > "$3" ;;
+            *) exit 3 ;;
+        esac
+        ;;
+    *" run --detach --init "*) exec simulate-target "$@" ;;
+    *" wait "*)
+        touch "$TEST_DIRECTORY/target-finished"
+        printf '%s\n' "$TEST_TARGET_STATUS"
+        ;;
+    *" stop --timeout 3 "*) touch "$TEST_DIRECTORY/target-stopped" ;;
+    *" container ls --all --quiet "*) printf '%s\n' 'fixture-sandbox' ;;
+    *" container rm --force fixture-sandbox "*) exit "${TEST_WORKER_REMOVE_STATUS:-0}" ;;
+    *" down --volumes "*)
+        touch "$TEST_DIRECTORY/cleanup-started"
+        if [[ ${TEST_HOLD_CLEANUP:-} == 1 ]]; then
+            until [[ -f "$TEST_DIRECTORY/release-cleanup" ]]; do sleep 0.02; done
+        fi
+        touch "$TEST_DIRECTORY/cleaned-up"
+        exit "$TEST_COMPOSE_DOWN_STATUS"
+        ;;
 esac
 """,
     )
     executable(
-        commands / "timeout",
-        """for argument in "$@"; do
+        commands / "simulate-target",
+        """capture_mounted=
+input_mounted=
+for argument in "$@"; do
     case "$argument" in
+        type=bind,source=*,target=/opt/target/memscope-capture.json,readonly)
+            capture_path=${argument#type=bind,source=}
+            capture_path=${capture_path%,target=/opt/target/memscope-capture.json,readonly}
+            [[ -f "$capture_path" ]]
+            capture_mounted=1
+            ;;
+        type=bind,source=*,target=/input.json,readonly)
+            input_path=${argument#type=bind,source=}
+            input_path=${input_path%,target=/input.json,readonly}
+            [[ "$input_path" == "$TEST_DIRECTORY/prepared.json" ]]
+            input_mounted=1
+            ;;
         type=bind,source=*,target=/output)
             trace_dir=${argument#type=bind,source=}
             trace_dir=${trace_dir%,target=/output}
@@ -60,17 +135,41 @@ esac
                 printf '%s\n' "$TEST_TRACE" > "$trace_dir/trace.json"
             fi
             ;;
+        type=bind,source=*,target=/worker,readonly)
+            worker_dir=${argument#type=bind,source=}
+            worker_dir=${worker_dir%,target=/worker,readonly}
+            [[ -S "$worker_dir/bash.sock" ]]
+            ;;
+        type=bind,*) exit 10 ;;
     esac
 done
-touch "$TEST_DIRECTORY/target-finished"
-exit "$TEST_TARGET_STATUS"
+[[ -n "$capture_mounted" && -n "$input_mounted" ]]
 """,
     )
-    server = tmp_path / "target/debug/memscope-server"
+    executable(
+        commands / "timeout",
+        """[[ "$1" == --foreground && "$2" == --kill-after=5s ]]
+[[ "$4" == docker && "$5" == wait ]]
+if [[ ${TEST_HOLD_TARGET:-} == 1 ]]; then
+    exec "$TEST_REAL_TIMEOUT" "$1" "$2" "$3" bash -c '
+        touch "$TEST_DIRECTORY/target-running"
+        exec sleep "$1"
+    ' _ "$3"
+fi
+if [[ -n "${TEST_WAIT_STATUS:-}" ]]; then
+    exit "$TEST_WAIT_STATUS"
+fi
+exec "${@:4}"
+""",
+    )
+    server = tmp_path / "target/debug/memscope"
     server.parent.mkdir(parents=True)
     executable(
         server,
-        'while [[ ! -f "$TEST_DIRECTORY/target-finished" ]]; do sleep 0.02; done\n',
+        '[[ -r memscope-capture.json && "$*" == "serve --listen 127.0.0.1:5700 --web-dir "* ]]\n'
+        'while [[ ! -f "$TEST_DIRECTORY/release-cleanup" && '
+        '( ! -f "$TEST_DIRECTORY/target-finished" || ${TEST_HOLD_CLEANUP:-} == 1 ) ]]; '
+        "do sleep 0.02; done\n",
     )
     scratch = tmp_path / "scratch"
     scratch.mkdir()
@@ -78,7 +177,117 @@ exit "$TEST_TARGET_STATUS"
     monkeypatch.setenv("PATH", str(commands), prepend=":")
     monkeypatch.setenv("TEST_DIRECTORY", str(tmp_path))
     monkeypatch.setenv("TEST_PYTHON", sys.executable)
+    monkeypatch.setenv("TEST_REAL_TIMEOUT", real_timeout)
     return launcher
+
+
+@pytest.mark.parametrize(
+    ("target_status", "existing", "expected_status"),
+    [(0, False, 0), (124, False, 124), (0, True, 1), (124, True, 124)],
+)
+def test_journal_export_exits_without_waiting_for_preview(
+    demo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    target_status: int,
+    existing: bool,
+    expected_status: int,
+) -> None:
+    """Export Journal reads before teardown even when the Target times out."""
+    workload = tmp_path / "prepared.json"
+    workload.touch()
+    provenance = tmp_path / "provenance.json"
+    provenance.write_text("{}", encoding="utf-8")
+    destination = tmp_path / "journal.json"
+    if existing:
+        destination.write_text("earlier Journal", encoding="utf-8")
+    monkeypatch.setenv("TEST_TARGET_STATUS", "0")
+    if target_status:
+        monkeypatch.setenv("TEST_WAIT_STATUS", str(target_status))
+    monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", "0")
+    monkeypatch.setenv("TEST_TRACE", "{}" if target_status == 0 else "")
+
+    result = subprocess.run(
+        [
+            "bash",
+            str(demo),
+            str(workload),
+            str(provenance),
+            "30",
+            "direct",
+            "",
+            str(destination),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+
+    assert result.returncode == expected_status, result.stderr
+    assert destination.read_text(encoding="utf-8") == (
+        "earlier Journal" if existing else "saved Journal"
+    )
+    assert "enter this read token" not in result.stdout
+    assert (tmp_path / "cleaned-up").exists()
+
+
+@pytest.mark.parametrize(
+    ("target_status", "existing_trace", "expected_status"),
+    [(124, False, 124), (0, True, 1), (0, False, 42)],
+)
+def test_worker_cleanup_failure_preserves_batch_evidence(
+    demo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    target_status: int,
+    existing_trace: bool,
+    expected_status: int,
+) -> None:
+    """Attempt both exports before teardown even when the sandbox remains."""
+    workload = tmp_path / "prepared.json"
+    workload.touch()
+    provenance = tmp_path / "provenance.json"
+    provenance.write_text("{}", encoding="utf-8")
+    trace = tmp_path / "trace.json"
+    journal = tmp_path / "journal.json"
+    if existing_trace:
+        trace.write_text("previous trace", encoding="utf-8")
+    if target_status:
+        monkeypatch.setenv("TEST_WAIT_STATUS", str(target_status))
+    monkeypatch.setenv("TEST_TARGET_STATUS", "0")
+    monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", "0")
+    monkeypatch.setenv("TEST_WORKER_REMOVE_STATUS", "42")
+    monkeypatch.setenv(
+        "TEST_TRACE", '{"runtime": {}}' if not target_status else ""
+    )
+
+    result = subprocess.run(
+        [
+            "bash",
+            str(demo),
+            str(workload),
+            str(provenance),
+            "30",
+            "tools",
+            str(trace),
+            str(journal),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+
+    assert result.returncode == expected_status, result.stderr
+    assert journal.read_text(encoding="utf-8") == "saved Journal"
+    if existing_trace:
+        assert trace.read_text(encoding="utf-8") == "previous trace"
+    elif not target_status:
+        assert json.loads(trace.read_text(encoding="utf-8"))["workload"] == {}
+    assert "Sandbox cleanup after replay failed" in result.stderr
+    assert "Sandbox cleanup was not confirmed" in result.stderr
+    assert (tmp_path / "cleaned-up").exists()
 
 
 @pytest.mark.parametrize(
@@ -125,11 +334,20 @@ def test_trace_export_preserves_replay_outcome(
     monkeypatch.setenv("TEST_TARGET_STATUS", str(target_status))
     monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", str(cleanup_status))
     monkeypatch.setenv(
-        "TEST_TRACE", json.dumps(trace) if delivery_confirmed is not None else ""
+        "TEST_TRACE",
+        json.dumps(trace) if delivery_confirmed is not None else "",
     )
 
     result = subprocess.run(
-        ["bash", str(demo), str(workload), str(provenance), "30", str(destination)],
+        [
+            "bash",
+            str(demo),
+            str(workload),
+            str(provenance),
+            "30",
+            "direct",
+            str(destination),
+        ],
         capture_output=True,
         text=True,
         timeout=10,
@@ -140,7 +358,9 @@ def test_trace_export_preserves_replay_outcome(
     assert (tmp_path / "cleaned-up").exists()
     assert not list((tmp_path / "scratch").iterdir())
     if cleanup_status:
-        assert f"Compose cleanup failed (exit {cleanup_status})." in result.stderr
+        assert (
+            f"Compose cleanup failed (exit {cleanup_status})." in result.stderr
+        )
     if existing:
         assert destination.read_text(encoding="utf-8") == "previous trace"
     elif delivery_confirmed is None:
@@ -155,3 +375,71 @@ def test_trace_export_preserves_replay_outcome(
                 "image": "fixture-image",
             },
         }
+
+
+def _wait_for(path: Path, launcher: subprocess.Popen[str]) -> None:
+    """Wait for a test service marker or fail if the launcher exits first."""
+    deadline = time.monotonic() + 10
+    while not path.exists():
+        assert launcher.poll() is None, f"Launcher exited before {path.name}"
+        assert time.monotonic() < deadline, f"Timed out waiting for {path.name}"
+        time.sleep(0.02)
+
+
+@pytest.mark.parametrize(
+    ("signum", "target_running"),
+    [(signal.SIGINT, False), (signal.SIGINT, True), (signal.SIGTERM, True)],
+)
+def test_interrupted_launcher_waits_for_cleanup(
+    demo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    signum: signal.Signals,
+    target_running: bool,
+) -> None:
+    """Forward shutdown only once and exit after Compose teardown."""
+    workload = tmp_path / "prepared.json"
+    workload.touch()
+    provenance = tmp_path / "provenance.json"
+    provenance.touch()
+    monkeypatch.setenv("TEST_HOLD_CLEANUP", "1")
+    monkeypatch.setenv("TEST_HOLD_TARGET", "1" if target_running else "0")
+    monkeypatch.setenv("TEST_TARGET_STATUS", "0")
+    monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", "0")
+    monkeypatch.setenv("TEST_TRACE", "")
+
+    command = [
+        sys.executable,
+        "-c",
+        "import sys; from benchmarks.run import _run_launcher; "
+        "raise SystemExit(_run_launcher(sys.argv[1:]))",
+        str(demo),
+        str(workload),
+        str(provenance),
+        "5",
+        "direct",
+    ]
+    with subprocess.Popen(
+        command,
+        cwd=ROOT,
+        start_new_session=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as launcher:
+        try:
+            marker = "target-running" if target_running else "target-finished"
+            _wait_for(tmp_path / marker, launcher)
+            os.killpg(launcher.pid, signum)
+            _wait_for(tmp_path / "cleanup-started", launcher)
+            os.killpg(launcher.pid, signum)
+            with pytest.raises(subprocess.TimeoutExpired):
+                launcher.wait(timeout=0.5)
+        finally:
+            (tmp_path / "release-cleanup").touch()
+            _, stderr = launcher.communicate(timeout=10)
+
+    assert launcher.returncode == 128 + signum, stderr
+    assert "Traceback" not in stderr
+    assert (tmp_path / "cleaned-up").exists()
+    assert not list((tmp_path / "scratch").iterdir())

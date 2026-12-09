@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "events": [
+    {
+      "event_id": "f42399bd-b0d3-48bd-bee1-38cab86ee5d1",
+      "session_id": "question-session",
+      "payload": {
+        "kind": "task_started",
+        "run_id": "c67d442b-ad05-4495-95a5-05f1cc08b83a",
+        "input": {
+          "status": "available",
+          "text": "Which region does the deployment use?"
+        }
+      }
+    },
+    {
+      "event_id": "9d6baa86-5f5b-4eb2-a155-b97b2896576d",
+      "session_id": "input-omitted-session",
+      "payload": {
+        "kind": "task_started",
+        "run_id": "4a760720-2ffd-49b1-9dcc-a20a80b784c4",
+        "input": {
+          "status": "not_captured"
+        }
+      }
+    }
+  ]
+}

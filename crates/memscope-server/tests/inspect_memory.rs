@@ -7,7 +7,7 @@ use serde_json::Value;
 fn inspect_memory(source_id: &str, version_id: &str) -> Output {
     let fixture = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../tests/contracts/historical-memory.json"
+        "/tests/fixtures/historical-memory.json"
     );
     inspect_fixture(fixture, source_id, version_id)
 }
@@ -20,9 +20,10 @@ fn inspect_fixture(fixture: &str, source_id: &str, version_id: &str) -> Output {
         },
         "version_id": version_id
     });
-    Command::new(env!("CARGO_BIN_EXE_memscope-server"))
-        .arg("inspect-memory")
+    Command::new(env!("CARGO_BIN_EXE_memscope"))
+        .args(["memory", "inspect", "--fixture"])
         .arg(fixture)
+        .arg("--reference")
         .arg(reference.to_string())
         .output()
         .expect("run fixture inspector")

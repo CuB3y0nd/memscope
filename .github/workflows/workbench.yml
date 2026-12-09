@@ -38,7 +38,9 @@ jobs:
         if: steps.changes.outputs.python == 'true' || steps.changes.outputs.browser == 'true'
         with:
           version: "0.13.5"
-          cache-dependency-glob: examples/conversation-agent/uv.lock
+          cache-dependency-glob: |
+            examples/reference-agent/uv.lock
+            tests/integration/frameworks/uv.lock
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       - name: Install the pinned package manager and Rust toolchain
         if: steps.changes.outputs.browser == 'true'

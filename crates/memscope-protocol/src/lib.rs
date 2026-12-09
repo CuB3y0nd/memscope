@@ -1,14 +1,29 @@
 //! Shared types for resolved memory evidence.
 
+mod authentication;
+mod content;
+mod native_write;
 mod observation;
+mod operation;
+mod snapshot;
 
+pub use authentication::{PrincipalRef, TaskAuthentication};
+pub use content::{ContentField, ContentManifest, ContentPart, ContentRecord};
+pub use native_write::{NativeWrite, PreviousWrite};
 pub use observation::{
-    EventBatch, Observation, ObservationEvent, RecallHit, RecallSlot, TaskOutput,
+    EventBatch, MutationKind, NativeRecordTimes, Observation, ObservationEvent, RecallHit,
+    RecallSlot, TaskOutcome, TaskOutput,
 };
+pub use operation::{CapturedText, ExtractionInputs, OperationName, OperationStatus};
+pub use snapshot::{SnapshotArtifact, SnapshotBasis, SnapshotManifest};
 
 use serde::{Deserialize, Serialize};
 
 /// The identity of one observed version of a native memory record.
+///
+/// Resolve the complete reference to read historical content after later
+/// observations of the same record. Version identity is scoped to the native
+/// key, registered source, and any known reuse of that key.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct MemoryRef {
@@ -32,6 +47,10 @@ pub struct MemoryKey {
 }
 
 /// A known native record lifecycle, encoded as a canonical decimal string in JSON.
+///
+/// Canonical strings use unsigned decimal digits with no leading zero except
+/// for zero itself. The wire string preserves the full integer range across
+/// languages.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Generation(pub u64);
@@ -95,6 +114,9 @@ pub struct MemoryVersion {
     pub reference: MemoryRef,
     /// Content state at the observation boundary.
     pub content: CapturedContent,
+    /// Record times from the native evidence available at capture.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub native_times: Option<NativeRecordTimes>,
     /// Reference to the event at which the version was captured.
     pub captured_by: EventRef,
 }

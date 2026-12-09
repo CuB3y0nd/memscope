@@ -10,11 +10,13 @@ pnpm --dir web exec playwright install chromium
 
 The browser command starts the Workbench on a temporary loopback listener with a disposable PostgreSQL Journal. Rust-only, Web-only, Python-only, and Journal-only runs use the `rust`, `web`, `python`, and `journal` command arguments. Python checks use the frozen uv environment, strict mypy, and pytest. The Web build uses TypeScript 7. Its lint tooling has a separate dependency scope for the TypeScript 6 API used by the ESLint parser.
 
-CI selects checks from the full change to the tested commit. For documentation-only changes, the workflows report their check selection and skip toolchain setup and tests. Independent changes run the relevant checks. Server and Core changes also run Workbench integration. Shared contracts, deployment or CI changes, unrecognized paths, and an unavailable Git base run the full CI suite. [Check selection](scripts/ci/scope.py)
+CI selects checks from the entire pull request or push. A documentation-only change still appears in Actions. The workflows report their check selection and skip toolchain setup and tests. Adding a documentation commit to a pull request that also changes code runs the checks for the full pull request. Server and Core changes also run Workbench integration. Shared contracts, deployment or CI changes, unrecognized paths, and an unavailable Git base run the full CI suite. [Check selection](scripts/ci/scope.py)
 
-To exercise a real memory workload, run a pinned benchmark replay through Mem0, Qdrant, and Ollama. The deterministic contract fixtures cover duplicate IDs, late references, and unauthorized reads. Keep official datasets in the ignored benchmark data directory or another local location. [Run a benchmark case](examples/conversation-agent/README.md) · [Current development and dependency gates](docs/development.md)
+To exercise a real memory workload, run a pinned benchmark replay through Mem0, Qdrant, and Ollama. Choose the memory behavior and independent expectation first. The deterministic contract fixtures cover duplicate IDs, late references, and unauthorized reads. Keep downloaded datasets under `benchmarks/data/` and retained evaluation evidence under `benchmarks/results/`. Git ignores both paths. [Select and evaluate a case](docs/benchmark-evaluation.md) · [Run a supported benchmark case](examples/reference-agent/README.md)
 
-The default checks use local fixtures. Run `./scripts/check mem0` for the native controls with pinned Ollama models and disposable Qdrant and SQLite storage. Record actual results, configuration, and evidence coverage for live integration runs. [Native Mem0 checks](tests/integration/mem0/README.md)
+The default checks use local fixtures. Run `./scripts/check mem0` for the native controls with pinned Ollama models and disposable Qdrant and SQLite storage. Record actual results, configuration, and evidence coverage for live integration runs. [Native Mem0 checks](tests/integration/backends/mem0/README.md)
+
+Follow Google Python Style. Use Google-style docstrings for public interfaces and group modules by responsibility. Run `./scripts/check python-format` to format the repository's Python code and `./scripts/check python-lint` to lint it. Both use the same root Ruff configuration as CI. Run `./scripts/check python` for formatting verification, lint, strict mypy, and tests. [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html)
 
 ## Pick a task
 
@@ -22,7 +24,11 @@ Start with an unblocked GitHub issue. Use the roadmap to check which user action
 
 Match new Rust crate names and directories using `memscope-<role>` and inherit the workspace lints. For changes to the Journal or its interfaces, consult the [architecture](docs/architecture.md) and [Journal contract](docs/journal-contract.md).
 
+Document exported and nontrivial internal interfaces in English. Cover inputs, results, defaults, errors, and side effects where they affect callers. Describe evidence and authorization boundaries at the interface that enforces them. Use Rustdoc for Rust, Google-style docstrings for Python, and JSDoc for TypeScript exports. A short description is enough for a simple contract. Use the [project checks](#contribute-to-memscope) to validate documentation coverage, format, and links.
+
 Write development documentation and benchmark reports in English.
+
+When reporting benchmark results in documentation or issues, identify the tracked workload, tested configuration, and steps to reproduce the result. Keep identifiers for private runs and hashes of local reports with their evidence files.
 
 When a change affects MVP scope or release eligibility, update the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), linked issue criteria, and verification evidence together.
 
@@ -59,6 +65,10 @@ Tested with ./scripts/check python.
 
 Refs: #16
 ```
+
+## Submit a pull request
+
+Submit changes through a pull request, regardless of repository membership or permissions. Open a draft for staged work and mark it ready when it meets its acceptance criteria. The repository owner reviews the change and decides when and how to merge. Reserve exceptions to review for the repository owner's explicit decision.
 
 ## Title your pull request
 

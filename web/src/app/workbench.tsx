@@ -89,16 +89,9 @@ export function Workbench() {
       <main className="min-w-0 px-3.5 py-5 min-[651px]:px-[clamp(1rem,4vw,4rem)] min-[651px]:pt-7 min-[651px]:pb-16">
         <div className="flex items-start justify-between gap-4 border-b border-rule pb-4">
           <div>
-            <h1 className="text-[1.8rem] leading-tight font-bold tracking-[-0.045em] min-[651px]:text-[2.15rem]">
+            <h1 className="text-2xl leading-tight font-bold tracking-tight min-[651px]:text-3xl">
               {title}
             </h1>
-            {route.view !== "run" && (
-              <p className="mt-1.5 mb-0 text-muted">
-                {memories
-                  ? "The exact versions recorded by the Journal."
-                  : "Recorded writes, recalls, and task evidence."}
-              </p>
-            )}
           </div>
           {read && (
             <button
@@ -152,7 +145,9 @@ export function Workbench() {
           </p>
         )}
         <div className="mt-5 grid gap-4">
-          {data?.kind === "run" && <RunInspector run={data.run} />}
+          {read && data?.kind === "run" && (
+            <RunInspector run={data.run} read={read} />
+          )}
           {read && data?.kind === "version" && (
             <Fragment key={data.version.version_id}>
               <ObservedHead version={data.version.version_id} read={read} />
@@ -164,7 +159,9 @@ export function Workbench() {
             data.values.map((item) => (
               <MemoryCard key={item.version_id} item={item} detail={false} />
             ))}
-          {data?.kind === "event" && <EventCard item={data.event} detail />}
+          {read && data?.kind === "event" && (
+            <EventCard item={data.event} detail read={read} />
+          )}
           {read && data?.kind === "timeline" && (
             <TimelineFeed initial={data.page} read={read} />
           )}

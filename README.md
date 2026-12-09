@@ -2,13 +2,13 @@
 
 ## Run locally
 
-Install the pinned Rust and Node.js versions, pnpm, Docker with Compose, and uv. Download the pinned LongMemEval Oracle file and pull the local Ollama models listed in the example setup. [Example prerequisites](examples/conversation-agent/README.md#before-you-begin)
+Install the pinned Rust and Node.js versions, pnpm, Docker with Compose, and uv. Download the pinned HaluMem-Medium source file and pull the local Ollama models listed in the example setup. [Example prerequisites](examples/reference-agent/README.md#before-you-begin)
 
 Run the example from the repository root.
 
 ```sh
 uv run --no-project --no-env-file python -m benchmarks.run \
-  --manifest benchmarks/manifests/dev-smoke.json --backend mem0
+  --manifest benchmarks/manifests/dev-halumem.json --backend mem0
 ```
 
 Open the printed address and enter the read token from the terminal. The default address is [http://127.0.0.1:5700](http://127.0.0.1:5700). Under **Timeline**, open the task result and select **Open Run Inspector**. Follow **Open observed version** to see the memory that reached the model request. Press Ctrl+C in the launcher terminal to stop the example.
@@ -35,6 +35,7 @@ memory_ref='{
   },
   "version_id": "earlier-observation"
 }'
-cargo run --locked -p memscope-server -- inspect-memory \
-  tests/contracts/historical-memory.json "$memory_ref"
+cargo run --locked --bin memscope -- memory inspect \
+  --fixture crates/memscope-server/tests/fixtures/historical-memory.json \
+  --reference "$memory_ref"
 ```

@@ -4,6 +4,7 @@ Read and follow [CONTRIBUTING.md](CONTRIBUTING.md) before changing the repositor
 
 ## Project constraints
 
+- **MVP scope.** Select cases for a defined memory behavior. Confirm faults from observed evidence and independent expectations before proposing repairs. Use the [benchmark evidence policy](docs/benchmark-evaluation.md) for case selection, fault attribution, and evaluation.
 - **Production observation.** Capture evidence at existing Target operation boundaries. Preserve native call counts, arguments, results, and exceptions. Queue evidence without waiting for ingestion or analysis. Serve debug queries from the Journal and its indexes.
 - **Experiments and repair.** Run active probes and validate repairs on isolated Target copies. For the MVP, apply patches only to independently authorized, quiescent demo instances after checking native preconditions.
 - **Evidence.** Use immutable references for historical observations. Distinguish observed facts, independent check results, and Analyst hypotheses. Mark insufficient evidence as inconclusive.
@@ -11,6 +12,7 @@ Read and follow [CONTRIBUTING.md](CONTRIBUTING.md) before changing the repositor
 
 ## Task references
 
+- Follow [delivery and acceptance](docs/agents/delivery.md) for each implementation slice.
 - Check the [roadmap](docs/roadmap.md) for MVP scope and the [architecture](docs/architecture.md) for system boundaries.
 - Check [development status](docs/development.md) for verified capabilities and the [Journal contract](docs/journal-contract.md) for the current API.
 - Follow the [issue workflow](docs/agents/issue-tracker.md) and [triage labels](docs/agents/triage-labels.md) for GitHub issues.

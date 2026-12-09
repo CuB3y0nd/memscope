@@ -49,8 +49,6 @@
     @apply text-ink;
   }
   .sequence,
-  .source,
-  .session,
   small,
   dt {
     @apply text-muted text-[0.84rem];
@@ -58,13 +56,16 @@
   .sequence time {
     @apply ml-2;
   }
-  .session {
-    @apply wrap-anywhere mt-1.5 block;
-  }
   .memory-text {
     @apply wrap-anywhere mt-2.5 mb-3.5 whitespace-pre-wrap;
   }
   .evidence {
     @apply border-rule flex flex-wrap gap-x-6 gap-y-2.5 border-t pt-3;
+  }
+  .details-grid {
+    @apply mt-2 divide-y divide-rule wrap-anywhere;
+  }
+  .details-grid > div {
+    @apply grid grid-cols-[8.5rem_minmax(0,1fr)] items-baseline gap-x-3 py-1.5 max-[440px]:grid-cols-[6rem_minmax(0,1fr)];
   }
 }

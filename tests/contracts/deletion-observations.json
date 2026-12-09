@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "events": [
+    {
+      "event_id": "00000000-0000-4000-8000-000000000071",
+      "session_id": "deletion-session",
+      "payload": {
+        "kind": "mutation",
+        "native_id": "deleted-note",
+        "text": "The earlier notebook location was the west locker."
+      }
+    },
+    {
+      "event_id": "00000000-0000-4000-8000-000000000072",
+      "session_id": "deletion-session",
+      "payload": {
+        "kind": "mutation",
+        "change": "delete",
+        "native_id": "deleted-note"
+      }
+    }
+  ]
+}
