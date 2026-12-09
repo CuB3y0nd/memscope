@@ -8,6 +8,7 @@ provenance=$2
 budget=$3
 mode=$4
 trace_output=${5:-}
+journal_output=${6:-}
 cd "$(dirname "$0")/../.."
 repository=$PWD
 project="memscope-benchmark-$(openssl rand -hex 6)"
@@ -117,8 +118,14 @@ if unmatched:
 print(json.dumps(models))
 ' "$scratch/model-tags.json" >"$scratch/models.json"
 
-pnpm --dir web install --frozen-lockfile
-pnpm --dir web build
+web_dir="$repository/web/dist"
+if [[ -n "$journal_output" ]]; then
+    web_dir="$scratch/empty-web"
+    mkdir "$web_dir"
+else
+    pnpm --dir web install --frozen-lockfile
+    pnpm --dir web build
+fi
 cargo build --locked -p memscope-server
 
 # Supply the image builder with repository code and lock files only.
@@ -153,7 +160,7 @@ wait_http "http://$qdrant_address/readyz"
 (
     cd "$scratch"
     exec "$repository/target/debug/memscope" serve \
-        --listen "$listen" --web-dir "$repository/web/dist"
+        --listen "$listen" --web-dir "$web_dir"
 ) >"$scratch/server.log" 2>&1 &
 server_pid=$!
 if ! wait_http "$journal_url/v1/health" || ! kill -0 "$server_pid" 2>/dev/null; then
@@ -231,11 +238,23 @@ PY
     fi
 fi
 
+journal_status=0
+if [[ -n "$journal_output" ]]; then
+    uv run --no-project --no-env-file python examples/reference-agent/tools/export_journal.py \
+        "$capture_file" "$scratch/output/trace.json" "$journal_output" --port "$port" || journal_status=$?
+    if (( journal_status == 0 )); then
+        printf 'Journal evidence saved to %s\n' "$journal_output"
+    fi
+fi
+
 if (( target_status != 0 )); then
     exit "$target_status"
 fi
 if (( trace_status != 0 )); then
     exit "$trace_status"
+fi
+if [[ -n "$journal_output" ]]; then
+    exit "$journal_status"
 fi
 
 printf 'Open %s and enter this read token.\n%s\n' "$journal_url" "$MEMSCOPE_READ_TOKEN"

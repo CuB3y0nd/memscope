@@ -52,6 +52,19 @@ Run Inspector displays **Completed**, **Failed**, or **Cancelled** when the Jour
 
 To retain evidence in the checkout, add `--trace-output TRACE_JSON` and `--evaluation-output EVALUATOR_DIR` with new destinations under `benchmarks/results/`. [Independent review](../../benchmarks/README.md#prepare-a-split-or-run-a-task)
 
+## Export evidence in batch mode
+
+Use `--journal-output` to export the recorded Journal and close the disposable services after one replay. Use a different free `MEMSCOPE_PORT` if you already have a Workbench open. The launcher keeps the Target exit status and attempts to save committed evidence on failure. An interrupted trace can leave the Run entry unavailable.
+
+```sh
+mkdir -p benchmarks/results
+MEMSCOPE_PORT=5701 MEMSCOPE_POSTGRES_PORT=0 MEMSCOPE_QDRANT_PORT=0 \
+  uv run --no-project --no-env-file python -m benchmarks.run \
+  --manifest benchmarks/manifests/dev-halumem.json \
+  --trace-output benchmarks/results/halumem-trace.json \
+  --journal-output benchmarks/results/halumem-journal.json
+```
+
 ## Run with isolated Bash
 
 The default `--mode direct` uses LangChain's Ollama client for the single-request control. Use `--mode tools` to let the LangChain agent choose Bash. The task determines whether the agent calls Bash. The example uses a fresh output filename.

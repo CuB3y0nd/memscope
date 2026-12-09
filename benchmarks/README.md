@@ -64,6 +64,8 @@ The manifest pins one scenario and two original probes. The first asks about the
 
 For live qualification, admit 31 native session additions and one probe per independently writable attempt, with up to 900 seconds of Target runtime per probe. Reuse a quiescent baseline once its restore and isolation are verified. Independent ingestion is suitable when both attempts fit the budget. Trace the relevant observations through writes, ordered recall, and actual model context. Stop on a failed restore, exhausted budget, or insufficient Coverage, and report the blocked boundary. [Delivery milestones](../docs/roadmap.md#delivery-milestones)
 
+Pass `--journal-output` with a new local file for a batch replay. The launcher uses a disposable Journal and exports its committed events before teardown, including when the Target times out. Use `--trace-output` and `--evaluation-output` to keep the Target trace and independently held labels in separate paths. A missing trace can leave the exported Run empty while committed events remain available. [Replay and evidence export](../examples/reference-agent/README.md#export-evidence-in-batch-mode)
+
 ## Interpret the evidence
 
 Before the replay, record the selected task, original turns, required facts and their time qualifiers, and the native recall limit. Save the Journal evidence while the replay is running and perform the review separately from the Target. [Export the Journal](../examples/reference-agent/README.md#verify-a-saved-trace)

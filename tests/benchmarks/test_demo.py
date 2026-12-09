@@ -28,6 +28,22 @@ def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         '{"answer": {"tag": "fixture", "digest": "fixture-digest"}}',
         encoding="utf-8",
     )
+    (launcher.parent / "tools/export_journal.py").write_text(
+        """import os
+import sys
+from pathlib import Path
+
+config, trace, output = map(Path, sys.argv[1:4])
+assert sys.argv[4:] == ['--port', '5700']
+assert config.is_file()
+assert os.environ['MEMSCOPE_READ_TOKEN']
+assert not (Path(os.environ['TEST_DIRECTORY']) / 'cleanup-started').exists()
+assert trace.is_file() == bool(os.environ['TEST_TRACE'])
+with output.open('x') as evidence:
+    evidence.write('saved Journal')
+""",
+        encoding="utf-8",
+    )
 
     commands = tmp_path / "bin"
     commands.mkdir()
@@ -130,6 +146,55 @@ exit "$TEST_TARGET_STATUS"
     monkeypatch.setenv("TEST_PYTHON", sys.executable)
     monkeypatch.setenv("TEST_REAL_TIMEOUT", real_timeout)
     return launcher
+
+
+@pytest.mark.parametrize(
+    ("target_status", "existing", "expected_status"),
+    [(0, False, 0), (124, False, 124), (0, True, 1), (124, True, 124)],
+)
+def test_journal_export_exits_without_waiting_for_preview(
+    demo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    target_status: int,
+    existing: bool,
+    expected_status: int,
+) -> None:
+    """Export Journal reads before teardown even when the Target times out."""
+    workload = tmp_path / "prepared.json"
+    workload.touch()
+    provenance = tmp_path / "provenance.json"
+    provenance.write_text("{}", encoding="utf-8")
+    destination = tmp_path / "journal.json"
+    if existing:
+        destination.write_text("earlier Journal", encoding="utf-8")
+    monkeypatch.setenv("TEST_TARGET_STATUS", str(target_status))
+    monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", "0")
+    monkeypatch.setenv("TEST_TRACE", "{}" if target_status == 0 else "")
+
+    result = subprocess.run(
+        [
+            "bash",
+            str(demo),
+            str(workload),
+            str(provenance),
+            "30",
+            "direct",
+            "",
+            str(destination),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+
+    assert result.returncode == expected_status, result.stderr
+    assert destination.read_text(encoding="utf-8") == (
+        "earlier Journal" if existing else "saved Journal"
+    )
+    assert "enter this read token" not in result.stdout
+    assert (tmp_path / "cleaned-up").exists()
 
 
 @pytest.mark.parametrize(

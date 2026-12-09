@@ -77,9 +77,28 @@ def main() -> None:
         type=Path,
         help="Save observations and workload provenance.",
     )
+    parser.add_argument(
+        "--journal-output",
+        type=Path,
+        help="Save Journal evidence and stop after replay without opening the Workbench.",
+    )
     args = parser.parse_args()
-    if args.prepare and (args.trace_output or args.evaluation_output):
+    if args.prepare and (
+        args.trace_output or args.evaluation_output or args.journal_output
+    ):
         parser.error("--prepare exports evaluation inputs and runs no Target")
+    if args.journal_output:
+        if (
+            args.journal_output.exists()
+            or not args.journal_output.parent.is_dir()
+        ):
+            parser.error(
+                "--journal-output must name a new file in an existing directory"
+            )
+        if args.trace_output and (
+            args.trace_output.resolve() == args.journal_output.resolve()
+        ):
+            parser.error("--trace-output and --journal-output must differ")
     try:
         manifest = load_manifest(args.manifest)
         dataset = args.dataset or ROOT / "benchmarks/data" / manifest.file
@@ -116,8 +135,14 @@ def main() -> None:
                 str(manifest.timeout_seconds),
                 args.mode,
             ]
-            if args.trace_output:
-                command.append(str(args.trace_output.resolve()))
+            if args.trace_output or args.journal_output:
+                command.append(
+                    str(args.trace_output.resolve())
+                    if args.trace_output
+                    else ""
+                )
+            if args.journal_output:
+                command.append(str(args.journal_output.resolve()))
             if status := _run_launcher(command):
                 raise SystemExit(status)
     except (KeyError, OSError, ValueError) as error:

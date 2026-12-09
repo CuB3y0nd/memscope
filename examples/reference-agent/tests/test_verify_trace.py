@@ -12,28 +12,40 @@ from urllib.error import HTTPError
 import pytest
 
 VERIFIER = Path(__file__).resolve().parents[1] / "tools" / "verify_trace.py"
+EXPORTER = VERIFIER.with_name("export_journal.py")
 
 
-@pytest.mark.parametrize("has_run", [True, False])
+@pytest.mark.parametrize(
+    ("command", "has_run", "has_trace"),
+    [
+        (VERIFIER, True, True),
+        (VERIFIER, False, True),
+        (EXPORTER, True, True),
+        (EXPORTER, False, False),
+    ],
+)
 def test_journal_output_keeps_all_pages_when_context_is_unverified(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    command: Path,
     has_run: bool,
+    has_trace: bool,
 ) -> None:
     """Keep recorded events even if the selected memory cannot be verified."""
     trace = tmp_path / "trace.json"
-    trace.write_text(
-        json.dumps(
-            {
-                "backend_source_id": "memory",
-                "execution_source_id": "execution",
-                "run_id": "task",
-                "journal_delivery_confirmed": True,
-                "context_use": None,
-            }
-        ),
-        encoding="utf-8",
-    )
+    if has_trace:
+        trace.write_text(
+            json.dumps(
+                {
+                    "backend_source_id": "memory",
+                    "execution_source_id": "execution",
+                    "run_id": "task",
+                    "journal_delivery_confirmed": True,
+                    "context_use": None,
+                }
+            ),
+            encoding="utf-8",
+        )
     output = tmp_path / "journal.json"
     newest = {"source_id": "execution", "position": "8"}
     oldest = {"source_id": "memory", "position": "3"}
@@ -70,22 +82,42 @@ def test_journal_output_keeps_all_pages_when_context_is_unverified(
                 )
             return BytesIO(json.dumps(response).encode())
 
+    monkeypatch.syspath_prepend(str(command.parent))
     monkeypatch.setenv("MEMSCOPE_READ_TOKEN", "test-read-token")
     monkeypatch.setattr(urllib.request, "build_opener", lambda *_: Journal())
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [str(VERIFIER), str(trace), "--journal-output", str(output)],
-    )
 
-    if has_run:
-        with pytest.raises(SystemExit, match="model request did not verify"):
-            runpy.run_path(str(VERIFIER), run_name="__main__")
+    if command == EXPORTER:
+        registration = tmp_path / "registration.json"
+        registration.write_text(
+            '{"backend": {"id": "memory"}, "execution": {"id": "execution"}}',
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                str(command),
+                str(registration),
+                str(trace),
+                str(output),
+                "--port",
+                "5700",
+            ],
+        )
+        runpy.run_path(str(command), run_name="__main__")
     else:
-        with pytest.raises(
-            SystemExit, match="no context or result for the replay"
-        ):
-            runpy.run_path(str(VERIFIER), run_name="__main__")
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [str(command), str(trace), "--journal-output", str(output)],
+        )
+        message = (
+            "model request did not verify"
+            if has_run
+            else "no context or result for the replay"
+        )
+        with pytest.raises(SystemExit, match=message):
+            runpy.run_path(str(command), run_name="__main__")
 
     assert json.loads(output.read_text(encoding="utf-8")) == {
         "through": "8",

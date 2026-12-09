@@ -1,0 +1,84 @@
+"""Read replay evidence from the authenticated loopback Journal."""
+
+import json
+import os
+import urllib.request
+from collections.abc import Callable
+from http import HTTPStatus
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from typing import Any
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+
+type ReadResource = Callable[[str], dict[str, Any]]
+
+
+def journal_reader(port: int, token: str) -> ReadResource:
+    """Create a reader for this Journal using the per-replay grant."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def get(path: str) -> dict[str, Any]:
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}/v1/{path}",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        with opener.open(request, timeout=3) as response:
+            payload: object = json.load(response)
+        if not isinstance(payload, dict):
+            raise ValueError(f"Expected a JSON object from {path}")
+        return payload
+
+    return get
+
+
+def optional_run(get: ReadResource, path: str) -> dict[str, Any] | None:
+    """Read a Run if it arrived while preserving other read errors."""
+    try:
+        return get(path)
+    except HTTPError as error:
+        if error.code != HTTPStatus.NOT_FOUND:
+            raise
+        error.close()
+        return None
+
+
+def save_journal(
+    get: ReadResource,
+    backend: str,
+    execution: str,
+    run: dict[str, Any] | None,
+    output: Path,
+) -> None:
+    """Save one fixed boundary under the replay's registered sources.
+
+    Raises:
+        ValueError: A page or Run belongs to another evidence boundary.
+        FileExistsError: The destination already holds local evidence.
+    """
+    query = {"include_runs": "true", "limit": "100"}
+    page = get(f"events/page?{urlencode(query)}")
+    through = page["through"]
+    events = page["events"]
+    while page["next_cursor"] is not None:
+        query["after"] = page["next_cursor"]
+        page = get(f"events/page?{urlencode(query)}")
+        if page["through"] != through:
+            raise ValueError("Journal pages do not share a fixed boundary")
+        events.extend(page["events"])
+    if any(
+        event["source_id"] not in (backend, execution) for event in events
+    ) or (run is not None and run["source_id"] != execution):
+        raise ValueError(
+            "Journal evidence does not belong to the replay's registered sources"
+        )
+
+    with NamedTemporaryFile(
+        mode="w", dir=output.parent, encoding="utf-8"
+    ) as file:
+        json.dump(
+            {"events": events, "through": through, "run": run}, file, indent=2
+        )
+        file.write("\n")
+        file.flush()
+        os.link(file.name, output)
