@@ -1,18 +1,23 @@
 """Verify a quiescent Mem0 baseline and independent restored copies."""
 
 import hashlib
+import json
 import shutil
 import sqlite3
-from collections.abc import Iterator
-from contextlib import closing, contextmanager, nullcontext
-from dataclasses import dataclass
+from contextlib import closing, nullcontext
+from dataclasses import asdict, dataclass, replace
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
-from urllib.parse import quote
 
-import httpx
-from qdrant_client import QdrantClient
+import pytest
 from qdrant_client.models import VectorStructOutput
+from replay.memory.baseline import (
+    BaselineArtifact,
+    WorkloadBinding,
+    prepare_baseline,
+    restore_baseline,
+)
 from replay.memory.store import Memory, connect_store, open_store, recall
 from replay.profile import PROFILE
 
@@ -38,20 +43,6 @@ class _RecordState:
     vector: VectorStructOutput
     history: list[dict[str, object]]
     recent_messages: list[dict[str, object]]
-
-
-@dataclass(frozen=True)
-class _SnapshotFile:
-    path: Path
-    digest: str
-
-    def verify(self) -> None:
-        """Check the frozen file against its captured digest."""
-        assert _digest(self.path) == self.digest
-
-    def report(self) -> dict[str, str | int]:
-        """Describe the file checked by this native qualification."""
-        return {"sha256": self.digest, "byte_length": self.path.stat().st_size}
 
 
 def _read_state(store: Memory, native_id: str) -> _RecordState:
@@ -81,72 +72,6 @@ def _backup_history(source: Path, destination: Path) -> None:
         closing(sqlite3.connect(destination)) as backup,
     ):
         live.backup(backup)
-
-
-def _digest(path: Path) -> str:
-    with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
-
-
-def _save_vectors(
-    client: QdrantClient, http: httpx.Client, collection: str, destination: Path
-) -> str:
-    """Export a completed Qdrant snapshot and verify its size and checksum."""
-    snapshot = client.create_snapshot(collection, wait=True)
-    assert snapshot is not None
-    path = (
-        f"/collections/{collection}/snapshots/{quote(snapshot.name, safe='')}"
-    )
-    with http.stream("GET", path) as response, destination.open("xb") as file:
-        response.raise_for_status()
-        for chunk in response.iter_bytes():
-            file.write(chunk)
-    assert destination.stat().st_size == snapshot.size
-    digest = _digest(destination)
-    assert snapshot.checksum is None or snapshot.checksum == digest
-    return digest
-
-
-def _restore_vectors(
-    http: httpx.Client, collection: str, snapshot: Path, checksum: str
-) -> None:
-    with snapshot.open("rb") as file:
-        response = http.post(
-            f"/collections/{collection}/snapshots/upload",
-            params={
-                "wait": "true",
-                "priority": "snapshot",
-                "checksum": checksum,
-            },
-            files={"snapshot": file},
-        )
-    response.raise_for_status()
-    assert record(response.json())["result"] is True
-
-
-@contextmanager
-def _restore_copy(
-    http: httpx.Client,
-    collection: str,
-    frozen_vectors: _SnapshotFile,
-    frozen_history: _SnapshotFile,
-    ollama_url: str,
-    qdrant_port: int,
-) -> Iterator[Memory]:
-    """Restore a fresh native collection and a byte-exact SQLite copy."""
-    frozen_vectors.verify()
-    frozen_history.verify()
-    _restore_vectors(
-        http, collection, frozen_vectors.path, frozen_vectors.digest
-    )
-    history = frozen_history.path.with_name(f"{collection}.sqlite")
-    with frozen_history.path.open("rb") as original, history.open("xb") as copy:
-        shutil.copyfileobj(original, copy)
-    assert _digest(history) == frozen_history.digest
-    with closing(
-        connect_store(history, ollama_url, qdrant_port, collection)
-    ) as store:
-        yield store
 
 
 class _FixtureEmbeddingClient:
@@ -207,6 +132,97 @@ def _write_copy(
     return position, state
 
 
+def _binding(fixture_embeddings: bool) -> WorkloadBinding:
+    """Describe the exact ordered seed operations of the native control."""
+    history = [
+        [_SCOPE, _SCOPE, lifecycle.ORIGINAL],
+        [_SCOPE, lifecycle.OTHER_HISTORY, lifecycle.ORIGINAL],
+        [lifecycle.OTHER_HISTORY, _SCOPE, lifecycle.ORIGINAL],
+        [_SCOPE, "user", _EARLY_TURN],
+    ]
+    return WorkloadBinding(
+        history_sha256=hashlib.sha256(json.dumps(history).encode()).hexdigest(),
+        ingestion_policy="native-direct-add-with-explicit-session-message",
+        scope=_SCOPE,
+        embedding_source="fixture" if fixture_embeddings else "ollama",
+    )
+
+
+def _copy_baseline(
+    artifact: BaselineArtifact, directory: Path
+) -> BaselineArtifact:
+    """Keep a trusted artifact intact while preparing an invalid copy."""
+    shutil.copytree(artifact.directory, directory)
+    return replace(artifact, directory=directory)
+
+
+def _change_manifest(
+    artifact: BaselineArtifact, directory: Path, field: str
+) -> BaselineArtifact:
+    """Keep the native bytes but clear one required manifest mapping."""
+    copy = _copy_baseline(artifact, directory)
+    manifest = copy.directory / "manifest.json"
+    document = record(json.loads(manifest.read_bytes()))
+    document[field] = {}
+    content = json.dumps(document).encode()
+    manifest.chmod(0o600)
+    manifest.write_bytes(content)
+    return replace(copy, sha256=hashlib.sha256(content).hexdigest())
+
+
+def _verify_rejections(
+    artifact: BaselineArtifact,
+    workload: WorkloadBinding,
+    scratch: Path,
+    restore_dir: Path,
+    ollama_url: str,
+    qdrant_port: int,
+) -> None:
+    """Exercise admission guards and failure after a native upload."""
+    restore = partial(
+        restore_baseline,
+        scratch=restore_dir,
+        ollama_url=ollama_url,
+        qdrant_port=qdrant_port,
+    )
+    for wrong in (
+        replace(workload, history_sha256="0" * 64),
+        replace(workload, scope=lifecycle.OTHER_HISTORY),
+        replace(workload, ingestion_policy="different-batching"),
+        replace(
+            workload,
+            embedding_source="ollama"
+            if workload.embedding_source == "fixture"
+            else "fixture",
+        ),
+    ):
+        with pytest.raises(ValueError, match="approved workload"):
+            with restore(artifact, wrong):
+                raise AssertionError("Mismatched workload was admitted")
+
+    corrupt = _copy_baseline(artifact, scratch / "corrupted-artifact")
+    corrupt_history = corrupt.directory / "history.sqlite"
+    corrupt_history.chmod(0o600)
+    corrupt_history.write_bytes(b"not the approved SQLite backup")
+    for bad_artifact, message in (
+        (replace(artifact, sha256="0" * 64), "approved digest"),
+        (corrupt, "does not match its manifest"),
+        (
+            _change_manifest(
+                artifact, scratch / "bad-runtime-artifact", "runtime"
+            ),
+            "running native profile",
+        ),
+        (
+            _change_manifest(artifact, scratch / "bad-index-artifact", "index"),
+            "Restored index",
+        ),
+    ):
+        with pytest.raises(ValueError, match=message):
+            with restore(bad_artifact, workload):
+                raise AssertionError("A changed artifact was admitted")
+
+
 def verify_snapshot(
     scratch: Path,
     ollama_url: str,
@@ -228,8 +244,10 @@ def verify_snapshot(
         writes, exposing a mismatched pair, and recreating a collection.
     """
     source_history = scratch / "snapshot-source.sqlite"
-    baseline_history_path = scratch / "snapshot-baseline.sqlite"
-    baseline_vectors_path = scratch / "snapshot-baseline.snapshot"
+    workload = _binding(fixture_embeddings)
+    baseline_dir = scratch / "baseline"
+    restore_dir = scratch / "restores"
+    restore_dir.mkdir()
     with (
         patch("mem0.embeddings.ollama.Client", _FixtureEmbeddingClient)
         if fixture_embeddings
@@ -239,11 +257,6 @@ def verify_snapshot(
             collection,
         ),
         closing(source),
-        httpx.Client(
-            base_url=f"http://127.0.0.1:{qdrant_port}",
-            timeout=30,
-            trust_env=False,
-        ) as http,
     ):
         client = source.vector_store.client
         params = client.get_collection(collection).config.params
@@ -268,14 +281,9 @@ def verify_snapshot(
         ]
 
         # This disposable source has one synchronous writer, idle during both captures.
-        vector_digest = _save_vectors(
-            client, http, collection, baseline_vectors_path
-        )
-        _backup_history(source_history, baseline_history_path)
-        frozen_vectors = _SnapshotFile(baseline_vectors_path, vector_digest)
-        frozen_history = _SnapshotFile(
-            baseline_history_path, _digest(baseline_history_path)
-        )
+        source_snapshots = client.list_snapshots(collection)
+        artifact = prepare_baseline(source, baseline_dir, workload, qdrant_port)
+        assert client.list_snapshots(collection) == source_snapshots
         assert _read_state(source, native_id) == baseline
         assert (
             point_versions(client, collection, native_id)[0] == baseline_version
@@ -288,26 +296,31 @@ def verify_snapshot(
         )
         after_snapshot = _read_state(source, native_id)
 
-        copy_collection = f"{collection}_first"
-        second_collection = f"{collection}_second"
+        restore = partial(
+            restore_baseline,
+            artifact,
+            scratch=restore_dir,
+            ollama_url=ollama_url,
+            qdrant_port=qdrant_port,
+        )
+        collections = {
+            item.name for item in client.get_collections().collections
+        }
+        _verify_rejections(
+            artifact, workload, scratch, restore_dir, ollama_url, qdrant_port
+        )
+        assert {
+            item.name for item in client.get_collections().collections
+        } == collections
+        assert not list(restore_dir.iterdir())
+
         with (
-            _restore_copy(
-                http,
-                copy_collection,
-                frozen_vectors,
-                frozen_history,
-                ollama_url,
-                qdrant_port,
-            ) as restored,
-            _restore_copy(
-                http,
-                second_collection,
-                frozen_vectors,
-                frozen_history,
-                ollama_url,
-                qdrant_port,
-            ) as second,
+            restore(workload) as restored,
+            restore(workload) as second,
         ):
+            copy_collection = restored.vector_store.collection_name
+            second_collection = second.vector_store.collection_name
+            assert len({collection, copy_collection, second_collection}) == 3
             for copy in (restored, second):
                 assert _read_state(copy, native_id) == baseline
                 assert copy.vector_store.get(other_history_id) is not None
@@ -362,8 +375,21 @@ def verify_snapshot(
             _assert_recall(second, native_id, _SECOND_COPY_MEMORY)
             assert _read_state(source, native_id) == after_snapshot
 
-        frozen_vectors.verify()
-        frozen_history.verify()
+        assert {
+            item.name for item in client.get_collections().collections
+        } == collections
+        assert not list(restore_dir.iterdir())
+        fault = RuntimeError("controlled restored-task failure")
+        with pytest.raises(RuntimeError) as raised:
+            with restore(workload):
+                raise fault
+        assert raised.value is fault
+        assert {
+            item.name for item in client.get_collections().collections
+        } == collections
+        assert not list(restore_dir.iterdir())
+
+        manifest = artifact.verified_manifest()
         source.reset()
         assert source.vector_store.collection_name == collection
         assert source.vector_store.get(native_id) is None
@@ -382,10 +408,15 @@ def verify_snapshot(
         "second_restored_update_position": second_position,
         "same_name_recreated_write_position": recreated_position,
         "embedding_source": "fixture" if fixture_embeddings else "ollama",
-        "artifacts": {
-            "qdrant": frozen_vectors.report(),
-            "sqlite": frozen_history.report(),
-        },
+        "artifact_manifest_sha256": artifact.sha256,
+        "artifacts": manifest["files"],
+        "workload": asdict(workload),
+        "runtime": manifest["runtime"],
+        "mismatched_native_profile_denied": True,
+        "mismatched_baseline_inputs_denied": True,
+        "unapproved_manifest_and_file_denied": True,
+        "restore_index_mismatch_cleaned_up": True,
+        "failed_restore_scope_cleaned_up": True,
         "paired_native_readback_matched": True,
         "mismatched_sqlite_history_detected": True,
         "source_and_artifacts_unchanged_by_copy_update": True,
