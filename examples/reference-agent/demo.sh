@@ -198,7 +198,8 @@ if [[ $(docker info --format '{{json .SecurityOptions}}') == *name=rootless* ]];
     runtime_user=0:0
 fi
 target_status=0
-timeout --foreground "$budget" docker run --rm --name "$project-target" --network host --read-only \
+target_container="$project-target"
+docker run --detach --init --name "$target_container" --network host --read-only \
     --user "$runtime_user" --cap-drop ALL --security-opt=no-new-privileges \
     --tmpfs /tmp:rw,nodev,nosuid,size=512m \
     --env HOME=/tmp --env MEM0_DIR=/tmp/mem0 --env MEM0_TELEMETRY=false \
@@ -207,7 +208,30 @@ timeout --foreground "$budget" docker run --rm --name "$project-target" --networ
     --mount "type=bind,source=$input,target=/input.json,readonly" \
     --mount "type=bind,source=$scratch/output,target=/output" \
     "${worker_mount[@]}" \
-    "$(<"$scratch/image")" /input.json --trace-output /output/trace.json "${worker_args[@]}" || target_status=$?
+    "$(<"$scratch/image")" /input.json --trace-output /output/trace.json "${worker_args[@]}" >/dev/null || target_status=$?
+if (( target_status == 0 )); then
+    if outcome=$(timeout --foreground --kill-after=5s "$budget" docker wait "$target_container"); then
+        if [[ "$outcome" =~ ^(0|[1-9][0-9]{0,2})$ ]] && (( outcome <= 255 )); then
+            target_status=$outcome
+        else
+            printf 'Docker did not report a valid Target exit status.\n' >&2
+            target_status=1
+        fi
+    else
+        target_status=$?
+        # Waiting for the Docker client does not stop the container itself.
+        if ! docker stop --timeout 3 "$target_container" >/dev/null; then
+            printf 'Graceful Target stop was not confirmed.\n' >&2
+        fi
+    fi
+    docker logs "$target_container" || true
+    if ! docker rm --force "$target_container" >/dev/null; then
+        printf 'Target cleanup was not confirmed.\n' >&2
+        if (( target_status == 0 )); then
+            target_status=1
+        fi
+    fi
+fi
 
 # The sandbox belongs to the task. End it before keeping the Workbench open.
 if [[ -n "$worker_pid" ]]; then

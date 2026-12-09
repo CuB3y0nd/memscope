@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
 
 from journal_evidence import journal_reader, optional_run, save_journal
@@ -30,8 +31,17 @@ def main() -> None:
     get = journal_reader(args.port, os.environ["MEMSCOPE_READ_TOKEN"])
 
     run = None
-    if args.trace.is_file():
+    try:
         trace = json.loads(args.trace.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        trace = None
+    except json.JSONDecodeError, UnicodeDecodeError:
+        print(
+            "Incomplete Target trace. Saving committed Journal events.",
+            file=sys.stderr,
+        )
+        trace = None
+    if trace is not None:
         if (trace["backend_source_id"], trace["execution_source_id"]) != (
             backend,
             execution,

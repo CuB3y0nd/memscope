@@ -16,12 +16,13 @@ EXPORTER = VERIFIER.with_name("export_journal.py")
 
 
 @pytest.mark.parametrize(
-    ("command", "has_run", "has_trace"),
+    ("command", "has_run", "trace_status"),
     [
-        (VERIFIER, True, True),
-        (VERIFIER, False, True),
-        (EXPORTER, True, True),
-        (EXPORTER, False, False),
+        (VERIFIER, True, "complete"),
+        (VERIFIER, False, "complete"),
+        (EXPORTER, True, "complete"),
+        (EXPORTER, False, "missing"),
+        (EXPORTER, False, "truncated"),
     ],
 )
 def test_journal_output_keeps_all_pages_when_context_is_unverified(
@@ -29,11 +30,11 @@ def test_journal_output_keeps_all_pages_when_context_is_unverified(
     monkeypatch: pytest.MonkeyPatch,
     command: Path,
     has_run: bool,
-    has_trace: bool,
+    trace_status: str,
 ) -> None:
     """Keep recorded events even if the selected memory cannot be verified."""
     trace = tmp_path / "trace.json"
-    if has_trace:
+    if trace_status == "complete":
         trace.write_text(
             json.dumps(
                 {
@@ -46,6 +47,8 @@ def test_journal_output_keeps_all_pages_when_context_is_unverified(
             ),
             encoding="utf-8",
         )
+    elif trace_status == "truncated":
+        trace.write_text('{"backend_source_id":', encoding="utf-8")
     output = tmp_path / "journal.json"
     newest = {"source_id": "execution", "position": "8"}
     oldest = {"source_id": "memory", "position": "3"}
@@ -75,6 +78,8 @@ def test_journal_output_keeps_all_pages_when_context_is_unverified(
             assert (
                 request.get_header("Authorization") == "Bearer test-read-token"
             )
+            if trace_status != "complete":
+                assert not request.selector.startswith("/v1/runs/")
             response = responses[request.selector]
             if response is None:
                 raise HTTPError(

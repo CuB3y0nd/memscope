@@ -39,6 +39,8 @@ assert config.is_file()
 assert os.environ['MEMSCOPE_READ_TOKEN']
 assert not (Path(os.environ['TEST_DIRECTORY']) / 'cleanup-started').exists()
 assert trace.is_file() == bool(os.environ['TEST_TRACE'])
+if os.environ.get('TEST_WAIT_STATUS'):
+    assert (Path(os.environ['TEST_DIRECTORY']) / 'target-stopped').exists()
 with output.open('x') as evidence:
     evidence.write('saved Journal')
 """,
@@ -78,6 +80,12 @@ esac
             *) exit 3 ;;
         esac
         ;;
+    *" run --detach --init "*) exec simulate-target "$@" ;;
+    *" wait "*)
+        touch "$TEST_DIRECTORY/target-finished"
+        printf '%s\n' "$TEST_TARGET_STATUS"
+        ;;
+    *" stop --timeout 3 "*) touch "$TEST_DIRECTORY/target-stopped" ;;
     *" down --volumes "*)
         touch "$TEST_DIRECTORY/cleanup-started"
         if [[ ${TEST_HOLD_CLEANUP:-} == 1 ]]; then
@@ -90,9 +98,8 @@ esac
 """,
     )
     executable(
-        commands / "timeout",
-        """[[ "$1" == --foreground ]]
-capture_mounted=
+        commands / "simulate-target",
+        """capture_mounted=
 input_mounted=
 for argument in "$@"; do
     case "$argument" in
@@ -119,14 +126,22 @@ for argument in "$@"; do
     esac
 done
 [[ -n "$capture_mounted" && -n "$input_mounted" ]]
+""",
+    )
+    executable(
+        commands / "timeout",
+        """[[ "$1" == --foreground && "$2" == --kill-after=5s ]]
+[[ "$4" == docker && "$5" == wait ]]
 if [[ ${TEST_HOLD_TARGET:-} == 1 ]]; then
-    exec "$TEST_REAL_TIMEOUT" "$1" "$2" bash -c '
+    exec "$TEST_REAL_TIMEOUT" "$1" "$2" "$3" bash -c '
         touch "$TEST_DIRECTORY/target-running"
         exec sleep "$1"
-    ' _ "$2"
+    ' _ "$3"
 fi
-touch "$TEST_DIRECTORY/target-finished"
-exit "$TEST_TARGET_STATUS"
+if [[ -n "${TEST_WAIT_STATUS:-}" ]]; then
+    exit "$TEST_WAIT_STATUS"
+fi
+exec "${@:4}"
 """,
     )
     server = tmp_path / "target/debug/memscope"
@@ -168,7 +183,9 @@ def test_journal_export_exits_without_waiting_for_preview(
     destination = tmp_path / "journal.json"
     if existing:
         destination.write_text("earlier Journal", encoding="utf-8")
-    monkeypatch.setenv("TEST_TARGET_STATUS", str(target_status))
+    monkeypatch.setenv("TEST_TARGET_STATUS", "0")
+    if target_status:
+        monkeypatch.setenv("TEST_WAIT_STATUS", str(target_status))
     monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", "0")
     monkeypatch.setenv("TEST_TRACE", "{}" if target_status == 0 else "")
 
