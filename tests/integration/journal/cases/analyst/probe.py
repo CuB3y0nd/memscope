@@ -14,10 +14,12 @@ from transport.http import (
     EXECUTION_SOURCE,
     FIXTURE,
     READ_TOKEN,
+    WireObject,
     request,
     submit,
 )
 
+from cases.analyst.assessment import observed_relationships, verified_assessment
 from cases.analyst.bridge import (
     MAX_FRAME,
     TRACE_TOOL,
@@ -204,6 +206,58 @@ def verify_bridge(endpoint: Path, grant: TraceGrant) -> None:
             assert incoming.readline() == b""
 
 
+def verify_assessments(trace: WireObject) -> None:
+    """Keep exact evidence and reject unsupported model proposals."""
+    observed = observed_relationships(trace)
+    assert len(observed) == 4
+    labels = [link["kind"] for link in observed]
+    assert (
+        verified_assessment(
+            trace, {"links": list(reversed(labels)), "task_cause": "unknown"}
+        )
+        == observed
+    )
+    relation = observed[-1]
+    assert verified_assessment(
+        trace, {"links": ["included_fragment"], "task_cause": "unknown"}
+    ) == [relation]
+
+    missing = {
+        **trace,
+        "recall": None,
+        "version": None,
+        "write": None,
+        "extraction": None,
+    }
+    assert (
+        verified_assessment(missing, {"links": [], "task_cause": "unknown"})
+        == []
+    )
+    for links in (
+        ["made_up_relationship"],
+        ["included_fragment", "included_fragment"],
+        [{**relation, "from": relation["to"], "to": relation["from"]}],
+        [{**relation, "position": 1}],
+    ):
+        assert (
+            verified_assessment(
+                trace, {"links": links, "task_cause": "unknown"}
+            )
+            is None
+        )
+    assert (
+        verified_assessment(trace, {"links": labels, "task_cause": "proven"})
+        is None
+    )
+    assert (
+        verified_assessment(
+            {**trace, "extraction": None},
+            {"links": labels, "task_cause": "unknown"},
+        )
+        is None
+    )
+
+
 def controlled_trace() -> tuple[TraceGrant, str]:
     """Record two independently addressable tasks, each with a complete trace."""
     operation, write = json.loads(
@@ -223,6 +277,7 @@ def controlled_trace() -> tuple[TraceGrant, str]:
             f"events/{grant.source_id}/{event}/sources", token=READ_TOKEN
         )
         assert trace["stop"] is None and trace["extraction"] is not None
+        verify_assessments(trace)
     return grant, denied["event_id"]
 
 
