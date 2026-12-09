@@ -46,7 +46,10 @@ def _build(scratch: Path) -> str:
         "examples/reference-agent/model-profile.json",
         "examples/reference-agent/run.py",
     ):
-        shutil.copyfile(ROOT / file, context / file)
+        destination = context / file
+        shutil.copyfile(ROOT / file, destination)
+        # Public build inputs must remain readable by the container's non-root user.
+        destination.chmod(0o644)
     identity = scratch / "image-id"
     subprocess.run(
         [
