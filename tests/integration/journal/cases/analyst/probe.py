@@ -3,7 +3,6 @@
 import json
 import os
 import socket
-import socketserver
 import subprocess
 import sys
 import threading
@@ -11,10 +10,22 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
-from transport.http import READ_TOKEN, request
+from transport.http import (
+    EXECUTION_SOURCE,
+    FIXTURE,
+    READ_TOKEN,
+    request,
+    submit,
+)
 
-from cases.analyst.bridge import MAX_FRAME, JournalBridge
+from cases.analyst.bridge import (
+    MAX_FRAME,
+    TRACE_TOOL,
+    JournalSocket,
+    TraceGrant,
+)
 from cases.queries.mcp import rpc
+from cases.queries.memory_sources import record_use
 
 ENTRY_TIMEOUT = 20
 APP_SERVER_TIMEOUT = 180
@@ -84,9 +95,11 @@ def verify_container(run: Sequence[str], canary: Path) -> None:
 
 
 @contextmanager
-def bridge_at(endpoint: Path) -> Iterator[None]:
+def bridge_at(
+    endpoint: Path, grant: TraceGrant, *, idle_timeout: float = 10
+) -> Iterator[None]:
     """Serve the private test socket until the App Server exits."""
-    with socketserver.UnixStreamServer(str(endpoint), JournalBridge) as bridge:
+    with JournalSocket(str(endpoint), grant, idle_timeout) as bridge:
         # The scratch directory is private on the host. Mount only this socket
         # into the container, whose worker UID need not match the host account.
         endpoint.chmod(0o666)
@@ -100,13 +113,21 @@ def bridge_at(endpoint: Path) -> Iterator[None]:
             endpoint.unlink()
 
 
-def verify_app_server(run: Sequence[str], endpoint: Path, driver: Path) -> None:
+def verify_app_server(
+    run: Sequence[str],
+    endpoint: Path,
+    driver: Path,
+    grant: TraceGrant,
+    denied_event: str,
+) -> None:
     """Compare the Rust client's App Server read with the authorized HTTP read.
 
     The anonymous socketpair carries the App Server's stdio. The launcher owns
     Compose and the relay grant, and the Rust driver inherits only its socket.
     """
-    expected = request("sources", token=READ_TOKEN)
+    expected = request(
+        f"events/{grant.source_id}/{grant.event_id}/sources", token=READ_TOKEN
+    )
     rpc("tools/list", token=None, status=401)
     app_stdio, client_stdio = socket.socketpair()
     with (
@@ -126,7 +147,7 @@ def verify_app_server(run: Sequence[str], endpoint: Path, driver: Path) -> None:
         app_stdio.close()
         try:
             result = subprocess.run(
-                [driver],
+                [driver, grant.source_id, grant.event_id, denied_event],
                 stdin=client_stdio.fileno(),
                 stdout=subprocess.PIPE,
                 env={},
@@ -145,7 +166,7 @@ def verify_app_server(run: Sequence[str], endpoint: Path, driver: Path) -> None:
         assert json.loads(result.stdout) == expected
 
 
-def verify_bridge(endpoint: Path) -> None:
+def verify_bridge(endpoint: Path, grant: TraceGrant) -> None:
     """Check the socket itself denies extra arguments and oversized frames."""
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(5)
@@ -154,7 +175,18 @@ def verify_bridge(endpoint: Path) -> None:
             for ident, params in enumerate(
                 (
                     {"name": "inspect_memory", "arguments": {}},
-                    {"name": "list_sources", "arguments": {"scope": "other"}},
+                    {
+                        "name": TRACE_TOOL,
+                        "arguments": {**grant.arguments(), "scope": "other"},
+                    },
+                    {
+                        "name": TRACE_TOOL,
+                        "arguments": {
+                            **grant.arguments(),
+                            "source_id": "other",
+                        },
+                    },
+                    {"name": TRACE_TOOL, "arguments": {}},
                 ),
                 start=1,
             ):
@@ -170,6 +202,28 @@ def verify_bridge(endpoint: Path) -> None:
                 assert response["id"] == ident
             client.sendall(b" " * MAX_FRAME + b"{}\n")
             assert incoming.readline() == b""
+
+
+def controlled_trace() -> tuple[TraceGrant, str]:
+    """Record two independently addressable tasks, each with a complete trace."""
+    operation, write = json.loads(
+        FIXTURE.with_name("extraction-observations.json").read_text()
+    )["events"]
+    submit([operation, write])
+    hit = {
+        "native_id": write["payload"]["native_id"],
+        "text": write["payload"]["text"],
+        "mutation_event_id": write["event_id"],
+    }
+    allowed, _ = record_use(hit)
+    denied, _ = record_use(hit)
+    grant = TraceGrant(EXECUTION_SOURCE, allowed["event_id"])
+    for event in (grant.event_id, denied["event_id"]):
+        trace = request(
+            f"events/{grant.source_id}/{event}/sources", token=READ_TOKEN
+        )
+        assert trace["stop"] is None and trace["extraction"] is not None
+    return grant, denied["event_id"]
 
 
 def main() -> None:
@@ -192,13 +246,16 @@ def main() -> None:
     try:
         verify_container(run, canary)
         endpoint = Path.cwd() / "analyst-journal.sock"
-        with bridge_at(endpoint):
-            verify_bridge(endpoint)
-            verify_app_server(run, endpoint, Path(sys.argv[3]))
+        grant, denied_event = controlled_trace()
+        with bridge_at(endpoint, grant):
+            verify_bridge(endpoint, grant)
+            verify_app_server(
+                run, endpoint, Path(sys.argv[3]), grant, denied_event
+            )
     finally:
         canary.unlink()
     print(
-        "App Server accepted one authorized Journal read and denied an undeclared tool."
+        "App Server traced one authorized context and denied the same tool for a different context."
     )
 
 

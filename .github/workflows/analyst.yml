@@ -19,6 +19,8 @@ on:
       - scripts/check
       - tests/integration/journal/cases/analyst/**
       - tests/integration/journal/cases/queries/mcp.py
+      - tests/integration/journal/cases/queries/memory_sources.py
+      - tests/contracts/extraction-observations.json
       - tests/integration/journal/transport/http.py
       - tests/integration/journal/run.sh
   pull_request:

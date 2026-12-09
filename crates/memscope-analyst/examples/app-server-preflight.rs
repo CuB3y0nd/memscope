@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::{error::Error, io, os::fd::AsFd, time::Duration};
 use tokio::io::{AsyncRead, AsyncWrite};
 
-/// Maximum encoded frame size for this source-discovery test.
+/// Maximum encoded frame size for this scoped evidence test.
 const MAX_FRAME: usize = 16 * 1024;
 /// Deadline per operation, independent of the runtime's model or Turn budget.
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(20);
@@ -19,9 +19,12 @@ fn require(condition: bool, message: &'static str) -> io::Result<()> {
     }
 }
 
-/// Verify a logged-out ephemeral Thread and return only the permitted tool result.
+/// Verify the permitted immutable context and deny a different one in the same source.
 async fn verify(
     client: &mut AppServer<impl AsyncRead + Unpin, impl AsyncWrite + Unpin>,
+    source: &str,
+    event: &str,
+    denied_event: &str,
 ) -> Result<Value, Box<dyn Error>> {
     let info = client
         .request(
@@ -79,20 +82,20 @@ async fn verify(
                     return false;
                 };
                 server["name"] == "memscope"
-                    && server["tools"]
-                        .as_object()
-                        .is_some_and(|tools| tools.len() == 1 && tools.contains_key("list_sources"))
+                    && server["tools"].as_object().is_some_and(|tools| {
+                        tools.len() == 1 && tools.contains_key("trace_memory_sources")
+                    })
             }),
         "App Server did not expose exactly the permitted Journal tool",
     )?;
-    let Value::Object(mut sources) = client
+    let Value::Object(mut trace) = client
         .request(
             "mcpServer/tool/call",
             &json!({
                 "threadId": thread_id,
                 "server": "memscope",
-                "tool": "list_sources",
-                "arguments": {}
+                "tool": "trace_memory_sources",
+                "arguments": {"source_id": source, "event_id": event}
             }),
         )
         .await?
@@ -100,7 +103,7 @@ async fn verify(
         return Err(io::Error::other("App Server returned an invalid Journal tool result").into());
     };
     require(
-        sources.get("isError") == Some(&Value::Bool(false)),
+        trace.get("isError") == Some(&Value::Bool(false)),
         "App Server did not return a successful Journal tool result",
     )?;
     let denied = client
@@ -109,8 +112,8 @@ async fn verify(
             &json!({
                 "threadId": thread_id,
                 "server": "memscope",
-                "tool": "inspect_memory",
-                "arguments": {"version_id": "00000000-0000-4000-8000-000000000000"}
+                "tool": "trace_memory_sources",
+                "arguments": {"source_id": source, "event_id": denied_event}
             }),
         )
         .await;
@@ -118,10 +121,10 @@ async fn verify(
         Err(AppServerError::Rejected { code: -32601 }) => {}
         Err(error) => return Err(error.into()),
         Ok(_) => {
-            return Err(io::Error::other("App Server exposed an undeclared Journal tool").into());
+            return Err(io::Error::other("App Server exposed another recorded task").into());
         }
     }
-    sources
+    trace
         .remove("structuredContent")
         .ok_or_else(|| io::Error::other("App Server omitted the Journal result").into())
 }
@@ -129,14 +132,17 @@ async fn verify(
 /// Read and write the App Server wire over the launcher's inherited socket.
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
+    let [source, event, denied_event]: [String; 3] = Vec::from_iter(std::env::args().skip(1))
+        .try_into()
+        .map_err(|_| io::Error::other("Expected source, event, and denied event IDs"))?;
     let socket =
         std::os::unix::net::UnixStream::from(std::io::stdin().as_fd().try_clone_to_owned()?);
     socket.set_nonblocking(true)?;
     let socket = tokio::net::UnixStream::from_std(socket)?;
     let (input, output) = socket.into_split();
     let mut client = AppServer::new(input, output, OPERATION_TIMEOUT, MAX_FRAME);
-    let sources = verify(&mut client).await?;
+    let trace = verify(&mut client, &source, &event, &denied_event).await?;
     client.finish().await?;
-    serde_json::to_writer(io::stdout().lock(), &sources)?;
+    serde_json::to_writer(io::stdout().lock(), &trace)?;
     Ok(())
 }

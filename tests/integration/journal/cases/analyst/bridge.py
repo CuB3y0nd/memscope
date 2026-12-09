@@ -1,17 +1,32 @@
-"""Expose source discovery over a local socket with a disposable Journal grant."""
+"""Expose an exact recorded context over a private offline test socket."""
 
 import json
 import socketserver
+from dataclasses import dataclass
+from typing import cast
 
 from transport.http import WireObject
 
 from cases.queries.mcp import PROTOCOL_VERSION, rpc
 
 MAX_FRAME = 16 * 1024
+TRACE_TOOL = "trace_memory_sources"
 
 
-def reply(message: WireObject) -> WireObject | None:
-    """Forward MCP discovery and the argument-free source tool to the Journal.
+@dataclass(frozen=True)
+class TraceGrant:
+    """The only context observation the offline Analyst may inspect."""
+
+    source_id: str
+    event_id: str
+
+    def arguments(self) -> dict[str, str]:
+        """Return the exact argument set permitted by this test grant."""
+        return {"source_id": self.source_id, "event_id": self.event_id}
+
+
+def reply(message: WireObject, grant: TraceGrant) -> WireObject | None:
+    """Forward discovery and a single preselected context to the Journal.
 
     The upstream endpoint and local read grant come from the test process. The
     Analyst cannot select a destination, supply headers, or read the grant.
@@ -39,18 +54,20 @@ def reply(message: WireObject) -> WireObject | None:
             result["result"]["tools"] = [
                 tool
                 for tool in result["result"]["tools"]
-                if tool["name"] == "list_sources"
+                if tool["name"] == TRACE_TOOL
             ]
             return result
         if (
             method == "tools/call"
-            and params.get("name") == "list_sources"
-            and params.get("arguments", {}) == {}
+            and params.get("name") == TRACE_TOOL
+            and params.get("arguments") == grant.arguments()
             and set(params) <= {"name", "arguments", "_meta"}
         ):
             # Forward only the authorized tool. App Server's client adds
             # per-Thread progress metadata that the Journal does not need.
-            result = rpc(method, {"name": "list_sources", "arguments": {}})
+            result = rpc(
+                method, {"name": TRACE_TOOL, "arguments": grant.arguments()}
+            )
             result["id"] = ident
             return result
     return {
@@ -58,7 +75,7 @@ def reply(message: WireObject) -> WireObject | None:
         "id": ident,
         "error": {
             "code": -32601,
-            "message": "Outside the source discovery grant",
+            "message": "Outside the recorded context grant",
         },
     }
 
@@ -68,7 +85,8 @@ class JournalBridge(socketserver.StreamRequestHandler):
 
     def handle(self) -> None:
         """Close incomplete, oversized, or idle streams without forwarding them."""
-        self.request.settimeout(10)
+        relay = cast(JournalSocket, self.server)
+        self.request.settimeout(relay.idle_timeout)
         try:
             while frame := self.rfile.readline(MAX_FRAME + 1):
                 if len(frame) > MAX_FRAME or not frame.endswith(b"\n"):
@@ -76,8 +94,22 @@ class JournalBridge(socketserver.StreamRequestHandler):
                 message = json.loads(frame)
                 if not isinstance(message, dict):
                     return
-                response = reply(message)
+                response = reply(
+                    message, cast(JournalSocket, self.server).grant
+                )
                 if response is not None:
                     self.wfile.write(json.dumps(response).encode() + b"\n")
         except ValueError, ConnectionError, TimeoutError:
             return
+
+
+class JournalSocket(socketserver.UnixStreamServer):
+    """A private test relay bound to a single authorized context."""
+
+    def __init__(
+        self, endpoint: str, grant: TraceGrant, idle_timeout: float
+    ) -> None:
+        """Bind the socket with the host-selected grant and idle deadline."""
+        self.grant = grant
+        self.idle_timeout = idle_timeout
+        super().__init__(endpoint, JournalBridge)
