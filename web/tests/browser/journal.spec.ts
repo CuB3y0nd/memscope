@@ -457,6 +457,10 @@ test("searches observed memory text and restores recent versions", async ({
   for (const article of await page.getByRole("article").all()) {
     await expect(article).toContainText(/west/i);
   }
+  const marks = page.getByRole("article").locator("mark");
+  await expect(marks.first()).toHaveText("west");
+  await input.fill("draft query");
+  await expect(marks.first()).toHaveText("west");
 
   await page.getByRole("link", { name: "View memory" }).first().click();
   await expect(
@@ -496,6 +500,7 @@ test("searches observed memory text and restores recent versions", async ({
   await expect(page.getByRole("link", { name: "View memory" })).toHaveCount(0);
   await page.getByRole("button", { name: "Clear search" }).click();
   await expect(input).toHaveValue("");
+  await expect(marks).toHaveCount(0);
   await expect(
     page
       .getByText("The deployment uses the west region.", { exact: true })

@@ -16,7 +16,10 @@ export function MemoryCollection({
   read: JournalReader;
 }) {
   const [input, setInput] = useState("");
-  const [result, setResult] = useState<MemorySearchResults>();
+  const [completed, setCompleted] = useState<{
+    query: string;
+    result: MemorySearchResults;
+  }>();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
   const active = useRef<AbortController | null>(null);
@@ -35,7 +38,7 @@ export function MemoryCollection({
   async function search(query: string) {
     active.current?.abort();
     active.current = null;
-    setResult(undefined);
+    setCompleted(undefined);
     setPending(false);
     if (!query) {
       setError("Enter text to search recorded memories.");
@@ -52,7 +55,7 @@ export function MemoryCollection({
     try {
       const body = await read("memories/search", controller.signal, { query });
       if (active.current === controller)
-        setResult(memorySearchResults.parse(body));
+        setCompleted({ query, result: memorySearchResults.parse(body) });
     } catch (cause: unknown) {
       if (active.current === controller)
         setError(
@@ -72,11 +75,12 @@ export function MemoryCollection({
     active.current?.abort();
     active.current = null;
     setInput("");
-    setResult(undefined);
+    setCompleted(undefined);
     setError(undefined);
     setPending(false);
   }
 
+  const result = completed?.result;
   const versions = result?.versions ?? (error || pending ? [] : initial);
   return (
     <Fragment>
@@ -128,7 +132,12 @@ export function MemoryCollection({
         </p>
       )}
       {versions.map((item) => (
-        <MemoryCard key={item.version_id} item={item} detail={false} />
+        <MemoryCard
+          key={item.version_id}
+          item={item}
+          detail={false}
+          query={completed?.query}
+        />
       ))}
     </Fragment>
   );

@@ -1,15 +1,32 @@
+import { Fragment } from "react";
 import { EventLink, VersionLink } from "../../ui/evidence-links";
 import type { MemorySearchHit, Version } from "./schema";
+import { searchMatchParts } from "./search-matches";
 
 /** Display the immutable text and capture reference for a memory. */
-export function MemoryCard({
-  item,
-  detail,
-}: { item: Version; detail: true } | { item: MemorySearchHit; detail: false }) {
+export function MemoryCard(
+  props:
+    | { item: Version; detail: true }
+    | { item: MemorySearchHit; detail: false; query?: string | undefined },
+) {
+  const { item, detail } = props;
+  const query = detail ? undefined : props.query;
   return (
     <article className="entry">
       {detail && <h2>Recorded memory</h2>}
-      <p className="memory-text">{item.text}</p>
+      <p className="memory-text">
+        {query
+          ? searchMatchParts(item.text, query).map(({ start, text, match }) =>
+              match ? (
+                <mark key={start} className="rounded-xs bg-amber-200 text-ink">
+                  {text}
+                </mark>
+              ) : (
+                <Fragment key={start}>{text}</Fragment>
+              ),
+            )
+          : item.text}
+      </p>
       {detail ? (
         <>
           <EventLink source={item.source_id} id={item.captured_by}>
