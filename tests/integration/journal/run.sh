@@ -189,8 +189,6 @@ run_smoke ingest.operations
 run_smoke ingest.deletions
 run_smoke ingest.task_starts
 DATABASE_URL="$database_base/memscope" run_smoke ingest.snapshots
-DATABASE_URL="$database_base/memscope" run_smoke checks.current_fact \
-    "$repository/target/debug/memscope" "$("${compose[@]}" ps -q postgres)"
 run_smoke queries.mcp
 run_smoke queries.non_interference
 if [[ "${1:-}" == --browser ]]; then
@@ -202,6 +200,13 @@ run_smoke queries.observed_head
 run_smoke ingest.source_scopes
 run_smoke ingest.transitions denied
 PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.delivery
+stop_server
+
+check_database=current_fact
+"${compose[@]}" exec -T postgres createdb --username memscope "$check_database"
+start_server "$check_database"
+DATABASE_URL="$database_base/$check_database" run_smoke checks.current_fact \
+    "$repository/target/debug/memscope" "$("${compose[@]}" ps -q postgres)" "$check_database"
 stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope search

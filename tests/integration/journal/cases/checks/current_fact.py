@@ -78,7 +78,9 @@ def record(run_id: str, **payload: object) -> tuple[str, str]:
     return event_id, str(receipt[0]["position"])
 
 
-def assert_stored(postgres: str, checks: list[WireObject]) -> None:
+def assert_stored(
+    postgres: str, database: str, checks: list[WireObject]
+) -> None:
     """Verify that PostgreSQL kept exactly the original results and references."""
     query = """
         SELECT jsonb_build_object(
@@ -98,7 +100,7 @@ def assert_stored(postgres: str, checks: list[WireObject]) -> None:
             "-U",
             "memscope",
             "-d",
-            "memscope",
+            database,
             "-c",
             query,
         ],
@@ -113,7 +115,7 @@ def assert_stored(postgres: str, checks: list[WireObject]) -> None:
     }
 
 
-def current_fact(binary: str, postgres: str) -> None:
+def current_fact(binary: str, postgres: str, database: str) -> None:
     """Verify independently decided controls and a historical unresolved check."""
     specification: WireObject = {
         "id": "facility-register",
@@ -260,7 +262,7 @@ def current_fact(binary: str, postgres: str) -> None:
         error="local Journal database",
         database_url="postgresql://memscope@nonlocal.invalid/memscope",
     )
-    assert_stored(postgres, checks)
+    assert_stored(postgres, database, checks)
     print(
         "Current fact passed: independent outcomes, scoped input, late evidence, and immutable results."
     )
