@@ -18,11 +18,11 @@ from memscope import (
     TaskAuthentication,
     TaskCapture,
 )
+from replay.ingestion import ingest
 from replay.memory.qualification import qualify_backend
 from replay.memory.store import (
     EMBEDDING_MODEL,
     EXTRACTION_MODEL,
-    ingest,
     open_store,
     recall,
 )

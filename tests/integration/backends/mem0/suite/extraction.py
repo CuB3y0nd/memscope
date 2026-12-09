@@ -8,7 +8,8 @@ from pathlib import Path
 
 from httpx import Client, Response
 from memscope import Collector
-from replay.memory.store import Memory, ingest
+from replay.ingestion import ingest
+from replay.memory.store import Memory
 
 from benchmarks.evaluators.extraction import extraction_count
 from benchmarks.inputs.json_fields import integer, items, record, text

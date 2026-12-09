@@ -7,7 +7,8 @@ from unittest.mock import patch
 
 from memscope import Collector, RecallHit
 from qdrant_client.models import UpdateResult
-from replay.memory.store import Memory, ingest, recall
+from replay.ingestion import ingest
+from replay.memory.store import Memory, recall
 from replay.memory.writes import observe_writes
 
 from benchmarks.inputs.json_fields import items, record

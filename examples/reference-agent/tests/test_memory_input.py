@@ -1,7 +1,7 @@
 """Verify that native ingestion preserves known source roles and text."""
 
 import pytest
-from replay.memory.store import _native_message
+from replay.ingestion import _native_message
 
 from benchmarks.inputs.schema import Message
 
