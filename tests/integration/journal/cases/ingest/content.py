@@ -105,7 +105,7 @@ def verify_sdk() -> None:
 
     backend = Collector(http_delivery(BASE_URL, INGEST_TOKEN))
     try:
-        event_id = backend.record_extraction(
+        extraction_id = backend.record_extraction(
             operation_id=str(uuid.uuid4()),
             session_id=session,
             status="returned",
@@ -118,13 +118,14 @@ def verify_sdk() -> None:
         )
     finally:
         assert backend.close()
-    detail = request(f"events/{SOURCE_ID}/{event_id}", token=READ_TOKEN)
+    assert extraction_id is not None
+    detail = request(f"events/{SOURCE_ID}/{extraction_id}", token=READ_TOKEN)
     [summary] = detail["contents"]
     assert summary["status"] == "available"
     assert summary["field"] == "extraction_new_messages"
     manifest = {
         **summary,
-        "event_id": event_id,
+        "event_id": extraction_id,
         "sha256": hashlib.sha256(text.encode()).hexdigest(),
     }
     assert read_all(SOURCE_ID, manifest) == text
