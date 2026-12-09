@@ -31,3 +31,14 @@ The first attempt lost its MCP connection when the offline test relay's idle dea
 A receipt-time list answers when the Journal saw evidence. It can put a late extraction after its recorded use. A relationship view follows links verified by the Journal, including the original recall position. The same model and frozen context were tried with a relationship-oriented MCP presentation. The model still used receipt times as proof and overstated the cause of the answer.
 
 An endpoint-copying JSON trial correctly named the observed events and left the task cause unknown. The model changed the required field names, and the strict assessment rejected it. The control now accepts only the labels of relationships offered for that tool result. It restores exact endpoints, recall positions, and order from the Journal. The control rejects proposed endpoints, unobserved labels, duplicates, and claims that this trace proves the task cause. An empty selection can express insufficient evidence. A valid JSON shape needs the same evidence check. This control tests the narrow model-input investigation. Independent evidence remains necessary to confirm a behavior or repair. [Structured-output limitations](https://developers.openai.com/api/docs/guides/structured-outputs#handling-mistakes)
+
+## Signed-in model comparison
+
+The opt-in comparison sent the same fixed public HaluMem task input, retained version, three native recall slots, submitted fragment, and task result to each model. The signed-in App Server used Standard speed and low reasoning effort. The probe ran one temporary read-only Thread per model and disabled configured tools. The independent expectation was that stored evidence mentioned a director role, recall omitted that evidence, and the observations alone could not establish the reason for the omission or its effect on the task answer.
+
+| Model | Input tokens | Output tokens | Estimated Credits | Semantic check |
+| --- | ---: | ---: | ---: | --- |
+| GPT-6 Luna | 5,480 | 91 | 0.01484 | Identified the recall gap and left the task cause unknown. Its explanation incorrectly said the stored version lacked the title. |
+| GPT-6.1 Terra | 5,480 | 81 | 0.14713 | Distinguished the stored director role, the missing recall, and uncertainty about the cause. |
+
+Credits are estimated from App Server token counts and the published Standard rates. The comparison did not measure an isolated billing-ledger charge. Use Terra at low effort as the first candidate for interactive diagnosis and retain Luna as a candidate for bounded tasks that meet their own quality bar. The case qualifies the cheaper effective setting among the two tested configurations. The signed-in comparison used a fixed evidence bundle, separate from the packaged MCP isolation and production dispatch controls. [Pinned workload](../benchmarks/manifests/dev-halumem.json) · [Codex token rates](https://learn.chatgpt.com/docs/pricing#token-rates)
