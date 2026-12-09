@@ -169,7 +169,12 @@ def verify_history() -> None:
     tools = {
         tool["name"]: tool for tool in rpc("tools/list")["result"]["tools"]
     }
-    assert set(tools) == {"inspect_memory", "inspect_run", "list_sources", "read_content"}
+    assert set(tools) == {
+        "inspect_memory",
+        "inspect_run",
+        "list_sources",
+        "read_content",
+    }
     assert all(tool["annotations"]["readOnlyHint"] for tool in tools.values())
     assert tools["inspect_memory"]["inputSchema"]["required"] == ["version_id"]
     assert tools["inspect_run"]["inputSchema"]["required"] == [
