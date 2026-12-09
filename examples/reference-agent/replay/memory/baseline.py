@@ -8,12 +8,12 @@ import shutil
 import sqlite3
 import tempfile
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass
 from importlib.metadata import version
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 from urllib.parse import quote
 
 import httpx
@@ -21,11 +21,17 @@ from pydantic import TypeAdapter
 from qdrant_client import QdrantClient
 
 from replay.memory.baseline_scope import verify_visible_scope
+from replay.memory.native_collections import (
+    disposable_collections,
+    entity_collection_name,
+    remove_native_resource,
+)
 from replay.memory.store import Memory, connect_store
 from replay.profile import PROFILE
 
 _MANIFEST = "manifest.json"
 _VECTORS = "collection.snapshot"
+_ENTITIES = "entities.snapshot"
 _HISTORY = "history.sqlite"
 
 
@@ -74,6 +80,12 @@ class _NativeFiles(TypedDict):
     sqlite: _FileIdentity
 
 
+class _EntityIndex(TypedDict):
+    snapshot: _FileIdentity
+    settings: dict[str, object]
+    initialized: bool
+
+
 class _Manifest(TypedDict):
     schema_version: Literal[1]
     workload: WorkloadBinding
@@ -81,6 +93,7 @@ class _Manifest(TypedDict):
     source_collection: str
     index: dict[str, object]
     files: _NativeFiles
+    entity_index: NotRequired[_EntityIndex]
 
 
 _MANIFEST_SCHEMA = TypeAdapter(_Manifest)
@@ -102,6 +115,8 @@ class BaselineArtifact:
         manifest = _read_manifest(self)
         _verify_file(self.directory / _VECTORS, manifest["files"]["qdrant"])
         _verify_file(self.directory / _HISTORY, manifest["files"]["sqlite"])
+        if entity_index := manifest.get("entity_index"):
+            _verify_file(self.directory / _ENTITIES, entity_index["snapshot"])
         return manifest
 
 
@@ -141,25 +156,18 @@ def _index(qdrant: QdrantClient, collection: str) -> dict[str, object]:
     return qdrant.get_collection(collection).config.model_dump(mode="json")
 
 
-@contextmanager
-def _remove_on_exit(
-    remove: Callable[[], bool | None], description: str
-) -> Iterator[None]:
-    """Release disposable native state while preserving the original exception."""
-    failure: BaseException | None = None
-    try:
-        yield
-    except BaseException as error:
-        failure = error
-        raise
-    finally:
-        try:
-            if remove() is not True:
-                raise RuntimeError(f"Unconfirmed removal of {description}")
-        except Exception as cleanup:
-            if failure is None:
-                raise
-            failure.add_note(f"Failed to remove {description}: {cleanup}")
+def _entity_index_settings(
+    qdrant: QdrantClient, collection: str
+) -> dict[str, object]:
+    """Bind persisted vector settings and payload index schemas."""
+    info = qdrant.get_collection(collection)
+    return {
+        "config": info.config.model_dump(mode="json"),
+        "payload_schema": {
+            name: index.model_dump(mode="json", exclude={"points"})
+            for name, index in info.payload_schema.items()
+        },
+    }
 
 
 def _capture_vectors(
@@ -168,7 +176,7 @@ def _capture_vectors(
     snapshot = qdrant.create_snapshot(collection, wait=True)
     if snapshot is None:
         raise RuntimeError("Qdrant did not finish the requested snapshot")
-    with _remove_on_exit(
+    with remove_native_resource(
         lambda: qdrant.delete_snapshot(collection, snapshot.name, wait=True),
         "temporary native snapshot",
     ):
@@ -220,6 +228,27 @@ def _check_source_configuration(store: Memory, ollama_url: str) -> None:
         raise ValueError("Baseline requires the approved Mem0 configuration")
 
 
+def _source_entity_index(
+    store: Memory, collection: str
+) -> tuple[str | None, bool]:
+    """Identify the physical entity collection without initializing a lazy store."""
+    qdrant = store.vector_store.client
+    entities = entity_collection_name(collection)
+    store_names = {item.name for item in qdrant.get_collections().collections}
+    if collection not in store_names or (
+        entities not in store_names and qdrant.collection_exists(entities)
+    ):
+        raise ValueError("Baseline requires physical Qdrant collections")
+    active = store._entity_store
+    if active is not None and (
+        entities not in store_names
+        or active.collection_name != entities
+        or active.client is not qdrant
+    ):
+        raise ValueError("Baseline cannot verify the active Mem0 entity store")
+    return (entities if entities in store_names else None, active is not None)
+
+
 def prepare_baseline(
     store: Memory,
     directory: Path,
@@ -228,14 +257,13 @@ def prepare_baseline(
     *,
     ollama_url: str,
 ) -> BaselineArtifact:
-    """Seal a Qdrant snapshot and SQLite backup as one local artifact.
+    """Seal the Qdrant collections and SQLite backup as one local artifact.
 
-    The caller keeps the isolated source quiescent across both captures and
+    The caller keeps the isolated source quiescent throughout capture and
     verifies that the complete contents fall within the admitted workload
-    and scope. Verify the installed model digests separately. Both native
-    stores come from the supplied Mem0 instance. Visible membership is
-    checked for the pinned single-collection layout before sealing.
-    The manifest is written to a new private directory after both files
+    and scope. Verify the installed model digests separately. Check the
+    visible SQLite rows and entity links against the primary memory records.
+    Commit the manifest to a new private directory after all captures
     complete. On failure, discard the partial artifact and propagate the
     original error.
     """
@@ -250,20 +278,11 @@ def prepare_baseline(
             "The Qdrant endpoint must match the supplied Mem0 store"
         )
     collection = store.vector_store.collection_name
-    if qdrant.collection_exists(f"{collection}_entities"):
-        raise ValueError(
-            "Baseline does not yet support Mem0's auxiliary entity collection"
-        )
+    if store.collection_name != collection:
+        raise ValueError("Baseline cannot verify the Mem0 collection name")
+    entities, initialized = _source_entity_index(store, collection)
     directory.mkdir(mode=0o700)
     try:
-        with httpx.Client(
-            base_url=base_url,
-            timeout=30,
-            trust_env=False,
-        ) as http:
-            vectors = _capture_vectors(
-                qdrant, http, collection, directory / _VECTORS
-            )
         history_path = directory / _HISTORY
         with (
             closing(
@@ -278,7 +297,25 @@ def prepare_baseline(
             history_path,
             scope=workload.scope,
             session_ids=workload.session_ids,
+            entity_collection=entities,
         )
+        with httpx.Client(
+            base_url=base_url,
+            timeout=30,
+            trust_env=False,
+        ) as http:
+            vectors = _capture_vectors(
+                qdrant, http, collection, directory / _VECTORS
+            )
+            entity_index = None
+            if entities is not None:
+                entity_index = _EntityIndex(
+                    snapshot=_capture_vectors(
+                        qdrant, http, entities, directory / _ENTITIES
+                    ),
+                    settings=_entity_index_settings(qdrant, entities),
+                    initialized=initialized,
+                )
         manifest: _Manifest = {
             "schema_version": 1,
             "workload": workload,
@@ -290,6 +327,8 @@ def prepare_baseline(
                 "sqlite": _file_identity(history_path),
             },
         }
+        if entity_index is not None:
+            manifest["entity_index"] = entity_index
         content = json.dumps(
             {**manifest, "workload": asdict(workload)},
             ensure_ascii=False,
@@ -298,7 +337,7 @@ def prepare_baseline(
         ).encode()
         manifest_path = directory / _MANIFEST
         manifest_path.write_bytes(content)
-        for path in (directory / _VECTORS, history_path, manifest_path):
+        for path in directory.iterdir():
             path.chmod(0o400)
         return BaselineArtifact(directory, hashlib.sha256(content).hexdigest())
     except BaseException as error:
@@ -344,9 +383,11 @@ def restore_baseline(
     Compare workload and runtime identity and verify the exact staged bytes
     before restoring. The caller supplies independently approved inputs,
     checks the installed model digests, and owns the disposable storage
-    instance. The restored collection must match the frozen index settings.
-    Upon exit remove the native copy and its temporary files, including
-    after an exception in the caller.
+    instance. Recheck the frozen index settings and entity links after
+    restoring under new names. Reuse the native point IDs and preserve
+    the entity client's lazy initialization state. Remove the restored
+    collections and temporary files on exit, including after an upload
+    failure or an exception in the caller.
     """
     manifest = _read_manifest(artifact)
     if manifest["workload"] != expected:
@@ -368,25 +409,20 @@ def restore_baseline(
             _verify_file(vectors, manifest["files"]["qdrant"])
             shutil.copyfile(artifact.directory / _HISTORY, history)
             _verify_file(history, manifest["files"]["sqlite"])
+            entity_index = manifest.get("entity_index")
+            entity_snapshot = directory / _ENTITIES
+            if entity_index is not None:
+                shutil.copyfile(artifact.directory / _ENTITIES, entity_snapshot)
+                _verify_file(entity_snapshot, entity_index["snapshot"])
             collection = f"replay_{uuid.uuid4().hex}"
-            entities = f"{collection}_entities"
+            entities = entity_collection_name(collection)
             with (
                 httpx.Client(
                     base_url=f"http://127.0.0.1:{qdrant_port}",
                     timeout=30,
                     trust_env=False,
                 ) as http,
-                _remove_on_exit(
-                    lambda: qdrant.delete_collection(collection),
-                    "restored collection",
-                ),
-                _remove_on_exit(
-                    lambda: (
-                        not qdrant.collection_exists(entities)
-                        or qdrant.delete_collection(entities)
-                    ),
-                    "restored entity collection",
-                ),
+                disposable_collections(qdrant, collection),
             ):
                 _upload_vectors(
                     http, collection, vectors, manifest["files"]["qdrant"]
@@ -395,15 +431,42 @@ def restore_baseline(
                     raise ValueError(
                         "Restored index does not match the baseline"
                     )
+                if entity_index is not None:
+                    _upload_vectors(
+                        http,
+                        entities,
+                        entity_snapshot,
+                        entity_index["snapshot"],
+                    )
                 verify_visible_scope(
                     qdrant,
                     collection,
                     history,
                     scope=expected.scope,
                     session_ids=expected.session_ids,
+                    entity_collection=entities
+                    if entity_index is not None
+                    else None,
                 )
                 store = connect_store(
                     history, ollama_url, qdrant_port, collection
                 )
                 with closing(store.vector_store.client), closing(store):
+                    if entity_index is not None and entity_index["initialized"]:
+                        active = store.entity_store
+                        if (
+                            active.collection_name != entities
+                            or active.client is not store.vector_store.client
+                        ):
+                            raise ValueError(
+                                "Restored entity store is not bound to the copy"
+                            )
+                    if (
+                        entity_index is not None
+                        and _entity_index_settings(qdrant, entities)
+                        != entity_index["settings"]
+                    ):
+                        raise ValueError(
+                            "Restored entity index does not match the baseline"
+                        )
                     yield store

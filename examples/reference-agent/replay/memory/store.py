@@ -2,13 +2,14 @@
 
 import uuid
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from mem0 import Memory as Memory  # type: ignore[import-untyped]  # Mem0 2.2.1 has no py.typed marker.
 from memscope import Collector, RecallHit
 
 from replay.memory.extraction import observe_extraction
+from replay.memory.native_collections import disposable_collections
 from replay.memory.writes import observe_writes
 from replay.profile import PROFILE
 
@@ -77,24 +78,19 @@ def open_store(
         qdrant_port: Loopback Qdrant port.
 
     Yields:
-        The native store and its unique collection name. The collection is
-        removed on exit. If the replay and cleanup both fail, cleanup is noted
-        on the original exception. The launcher owns the SQLite file.
+        The native store and its unique collection name. On exit, remove
+        its Qdrant collections and close its clients. Preserve any original
+        failure if collection cleanup fails. The launcher owns the SQLite file.
     """
     collection = f"replay_{uuid.uuid4().hex}"
     store = connect_store(history, ollama_url, qdrant_port, collection)
-    try:
+    qdrant = store.vector_store.client
+    with (
+        closing(qdrant),
+        closing(store),
+        disposable_collections(qdrant, collection),
+    ):
         yield store, collection
-    except BaseException as error:
-        try:
-            store.vector_store.client.delete_collection(collection)
-        except Exception:
-            error.add_note(
-                "The disposable Qdrant collection could not be removed."
-            )
-        raise
-    else:
-        store.vector_store.client.delete_collection(collection)
 
 
 @contextmanager

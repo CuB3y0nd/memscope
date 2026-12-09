@@ -161,6 +161,9 @@ def test_collections_cleanup_keeps_an_observed_interrupt(
 
     interrupted = KeyboardInterrupt()
     client = Mock()
+    client.collection_exists.side_effect = lambda name: (
+        not name.endswith("_entities")
+    )
     client.delete_collection.side_effect = OSError("cleanup failed")
     store = Mock()
     store.vector_store.client = client

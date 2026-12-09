@@ -24,6 +24,7 @@ from replay.profile import PROFILE
 
 from benchmarks.inputs.json_fields import items, record
 from suite import lifecycle
+from suite.snapshot_entities import embedding_offset, verify_entity_snapshot
 from suite.vector_order import (
     completed_positions,
     observe_receipts,
@@ -84,14 +85,19 @@ class _FixtureEmbeddingClient:
     def __init__(self, *, host: str) -> None:
         """Accept the configured provider origin without opening a connection."""
 
-    def embed(self, *, model: str, input: str) -> dict[str, list[list[float]]]:
-        """Return a nearby but text-specific vector for native recall."""
+    def embed(
+        self, *, model: str, input: str | list[str]
+    ) -> dict[str, list[list[float]]]:
+        """Return fixed-dimension vectors for single and batched requests."""
         assert model == PROFILE["embedding"]["tag"]
-        offset = hashlib.sha256(input.encode()).digest()[0] / 1024
-        vector = [1.0, offset] + [0.0] * (
-            PROFILE["embedding"]["dimensions"] - 2
-        )
-        return {"embeddings": [vector]}
+        values = [input] if isinstance(input, str) else input
+        return {
+            "embeddings": [
+                [1.0, embedding_offset(value)]
+                + [0.0] * (PROFILE["embedding"]["dimensions"] - 2)
+                for value in values
+            ]
+        }
 
     def list(self) -> dict[str, list[dict[str, str]]]:
         """Declare the one embedding model supported by this control."""
@@ -521,8 +527,14 @@ def verify_snapshot(
         (recreated_position,) = completed_positions(receipts)
         assert fresh_id != native_id
         assert recreated_position < source_position
+        entity_report = (
+            verify_entity_snapshot(scratch, ollama_url, qdrant_port)
+            if fixture_embeddings
+            else {}
+        )
 
     return {
+        **entity_report,
         "baseline_point_version": baseline_version,
         "source_update_position": source_position,
         "restored_baseline_point_version": baseline_version,
