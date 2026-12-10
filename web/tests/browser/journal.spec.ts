@@ -163,6 +163,24 @@ test("opens a verified previous version from the updated record", async ({
   await enterToken(page, token);
   await page.getByRole("link", { name: "View memory" }).click();
   await expect(page.getByText("Updated observed text.")).toBeVisible();
+  const comparison = page.getByRole("region", {
+    name: "Compare with previous version",
+  });
+  await expect(comparison.getByLabel("Removed text")).toHaveText(
+    "- Original observed text.",
+  );
+  await expect(comparison.getByLabel("Added text")).toHaveText(
+    "+ Updated observed text.",
+  );
+  await expect(
+    comparison.getByRole("link", { name: "View before capture" }),
+  ).toBeVisible();
+  await expect(
+    comparison.getByRole("link", { name: "View after capture" }),
+  ).toBeVisible();
+  await expect(
+    comparison.getByText("Creation time", { exact: true }),
+  ).toBeVisible();
   await page.getByRole("link", { name: "View previous version" }).click();
   await expect(page.getByText("Original observed text.")).toBeVisible();
   await expect(

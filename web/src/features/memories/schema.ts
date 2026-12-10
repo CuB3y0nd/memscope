@@ -32,3 +32,31 @@ export const memorySearchResults = z.object({
 
 /** Validated observed versions and their truncation state. */
 export type MemorySearchResults = z.infer<typeof memorySearchResults>;
+
+const textDiffSegment = z.object({
+  status: z.enum(["unchanged", "removed", "added"]),
+  text: z.string(),
+});
+
+const attributeDiff = z.object({
+  before: z.string().nullable(),
+  after: z.string().nullable(),
+  changed: z.boolean(),
+});
+
+/** Wire schema for a deterministic comparison of two exact versions. */
+export const versionDiff = z.object({
+  before: version,
+  after: version,
+  text: z.object({
+    changed: z.boolean(),
+    segments: z.array(textDiffSegment),
+  }),
+  native_times: z.object({
+    created_at: attributeDiff,
+    updated_at: attributeDiff,
+  }),
+});
+
+/** A validated text and native-timestamp comparison. */
+export type VersionDiff = z.infer<typeof versionDiff>;

@@ -3,6 +3,7 @@
 mod capabilities;
 mod content;
 mod cursors;
+mod diff;
 mod events;
 mod memories;
 mod runs;
@@ -13,6 +14,9 @@ mod transitions;
 
 pub use capabilities::{BackendObservation, BackendProfile, RegisteredSources};
 pub use content::{ContentChunk, ContentStatus, ContentSummary};
+pub use diff::{
+    AttributeDiff, NativeTimesDiff, TextDiff, TextDiffSegment, TextDiffStatus, VersionDiff,
+};
 pub use events::{DeletionHistory, EventPage, JournalEvent, OperationWrites, VersionPreview};
 pub use memories::{HeadUncertainty, ObservedHead, ObservedVersion, VerifiedSnapshot};
 pub use runs::{

@@ -14,7 +14,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use memscope_core::{
     ContentChunk, Error, EventPage, Journal, JournalEvent, MemoryUse, MemoryUsePage, ObservedHead,
-    ObservedVersion, Receipt, RegisteredSources, RunEvidence,
+    ObservedVersion, Receipt, RegisteredSources, RunEvidence, VersionDiff,
 };
 use memscope_protocol::{ContentField, EventBatch, MemorySearch, MemorySearchResults};
 use serde::Deserialize;
@@ -44,6 +44,10 @@ pub(super) fn router(journal: Journal) -> Router {
             post(search_memories).layer(DefaultBodyLimit::max(2 * 1024)),
         )
         .route("/memory-versions/{version_id}", get(version))
+        .route(
+            "/memory-versions/{version_id}/diff/{against_id}",
+            get(version_diff),
+        )
         .route("/memory-versions/{version_id}/head", get(observed_head))
         .route("/memory-versions/{version_id}/uses", get(memory_uses))
         .route(
@@ -276,6 +280,22 @@ async fn version(
     Path(id): Path<String>,
 ) -> Result<Json<ObservedVersion>, ApiError> {
     Ok(Json(journal.version(bearer(&headers), &id).await?))
+}
+
+/// Compare two caller-selected exact versions in the supplied order.
+///
+/// The result contains both original evidence references and does not infer
+/// which observation happened first in the native backend.
+async fn version_diff(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    Path((before, after)): Path<(String, String)>,
+) -> Result<Json<VersionDiff>, ApiError> {
+    Ok(Json(
+        journal
+            .diff_versions(bearer(&headers), &before, &after)
+            .await?,
+    ))
 }
 
 /// List up to 100 model contexts verified to contain this exact memory version.

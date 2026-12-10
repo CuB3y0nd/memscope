@@ -25,3 +25,9 @@ memscope-native-write.json
 # Publisher downloads and private replay evidence stay in the working tree.
 /benchmarks/data/
 /benchmarks/results/
+
+# Local task notes and credentials are never repository deliverables.
+/auth.md
+/description.md
+/progress.md
+/prompt.md

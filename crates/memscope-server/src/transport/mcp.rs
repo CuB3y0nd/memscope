@@ -92,6 +92,16 @@ struct InspectMemory {
     version_id: String,
 }
 
+/// Select the left and right exact versions for a comparison.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DiffMemories {
+    /// Immutable Journal version identifier for the left side.
+    before_version_id: String,
+    /// Immutable Journal version identifier for the right side.
+    after_version_id: String,
+}
+
 /// Address a chunk by its parent event and evidence slot.
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -207,6 +217,31 @@ impl JournalTools {
         read_result(
             self.journal
                 .version(read_token(&context), &args.version_id)
+                .await,
+        )
+    }
+
+    /// Compare the same exact versions as HTTP through the authorized Core query.
+    #[tool(
+        description = "Compare retained text and native record times for two exact observed memory versions.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn diff_memories(
+        &self,
+        Parameters(args): Parameters<DiffMemories>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        read_result(
+            self.journal
+                .diff_versions(
+                    read_token(&context),
+                    &args.before_version_id,
+                    &args.after_version_id,
+                )
                 .await,
         )
     }

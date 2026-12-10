@@ -186,6 +186,18 @@ async fn history(journal: &Journal, basic_id: &str) -> Value {
         .observed_head(READ, basic_id)
         .await
         .expect("read current-state evidence");
+    let later = captured_version_id(journal, LATER_CAPTURE).await;
+    let same_text = captured_version_id(journal, SAME_TEXT).await;
+    let diff = journal
+        .diff_versions(READ, basic_id, &later)
+        .await
+        .expect("compare changed versions");
+    let unchanged = journal
+        .diff_versions(READ, basic_id, &same_text)
+        .await
+        .expect("compare identical retained text");
+    assert!(diff.text.changed);
+    assert!(!unchanged.text.changed);
     let first = journal
         .memory_use_page(READ, basic_id, Some(1), None)
         .await
@@ -206,7 +218,7 @@ async fn history(journal: &Journal, basic_id: &str) -> Value {
         "original": original, "rejected": rejected, "pending": pending, "uses": uses,
         "use_pages": [first.uses, next.uses], "through": first.through,
         "timeline_pages": [first_events.events, older_events.events],
-        "observed_head": observed_head,
+        "observed_head": observed_head, "diff": diff, "unchanged_diff": unchanged,
     })
 }
 

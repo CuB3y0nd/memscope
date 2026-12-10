@@ -202,6 +202,11 @@ run_smoke ingest.transitions denied
 PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.delivery
 stop_server
 
+"${compose[@]}" exec -T postgres createdb --username memscope diff
+start_server diff
+run_smoke queries.diff
+stop_server
+
 "${compose[@]}" exec -T postgres createdb --username memscope search
 start_server search
 run_smoke queries.search

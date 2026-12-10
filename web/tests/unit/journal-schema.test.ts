@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { version } from "../../src/features/memories/schema";
+import { version, versionDiff } from "../../src/features/memories/schema";
 import { runEvidence } from "../../src/features/runs/schema";
 import { parseEventPage } from "../../src/features/timeline/schema";
 import { contentSummaries, readContentPart } from "../../src/journal/content";
@@ -123,5 +123,35 @@ describe("Journal read contracts", () => {
         signal,
       ),
     ).rejects.toThrow("wrong part");
+  });
+
+  test("preserves empty and unavailable values in an exact version Diff", () => {
+    const stored = {
+      source_id: "local",
+      version_id: "version",
+      native_id: "record",
+      text: "",
+      captured_by: "capture",
+    };
+    const compared = versionDiff.parse({
+      before: stored,
+      after: { ...stored, version_id: "other" },
+      text: { changed: false, segments: [] },
+      native_times: {
+        created_at: { before: null, after: null, changed: false },
+        updated_at: { before: null, after: null, changed: false },
+      },
+    });
+    expect(compared.before.text).toBe("");
+    expect(compared.native_times.created_at.before).toBeNull();
+    expect(
+      versionDiff.safeParse({
+        ...compared,
+        native_times: {
+          ...compared.native_times,
+          created_at: { before: null, after: null },
+        },
+      }).success,
+    ).toBe(false);
   });
 });

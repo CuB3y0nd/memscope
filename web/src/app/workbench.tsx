@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState, type SubmitEvent } from "react";
 import { MemoryCard } from "../features/memories/memory-card";
 import { MemoryCollection } from "../features/memories/memory-collection";
 import { ObservedHead } from "../features/memories/observed-head";
+import { PreviousVersionDiff } from "../features/memories/version-diff";
 import { VersionUses } from "../features/memories/version-uses";
 import { RunInspector } from "../features/runs/run-inspector";
 import { EventCard } from "../features/timeline/event-card";
@@ -148,6 +149,13 @@ export function Workbench() {
             <Fragment key={data.version.version_id}>
               <ObservedHead version={data.version.version_id} read={read} />
               <MemoryCard item={data.version} detail />
+              {data.version.previous_version_id && (
+                <PreviousVersionDiff
+                  before={data.version.previous_version_id}
+                  after={data.version.version_id}
+                  read={read}
+                />
+              )}
               <VersionUses id={data.version.version_id} read={read} />
             </Fragment>
           )}
