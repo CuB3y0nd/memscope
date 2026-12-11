@@ -31,6 +31,73 @@ Use HaluMem memory-point and update annotations, STALE probe definitions, and Lo
 3. Split permitted task input from the independent evaluation files before launching. Give the Target and Analyst only authorized prepared data and opaque execution identifiers. Keep raw files, label directories, and reversible source mappings outside their environments. Adjudicate without seeing the evaluated Analyst output. Record any differences from the publisher's official workload or evaluator.
 4. Use the same Reference Target, Mem0 integration, and observation paths across historical inputs. Run original history without generating replacement replies. For independent QA, restore each task from the appropriate quiescent native baseline. Reuse a baseline only when the input cutoff, mapping, batching, scope, models and prompts, backend and index configuration, artifact identity, and authorization still match. Each writable task or experiment attempt starts independently. For interactive workloads, write permitted real feedback back into each isolated branch as the task protocol specifies and preserve that branch across rounds.
 
+### Verify one original Mem0 graph
+
+Use the smallest LongMemEval graph in the MemTraceBench Mem0 split to check whether original retrieval and context references resolve. The publishers list MemTraceBench and its LongMemEval source under MIT. The pinned MemTraceBench revision is public and ungated. Apply the terms of each original dataset when expanding the sample. LoCoMo publishes separate noncommercial terms. [Pinned MemTraceBench dataset card](https://huggingface.co/datasets/zjunlp/MemTraceBench/blob/51cad281b122ca28e9c481eeb86869659580d715/README.md) · [LongMemEval dataset terms](https://huggingface.co/datasets/xiaowu0162/longmemeval) · [LoCoMo terms](https://github.com/snap-research/locomo/blob/main/LICENSE.txt)
+
+1. From the repository root, download the 11,408,067-byte graph into the ignored data directory. Keep the complete JSON in the trusted evaluation environment because it contains reference answers, judge records, and fault annotations.
+
+   ```sh
+   umask 077
+   mkdir -p benchmarks/data/memtracebench
+   curl --fail --location \
+     --output benchmarks/data/memtracebench/longmemeval_longmemeval-gpt4_d31cdae3.json \
+     'https://huggingface.co/datasets/zjunlp/MemTraceBench/resolve/51cad281b122ca28e9c481eeb86869659580d715/mem0/longmemeval_longmemeval-gpt4_d31cdae3.json'
+   ```
+
+2. Verify the publisher's SHA-256 and use the original IDs to check the retrieval and context links. The check uses graph identifiers and categories and emits only counts.
+
+   ```sh
+   uv run --no-project --no-env-file python -I - <<'PY'
+   import hashlib
+   import json
+   from collections import Counter
+   from pathlib import Path
+
+   path = Path("benchmarks/data/memtracebench") / (
+       "longmemeval_longmemeval-gpt4_d31cdae3.json"
+   )
+   raw = path.read_bytes()
+   expected = "285e48090054f2056e569f0859606f8ade6a7b25cd5585184b12accd33b16012"
+   assert hashlib.sha256(raw).hexdigest() == expected, "unexpected artifact digest"
+   graph = json.loads(raw)
+   assert graph["metadata"]["memtracebench_system"] == "mem0"
+   assert graph["metadata"]["memtracebench_dataset_source"] == "LongMemEval"
+   data = graph["data"]
+   nodes = {node["full_node_id"]: node["category"] for node in data["nodes"]}
+   operation_ids = {op["op_id"] for op in data["operations"]}
+   assert len(nodes) == len(data["nodes"])
+   assert len(operation_ids) == len(data["operations"])
+   for edge in data["edges"]:
+       assert edge["op_id"] in operation_ids
+       assert edge["source_full_node_id"] in nodes
+       assert edge["target_full_node_id"] in nodes
+
+   (retrieval,) = [
+       op["op_id"]
+       for op in data["operations"]
+       if op["op_name"] == "memory_system.search_vector_store"
+   ]
+   (answer,) = [
+       op["op_id"] for op in data["operations"] if op["op_name"] == "question-answering"
+   ]
+   retrieved = Counter(
+       edge["target_full_node_id"] for edge in data["edges"]
+       if edge["op_id"] == retrieval
+   )
+   context = Counter(
+       edge["source_full_node_id"] for edge in data["edges"]
+       if edge["op_id"] == answer
+       and nodes[edge["target_full_node_id"]] == "memory_context"
+   )
+   assert sum(retrieved.values()) == 10 and retrieved == context
+   assert all(nodes[node_id] == "memory_entry" for node_id in retrieved)
+   print(f"Resolved {len(data['edges'])} edges and matched 10 retrieval links.")
+   PY
+   ```
+
+The pinned graph resolves all 3,807 edges and carries the same 10 retrieved memory references into its recorded context links. The publisher classifies both question answering and judging as `evaluation` operations. Review specific operation names and approved fields before building an import allowlist. This preflight establishes structural linkage for one original execution. Native recall order, exact submitted context, independent fault attribution, and the 12-case comparison remain open. [Offline localization acceptance](https://github.com/CuB3y0nd/memscope/issues/12)
+
 ## Classify the recorded result
 
 1. Check that the Target received the intended input, used the declared configuration, and executed the expected operations. Reproduce and fix any in-scope setup or implementation defect before using the run as fault evidence.
