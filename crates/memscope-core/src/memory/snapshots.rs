@@ -1,5 +1,6 @@
 //! Local administrative import of one approved native observation.
 
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, Read};
 use std::net::IpAddr;
@@ -189,4 +190,3 @@ pub async fn import_snapshot(
     .pop()
     .ok_or(SnapshotError::InvalidManifest)
 }
-use std::collections::HashSet;

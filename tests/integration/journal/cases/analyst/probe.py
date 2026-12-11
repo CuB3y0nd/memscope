@@ -12,18 +12,24 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
-from fixtures.task_capture import capture_report, record_task_starts
+from fixtures.task_capture import (
+    RUN_REPORT_LIMIT,
+    capture_report,
+    record_task_starts,
+    run_report,
+)
 from transport.http import (
     EXECUTION_SOURCE,
+    EXECUTION_TOKEN,
     INGEST_TOKEN,
     READ_TOKEN,
     SOURCE_ID,
     WireObject,
     request,
 )
+from transport.mcp import inspect_request, rpc
 
 from cases.analyst.bridge import MAX_FRAME, EvidenceBridge
-from cases.queries.mcp import inspect_request, rpc
 
 ENTRY_TIMEOUT = 20
 # Docker preparation, App Server work, graceful exit, and verified removal
@@ -137,7 +143,7 @@ def verify_app_server(
     driver: Path,
     image: str,
     runs: tuple[str, str],
-    approved_report: WireObject,
+    approved_reports: tuple[list[WireObject], list[WireObject]],
 ) -> None:
     """Compare the permitted task coverage with the same authorized HTTP read."""
     allowed, denied = runs
@@ -177,14 +183,18 @@ def verify_app_server(
         )
         read = json.loads(result.stdout)
         assert read == expected
-        backend, execution = read["coverage"]["sources"]
-        assert backend["source_id"] == SOURCE_ID
-        assert backend["status"] == "unknown"
-        assert [entry["report"] for entry in backend["gaps"]] == [
-            approved_report
-        ]
-        assert execution["source_id"] == EXECUTION_SOURCE
-        assert execution["status"] == "unknown" and execution["gaps"] == []
+        for source, source_id, status, reports in zip(
+            read["coverage"]["sources"],
+            (SOURCE_ID, EXECUTION_SOURCE),
+            ("unknown", "partial"),
+            approved_reports,
+            strict=True,
+        ):
+            assert source["source_id"] == source_id
+            assert source["status"] == status and source["truncated"] is False
+            assert [entry["report"] for entry in source["gaps"]] == [
+                run_report(report) for report in reversed(reports)
+            ]
     finally:
         remaining = _containers_named(name)
         if remaining:
@@ -278,25 +288,41 @@ def main() -> None:
         approved, denied, producer, epoch = (
             str(uuid.uuid4()) for _ in range(4)
         )
-        session_id = "analyst-session"
+        # The accepted maximum-width label expands sixfold during JSON encoding.
+        session_id = "\x01" * 128
         record_task_starts(session_id=session_id, run_ids=(approved, denied))
-        acknowledgement = capture_report(
-            producer,
-            epoch,
-            0,
-            "acknowledgement_unconfirmed",
-            session_id=session_id,
-            run_id=approved,
-        )
+        backend_reports = [
+            capture_report(
+                producer,
+                epoch,
+                sequence,
+                "acknowledgement_unconfirmed",
+                session_id=session_id,
+                run_id=approved,
+            )
+            for sequence in range(RUN_REPORT_LIMIT)
+        ]
+        execution_reports = [
+            capture_report(
+                producer,
+                epoch,
+                sequence,
+                "queue_full",
+                session_id=session_id,
+                run_id=approved,
+            )
+            for sequence in range(RUN_REPORT_LIMIT)
+        ]
         sibling = capture_report(
             producer,
             epoch,
-            1,
+            RUN_REPORT_LIMIT,
             "queue_full",
             session_id=session_id,
             run_id=denied,
         )
-        request("events", token=INGEST_TOKEN, gaps=[acknowledgement, sibling])
+        request("events", token=INGEST_TOKEN, gaps=[*backend_reports, sibling])
+        request("events", token=EXECUTION_TOKEN, gaps=execution_reports)
         allowed = inspect_request({"kind": "run", "run_id": approved})[
             "arguments"
         ]
@@ -307,7 +333,7 @@ def main() -> None:
                 Path(sys.argv[2]),
                 image,
                 (approved, denied),
-                acknowledgement,
+                (backend_reports, execution_reports),
             )
     finally:
         canary.unlink()

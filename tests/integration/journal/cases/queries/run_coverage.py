@@ -2,7 +2,12 @@
 
 import uuid
 
-from fixtures.task_capture import capture_report, record_task_starts
+from fixtures.task_capture import (
+    RUN_REPORT_LIMIT,
+    capture_report,
+    record_task_starts,
+    run_report,
+)
 from transport.http import (
     EXECUTION_SOURCE,
     EXECUTION_TOKEN,
@@ -12,10 +17,7 @@ from transport.http import (
     WireObject,
     request,
 )
-
-from cases.queries.mcp import inspect_request, rpc
-
-DETAIL_LIMIT = 8
+from transport.mcp import inspect_request, rpc
 
 
 def coverage(run_id: str) -> WireObject:
@@ -102,18 +104,30 @@ def verify_task_coverage() -> None:
     assert backend == {
         "source_id": SOURCE_ID,
         "status": "partial",
-        "gaps": [{"position": backend_position, "report": definite}],
+        "gaps": [
+            {"position": backend_position, "report": run_report(definite)}
+        ],
         "truncated": False,
     }
     assert execution == {
         "source_id": EXECUTION_SOURCE,
         "status": "unknown",
-        "gaps": [{"position": execution_position, "report": acknowledgement}],
+        "gaps": [
+            {
+                "position": execution_position,
+                "report": run_report(acknowledgement),
+            }
+        ],
         "truncated": False,
+    }
+    archive = request(f"sources/{EXECUTION_SOURCE}/coverage", token=READ_TOKEN)
+    assert archive["gaps"][0] == {
+        "position": execution_position,
+        "report": acknowledgement,
     }
     assert [
         entry["report"] for entry in coverage(sibling_id)["sources"][0]["gaps"]
-    ] == [sibling]
+    ] == [run_report(sibling)]
 
     # The older definite loss still affects status after all its details age out.
     newer = [
@@ -125,14 +139,14 @@ def verify_task_coverage() -> None:
             session_id=session_id,
             run_id=run_id,
         )
-        for sequence in range(10, 10 + DETAIL_LIMIT + 1)
+        for sequence in range(10, 10 + RUN_REPORT_LIMIT + 1)
     ]
     request("events", token=INGEST_TOKEN, gaps=newer)
     capped = coverage(run_id)["sources"][0]
     assert capped["status"] == "partial" and capped["truncated"] is True
-    assert [item["report"] for item in capped["gaps"]] == list(
-        reversed(newer[1:])
-    )
+    assert [item["report"] for item in capped["gaps"]] == [
+        run_report(report) for report in reversed(newer[1:])
+    ]
     print(
         "Run coverage passed: transport parity, task isolation, receipt uncertainty, and bounded reports."
     )

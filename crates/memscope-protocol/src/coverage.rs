@@ -148,7 +148,47 @@ pub struct RunSourceCoverage {
     /// Whether any attributable report establishes a definite loss at the cut.
     pub status: CaptureCoverageStatus,
     /// The latest matching reports, bounded independently of the status.
-    pub gaps: Vec<RecordedCaptureGap>,
+    pub gaps: Vec<RecordedRunGap>,
     /// Additional matching reports were omitted from the detail list.
     pub truncated: bool,
+}
+
+/// A matching report and its position, scoped by the parent task read.
+#[derive(Serialize)]
+pub struct RecordedRunGap {
+    /// Journal position at which the report became part of the evidence.
+    pub position: String,
+    /// Original identity, stream and affected range of the report.
+    pub report: RunGapReport,
+}
+
+/// A gap report without the task and session already bound by the parent read.
+#[derive(Serialize)]
+pub struct RunGapReport {
+    /// Original producer-generated report identity.
+    pub gap_id: String,
+    /// Collector that attempted the observation.
+    pub producer_id: String,
+    /// Epoch in which the affected sequence was allocated.
+    pub producer_epoch: String,
+    /// First affected sequence, inclusive.
+    pub first_sequence: ProducerSequence,
+    /// Last affected sequence, inclusive.
+    pub last_sequence: ProducerSequence,
+    /// Whether the producer confirmed loss or could not confirm delivery.
+    pub reason: CaptureGapReason,
+}
+
+impl From<CaptureGap> for RunGapReport {
+    /// Preserve the report identity, stream, and range for an already matched task.
+    fn from(report: CaptureGap) -> Self {
+        Self {
+            gap_id: report.gap_id,
+            producer_id: report.producer_id,
+            producer_epoch: report.producer_epoch,
+            first_sequence: report.first_sequence,
+            last_sequence: report.last_sequence,
+            reason: report.reason,
+        }
+    }
 }

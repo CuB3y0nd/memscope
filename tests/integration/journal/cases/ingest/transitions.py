@@ -17,8 +17,7 @@ from transport.http import (
     request,
     submit,
 )
-
-from cases.queries.mcp import inspect_request, memory_reference, rpc
+from transport.mcp import inspect_request, memory_reference, rpc
 
 
 def fixture_write(index: int) -> WireObject:

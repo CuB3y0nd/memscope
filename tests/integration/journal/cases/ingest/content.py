@@ -15,8 +15,7 @@ from transport.http import (
     WireObject,
     request,
 )
-
-from cases.queries.mcp import event_reference, inspect_request, rpc
+from transport.mcp import event_reference, inspect_request, rpc
 
 
 def attachment(

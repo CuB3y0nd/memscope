@@ -1,20 +1,24 @@
 import { z } from "zod";
 import { journalPosition, producerSequence } from "./schema";
 
-/** Exact report as it was recorded, with the position at which it became visible. */
+/** The producer identity and sequence interval of an observed delivery report. */
+const gapReport = z.object({
+  gap_id: z.uuidv4(),
+  producer_id: z.uuidv4(),
+  producer_epoch: z.uuidv4(),
+  first_sequence: producerSequence,
+  last_sequence: producerSequence,
+  reason: z.enum([
+    "capture_failed",
+    "queue_full",
+    "acknowledgement_unconfirmed",
+  ]),
+});
+
+/** A source-wide report keeps any task or session supplied by the producer. */
 const recordedGap = z.object({
   position: journalPosition,
-  report: z.object({
-    gap_id: z.uuidv4(),
-    producer_id: z.uuidv4(),
-    producer_epoch: z.uuidv4(),
-    first_sequence: producerSequence,
-    last_sequence: producerSequence,
-    reason: z.enum([
-      "capture_failed",
-      "queue_full",
-      "acknowledgement_unconfirmed",
-    ]),
+  report: gapReport.extend({
     session_id: z.string().nullish(),
     run_id: z.string().nullish(),
   }),
@@ -34,7 +38,9 @@ export const sourceCoverage = sourceSummary.extend({
 });
 
 const runSourceCoverage = sourceSummary.extend({
-  gaps: z.array(recordedGap).max(8),
+  gaps: z
+    .array(z.object({ position: journalPosition, report: gapReport }))
+    .max(8),
 });
 
 /** Reports for the exact task and session across its two registered sources. */

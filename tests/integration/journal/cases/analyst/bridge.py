@@ -4,8 +4,7 @@ import json
 import socketserver
 
 from transport.http import WireObject
-
-from cases.queries.mcp import PROTOCOL_VERSION, rpc
+from transport.mcp import PROTOCOL_VERSION, rpc
 
 MAX_FRAME = 16 * 1024
 

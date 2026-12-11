@@ -2,7 +2,7 @@
 
 use memscope_protocol::{CaptureCoverage, CaptureCoverageQuery, CaptureCoverageStatus};
 use memscope_protocol::{CaptureGap, CaptureGapReason, ProducerSequence, RecordedCaptureGap};
-use memscope_protocol::{Observation, RunCaptureCoverage, RunSourceCoverage};
+use memscope_protocol::{Observation, RecordedRunGap, RunCaptureCoverage, RunSourceCoverage};
 use sqlx::{PgConnection, types::Json};
 
 use crate::evidence::valid_event_id;
@@ -279,9 +279,9 @@ async fn read_run_source(
         gaps: rows
             .into_iter()
             .take(usize::from(DETAIL_LIMIT))
-            .map(|(position, Json(report), _)| RecordedCaptureGap {
+            .map(|(position, Json(report), _)| RecordedRunGap {
                 position: position.to_string(),
-                report,
+                report: report.into(),
             })
             .collect(),
         truncated,

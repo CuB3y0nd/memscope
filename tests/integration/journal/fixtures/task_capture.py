@@ -5,6 +5,8 @@ from collections.abc import Sequence
 
 from transport.http import EXECUTION_TOKEN, WireObject, request
 
+RUN_REPORT_LIMIT = 8
+
 
 def record_task_starts(*, session_id: str, run_ids: Sequence[str]) -> None:
     """Commit actual task starts that each bind a run to the given session."""
@@ -49,3 +51,12 @@ def capture_report(
     if run_id is not None:
         report["run_id"] = run_id
     return report
+
+
+def run_report(report: WireObject) -> WireObject:
+    """Expect delivery details without scope repeated from the enclosing run."""
+    return {
+        field: value
+        for field, value in report.items()
+        if field not in {"session_id", "run_id"}
+    }

@@ -10,8 +10,7 @@ from transport.http import (
     captured_version,
     request,
 )
-
-from .mcp import inspect_request, memory_reference, rpc
+from transport.mcp import inspect_request, memory_reference, rpc
 
 LIFETIME = 10
 
