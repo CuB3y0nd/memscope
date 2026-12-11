@@ -5,52 +5,41 @@
 mod http;
 mod mcp;
 
-use std::env;
 use std::net::SocketAddr;
 use std::path::Path;
 
 use axum::Router;
 use axum::http::{HeaderMap, HeaderValue, header};
 use memscope_core::Journal;
-use tower_http::services::ServeDir;
+use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 
-use crate::deployment;
-
-/// Open the Journal with its configured source grants and serve the local Workbench.
+/// Assemble both Journal transports and the Workbench's local files.
 ///
 /// # Errors
-///
-/// Returns an error for invalid configuration, a non-loopback listen address,
-/// or a failure to open the Journal or serve the listener.
-pub(crate) async fn serve(
-    address: SocketAddr,
+/// Rejects a supplied read credential that is not representable as
+/// an HTTP header for the browser session.
+pub(super) fn router(
+    journal: Journal,
+    local_address: SocketAddr,
     web_dir: &Path,
-    capture_config: &Path,
-    native_write_registration: Option<&Path>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    if !address.ip().is_loopback() {
-        return Err("the local workbench requires a loopback listen address".into());
-    }
-    let journal = Journal::open(
-        &env::var("DATABASE_URL")?,
-        deployment::capture_sources(capture_config, native_write_registration)?,
-        env::var("MEMSCOPE_READ_TOKEN")?,
-    )
-    .await?;
-    let listener = tokio::net::TcpListener::bind(address).await?;
-    let local_address = listener.local_addr()?;
-    let app = Router::new()
-        .nest("/v1", http::router(journal.clone()))
+    read_token: &str,
+) -> Result<Router, header::InvalidHeaderValue> {
+    let index = ServeFile::new(web_dir.join("index.html"));
+    Ok(Router::new()
+        .nest(
+            "/v1",
+            http::router(journal.clone(), local_address, read_token)?,
+        )
+        .route_service("/workspace", index.clone())
+        .route_service("/workspace/{*selection}", index.clone())
+        .route_service("/setup", index)
         .merge(mcp::router(journal, local_address))
         .layer(SetResponseHeaderLayer::overriding(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
         ))
-        .fallback_service(ServeDir::new(web_dir));
-    eprintln!("MemScope listening on http://{local_address}");
-    axum::serve(listener, app).await?;
-    Ok(())
+        .fallback_service(ServeDir::new(web_dir)))
 }
 
 /// Extract a bearer credential or pass an empty credential to Core for rejection.

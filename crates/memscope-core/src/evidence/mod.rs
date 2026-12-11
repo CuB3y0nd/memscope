@@ -1,0 +1,23 @@
+//! Recorded events, retained content and scoped evidence queries.
+
+pub(super) mod content;
+mod cursors;
+mod events;
+mod inspection;
+mod runs;
+mod uses;
+
+pub use content::{ContentChunk, ContentStatus, ContentSummary};
+pub use events::{DeletionHistory, EventPage, JournalEvent, OperationWrites, VersionPreview};
+pub use inspection::{EvidenceDetail, EvidenceMatches};
+pub use runs::{RecordedRecall, RecordedRecallHit, RunRecalls};
+pub use runs::{RunContext, RunEvidence, RunResult, RunStart, VerifiedRecall};
+pub use uses::{MemoryUse, MemoryUsePage};
+
+/// Byte limit for captured memory text and encoded task output.
+pub(crate) const MAX_CAPTURED_CONTENT_BYTES: usize = 8192;
+
+/// Check a canonical source-local UUID before using it as an evidence reference.
+pub(crate) fn valid_event_id(value: &str) -> bool {
+    uuid::Uuid::parse_str(value).is_ok_and(|parsed| parsed.to_string() == value)
+}

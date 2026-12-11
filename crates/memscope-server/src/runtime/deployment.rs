@@ -1,0 +1,57 @@
+//! Load the server's capture configuration and isolated writer registration.
+
+use std::fs;
+use std::path::Path;
+
+use memscope_core::{AuthenticationAuthority, BackendProfile, NativeWriteScope};
+use memscope_core::{CaptureSource, CaptureSources};
+use serde::Deserialize;
+
+/// Connection file distributed by the deployment to the Journal and SDK.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CaptureFile {
+    /// Origin used by the producer's background delivery workers.
+    #[serde(rename = "journal_url")]
+    _journal_url: String,
+    /// Backend Adapter identity and credential.
+    backend: CaptureSource,
+    /// Execution Hook identity and credential.
+    execution: CaptureSource,
+    /// Verified adapter profile supplied by the deployment, when available.
+    backend_profile: Option<BackendProfile>,
+    /// Deployment-approved identity issuer and method for the Execution Hook.
+    execution_authentication: Option<AuthenticationAuthority>,
+}
+
+/// Load the deployment's source grants and optional Journal-only registration.
+///
+/// The shared file contains ingest grants. The Journal's read credential and
+/// the verified native-write authority have separate configuration.
+///
+/// # Errors
+/// Reports unreadable or invalid configuration before the Journal opens.
+pub(super) fn capture_sources(
+    capture_path: &Path,
+    registration_path: Option<&Path>,
+) -> Result<CaptureSources, Box<dyn std::error::Error>> {
+    let bytes = fs::read(capture_path)?;
+    let capture: CaptureFile =
+        serde_json::from_slice(&bytes).map_err(|_| "invalid capture configuration")?;
+    let native_write_scope = registration_path
+        .map(
+            |path| -> Result<NativeWriteScope, Box<dyn std::error::Error>> {
+                let bytes = fs::read(path)?;
+                serde_json::from_slice(&bytes)
+                    .map_err(|_| "invalid native write registration".into())
+            },
+        )
+        .transpose()?;
+    Ok(CaptureSources {
+        backend: capture.backend,
+        execution: capture.execution,
+        backend_profile: capture.backend_profile,
+        native_write_scope,
+        execution_authentication: capture.execution_authentication,
+    })
+}

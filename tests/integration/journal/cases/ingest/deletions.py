@@ -33,12 +33,12 @@ def deletion_evidence() -> None:
 
     same_text = _with_native_id(write, "another-native-record")
     submit([same_text])
-    snapshot = request("events/page?limit=1", token=READ_TOKEN)
+    snapshot = request("events?limit=1", token=READ_TOKEN)
     assert snapshot["events"][0]["observation"] == same_text
     assert "deletion_history" not in snapshot["events"][0]
     submit([write])
     after = urlencode({"limit": 1, "after": snapshot["next_cursor"]})
-    earlier = request(f"events/page?{after}", token=READ_TOKEN)["events"][0]
+    earlier = request(f"events?{after}", token=READ_TOKEN)["events"][0]
     assert earlier["observation"] == deletion
     assert earlier["deletion_history"] == {"versions": [], "truncated": False}
 
@@ -97,7 +97,7 @@ def deletion_history_limits() -> None:
             }
         )
     submit([deleted])
-    preview = request("events/page?limit=1", token=READ_TOKEN)["events"][0]
+    preview = request("events?limit=1", token=READ_TOKEN)["events"][0]
     assert preview["observation"] == deleted
     assert preview["deletion_history"] == {
         "versions": history[-1:],

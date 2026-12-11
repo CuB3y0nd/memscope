@@ -1,0 +1,140 @@
+//! Command-line arguments and dispatch for the local Workspace.
+
+mod snapshot;
+mod spec;
+mod write_registration;
+
+use std::error::Error;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use clap::{Parser, Subcommand};
+
+/// Top-level arguments for the `memscope` executable.
+#[derive(Parser)]
+#[command(name = "memscope", version, about, arg_required_else_help = true)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+/// Operations exposed by the local executable.
+#[derive(Subcommand)]
+enum Command {
+    /// Start the local Journal and Workspace.
+    Serve {
+        /// Loopback address and port for the Journal and Workspace.
+        #[arg(long, default_value = "127.0.0.1:5700")]
+        listen: SocketAddr,
+        /// Directory containing the built Workspace.
+        #[arg(long, default_value = "web/dist", value_name = "DIR")]
+        web_dir: PathBuf,
+        /// Deployment file with the backend and execution grants.
+        #[arg(long, default_value = "memscope-capture.json", value_name = "FILE")]
+        capture_config: PathBuf,
+        /// Journal-only registration for a previously qualified isolated writer.
+        #[arg(long, value_name = "FILE")]
+        native_write_registration: Option<PathBuf>,
+    },
+    /// Work with verified native snapshots.
+    #[command(arg_required_else_help = true)]
+    Snapshot {
+        #[command(subcommand)]
+        action: SnapshotAction,
+    },
+    /// Work with MemSpec source modules.
+    #[command(arg_required_else_help = true)]
+    Spec {
+        #[command(subcommand)]
+        action: SpecAction,
+    },
+    /// Create a Journal registration for a verified isolated single writer.
+    #[command(arg_required_else_help = true)]
+    NativeWriteScope {
+        #[command(subcommand)]
+        action: NativeWriteScopeAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum SpecAction {
+    /// Format canonical MemSpec source in place.
+    Fmt {
+        /// Report formatting differences without writing files.
+        #[arg(long)]
+        check: bool,
+        /// Source files or directories that contain regular .mspec files.
+        #[arg(required = true, value_name = "PATH")]
+        paths: Vec<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+enum NativeWriteScopeAction {
+    /// Write a new registration file for the verified single-writer scope.
+    Prepare {
+        /// Backend scope served by the verified writer, such as a collection.
+        #[arg(value_name = "SCOPE")]
+        native_scope: String,
+        /// New registration file to load when starting its dedicated Journal.
+        #[arg(
+            long,
+            default_value = "memscope-native-write.json",
+            value_name = "FILE"
+        )]
+        output: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
+enum SnapshotAction {
+    /// Import one verified snapshot record into the local Journal.
+    #[command(after_help = "Set DATABASE_URL to the initialized local Journal database.")]
+    Import {
+        /// Approved snapshot manifest.
+        #[arg(long, value_name = "FILE")]
+        manifest: PathBuf,
+        /// Directory containing the files named in the manifest.
+        #[arg(long, value_name = "DIR")]
+        artifact_dir: PathBuf,
+    },
+}
+
+/// Parse the command line and dispatch to the selected local operation.
+///
+/// # Errors
+///
+/// Returns errors from local configuration or the requested operation. Clap
+/// reports invalid arguments before dispatch and exits with a usage error.
+pub(super) fn run() -> Result<(), Box<dyn Error>> {
+    match Cli::parse().command {
+        Command::Serve {
+            listen,
+            web_dir,
+            capture_config,
+            native_write_registration,
+        } => tokio::runtime::Runtime::new()?.block_on(memscope_server::serve(
+            listen,
+            &web_dir,
+            &capture_config,
+            native_write_registration.as_deref(),
+        )),
+        Command::Snapshot {
+            action:
+                SnapshotAction::Import {
+                    manifest,
+                    artifact_dir,
+                },
+        } => snapshot::import(&manifest, &artifact_dir),
+        Command::Spec {
+            action: SpecAction::Fmt { check, paths },
+        } => spec::format(&paths, check),
+        Command::NativeWriteScope {
+            action:
+                NativeWriteScopeAction::Prepare {
+                    native_scope,
+                    output,
+                },
+        } => write_registration::prepare(native_scope, &output),
+    }
+}

@@ -40,7 +40,7 @@ def test_complete_recall_can_establish_a_version_miss(kept: int) -> None:
     payload["hits"] = items(payload["hits"])[:kept]
     recall["recall_versions"] = items(recall["recall_versions"])[:kept]
     items(journal["events"]).remove(_entry(journal, "context_use"))
-    record(journal["run"])["context"] = None
+    record(journal["run"])["contexts"] = []
 
     result = review_recall(trace, journal, criterion, candidates=(1,))
 
@@ -80,10 +80,12 @@ def test_a_relevant_capture_gap_keeps_the_finding_inconclusive(
 ) -> None:
     """A source-wide or run-session gap can hide a consequential observation."""
     trace, journal, criterion = _replay()
-    items(journal["events"]).append(
-        _event(
-            "execution", "gap", session, {"kind": "capture_gap", "dropped": 1}
-        )
+    coverage = record(record(journal["capture_coverage"])["execution"])
+    items(coverage["gaps"]).append(
+        {
+            "position": "4",
+            "report": {"reason": "capture_failed", "session_id": session},
+        }
     )
 
     result = review_recall(trace, journal, criterion, candidates=(0, 1))
@@ -92,10 +94,44 @@ def test_a_relevant_capture_gap_keeps_the_finding_inconclusive(
     assert "candidate_recall_positions" not in result
 
 
+def test_delivery_uncertainty_reconciles_with_the_exact_captured_slot() -> None:
+    """Only a retained observation in the reported producer stream resolves uncertainty."""
+    trace, journal, criterion = _replay()
+    coverage = record(record(journal["capture_coverage"])["execution"])
+    stream = {"producer_id": "producer", "producer_epoch": "epoch"}
+    items(coverage["gaps"]).append(
+        {
+            "position": "4",
+            "report": {
+                **stream,
+                "first_sequence": "4",
+                "last_sequence": "4",
+                "reason": "acknowledgement_unconfirmed",
+            },
+        }
+    )
+    assert (
+        review_recall(trace, journal, criterion, candidates=(0,))["finding"]
+        == "inconclusive"
+    )
+
+    context = record(_entry(journal, "context_use")["observation"])
+    context.update(stream, sequence="4")
+    assert (
+        review_recall(trace, journal, criterion, candidates=(0,))["finding"]
+        == "submitted"
+    )
+    coverage["truncated"] = True
+    assert (
+        review_recall(trace, journal, criterion, candidates=(0,))["finding"]
+        == "inconclusive"
+    )
+
+
 def test_does_not_use_a_recall_from_another_run() -> None:
     """A recall and its hits must belong to the current run and session."""
     trace, journal, criterion = _replay()
-    _payload(_entry(journal, "retrieval"))["run_id"] = "other-run"
+    record(_entry(journal, "retrieval")["observation"])["run_id"] = "other-run"
 
     result = review_recall(trace, journal, criterion, candidates=(0, 1))
 
@@ -175,6 +211,7 @@ def _event(
     payload: dict[str, object],
     *,
     operation_id: str | None = None,
+    run_id: str | None = None,
     **fields: object,
 ) -> dict[str, object]:
     """Make one exported Journal row at a specified source and session."""
@@ -183,6 +220,7 @@ def _event(
         "observation": {
             "event_id": event_id,
             "session_id": session,
+            "run_id": run_id,
             "payload": payload,
             "operation_id": operation_id,
         },
@@ -205,7 +243,13 @@ def _replay() -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
         "journal_delivery_confirmed": True,
         "runtime": {"mode": "direct"},
         "backend_profile": {"observations": ["extract", "write", "recall"]},
-        "model_requests": [{"memory_context": first, "tool_results": []}],
+        "model_requests": [
+            {
+                "memory_context": first,
+                "context_event_id": "context",
+                "tool_results": [],
+            }
+        ],
         "workload": {
             "ingest": "one_native_add_per_session",
             "sessions": {
@@ -259,12 +303,12 @@ def _replay() -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
         "task-session",
         {
             "kind": "retrieval",
-            "run_id": "run",
             "hits": [
                 {"native_id": "native-0", "text": first},
                 {"native_id": "native-1", "text": qualifier},
             ],
         },
+        run_id="run",
         recall_versions=["version-0", "version-1"],
     )
     slot = {"source_id": "backend", "event_id": "recall", "position": 0}
@@ -274,22 +318,37 @@ def _replay() -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
         "task-session",
         {
             "kind": "context_use",
-            "run_id": "run",
+            "invocation_id": "invocation",
             "fragment": first,
             "retrieval": {**slot, "native_id": "native-0"},
         },
+        run_id="run",
     )
     journal: dict[str, object] = {
         "through": "5",
+        "capture_coverage": {
+            source: {
+                "source_id": source,
+                "through": "5",
+                "status": "unknown",
+                "gaps": [],
+                "truncated": False,
+            }
+            for source in ("backend", "execution")
+        },
         "run": {
             "source_id": "execution",
             "run_id": "run",
             "session_id": "task-session",
-            "context": {
-                "event_id": "context",
-                "fragment": first,
-                "retrieval": {**slot, "version_id": "version-0"},
-            },
+            "contexts": [
+                {
+                    "event_id": "context",
+                    "invocation_id": "invocation",
+                    "fragment": first,
+                    "retrieval": {**slot, "version_id": "version-0"},
+                }
+            ],
+            "contexts_truncated": False,
         },
         "events": [context, recall, *writes, extraction],
     }

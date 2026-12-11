@@ -33,3 +33,15 @@ Use a dedicated loopback Ollama instance with cloud access disabled and the [pin
 The check builds the locked Reference Target, verifies the installed model digest, and runs its original direct-answer function with fixed context. The container has no external interface. Its only model route is a read-only bind mount of a private Unix socket. The gateway admits the fixed non-streaming, tool-free request, reserves its single call before forwarding, and records a request ID, provider status, wall time, and token counts when available. The container checks direct IP egress before importing the answer function. The host verifies container removal and closes the gateway before reporting the outcome.
 
 The Target has a 50-second deadline and the gateway uses a 40-second provider socket inactivity timeout. Provider completion after disconnect, total provider wall time, native baseline admission, Mem0 embedding, isolated Journal evidence, and Worker recovery require separate qualification. [Runner architecture](architecture.md#validate-and-apply-a-repair)
+
+## Check cold native storage
+
+On a Linux Docker host, run the native cold-copy control from the repository root.
+
+```sh
+./scripts/check runner --cold-copy
+```
+
+The command uses the pinned Mem0 and Qdrant builds with a controlled embedding client. It writes an exact native memory and scoped SQLite history, closes Mem0, stops Qdrant, and seals the complete staged tree. It then restores two independent copies, checks their native identity, recall and SQLite history, writes different values, and restarts each copy to verify isolation and persistence. The command reports the actual clone modes for the checkout filesystem and system temporary directory. It rechecks the baseline and cleans the disposable containers and files when the control finishes.
+
+The measured Linux control restored the same native record on a Btrfs reflink and a cross-filesystem byte copy. The native stage had about 843 MB of logical data. The artifact had the same manifest after both attempts. This verifies the filesystem and native restore capability with controlled embeddings. Experiment admission, real model and tool access through the same isolated attempt, and the signed observation boundary remain tracked in [Runner acceptance](https://github.com/CuB3y0nd/memscope/issues/6). See the [Linux reflink contract](https://man7.org/linux/man-pages/man2/FICLONE.2const.html).

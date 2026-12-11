@@ -126,14 +126,16 @@ else
     pnpm --dir web install --frozen-lockfile
     pnpm --dir web build
 fi
-cargo build --locked -p memscope-server
+cargo build --locked -p memscope-cli --bin memscope
 
 # Supply the image builder with repository code and lock files only.
 tar -cf - deploy/containers/reference-agent.Dockerfile \
     examples/reference-agent/pyproject.toml examples/reference-agent/uv.lock \
     examples/reference-agent/run.py examples/reference-agent/model-profile.json \
     examples/reference-agent/replay/*.py examples/reference-agent/replay/{memory,model,tools}/*.py \
-    python/sdk/pyproject.toml python/sdk/src/memscope/*.py python/sdk/src/memscope/capture/*.py python/sdk/src/memscope/py.typed \
+    python/sdk/pyproject.toml python/sdk/src/memscope/py.typed \
+    python/sdk/src/memscope/*.py python/sdk/src/memscope/capture/*.py \
+    python/sdk/src/memscope/capture/evidence/*.py \
     benchmarks/__init__.py benchmarks/inputs/*.py \
     | docker build --iidfile "$scratch/image" --force-rm \
         --file deploy/containers/reference-agent.Dockerfile -
@@ -292,6 +294,6 @@ if [[ -n "$journal_output" ]]; then
     exit 0
 fi
 
-printf 'Open %s and enter this read token.\n%s\n' "$journal_url" "$MEMSCOPE_READ_TOKEN"
+printf 'Open %s/workspace and enter this Journal read token.\n%s\n' "$journal_url" "$MEMSCOPE_READ_TOKEN"
 printf 'Press Ctrl+C to stop the demo and discard its temporary data.\n'
 wait "$server_pid"

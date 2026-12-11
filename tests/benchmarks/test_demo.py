@@ -69,7 +69,11 @@ with socket.socket(socket.AF_UNIX) as endpoint:
         )
         path.chmod(0o755)
 
-    for name in ("cargo", "pnpm", "tar"):
+    executable(
+        commands / "cargo",
+        '[[ "$*" == "build --locked -p memscope-cli --bin memscope" ]]\n',
+    )
+    for name in ("pnpm", "tar"):
         executable(commands / name, "exit 0\n")
     executable(commands / "uv", 'exec "$TEST_PYTHON" "${@:5}"\n')
     executable(

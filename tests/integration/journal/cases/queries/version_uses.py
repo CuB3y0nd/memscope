@@ -21,7 +21,7 @@ from transport.http import (
 
 def pages_match_snapshot() -> None:
     """Check page boundaries, later arrivals, isolation, and cursor validation."""
-    write, recall, _ = json.loads(FIXTURE.read_text())["events"]
+    write, recall = json.loads(FIXTURE.read_text())["events"]
     write["event_id"] = str(uuid.uuid4())
     recall["event_id"] = str(uuid.uuid4())
     recall["payload"]["hits"][0]["mutation_event_id"] = write["event_id"]
@@ -29,12 +29,11 @@ def pages_match_snapshot() -> None:
     submit([write, second, recall])
     version_id = captured_version(write["event_id"])
     second_id = captured_version(second["event_id"])
-    uses_path = f"memory-versions/{version_id}/uses"
-    target = f"{uses_path}/page"
-    other = f"memory-versions/{second_id}/uses/page"
+    target = f"memory-versions/{version_id}/uses"
+    other = f"memory-versions/{second_id}/uses"
     empty = request(other, token=READ_TOKEN)
     assert empty["uses"] == [] and empty["next_cursor"] is None
-    request(f"memory-versions/{uuid.uuid4()}/uses/page", 404, token=READ_TOKEN)
+    request(f"memory-versions/{uuid.uuid4()}/uses", 404, token=READ_TOKEN)
     request(target, 401)
     request(target, 401, token=INGEST_TOKEN)
 
@@ -45,7 +44,8 @@ def pages_match_snapshot() -> None:
     def task() -> tuple[WireObject, WireObject]:
         event = copy.deepcopy(template)
         event["event_id"] = str(uuid.uuid4())
-        event["payload"]["run_id"] = str(uuid.uuid4())
+        event["run_id"] = str(uuid.uuid4())
+        event["payload"]["invocation_id"] = str(uuid.uuid4())
         return event, recall_for(event, recall)
 
     (old, old_recall), (middle, middle_recall), (latest, latest_recall) = [
@@ -129,7 +129,6 @@ def pages_match_snapshot() -> None:
     assert len(page()["uses"]) == 20
     full_first = page(limit=100)
     assert ids(full_first) == [event["event_id"] for event in reversed(many)]
-    assert request(uses_path, token=READ_TOKEN) == full_first["uses"]
     remainder = page(after=full_first["next_cursor"])
     assert ids(remainder) == ids(current)
     assert remainder["through"] == full_first["through"]

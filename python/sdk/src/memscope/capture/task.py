@@ -6,12 +6,16 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Literal
 
-from memscope.capture.authentication import TaskAuthentication
 from memscope.capture.collector import Collector
-from memscope.capture.content import CHUNK_BYTES, FrozenContent
-from memscope.capture.evidence import CapturedText, RecallSlot, capture_text
-from memscope.capture.fields import bounded_text
-from memscope.capture.fields import event_id as valid_event_id
+from memscope.capture.evidence.authentication import TaskAuthentication
+from memscope.capture.evidence.content import CHUNK_BYTES, FrozenContent
+from memscope.capture.evidence.fields import bounded_text
+from memscope.capture.evidence.fields import event_id as valid_event_id
+from memscope.capture.evidence.types import (
+    CapturedText,
+    RecallSlot,
+    capture_text,
+)
 
 _SOURCE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
@@ -99,17 +103,17 @@ class TaskCapture:
         return self.collector.offer(
             {
                 "kind": "task_started",
-                "run_id": self.run_id,
                 "input": _task_input(input_text),
             },
             self.session_id,
+            run_id=self.run_id,
             authentication=authentication.fields() if authentication else None,
         )
 
     def record_context(
         self, fragment: str | None, *, origin: RecallSlot | None = None
     ) -> str | None:
-        """Record the memory fragment at the actual model request boundary.
+        """Record a distinct invocation at the actual model request boundary.
 
         Args:
             fragment: Materialized text actually submitted, or None when
@@ -120,35 +124,35 @@ class TaskCapture:
 
         Returns:
             The queued event ID, or None if capture could not enqueue it.
-            Core verifies any origin against the actual recall and write.
+            Each call identifies a separate native request. Delivery retries
+            preserve that identity. Core verifies any origin against recall
+            and write evidence.
         """
         content: dict[str, FrozenContent] = {}
-        incomplete = False
         if fragment is not None and not bounded_text(fragment, CHUNK_BYTES):
             try:
-                if type(fragment) is not str or not fragment:
-                    raise ValueError("Expected a nonempty submitted fragment")
-                frozen = FrozenContent.text(
-                    fragment, self.collector._content_budget
-                )
-                incomplete = not frozen.complete
-                if frozen.body:
-                    content["model_context"] = frozen
-            except ValueError:
-                incomplete = True
+                if type(fragment) is str and fragment:
+                    frozen = FrozenContent.text(
+                        fragment, self.collector._content_budget
+                    )
+                    if frozen.body:
+                        content["model_context"] = frozen
+            except UnicodeEncodeError:
+                # The request still happened even if its text could not be encoded.
+                pass
             fragment = None
         return self.collector._offer(
             {
                 "kind": "context_use",
-                "run_id": self.run_id,
+                "invocation_id": str(uuid.uuid4()),
                 "fragment": fragment,
                 "retrieval": _recall_slot(origin)
                 if fragment is not None
                 else None,
             },
             self.session_id,
+            run_id=self.run_id,
             content=content,
-            incomplete=incomplete,
         )
 
     def record_result(
@@ -177,12 +181,12 @@ class TaskCapture:
             "failed",
             "cancelled",
         ):
-            self.collector.record_gap(session_id=self.session_id)
+            self.collector.record_gap(
+                session_id=self.session_id, run_id=self.run_id
+            )
             return None
-        incomplete = False
         if model is not None and not bounded_text(model, 128):
             model = None
-            incomplete = True
         content: dict[str, FrozenContent] = {}
         if output is not None:
             try:
@@ -193,20 +197,17 @@ class TaskCapture:
                     output = json.loads(captured.body)
                 else:
                     content["task_output"] = captured
-                    incomplete = incomplete or not captured.complete
                     output = None
             except TypeError, ValueError, RuntimeError:
                 output = None
-                incomplete = True
         return self.collector._offer(
             {
                 "kind": "task_result",
-                "run_id": self.run_id,
                 "outcome": outcome,
                 "model": model,
                 "output": output,
             },
             self.session_id,
+            run_id=self.run_id,
             content=content,
-            incomplete=incomplete,
         )

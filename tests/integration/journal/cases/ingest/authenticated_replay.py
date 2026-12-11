@@ -92,7 +92,7 @@ def replay(prepared: Path) -> None:
             start = evidence["start"]
             assert start["input"]["text"] == task.question
             event = request(
-                f"events/{config.execution.id}/{start['event_id']}?include_runs=true",
+                f"events/{config.execution.id}/{start['event_id']}",
                 token=READ_TOKEN,
             )["observation"]
             if authentication is not None:
@@ -117,10 +117,10 @@ def replay(prepared: Path) -> None:
                 f"events/{config.backend.id}/{trace['retrieval_event_id']}",
                 token=READ_TOKEN,
             )["observation"]
-            assert recall["payload"]["run_id"] == trace["run_id"]
+            assert recall["run_id"] == trace["run_id"]
             assert recall["payload"]["hits"]
-            assert evidence["context"]["fragment"]
-            origin = evidence["context"]["retrieval"]
+            assert evidence["contexts"][0]["fragment"]
+            origin = evidence["contexts"][0]["retrieval"]
             assert origin["event_id"] == trace["retrieval_event_id"]
             assert origin["version_id"]
             assert evidence["result"]["outcome"] == "completed"

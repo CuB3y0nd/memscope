@@ -1,0 +1,10 @@
+[build-system]
+requires = ["uv_build==0.13.5"]
+build-backend = "uv_build"
+
+[project]
+name = "memscope-runner"
+version = "0.0.1"
+description = "Stage approved cold native state for isolated MemScope attempts."
+requires-python = ">=3.14,<3.15"
+dependencies = []

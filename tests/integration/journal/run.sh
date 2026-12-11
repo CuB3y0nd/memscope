@@ -110,6 +110,7 @@ start_server() {
     local database=$1
     shift
     local attempt url
+    : >"$scratch/server.log"
     DATABASE_URL="$database_base/$database" \
         target/debug/memscope serve --listen 127.0.0.1:0 --capture-config "$capture_file" \
         "$@" >"$scratch/server.log" 2>&1 &
@@ -149,8 +150,8 @@ if [[ "${1:-}" == --task-authentication ]]; then
 fi
 start_server memscope
 if [[ ${1:-} == --analyst ]]; then
-    cargo test --locked -p memscope-analyst --test stdio
-    cargo build --locked -p memscope-analyst --example app-server-preflight
+    cargo test --locked -p memscope-core --test analyst_stdio
+    cargo build --locked -p memscope-core --example app-server-preflight
     run_smoke analyst.probe "$repository/deploy/analyst/compose.yaml" \
         "$repository/target/debug/examples/app-server-preflight"
     exit
@@ -185,16 +186,20 @@ run_smoke ingest.deletions
 run_smoke ingest.task_starts
 DATABASE_URL="$database_base/memscope" run_smoke ingest.snapshots
 run_smoke queries.mcp
+run_smoke queries.browser_session
 run_smoke queries.non_interference
 if [[ "${1:-}" == --browser ]]; then
     pnpm --dir web test:e2e
 fi
+run_smoke queries.run_coverage
 PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.content
 run_smoke queries.version_uses
 run_smoke queries.observed_head
 run_smoke ingest.source_scopes
 run_smoke ingest.transitions denied
 PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.delivery
+run_smoke ingest.producer_coverage
+run_smoke queries.run_history
 stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope search

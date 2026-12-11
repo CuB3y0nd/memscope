@@ -1,0 +1,46 @@
+import type { Page } from "@playwright/test";
+import { z } from "zod";
+
+/** Read an exact event identity from a shared Journal fixture. */
+export const eventFixture = z.object({ event_id: z.uuid() });
+/** Read the task identity associated with a shared Journal fixture. */
+export const runFixture = z.object({ run_id: z.uuid() });
+/** Backend Adapter registered by the disposable Journal runner. */
+export const source = "contract-source";
+/** Execution Hook registered by the disposable Journal runner. */
+export const execution = "task-source";
+
+/** Read the disposable Journal URL and token supplied by its runner. */
+export function credentials() {
+  const baseUrl = process.env["MEMSCOPE_URL"];
+  const token = process.env["MEMSCOPE_READ_TOKEN"];
+  if (!baseUrl || !token)
+    throw new Error("Run the browser suite with ./scripts/check browser");
+  return { baseUrl, token };
+}
+
+/** Open the evidence workspace or a specific authorized reference. */
+export function url(
+  kind?: "memory" | "event" | "run",
+  id?: string,
+  registeredSource?: string,
+) {
+  const args = new URLSearchParams({ view: "evidence" });
+  if (kind && id) {
+    args.set("kind", kind);
+    args.set("id", id);
+  }
+  if (registeredSource) args.set("source", registeredSource);
+  return `${credentials().baseUrl}/workspace?${args.toString()}`;
+}
+
+/** Open an authenticated browser session using the Journal access form. */
+export async function signIn(page: Page, token = credentials().token) {
+  await page.getByLabel("Journal read token").fill(token);
+  await page.getByRole("button", { name: "Open Workspace" }).click();
+}
+
+/** Locate the mounted Inspector for the current workspace. */
+export function inspector(page: Page) {
+  return page.getByRole("complementary", { name: "Evidence Inspector" });
+}

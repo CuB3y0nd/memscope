@@ -1,0 +1,242 @@
+//! HTTP reads of authorized, retained Journal evidence.
+
+use axum::extract::rejection::{JsonRejection, QueryRejection};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
+use axum::http::HeaderMap;
+use axum::middleware;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use memscope_core::{ContentChunk, Error, EventPage, Journal, JournalEvent};
+use memscope_core::{MemoryUsePage, ObservedHead, ObservedVersion, RunEvidence};
+use memscope_protocol::{CaptureCoverage, CaptureCoverageQuery};
+use memscope_protocol::{ContentField, JournalPosition, MemorySearch, MemorySearchResults};
+use serde::Deserialize;
+
+use super::session::{self, BrowserAccess};
+use super::{ApiError, bearer};
+
+/// Mount evidence queries with the browser session and Core read boundary.
+pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
+    Router::new()
+        .route("/settings", get(settings))
+        .route("/sources/{source_id}/coverage", get(capture_coverage))
+        .route("/events", get(event_page))
+        .route("/events/{source_id}/{event_id}", get(event))
+        .route(
+            "/events/{source_id}/{event_id}/content/{field}/{index}",
+            get(content),
+        )
+        .route("/runs/{source_id}/{run_id}", get(run))
+        .route(
+            "/memories/search",
+            post(search_memories).layer(DefaultBodyLimit::max(2 * 1024)),
+        )
+        .route("/memory-versions/{version_id}", get(version))
+        .route("/memory-versions/{version_id}/head", get(observed_head))
+        .route("/memory-versions/{version_id}/uses", get(memory_use_page))
+        .route_layer(middleware::from_fn_with_state(
+            access,
+            session::authorize_browser_read,
+        ))
+        .with_state(journal)
+}
+
+/// Report which workflows this server actually exposes to the Workbench.
+///
+/// Read availability is a deployment capability. It does not claim capture
+/// completeness for a particular source, memory, or run.
+async fn settings(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let sources = journal.registered_sources(bearer(&headers))?;
+    Ok(Json(serde_json::json!({
+        "capture_sources": sources,
+        "observations": "available",
+        "findings": "unavailable",
+        "rules": "unavailable",
+        "experiments": "unavailable",
+        "analyst": "unavailable",
+        "apply": "unavailable",
+    })))
+}
+
+/// Read producer delivery evidence at an optional fixed Journal cut.
+async fn capture_coverage(
+    State(journal): State<Journal>,
+    Path(source_id): Path<String>,
+    headers: HeaderMap,
+    options: Result<Query<CaptureCoverageQuery>, QueryRejection>,
+) -> Result<Json<CaptureCoverage>, ApiError> {
+    let Query(options) = options.map_err(|_| Error::InvalidPageQuery)?;
+    Ok(Json(
+        journal
+            .capture_coverage(bearer(&headers), &source_id, options)
+            .await?,
+    ))
+}
+
+/// Timeline filter and continuation parameters for a paged read.
+#[derive(Deserialize)]
+struct EventPageOptions {
+    /// Use the same filter on every page of the query. Defaults to false.
+    #[serde(default)]
+    include_runs: bool,
+    /// Requested page size. Core defaults the first page to 20 and accepts 1 through 100.
+    limit: Option<u8>,
+    /// Previous page's opaque continuation token, when continuing a query.
+    after: Option<String>,
+}
+
+/// Read a timeline page at the Journal position fixed by the first page.
+///
+/// The page and its resolved links use that same position. Clients use
+/// `next_cursor` for additional rows with the original filter and page size.
+///
+/// # Errors
+///
+/// Malformed pagination arguments, invalid continuations, and changes to the
+/// query bound to a continuation produce a bad request.
+async fn event_page(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    options: Result<Query<EventPageOptions>, QueryRejection>,
+) -> Result<Json<EventPage>, ApiError> {
+    let Query(options) = options.map_err(|_| Error::InvalidPageQuery)?;
+    Ok(Json(
+        journal
+            .event_page(
+                bearer(&headers),
+                options.include_runs,
+                options.limit,
+                options.after.as_deref(),
+            )
+            .await?,
+    ))
+}
+
+/// Resolve an immutable event by its reporting source and exact event ID.
+/// A list filter never changes availability of this event.
+async fn event(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    Path((source, id)): Path<(String, String)>,
+) -> Result<Json<JournalEvent>, ApiError> {
+    Ok(Json(journal.event(bearer(&headers), &source, &id).await?))
+}
+
+/// Read one authorized chunk from a specific event field, in capture order.
+/// The caller supplies the parent source and event. A chunk that has not
+/// arrived returns HTTP 404 and leaves the event's coverage partial.
+async fn content(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    Path((source, event, field, index)): Path<(String, String, ContentField, u32)>,
+) -> Result<Json<ContentChunk>, ApiError> {
+    Ok(Json(
+        journal
+            .content_chunk(bearer(&headers), &source, &event, field, index)
+            .await?,
+    ))
+}
+
+/// Select a fixed Journal boundary for one run read.
+#[derive(Deserialize)]
+struct RunOptions {
+    /// Inclusive observation and report cutoff. Omit to read the current boundary.
+    through: Option<JournalPosition>,
+}
+
+/// Return task observations, resolved links, and capture coverage for one run.
+///
+/// The path identifies the run in its Execution Hook source. The query can
+/// replay the observation and report boundary from an earlier authorized read.
+/// Content availability for visible events reflects the current read snapshot.
+async fn run(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    Path((source, id)): Path<(String, String)>,
+    options: Result<Query<RunOptions>, QueryRejection>,
+) -> Result<Json<RunEvidence>, ApiError> {
+    let token = bearer(&headers);
+    journal.authorize_read(token)?;
+    let Query(options) = options.map_err(|_| Error::InvalidPageQuery)?;
+    Ok(Json(
+        journal.run_at(token, &source, &id, options.through).await?,
+    ))
+}
+
+/// Search retained memory text from an authorized JSON request.
+async fn search_memories(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    body: Result<Json<MemorySearch>, JsonRejection>,
+) -> Result<Json<MemorySearchResults>, ApiError> {
+    let token = bearer(&headers);
+    journal.authorize_read(token)?;
+    let Json(search) = body.map_err(|_| Error::InvalidSearchQuery)?;
+    Ok(Json(journal.search_versions(token, &search.query).await?))
+}
+
+/// Read the exact captured version and its original evidence reference.
+///
+/// The path uses the Journal version ID. Later observations of the same native
+/// record leave this response's historical text and capture reference intact.
+async fn version(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<ObservedVersion>, ApiError> {
+    Ok(Json(journal.version(bearer(&headers), &id).await?))
+}
+
+/// Report what the Journal can establish about the native record's current state.
+///
+/// The path identifies an observed version of the record. A known version
+/// with insufficient evidence returns `unknown` and the available evidence
+/// links. A missing version produces a not-found response.
+async fn observed_head(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<ObservedHead>, ApiError> {
+    Ok(Json(journal.observed_head(bearer(&headers), &id).await?))
+}
+
+/// Pagination parameters for verified uses of an exact memory version.
+#[derive(Deserialize)]
+struct PageOptions {
+    /// Requested page size. Core defaults the first page to 20 and accepts 1 through 100.
+    limit: Option<u8>,
+    /// Previous page's opaque continuation token, when continuing a query.
+    after: Option<String>,
+}
+
+/// Read verified uses within the same Journal boundary across pages.
+///
+/// Use the returned cursor with the same version ID. Evidence that arrives
+/// after the first page's boundary becomes visible on a fresh read.
+///
+/// # Errors
+///
+/// Malformed pagination arguments and mismatched continuations produce a bad
+/// request. A missing version or a version outside the query boundary returns
+/// HTTP 404.
+async fn memory_use_page(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    options: Result<Query<PageOptions>, QueryRejection>,
+) -> Result<Json<MemoryUsePage>, ApiError> {
+    let Query(options) = options.map_err(|_| Error::InvalidPageQuery)?;
+    Ok(Json(
+        journal
+            .memory_use_page(
+                bearer(&headers),
+                &id,
+                options.limit,
+                options.after.as_deref(),
+            )
+            .await?,
+    ))
+}

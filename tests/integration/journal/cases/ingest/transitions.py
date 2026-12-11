@@ -11,13 +11,13 @@ from transport.http import (
     FIXTURE,
     INGEST_TOKEN,
     READ_TOKEN,
+    SOURCE_ID,
     WireObject,
     captured_version,
     request,
     submit,
 )
-
-from cases.queries.mcp import inspect_request, rpc
+from transport.mcp import inspect_request, memory_reference, rpc
 
 
 def fixture_write(index: int) -> WireObject:
@@ -65,12 +65,18 @@ def check_transitions(registration_path: Path) -> None:
     previous = captured_version(before["event_id"])
     updated = request(path, token=READ_TOKEN)
     assert updated["previous_version_id"] == previous
+    reference = memory_reference(SOURCE_ID, updated["native_id"], version)
+    observed = rpc("tools/call", inspect_request(reference))["result"][
+        "structuredContent"
+    ]
     assert (
-        rpc("tools/call", inspect_request(version))["result"][
-            "structuredContent"
+        observed["previous"]
+        == memory_reference(SOURCE_ID, updated["native_id"], previous)[
+            "reference"
         ]
-        == updated
     )
+    assert observed["captured_by"]["event_id"] == updated["captured_by"]
+    assert "text" not in observed
     assert (
         request(f"memory-versions/{previous}", token=READ_TOKEN)["text"]
         == before["payload"]["text"]

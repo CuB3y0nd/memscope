@@ -1,7 +1,7 @@
 """Extract authorized evidence from an existing Ollama request."""
 
 import json
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from httpx import Request, RequestNotRead
 
@@ -14,10 +14,12 @@ class WireRequest(TypedDict):
     Attributes:
         memory_context: Memory from the matching task message, when attributable.
         tool_results: Materialized tool response messages in request order.
+        context_event_id: Reference to the Journal capture, when queued.
     """
 
     memory_context: str | None
     tool_results: list[ToolResult]
+    context_event_id: NotRequired[str]
 
 
 def observe_request(

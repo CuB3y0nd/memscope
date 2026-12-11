@@ -24,12 +24,10 @@ def task_authentication() -> None:
         "issuer": identity["principal"]["issuer"],
         "method": identity["method"],
     }
-    sources = request("sources", token=READ_TOKEN)
+    sources = request("settings", token=READ_TOKEN)["capture_sources"]
     assert sources["execution_authentication"] == authority
-    path = f"runs/{EXECUTION_SOURCE}/{start['payload']['run_id']}"
-    event_path = (
-        f"events/{EXECUTION_SOURCE}/{start['event_id']}?include_runs=true"
-    )
+    path = f"runs/{EXECUTION_SOURCE}/{start['run_id']}"
+    event_path = f"events/{EXECUTION_SOURCE}/{start['event_id']}"
 
     request("events", 401, token=INGEST_TOKEN, events=[start])
     wrong_issuer = {
@@ -64,7 +62,6 @@ def task_authentication() -> None:
         "event_id": str(uuid.uuid4()),
         "payload": {
             "kind": "task_result",
-            "run_id": start["payload"]["run_id"],
             "outcome": "completed",
         },
     }

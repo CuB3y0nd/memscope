@@ -3,16 +3,24 @@
   "events": [
     {
       "event_id": "00000000-0000-4000-8000-00000000a110",
+      "producer_id": "7c3adfa1-0ac3-438d-9e72-b196a1b41e34",
+      "producer_epoch": "ed4b0fcf-f064-4cf7-a07d-8d727d617306",
       "session_id": "authenticated-session",
       "authentication": {
-        "principal": {"issuer": "local-entry", "subject": "fixture-user"},
+        "principal": {
+          "issuer": "local-entry",
+          "subject": "fixture-user"
+        },
         "method": "unix_peer_credentials"
       },
       "payload": {
         "kind": "task_started",
-        "run_id": "00000000-0000-4000-8000-00000000a111",
-        "input": {"status": "available", "text": "Where is the notebook?"}
-      }
+        "input": {
+          "status": "available",
+          "text": "Where is the notebook?"
+        }
+      },
+      "run_id": "00000000-0000-4000-8000-00000000a111"
     }
   ]
 }

@@ -1,0 +1,134 @@
+import { z } from "zod";
+import { contentSummaries } from "./content";
+import {
+  capturedText,
+  journalPosition,
+  nativeRecordTimes,
+  producerSequence,
+  taskAuthentication,
+  taskResult,
+} from "./schema";
+
+const operation = z.object({
+  kind: z.literal("operation"),
+  name: z.literal("extract"),
+  status: z.enum(["returned", "failed", "cancelled"]),
+  inputs: z.object({
+    new_messages: capturedText,
+    recent_messages: capturedText,
+    existing_memories: capturedText,
+  }),
+  output: capturedText,
+});
+
+const versionPreview = z.object({ version_id: z.string(), text: z.string() });
+
+const operationWrites = z.object({
+  writes: z.array(versionPreview),
+  truncated: z.boolean(),
+});
+
+/** Evidence displayed for one extracted set of memory candidates. */
+export type Operation = z.infer<typeof operation>;
+
+/** Immutable version links for confirmed writes associated with the operation. */
+export type OperationWrites = z.infer<typeof operationWrites>;
+
+const payload = z.discriminatedUnion("kind", [
+  operation,
+  z
+    .object({
+      kind: z.literal("mutation"),
+      native_id: z.string(),
+      change: z.enum(["write", "delete"]).default("write"),
+      text: z.string().optional(),
+      native_times: nativeRecordTimes.optional(),
+    })
+    .refine(({ change, text, native_times }) =>
+      change === "write"
+        ? text !== undefined
+        : text === undefined && native_times === undefined,
+    ),
+  z.object({
+    kind: z.literal("state_observed"),
+    native_id: z.string(),
+    text: z.string(),
+    snapshot: z.object({
+      native_scope: z.string(),
+      scope_lifecycle: z.uuid(),
+      captured_at: z.string(),
+    }),
+  }),
+  z.object({
+    kind: z.literal("retrieval"),
+    query: z.string(),
+    hits: z.array(
+      z.object({
+        native_id: z.string(),
+        text: z.string(),
+      }),
+    ),
+  }),
+  z.object({
+    kind: z.literal("task_started"),
+    input: capturedText,
+  }),
+  z.object({
+    kind: z.literal("context_use"),
+    invocation_id: z.uuid(),
+    fragment: z.string().nullable(),
+  }),
+  taskResult.extend({
+    kind: z.literal("task_result"),
+  }),
+]);
+/** Exact shape of a stored Journal observation. */
+export const journalEvent = z
+  .object({
+    source_id: z.string(),
+    position: journalPosition,
+    received_at: z.string(),
+    observation: z
+      .object({
+        event_id: z.string(),
+        producer_id: z.uuidv4().optional(),
+        producer_epoch: z.uuidv4().optional(),
+        sequence: producerSequence.optional(),
+        session_id: z.string().nullable(),
+        operation_id: z.string().optional(),
+        run_id: z.string().nullish(),
+        authentication: taskAuthentication.optional(),
+        payload,
+      })
+      .refine(
+        ({ producer_id, producer_epoch, sequence, payload }) =>
+          (producer_id !== undefined && producer_epoch !== undefined) ||
+          (payload.kind === "state_observed" &&
+            producer_id === undefined &&
+            producer_epoch === undefined &&
+            sequence === undefined),
+      ),
+    observed_version_id: z.string().optional(),
+    contents: contentSummaries.optional(),
+    operation_event_id: z.string().optional(),
+    operation_writes: operationWrites.optional(),
+    deletion_history: z
+      .object({ versions: z.array(versionPreview), truncated: z.boolean() })
+      .optional(),
+    recall_versions: z.array(z.string().nullable()),
+  })
+  .refine(({ observation, recall_versions }) =>
+    observation.payload.kind === "retrieval"
+      ? recall_versions.length === observation.payload.hits.length
+      : recall_versions.length === 0,
+  );
+
+/** One validated event and the version links for its recall slots. */
+export type Event = z.infer<typeof journalEvent>;
+
+/** Returned page and its fixed knowledge boundary. */
+export const eventPage = z.object({
+  events: z.array(journalEvent),
+  through: journalPosition,
+  next_cursor: z.string().nullable(),
+});

@@ -3,9 +3,14 @@
 import json
 from dataclasses import dataclass
 
-from transport.http import FIXTURE, READ_TOKEN, captured_version, request
-
-from .mcp import inspect_request, rpc
+from transport.http import (
+    FIXTURE,
+    READ_TOKEN,
+    SOURCE_ID,
+    captured_version,
+    request,
+)
+from transport.mcp import inspect_request, memory_reference, rpc
 
 LIFETIME = 10
 
@@ -36,11 +41,23 @@ def verify_non_interference() -> None:
     journal_reads = ExpiringMemory(content)
     native_reads = ExpiringMemory(content)
 
+    reference = memory_reference(
+        SOURCE_ID, write["payload"]["native_id"], version_id
+    )
+    call = inspect_request(
+        reference,
+        {"kind": "memory_text", "maximum_bytes": len(content.encode())},
+    )
     for now in (3, 6, 9):
         http = request(f"memory-versions/{version_id}", token=READ_TOKEN)
-        mcp = rpc("tools/call", inspect_request(version_id))["result"]
+        mcp = rpc("tools/call", call)["result"]
         assert mcp["isError"] is False
-        assert http == mcp["structuredContent"]
+        assert mcp["structuredContent"] == {
+            "kind": "memory_text",
+            "reference": reference["reference"],
+            "text": http["text"],
+            "truncated": False,
+        }
         assert http["text"] == content
         assert native_reads.recall(now) == content
 

@@ -3,6 +3,8 @@
   "events": [
     {
       "event_id": "453602f7-1d69-4ac9-9c7e-6e92fe80750e",
+      "producer_id": "7c3adfa1-0ac3-438d-9e72-b196a1b41e34",
+      "producer_epoch": "ed4b0fcf-f064-4cf7-a07d-8d727d617306",
       "session_id": "configuration-session",
       "payload": {
         "kind": "mutation",
@@ -15,10 +17,11 @@
     },
     {
       "event_id": "22af89b0-e40f-4f74-87e6-4799367482b7",
+      "producer_id": "7c3adfa1-0ac3-438d-9e72-b196a1b41e34",
+      "producer_epoch": "ed4b0fcf-f064-4cf7-a07d-8d727d617306",
       "session_id": "question-session",
       "payload": {
         "kind": "retrieval",
-        "run_id": "c67d442b-ad05-4495-95a5-05f1cc08b83a",
         "query": "Which region does the deployment use?",
         "hits": [
           {
@@ -32,15 +35,8 @@
             "mutation_event_id": null
           }
         ]
-      }
-    },
-    {
-      "event_id": "449c1c64-38a6-4569-9051-91dcc5462d31",
-      "session_id": null,
-      "payload": {
-        "kind": "capture_gap",
-        "dropped": 1
-      }
+      },
+      "run_id": "c67d442b-ad05-4495-95a5-05f1cc08b83a"
     }
   ]
 }

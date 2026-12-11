@@ -19,6 +19,10 @@ SOURCE_ID = CAPTURE["backend"]["id"]
 EXECUTION_SOURCE = CAPTURE["execution"]["id"]
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 FIXTURE = Path(__file__).resolve().parents[3] / "contracts/observations.json"
+FIXTURE_PRODUCER = {
+    "producer_id": "7c3adfa1-0ac3-438d-9e72-b196a1b41e34",
+    "producer_epoch": "ed4b0fcf-f064-4cf7-a07d-8d727d617306",
+}
 
 
 # The authorized test endpoint may return a resource, page, or receipt array.
@@ -33,6 +37,7 @@ def request(
     body: WireObject | None = None,
     events: list[WireObject] | None = None,
     contents: list[WireObject] | None = None,
+    gaps: list[WireObject] | None = None,
     schema_version: int = 1,
 ) -> Any:
     """Exercise a Journal route through the same HTTP boundary as the client.
@@ -42,23 +47,26 @@ def request(
         status: Exact status expected by the test.
         token: Fixture credential, or None for an unauthenticated request.
         body: Optional JSON body for a POST read.
-        events: When supplied, send a JSON event batch instead of a GET.
+        events: Unsequenced fixture observations for an ingest batch.
         contents: Optional manifests or chunks sent in the observation batch.
+        gaps: Optional producer gap reports sent separately from observations.
         schema_version: Envelope version used for a batch.
 
     Returns:
-        Decoded response, including the error body for an expected rejection.
+        Decoded JSON response or text from an HTTP extractor rejection.
     """
     data = (
         None if body is None else json.dumps(body, ensure_ascii=False).encode()
     )
-    if events is not None or contents is not None:
+    if events is not None or contents is not None or gaps is not None:
         batch: WireObject = {
             "schema_version": schema_version,
-            "events": events if events is not None else [],
+            "events": [{**FIXTURE_PRODUCER, **event} for event in events or []],
         }
         if contents is not None:
             batch["contents"] = contents
+        if gaps is not None:
+            batch["gaps"] = gaps
         data = json.dumps(batch, ensure_ascii=False).encode()
     headers = {"Content-Type": "application/json"}
     if token is not None:
@@ -72,6 +80,8 @@ def request(
         result = error
     with result:
         assert result.status == status, (path, status, result.status)
+        if result.headers.get_content_type() != "application/json":
+            return result.read().decode()
         return json.load(result)
 
 
@@ -92,7 +102,7 @@ def recall_for(context: WireObject, template: WireObject) -> WireObject:
     """Create a distinct native return for the task in the context fixture."""
     recall = copy.deepcopy(template)
     recall["event_id"] = str(uuid.uuid4())
-    recall["payload"]["run_id"] = context["payload"]["run_id"]
+    recall["run_id"] = context["run_id"]
     context["payload"]["retrieval"].update(
         source_id=SOURCE_ID, event_id=recall["event_id"]
     )

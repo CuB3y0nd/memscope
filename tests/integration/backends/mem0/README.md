@@ -7,6 +7,11 @@ Use these controls to check exact native writes, scoped recall, restart persiste
 - Install Docker with Compose, uv, OpenSSL, and curl.
 - For the full suite and extraction probe, run local Ollama with cloud mode disabled and install the pinned extraction and embedding models. The check verifies both model digests. [Set up Ollama](../../../../examples/reference-agent/README.md#before-you-begin) · [Pinned model profile](../../../../examples/reference-agent/model-profile.json)
 
+The suite groups native operations and retention in `suite/native`, adapter
+and model observation controls in `suite/observations`, and native snapshot
+and restore checks in `suite/snapshots`. The command below runs the stages
+through the same `python -m suite` entry point.
+
 ## Run the controls
 
 From the repository root, run the native checks.

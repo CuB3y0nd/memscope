@@ -57,15 +57,14 @@ def _assert_snapshot_is_not_a_write(
     observation: WireObject, version: str
 ) -> None:
     """Show that a snapshot supplies state evidence without proving a write origin."""
-    _, recall, _ = json.loads(FIXTURE.read_text())["events"]
+    _, recall = json.loads(FIXTURE.read_text())["events"]
     (context, *_) = json.loads(
         FIXTURE.with_name("run-observations.json").read_text()
     )["events"]
     recall["event_id"] = str(uuid.uuid4())
     context["event_id"] = str(uuid.uuid4())
-    recall["payload"]["run_id"] = context["payload"]["run_id"] = str(
-        uuid.uuid4()
-    )
+    context["payload"]["invocation_id"] = str(uuid.uuid4())
+    recall["run_id"] = context["run_id"] = str(uuid.uuid4())
     context["payload"]["fragment"] = observation["payload"]["text"]
     context["payload"]["retrieval"].update(
         event_id=recall["event_id"],
@@ -85,11 +84,14 @@ def _assert_snapshot_is_not_a_write(
     )
     assert recorded["recall_versions"] == [None]
     run = request(
-        f"runs/{EXECUTION_SOURCE}/{context['payload']['run_id']}",
+        f"runs/{EXECUTION_SOURCE}/{context['run_id']}",
         token=READ_TOKEN,
     )
-    assert run["context"]["retrieval"]["version_id"] is None
-    assert request(f"memory-versions/{version}/uses", token=READ_TOKEN) == []
+    assert run["contexts"][0]["retrieval"]["version_id"] is None
+    assert (
+        request(f"memory-versions/{version}/uses", token=READ_TOKEN)["uses"]
+        == []
+    )
 
 
 def snapshots() -> None:
@@ -100,10 +102,11 @@ def snapshots() -> None:
     native = observation["payload"]
     write = json.loads(FIXTURE.read_text())["events"][0]
     write["event_id"] = str(uuid.uuid4())
+    write["sequence"] = "0"
     write["payload"].update(native_id=native["native_id"], text=native["text"])
     submit([write])
     old = captured_version(write["event_id"])
-    page = request("events/page?limit=1", token=READ_TOKEN)
+    page = request("events?limit=1", token=READ_TOKEN)
     native["snapshot"].update(
         through=page["through"],
         through_event={"source_id": SOURCE_ID, "event_id": write["event_id"]},
@@ -175,10 +178,26 @@ def snapshots() -> None:
             "status": "unknown",
             "reason": "no_verified_baseline",
         }
+        request(
+            "events",
+            token=INGEST_TOKEN,
+            gaps=[
+                {
+                    "gap_id": str(uuid.uuid4()),
+                    "producer_id": write["producer_id"],
+                    "producer_epoch": write["producer_epoch"],
+                    "first_sequence": "0",
+                    "last_sequence": "0",
+                    "reason": "acknowledgement_unconfirmed",
+                }
+            ],
+        )
+        assert request(path, token=READ_TOKEN) == head
         _assert_snapshot_is_not_a_write(observation, version)
         unrelated = {
             **write,
             "event_id": str(uuid.uuid4()),
+            "sequence": "1",
             "payload": {**write["payload"], "native_id": "other-scope-id"},
         }
         submit([unrelated])
@@ -190,7 +209,7 @@ def snapshots() -> None:
             ]
             == "unknown"
         )
-        submit([{**write, "event_id": str(uuid.uuid4())}])
+        submit([{**write, "event_id": str(uuid.uuid4()), "sequence": "2"}])
         assert request(path, token=READ_TOKEN) == {
             **head,
             "status": "unknown",
@@ -209,10 +228,49 @@ def snapshots() -> None:
         assert old in {entry["version_id"] for entry in historical}
         assert version not in {entry["version_id"] for entry in historical}
 
-        # Leave an independent multi-file snapshot for the browser check.
-        current = request("events/page?limit=1", token=READ_TOKEN)
-        (directory / "index.metadata").write_bytes(b"extra")
-        multi = copy.deepcopy(manifest)
+        current = request("events?limit=1", token=READ_TOKEN)
+        coverage_snapshot = copy.deepcopy(manifest)
+        coverage_snapshot.update(
+            event_id=str(uuid.uuid4()), native_id="coverage-snapshot"
+        )
+        coverage_snapshot["snapshot"].update(
+            through=current["through"],
+            through_event={
+                "source_id": current["events"][0]["source_id"],
+                "event_id": current["events"][0]["observation"]["event_id"],
+            },
+        )
+        _import(directory, coverage_snapshot)
+        captured = captured_version(coverage_snapshot["event_id"])
+        covered_head = f"memory-versions/{captured}/head"
+        before_gap = request(covered_head, token=READ_TOKEN)
+        assert before_gap["status"] == "known_at_snapshot"
+        gap = {
+            "gap_id": str(uuid.uuid4()),
+            "producer_id": str(uuid.uuid4()),
+            "producer_epoch": str(uuid.uuid4()),
+            "first_sequence": "0",
+            "last_sequence": "0",
+            "reason": "queue_full",
+        }
+        request(
+            "events",
+            token=EXECUTION_TOKEN,
+            gaps=[{**gap, "reason": "acknowledgement_unconfirmed"}],
+        )
+        assert request(covered_head, token=READ_TOKEN) == before_gap
+        request("events", token=INGEST_TOKEN, gaps=[gap])
+        assert request(covered_head, token=READ_TOKEN) == {
+            **before_gap,
+            "status": "unknown",
+            "reason": "unverified_after_snapshot",
+        }
+
+        # The current cut is a report position. Anchor the imported snapshot
+        # to the latest actual observation and leave it for the browser check.
+        current = request("events?limit=1", token=READ_TOKEN)
+        assert int(current["through"]) > int(current["events"][0]["position"])
+        multi = copy.deepcopy(coverage_snapshot)
         multi.update(event_id=VISIBLE_EVENT, native_id="snapshot-browser")
         multi["snapshot"].update(
             through=current["through"],
@@ -233,7 +291,7 @@ def snapshots() -> None:
         (directory / "index.metadata").write_bytes(b"extra")
         _import(directory, multi)
     print(
-        "Snapshots passed: local authorization, artifact lists, exact scope, idempotence, and later evidence."
+        "Snapshots passed: local authority, artifact lists, exact scope, idempotence, and later capture gaps."
     )
 
 

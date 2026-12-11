@@ -106,9 +106,9 @@ def run(
                 else None
             )
 
-            def capture_context(fragment: str | None) -> None:
+            def capture_context(fragment: str | None) -> str | None:
                 """Claim the original slot only when its text was submitted."""
-                capture.record_context(
+                return capture.record_context(
                     fragment,
                     origin=slot
                     if selected is not None and fragment == selected["text"]

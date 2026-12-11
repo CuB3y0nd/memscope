@@ -1,0 +1,321 @@
+import { expect, test } from "@playwright/test";
+import { z } from "zod";
+import deletionObservations from "../../../tests/contracts/deletion-observations.json" with { type: "json" };
+import extractionObservations from "../../../tests/contracts/extraction-observations.json" with { type: "json" };
+import runObservations from "../../../tests/contracts/run-observations.json" with { type: "json" };
+import authenticatedObservations from "../../../tests/contracts/task-authentication-observations.json" with { type: "json" };
+import taskStartObservations from "../../../tests/contracts/task-start-observations.json" with { type: "json" };
+import { journalPosition } from "../../src/journal/evidence/schema";
+import {
+  eventFixture,
+  execution,
+  inspector,
+  runFixture,
+  signIn,
+  source,
+  url,
+} from "./workbench";
+
+test("follows extraction through a confirmed write and back to the operation", async ({
+  page,
+}) => {
+  const operation = eventFixture.parse(extractionObservations.events[0]);
+  await page.goto(url("event", operation.event_id, source));
+  await signIn(page);
+  const detail = inspector(page);
+  await expect(
+    detail.getByRole("heading", { name: "Extraction inputs" }),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("heading", { name: "Extraction response" }),
+  ).toBeVisible();
+  await expect(
+    detail
+      .locator("pre > code")
+      .filter({ hasText: "User kept a notebook in the west locker." }),
+  ).toBeVisible();
+  await expect(
+    detail.locator("pre > code").filter({ hasText: "Notebook moved east." }),
+  ).toBeVisible();
+  await expect(detail.getByText("Empty.", { exact: true })).toBeVisible();
+  await detail.getByRole("link", { name: "Open observed version" }).click();
+  await expect(
+    detail.getByText("The notebook is in the east locker.", { exact: true }),
+  ).toBeVisible();
+  await detail.getByRole("link", { name: "Open capture event" }).click();
+  await detail.getByRole("link", { name: "Open extraction" }).click();
+  await expect(
+    detail.getByRole("heading", { name: "Confirmed writes" }),
+  ).toBeVisible();
+});
+
+test("opens retained versions after deletion and keeps the current state uncertain", async ({
+  page,
+}) => {
+  const write = eventFixture.parse(deletionObservations.events[0]);
+  await page.goto(url("event", write.event_id, source));
+  await signIn(page);
+  const detail = inspector(page);
+  await detail.getByRole("link", { name: "Open observed version" }).click();
+  await expect(
+    detail.getByRole("region", { name: "Current state" }),
+  ).toHaveCount(1);
+  await detail.getByRole("link", { name: "Open recorded deletion" }).click();
+  await expect(
+    detail.getByRole("heading", { name: "Retained observed versions" }),
+  ).toBeVisible();
+  await detail.getByRole("link", { name: "Open observed version" }).click();
+  await expect(
+    detail
+      .getByRole("region", { name: "Current state" })
+      .getByText("Unknown.", { exact: true }),
+  ).toBeVisible();
+  await detail.getByRole("button", { name: "Close Inspector" }).click();
+  await expect(detail).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Workspace" })).toBeFocused();
+});
+
+test("traces ordered duplicate recall and submitted context to the exact version", async ({
+  page,
+}) => {
+  const run = runFixture.parse(runObservations.events[0]);
+  await page.goto(url("run", run.run_id, execution));
+  await signIn(page);
+  const detail = inspector(page);
+  const activity = page.getByRole("region", { name: "Recorded activity" });
+  await expect(
+    activity.getByRole("cell", { name: "Backend Adapter" }).first(),
+  ).toBeVisible();
+  await expect(
+    activity.getByRole("cell", { name: "Execution Hook" }).first(),
+  ).toBeVisible();
+  await expect(detail.getByText("Recorded run · Execution Hook")).toBeVisible();
+  const coverage = detail.getByLabel("Capture coverage");
+  await expect(coverage.getByText("Backend capture")).toBeVisible();
+  await expect(coverage.getByText("Execution capture")).toBeVisible();
+  await expect(
+    coverage.getByText("Capture completeness unverified"),
+  ).toHaveCount(2);
+  await detail.getByText("Evidence reference", { exact: true }).click();
+  await expect(detail.getByText(execution, { exact: true })).toBeVisible();
+  const recalled = detail.getByRole("region", { name: "Native recall" });
+  const results = recalled.getByRole("list").first();
+  await expect(results.getByRole("listitem")).toHaveCount(2);
+  await expect(
+    results.getByRole("listitem").nth(0).getByText("Position 1"),
+  ).toBeVisible();
+  await expect(
+    results.getByRole("listitem").nth(1).getByText("Version unverified."),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("group", { name: "Verified recall-to-context relation" }),
+  ).toBeVisible();
+  await detail.getByRole("link", { name: "Open submitted version" }).click();
+  await expect(
+    detail.getByRole("heading", { name: "Observed version" }),
+  ).toBeVisible();
+  await expect(
+    detail.getByText("The deployment uses the west region.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    detail
+      .getByRole("region", { name: "Recorded uses" })
+      .getByRole("link", { name: "Open submitted context" })
+      .first(),
+  ).toBeVisible();
+});
+
+test("distinguishes failed, cancelled, and unobserved outcomes", async ({
+  page,
+}) => {
+  const start = runFixture.parse(taskStartObservations.events[1]);
+  await page.goto(url("run", start.run_id, execution));
+  await signIn(page);
+  const detail = inspector(page);
+  await expect(detail.getByText("Content was not captured.")).toBeVisible();
+  await expect(
+    detail.getByText("The task outcome was not observed."),
+  ).toBeVisible();
+  for (const outcome of ["failed", "cancelled"] as const) {
+    const fixture = runObservations.events.find(
+      (event) =>
+        event.payload.kind === "task_result" &&
+        event.payload.outcome === outcome,
+    );
+    const run = runFixture.parse(fixture);
+    await page.goto(url("run", run.run_id, execution));
+    await expect(detail.getByText(outcome, { exact: true })).toBeVisible();
+    const recallStatus =
+      outcome === "failed"
+        ? "No native recall observation is available for this run."
+        : "The backend returned no matches.";
+    await expect(detail.getByText(recallStatus, { exact: true })).toBeVisible();
+  }
+});
+
+test("keeps a run fixed across reload and opens other evidence at the latest position", async ({
+  page,
+}) => {
+  const run = runFixture.parse(runObservations.events[0]);
+  const live = url("run", run.run_id, execution);
+  await page.goto(live);
+  await signIn(page);
+  const detail = inspector(page);
+  const pin = detail.getByRole("button", {
+    name: "Pin current Journal position",
+  });
+  const latest = detail.getByRole("button", { name: "Return to latest" });
+  await pin.click();
+  await expect(latest).toBeVisible();
+  const pinned = new URL(page.url());
+  expect(pinned.searchParams.get("through")).toMatch(/^(0|[1-9][0-9]*)$/);
+
+  await page.reload();
+  await expect(latest).toBeVisible();
+  await expect(
+    detail.getByRole("link", { name: "Open submitted version" }),
+  ).toBeVisible();
+  await detail.getByRole("link", { name: "Open submitted version" }).click();
+  await expect(
+    detail.getByRole("heading", { name: "Observed version" }),
+  ).toBeVisible();
+  expect(new URL(page.url()).searchParams.has("through")).toBe(false);
+
+  await page.goBack();
+  await expect(latest).toBeVisible();
+  const sibling = runFixture.parse(taskStartObservations.events[1]);
+  await page.getByText("Open known reference", { exact: true }).click();
+  await page.getByLabel("Reference type").selectOption("run");
+  await page.getByLabel("Source", { exact: true }).fill(execution);
+  await page.getByLabel("Reference ID").fill(sibling.run_id);
+  await page.getByRole("button", { name: "Open reference" }).click();
+  await expect(
+    detail.getByText("The task outcome was not observed."),
+  ).toBeVisible();
+  expect(new URL(page.url()).searchParams.has("through")).toBe(false);
+
+  // A direct link must preserve a position that JS numbers would round.
+  const wide = new URL(live);
+  wide.searchParams.set("through", "9223372036854775807");
+  const [response] = await Promise.all([
+    page.waitForResponse((candidate) => {
+      const request = new URL(candidate.url());
+      return (
+        request.pathname.endsWith(`/runs/${execution}/${run.run_id}`) &&
+        request.searchParams.get("through") === "9223372036854775807"
+      );
+    }),
+    page.goto(wide.toString()),
+  ]);
+  expect(response.status()).toBe(400);
+  await latest.click();
+  await expect(pin).toBeVisible();
+  expect(new URL(page.url()).searchParams.has("through")).toBe(false);
+
+  const context = eventFixture.parse(runObservations.events[0]);
+  const event = await page.request.get(
+    new URL(`/v1/events/${execution}/${context.event_id}`, live).toString(),
+  );
+  expect(event.ok()).toBe(true);
+  const { position } = z
+    .object({ position: journalPosition })
+    .parse(await event.json());
+  const earlier = new URL(live);
+  earlier.searchParams.set("through", position);
+  await page.goto(earlier.toString());
+  await expect(
+    detail.getByText("The task outcome was not observed."),
+  ).toBeVisible();
+  await latest.click();
+  await expect(detail.getByText("completed", { exact: true })).toBeVisible();
+
+  // Discard pending requests from the previous live page before observing the links.
+  await page.goto("about:blank");
+  const runReads: URL[] = [];
+  page.on("request", (request) => {
+    const endpoint = new URL(request.url());
+    if (endpoint.pathname.endsWith(`/runs/${execution}/${run.run_id}`))
+      runReads.push(endpoint);
+  });
+  const invalidPosition = detail.getByRole("alert");
+  for (const positions of [["invalid"], ["9223372036854775808"], ["1", "2"]]) {
+    const invalid = new URL(live);
+    for (const value of positions)
+      invalid.searchParams.append("through", value);
+    await page.goto(invalid.toString());
+    await expect(invalidPosition).toHaveText(
+      "This link has an invalid Journal position.",
+    );
+  }
+  await page.getByRole("tab", { name: "Overview" }).click();
+  await expect(invalidPosition).toHaveText(
+    "This link has an invalid Journal position.",
+  );
+  expect(runReads).toHaveLength(0);
+  await latest.click();
+  await expect(detail.getByText("completed", { exact: true })).toBeVisible();
+  expect(new URL(page.url()).searchParams.has("through")).toBe(false);
+});
+
+test("opens a verified previous version from the updated record", async ({
+  page,
+}) => {
+  test.skip(!process.env["MEMSCOPE_TEST_TRANSITION"]);
+  await page.goto(url("event", "3370e812-8c5f-4f60-a6ce-ebc0441274d8", source));
+  await signIn(page);
+  const detail = inspector(page);
+  await detail.getByRole("link", { name: "Open observed version" }).click();
+  await expect(
+    detail.getByText("Updated observed text.", { exact: true }),
+  ).toBeVisible();
+  await detail.getByRole("link", { name: "Previous version" }).click();
+  await expect(
+    detail.getByText("Original observed text.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("link", { name: "Previous version" }),
+  ).toHaveCount(0);
+});
+
+test("traces an authenticated caller to the original task start", async ({
+  page,
+}) => {
+  test.skip(!process.env["MEMSCOPE_TEST_AUTHENTICATION"]);
+  const fixture = runFixture.parse(authenticatedObservations.events[0]);
+  await page.goto(url("run", fixture.run_id, execution));
+  await signIn(page);
+  const detail = inspector(page);
+  await detail.getByRole("link", { name: "Open task start event" }).click();
+  await expect(
+    detail.getByRole("heading", { name: "Task started" }),
+  ).toBeVisible();
+  await expect(detail.getByText("fixture-user", { exact: true })).toBeVisible();
+  await expect(detail.getByText("local-entry", { exact: true })).toBeVisible();
+  await expect(
+    detail.getByText("unix_peer_credentials", { exact: true }),
+  ).toBeVisible();
+});
+
+test("opens an observed snapshot and preserves uncertainty after later evidence", async ({
+  page,
+}) => {
+  await page.goto(url("event", "248f4c1c-6d3f-4e17-a7f0-7469d365f546", source));
+  await signIn(page);
+  const detail = inspector(page);
+  await expect(
+    detail.getByRole("heading", { name: "Verified snapshot" }),
+  ).toBeVisible();
+  await detail.getByRole("link", { name: "Open observed version" }).click();
+  const state = detail.getByRole("region", { name: "Current state" });
+  await expect(state.getByText("Known at snapshot")).toBeVisible();
+  await state.getByRole("link", { name: "Open verified snapshot" }).click();
+  await expect(
+    detail.getByRole("heading", { name: "Verified snapshot" }),
+  ).toBeVisible();
+  await page.goto(url("event", "446aed3d-606d-4e8b-a0df-c1e45765f901", source));
+  await detail.getByRole("link", { name: "Open observed version" }).click();
+  await expect(state.getByText("Unknown.", { exact: true })).toBeVisible();
+  await expect(
+    state.getByRole("link", { name: "Open verified snapshot" }),
+  ).toBeVisible();
+});

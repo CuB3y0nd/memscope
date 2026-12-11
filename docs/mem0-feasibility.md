@@ -18,7 +18,7 @@ In the verified development profile, the Reference Target requests three native 
 
 ## Qualify a model change
 
-Start a new generation-model qualification with quantized Qwen 3.5 9B. Use quantized Gemma 4 or GPT-OSS for a comparison that addresses a specific observed failure and fits the resource budget. The reference model profile identifies the configuration that produced the existing evidence. Keep the embedding build fixed during generation-model comparisons. Record the exact model digest, quantization, effective context and generation limits, latency, and resource usage. [Qwen 3.5 builds](https://ollama.com/library/qwen3.5/tags) · [Gemma 4 builds](https://ollama.com/library/gemma4/tags) · [GPT-OSS builds](https://ollama.com/library/gpt-oss/tags)
+Start with the reference candidate for the affected role. Use Qwen 3 4B Instruct for extraction, Qwen 3 Embedding 0.6B for vectors, and Qwen 3.5 9B for Target answers. The reference model profile identifies the precise builds that produced the existing evidence. Qualify Qwen 2.5 7B Instruct as an extraction compatibility control or a fitted quantized Gemma 4 or GPT-OSS build as a quality control when a specific finding calls for one. Keep the embedding build fixed during generation-model comparisons and rebuild the matching index when comparing embeddings. Record the exact model digest, quantization, effective context and generation limits, latency, and resource usage. [Reference model profile](../examples/reference-agent/model-profile.json)
 
 | Observed boundary | Smallest useful comparison |
 | --- | --- |
@@ -44,7 +44,7 @@ For a historical session, inspect the exact source timestamp and the date seen b
 
 For a dated session, the replay adapter sets Mem0's observation date at its existing extraction call and preserves native creation and modification times. The answer client uses a source question date when the benchmark provides one. For a session without a timestamp, the adapter uses the native processing date. Record the time policy with the configuration used for each comparison. [Reference Target](../examples/reference-agent/run.py) · [Upstream date issue](https://github.com/mem0ai/mem0/issues/4963)
 
-The compatibility code verifies the pinned Mem0 OSS 2.2.1 request format. When a release addresses the upstream issue, verify its native path in a clean environment using a source date that differs from the processing date. Check the serialized extraction request, confirmed write, actual recall, and native record creation time. Remove the workaround and its version-specific tests with the Mem0 lockfile update. Keep the time and provenance checks. [Upstream fix](https://github.com/mem0ai/mem0/pull/5949) · [Date adapter tests](../examples/reference-agent/tests/test_observation_time.py)
+The compatibility code verifies the pinned Mem0 OSS 2.2.1 request format. When a release addresses the upstream issue, verify its native path in a clean environment using a source date that differs from the processing date. Check the serialized extraction request, confirmed write, actual recall, and native record creation time. Remove the workaround and its version-specific tests with the Mem0 lockfile update. Keep the time and provenance checks. [Upstream fix](https://github.com/mem0ai/mem0/pull/5949) · [Date adapter tests](../examples/reference-agent/tests/memory/test_observation_time.py)
 
 ## Acceptance for the locked profile
 

@@ -49,7 +49,7 @@ def _save_content(get: ReadResource, event: dict[str, Any]) -> None:
     identity = quote(event["observation"]["event_id"], safe="")
     path = f"events/{source}/{identity}"
     attachment: dict[str, dict[str, str]] = {}
-    for summary in get(f"{path}?include_runs=true").get("contents", []):
+    for summary in get(path).get("contents", []):
         field = summary["field"]
         parts: list[str] = []
         for index in range(summary["chunks"]):
@@ -94,12 +94,12 @@ def save_journal(
         FileExistsError: The destination already holds local evidence.
     """
     query = {"include_runs": "true", "limit": "100"}
-    page = get(f"events/page?{urlencode(query)}")
+    page = get(f"events?{urlencode(query)}")
     through = page["through"]
     events = page["events"]
     while page["next_cursor"] is not None:
         query["after"] = page["next_cursor"]
-        page = get(f"events/page?{urlencode(query)}")
+        page = get(f"events?{urlencode(query)}")
         if page["through"] != through:
             raise ValueError("Journal pages do not share a fixed boundary")
         events.extend(page["events"])
@@ -109,6 +109,15 @@ def save_journal(
         raise ValueError(
             "Journal evidence does not belong to the replay's registered sources"
         )
+    coverage = {}
+    for source in (backend, execution):
+        path = f"sources/{quote(source, safe='')}/coverage?{urlencode({'through': through})}"
+        page = get(path)
+        if (page["source_id"], page["through"]) != (source, through):
+            raise ValueError(
+                "Capture coverage does not match the Journal export boundary"
+            )
+        coverage[source] = page
     for event in events:
         if event.get("has_content") is True:
             _save_content(get, event)
@@ -117,7 +126,14 @@ def save_journal(
         mode="w", dir=output.parent, encoding="utf-8"
     ) as file:
         json.dump(
-            {"events": events, "through": through, "run": run}, file, indent=2
+            {
+                "events": events,
+                "through": through,
+                "run": run,
+                "capture_coverage": coverage,
+            },
+            file,
+            indent=2,
         )
         file.write("\n")
         file.flush()

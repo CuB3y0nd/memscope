@@ -32,6 +32,10 @@ Preservation of Target call counts, arguments, results, exceptions, and state ev
 
 A registered origin of observations within a **Target** and execution scope, such as a native backend or a task execution hook.
 
+**Producer**
+
+The process or instance sending observations for an **Evidence Source**. Its epoch and optional sequence identify the stream used to evaluate transport coverage. Restarting a producer does not change the native memory identity.
+
 **Backend Adapter**
 
 The integration that relates actual native memory operations to observed identities, mutations, retrievals, and verifiable native semantics.
@@ -60,7 +64,7 @@ The MemScope operations for authorized evidence queries, checks, investigation, 
 
 **Memory Key**
 
-The identity of one native memory record within a backend **Evidence Source** and record lifecycle.
+The registered backend **Evidence Source**, the native key in its actual structure, and a generation when native ID reuse is confirmed. An unresolved generation leaves identity continuity unknown.
 
 **Memory Version**
 
@@ -106,9 +110,9 @@ A recorded client-visible model request and its actual memory-derived fragments,
 
 The verified source of an injected fragment, expressed through a **Recall Hit**, a **MemoryRef**, or both.
 
-**Task Output**
+**Task Result**
 
-The result observed at a **Target** boundary, in that Target's own fields. Its independent assessment is recorded separately as a **Check Result**.
+The observed terminal **Target** outcome and captured output or business evidence. A terminal observation can leave asynchronous native changes and their capture pending. A **Check Result** records the independent assessment.
 
 ## Evidence and diagnosis
 
@@ -135,6 +139,10 @@ The availability of evidence for a declared source, run, time range, category, o
 **Knowledge Boundary**
 
 The committed **Memory Journal** position that bounds which records could be used to answer a query or evaluate a check.
+
+**Projection Boundary**
+
+The processed Journal prefix and applicable reference resolution revision for a derived evidence index. A fixed **Knowledge Boundary** can have different verified links after a late reference resolves.
 
 **Native Record Time**
 
@@ -228,11 +236,25 @@ An immutable proposal for exact native memory changes, tied to a **Finding** rev
 
 **Patch Application**
 
-An independently authorized attempt to perform the verified **Candidate Patch** on the approved Target. Its native commit and capture are separate observations.
+An independently authorized attempt to perform the verified **Candidate Patch** on the approved quiescent demo Target. Its native commit and capture are separate observations.
 
 **Post-application Check**
 
 A new **Check Result** on observed state or later actual behavior after **Patch Application**.
+
+## Workbench
+
+**Workspace**
+
+The Finding-first investigation surface. It presents Overview, Evidence, and Verification and offers an authorized evidence lookup before a Finding exists.
+
+**Inspector**
+
+The shared view that resolves an authorized exact reference and shows its supported evidence, scope, and coverage.
+
+**Setup**
+
+The Workbench surface for actual connection evidence, approved rules, and runtime capabilities and limits.
 
 ## Benchmark evaluation
 

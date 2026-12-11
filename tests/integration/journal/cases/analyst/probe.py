@@ -4,7 +4,6 @@ import json
 import os
 import signal
 import socket
-import socketserver
 import subprocess
 import sys
 import threading
@@ -13,10 +12,24 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
-from transport.http import READ_TOKEN, request
+from fixtures.task_capture import (
+    RUN_REPORT_LIMIT,
+    capture_report,
+    record_task_starts,
+    run_report,
+)
+from transport.http import (
+    EXECUTION_SOURCE,
+    EXECUTION_TOKEN,
+    INGEST_TOKEN,
+    READ_TOKEN,
+    SOURCE_ID,
+    WireObject,
+    request,
+)
+from transport.mcp import inspect_request, rpc
 
-from cases.analyst.bridge import MAX_FRAME, JournalBridge
-from cases.queries.mcp import rpc
+from cases.analyst.bridge import MAX_FRAME, EvidenceBridge
 
 ENTRY_TIMEOUT = 20
 # Docker preparation, App Server work, graceful exit, and verified removal
@@ -89,9 +102,9 @@ def verify_container(run: Sequence[str], canary: Path) -> None:
 
 
 @contextmanager
-def bridge_at(endpoint: Path) -> Iterator[None]:
+def bridge_at(endpoint: Path, allowed: WireObject) -> Iterator[None]:
     """Serve the private test socket until the App Server exits."""
-    with socketserver.UnixStreamServer(str(endpoint), JournalBridge) as bridge:
+    with EvidenceBridge(str(endpoint), allowed) as bridge:
         # The scratch directory is private on the host. Mount only this socket
         # into the container, whose worker UID need not match the host account.
         endpoint.chmod(0o666)
@@ -125,21 +138,70 @@ def _containers_named(name: str) -> list[str]:
     return result.stdout.splitlines()
 
 
-def verify_app_server(endpoint: Path, driver: Path, image: str) -> None:
-    """Compare the product runtime's Journal read with the authorized HTTP read."""
-    expected = request("sources", token=READ_TOKEN)
+def verify_app_server(
+    endpoint: Path,
+    driver: Path,
+    image: str,
+    runs: tuple[str, str],
+    through: str,
+    approved_reports: tuple[list[WireObject], list[WireObject]],
+) -> None:
+    """Compare App Server coverage with HTTP at the exact admitted position."""
+    allowed, denied = runs
+    path = f"runs/{EXECUTION_SOURCE}/{allowed}"
+    actual = request(f"{path}?through={through}", token=READ_TOKEN)
+    assert actual["coverage"]["through"] == through
+    newest = request(path, token=READ_TOKEN)
+    assert int(newest["coverage"]["through"]) > int(through)
+    assert newest["coverage"]["sources"][0]["status"] == "partial"
+    request(f"runs/{EXECUTION_SOURCE}/{denied}", token=READ_TOKEN)
+    expected = {
+        "kind": "run",
+        "run_id": allowed,
+        "start": {
+            "source_id": EXECUTION_SOURCE,
+            "event_id": actual["start"]["event_id"],
+        },
+        "contexts": [],
+        "contexts_truncated": False,
+        "result": None,
+        "recalls": [],
+        "recalls_truncated": False,
+        "coverage": actual["coverage"],
+    }
     rpc("tools/list", token=None, status=401)
     attempt = uuid.uuid4()
     name = f"memscope-analyst-{attempt.hex}"
     try:
         result = subprocess.run(
-            [driver, str(endpoint), image, str(attempt)],
+            [
+                driver,
+                str(endpoint),
+                image,
+                str(attempt),
+                allowed,
+                through,
+                denied,
+            ],
             stdout=subprocess.PIPE,
             env={},
             check=True,
             timeout=APP_SERVER_TIMEOUT,
         )
-        assert json.loads(result.stdout) == expected
+        read = json.loads(result.stdout)
+        assert read == expected
+        for source, source_id, status, reports in zip(
+            read["coverage"]["sources"],
+            (SOURCE_ID, EXECUTION_SOURCE),
+            ("unknown", "partial"),
+            approved_reports,
+            strict=True,
+        ):
+            assert source["source_id"] == source_id
+            assert source["status"] == status and source["truncated"] is False
+            assert [entry["report"] for entry in source["gaps"]] == [
+                run_report(report) for report in reversed(reports)
+            ]
     finally:
         remaining = _containers_named(name)
         if remaining:
@@ -158,16 +220,27 @@ def verify_app_server(endpoint: Path, driver: Path, image: str) -> None:
             )
 
 
-def verify_bridge(endpoint: Path) -> None:
-    """Check the socket itself denies extra arguments and oversized frames."""
+def verify_bridge(endpoint: Path, allowed: WireObject) -> None:
+    """Check the socket rejects a substituted position, extra fields, and oversized frames."""
+    reference = allowed["reference"]
+    different_position = str(int(reference["through"]) - 1)
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(5)
         client.connect(str(endpoint))
         with client.makefile("rb") as incoming:
             for ident, params in enumerate(
                 (
-                    {"name": "inspect_memory", "arguments": {}},
-                    {"name": "list_sources", "arguments": {"scope": "other"}},
+                    {
+                        "name": "search_memories",
+                        "arguments": {"query": "office"},
+                    },
+                    {
+                        "name": "inspect_evidence",
+                        "arguments": {**allowed, "scope": "other"},
+                    },
+                    inspect_request(
+                        {**reference, "through": different_position}
+                    ),
                 ),
                 start=1,
             ):
@@ -224,13 +297,73 @@ def main() -> None:
     try:
         verify_container(run, canary)
         endpoint = Path.cwd() / "analyst-journal.sock"
-        with bridge_at(endpoint):
-            verify_bridge(endpoint)
-            verify_app_server(endpoint, Path(sys.argv[2]), image)
+        approved, denied, producer, epoch = (
+            str(uuid.uuid4()) for _ in range(4)
+        )
+        # The accepted maximum-width label expands sixfold during JSON encoding.
+        session_id = "\x01" * 128
+        record_task_starts(session_id=session_id, run_ids=(approved, denied))
+        backend_reports = [
+            capture_report(
+                producer,
+                epoch,
+                sequence,
+                "acknowledgement_unconfirmed",
+                session_id=session_id,
+                run_id=approved,
+            )
+            for sequence in range(RUN_REPORT_LIMIT)
+        ]
+        execution_reports = [
+            capture_report(
+                producer,
+                epoch,
+                sequence,
+                "queue_full",
+                session_id=session_id,
+                run_id=approved,
+            )
+            for sequence in range(RUN_REPORT_LIMIT)
+        ]
+        sibling = capture_report(
+            producer,
+            epoch,
+            RUN_REPORT_LIMIT,
+            "queue_full",
+            session_id=session_id,
+            run_id=denied,
+        )
+        request("events", token=INGEST_TOKEN, gaps=[*backend_reports, sibling])
+        request("events", token=EXECUTION_TOKEN, gaps=execution_reports)
+        through: str = request(
+            f"runs/{EXECUTION_SOURCE}/{approved}", token=READ_TOKEN
+        )["coverage"]["through"]
+        late_loss = capture_report(
+            producer,
+            epoch,
+            RUN_REPORT_LIMIT + 1,
+            "queue_full",
+            session_id=session_id,
+            run_id=approved,
+        )
+        request("events", token=INGEST_TOKEN, gaps=[late_loss])
+        allowed = inspect_request(
+            {"kind": "run", "run_id": approved, "through": through}
+        )["arguments"]
+        with bridge_at(endpoint, allowed):
+            verify_bridge(endpoint, allowed)
+            verify_app_server(
+                endpoint,
+                Path(sys.argv[2]),
+                image,
+                (approved, denied),
+                through,
+                (backend_reports, execution_reports),
+            )
     finally:
         canary.unlink()
     print(
-        "App Server accepted one authorized Journal read and denied an undeclared tool."
+        "App Server read one task at its approved Journal position and denied both an unpinned read and a recorded sibling task."
     )
 
 

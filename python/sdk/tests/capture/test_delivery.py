@@ -4,6 +4,8 @@ import json
 import threading
 import time
 import unittest
+from unittest.mock import patch
+from uuid import UUID
 
 from memscope import Collector
 
@@ -15,6 +17,20 @@ class DeliveryTests(unittest.TestCase):
         """Reject a capacity that would create an unbounded queue."""
         with self.assertRaises(ValueError):
             Collector(lambda _: True, capacity=0)
+
+    def test_collector_inherited_into_a_child_cannot_admit_observations(
+        self,
+    ) -> None:
+        """Refuse to write into a queue whose delivery thread stayed in its parent."""
+        collector = Collector(lambda _: True)
+        try:
+            with patch("memscope.capture.collector.getpid", return_value=-1):
+                self.assertIsNone(collector.record_write("note", "child write"))
+                collector.record_gap()
+                self.assertFalse(collector.close(timeout=0))
+            self.assertIsNotNone(collector.record_write("note", "parent write"))
+        finally:
+            self.assertTrue(collector.close())
 
     def test_frozen_retry_and_gap_from_full_queue(self) -> None:
         """Verify immutable retries, a full queue, and explicit capture loss."""
@@ -50,22 +66,38 @@ class DeliveryTests(unittest.TestCase):
 
         self.assertTrue(drained)
         self.assertEqual(attempts[0], attempts[1])
-        captured = [json.loads(item)["events"][0] for item in attempts[1:]]
+        captured = [
+            event
+            for item in attempts[1:]
+            for event in json.loads(item)["events"]
+        ]
         self.assertEqual(
-            [
-                event["event_id"]
-                for event in captured
-                if event["payload"]["kind"] == "mutation"
-            ],
-            [first, second],
+            [event["event_id"] for event in captured], [first, second]
         )
         self.assertEqual(captured[0]["payload"]["text"], "Earlier text")
+        self.assertEqual([event["sequence"] for event in captured], ["0", "1"])
+        producer = captured[0]["producer_id"]
+        epoch = captured[0]["producer_epoch"]
+        self.assertEqual(UUID(producer).version, 4)
+        self.assertEqual(UUID(epoch).version, 4)
+        self.assertEqual(captured[1]["producer_id"], producer)
+        self.assertEqual(captured[1]["producer_epoch"], epoch)
         gaps = [
-            (event["session_id"], event["payload"]["dropped"])
-            for event in captured
-            if event["payload"]["kind"] == "capture_gap"
+            gap for item in attempts for gap in json.loads(item).get("gaps", [])
         ]
-        self.assertEqual(gaps, [("next-session", 1)])
+        [gap] = gaps
+        self.assertEqual(UUID(gap.pop("gap_id")).version, 4)
+        self.assertEqual(
+            gap,
+            {
+                "producer_id": producer,
+                "producer_epoch": epoch,
+                "first_sequence": "2",
+                "last_sequence": "2",
+                "reason": "queue_full",
+                "session_id": "next-session",
+            },
+        )
 
     def test_close_preserves_the_delivery_retry_window(self) -> None:
         """Give an unavailable exporter time to recover while draining."""
@@ -99,10 +131,8 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(len(attempts), 2)
         self.assertEqual(attempts[0], attempts[1])
 
-    def test_gap_overflow_keeps_count_without_guessing_the_session(
-        self,
-    ) -> None:
-        """Drain tracked scopes and a bounded source-level overflow count."""
+    def test_gap_overflow_reports_only_retained_ranges(self) -> None:
+        """Merge adjacent losses in one scope and expose overflow at close."""
         entered = threading.Event()
         release = threading.Event()
         batches: list[bytes] = []
@@ -118,7 +148,6 @@ class DeliveryTests(unittest.TestCase):
         try:
             self.assertTrue(collector.record_write("note", "Observed text"))
             self.assertTrue(entered.wait(2))
-            collector.record_gap()
             collector.record_gap(session_id="tracked")
             collector.record_gap(session_id="tracked")
             collector.record_gap(session_id="overflow")
@@ -127,18 +156,14 @@ class DeliveryTests(unittest.TestCase):
             release.set()
             drained = collector.close()
 
-        self.assertTrue(drained)
-        events = [json.loads(batch)["events"][0] for batch in batches[1:]]
-        self.assertTrue(
-            all(event["payload"]["kind"] == "capture_gap" for event in events)
-        )
-        self.assertCountEqual(
-            [
-                (event["session_id"], event["payload"]["dropped"])
-                for event in events
-            ],
-            [(None, 3), ("tracked", 2)],
-        )
+        self.assertFalse(drained)
+        [batch] = [json.loads(batch) for batch in batches[1:]]
+        self.assertEqual(batch["events"], [])
+        [gap] = batch["gaps"]
+        self.assertEqual(gap["session_id"], "tracked")
+        self.assertEqual(gap["reason"], "capture_failed")
+        self.assertEqual(gap["first_sequence"], "1")
+        self.assertEqual(gap["last_sequence"], "2")
 
     def test_new_loss_is_reported_after_retrying_the_original_gap(self) -> None:
         """Keep the in-flight gap immutable and retain losses added later."""
@@ -167,9 +192,115 @@ class DeliveryTests(unittest.TestCase):
         first, retry, later = batches
         self.assertEqual(first, retry)
         self.assertNotEqual(first, later)
-        for batch in (first, later):
-            [event] = json.loads(batch)["events"]
-            self.assertEqual(event["session_id"], "continued")
-            self.assertEqual(
-                event["payload"], {"kind": "capture_gap", "dropped": 1}
+        gaps = []
+        for sequence, body in enumerate((first, later)):
+            batch = json.loads(body)
+            self.assertEqual(batch["events"], [])
+            [gap] = batch["gaps"]
+            self.assertEqual(gap["session_id"], "continued")
+            self.assertEqual(gap["reason"], "capture_failed")
+            self.assertEqual(gap["first_sequence"], str(sequence))
+            self.assertEqual(gap["last_sequence"], str(sequence))
+            gaps.append(gap)
+        self.assertNotEqual(gaps[0]["gap_id"], gaps[1]["gap_id"])
+
+    def test_exhausted_retries_report_unconfirmed_acknowledgement(self) -> None:
+        """Retain the position when a delivered observation may have no ack."""
+        attempts: list[bytes] = []
+
+        def send(body: bytes) -> bool:
+            attempts.append(body)
+            return not json.loads(body)["events"]
+
+        collector = Collector(send)
+        self.assertIsNotNone(
+            collector.record_write(
+                "note", "Observed text", session_id="session"
             )
+        )
+        self.assertFalse(collector.close())
+
+        first, retry, last, gap_body = attempts
+        self.assertEqual(first, retry)
+        self.assertEqual(first, last)
+        [sent] = json.loads(first)["events"]
+        [gap] = json.loads(gap_body)["gaps"]
+        self.assertEqual(gap["reason"], "acknowledgement_unconfirmed")
+        self.assertEqual(gap["producer_id"], sent["producer_id"])
+        self.assertEqual(gap["producer_epoch"], sent["producer_epoch"])
+        self.assertEqual(gap["session_id"], sent["session_id"])
+        self.assertEqual(gap["first_sequence"], sent["sequence"])
+        self.assertEqual(gap["last_sequence"], sent["sequence"])
+
+    def test_capture_failure_reserves_an_exact_run_position(self) -> None:
+        """Keep a scoped loss between the delivered positions that bound it."""
+        bodies: list[bytes] = []
+
+        def send(body: bytes) -> bool:
+            bodies.append(body)
+            return True
+
+        run_id = "827871d8-0b24-4186-91a5-ade3266fa172"
+        collector = Collector(send)
+        try:
+            first = collector.record_recall(
+                "before", [], session_id="task", run_id=run_id
+            )
+            self.assertIsNone(
+                collector.offer(
+                    {"kind": "mutation", "text": float("nan")},
+                    "task",
+                    run_id=run_id,
+                )
+            )
+            last = collector.record_recall(
+                "after", [], session_id="task", run_id=run_id
+            )
+        finally:
+            self.assertTrue(collector.close())
+        recorded = [json.loads(body) for body in bodies]
+        self.assertEqual(
+            [
+                (event["event_id"], event["sequence"])
+                for batch in recorded
+                for event in batch["events"]
+            ],
+            [(first, "0"), (last, "2")],
+        )
+        [gap] = [gap for batch in recorded for gap in batch.get("gaps", [])]
+        self.assertEqual(gap["first_sequence"], "1")
+        self.assertEqual(gap["last_sequence"], "1")
+        self.assertEqual(gap["reason"], "capture_failed")
+        self.assertEqual(gap["session_id"], "task")
+        self.assertEqual(gap["run_id"], run_id)
+
+    def test_sequence_limit_opens_a_new_epoch(self) -> None:
+        """Retain the producer and start a new epoch when sequence is exhausted."""
+        bodies: list[bytes] = []
+
+        def send(body: bytes) -> bool:
+            bodies.append(body)
+            return True
+
+        collector = Collector(send)
+        try:
+            with patch("memscope.capture.stream._MAX_SEQUENCE", 1):
+                for native_id in ("first", "last", "next"):
+                    self.assertIsNotNone(
+                        collector.record_write(native_id, "text")
+                    )
+        finally:
+            self.assertTrue(collector.close())
+        first, last, next_epoch = [
+            json.loads(body)["events"][0] for body in bodies
+        ]
+        self.assertEqual(
+            [event["sequence"] for event in (first, last, next_epoch)],
+            ["0", "1", "0"],
+        )
+        self.assertEqual(first["producer_id"], last["producer_id"])
+        self.assertEqual(first["producer_id"], next_epoch["producer_id"])
+        self.assertEqual(first["producer_epoch"], last["producer_epoch"])
+        self.assertNotEqual(
+            first["producer_epoch"], next_epoch["producer_epoch"]
+        )

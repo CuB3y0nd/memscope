@@ -115,9 +115,4 @@ def test_queue_pressure_keeps_owner_and_marks_incomplete_content() -> None:
     assert manifest["chunks"] == 3
     assert expected.startswith(kept)
     assert 0 < len(kept.encode()) < int(manifest["byte_length"])
-    events = [event for body in batches for event in json.loads(body)["events"]]
-    gaps = [
-        event for event in events if event["payload"]["kind"] == "capture_gap"
-    ]
-    assert len(gaps) == 1
-    assert gaps[0]["session_id"] == "session"
+    assert all(not json.loads(body).get("gaps") for body in batches)

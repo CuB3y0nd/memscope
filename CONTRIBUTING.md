@@ -10,7 +10,7 @@ pnpm --dir web exec playwright install chromium
 
 The browser command starts the Workbench on a temporary loopback listener with a disposable PostgreSQL Journal. Rust-only, Web-only, Python-only, and Journal-only runs use the `rust`, `web`, `python`, and `journal` command arguments. Python checks use the frozen uv environment, strict mypy, and pytest. The Web build uses TypeScript 7. Its lint tooling has a separate dependency scope for the TypeScript 6 API used by the ESLint parser.
 
-CI selects checks from the entire pull request or push. A documentation-only change still appears in Actions. The workflows report their check selection and skip toolchain setup and tests. Adding a documentation commit to a pull request that also changes code runs the checks for the full pull request. Server and Core changes also run Workbench integration. Shared contracts, deployment or CI changes, unrecognized paths, and an unavailable Git base run the full CI suite. [Check selection](scripts/ci/scope.py)
+CI selects checks from the entire pull request or push. A documentation-only change still appears in Actions. The workflows report their check selection and skip toolchain setup and tests. Adding a documentation commit to a pull request that also changes code runs the checks for the full pull request. CLI, Server, and Core changes also run Workbench integration. Shared contracts, deployment or CI changes, unrecognized paths, and an unavailable Git base run the full CI suite. [Check selection](scripts/ci/scope.py)
 
 To exercise a real memory workload, run a pinned benchmark replay through Mem0, Qdrant, and Ollama. Choose the memory behavior and independent expectation first. The deterministic contract fixtures cover duplicate IDs, late references, and unauthorized reads. Keep downloaded datasets under `benchmarks/data/` and retained evaluation evidence under `benchmarks/results/`. Git ignores both paths. [Select and evaluate a case](docs/benchmark-evaluation.md) · [Run a supported benchmark case](examples/reference-agent/README.md)
 
@@ -23,6 +23,10 @@ Follow Google Python Style. Use Google-style docstrings for public interfaces an
 Start with an unblocked GitHub issue. Use the roadmap to check which user action and evidence the issue must deliver. Use glossary terms in the change and its tests. [GitHub Issues](https://github.com/CuB3y0nd/memscope/issues) · [Roadmap](docs/roadmap.md) · [Glossary](GLOSSARY.md)
 
 Match new Rust crate names and directories using `memscope-<role>` and inherit the workspace lints. For changes to the Journal or its interfaces, consult the [architecture](docs/architecture.md) and [Journal contract](docs/journal-contract.md). For independent check behavior, use the [MemSpec contract](docs/memspec.md).
+
+Group source files by the responsibility they implement. Keep entry points focused on assembly and keep shared types at the boundary that owns their meaning. Use short, coherent Rust import groups and let `rustfmt` format them.
+
+Place tests of public Rust behavior in the owning crate's `tests/` directory. Keep tests of private invariants beside their implementation. In Python and Web suites, group cases by the behavior they exercise. Share fixture and environment setup when multiple suites use it and keep each case's expected behavior visible in its assertions.
 
 Document exported and nontrivial internal interfaces in English. Cover inputs, results, defaults, errors, and side effects where they affect callers. Describe evidence and authorization boundaries at the interface that enforces them. Use Rustdoc for Rust, Google-style docstrings for Python, and JSDoc for TypeScript exports. A short description is enough for a simple contract. Use the [project checks](#contribute-to-memscope) to validate documentation coverage, format, and links.
 

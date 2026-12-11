@@ -1,71 +1,407 @@
 @import "tailwindcss";
 
 @theme {
-  --color-ink: #192936;
-  --color-canvas: #f4f7fa;
-  --color-link: #156560;
-  --color-rule: #d6e0e9;
-  --color-muted: #526574;
-  --color-control: #254968;
-  --color-masthead: #1c3950;
+  --color-canvas: #f3f6f7;
+  --color-surface: #fff;
+  --color-rule: #dce5e8;
+  --color-ink: #182b35;
+  --color-muted: #4c626d;
+  --color-accent: #096971;
+  --color-accent-bg: #e7f3f3;
+  --color-warn: #87580c;
+  --color-danger: #9b2335;
 }
 
 @layer base {
   html {
-    @apply bg-canvas text-ink text-[15px] leading-[1.55];
-    font-family: Inter, system-ui, sans-serif;
+    @apply bg-canvas font-sans text-[14px] text-ink antialiased;
   }
-  a {
-    @apply text-link underline underline-offset-[0.2em];
+
+  body {
+    @apply m-0 min-h-svh;
   }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  p,
+  dd {
+    @apply m-0;
+  }
+
+  h1 {
+    @apply text-2xl font-semibold tracking-tight;
+  }
+
+  h2 {
+    @apply text-base leading-6 font-semibold;
+  }
+
+  h3 {
+    @apply text-base leading-6 font-semibold;
+  }
+
+  h4 {
+    @apply mb-2 text-sm font-semibold;
+  }
+
   :focus-visible {
-    @apply outline-3 outline-offset-3 outline-[#2c8f87];
+    @apply outline-2 outline-offset-2 outline-accent;
   }
-  p {
-    @apply my-3;
-  }
-  button {
-    @apply text-control cursor-pointer rounded-[5px] border border-[#b6ccd8] bg-white px-3 py-1.5 hover:bg-[#e9f3f5] disabled:cursor-wait;
-  }
-  input {
-    @apply w-full max-w-[23rem] rounded-[5px] border border-[#a6beca] bg-white px-2.5 py-1.5;
-  }
-  code {
-    @apply wrap-anywhere font-mono text-[0.8rem];
+
+  mark {
+    @apply bg-[#fff1bc] text-ink;
   }
 }
 
 @layer components {
-  .entry {
-    @apply border-rule min-w-0 rounded-[5px] border bg-white p-3.5 min-[651px]:px-5 min-[651px]:py-4;
+  .app-session {
+    @apply min-h-svh;
   }
-  .entry h2 {
-    @apply mb-3 text-[1.05rem] font-bold;
+
+  .product-header {
+    @apply flex min-h-14 items-center gap-7 border-b border-rule bg-surface px-5 pe-36 max-sm:gap-3 max-sm:px-3 max-sm:pe-24;
   }
-  .entry-heading {
-    @apply flex flex-wrap items-baseline justify-between gap-4;
+
+  .product-brand {
+    @apply flex items-center gap-2 text-lg font-semibold whitespace-nowrap;
   }
-  .entry-heading strong a {
-    @apply text-ink;
+
+  .product-brand svg {
+    @apply text-accent;
   }
-  .sequence,
-  small,
-  dt {
-    @apply text-muted text-[0.84rem];
+
+  .product-nav {
+    @apply flex min-h-14 gap-1;
   }
-  .sequence time {
-    @apply ml-2;
+
+  .product-nav a {
+    @apply flex items-center rounded-none border-b-2 border-transparent px-3 font-medium text-muted max-sm:px-1.5;
   }
-  .memory-text {
-    @apply wrap-anywhere mt-2.5 mb-3.5 whitespace-pre-wrap;
+
+  .product-nav a[aria-current="page"],
+  .product-nav a[data-status="active"] {
+    @apply border-accent text-accent;
   }
-  .evidence {
-    @apply border-rule flex flex-wrap gap-x-6 gap-y-2.5 border-t pt-3;
+
+  .session-actions {
+    @apply absolute top-2.5 right-5 flex items-center gap-2 max-sm:right-2;
   }
-  .details-grid {
-    @apply mt-2 divide-y divide-rule wrap-anywhere;
+
+  .updates-status {
+    @apply fixed right-4 bottom-4 z-10 max-w-[min(23rem,calc(100vw-2rem))] rounded border border-rule bg-surface px-3 py-2 text-sm text-muted;
   }
-  .details-grid > div {
-    @apply grid grid-cols-[8.5rem_minmax(0,1fr)] items-baseline gap-x-3 py-1.5 max-[440px]:grid-cols-[6rem_minmax(0,1fr)];
+
+  .workspace {
+    @apply grid min-h-[calc(100svh-57px)] grid-cols-[minmax(236px,272px)_minmax(0,1fr)];
+  }
+
+  .workspace.with-inspector {
+    @apply grid-cols-[minmax(224px,264px)_minmax(0,1fr)_minmax(328px,368px)];
+  }
+
+  .workspace-sidebar {
+    @apply min-w-0 border-e border-rule bg-[#f9fbfb];
+  }
+
+  .finding-sidebar,
+  .lookup {
+    @apply flex flex-col gap-4 p-5;
+  }
+
+  .finding-sidebar {
+    @apply border-b border-rule;
+  }
+
+  .finding-sidebar h2,
+  .lookup h2,
+  .setup-section h2 {
+    @apply flex items-center gap-2;
+  }
+
+  .workspace-main {
+    @apply min-w-0;
+  }
+
+  .workspace-title {
+    @apply px-7 pt-6 max-sm:px-4;
+  }
+
+  .tabs {
+    @apply mt-4 flex flex-wrap gap-1 border-b border-rule px-7 max-sm:px-4;
+  }
+
+  .tabs button {
+    @apply cursor-pointer border-b-2 border-transparent px-3 pt-2 pb-3 font-medium text-muted max-sm:px-1.5;
+  }
+
+  .tabs button[data-state="active"] {
+    @apply border-accent text-accent;
+  }
+
+  .tab-panel {
+    @apply p-7 max-sm:p-4;
+  }
+
+  .surface {
+    @apply overflow-hidden rounded-lg border border-rule bg-surface;
+  }
+
+  .next-action {
+    @apply flex max-w-[670px] flex-col items-start gap-4 p-7 max-sm:p-4;
+  }
+
+  .next-action h2 {
+    @apply text-xl font-semibold;
+  }
+
+  .next-action > p {
+    @apply max-w-[42ch] text-muted;
+  }
+
+  .section-icon,
+  .login-icon {
+    @apply grid size-12 place-items-center rounded-xl bg-accent-bg text-accent;
+  }
+
+  .section-head {
+    @apply flex flex-wrap items-center justify-between gap-3 border-b border-rule px-4 py-3;
+  }
+
+  .section-head p,
+  .section-foot {
+    @apply text-sm text-muted;
+  }
+
+  .section-body {
+    @apply p-4;
+  }
+
+  .section-foot {
+    @apply flex flex-wrap items-center justify-between gap-3 border-t border-rule px-4 py-3;
+  }
+
+  .activity-panel > .notice {
+    @apply m-4;
+  }
+
+  .table-scroll {
+    @apply overflow-x-auto;
+  }
+
+  .evidence-table {
+    @apply w-full border-collapse text-start;
+  }
+
+  .evidence-table th {
+    @apply bg-[#f8fafb] text-sm font-medium text-muted;
+  }
+
+  .evidence-table th,
+  .evidence-table td {
+    @apply border-b border-rule px-4 py-2.5 text-start;
+  }
+
+  .evidence-table tr:last-child td {
+    @apply border-b-0;
+  }
+
+  .evidence-table time,
+  .mono {
+    @apply font-mono text-xs tabular-nums;
+  }
+
+  .evidence-link {
+    @apply inline-flex items-baseline gap-1.5 font-medium text-accent underline-offset-3 hover:underline;
+  }
+
+  .evidence-link svg {
+    @apply shrink-0 self-center;
+  }
+
+  .button {
+    @apply inline-flex w-fit cursor-pointer items-center justify-center gap-2 rounded-md border border-rule bg-surface px-3 py-1.5 text-sm font-medium whitespace-nowrap text-ink hover:bg-canvas disabled:cursor-default disabled:opacity-60;
+  }
+
+  .button.primary {
+    @apply border-accent bg-accent text-white hover:bg-[#07565d];
+  }
+
+  .button.quiet {
+    @apply border-transparent;
+  }
+
+  .button.icon-button {
+    @apply aspect-square p-1.5;
+  }
+
+  .field {
+    @apply flex min-w-0 flex-col gap-1.5 font-medium;
+  }
+
+  .field input,
+  .field select {
+    @apply w-full min-w-0 rounded-md border border-rule bg-surface px-2.5 py-2 text-sm font-normal text-ink;
+  }
+
+  .lookup-ref {
+    @apply rounded-md border border-rule bg-surface px-3 py-2;
+  }
+
+  .lookup-ref summary,
+  .content-field summary {
+    @apply cursor-pointer font-medium text-accent;
+  }
+
+  .lookup-ref form {
+    @apply mt-3;
+  }
+
+  .inspector {
+    @apply sticky top-0 self-start overflow-hidden border-s border-b border-rule bg-surface;
+    max-height: 100svh;
+  }
+
+  .inspector-head {
+    @apply flex h-16 items-start justify-between gap-4 border-b border-rule px-4 py-3;
+  }
+
+  .inspector-body {
+    @apply flex max-h-[calc(100svh-64px)] min-w-0 flex-col gap-4 overflow-y-auto p-4;
+  }
+
+  .detail-stack {
+    @apply flex min-w-0 flex-col gap-3;
+  }
+
+  .detail-stack > section + section {
+    @apply border-t border-rule pt-3;
+  }
+
+  .details {
+    @apply my-2 flex flex-col gap-1.5 text-sm;
+  }
+
+  .details div,
+  .capabilities div {
+    @apply grid grid-cols-[minmax(6.5em,0.7fr)_minmax(0,1.3fr)] gap-x-2 gap-y-0.5;
+  }
+
+  .details dt {
+    @apply text-muted;
+  }
+
+  .details dd {
+    @apply font-mono text-xs wrap-anywhere;
+  }
+
+  .capabilities {
+    @apply flex flex-col gap-3;
+  }
+
+  .recorded-text {
+    @apply my-2 max-h-48 overflow-auto rounded-md border border-rule bg-[#f7fafb] px-3 py-2 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap;
+  }
+
+  .content-field {
+    @apply rounded border border-rule px-3 py-2;
+  }
+
+  .content-part,
+  .search-results {
+    @apply mt-2;
+  }
+
+  .reference-list {
+    @apply my-2 space-y-2;
+  }
+
+  .reference-list li,
+  .evidence-group {
+    @apply rounded border border-rule px-3 py-2;
+  }
+
+  .relation {
+    @apply my-2 flex flex-wrap items-center gap-2 rounded-md bg-accent-bg px-2 py-2 text-sm;
+  }
+
+  .relation svg {
+    @apply w-7 shrink-0 fill-none stroke-accent stroke-[1.5];
+  }
+
+  .notice {
+    @apply flex items-start gap-2 rounded-md border border-rule bg-[#f8fafb] px-3 py-2 text-sm text-muted;
+  }
+
+  .notice svg {
+    @apply mt-0.5 shrink-0;
+  }
+
+  .notice.error {
+    @apply border-[#efc6cd] bg-[#fff5f6] text-danger;
+  }
+
+  .login-screen {
+    @apply grid min-h-svh place-items-center p-4;
+  }
+
+  .login-panel {
+    @apply flex w-full max-w-[26rem] flex-col gap-4 rounded-xl border border-rule bg-surface p-7;
+  }
+
+  .setup {
+    @apply mx-auto max-w-[1220px] px-7 pt-6 max-sm:px-4;
+  }
+
+  .setup-grid {
+    @apply mt-5 grid grid-cols-[1.2fr_1fr] items-start gap-4;
+  }
+
+  .setup-section:last-child {
+    @apply col-start-2 row-start-1 row-end-3;
+  }
+
+  @media (max-width: 1020px) {
+    .workspace.with-inspector,
+    .workspace {
+      @apply grid-cols-[minmax(216px,245px)_minmax(0,1fr)];
+    }
+
+    .workspace.with-inspector .inspector {
+      @apply col-start-2 row-start-2 static border-s-0 border-t;
+    }
+
+    .workspace.with-inspector .workspace-sidebar {
+      @apply row-span-2;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .workspace,
+    .workspace.with-inspector,
+    .setup-grid {
+      @apply grid-cols-[minmax(0,1fr)];
+    }
+
+    .workspace-sidebar {
+      @apply border-e-0 border-t;
+    }
+
+    .workspace-main {
+      @apply row-start-1;
+    }
+
+    .workspace.with-inspector .workspace-sidebar {
+      @apply row-start-3 row-span-1;
+    }
+
+    .workspace.with-inspector .inspector {
+      @apply col-start-1 row-start-2;
+    }
+
+    .setup-section:last-child {
+      @apply col-start-auto row-auto;
+    }
   }
 }

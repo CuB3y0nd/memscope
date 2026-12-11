@@ -52,7 +52,7 @@ class AnswerTrace:
 
     @property
     def fragment(self) -> str | None:
-        """Return the initial request's memory fragment for the current Journal."""
+        """Return the initial request's memory fragment for replay verification."""
         return self.requests[0]["memory_context"] if self.requests else None
 
 
@@ -61,7 +61,7 @@ def answer_question(
     question: str,
     recalled_text: str | None,
     *,
-    on_context: Callable[[str | None], None],
+    on_context: Callable[[str | None], str | None],
     question_date: date | None = None,
     worker: Path | None = None,
     model_socket: Path | None = None,
@@ -72,7 +72,8 @@ def answer_question(
         ollama_url: Local Ollama endpoint.
         question: Original task question.
         recalled_text: Selected native memory, when available.
-        on_context: Observer for the first submitted memory fragment.
+        on_context: Observer for each submitted fragment. Returns its event
+            identity when capture was admitted.
         question_date: Original task date, when available.
         worker: Socket for the isolated Bash tool, when enabled.
         model_socket: Private Runner model gateway. When supplied, both
@@ -94,12 +95,13 @@ def answer_question(
         if request.url.path == "/api/chat":
             evidence = observe_request(request, user_content)
             requests.append(evidence)
-            if len(requests) == 1:
-                try:
-                    on_context(evidence["memory_context"])
-                except Exception:
-                    # Optional capture must preserve the native request and result.
-                    pass
+            try:
+                captured = on_context(evidence["memory_context"])
+                if captured is not None:
+                    evidence["context_event_id"] = captured
+            except Exception:
+                # Optional capture must preserve the native request and result.
+                pass
 
     answer_schema = Answer.model_json_schema()
     system_prompt = (

@@ -11,25 +11,27 @@ from transport.http import (
     INGEST_TOKEN,
     READ_TOKEN,
     SOURCE_ID,
+    WireObject,
     request,
 )
 
 
 def cross_source_origin() -> None:
     """Resolve late recall evidence within the task and its registered sources."""
-    _, recall, _ = json.loads(FIXTURE.read_text())["events"]
+    _, recall = json.loads(FIXTURE.read_text())["events"]
     context = json.loads(
         FIXTURE.with_name("run-observations.json").read_text()
     )["events"][0]
     context["event_id"] = str(uuid.uuid4())
+    context["payload"]["invocation_id"] = str(uuid.uuid4())
     recall["event_id"] = context["event_id"]
     recall["payload"]["hits"][0]["mutation_event_id"] = None
-    context["payload"]["run_id"] = str(uuid.uuid4())
-    recall["payload"]["run_id"] = context["payload"]["run_id"]
+    context["run_id"] = str(uuid.uuid4())
+    recall["run_id"] = context["run_id"]
     context["payload"]["retrieval"].update(
         source_id=SOURCE_ID, event_id=recall["event_id"]
     )
-    path = f"runs/{EXECUTION_SOURCE}/{context['payload']['run_id']}"
+    path = f"runs/{EXECUTION_SOURCE}/{context['run_id']}"
 
     request("events", 401, token=INGEST_TOKEN, events=[context])
     request("events", 401, token=EXECUTION_TOKEN, events=[recall])
@@ -37,9 +39,9 @@ def cross_source_origin() -> None:
     request(path, 404, token=READ_TOKEN)
     request("events", token=EXECUTION_TOKEN, events=[context])
     request(path, 401, token=EXECUTION_TOKEN)
-    assert request(path, token=READ_TOKEN)["context"]["retrieval"] is None
+    assert request(path, token=READ_TOKEN)["contexts"][0]["retrieval"] is None
     request("events", token=INGEST_TOKEN, events=[recall])
-    link = request(path, token=READ_TOKEN)["context"]["retrieval"]
+    link = request(path, token=READ_TOKEN)["contexts"][0]["retrieval"]
     assert link == {
         "source_id": SOURCE_ID,
         "event_id": recall["event_id"],
@@ -48,7 +50,7 @@ def cross_source_origin() -> None:
     }
     assert (
         request(
-            f"events/{EXECUTION_SOURCE}/{context['event_id']}?include_runs=true",
+            f"events/{EXECUTION_SOURCE}/{context['event_id']}",
             token=READ_TOKEN,
         )["observation"]
         == context
@@ -68,13 +70,12 @@ def cross_source_origin() -> None:
         claim = copy.deepcopy(context)
         hit = copy.deepcopy(recall)
         claim["event_id"] = str(uuid.uuid4())
+        claim["payload"]["invocation_id"] = str(uuid.uuid4())
         hit["event_id"] = str(uuid.uuid4())
         claim["payload"]["retrieval"]["event_id"] = hit["event_id"]
-        claim["payload"]["run_id"] = hit["payload"]["run_id"] = str(
-            uuid.uuid4()
-        )
+        claim["run_id"] = hit["run_id"] = str(uuid.uuid4())
         if case == "different-task":
-            hit["payload"]["run_id"] = recall["payload"]["run_id"]
+            hit["run_id"] = recall["run_id"]
         elif case == "different-session":
             hit["session_id"] = "different-session"
         elif case == "unregistered-source":
@@ -83,14 +84,17 @@ def cross_source_origin() -> None:
             claim["payload"]["retrieval"]["source_id"] = EXECUTION_SOURCE
             claim["payload"]["retrieval"]["event_id"] = context["event_id"]
         request("events", token=INGEST_TOKEN, events=[hit])
+        if case == "different-session":
+            request("events", 409, token=EXECUTION_TOKEN, events=[claim])
+            continue
         request("events", token=EXECUTION_TOKEN, events=[claim])
         observed = request(
-            f"runs/{EXECUTION_SOURCE}/{claim['payload']['run_id']}",
+            f"runs/{EXECUTION_SOURCE}/{claim['run_id']}",
             token=READ_TOKEN,
         )
-        assert observed["context"]["retrieval"] is None, case
+        assert observed["contexts"][0]["retrieval"] is None, case
         searches = observed["recalls"]["searches"]
-        if case in ("different-task", "different-session"):
+        if case == "different-task":
             assert searches == [], case
         else:
             assert [search["event_id"] for search in searches] == [
@@ -103,15 +107,15 @@ def cross_source_origin() -> None:
 
 def recall_search_limit() -> None:
     """Bound Journal searches after filtering against a run's recorded session."""
-    _, template, _ = json.loads(FIXTURE.read_text())["events"]
+    _, template = json.loads(FIXTURE.read_text())["events"]
     run = str(uuid.uuid4())
     session = "bounded-recall-session"
     result = {
         "event_id": str(uuid.uuid4()),
         "session_id": session,
+        "run_id": run,
         "payload": {
             "kind": "task_result",
-            "run_id": run,
             "outcome": "completed",
             "model": None,
             "output": None,
@@ -121,7 +125,8 @@ def recall_search_limit() -> None:
         {
             "event_id": str(uuid.uuid4()),
             "session_id": session,
-            "payload": {**template["payload"], "run_id": run, "hits": []},
+            "run_id": run,
+            "payload": {**template["payload"], "hits": []},
         }
         for _ in range(6)
     ]
@@ -130,18 +135,84 @@ def recall_search_limit() -> None:
         "event_id": str(uuid.uuid4()),
         "session_id": "different-session",
     }
-    request("events", token=INGEST_TOKEN, events=[*searches, different_session])
+    request(
+        "events", 409, token=INGEST_TOKEN, events=[*searches, different_session]
+    )
     path = f"runs/{EXECUTION_SOURCE}/{run}"
     request(path, 404, token=READ_TOKEN)
+    request("events", token=INGEST_TOKEN, events=searches)
+    backend_only = request(path, token=READ_TOKEN)
+    assert backend_only["start"] is None and backend_only["result"] is None
+    assert len(backend_only["recalls"]["searches"]) == 5
     request("events", token=EXECUTION_TOKEN, events=[result])
     evidence = request(path, token=READ_TOKEN)
-    assert evidence["context"] is None
+    assert not evidence["contexts"]
     assert evidence["recalls"]["truncated"] is True
     assert [item["event_id"] for item in evidence["recalls"]["searches"]] == [
         event["event_id"] for event in reversed(searches[1:])
     ]
 
 
+def model_invocations() -> None:
+    """Retain actual request identities, and bound reads without hiding overflow."""
+    template = json.loads(
+        FIXTURE.with_name("run-observations.json").read_text()
+    )["events"][0]
+    run_id = str(uuid.uuid4())
+    session_id = str(uuid.uuid4())
+    events: list[WireObject] = [
+        {
+            "event_id": str(uuid.uuid4()),
+            "run_id": run_id,
+            "session_id": session_id,
+            "payload": {
+                "kind": template["payload"]["kind"],
+                "invocation_id": str(uuid.uuid4()),
+                "fragment": "The submitted fragment is the same on retry.",
+                "retrieval": None,
+            },
+        }
+        for _ in range(9)
+    ]
+    invalid = copy.deepcopy(events[0])
+    invalid["payload"]["invocation_id"] = "outside-canonical-uuid-format"
+    request("events", 400, token=EXECUTION_TOKEN, events=[invalid])
+    request(
+        "events",
+        400,
+        token=EXECUTION_TOKEN,
+        events=[{**events[0], "run_id": None}],
+    )
+    request(
+        "events",
+        400,
+        token=EXECUTION_TOKEN,
+        events=[{**events[0], "session_id": None}],
+    )
+
+    receipts = request("events", token=EXECUTION_TOKEN, events=events)
+    assert request("events", token=EXECUTION_TOKEN, events=events) == receipts
+    duplicate = {**events[0], "event_id": str(uuid.uuid4())}
+    request("events", 409, token=EXECUTION_TOKEN, events=[duplicate])
+
+    wrong_run = {**duplicate, "run_id": str(uuid.uuid4())}
+    request("events", 409, token=EXECUTION_TOKEN, events=[wrong_run])
+    request(
+        f"runs/{EXECUTION_SOURCE}/{wrong_run['run_id']}", 404, token=READ_TOKEN
+    )
+
+    evidence = request(f"runs/{EXECUTION_SOURCE}/{run_id}", token=READ_TOKEN)
+    assert evidence["contexts_truncated"]
+    assert evidence["start"] is None and evidence["result"] is None
+    assert [item["invocation_id"] for item in evidence["contexts"]] == [
+        event["payload"]["invocation_id"] for event in events[1:]
+    ]
+    assert [item["event_id"] for item in evidence["contexts"]] == [
+        event["event_id"] for event in events[1:]
+    ]
+
+
 if __name__ == "__main__":
     cross_source_origin()
     recall_search_limit()
+    model_invocations()

@@ -70,11 +70,13 @@ def select_checks(paths: list[str]) -> set[str]:
         ):
             continue
         if path.startswith(
-            ("crates/memscope-core/", "crates/memscope-server/")
+            (
+                "crates/memscope-cli/",
+                "crates/memscope-core/",
+                "crates/memscope-server/",
+            )
         ) or (path in {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml"}):
             selected.update(("rust", "browser"))
-        elif path.startswith("crates/memscope-analyst/"):
-            selected.add("rust")
         elif path.startswith("web/"):
             selected.add("browser")
         elif (
@@ -88,6 +90,7 @@ def select_checks(paths: list[str]) -> set[str]:
                     "benchmarks/",
                     "examples/reference-agent/",
                     "python/sdk/",
+                    "python/runner/",
                     "tests/benchmarks/",
                     "tests/integration/backends/",
                     "tests/integration/frameworks/",

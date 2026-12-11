@@ -3,24 +3,22 @@ name = "memscope-server"
 version = "0.0.1"
 edition.workspace = true
 license-file.workspace = true
-description = "A cross-session memory debugger for long-running AI agents."
+description = "Server runtime and transports for the MemScope workspace."
 readme = false
 include = ["/src/"]
 
-[[bin]]
-name = "memscope"
-path = "src/main.rs"
-
 [dependencies]
 axum = "0.8.9"
-clap = { version = "4.6.10", features = ["derive"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 memscope-core = { path = "../memscope-core", version = "0.0.1" }
 memscope-protocol = { path = "../memscope-protocol", version = "0.0.1" }
 rmcp = { version = "3.12.1", default-features = false, features = ["macros", "server", "transport-streamable-http-server"] }
 serde.workspace = true
 serde_json.workspace = true
-tokio = { version = "1.54", features = ["macros", "net", "rt-multi-thread", "time"] }
+subtle = "2.6"
+tokio = { version = "1.54", features = ["net", "sync", "time"] }
 tower-http = { version = "0.6.11", features = ["fs", "set-header"] }
+uuid = { version = "1.29", features = ["serde", "v4"] }
 
 [lints]
 workspace = true

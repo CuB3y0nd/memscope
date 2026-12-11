@@ -35,7 +35,7 @@ def delivery_relay(
         choose_fault: Select a fault for one submitted event and attempt number.
 
     Yields:
-        The relay's loopback origin and attempts indexed by event ID.
+        The relay's loopback origin and attempts indexed by event or gap ID.
     """
     attempts: dict[str, list[Attempt]] = {}
     lock = Lock()
@@ -52,11 +52,18 @@ def delivery_relay(
                 return
 
             body = self.rfile.read(int(self.headers["Content-Length"]))
-            [event] = json.loads(body)["events"]
+            packet = json.loads(body)
+            events = packet["events"]
+            gaps = packet.get("gaps", [])
             with lock:
-                recorded = attempts.setdefault(event["event_id"], [])
-                attempt = Attempt(body, choose_fault(event, len(recorded) + 1))
-                recorded.append(attempt)
+                attempt = Attempt(body, "forward")
+                if events:
+                    [event] = events
+                    recorded = attempts.setdefault(event["event_id"], [])
+                    attempt.fault = choose_fault(event, len(recorded) + 1)
+                    recorded.append(attempt)
+                for gap in gaps:
+                    attempts.setdefault(gap["gap_id"], []).append(attempt)
             if attempt.fault == "unavailable":
                 self.send_error(503)
                 return

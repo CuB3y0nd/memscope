@@ -36,16 +36,26 @@ check_python() {
     ruff_python check
     ruff_python format --check
     uv lock --check --project examples/reference-agent
-    check_python_types examples/reference-agent \
-        python/sdk benchmarks tests/benchmarks examples/reference-agent \
+    PYTHONPATH="$PWD/python/runner/src" check_python_types examples/reference-agent \
+        python/sdk python/runner benchmarks tests/benchmarks examples/reference-agent \
         tests/integration/backends/mem0/suite tests/integration/journal \
         tests/integration/runner \
         scripts/ci tests/ci
-    PYTHONPATH="$PWD/examples/reference-agent:$PWD/tests/integration" \
+    PYTHONPATH="$PWD/examples/reference-agent:$PWD/tests/integration:$PWD/python/runner/src" \
         uv run --project examples/reference-agent --locked --no-env-file --group dev \
-        python -m pytest -q python/sdk/tests tests/benchmarks examples/reference-agent/tests tests/integration/backends/mem0/suite tests/integration/runner tests/ci
+        python -m pytest -q python/sdk/tests python/runner/tests tests/benchmarks examples/reference-agent/tests tests/integration/backends/mem0/suite tests/integration/runner tests/ci
     check_frameworks
 }
+
+check_cold_copy() (
+    local scratch
+    scratch=$(mktemp -d)
+    trap 'rm -rf -- "$scratch"' EXIT
+    env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
+        MEM0_TELEMETRY=false MEM0_DIR="$scratch" \
+        PYTHONPATH="$PWD/examples/reference-agent:$PWD/tests/integration/backends/mem0:$PWD/python/runner/src" \
+        uv run --project examples/reference-agent --locked --no-env-file python -m suite.snapshots.cold_copy
+)
 
 check_frameworks() {
     check_python_types tests/integration/frameworks tests/integration/frameworks
@@ -54,7 +64,7 @@ check_frameworks() {
 }
 
 usage() {
-    printf 'Usage: %s [check|rust|web|python|python-lint|python-format|frameworks|runner [--model OLLAMA_PORT]|journal [--analyst|--continued-delivery|--task-authentication PREPARED_INPUT]|browser [--install-chromium]|mem0 [--snapshot|--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
+    printf 'Usage: %s [check|rust|web|python|python-lint|python-format|frameworks|runner [--model OLLAMA_PORT|--cold-copy]|journal [--analyst|--continued-delivery|--task-authentication PREPARED_INPUT]|browser [--install-chromium]|mem0 [--snapshot|--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
     exit 2
 }
 
@@ -72,6 +82,11 @@ case "${1:-check}" in
     frameworks) check_frameworks ;;
     runner)
         shift
+        if [[ ${1:-} == --cold-copy ]]; then
+            [[ $# -eq 1 ]] || usage
+            check_cold_copy
+            exit
+        fi
         PYTHONPATH="$PWD/tests/integration" \
             exec uv run --no-project --no-env-file --python "$(<.python-version)" python -m runner "$@"
         ;;

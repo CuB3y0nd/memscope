@@ -3,6 +3,8 @@
   "events": [
     {
       "event_id": "00000000-0000-4000-8000-000000000061",
+      "producer_id": "7c3adfa1-0ac3-438d-9e72-b196a1b41e34",
+      "producer_epoch": "ed4b0fcf-f064-4cf7-a07d-8d727d617306",
       "session_id": "extraction-session",
       "operation_id": "00000000-0000-4000-8000-000000000060",
       "payload": {
@@ -25,6 +27,8 @@
     },
     {
       "event_id": "00000000-0000-4000-8000-000000000062",
+      "producer_id": "7c3adfa1-0ac3-438d-9e72-b196a1b41e34",
+      "producer_epoch": "ed4b0fcf-f064-4cf7-a07d-8d727d617306",
       "session_id": "extraction-session",
       "operation_id": "00000000-0000-4000-8000-000000000060",
       "payload": {

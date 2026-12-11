@@ -1,25 +1,36 @@
 //! Cross-language observation fixtures.
 
+use std::fs;
+use std::path::Path;
+
 use memscope_protocol::{ContentField, ContentRecord, EventBatch};
 use serde_json::{Value, json};
 
 #[test]
 fn round_trip_observations() {
-    for source in [
-        include_str!("../../../tests/contracts/observations.json"),
-        include_str!("../../../tests/contracts/run-observations.json"),
-        include_str!("../../../tests/contracts/task-start-observations.json"),
-        include_str!("../../../tests/contracts/task-authentication-observations.json"),
-        include_str!("../../../tests/contracts/snapshot-observations.json"),
-        include_str!("../../../tests/contracts/extraction-observations.json"),
-        include_str!("../../../tests/contracts/deletion-observations.json"),
-        include_str!("../../../tests/contracts/version-transitions.json"),
-    ] {
-        let batch: EventBatch = serde_json::from_str(source).expect("valid observation contract");
-        let expected: Value = serde_json::from_str(source).expect("valid JSON fixture");
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/contracts");
+    let mut fixtures: Vec<_> = fs::read_dir(directory)
+        .expect("read shared contract fixtures")
+        .map(|entry| entry.expect("read contract fixture entry").path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "json")
+        })
+        .collect();
+    fixtures.sort();
+    assert!(!fixtures.is_empty(), "expected shared observation fixtures");
+
+    for path in fixtures {
+        let source = fs::read_to_string(&path).expect("read observation fixture");
+        let batch: EventBatch = serde_json::from_str(&source).unwrap_or_else(|error| {
+            panic!("{} does not match the protocol: {error}", path.display())
+        });
+        let expected: Value = serde_json::from_str(&source).expect("valid JSON fixture");
         assert_eq!(
             serde_json::to_value(batch).expect("serializable observations"),
-            expected
+            expected,
+            "{} changes after a wire round trip",
+            path.display()
         );
     }
 }
@@ -53,6 +64,22 @@ fn task_result_requires_an_observed_outcome() {
         .as_object_mut()
         .expect("object payload")
         .remove("outcome");
+    assert!(serde_json::from_value::<EventBatch>(batch).is_err());
+}
+
+#[test]
+fn invocation_requires_identity_and_uses_only_the_envelope_run() {
+    let source = include_str!("../../../tests/contracts/run-observations.json");
+    let mut batch: Value = serde_json::from_str(source).expect("valid fixture");
+    let run = batch["events"][0]["run_id"].clone();
+    batch["events"][0]["payload"]["run_id"] = run;
+    assert!(serde_json::from_value::<EventBatch>(batch.clone()).is_err());
+
+    let payload = batch["events"][0]["payload"]
+        .as_object_mut()
+        .expect("object payload");
+    payload.remove("run_id");
+    payload.remove("invocation_id");
     assert!(serde_json::from_value::<EventBatch>(batch).is_err());
 }
 
