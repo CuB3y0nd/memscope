@@ -210,11 +210,20 @@ def main() -> None:
                 worker=args.worker,
             )
     finally:
-        backend_delivered = backend.close()
-        execution_delivered = execution.close()
-    delivered = backend_delivered and execution_delivered
+        completion = {
+            capture_config.backend.id: backend.finish(),
+            capture_config.execution.id: execution.finish(),
+        }
+    delivered = all(
+        report is not None and report.delivery == "drained"
+        for report in completion.values()
+    )
     if args.trace_output is not None:
         trace["journal_delivery_confirmed"] = delivered
+        trace["capture_completion"] = {
+            source: asdict(report) if report is not None else None
+            for source, report in completion.items()
+        }
         descriptor = os.open(
             args.trace_output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
         )

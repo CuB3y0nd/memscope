@@ -6,6 +6,7 @@ from collections import deque
 from dataclasses import dataclass, replace
 from typing import Literal, Self
 
+from memscope.capture.completion import DrainOutcome, ProducerCompletion
 from memscope.capture.evidence.fields import bounded_text, event_id
 
 _MAX_SEQUENCE = (1 << 63) - 1
@@ -91,25 +92,43 @@ class ObservationStream:
         self._producer_id = str(uuid.uuid4())
         self._epoch = str(uuid.uuid4())
         self._next = 0
+        self._earlier_epochs_omitted = False
+        self._allocated = 0
+        self._acknowledged = 0
+        self._known_lost = 0
+        self._unconfirmed = 0
         self._capacity = capacity
         self._pending: deque[Gap] = deque()
 
     def allocate(self, session_id: str | None, run_id: str | None) -> Slot:
         """Reserve a position even when capture may fail before queue entry."""
+        if self._next > _MAX_SEQUENCE:
+            self._epoch = str(uuid.uuid4())
+            self._next = 0
+            self._earlier_epochs_omitted = True
         slot = Slot(
             Position(self._producer_id, self._epoch, self._next),
             session_id,
             run_id,
         )
-        if self._next == _MAX_SEQUENCE:
-            self._epoch = str(uuid.uuid4())
-            self._next = 0
-        else:
-            self._next += 1
+        self._next += 1
+        self._allocated += 1
         return slot
 
-    def report(self, slot: Slot, reason: GapReason) -> bool:
-        """Retain a precise range if possible and signal report overflow."""
+    def acknowledge(self) -> None:
+        """Count one successfully acknowledged observation."""
+        self._acknowledged += 1
+
+    def report(
+        self, slot: Slot, reason: GapReason, *, retain: bool = True
+    ) -> bool:
+        """Count the loss, retaining its range when delivery can still send it."""
+        if reason == "acknowledgement_unconfirmed":
+            self._unconfirmed += 1
+        else:
+            self._known_lost += 1
+        if not retain:
+            return False
         session = slot.session_id
         run = slot.run_id
         if session is None or not bounded_text(session, 128):
@@ -130,3 +149,24 @@ class ObservationStream:
     def take_gap(self) -> Gap | None:
         """Hand off a range so newer losses cannot change an in-flight report."""
         return self._pending.popleft() if self._pending else None
+
+    def completion(self, delivery: DrainOutcome) -> ProducerCompletion:
+        """Summarize the last epoch and retained dispositions of all slots."""
+        unsettled = (
+            self._allocated
+            - self._acknowledged
+            - self._known_lost
+            - self._unconfirmed
+        )
+        if unsettled and delivery == "drained":
+            delivery = "incomplete"
+        return ProducerCompletion(
+            producer_id=self._producer_id,
+            producer_epoch=self._epoch,
+            last_allocated_sequence=str(self._next - 1) if self._next else None,
+            earlier_epochs_omitted=self._earlier_epochs_omitted,
+            known_lost=self._known_lost,
+            unconfirmed=self._unconfirmed,
+            unsettled=unsettled,
+            delivery=delivery,
+        )
