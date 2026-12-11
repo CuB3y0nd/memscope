@@ -12,7 +12,7 @@ from memscope import Collector
 from replay.memory.store import Memory
 
 from benchmarks.inputs.schema import DatasetRef, History, Session, TaskInput
-from suite import extraction
+from suite.observations import extraction
 
 
 def _workload() -> tuple[History, TaskInput]:

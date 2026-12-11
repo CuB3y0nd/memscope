@@ -18,7 +18,7 @@ from replay.memory.store import Memory, connect_store, open_store, recall
 from replay.profile import PROFILE
 
 from benchmarks.inputs.json_fields import items, record, text
-from suite.paired_snapshot import (
+from suite.snapshots.paired import (
     PairedSnapshot,
     WorkloadBinding,
     capture_pair,

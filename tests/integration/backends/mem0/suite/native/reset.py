@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from replay.memory.store import Memory, connect_store, open_store, recall
 
-from suite import lifecycle
+from suite.native import lifecycle
 
 QUESTION = lifecycle.QUESTION
 SCOPES = (lifecycle.HISTORY, lifecycle.OTHER_HISTORY)

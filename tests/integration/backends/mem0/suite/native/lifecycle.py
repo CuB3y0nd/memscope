@@ -12,7 +12,7 @@ from replay.memory.store import Memory, recall
 from replay.memory.writes import observe_writes
 
 from benchmarks.inputs.json_fields import integer, items, record, text
-from suite.vector_order import (
+from suite.native.vector_order import (
     completed_positions,
     observe_receipts,
     point_versions,

@@ -8,7 +8,10 @@ from memscope import Collector
 from replay.memory.store import observe_add, open_store
 
 from benchmarks.inputs.json_fields import items, record
-from suite.extraction import ExtractionResponse, observe_extraction_responses
+from suite.observations.extraction import (
+    ExtractionResponse,
+    observe_extraction_responses,
+)
 
 CONVERSATION = "continued-conversation"
 PREVIOUS_LOCATION = "ZEBRA-731"

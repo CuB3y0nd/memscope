@@ -11,14 +11,14 @@ from replay.memory.store import connect_store, open_store
 from replay.profile import PROFILE
 
 from benchmarks.inputs.prepared import read_workload
-from suite import lifecycle
-from suite.capture import verify_capture
-from suite.continuation import verify_continuation
-from suite.extraction import probe_extraction
-from suite.reset import verify_reset
-from suite.retention import verify_retention
-from suite.snapshot import verify_snapshot
-from suite.update_evidence import verify_update_evidence
+from suite.native import lifecycle
+from suite.native.reset import verify_reset
+from suite.native.retention import verify_retention
+from suite.native.update_evidence import verify_update_evidence
+from suite.observations.capture import verify_capture
+from suite.observations.continuation import verify_continuation
+from suite.observations.extraction import probe_extraction
+from suite.snapshots.verification import verify_snapshot
 
 
 def local_model_url(value: str) -> str:

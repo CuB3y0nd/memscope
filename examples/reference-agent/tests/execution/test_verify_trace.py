@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 
 import pytest
 
-VERIFIER = Path(__file__).resolve().parents[1] / "tools" / "verify_trace.py"
+VERIFIER = Path(__file__).resolve().parents[2] / "tools" / "verify_trace.py"
 EXPORTER = VERIFIER.with_name("export_journal.py")
 
 

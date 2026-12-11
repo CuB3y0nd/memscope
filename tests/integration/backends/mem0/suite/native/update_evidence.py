@@ -12,8 +12,14 @@ from qdrant_client.models import Record
 from replay.memory.store import Memory, connect_store, open_store
 
 from benchmarks.inputs.json_fields import items, record, text
-from suite.lifecycle import CONTROL, HISTORY, ORIGINAL, UPDATED, add_record
-from suite.vector_order import (
+from suite.native.lifecycle import (
+    CONTROL,
+    HISTORY,
+    ORIGINAL,
+    UPDATED,
+    add_record,
+)
+from suite.native.vector_order import (
     completed_positions,
     observe_receipts,
     point_versions,

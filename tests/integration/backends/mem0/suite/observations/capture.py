@@ -13,8 +13,7 @@ from replay.memory.writes import observe_writes
 
 from benchmarks.inputs.json_fields import items, record
 from benchmarks.inputs.schema import DatasetRef, History, Message, Session
-from suite.extraction import observe_extraction_responses
-from suite.lifecycle import (
+from suite.native.lifecycle import (
     HISTORY,
     ORIGINAL,
     QUESTION,
@@ -22,7 +21,8 @@ from suite.lifecycle import (
     delete_with_history_failure,
     history_events,
 )
-from suite.vector_order import point_versions
+from suite.native.vector_order import point_versions
+from suite.observations.extraction import observe_extraction_responses
 
 
 def verify_capture(store: Memory, collection: str) -> dict[str, object]:

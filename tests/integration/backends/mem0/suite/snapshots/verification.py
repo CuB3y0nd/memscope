@@ -17,18 +17,18 @@ from replay.memory.store import Memory, connect_store, open_store, recall
 from replay.profile import PROFILE
 
 from benchmarks.inputs.json_fields import items, record
-from suite import lifecycle
-from suite.paired_snapshot import (
+from suite.native import lifecycle
+from suite.native.vector_order import (
+    completed_positions,
+    observe_receipts,
+    point_versions,
+)
+from suite.snapshots.entities import embedding_offset, verify_entity_snapshot
+from suite.snapshots.paired import (
     PairedSnapshot,
     WorkloadBinding,
     capture_pair,
     restore_pair,
-)
-from suite.snapshot_entities import embedding_offset, verify_entity_snapshot
-from suite.vector_order import (
-    completed_positions,
-    observe_receipts,
-    point_versions,
 )
 
 _SCOPE = lifecycle.HISTORY

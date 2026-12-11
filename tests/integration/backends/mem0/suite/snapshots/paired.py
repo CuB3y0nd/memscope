@@ -28,7 +28,7 @@ from replay.memory.native_collections import (
 from replay.memory.store import Memory, connect_store
 from replay.profile import PROFILE
 
-from suite.paired_snapshot_scope import verify_visible_scope
+from suite.snapshots.scope import verify_visible_scope
 
 _MANIFEST = "manifest.json"
 _VECTORS = "collection.snapshot"
