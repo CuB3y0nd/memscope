@@ -1,12 +1,12 @@
 //! Source-local delivery reports and coverage at a fixed Journal cut.
 
-use memscope_protocol::{
-    CaptureCoverage, CaptureCoverageQuery, CaptureCoverageStatus, CaptureGap, CaptureGapReason,
-    Observation, ProducerSequence, RecordedCaptureGap, RunCaptureCoverage, RunSourceCoverage,
-};
+use memscope_protocol::{CaptureCoverage, CaptureCoverageQuery, CaptureCoverageStatus};
+use memscope_protocol::{CaptureGap, CaptureGapReason, ProducerSequence, RecordedCaptureGap};
+use memscope_protocol::{Observation, RunCaptureCoverage, RunSourceCoverage};
 use sqlx::{PgConnection, types::Json};
 
-use crate::{Error, Journal, valid_event_id};
+use crate::evidence::valid_event_id;
+use crate::{Error, Journal};
 
 /// Maximum stored reports per batch and returned reports per read.
 pub(crate) const MAX_GAPS: u8 = 32;

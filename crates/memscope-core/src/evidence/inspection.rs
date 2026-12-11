@@ -1,15 +1,12 @@
 //! Typed evidence views for callers that request metadata before content.
 
-use memscope_protocol::{
-    ContentField, EventRef, InspectEvidence, InspectRef, InspectSection, MemoryKey, MemoryRef,
-    NativeKey, NativeRecordTimes, ObservationEvent, RunCaptureCoverage, TaskOutcome,
-};
+use memscope_protocol::{ContentField, EventRef, InspectEvidence, InspectRef, InspectSection};
+use memscope_protocol::{MemoryKey, MemoryRef, NativeKey, NativeRecordTimes};
+use memscope_protocol::{ObservationEvent, RunCaptureCoverage, TaskOutcome};
 use serde::Serialize;
 
-use crate::{
-    ContentSummary, Error, Journal, MAX_CAPTURED_CONTENT_BYTES, ObservedVersion, RunEvidence,
-    VerifiedRecall,
-};
+use super::{ContentSummary, MAX_CAPTURED_CONTENT_BYTES, RunEvidence, VerifiedRecall};
+use crate::{Error, Journal, ObservedVersion};
 
 /// Evidence discovered through the local Journal and its registered read grant.
 #[derive(Serialize)]

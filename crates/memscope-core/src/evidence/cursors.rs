@@ -7,7 +7,7 @@ use sha2::Sha256;
 use crate::Error;
 
 /// Largest page a historical read can request.
-pub(super) const MAX_PAGE_SIZE: u8 = 100;
+const MAX_PAGE_SIZE: u8 = 100;
 const PAYLOAD_LEN: usize = 17;
 const TAG_LEN: usize = 32;
 

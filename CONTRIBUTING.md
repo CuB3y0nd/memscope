@@ -24,6 +24,10 @@ Start with an unblocked GitHub issue. Use the roadmap to check which user action
 
 Match new Rust crate names and directories using `memscope-<role>` and inherit the workspace lints. For changes to the Journal or its interfaces, consult the [architecture](docs/architecture.md) and [Journal contract](docs/journal-contract.md). For independent check behavior, use the [MemSpec contract](docs/memspec.md).
 
+Group source files by the responsibility they implement. Keep entry points focused on assembly and keep shared types at the boundary that owns their meaning. Use short, coherent Rust import groups and let `rustfmt` format them.
+
+Place tests of public Rust behavior in the owning crate's `tests/` directory. Keep tests of private invariants beside their implementation. In Python and Web suites, group cases by the behavior they exercise. Share fixture and environment setup when multiple suites use it and keep each case's expected behavior visible in its assertions.
+
 Document exported and nontrivial internal interfaces in English. Cover inputs, results, defaults, errors, and side effects where they affect callers. Describe evidence and authorization boundaries at the interface that enforces them. Use Rustdoc for Rust, Google-style docstrings for Python, and JSDoc for TypeScript exports. A short description is enough for a simple contract. Use the [project checks](#contribute-to-memscope) to validate documentation coverage, format, and links.
 
 Write development documentation and benchmark reports in English.

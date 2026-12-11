@@ -3,7 +3,8 @@
 use memscope_protocol::NativeWrite;
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, MAX_CAPTURED_CONTENT_BYTES};
+use crate::Error;
+use crate::evidence::MAX_CAPTURED_CONTENT_BYTES;
 
 /// Approved scope of a qualified single-writer integration.
 ///

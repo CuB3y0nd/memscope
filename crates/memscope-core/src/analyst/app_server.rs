@@ -1,12 +1,11 @@
 //! Bounded newline-delimited RPC with one request in flight.
 
+use std::{io, time::Duration};
+
 use serde::Serialize;
 use serde_json::Value;
-use std::{io, time::Duration};
-use tokio::{
-    io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
-    time,
-};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::time;
 
 /// Failure to complete an App Server operation.
 #[derive(Debug, thiserror::Error)]

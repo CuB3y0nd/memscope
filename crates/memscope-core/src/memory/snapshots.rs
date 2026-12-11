@@ -5,17 +5,16 @@ use std::io::{self, Read};
 use std::net::IpAddr;
 use std::path::Path;
 
-use memscope_protocol::{
-    Observation, ObservationEvent, SnapshotArtifact, SnapshotBasis, SnapshotManifest,
-};
+use memscope_protocol::{Observation, ObservationEvent};
+use memscope_protocol::{SnapshotArtifact, SnapshotManifest};
 use sha2::{Digest, Sha256};
-use sqlx::PgConnection;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
-use crate::{
-    Error, MAX_CAPTURED_CONTENT_BYTES, Receipt, append_observations, content::EventManifests,
-    digest_matches, valid_source_id,
-};
+use crate::evidence::MAX_CAPTURED_CONTENT_BYTES;
+use crate::evidence::content::{EventManifests, digest_matches};
+use crate::journal::ingest::append_observations;
+use crate::journal::sources::valid_source_id;
+use crate::{Error, Receipt};
 
 /// Failure to verify or import a native snapshot.
 #[derive(Debug, thiserror::Error)]
@@ -120,59 +119,14 @@ fn verify_artifact(directory: &Path, artifact: &SnapshotArtifact) -> Result<(), 
     Ok(())
 }
 
-/// Bind a snapshot's claimed boundary to an existing position and event.
-///
-/// Use the append transaction's locked position and require the importing
-/// source to be a registered Backend Adapter.
-pub(crate) async fn validate_boundary(
-    connection: &mut PgConnection,
-    source_id: &str,
-    snapshot: &SnapshotBasis,
-    position: i64,
-) -> Result<(), Error> {
-    let through = snapshot
-        .through
-        .parse::<i64>()
-        .map_err(|_| Error::InvalidBatch)?;
-    if through > position {
-        return Err(Error::InvalidBatch);
-    }
-    let registered: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM journal_sources WHERE kind = 'backend' AND source_id = $1)",
-    )
-    .bind(source_id)
-    .fetch_one(&mut *connection)
-    .await?;
-    if !registered {
-        return Err(Error::InvalidSource);
-    }
-    let latest: Option<(String, String)> = sqlx::query_as(
-        "SELECT source_id, event_id FROM journal_events
-          WHERE position <= $1 ORDER BY position DESC LIMIT 1",
-    )
-    .bind(through)
-    .fetch_optional(connection)
-    .await?;
-    if latest
-        .as_ref()
-        .map(|(source, event)| (source.as_str(), event.as_str()))
-        != snapshot
-            .through_event
-            .as_ref()
-            .map(|event| (event.source_id.as_str(), event.event_id.as_str()))
-    {
-        return Err(Error::InvalidBatch);
-    }
-    Ok(())
-}
-
 /// Imports a verified readback from a quiescent snapshot through local database access.
 ///
 /// The operator attests to the native readback and scope. This operation checks
 /// the manifest's files, registered source, and boundary before appending.
-/// Supply the local Journal database URL and the administrator-approved artifact
-/// directory. The receipt identifies the observation's committed position.
-/// An identical retry reuses that position.
+/// Supply the initialized local Journal database URL and the administrator-approved
+/// artifact directory. This records one observed version in the Journal. It
+/// leaves the native store and artifact files untouched. The receipt identifies
+/// the committed position, which an identical retry reuses.
 ///
 /// # Errors
 /// Rejects invalid manifests, remote database access, mismatched artifacts, and

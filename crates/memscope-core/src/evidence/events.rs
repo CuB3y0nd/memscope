@@ -4,9 +4,10 @@ use memscope_protocol::Observation;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
-use crate::content::content_summaries;
-use crate::cursors::{Cursor, CursorScope, PageRequest};
-use crate::{ContentSummary, Error, Journal, authorize};
+use super::content::content_summaries;
+use super::cursors::{Cursor, CursorScope, PageRequest};
+use crate::journal::sources::authorize;
+use crate::{ContentSummary, Error, Journal};
 
 const MAX_OPERATION_WRITES: u8 = 20;
 const MAX_DELETION_HISTORY: u8 = 20;

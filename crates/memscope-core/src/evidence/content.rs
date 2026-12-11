@@ -2,16 +2,15 @@
 
 use std::collections::HashMap;
 
-use memscope_protocol::{
-    CapturedText, ContentField, ContentManifest, ContentPart, ContentRecord, Observation,
-    ObservationEvent, OperationStatus,
-};
+use memscope_protocol::{CapturedText, Observation, ObservationEvent, OperationStatus};
+use memscope_protocol::{ContentField, ContentManifest, ContentPart, ContentRecord};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::types::Json;
 use sqlx::{PgConnection, PgExecutor, PgPool};
 
-use crate::{Error, Journal, digest_matches, valid_event_id};
+use super::valid_event_id;
+use crate::{Error, Journal};
 
 /// The maximum size of an individual UTF-8 content chunk.
 const CHUNK_BYTES: i64 = 8192;
@@ -436,4 +435,13 @@ impl Journal {
             text: String::from_utf8(body).map_err(decode_error)?,
         })
     }
+}
+
+/// Compare a computed digest with its lowercase hexadecimal representation.
+pub(crate) fn digest_matches(digest: &[u8], expected: &str) -> bool {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    digest
+        .iter()
+        .flat_map(|byte| [HEX[usize::from(byte >> 4)], HEX[usize::from(byte & 0xf)]])
+        .eq(expected.bytes())
 }

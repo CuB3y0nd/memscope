@@ -1,12 +1,11 @@
 //! Exercise the App Server transport against independent stdio transcripts.
 
+use std::time::Duration;
+
 use memscope_core::analyst::{AppServer, AppServerError};
 use serde_json::{Value, json};
-use std::time::Duration;
-use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream},
-    time::{self, Instant},
-};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream};
+use tokio::time::{self, Instant};
 
 /// Maximum size of a regular test frame, including the newline.
 const FRAME_LIMIT: usize = 1024;
