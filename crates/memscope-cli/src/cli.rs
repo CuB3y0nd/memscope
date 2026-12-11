@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
-use crate::{native_write_scope, snapshot, spec_cli};
+use crate::{snapshot, spec, write_registration};
 
 /// Top-level arguments for the `memscope` executable.
 #[derive(Parser)]
@@ -46,7 +46,7 @@ enum Command {
         #[command(subcommand)]
         action: SpecAction,
     },
-    /// Prepare a registration for a qualified isolated writer.
+    /// Create a Journal registration for a verified isolated single writer.
     #[command(arg_required_else_help = true)]
     NativeWriteScope {
         #[command(subcommand)]
@@ -69,9 +69,9 @@ enum SpecAction {
 
 #[derive(Subcommand)]
 enum NativeWriteScopeAction {
-    /// Generate a lifecycle and write a new Journal-only registration file.
+    /// Write a new registration file for the verified single-writer scope.
     Prepare {
-        /// Native scope of the qualified writer, such as a collection name.
+        /// Backend scope served by the verified writer, such as a collection.
         #[arg(value_name = "SCOPE")]
         native_scope: String,
         /// New registration file to load when starting its dedicated Journal.
@@ -126,13 +126,13 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
         } => snapshot::import(&manifest, &artifact_dir),
         Command::Spec {
             action: SpecAction::Fmt { check, paths },
-        } => spec_cli::format(&paths, check),
+        } => spec::format(&paths, check),
         Command::NativeWriteScope {
             action:
                 NativeWriteScopeAction::Prepare {
                     native_scope,
                     output,
                 },
-        } => native_write_scope::prepare(native_scope, &output),
+        } => write_registration::prepare(native_scope, &output),
     }
 }

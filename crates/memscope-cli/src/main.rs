@@ -1,9 +1,9 @@
 //! MemScope executable.
 
 mod cli;
-mod native_write_scope;
 mod snapshot;
-mod spec_cli;
+mod spec;
+mod write_registration;
 
 use std::process::ExitCode;
 
