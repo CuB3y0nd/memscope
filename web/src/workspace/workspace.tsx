@@ -80,10 +80,7 @@ export function Workspace() {
           value={view}
           onValueChange={(value) => {
             void navigate({
-              search: (current) => ({
-                ...current,
-                view: viewNames.parse(value),
-              }),
+              search: { view: viewNames.parse(value) },
             });
           }}
         >
@@ -110,7 +107,7 @@ export function Workspace() {
               <Link
                 className="button primary"
                 to="/workspace"
-                search={(current) => ({ ...current, view: "evidence" })}
+                search={{ view: "evidence" }}
               >
                 Browse recorded evidence{" "}
                 <ArrowRight aria-hidden="true" size={16} />

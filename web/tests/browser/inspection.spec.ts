@@ -16,6 +16,76 @@ import {
   url,
 } from "./workbench";
 
+test("starts a tab without the previous evidence selection and preserves direct links", async ({
+  page,
+}) => {
+  const run = runFixture.parse(runObservations.events[0]);
+  const pinned = new URL(url("run", run.run_id, execution));
+  pinned.searchParams.set("through", "1");
+  await page.goto(pinned.toString());
+  await signIn(page);
+  const detail = inspector(page);
+  await expect(
+    detail.getByRole("button", { name: "Return to latest" }),
+  ).toBeVisible();
+
+  await page.getByRole("tab", { name: "Verification" }).click();
+  await expect(detail).toHaveCount(0);
+  expect([...new URL(page.url()).searchParams.entries()]).toEqual([
+    ["view", "verification"],
+  ]);
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Repair verification" }),
+  ).toBeVisible();
+  await expect(detail).toHaveCount(0);
+
+  await page.goBack();
+  await expect(
+    detail.getByRole("button", { name: "Return to latest" }),
+  ).toBeVisible();
+  await detail.getByRole("button", { name: "Return to latest" }).click();
+  await detail.getByRole("link", { name: "Open submitted version" }).click();
+  await expect(
+    detail.getByRole("heading", { name: "Observed version" }),
+  ).toBeVisible();
+  const selected = new URL(page.url());
+  selected.searchParams.set("view", "overview");
+  const memoryReads: string[] = [];
+  const memoryId = selected.searchParams.get("id");
+  if (!memoryId) throw new Error("The submitted version link lacks an ID");
+  const memoryPath = `/v1/memory-versions/${memoryId}`;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === memoryPath)
+      memoryReads.push(request.url());
+  });
+
+  await page.getByRole("tab", { name: "Overview" }).click();
+  await expect(detail).toHaveCount(0);
+  expect([...new URL(page.url()).searchParams.entries()]).toEqual([
+    ["view", "overview"],
+  ]);
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Investigate recorded memory" }),
+  ).toBeVisible();
+  await expect(detail).toHaveCount(0);
+  expect(memoryReads).toHaveLength(0);
+
+  await page.goto(selected.toString());
+  await expect(
+    detail.getByRole("heading", { name: "Observed version" }),
+  ).toBeVisible();
+  expect(memoryReads).toHaveLength(1);
+  await page.getByRole("link", { name: "Browse recorded evidence" }).click();
+  await expect(page.getByRole("tab", { name: "Evidence" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(detail).toHaveCount(0);
+  expect(memoryReads).toHaveLength(1);
+});
+
 test("follows extraction through a confirmed write and back to the operation", async ({
   page,
 }) => {
@@ -247,7 +317,7 @@ test("keeps a run fixed across reload and opens other evidence at the latest pos
       "This link has an invalid Journal position.",
     );
   }
-  await page.getByRole("tab", { name: "Overview" }).click();
+  await page.reload();
   await expect(invalidPosition).toHaveText(
     "This link has an invalid Journal position.",
   );
