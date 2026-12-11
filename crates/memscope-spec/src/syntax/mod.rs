@@ -14,6 +14,28 @@ use std::fmt;
 /// Upper bound on UTF-8 bytes accepted for one specification module.
 pub const MAX_SOURCE_BYTES: usize = 256 * 1024;
 
+/// Check a static module or rule name with the source language's spelling rules.
+pub(crate) fn declaration_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    let Some((first, rest)) = bytes.split_first() else {
+        return false;
+    };
+    (first.is_ascii_alphabetic() || *first == b'_')
+        && rest
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+        && !parser::reserved(name)
+        && !reserved_namespace(name)
+}
+
+/// Check built-in namespaces and currently registered enum names.
+pub(crate) fn reserved_namespace(name: &str) -> bool {
+    matches!(
+        name,
+        "schemas" | "facts" | "content" | "obs" | "semantic" | "memory" | "TaskOutcome"
+    )
+}
+
 /// An invalid source token, grammar production, or syntax resource limit.
 #[derive(Debug)]
 pub struct SyntaxError {

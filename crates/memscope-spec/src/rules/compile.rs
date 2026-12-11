@@ -43,6 +43,14 @@ pub enum CompileError {
 /// Returns a positioned diagnostic for invalid syntax, unsupported constructs,
 /// unknown names, duplicate rule names, or incompatible operand types.
 pub fn compile_source(source: &str) -> Result<Vec<CompiledRule>, CompileError> {
+    compile_module(source, None)
+}
+
+/// Compile a module, preserving its declared namespace when one is supplied.
+pub(crate) fn compile_module(
+    source: &str,
+    module: Option<&str>,
+) -> Result<Vec<CompiledRule>, CompileError> {
     let parsed = syntax::parse(source)?;
     let mut names = HashSet::new();
     let rules = parsed
@@ -50,13 +58,25 @@ pub fn compile_source(source: &str) -> Result<Vec<CompiledRule>, CompileError> {
         .declarations
         .iter()
         .map(|declaration| match declaration {
-            Declaration::Rule(rule) if reserved_name(rule.name.text) => Err(diagnostic(
-                source,
-                rule.name,
-                "rule name shadows a reserved name",
-            )),
-            Declaration::Rule(rule) if names.insert(rule.name.text) => Ok(rule),
-            Declaration::Rule(rule) => Err(diagnostic(source, rule.name, "duplicate rule name")),
+            Declaration::Rule(rule) => {
+                if let Some(shadow) = [rule.name, rule.alias]
+                    .into_iter()
+                    .find(|name| Some(name.text) == module)
+                {
+                    return Err(diagnostic(source, shadow, "name shadows the module name"));
+                }
+                if syntax::reserved_namespace(rule.name.text) {
+                    return Err(diagnostic(
+                        source,
+                        rule.name,
+                        "rule name shadows a reserved name",
+                    ));
+                }
+                if !names.insert(rule.name.text) {
+                    return Err(diagnostic(source, rule.name, "duplicate rule name"));
+                }
+                Ok(rule)
+            }
             Declaration::ModuleItem(name) => Err(diagnostic(
                 source,
                 *name,
@@ -101,7 +121,7 @@ impl Compiler<'_, '_> {
         if rule.subject.text != "TaskResult" {
             return Err(self.error(rule.subject, "only the TaskResult subject is executable"));
         }
-        if names.contains(self.alias) || reserved_name(self.alias) {
+        if names.contains(self.alias) || syntax::reserved_namespace(self.alias) {
             return Err(self.error(
                 rule.alias,
                 "subject alias shadows a declaration or reserved name",
@@ -247,14 +267,6 @@ impl Compiler<'_, '_> {
     fn error(&self, token: Token<'_>, message: &'static str) -> CompileError {
         diagnostic(self.source, token, message)
     }
-}
-
-/// Check namespaces and enum names already reserved in MemSpec.
-fn reserved_name(name: &str) -> bool {
-    matches!(
-        name,
-        "schemas" | "facts" | "content" | "obs" | "semantic" | "memory" | "TaskOutcome"
-    )
 }
 
 /// Convert a token offset to a source location using the parser's diagnostic rules.

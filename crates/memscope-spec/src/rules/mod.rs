@@ -5,6 +5,7 @@ mod evaluate;
 
 use memscope_protocol::TaskOutcome;
 
+pub(crate) use compile::compile_module;
 pub use compile::{CompileError, compile_source};
 pub use evaluate::{CheckOutcome, Evaluation, EvaluationError};
 

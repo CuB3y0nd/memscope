@@ -58,6 +58,12 @@ enum Command {
 
 #[derive(Subcommand)]
 enum SpecAction {
+    /// Check declared modules and rule bindings without opening the Journal.
+    Check {
+        /// Project manifest naming the modules and bindings to check.
+        #[arg(long, value_name = "FILE")]
+        manifest: PathBuf,
+    },
     /// Format canonical MemSpec source in place.
     Fmt {
         /// Report formatting differences without writing files.
@@ -126,6 +132,9 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                     artifact_dir,
                 },
         } => snapshot::import(&manifest, &artifact_dir),
+        Command::Spec {
+            action: SpecAction::Check { manifest },
+        } => spec::check(&manifest),
         Command::Spec {
             action: SpecAction::Fmt { check, paths },
         } => spec::format(&paths, check),

@@ -450,7 +450,7 @@ fn infix(kind: Kind) -> Option<(u8, bool)> {
 }
 
 /// The reserved keyword set for a local name or static call segment.
-fn reserved(word: &str) -> bool {
+pub(super) fn reserved(word: &str) -> bool {
     matches!(
         word,
         "import"
