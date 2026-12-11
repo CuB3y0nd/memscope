@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { readJournal } from "../../journal/client";
@@ -35,30 +35,34 @@ export default function Inspector({
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   const path = referencePath(reference);
+  const referenceId = reference.id;
   useEffect(() => {
     title.current?.focus();
-  }, [path]);
+  }, [path, referenceId]);
   const evidence = useQuery({
     queryKey: ["inspector", path],
-    queryFn: async ({ signal }) => {
-      switch (reference.kind) {
-        case "memory":
-          return {
-            kind: reference.kind,
-            value: await readJournal(path, version, signal),
-          };
-        case "run":
-          return {
-            kind: reference.kind,
-            value: await readJournal(path, runEvidence, signal),
-          };
-        case "event":
-          return {
-            kind: reference.kind,
-            value: await readJournal(path, journalEvent, signal),
-          };
-      }
-    },
+    queryFn:
+      path === undefined
+        ? skipToken
+        : async ({ signal }) => {
+            switch (reference.kind) {
+              case "memory":
+                return {
+                  kind: reference.kind,
+                  value: await readJournal(path, version, signal),
+                };
+              case "run":
+                return {
+                  kind: reference.kind,
+                  value: await readJournal(path, runEvidence, signal),
+                };
+              case "event":
+                return {
+                  kind: reference.kind,
+                  value: await readJournal(path, journalEvent, signal),
+                };
+            }
+          },
   });
 
   const selected = evidence.data;
@@ -107,10 +111,16 @@ export default function Inspector({
             className="detail-stack"
             aria-label="Run observation position"
           >
-            <p className="text-muted">
-              Fixed Journal position <strong>{fixedPosition}</strong>. Attached
-              content reflects current availability.
-            </p>
+            {fixedPosition === null ? (
+              <p className="notice error" role="alert">
+                This link has an invalid Journal position.
+              </p>
+            ) : (
+              <p className="text-muted">
+                Fixed Journal position <strong>{fixedPosition}</strong>.
+                Attached content reflects current availability.
+              </p>
+            )}
             <button
               type="button"
               className="button quiet self-start"
@@ -134,7 +144,9 @@ export default function Inspector({
             </button>
           )
         )}
-        {evidence.isPending && <Loading>Loading selected evidence…</Loading>}
+        {path !== undefined && evidence.isPending && (
+          <Loading>Loading selected evidence…</Loading>
+        )}
         {evidence.isError && <ReadError error={evidence.error} />}
         {evidence.isSuccess && (
           <>

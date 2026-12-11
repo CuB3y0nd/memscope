@@ -1,7 +1,6 @@
 """Verify bounded, run-scoped capture coverage through HTTP and MCP."""
 
 import uuid
-from urllib.parse import urlencode
 
 from fixtures.task_capture import (
     RUN_REPORT_LIMIT,
@@ -18,20 +17,12 @@ from transport.http import (
     WireObject,
     request,
 )
-from transport.mcp import inspect_request, rpc
+from transport.mcp import read_run
 
 
 def coverage(run_id: str, through: str | None = None) -> WireObject:
     """Compare task coverage through both authorized transports."""
-    path = f"runs/{EXECUTION_SOURCE}/{run_id}"
-    reference: WireObject = {"kind": "run", "run_id": run_id}
-    if through is not None:
-        path += f"?{urlencode({'through': through})}"
-        reference["through"] = through
-    http = request(path, token=READ_TOKEN)
-    outcome = rpc("tools/call", inspect_request(reference))["result"]
-    assert outcome["isError"] is False
-    assert outcome["structuredContent"]["coverage"] == http["coverage"]
+    http, _ = read_run(run_id, through)
     result: WireObject = http["coverage"]
     return result
 

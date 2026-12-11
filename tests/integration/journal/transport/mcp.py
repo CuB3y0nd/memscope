@@ -3,8 +3,16 @@
 import json
 import urllib.error
 import urllib.request
+from urllib.parse import urlencode
 
-from transport.http import BASE_URL, OPENER, READ_TOKEN, WireObject
+from transport.http import (
+    BASE_URL,
+    EXECUTION_SOURCE,
+    OPENER,
+    READ_TOKEN,
+    WireObject,
+    request,
+)
 
 PROTOCOL_VERSION = "2025-11-25"
 
@@ -85,3 +93,20 @@ def inspect_request(
     if section is not None:
         arguments["section"] = section
     return {"name": "inspect_evidence", "arguments": arguments}
+
+
+def read_run(
+    run_id: str, through: str | None = None
+) -> tuple[WireObject, WireObject]:
+    """Read the task and its MCP metadata through the same authorized cut."""
+    path = f"runs/{EXECUTION_SOURCE}/{run_id}"
+    reference: WireObject = {"kind": "run", "run_id": run_id}
+    if through is not None:
+        path += f"?{urlencode({'through': through})}"
+        reference["through"] = through
+    http: WireObject = request(path, token=READ_TOKEN)
+    tool = rpc("tools/call", inspect_request(reference))["result"]
+    assert tool["isError"] is False
+    mcp: WireObject = tool["structuredContent"]
+    assert mcp["coverage"] == http["coverage"]
+    return http, mcp

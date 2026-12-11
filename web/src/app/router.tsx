@@ -24,7 +24,8 @@ const workspaceSearch = z.object({
   kind: z.enum(["event", "memory", "run"]).optional(),
   source: opaqueReference.optional(),
   id: opaqueReference.optional(),
-  through: journalPosition.optional(),
+  // Preserve an invalid link separately from an omitted, live position.
+  through: journalPosition.nullable().optional().catch(null),
 });
 
 const rootRoute = createRootRoute({
@@ -64,13 +65,14 @@ export const router = createRouter({
     const parsed: Record<string, unknown> = defaultParseSearch(search);
     // Journal positions can exceed the precision of the router's default numeric parser.
     const positions = new URLSearchParams(search).getAll("through");
-    if (positions.length === 1) parsed["through"] = positions[0];
+    if (positions.length > 0)
+      parsed["through"] = positions.length === 1 ? positions[0] : null;
     return parsed;
   },
   stringifySearch: ({ through, ...other }: Record<string, unknown>) => {
     const search = defaultStringifySearch(other);
-    return typeof through === "string"
-      ? `${search}${search ? "&" : "?"}through=${encodeURIComponent(through)}`
+    return typeof through === "string" || through === null
+      ? `${search}${search ? "&" : "?"}through=${encodeURIComponent(through ?? "")}`
       : search;
   },
 });

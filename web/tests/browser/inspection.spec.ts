@@ -1,9 +1,11 @@
 import { expect, test } from "@playwright/test";
+import { z } from "zod";
 import deletionObservations from "../../../tests/contracts/deletion-observations.json" with { type: "json" };
 import extractionObservations from "../../../tests/contracts/extraction-observations.json" with { type: "json" };
 import runObservations from "../../../tests/contracts/run-observations.json" with { type: "json" };
 import authenticatedObservations from "../../../tests/contracts/task-authentication-observations.json" with { type: "json" };
 import taskStartObservations from "../../../tests/contracts/task-start-observations.json" with { type: "json" };
+import { journalPosition } from "../../src/journal/evidence/schema";
 import {
   eventFixture,
   execution,
@@ -208,6 +210,50 @@ test("keeps a run fixed across reload and opens other evidence at the latest pos
   expect(response.status()).toBe(400);
   await latest.click();
   await expect(pin).toBeVisible();
+  expect(new URL(page.url()).searchParams.has("through")).toBe(false);
+
+  const context = eventFixture.parse(runObservations.events[0]);
+  const event = await page.request.get(
+    new URL(`/v1/events/${execution}/${context.event_id}`, live).toString(),
+  );
+  expect(event.ok()).toBe(true);
+  const { position } = z
+    .object({ position: journalPosition })
+    .parse(await event.json());
+  const earlier = new URL(live);
+  earlier.searchParams.set("through", position);
+  await page.goto(earlier.toString());
+  await expect(
+    detail.getByText("The task outcome was not observed."),
+  ).toBeVisible();
+  await latest.click();
+  await expect(detail.getByText("completed", { exact: true })).toBeVisible();
+
+  // Discard pending requests from the previous live page before observing the links.
+  await page.goto("about:blank");
+  const runReads: URL[] = [];
+  page.on("request", (request) => {
+    const endpoint = new URL(request.url());
+    if (endpoint.pathname.endsWith(`/runs/${execution}/${run.run_id}`))
+      runReads.push(endpoint);
+  });
+  const invalidPosition = detail.getByRole("alert");
+  for (const positions of [["invalid"], ["9223372036854775808"], ["1", "2"]]) {
+    const invalid = new URL(live);
+    for (const value of positions)
+      invalid.searchParams.append("through", value);
+    await page.goto(invalid.toString());
+    await expect(invalidPosition).toHaveText(
+      "This link has an invalid Journal position.",
+    );
+  }
+  await page.getByRole("tab", { name: "Overview" }).click();
+  await expect(invalidPosition).toHaveText(
+    "This link has an invalid Journal position.",
+  );
+  expect(runReads).toHaveLength(0);
+  await latest.click();
+  await expect(detail.getByText("completed", { exact: true })).toBeVisible();
   expect(new URL(page.url()).searchParams.has("through")).toBe(false);
 });
 

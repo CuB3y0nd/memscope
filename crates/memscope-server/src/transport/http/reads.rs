@@ -142,7 +142,6 @@ async fn content(
 
 /// Select a fixed Journal boundary for one run read.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct RunOptions {
     /// Inclusive observation and report cutoff. Omit to read the current boundary.
     through: Option<JournalPosition>,
@@ -159,11 +158,11 @@ async fn run(
     Path((source, id)): Path<(String, String)>,
     options: Result<Query<RunOptions>, QueryRejection>,
 ) -> Result<Json<RunEvidence>, ApiError> {
+    let token = bearer(&headers);
+    journal.authorize_read(token)?;
     let Query(options) = options.map_err(|_| Error::InvalidPageQuery)?;
     Ok(Json(
-        journal
-            .run_at(bearer(&headers), &source, &id, options.through)
-            .await?,
+        journal.run_at(token, &source, &id, options.through).await?,
     ))
 }
 

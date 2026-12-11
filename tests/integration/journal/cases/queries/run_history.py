@@ -10,29 +10,11 @@ from transport.http import (
     INGEST_TOKEN,
     READ_TOKEN,
     SOURCE_ID,
-    WireObject,
     captured_version,
     request,
     submit,
 )
-from transport.mcp import inspect_request, rpc
-
-
-def read_run(
-    run_id: str, through: str | None = None
-) -> tuple[WireObject, WireObject]:
-    """Read the task and its MCP metadata through the same authorized cut."""
-    path = f"runs/{EXECUTION_SOURCE}/{run_id}"
-    reference: WireObject = {"kind": "run", "run_id": run_id}
-    if through is not None:
-        path += f"?{urlencode({'through': through})}"
-        reference["through"] = through
-    http: WireObject = request(path, token=READ_TOKEN)
-    tool = rpc("tools/call", inspect_request(reference))["result"]
-    assert tool["isError"] is False
-    mcp: WireObject = tool["structuredContent"]
-    assert mcp["coverage"] == http["coverage"]
-    return http, mcp
+from transport.mcp import inspect_request, read_run, rpc
 
 
 def verify_boundary_errors(run_id: str, before_start: str) -> None:
@@ -68,9 +50,18 @@ def verify_boundary_errors(run_id: str, before_start: str) -> None:
         result = rejected["result"]
         assert result["isError"] is True
         assert result.get("structuredContent") is None
+    for invalid_position in (None, 1):
+        invalid_value = rpc(
+            "tools/call", inspect_request({**ref, "through": invalid_position})
+        )
+        assert invalid_value["result"]["isError"] is True
+        assert "structuredContent" not in invalid_value["result"]
     assert request(
         f"{path}?through={before_start}", 401, token=INGEST_TOKEN
     ) == {"error": "unauthorized"}
+    assert request(f"{path}?through=01", 401, token=INGEST_TOKEN) == {
+        "error": "unauthorized"
+    }
     rpc(
         "tools/call",
         inspect_request({**ref, "through": before_start}),
@@ -232,6 +223,13 @@ def verify_late_evidence() -> None:
     )
 
     latest, latest_mcp = read_run(run_id)
+    assert (
+        request(
+            f"runs/{EXECUTION_SOURCE}/{run_id}?client_context=investigation",
+            token=READ_TOKEN,
+        )
+        == latest
+    )
     assert latest["coverage"]["through"] == result_cut
     assert (
         latest["result"]["event_id"]

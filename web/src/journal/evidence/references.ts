@@ -16,7 +16,7 @@ export const opaqueReference = z
 export type EvidenceReference =
   | { kind: "memory"; id: string }
   | { kind: "event"; source: string; id: string }
-  | { kind: "run"; source: string; id: string; through?: string };
+  | { kind: "run"; source: string; id: string; through?: string | null };
 
 /** A validated registered-source reference from the Journal. */
 export const eventReference = z.object({
@@ -39,12 +39,15 @@ export function capturedRun(source: string, id: string): EvidenceReference {
   return { kind: "run", source, id };
 }
 
-/** Build a path below the Journal API from the typed evidence identity. */
-export function referencePath(reference: EvidenceReference): string {
+/** Build the Journal API path, or omit the request for an invalid run position. */
+export function referencePath(
+  reference: EvidenceReference,
+): string | undefined {
   const id = encodeURIComponent(reference.id);
   if (reference.kind === "memory") return `memory-versions/${id}`;
   const source = encodeURIComponent(reference.source);
   if (reference.kind === "event") return `events/${source}/${id}`;
+  if (reference.through === null) return undefined;
   const path = `runs/${source}/${id}`;
   return reference.through === undefined
     ? path

@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::evidence::parse_nonnegative_bigint;
+
 /// Position in one producer epoch, assigned before an observation can be lost.
 ///
 /// The canonical decimal string is exact across JavaScript, Python, and Rust.
@@ -23,13 +25,7 @@ impl TryFrom<String> for ProducerSequence {
     type Error = &'static str;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        let number: i64 = value
-            .parse()
-            .map_err(|_| "expected a nonnegative bigint string")?;
-        if number < 0 || number.to_string() != value {
-            return Err("expected a canonical nonnegative decimal string");
-        }
-        Ok(Self(number))
+        parse_nonnegative_bigint(&value).map(Self)
     }
 }
 

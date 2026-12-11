@@ -221,7 +221,9 @@ def verify_app_server(
 
 
 def verify_bridge(endpoint: Path, allowed: WireObject) -> None:
-    """Check the socket itself denies extra arguments and oversized frames."""
+    """Check the socket rejects a substituted position, extra fields, and oversized frames."""
+    reference = allowed["reference"]
+    different_position = str(int(reference["through"]) - 1)
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(5)
         client.connect(str(endpoint))
@@ -236,6 +238,9 @@ def verify_bridge(endpoint: Path, allowed: WireObject) -> None:
                         "name": "inspect_evidence",
                         "arguments": {**allowed, "scope": "other"},
                     },
+                    inspect_request(
+                        {**reference, "through": different_position}
+                    ),
                 ),
                 start=1,
             ):

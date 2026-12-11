@@ -20,6 +20,9 @@ export function EvidenceLink({
         kind: reference.kind,
         id: reference.id,
         ...(reference.kind === "memory" ? {} : { source: reference.source }),
+        ...(reference.kind === "run" && reference.through !== undefined
+          ? { through: reference.through }
+          : {}),
       })}
     >
       {children}

@@ -35,6 +35,8 @@ pub enum InspectRef {
         run_id: String,
         /// Inclusive Journal boundary for task observations and their links.
         /// Omit to read at the current boundary.
+        #[serde(default, deserialize_with = "JournalPosition::deserialize_present")]
+        #[schemars(with = "JournalPosition")]
         through: Option<JournalPosition>,
     },
 }
