@@ -118,6 +118,8 @@ The SDK assigns a sequence before trying to capture an observation. It reports a
 
 Sequence values order capture attempts within one producer epoch. Journal positions order what the Journal knew. Native operation order requires evidence from the backend. A stopped process or a lost report can leave an unreported gap, so contiguous observed positions and empty report lists establish no completeness claim. [Shared coverage types](../crates/memscope-protocol/src/coverage.rs)
 
+The Core's `Journal::reconcile_capture` operator check compares one finite producer's claimed end with the registered source's committed rows at an explicit Journal position. It counts observed and missing sequence positions, distinguishes definite loss from uncertain receipts in that interval, and detects rows or reports beyond the claimed end. A receipt can remain uncertain after its observation commits. Verified capture coverage still requires an authenticated execution attempt and expected source roster. [Core reconciliation](../crates/memscope-core/src/journal/coverage/reconciliation.rs)
+
 ### Attach longer evidence
 
 Use attached content for task output, submitted model context, and the three extraction input fields and response. The event retains its observed boundary, and its manifest identifies the event and exact field. The manifest carries the captured byte length as a decimal string, chunk count, and SHA-256 digest. Its `complete` flag is false if the source observed only a prefix.

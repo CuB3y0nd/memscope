@@ -13,6 +13,7 @@ pub use evidence::{RecordedRecall, RecordedRecallHit, RunRecalls};
 pub use evidence::{RunContext, RunEvidence, RunResult, RunStart, VerifiedRecall};
 pub use journal::{AuthenticationAuthority, CaptureSource, CaptureSources};
 pub use journal::{BackendObservation, BackendProfile, RegisteredSources};
+pub use journal::{CaptureCompletion, CaptureReconciliation};
 pub use journal::{Error, Receipt};
 pub use memory::{HeadUncertainty, ObservedHead, ObservedVersion, VerifiedSnapshot};
 pub use memory::{NativeWriteScope, SnapshotError, import_snapshot};
