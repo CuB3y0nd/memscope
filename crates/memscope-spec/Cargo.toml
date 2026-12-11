@@ -3,11 +3,13 @@ name = "memscope-spec"
 version = "0.0.1"
 edition.workspace = true
 license-file.workspace = true
-description = "The MemScope specification language syntax and formatter."
+description = "The MemScope specification language compiler, evaluator, and formatter."
 readme = false
 
 [dependencies]
+memscope-protocol = { path = "../memscope-protocol", version = "0.0.1" }
 serde_json.workspace = true
+thiserror = "2.0"
 
 [lints]
 workspace = true

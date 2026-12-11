@@ -18,7 +18,7 @@ const WRAP_COLUMN: usize = 80;
 /// Returns the source location of malformed syntax or an exceeded language
 /// input limit.
 pub fn format_source(source: &str) -> Result<String, SyntaxError> {
-    Ok(render(source, syntax::parse(source)?))
+    Ok(render(source, syntax::parse(source)?.layout))
 }
 
 /// Produce canonical line breaks, indentation, and spacing.
