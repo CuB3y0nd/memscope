@@ -28,6 +28,7 @@ class DeliveryTests(unittest.TestCase):
                 self.assertIsNone(collector.record_write("note", "child write"))
                 collector.record_gap()
                 self.assertFalse(collector.close(timeout=0))
+                self.assertIsNone(collector.finish(timeout=0))
             self.assertIsNotNone(collector.record_write("note", "parent write"))
         finally:
             self.assertTrue(collector.close())
@@ -154,9 +155,12 @@ class DeliveryTests(unittest.TestCase):
             collector.record_gap(session_id="invalid\0session")
         finally:
             release.set()
-            drained = collector.close()
+            completion = collector.finish()
 
-        self.assertFalse(drained)
+        assert completion is not None
+        self.assertEqual(completion.delivery, "incomplete")
+        self.assertEqual(completion.last_allocated_sequence, "4")
+        self.assertEqual(completion.known_lost, 4)
         [batch] = [json.loads(batch) for batch in batches[1:]]
         self.assertEqual(batch["events"], [])
         [gap] = batch["gaps"]
@@ -218,7 +222,13 @@ class DeliveryTests(unittest.TestCase):
                 "note", "Observed text", session_id="session"
             )
         )
-        self.assertFalse(collector.close())
+        completion = collector.finish()
+        assert completion is not None
+        self.assertEqual(completion.delivery, "incomplete")
+        self.assertEqual(completion.last_allocated_sequence, "0")
+        self.assertEqual(completion.unconfirmed, 1)
+        self.assertEqual(completion.known_lost, 0)
+        self.assertEqual(completion.unsettled, 0)
 
         first, retry, last, gap_body = attempts
         self.assertEqual(first, retry)
@@ -290,7 +300,9 @@ class DeliveryTests(unittest.TestCase):
                         collector.record_write(native_id, "text")
                     )
         finally:
-            self.assertTrue(collector.close())
+            completion = collector.finish()
+        assert completion is not None
+        self.assertEqual(completion.delivery, "drained")
         first, last, next_epoch = [
             json.loads(body)["events"][0] for body in bodies
         ]
@@ -304,3 +316,8 @@ class DeliveryTests(unittest.TestCase):
         self.assertNotEqual(
             first["producer_epoch"], next_epoch["producer_epoch"]
         )
+        self.assertTrue(completion.earlier_epochs_omitted)
+        self.assertEqual(
+            completion.producer_epoch, next_epoch["producer_epoch"]
+        )
+        self.assertEqual(completion.last_allocated_sequence, "0")

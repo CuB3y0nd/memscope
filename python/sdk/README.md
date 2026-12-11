@@ -61,6 +61,10 @@ Create each collector once inside the process that captures observations. If a l
 
 Call `close()` when the application stops submitting observations. A `False` result means the worker could not confirm a full drain within the wait, a batch exhausted its delivery attempts, or pending gap reports exceeded the collector's bound. Keep any original Target result or exception.
 
+For a finite workload, the process that owns a collector can use `finish()` after its producers stop. It closes the collector and returns a local report with the producer, its latest epoch, and the last allocated sequence in that epoch. A null sequence means the collector started but made no allocations. If the sequence rolled over, earlier epochs are flagged as omitted from the boundary. The counts cover all epochs of that collector and distinguish known losses, exhausted acknowledgement retries, and positions still unsettled at the deadline.
+
+The drain can be `drained`, `incomplete`, or `timed_out`. A drained collector can report known losses if it delivered the corresponding gap reports. An unconfirmed acknowledgement can correspond to a committed Journal event. The report is a producer claim. Verify actual receipt ranges, required references, and content coverage in the Journal.
+
 ## Release integration requirements
 
 Qualify each integration at its existing Backend Adapter and Execution Hook boundaries. The deployment registers source identity and authority. The adapter and hook report supported evidence capabilities from the actual qualified boundaries. Preserve native call counts, arguments, results, errors and lazy consumption. Use independently bounded asynchronous delivery and allow the Target to finish during ingestion or analysis failure.

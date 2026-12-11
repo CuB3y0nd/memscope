@@ -1,6 +1,7 @@
 """Capture memory evidence without adding native calls."""
 
 from memscope.capture.collector import Collector
+from memscope.capture.completion import ProducerCompletion
 from memscope.capture.evidence.authentication import TaskAuthentication
 from memscope.capture.evidence.types import (
     CapturedText,
@@ -32,6 +33,7 @@ __all__ = [
     "NativeWrite",
     "OperationStatus",
     "PreviousWrite",
+    "ProducerCompletion",
     "RecallHit",
     "RecallSlot",
     "TaskAuthentication",

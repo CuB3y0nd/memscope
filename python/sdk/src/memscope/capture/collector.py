@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from os import getpid
 from queue import Empty, Full, Queue
 
+from memscope.capture.completion import DrainOutcome, ProducerCompletion
 from memscope.capture.evidence.authentication import AuthenticationFields
 from memscope.capture.evidence.content import CHUNK_BYTES, FrozenContent
 from memscope.capture.evidence.fields import (
@@ -119,6 +120,8 @@ class Collector:
             return None
         content = content or {}
         with self._lock:
+            if self._closing.is_set():
+                return None
             slot = self._stream.allocate(session, run_id)
         identity = str(uuid.uuid4())
         try:
@@ -422,10 +425,10 @@ class Collector:
         if getpid() != self._process_id:
             return
         with self._lock:
+            if self._closing.is_set():
+                return
             slot = self._stream.allocate(session_id, run_id)
-            if self._closing.is_set() or not self._stream.report(
-                slot, "capture_failed"
-            ):
+            if not self._stream.report(slot, "capture_failed"):
                 self._incomplete_delivery = True
 
     def _report_gap(self, slot: Slot, reason: GapReason) -> None:
@@ -435,7 +438,7 @@ class Collector:
                 self._closing.is_set()
                 and reason != "acknowledgement_unconfirmed"
             )
-            if closed or not self._stream.report(slot, reason):
+            if not self._stream.report(slot, reason, retain=not closed):
                 self._incomplete_delivery = True
 
     def close(self, timeout: float = 12) -> bool:
@@ -456,6 +459,31 @@ class Collector:
         self._thread.join(timeout)
         with self._lock:
             return not self._thread.is_alive() and not self._incomplete_delivery
+
+    def finish(self, timeout: float = 12) -> ProducerCompletion | None:
+        """Close a finite collector and return the producer's local summary.
+
+        Call only after the workload and its observation producers have
+        stopped. The report is a snapshot of delivery at return. A subsequent
+        call may observe additional receipts if this wait timed out.
+
+        Args:
+            timeout: Maximum number of seconds to wait for the worker.
+
+        Returns:
+            The owning process's producer report, or None if the collector
+            was inherited by a different process without a delivery worker.
+        """
+        if getpid() != self._process_id:
+            return None
+        self.close(timeout)
+        with self._lock:
+            delivery: DrainOutcome = "drained"
+            if self._thread.is_alive():
+                delivery = "timed_out"
+            elif self._incomplete_delivery:
+                delivery = "incomplete"
+            return self._stream.completion(delivery)
 
     @staticmethod
     def _encode(
@@ -509,13 +537,17 @@ class Collector:
                 )
             except Empty:
                 batch = None
-            if batch is not None and not self._retry(batch.body):
-                with self._lock:
-                    self._incomplete_delivery = True
+            acknowledged = batch is not None and self._retry(batch.body)
+            if batch is not None and not acknowledged:
                 if batch.slot is not None:
                     self._report_gap(batch.slot, "acknowledgement_unconfirmed")
 
             with self._lock:
+                if batch is not None:
+                    if not acknowledged:
+                        self._incomplete_delivery = True
+                    elif batch.slot is not None:
+                        self._stream.acknowledge()
                 pending = self._stream.take_gap() if gap_body is None else None
                 # A timed out get can race with an enqueue before close.
                 drained = self._closing.is_set() and self._queue.empty()
