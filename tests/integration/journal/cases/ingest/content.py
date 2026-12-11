@@ -182,7 +182,9 @@ def main() -> None:
     )
     request("events", 409, token=EXECUTION_TOKEN, events=owners)
     run_path = f"runs/{EXECUTION_SOURCE}/{run_id}"
-    summary = request(run_path, token=READ_TOKEN)["result"]
+    through = receipts[-1]["position"]
+    fixed_path = f"{run_path}?through={through}"
+    summary = request(fixed_path, token=READ_TOKEN)["result"]
     assert summary["outcome"] == "completed"
     assert summary["contents"][0]["status"] == "partial"
     request(
@@ -218,7 +220,8 @@ def main() -> None:
     assert context_summary["status"] == "partial"
     assert context_summary["received"] == len(context_chunks) - 1
     request("events", token=EXECUTION_TOKEN, contents=[context_tail])
-    run = request(run_path, token=READ_TOKEN)
+    run = request(fixed_path, token=READ_TOKEN)
+    assert run["coverage"]["through"] == through
     assert run["contexts"][0]["contents"][0]["status"] == "available"
     assert run["result"]["contents"][0]["status"] == "available"
     assert read_all(EXECUTION_SOURCE, result_manifest) == output

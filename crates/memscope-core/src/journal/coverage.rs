@@ -1,8 +1,9 @@
 //! Source-local delivery reports and coverage at a fixed Journal cut.
 
 use memscope_protocol::{CaptureCoverage, CaptureCoverageQuery, CaptureCoverageStatus};
-use memscope_protocol::{CaptureGap, CaptureGapReason, ProducerSequence, RecordedCaptureGap};
-use memscope_protocol::{Observation, RecordedRunGap, RunCaptureCoverage, RunSourceCoverage};
+use memscope_protocol::{CaptureGap, CaptureGapReason, RecordedCaptureGap};
+use memscope_protocol::{JournalPosition, Observation, RecordedRunGap};
+use memscope_protocol::{RunCaptureCoverage, RunSourceCoverage};
 use sqlx::{PgConnection, types::Json};
 
 use crate::evidence::valid_event_id;
@@ -153,8 +154,8 @@ impl Journal {
         .await?;
         let current = current.ok_or(Error::NotFound)?;
         let through = match query.through {
-            Some(value) => ProducerSequence::try_from(value)
-                .map(ProducerSequence::get)
+            Some(value) => JournalPosition::try_from(value)
+                .map(JournalPosition::get)
                 .ok()
                 .filter(|value| *value <= current)
                 .ok_or(Error::InvalidPageQuery)?,

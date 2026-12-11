@@ -1,6 +1,6 @@
 //! Scoped reads of the evidence captured for a task.
 
-use memscope_protocol::{CapturedText, Observation, ObservationEvent};
+use memscope_protocol::{CapturedText, JournalPosition, Observation, ObservationEvent};
 use memscope_protocol::{RunCaptureCoverage, TaskAuthentication, TaskOutcome, TaskOutput};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Row};
@@ -128,17 +128,32 @@ pub struct RunResult {
 }
 
 impl Journal {
-    /// Reads task evidence and native recall for its session in one database snapshot.
-    ///
-    /// Supply the registered Execution Hook source and its run ID. Missing
-    /// observations remain absent independently. A resolved recall can still
-    /// lack a verified origin write when the backend evidence is incomplete.
-    /// Coverage includes only reports naming the exact bound task and session.
-    /// The read only uses Journal storage and never invokes the Target.
+    /// Reads the latest observed task evidence in the registered Execution Hook.
     ///
     /// # Errors
     /// Rejects an unauthorized or unavailable reference and reports storage failure.
     pub async fn run(&self, token: &str, source: &str, id: &str) -> Result<RunEvidence, Error> {
+        self.run_at(token, source, id, None).await
+    }
+
+    /// Reads authorized task observations and delivery reports through a Journal cut.
+    ///
+    /// With no requested cut, the read uses the current committed position.
+    /// A run exists in this view once an observation establishes its binding.
+    /// Later recall or writes cannot resolve evidence at an earlier position.
+    /// Content availability is checked in the database snapshot of this read.
+    /// The read uses Journal storage and does not invoke the Target.
+    ///
+    /// # Errors
+    /// Rejects unauthorized or unavailable references and cut positions beyond
+    /// the committed Journal. Propagates storage and decoding failures.
+    pub async fn run_at(
+        &self,
+        token: &str,
+        source: &str,
+        id: &str,
+        requested_cut: Option<JournalPosition>,
+    ) -> Result<RunEvidence, Error> {
         authorize(token, &self.read_token)?;
         if source != self.sources.execution.id {
             return Err(Error::NotFound);
@@ -148,13 +163,33 @@ impl Journal {
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .execute(&mut *snapshot)
             .await?;
-        let (session_id, through): (String, i64) = sqlx::query_as(
-            "SELECT session_id, position FROM run_bindings CROSS JOIN journal_cursor WHERE run_id = $1",
+        let requested_cut = requested_cut.map(JournalPosition::get);
+        // A binding supplies the session. An observation within the cut establishes visibility.
+        let (current, session_id): (i64, Option<String>) = sqlx::query_as(
+            "SELECT watermark.position, visible.session_id
+               FROM journal_cursor watermark
+               LEFT JOIN LATERAL (
+                   SELECT binding.session_id FROM run_bindings binding
+                    WHERE binding.run_id = $1
+                      AND EXISTS (
+                          SELECT 1 FROM journal_events observed
+                           WHERE observed.run_id = binding.run_id
+                             AND observed.source_id IN ($3, $4)
+                             AND observed.position <= COALESCE($2, watermark.position)
+                      )
+               ) visible ON TRUE",
         )
         .bind(id)
-        .fetch_optional(&mut *snapshot)
-        .await?
-        .ok_or(Error::NotFound)?;
+        .bind(requested_cut)
+        .bind(source)
+        .bind(&self.sources.backend.id)
+        .fetch_one(&mut *snapshot)
+        .await?;
+        let through = requested_cut.unwrap_or(current);
+        if through > current {
+            return Err(Error::InvalidEvidenceRequest);
+        }
+        let session_id = session_id.ok_or(Error::NotFound)?;
         let coverage = run_coverage(
             &mut snapshot,
             &self.sources.backend.id,
@@ -164,28 +199,35 @@ impl Journal {
             through,
         )
         .await?;
+        // The view verifies the relationship against retained evidence. Bound both linked records here.
         let rows = sqlx::query(
             r"WITH run_events AS (
                   SELECT source_id, event_id, position, observation FROM journal_events
-                   WHERE source_id = $1 AND run_id = $2
+                   WHERE source_id = $1 AND run_id = $2 AND position <= $3
                      AND observation #>> '{payload,kind}' IN ('task_started', 'task_result')
                   UNION ALL
                   (SELECT source_id, event_id, position, observation FROM journal_events
-                   WHERE source_id = $1 AND run_id = $2
+                   WHERE source_id = $1 AND run_id = $2 AND position <= $3
                      AND observation #>> '{payload,kind}' = 'context_use'
-                   ORDER BY position DESC LIMIT $3)
+                   ORDER BY position DESC LIMIT $4)
               )
               SELECT e.observation,
                      recall.retrieval_source_id, recall.retrieval_event_id,
-                     recall.recall_position, recall.version_id
+                     recall.recall_position, known_write.version_id
                 FROM run_events e
                 LEFT JOIN verified_context_recalls recall
                   ON recall.source_id = e.source_id
                  AND recall.context_event_id = e.event_id
+                 AND recall.retrieval_position <= $3
+                LEFT JOIN memory_versions known_write
+                  ON known_write.source_id = recall.retrieval_source_id
+                 AND known_write.version_id = recall.version_id
+                 AND known_write.position <= $3
                ORDER BY e.position DESC",
         )
         .bind(source)
         .bind(id)
+        .bind(through)
         .bind(i64::from(MAX_CONTEXT_REQUESTS) + 1)
         .fetch_all(&mut *snapshot)
         .await?;
@@ -267,6 +309,7 @@ impl Journal {
             &self.sources.backend.id,
             id,
             &evidence.session_id,
+            through,
         )
         .await?;
         snapshot.commit().await?;
@@ -274,12 +317,13 @@ impl Journal {
     }
 }
 
-/// Read only matching backend searches and verify each slot against its original write.
+/// Read matching backend searches and resolve their original writes at the selected cut.
 async fn read_run_recalls(
     snapshot: &mut PgConnection,
     source: &str,
     run: &str,
     session: &str,
+    through: i64,
 ) -> Result<RunRecalls, Error> {
     let rows = sqlx::query(
         r"SELECT recall.event_id, recall.observation #>> '{payload,query}' AS query,
@@ -288,19 +332,20 @@ async fn read_run_recalls(
                                 'text', hit.body,
                                 'version_id', hit.version_id
                             ) ORDER BY hit.ordinality)
-                     FROM resolve_recall_slots($1, recall.observation #> '{payload,hits}', NULL)
+                     FROM resolve_recall_slots($1, recall.observation #> '{payload,hits}', $4)
                           hit), '[]') AS hits
             FROM (
                 SELECT event_id, observation, position FROM journal_events
                  WHERE source_id = $1 AND run_id = $2 AND observation ->> 'session_id' = $3
-                   AND observation #>> '{payload,kind}' = 'retrieval'
-                 ORDER BY position DESC LIMIT $4
+                   AND observation #>> '{payload,kind}' = 'retrieval' AND position <= $4
+                 ORDER BY position DESC LIMIT $5
             ) recall
             ORDER BY recall.position DESC",
     )
     .bind(source)
     .bind(run)
     .bind(session)
+    .bind(through)
     .bind(i64::from(MAX_RECALL_SEARCHES) + 1)
     .fetch_all(snapshot)
     .await?;

@@ -166,8 +166,9 @@ impl Journal {
                     byte_length: version.text.len().to_string(),
                 })
             }
-            (InspectRef::Run { run_id }, None) => Ok(run_detail(
-                self.run(token, &self.sources.execution.id, &run_id).await?,
+            (InspectRef::Run { run_id, through }, None) => Ok(run_detail(
+                self.run_at(token, &self.sources.execution.id, &run_id, through)
+                    .await?,
             )),
             (
                 InspectRef::Event { reference },

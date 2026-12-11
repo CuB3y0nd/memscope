@@ -9,7 +9,7 @@ use axum::{Json, Router};
 use memscope_core::{ContentChunk, Error, EventPage, Journal, JournalEvent};
 use memscope_core::{MemoryUsePage, ObservedHead, ObservedVersion, RunEvidence};
 use memscope_protocol::{CaptureCoverage, CaptureCoverageQuery};
-use memscope_protocol::{ContentField, MemorySearch, MemorySearchResults};
+use memscope_protocol::{ContentField, JournalPosition, MemorySearch, MemorySearchResults};
 use serde::Deserialize;
 
 use super::session::{self, BrowserAccess};
@@ -140,17 +140,31 @@ async fn content(
     ))
 }
 
-/// Return the observed entry, scoped recall, submitted context, and termination for one run.
+/// Select a fixed Journal boundary for one run read.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RunOptions {
+    /// Inclusive observation and report cutoff. Omit to read the current boundary.
+    through: Option<JournalPosition>,
+}
+
+/// Return task observations, resolved links, and capture coverage for one run.
 ///
-/// The path identifies the run in its Execution Hook source. The result
-/// carries null for each missing observation. A
-/// recorded termination describes the observed outcome of the task.
+/// The path identifies the run in its Execution Hook source. The query can
+/// replay the observation and report boundary from an earlier authorized read.
+/// Content availability for visible events reflects the current read snapshot.
 async fn run(
     State(journal): State<Journal>,
     headers: HeaderMap,
     Path((source, id)): Path<(String, String)>,
+    options: Result<Query<RunOptions>, QueryRejection>,
 ) -> Result<Json<RunEvidence>, ApiError> {
-    Ok(Json(journal.run(bearer(&headers), &source, &id).await?))
+    let Query(options) = options.map_err(|_| Error::InvalidPageQuery)?;
+    Ok(Json(
+        journal
+            .run_at(bearer(&headers), &source, &id, options.through)
+            .await?,
+    ))
 }
 
 /// Search retained memory text from an authorized JSON request.

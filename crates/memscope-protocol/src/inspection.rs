@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::{ContentField, EventRef, MemoryRef};
+use crate::{ContentField, EventRef, JournalPosition, MemoryRef};
 
 /// Inspect a recorded reference using the caller's authorized Journal scope.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -33,6 +33,9 @@ pub enum InspectRef {
     Run {
         /// Run ID associated with observed evidence.
         run_id: String,
+        /// Inclusive Journal boundary for task observations and their links.
+        /// Omit to read at the current boundary.
+        through: Option<JournalPosition>,
     },
 }
 

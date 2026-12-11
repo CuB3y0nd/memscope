@@ -8,6 +8,7 @@ mod observation;
 pub use coverage::{CaptureCoverage, CaptureCoverageQuery, CaptureCoverageStatus};
 pub use coverage::{CaptureGap, CaptureGapReason, ProducerSequence, RecordedCaptureGap};
 pub use coverage::{RecordedRunGap, RunCaptureCoverage, RunGapReport, RunSourceCoverage};
+pub use evidence::JournalPosition;
 pub use evidence::{ContentField, ContentManifest, ContentPart, ContentRecord};
 pub use evidence::{EventRef, Generation, MemoryKey, MemoryRef, NativeKey};
 pub use evidence::{MemorySearch, MemorySearchHit, MemorySearchResults};

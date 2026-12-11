@@ -27,7 +27,7 @@ pub enum Error {
     /// The memory search query is missing, empty, or exceeds its character limit.
     #[error("invalid memory search query")]
     InvalidSearchQuery,
-    /// The selected section or byte budget does not apply to this evidence.
+    /// The selected section, byte budget, or cutoff is invalid for this read.
     #[error("invalid evidence request")]
     InvalidEvidenceRequest,
     /// The requested recorded chunk cannot fit in the supplied byte budget.

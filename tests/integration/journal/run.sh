@@ -199,6 +199,7 @@ run_smoke ingest.source_scopes
 run_smoke ingest.transitions denied
 PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.delivery
 run_smoke ingest.producer_coverage
+run_smoke queries.run_history
 stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope search

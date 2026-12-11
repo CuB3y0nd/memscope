@@ -1,6 +1,7 @@
 """Verify bounded, run-scoped capture coverage through HTTP and MCP."""
 
 import uuid
+from urllib.parse import urlencode
 
 from fixtures.task_capture import (
     RUN_REPORT_LIMIT,
@@ -20,12 +21,15 @@ from transport.http import (
 from transport.mcp import inspect_request, rpc
 
 
-def coverage(run_id: str) -> WireObject:
-    """Read the same task at the current Journal cut through both transports."""
-    http = request(f"runs/{EXECUTION_SOURCE}/{run_id}", token=READ_TOKEN)
-    outcome = rpc(
-        "tools/call", inspect_request({"kind": "run", "run_id": run_id})
-    )["result"]
+def coverage(run_id: str, through: str | None = None) -> WireObject:
+    """Compare task coverage through both authorized transports."""
+    path = f"runs/{EXECUTION_SOURCE}/{run_id}"
+    reference: WireObject = {"kind": "run", "run_id": run_id}
+    if through is not None:
+        path += f"?{urlencode({'through': through})}"
+        reference["through"] = through
+    http = request(path, token=READ_TOKEN)
+    outcome = rpc("tools/call", inspect_request(reference))["result"]
     assert outcome["isError"] is False
     assert outcome["structuredContent"]["coverage"] == http["coverage"]
     result: WireObject = http["coverage"]
@@ -96,6 +100,11 @@ def verify_task_coverage() -> None:
     )
     request("events", token=EXECUTION_TOKEN, gaps=[acknowledgement])
 
+    historical = coverage(run_id, baseline["through"])
+    assert historical == baseline, (
+        "A fixed Journal position exposed reports committed later."
+    )
+
     current = coverage(run_id)
     backend, execution = current["sources"]
     backend_position = str(int(baseline["through"]) + 1)
@@ -146,6 +155,10 @@ def verify_task_coverage() -> None:
     assert capped["status"] == "partial" and capped["truncated"] is True
     assert [item["report"] for item in capped["gaps"]] == [
         run_report(report) for report in reversed(newer[1:])
+    ]
+    assert coverage(run_id, backend_position)["sources"] == [
+        backend,
+        baseline["sources"][1],
     ]
     print(
         "Run coverage passed: transport parity, task isolation, receipt uncertainty, and bounded reports."
