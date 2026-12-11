@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { Cable, FileCheck2, Gauge } from "lucide-react";
 import { readJournal } from "../journal/client";
-import { eventPage } from "../journal/event";
-import { capturedEvent } from "../journal/references";
+import { eventPage } from "../journal/evidence/event";
+import { capturedEvent } from "../journal/evidence/references";
 import { health, settings } from "../journal/settings";
 import { EvidenceLink } from "../evidence/links";
-import { eventTitle } from "../evidence/activity";
+import { eventTitle } from "../evidence/event-title";
 import { Loading, ReadError, Unknown } from "../ui/status";
 import { CaptureCoverage } from "./capture-coverage";
 

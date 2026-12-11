@@ -1,0 +1,80 @@
+import { expect, test } from "@playwright/test";
+import { z } from "zod";
+import runObservations from "../../../tests/contracts/run-observations.json" with { type: "json" };
+import { eventFixture, execution, inspector, signIn, url } from "./workbench";
+
+test("loads a captured attachment only on demand and never treats the text as markup", async ({
+  page,
+}) => {
+  const event = eventFixture.parse(runObservations.events[0]);
+  const eventPath = `**/v1/events/${execution}/${event.event_id}`;
+  const seen: number[] = [];
+  await page.route(eventPath, async (route) => {
+    const response = await route.fetch();
+    const event = z
+      .object({})
+      .loose()
+      .parse(await response.json());
+    await route.fulfill({
+      response,
+      json: {
+        ...event,
+        contents: [
+          {
+            field: "model_context",
+            status: "partial",
+            chunks: 3,
+            received: 2,
+            byte_length: "62",
+          },
+        ],
+      },
+    });
+  });
+  await page.route(`${eventPath}/content/model_context/*`, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const index = Number(path.split("/").at(-1));
+    seen.push(index);
+    return index === 1
+      ? route.fulfill({ status: 404, json: { error: "not_found" } })
+      : route.fulfill({
+          json: {
+            index,
+            text: index === 0 ? "<em>Observed 🌱</em>" : "Closing fragment",
+          },
+        });
+  });
+
+  await page.goto(url("event", event.event_id, execution));
+  await signIn(page);
+  const detail = inspector(page);
+  await expect(
+    detail.getByRole("heading", { name: "Model context recorded" }),
+  ).toBeVisible();
+  expect(seen).toEqual([]);
+  await detail
+    .getByText("Full recorded model context", { exact: true })
+    .click();
+  await expect(
+    detail.getByText("<em>Observed 🌱</em>", { exact: true }),
+  ).toBeVisible();
+  await expect(detail.locator("em")).toHaveCount(0);
+  await expect(
+    detail.getByText("Capture incomplete. Received 2 of 3 parts.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await detail.getByRole("button", { name: "Next part" }).click();
+  await expect(detail.getByRole("alert")).toHaveText(
+    "The requested evidence is unavailable.",
+  );
+  await detail.getByRole("button", { name: "Next part" }).click();
+  await expect(
+    detail.getByText("Closing fragment", { exact: true }),
+  ).toBeVisible();
+  expect(seen).toEqual([0, 1, 2]);
+  await detail.getByRole("button", { name: "Close Inspector" }).click();
+  await expect(page.getByText("Closing fragment", { exact: true })).toHaveCount(
+    0,
+  );
+});

@@ -1,15 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { readJournal } from "../journal/client";
-import { memoryHead, memoryUses, type Version } from "../journal/memory";
+import { readJournal } from "../../journal/client";
+import {
+  memoryHead,
+  memoryUses,
+  type Version,
+} from "../../journal/evidence/memory";
 import {
   capturedEvent,
   capturedMemory,
   capturedRun,
-} from "../journal/references";
-import { Loading, ReadError, Unknown } from "../ui/status";
+} from "../../journal/evidence/references";
+import { Loading, ReadError, Unknown } from "../../ui/status";
 import { RecordedText } from "./content";
-import { EvidenceLink } from "./links";
+import { EvidenceLink } from "../links";
 
 const unknownHead = {
   no_verified_baseline: "No verified current snapshot is available.",

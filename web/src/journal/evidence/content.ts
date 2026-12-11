@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { readJournal } from "./client";
+import { readJournal } from "../client";
 import { journalPosition } from "./schema";
 
 const partNumber = z.int().min(0).max(0xffff_ffff);

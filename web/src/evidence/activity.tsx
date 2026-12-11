@@ -1,31 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { readJournal } from "../journal/client";
-import { eventPage, type Event } from "../journal/event";
-import { capturedEvent } from "../journal/references";
+import { eventPage } from "../journal/evidence/event";
+import { capturedEvent } from "../journal/evidence/references";
 import { captureRole, type CaptureSources } from "../journal/settings";
 import { Loading, ReadError, Unknown } from "../ui/status";
+import { eventTitle } from "./event-title";
 import { EvidenceLink } from "./links";
-
-/** A human-readable label for the actual operation recorded in the Journal. */
-export function eventTitle(payload: Event["observation"]["payload"]): string {
-  switch (payload.kind) {
-    case "operation":
-      return "Memory extraction";
-    case "mutation":
-      return payload.change === "delete" ? "Deletion recorded" : "Memory write";
-    case "state_observed":
-      return "Verified snapshot";
-    case "retrieval":
-      return "Native recall";
-    case "task_started":
-      return "Task started";
-    case "context_use":
-      return "Model context recorded";
-    case "task_result":
-      return "Task result recorded";
-  }
-}
 
 /** A bounded window onto real observations, ordered by Journal receipt. */
 export function Activity({

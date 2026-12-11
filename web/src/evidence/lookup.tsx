@@ -4,8 +4,11 @@ import { Search } from "lucide-react";
 import { useState, type SubmitEvent } from "react";
 import { z } from "zod";
 import { readJournal } from "../journal/client";
-import { memorySearchResults } from "../journal/memory";
-import { capturedMemory, opaqueReference } from "../journal/references";
+import { memorySearchResults } from "../journal/evidence/memory";
+import {
+  capturedMemory,
+  opaqueReference,
+} from "../journal/evidence/references";
 import { Loading, ReadError, Unknown } from "../ui/status";
 import { EvidenceLink } from "./links";
 

@@ -1,8 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { readContentPart, type ContentSummary } from "../journal/content";
-import type { CapturedText } from "../journal/schema";
-import { Loading, ReadError, Unknown } from "../ui/status";
+import {
+  readContentPart,
+  type ContentSummary,
+} from "../../journal/evidence/content";
+import type { CapturedText } from "../../journal/evidence/schema";
+import { Loading, ReadError, Unknown } from "../../ui/status";
 
 /** Recorded evidence formatted as literal text, never evaluated as markup. */
 export function RecordedText({ text }: { text: string | undefined | null }) {

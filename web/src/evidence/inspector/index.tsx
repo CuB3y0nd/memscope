@@ -1,13 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { readJournal } from "../journal/client";
-import { journalEvent } from "../journal/event";
-import { version } from "../journal/memory";
-import { referencePath, type EvidenceReference } from "../journal/references";
-import { runEvidence } from "../journal/run";
-import { captureRole, type CaptureSources } from "../journal/settings";
-import { Loading, ReadError } from "../ui/status";
+import { readJournal } from "../../journal/client";
+import { journalEvent } from "../../journal/evidence/event";
+import { version } from "../../journal/evidence/memory";
+import {
+  referencePath,
+  type EvidenceReference,
+} from "../../journal/evidence/references";
+import { runEvidence } from "../../journal/evidence/run";
+import { captureRole, type CaptureSources } from "../../journal/settings";
+import { Loading, ReadError } from "../../ui/status";
 import { EventDetail } from "./event-detail";
 import { MemoryDetail } from "./memory-detail";
 import { RunDetail } from "./run-detail";
@@ -19,7 +22,7 @@ const kinds = {
 } as const;
 
 /** Open one immutable reference in a route-backed, shared Inspector. */
-export function Inspector({
+export default function Inspector({
   reference,
   registration,
   close,

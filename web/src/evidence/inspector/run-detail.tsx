@@ -1,8 +1,11 @@
-import type { RunEvidence } from "../journal/run";
-import { capturedEvent, capturedMemory } from "../journal/references";
-import { Unknown } from "../ui/status";
+import type { RunEvidence } from "../../journal/evidence/run";
+import {
+  capturedEvent,
+  capturedMemory,
+} from "../../journal/evidence/references";
+import { Unknown } from "../../ui/status";
 import { CapturedValue, ContentFields, RecordedText } from "./content";
-import { EvidenceLink } from "./links";
+import { EvidenceLink } from "../links";
 
 /** Inspect the recorded task phases without implying cause or completeness. */
 export function RunDetail({ run }: { run: RunEvidence }) {

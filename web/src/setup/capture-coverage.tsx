@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { readJournal } from "../journal/client";
-import { sourceCoverage } from "../journal/coverage";
+import { sourceCoverage } from "../journal/evidence/coverage";
 import { Loading, ReadError } from "../ui/status";
 
 const gapReason = {

@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
-import type { EvidenceReference } from "../journal/references";
+import type { EvidenceReference } from "../journal/evidence/references";
 
 /** Open an authorized reference in the single Workspace Inspector. */
 export function EvidenceLink({

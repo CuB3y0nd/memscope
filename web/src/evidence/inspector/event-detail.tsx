@@ -1,13 +1,13 @@
-import type { Event } from "../journal/event";
+import type { Event } from "../../journal/evidence/event";
 import {
   capturedEvent,
   capturedMemory,
   capturedRun,
-} from "../journal/references";
-import { Unknown } from "../ui/status";
-import { eventTitle } from "./activity";
+} from "../../journal/evidence/references";
+import { Unknown } from "../../ui/status";
+import { eventTitle } from "../event-title";
 import { CapturedValue, ContentFields, RecordedText } from "./content";
-import { EvidenceLink } from "./links";
+import { EvidenceLink } from "../links";
 
 function VersionLinks({
   versions,

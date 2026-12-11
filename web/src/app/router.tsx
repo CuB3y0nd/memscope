@@ -8,7 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { Layers3 } from "lucide-react";
 import { z } from "zod";
-import { opaqueReference } from "../journal/references";
+import { opaqueReference } from "../journal/evidence/references";
 import { Setup } from "../setup/setup";
 import { Workspace } from "../workspace/workspace";
 import { WorkbenchSession } from "./session";

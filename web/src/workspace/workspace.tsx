@@ -7,17 +7,17 @@ import {
   FileSearch,
   ScanSearch,
 } from "lucide-react";
-import { useRef } from "react";
+import { lazy, Suspense, useRef } from "react";
 import { z } from "zod";
 import { Activity } from "../evidence/activity";
-import { Inspector } from "../evidence/inspector";
 import { EvidenceLookup } from "../evidence/lookup";
 import { readJournal } from "../journal/client";
-import type { EvidenceReference } from "../journal/references";
+import type { EvidenceReference } from "../journal/evidence/references";
 import { settings } from "../journal/settings";
 import { Loading, ReadError, Unknown } from "../ui/status";
 
 const viewNames = z.enum(["overview", "evidence", "verification"]);
+const Inspector = lazy(() => import("../evidence/inspector"));
 
 /** Finding-first Workbench with direct evidence lookup and one shared Inspector. */
 export function Workspace() {
@@ -144,15 +144,25 @@ export function Workspace() {
         </Tabs.Root>
       </section>
       {reference && (
-        <Inspector
-          reference={reference}
-          registration={capabilities.data?.capture_sources}
-          close={() => {
-            void navigate({ search: { view }, replace: true }).then(() => {
-              heading.current?.focus();
-            });
-          }}
-        />
+        <Suspense
+          fallback={
+            <aside className="inspector" aria-label="Evidence Inspector">
+              <div className="inspector-body">
+                <Loading>Loading selected evidence…</Loading>
+              </div>
+            </aside>
+          }
+        >
+          <Inspector
+            reference={reference}
+            registration={capabilities.data?.capture_sources}
+            close={() => {
+              void navigate({ search: { view }, replace: true }).then(() => {
+                heading.current?.focus();
+              });
+            }}
+          />
+        </Suspense>
       )}
     </main>
   );
