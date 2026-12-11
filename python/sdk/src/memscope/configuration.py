@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from memscope.capture.authentication import authority_identifier
 from memscope.capture.collector import Collector
+from memscope.capture.evidence.authentication import authority_identifier
 from memscope.delivery import http_delivery
 
 _SOURCE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")

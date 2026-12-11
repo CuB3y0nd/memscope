@@ -9,9 +9,14 @@ from dataclasses import dataclass
 from os import getpid
 from queue import Empty, Full, Queue
 
-from memscope.capture.authentication import AuthenticationFields
-from memscope.capture.content import CHUNK_BYTES, FrozenContent
-from memscope.capture.evidence import (
+from memscope.capture.evidence.authentication import AuthenticationFields
+from memscope.capture.evidence.content import CHUNK_BYTES, FrozenContent
+from memscope.capture.evidence.fields import (
+    bounded_text,
+    event_id,
+    native_timestamp,
+)
+from memscope.capture.evidence.types import (
     CapturedText,
     ExtractionInputs,
     NativeWrite,
@@ -19,7 +24,6 @@ from memscope.capture.evidence import (
     RecallHit,
     valid_capture,
 )
-from memscope.capture.fields import bounded_text, event_id, native_timestamp
 from memscope.capture.stream import GapReason, ObservationStream, Slot
 
 

@@ -6,12 +6,16 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Literal
 
-from memscope.capture.authentication import TaskAuthentication
 from memscope.capture.collector import Collector
-from memscope.capture.content import CHUNK_BYTES, FrozenContent
-from memscope.capture.evidence import CapturedText, RecallSlot, capture_text
-from memscope.capture.fields import bounded_text
-from memscope.capture.fields import event_id as valid_event_id
+from memscope.capture.evidence.authentication import TaskAuthentication
+from memscope.capture.evidence.content import CHUNK_BYTES, FrozenContent
+from memscope.capture.evidence.fields import bounded_text
+from memscope.capture.evidence.fields import event_id as valid_event_id
+from memscope.capture.evidence.types import (
+    CapturedText,
+    RecallSlot,
+    capture_text,
+)
 
 _SOURCE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 

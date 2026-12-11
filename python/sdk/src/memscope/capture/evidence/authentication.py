@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import TypedDict
 from unicodedata import category
 
-from memscope.capture.fields import bounded_text
+from memscope.capture.evidence.fields import bounded_text
 
 
 class _Principal(TypedDict):

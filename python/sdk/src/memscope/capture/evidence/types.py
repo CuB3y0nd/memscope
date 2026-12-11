@@ -1,4 +1,4 @@
-"""Capture inputs for native recall and model context."""
+"""Typed text, operation, recall, and write evidence from existing boundaries."""
 
 from typing import Literal, Required, TypedDict
 

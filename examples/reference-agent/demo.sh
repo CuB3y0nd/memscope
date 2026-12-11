@@ -133,7 +133,9 @@ tar -cf - deploy/containers/reference-agent.Dockerfile \
     examples/reference-agent/pyproject.toml examples/reference-agent/uv.lock \
     examples/reference-agent/run.py examples/reference-agent/model-profile.json \
     examples/reference-agent/replay/*.py examples/reference-agent/replay/{memory,model,tools}/*.py \
-    python/sdk/pyproject.toml python/sdk/src/memscope/*.py python/sdk/src/memscope/capture/*.py python/sdk/src/memscope/py.typed \
+    python/sdk/pyproject.toml python/sdk/src/memscope/py.typed \
+    python/sdk/src/memscope/*.py python/sdk/src/memscope/capture/*.py \
+    python/sdk/src/memscope/capture/evidence/*.py \
     benchmarks/__init__.py benchmarks/inputs/*.py \
     | docker build --iidfile "$scratch/image" --force-rm \
         --file deploy/containers/reference-agent.Dockerfile -

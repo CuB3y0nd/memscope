@@ -6,7 +6,7 @@ from collections import deque
 from dataclasses import dataclass, replace
 from typing import Literal, Self
 
-from memscope.capture.fields import bounded_text, event_id
+from memscope.capture.evidence.fields import bounded_text, event_id
 
 _MAX_SEQUENCE = (1 << 63) - 1
 type GapReason = Literal[

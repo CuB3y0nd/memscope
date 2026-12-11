@@ -1,8 +1,8 @@
 """Capture memory evidence without adding native calls."""
 
-from memscope.capture.authentication import TaskAuthentication
 from memscope.capture.collector import Collector
-from memscope.capture.evidence import (
+from memscope.capture.evidence.authentication import TaskAuthentication
+from memscope.capture.evidence.types import (
     CapturedText,
     ExtractionInputs,
     NativeWrite,
