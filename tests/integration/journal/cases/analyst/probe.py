@@ -143,11 +143,17 @@ def verify_app_server(
     driver: Path,
     image: str,
     runs: tuple[str, str],
+    through: str,
     approved_reports: tuple[list[WireObject], list[WireObject]],
 ) -> None:
-    """Compare the permitted task coverage with the same authorized HTTP read."""
+    """Compare App Server coverage with HTTP at the exact admitted position."""
     allowed, denied = runs
-    actual = request(f"runs/{EXECUTION_SOURCE}/{allowed}", token=READ_TOKEN)
+    path = f"runs/{EXECUTION_SOURCE}/{allowed}"
+    actual = request(f"{path}?through={through}", token=READ_TOKEN)
+    assert actual["coverage"]["through"] == through
+    newest = request(path, token=READ_TOKEN)
+    assert int(newest["coverage"]["through"]) > int(through)
+    assert newest["coverage"]["sources"][0]["status"] == "partial"
     request(f"runs/{EXECUTION_SOURCE}/{denied}", token=READ_TOKEN)
     expected = {
         "kind": "run",
@@ -174,6 +180,7 @@ def verify_app_server(
                 image,
                 str(attempt),
                 allowed,
+                through,
                 denied,
             ],
             stdout=subprocess.PIPE,
@@ -323,9 +330,21 @@ def main() -> None:
         )
         request("events", token=INGEST_TOKEN, gaps=[*backend_reports, sibling])
         request("events", token=EXECUTION_TOKEN, gaps=execution_reports)
-        allowed = inspect_request({"kind": "run", "run_id": approved})[
-            "arguments"
-        ]
+        through: str = request(
+            f"runs/{EXECUTION_SOURCE}/{approved}", token=READ_TOKEN
+        )["coverage"]["through"]
+        late_loss = capture_report(
+            producer,
+            epoch,
+            RUN_REPORT_LIMIT + 1,
+            "queue_full",
+            session_id=session_id,
+            run_id=approved,
+        )
+        request("events", token=INGEST_TOKEN, gaps=[late_loss])
+        allowed = inspect_request(
+            {"kind": "run", "run_id": approved, "through": through}
+        )["arguments"]
         with bridge_at(endpoint, allowed):
             verify_bridge(endpoint, allowed)
             verify_app_server(
@@ -333,12 +352,13 @@ def main() -> None:
                 Path(sys.argv[2]),
                 image,
                 (approved, denied),
+                through,
                 (backend_reports, execution_reports),
             )
     finally:
         canary.unlink()
     print(
-        "App Server read one authorized task's coverage and denied a recorded sibling task."
+        "App Server read one task at its approved Journal position and denied both an unpinned read and a recorded sibling task."
     )
 
 

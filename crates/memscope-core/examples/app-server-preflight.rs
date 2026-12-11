@@ -31,6 +31,7 @@ fn require(condition: bool, message: &'static str) -> io::Result<()> {
 async fn verify(
     client: &mut AppServer<ChildStdout, ChildStdin>,
     approved_run: String,
+    approved_through: String,
     outside_grant_run: String,
 ) -> Result<Value, PreflightError> {
     let info = client
@@ -102,7 +103,9 @@ async fn verify(
                 "threadId": thread_id,
                 "server": "memscope",
                 "tool": "inspect_evidence",
-                "arguments": {"reference": {"kind": "run", "run_id": approved_run}}
+                "arguments": {"reference": {
+                    "kind": "run", "run_id": approved_run, "through": approved_through
+                }}
             }),
         )
         .await?
@@ -113,24 +116,30 @@ async fn verify(
         evidence.get("isError") == Some(&Value::Bool(false)),
         "App Server did not return a successful Journal tool result",
     )?;
-    let denied = client
-        .request(
-            "mcpServer/tool/call",
-            &json!({
-                "threadId": thread_id,
-                "server": "memscope",
-                "tool": "inspect_evidence",
-                "arguments": {"reference": {"kind": "run", "run_id": outside_grant_run}}
-            }),
-        )
-        .await;
-    match denied {
-        Err(AppServerError::Rejected { code: -32601 }) => {}
-        Err(error) => return Err(error.into()),
-        Ok(_) => {
-            return Err(
-                io::Error::other("App Server read a task outside the inspection grant").into(),
-            );
+    for reference in [
+        json!({"kind": "run", "run_id": approved_run}),
+        json!({"kind": "run", "run_id": outside_grant_run, "through": approved_through}),
+    ] {
+        let denied = client
+            .request(
+                "mcpServer/tool/call",
+                &json!({
+                    "threadId": thread_id,
+                    "server": "memscope",
+                    "tool": "inspect_evidence",
+                    "arguments": {"reference": reference}
+                }),
+            )
+            .await;
+        match denied {
+            Err(AppServerError::Rejected { code: -32601 }) => {}
+            Err(error) => return Err(error.into()),
+            Ok(_) => {
+                return Err(io::Error::other(
+                    "App Server read evidence outside the exact task and Journal position grant",
+                )
+                .into());
+            }
         }
     }
     evidence
@@ -161,6 +170,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, reason))
     };
     let approved_run = required("missing approved fixture run")?;
+    let approved_through = required("missing approved Journal position")?;
     let outside_grant_run = required("missing outside-grant fixture run")?;
     require(arguments.next().is_none(), "unexpected preflight argument")?;
     require(
@@ -169,7 +179,12 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     )?;
     let evidence = AnalystRuntime::new(&image, attempt)?
         .run(&relay, move |client| {
-            Box::pin(verify(client, approved_run, outside_grant_run))
+            Box::pin(verify(
+                client,
+                approved_run,
+                approved_through,
+                outside_grant_run,
+            ))
         })
         .await?;
     serde_json::to_writer(io::stdout().lock(), &evidence)?;
