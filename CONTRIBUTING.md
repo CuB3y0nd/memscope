@@ -54,7 +54,7 @@ git check-ref-format --branch fix/19-scope-capture-gaps
 
 Use Conventional Commits. Separate the subject, body, and any footers with blank lines. [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
 
-Include an English body for changes to behavior, shared contracts, stored data, or CI. Explain the problem and why the change addresses it. Record compatibility, migration, or rollout effects when they apply. Mention the checks you ran when they help explain the result. For a small, self-explanatory edit, the subject is sufficient.
+Include an English body for changes to behavior, shared contracts, stored data, or CI. Wrap body lines at 80 characters in both branch commits and squash commits. Explain the problem and why the change addresses it. Record compatibility, migration, or rollout effects when they apply. Mention the checks you ran when they help explain the result. For a small, self-explanatory edit, the subject is sufficient.
 
 Put issue references in a footer such as `Refs: #16`. Use `BREAKING CHANGE: ...` to describe the impact and any migration steps for a breaking change.
 
@@ -72,7 +72,7 @@ Refs: #16
 
 ## Submit a pull request
 
-Open a separate pull request for each feature, fix, or other independently verifiable change, regardless of repository membership or permissions. Open a draft while its acceptance checks are in progress and mark it ready after they pass. The repository owner reviews the change and decides when and how to merge. Reserve exceptions to review for the repository owner's explicit decision.
+Use a pull request for each independently reviewable outcome, regardless of repository membership or permissions. Group tightly related changes under the same acceptance criteria and squash them together when merging. Open a draft while its acceptance checks are in progress and mark it ready after they pass. The repository owner reviews the change and decides when and how to merge. Reserve exceptions to review for the repository owner's explicit decision.
 
 ## Title your pull request
 
