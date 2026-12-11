@@ -79,11 +79,13 @@ test("shows one Inspector at desktop and narrow widths and supports keyboard tab
     "aria-selected",
     "true",
   );
-  await expect(detail).toHaveCount(1);
+  await expect(detail).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 760 });
+  await page.goBack();
   await expect(
     detail.getByRole("heading", { name: "Memory write" }),
   ).toBeVisible();
+  await expect(detail).toHaveCount(1);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(391);
