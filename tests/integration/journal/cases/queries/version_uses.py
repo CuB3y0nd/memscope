@@ -21,7 +21,7 @@ from transport.http import (
 
 def pages_match_snapshot() -> None:
     """Check page boundaries, later arrivals, isolation, and cursor validation."""
-    write, recall, _ = json.loads(FIXTURE.read_text())["events"]
+    write, recall = json.loads(FIXTURE.read_text())["events"]
     write["event_id"] = str(uuid.uuid4())
     recall["event_id"] = str(uuid.uuid4())
     recall["payload"]["hits"][0]["mutation_event_id"] = write["event_id"]

@@ -14,8 +14,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use memscope_core::{
-    ContentChunk, Error, EventPage, Journal, JournalEvent, MemoryUsePage, ObservedHead,
-    ObservedVersion, Receipt, RunEvidence,
+    CaptureCoverage, CaptureCoverageQuery, ContentChunk, Error, EventPage, Journal, JournalEvent,
+    MemoryUsePage, ObservedHead, ObservedVersion, Receipt, RunEvidence,
 };
 use memscope_protocol::{ContentField, EventBatch, MemorySearch, MemorySearchResults};
 use serde::Deserialize;
@@ -31,6 +31,7 @@ use super::session::{self, BrowserAccess, Updates};
 pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
     let reads = Router::new()
         .route("/settings", get(settings))
+        .route("/sources/{source_id}/coverage", get(capture_coverage))
         .route("/events", get(event_page))
         .route("/events/{source_id}/{event_id}", get(event))
         .route(
@@ -138,6 +139,21 @@ async fn settings(
         "analyst": "unavailable",
         "apply": "unavailable",
     })))
+}
+
+/// Read producer delivery evidence at an optional fixed Journal cut.
+async fn capture_coverage(
+    State(journal): State<Journal>,
+    Path(source_id): Path<String>,
+    headers: HeaderMap,
+    options: Result<Query<CaptureCoverageQuery>, QueryRejection>,
+) -> Result<Json<CaptureCoverage>, ApiError> {
+    let Query(options) = options.map_err(|_| Error::InvalidPageQuery)?;
+    Ok(Json(
+        journal
+            .capture_coverage(bearer(&headers), &source_id, options)
+            .await?,
+    ))
 }
 
 /// Ingest can notify readers after a successful distributed report commits.

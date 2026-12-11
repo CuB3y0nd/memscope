@@ -80,16 +80,52 @@ def test_a_relevant_capture_gap_keeps_the_finding_inconclusive(
 ) -> None:
     """A source-wide or run-session gap can hide a consequential observation."""
     trace, journal, criterion = _replay()
-    items(journal["events"]).append(
-        _event(
-            "execution", "gap", session, {"kind": "capture_gap", "dropped": 1}
-        )
+    coverage = record(record(journal["capture_coverage"])["execution"])
+    items(coverage["gaps"]).append(
+        {
+            "position": "4",
+            "report": {"reason": "capture_failed", "session_id": session},
+        }
     )
 
     result = review_recall(trace, journal, criterion, candidates=(0, 1))
 
     assert result["finding"] == "inconclusive"
     assert "candidate_recall_positions" not in result
+
+
+def test_delivery_uncertainty_reconciles_with_the_exact_captured_slot() -> None:
+    """Only a retained observation in the reported producer stream resolves uncertainty."""
+    trace, journal, criterion = _replay()
+    coverage = record(record(journal["capture_coverage"])["execution"])
+    stream = {"producer_id": "producer", "producer_epoch": "epoch"}
+    items(coverage["gaps"]).append(
+        {
+            "position": "4",
+            "report": {
+                **stream,
+                "first_sequence": "4",
+                "last_sequence": "4",
+                "reason": "acknowledgement_unconfirmed",
+            },
+        }
+    )
+    assert (
+        review_recall(trace, journal, criterion, candidates=(0,))["finding"]
+        == "inconclusive"
+    )
+
+    context = record(_entry(journal, "context_use")["observation"])
+    context.update(stream, sequence="4")
+    assert (
+        review_recall(trace, journal, criterion, candidates=(0,))["finding"]
+        == "submitted"
+    )
+    coverage["truncated"] = True
+    assert (
+        review_recall(trace, journal, criterion, candidates=(0,))["finding"]
+        == "inconclusive"
+    )
 
 
 def test_does_not_use_a_recall_from_another_run() -> None:
@@ -290,6 +326,16 @@ def _replay() -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
     )
     journal: dict[str, object] = {
         "through": "5",
+        "capture_coverage": {
+            source: {
+                "source_id": source,
+                "through": "5",
+                "status": "unknown",
+                "gaps": [],
+                "truncated": False,
+            }
+            for source in ("backend", "execution")
+        },
         "run": {
             "source_id": "execution",
             "run_id": "run",

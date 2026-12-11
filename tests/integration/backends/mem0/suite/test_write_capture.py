@@ -72,24 +72,19 @@ def test_observation_preserves_native_arguments_receipts_and_errors(
         call.upsert(collection_name="memory", points=points),
         call.upsert(collection_name="memory", points=points, timeout=2),
     ]
-    events = [
-        event for batch in batches for event in json.loads(batch)["events"]
-    ]
-    [event] = [
-        entry for entry in events if entry["payload"]["kind"] == "mutation"
-    ]
+    packets = [json.loads(batch) for batch in batches]
+    [event] = [event for packet in packets for event in packet["events"]]
     assert event["event_id"] == confirmed_event
     assert event["payload"]["native_times"] == {
         "created_at": "2026-03-09T19:00:00Z"
     }
-    assert (
-        sum(
-            entry["payload"]["dropped"]
-            for entry in events
-            if entry["payload"]["kind"] == "capture_gap"
-        )
-        == 2
-    )
+    reports = [gap for packet in packets for gap in packet.get("gaps", [])]
+    assert {report["reason"] for report in reports} == {"capture_failed"}
+    assert [
+        (report["first_sequence"], report["last_sequence"])
+        for report in reports
+    ] == [("0", "0"), ("2", "2")]
+    assert event["sequence"] == "1"
 
 
 def test_observation_failure_keeps_the_native_success() -> None:
@@ -118,8 +113,11 @@ def test_observation_failure_keeps_the_native_success() -> None:
     assert writes == {}
     client.upsert.assert_called_once_with("memory", points)
     [batch] = batches
-    [event] = json.loads(batch)["events"]
-    assert event["payload"] == {"kind": "capture_gap", "dropped": 1}
+    packet = json.loads(batch)
+    assert not packet["events"]
+    [report] = packet["gaps"]
+    assert report["reason"] == "capture_failed"
+    assert report["first_sequence"] == report["last_sequence"] == "0"
 
 
 def test_gap_reporting_failure_preserves_the_native_error() -> None:

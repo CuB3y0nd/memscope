@@ -7,6 +7,7 @@ import { health, settings } from "../journal/settings";
 import { EvidenceLink } from "../evidence/links";
 import { eventTitle } from "../evidence/activity";
 import { Loading, ReadError, Unknown } from "../ui/status";
+import { CaptureCoverage } from "./capture-coverage";
 
 const runtimeCapabilities = [
   ["observations", "Observation"],
@@ -107,6 +108,18 @@ export function Setup() {
             )}
             {recent.isSuccess && !latest && (
               <Unknown>No captured observations found.</Unknown>
+            )}
+            {registered && (
+              <>
+                <CaptureCoverage
+                  label="Backend capture"
+                  source={registered.backend_source_id}
+                />
+                <CaptureCoverage
+                  label="Execution capture"
+                  source={registered.execution_source_id}
+                />
+              </>
             )}
           </div>
         </section>

@@ -2,6 +2,7 @@
 
 mod authentication;
 mod content;
+mod coverage;
 mod inspection;
 mod native_write;
 mod observation;
@@ -11,6 +12,7 @@ mod snapshot;
 
 pub use authentication::{PrincipalRef, TaskAuthentication};
 pub use content::{ContentField, ContentManifest, ContentPart, ContentRecord};
+pub use coverage::{CaptureGap, CaptureGapReason, ProducerSequence};
 pub use inspection::{InspectEvidence, InspectRef, InspectSection};
 pub use native_write::{NativeWrite, PreviousWrite};
 pub use observation::{

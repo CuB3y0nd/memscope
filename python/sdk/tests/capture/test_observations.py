@@ -112,12 +112,18 @@ class ObservationTests(unittest.TestCase):
         finally:
             self.assertTrue(collector.close())
 
-        payloads = [
-            json.loads(body)["events"][0]["payload"] for body in batches
+        [retrieval] = [
+            event["payload"]
+            for body in batches
+            for event in json.loads(body)["events"]
         ]
-        retrieval = next(row for row in payloads if row["kind"] == "retrieval")
         self.assertEqual(retrieval["hits"], [late, early, late])
-        self.assertIn({"kind": "capture_gap", "dropped": 1}, payloads)
+        [gap] = [
+            gap for body in batches for gap in json.loads(body).get("gaps", [])
+        ]
+        self.assertEqual(gap["reason"], "capture_failed")
+        self.assertEqual(gap["first_sequence"], "1")
+        self.assertEqual(gap["last_sequence"], "1")
 
     def test_recall_records_an_empty_result_and_enforces_contract_bounds(
         self,
@@ -155,17 +161,21 @@ class ObservationTests(unittest.TestCase):
         finally:
             self.assertTrue(collector.close())
 
-        payloads = [
-            json.loads(body)["events"][0]["payload"] for body in batches
-        ]
         recalls = [
-            row["hits"] for row in payloads if row["kind"] == "retrieval"
+            event["payload"]["hits"]
+            for body in batches
+            for event in json.loads(body)["events"]
         ]
-        gaps = sum(
-            row["dropped"] for row in payloads if row["kind"] == "capture_gap"
-        )
+        missing = {
+            sequence
+            for body in batches
+            for gap in json.loads(body).get("gaps", [])
+            for sequence in range(
+                int(gap["first_sequence"]), int(gap["last_sequence"]) + 1
+            )
+        }
         self.assertEqual(recalls, [[], [hit] * 20])
-        self.assertEqual(gaps, 4)
+        self.assertEqual(missing, {2, 3, 4, 5})
 
     def test_task_capture_binds_model_evidence_and_preserves_missing_origin(
         self,
@@ -214,6 +224,7 @@ class ObservationTests(unittest.TestCase):
         try:
             capture = TaskCapture(collector, "session")
             self.assertIsNotNone(capture.record_context(""))
+            self.assertIsNotNone(capture.record_context("\ud800"))
             self.assertIsNotNone(
                 capture.record_result(
                     "completed",
@@ -230,11 +241,7 @@ class ObservationTests(unittest.TestCase):
         }
         self.assertIsNone(payloads["context_use"]["fragment"])
         self.assertTrue(
-            all(
-                item["run_id"] == capture.run_id
-                for item in events
-                if item["payload"]["kind"] != "capture_gap"
-            )
+            all(item["run_id"] == capture.run_id for item in events)
         )
         self.assertEqual(
             payloads["task_result"],
@@ -245,14 +252,8 @@ class ObservationTests(unittest.TestCase):
                 "output": None,
             },
         )
-        self.assertEqual(
-            sum(
-                event["payload"]["dropped"]
-                for event in events
-                if event["payload"]["kind"] == "capture_gap"
-                and event["session_id"] == "session"
-            ),
-            2,
+        self.assertTrue(
+            all(not json.loads(body).get("gaps") for body in batches)
         )
 
     def test_write_retains_known_time_when_other_time_is_unavailable(

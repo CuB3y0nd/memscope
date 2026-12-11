@@ -292,7 +292,6 @@ fn observation_kind(event: &ObservationEvent) -> &'static str {
         ObservationEvent::Mutation { .. } => "mutation",
         ObservationEvent::StateObserved { .. } => "state_observed",
         ObservationEvent::Retrieval { .. } => "retrieval",
-        ObservationEvent::CaptureGap { .. } => "capture_gap",
         ObservationEvent::TaskStarted { .. } => "task_started",
         ObservationEvent::ContextUse { .. } => "context_use",
         ObservationEvent::TaskResult { .. } => "task_result",

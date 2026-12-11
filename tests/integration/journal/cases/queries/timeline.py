@@ -38,14 +38,23 @@ def fixed_history() -> tuple[str, WireObject, WireObject, WireObject]:
     page(status=401, token=None)
     page(status=401, token=INGEST_TOKEN)
 
-    write, recall, gap = json.loads(FIXTURE.read_text())["events"]
+    write, recall = json.loads(FIXTURE.read_text())["events"]
+    isolated_return = {
+        **recall,
+        "event_id": str(uuid.uuid4()),
+        "run_id": None,
+        "payload": {**recall["payload"], "hits": []},
+    }
     recall["payload"]["hits"].append(
         copy.deepcopy(recall["payload"]["hits"][0])
     )
     context, result, *_ = json.loads(
         FIXTURE.with_name("run-observations.json").read_text()
     )["events"]
-    assert [r["position"] for r in submit([gap, recall])] == ["1", "2"]
+    assert [r["position"] for r in submit([isolated_return, recall])] == [
+        "1",
+        "2",
+    ]
     assert [
         r["position"] for r in submit([context, result], EXECUTION_TOKEN)
     ] == [
@@ -61,7 +70,10 @@ def fixed_history() -> tuple[str, WireObject, WireObject, WireObject]:
     before_write = page(after=cursor, include_runs="true")
     assert before_write["through"] == "4"
     assert before_write["next_cursor"] is None
-    assert event_ids(before_write) == [recall["event_id"], gap["event_id"]]
+    assert event_ids(before_write) == [
+        recall["event_id"],
+        isolated_return["event_id"],
+    ]
     assert before_write["events"][0]["recall_versions"] == [None, None, None]
 
     assert [r["position"] for r in submit([write, recall])] == ["5", "2"]
@@ -75,7 +87,7 @@ def fixed_history() -> tuple[str, WireObject, WireObject, WireObject]:
         result["event_id"],
         context["event_id"],
         recall["event_id"],
-        gap["event_id"],
+        isolated_return["event_id"],
     ]
     assert refreshed["events"][3]["recall_versions"] == [
         version_id,
@@ -88,7 +100,7 @@ def fixed_history() -> tuple[str, WireObject, WireObject, WireObject]:
     assert event_ids(filtered_page) == [
         write["event_id"],
         recall["event_id"],
-        gap["event_id"],
+        isolated_return["event_id"],
     ]
     assert page() == filtered_page
     assert request(
@@ -117,11 +129,14 @@ def fixed_history() -> tuple[str, WireObject, WireObject, WireObject]:
         == "invalid_page_query"
     )
     page(status=401, token=INGEST_TOKEN, after=cursor, include_runs="true")
-    return version_id, context, recall, gap
+    return version_id, context, recall, isolated_return
 
 
 def bounded_walk(
-    version_id: str, context: WireObject, recall: WireObject, gap: WireObject
+    version_id: str,
+    context: WireObject,
+    recall: WireObject,
+    isolated_return: WireObject,
 ) -> None:
     """Traverse more than 100 rows and isolate cursor query shapes."""
     other_context = copy.deepcopy(context)
@@ -141,7 +156,9 @@ def bounded_walk(
     )
 
     observed = {}
-    filler = [{**gap, "event_id": str(uuid.uuid4())} for _ in range(101)]
+    filler = [
+        {**isolated_return, "event_id": str(uuid.uuid4())} for _ in range(101)
+    ]
     for index in range(0, len(filler), 25):
         for receipt in submit(filler[index : index + 25]):
             observed[receipt["event_id"]] = int(receipt["position"])

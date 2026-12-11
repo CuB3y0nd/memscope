@@ -57,7 +57,7 @@ def _assert_snapshot_is_not_a_write(
     observation: WireObject, version: str
 ) -> None:
     """Show that a snapshot supplies state evidence without proving a write origin."""
-    _, recall, _ = json.loads(FIXTURE.read_text())["events"]
+    _, recall = json.loads(FIXTURE.read_text())["events"]
     (context, *_) = json.loads(
         FIXTURE.with_name("run-observations.json").read_text()
     )["events"]
@@ -211,10 +211,49 @@ def snapshots() -> None:
         assert old in {entry["version_id"] for entry in historical}
         assert version not in {entry["version_id"] for entry in historical}
 
-        # Leave an independent multi-file snapshot for the browser check.
         current = request("events?limit=1", token=READ_TOKEN)
-        (directory / "index.metadata").write_bytes(b"extra")
-        multi = copy.deepcopy(manifest)
+        coverage_snapshot = copy.deepcopy(manifest)
+        coverage_snapshot.update(
+            event_id=str(uuid.uuid4()), native_id="coverage-snapshot"
+        )
+        coverage_snapshot["snapshot"].update(
+            through=current["through"],
+            through_event={
+                "source_id": current["events"][0]["source_id"],
+                "event_id": current["events"][0]["observation"]["event_id"],
+            },
+        )
+        _import(directory, coverage_snapshot)
+        captured = captured_version(coverage_snapshot["event_id"])
+        covered_head = f"memory-versions/{captured}/head"
+        before_gap = request(covered_head, token=READ_TOKEN)
+        assert before_gap["status"] == "known_at_snapshot"
+        gap = {
+            "gap_id": str(uuid.uuid4()),
+            "producer_id": str(uuid.uuid4()),
+            "producer_epoch": str(uuid.uuid4()),
+            "first_sequence": "0",
+            "last_sequence": "0",
+            "reason": "queue_full",
+        }
+        request(
+            "events",
+            token=EXECUTION_TOKEN,
+            gaps=[{**gap, "reason": "acknowledgement_unconfirmed"}],
+        )
+        assert request(covered_head, token=READ_TOKEN) == before_gap
+        request("events", token=INGEST_TOKEN, gaps=[gap])
+        assert request(covered_head, token=READ_TOKEN) == {
+            **before_gap,
+            "status": "unknown",
+            "reason": "unverified_after_snapshot",
+        }
+
+        # The current cut is a report position. Anchor the imported snapshot
+        # to the latest actual observation and leave it for the browser check.
+        current = request("events?limit=1", token=READ_TOKEN)
+        assert int(current["through"]) > int(current["events"][0]["position"])
+        multi = copy.deepcopy(coverage_snapshot)
         multi.update(event_id=VISIBLE_EVENT, native_id="snapshot-browser")
         multi["snapshot"].update(
             through=current["through"],
@@ -235,7 +274,7 @@ def snapshots() -> None:
         (directory / "index.metadata").write_bytes(b"extra")
         _import(directory, multi)
     print(
-        "Snapshots passed: local authorization, artifact lists, exact scope, idempotence, and later evidence."
+        "Snapshots passed: local authority, artifact lists, exact scope, idempotence, and later capture gaps."
     )
 
 

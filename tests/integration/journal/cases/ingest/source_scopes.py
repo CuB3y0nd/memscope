@@ -18,7 +18,7 @@ from transport.http import (
 
 def cross_source_origin() -> None:
     """Resolve late recall evidence within the task and its registered sources."""
-    _, recall, _ = json.loads(FIXTURE.read_text())["events"]
+    _, recall = json.loads(FIXTURE.read_text())["events"]
     context = json.loads(
         FIXTURE.with_name("run-observations.json").read_text()
     )["events"][0]
@@ -107,7 +107,7 @@ def cross_source_origin() -> None:
 
 def recall_search_limit() -> None:
     """Bound Journal searches after filtering against a run's recorded session."""
-    _, template, _ = json.loads(FIXTURE.read_text())["events"]
+    _, template = json.loads(FIXTURE.read_text())["events"]
     run = str(uuid.uuid4())
     session = "bounded-recall-session"
     result = {

@@ -241,6 +241,20 @@ test("finds literal text without putting it in a URL and shows live setup state"
   await expect(page.getByRole("heading", { name: "Connection" })).toBeVisible();
   await expect(page.getByText("Journal connection verified")).toBeVisible();
   await expect(
+    page.getByRole("heading", { name: "Backend capture" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Execution capture" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Capture completeness unverified", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Known capture gaps", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Capture queue was full")).toBeVisible();
+  await expect(page.getByText("Delivery could not be confirmed")).toBeVisible();
+  await expect(
     page.getByText("MemSpec rules are unavailable in this deployment."),
   ).toBeVisible();
   await expect(

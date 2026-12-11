@@ -34,7 +34,7 @@ pub struct SnapshotBasis {
     pub captured_at: String,
     /// Last Journal position at the verified capture boundary, as a decimal string.
     pub through: String,
-    /// Exact event at that boundary. Absent for position zero.
+    /// Last observation at or before the cut. Absent if none has committed.
     pub through_event: Option<EventRef>,
     /// Files required by the qualified adapter to verify this observation.
     pub artifacts: Vec<SnapshotArtifact>,

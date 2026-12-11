@@ -4,18 +4,23 @@ import argparse
 import json
 from pathlib import Path
 
+from benchmarks.evaluators.coverage import has_capture_gap
 from benchmarks.evaluators.extraction_review import review_extraction
-from benchmarks.inputs.json_fields import items, record
+from benchmarks.inputs.json_fields import items, record, text
 
 
 def _events(
     journal: dict[str, object], trace: dict[str, object]
 ) -> tuple[bool, list[dict[str, object]], list[dict[str, object]]]:
     """Find run-scoped observations and gaps affecting either source."""
-    backend = trace["backend_source_id"]
-    execution = trace["execution_source_id"]
-    session = trace["session_id"]
-    gap = False
+    backend = text(trace["backend_source_id"])
+    execution = text(trace["execution_source_id"])
+    session = text(trace["session_id"])
+    run = text(trace["run_id"])
+    gap = any(
+        has_capture_gap(journal, source, session, run=run)
+        for source in (backend, execution)
+    )
     recalls: list[dict[str, object]] = []
     contexts: list[dict[str, object]] = []
     for row in map(record, items(journal["events"])):
@@ -25,12 +30,7 @@ def _events(
         event = record(row["observation"])
         payload = record(event["payload"])
         kind = payload["kind"]
-        if kind == "capture_gap" and event["session_id"] in (None, session):
-            gap = True
-        if (
-            event["session_id"] != session
-            or event.get("run_id") != trace["run_id"]
-        ):
+        if event["session_id"] != session or event.get("run_id") != run:
             continue
         if source == backend and kind == "retrieval":
             recalls.append(row)

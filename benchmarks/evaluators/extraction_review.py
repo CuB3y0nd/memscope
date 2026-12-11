@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from typing import Literal, NotRequired, TypedDict
 
+from benchmarks.evaluators.coverage import has_capture_gap
 from benchmarks.evaluators.extraction import extraction_texts
 from benchmarks.inputs.json_fields import items, record, text
 
@@ -171,17 +172,12 @@ def review_extraction(
     observations: list[
         tuple[dict[str, object], dict[str, object], dict[str, object]]
     ] = []
-    has_gap = False
+    has_gap = has_capture_gap(journal, backend, session_id)
     for row in map(record, items(journal["events"])):
         if row["source_id"] != backend:
             continue
         event = record(row["observation"])
         payload = record(event["payload"])
-        if payload["kind"] == "capture_gap" and event["session_id"] in (
-            None,
-            session_id,
-        ):
-            has_gap = True
         if event["session_id"] == session_id:
             observations.append((row, event, payload))
 

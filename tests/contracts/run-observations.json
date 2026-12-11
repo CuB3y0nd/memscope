@@ -3,6 +3,8 @@
   "events": [
     {
       "event_id": "c4325aa9-9e7b-4878-8df4-af1f8d211e9c",
+      "producer_id": "7c3adfa1-0ac3-438d-9e72-b196a1b41e34",
+      "producer_epoch": "ed4b0fcf-f064-4cf7-a07d-8d727d617306",
       "session_id": "question-session",
       "payload": {
         "kind": "context_use",
@@ -19,6 +21,8 @@
     },
     {
       "event_id": "2637fbb8-f067-4f22-88b8-f3f88b7a8a3e",
+      "producer_id": "7c3adfa1-0ac3-438d-9e72-b196a1b41e34",
+      "producer_epoch": "ed4b0fcf-f064-4cf7-a07d-8d727d617306",
       "session_id": "question-session",
       "payload": {
         "kind": "task_result",
@@ -32,6 +36,8 @@
     },
     {
       "event_id": "61d7adf0-6c24-4488-9279-000000000001",
+      "producer_id": "7c3adfa1-0ac3-438d-9e72-b196a1b41e34",
+      "producer_epoch": "ed4b0fcf-f064-4cf7-a07d-8d727d617306",
       "session_id": "failed-session",
       "payload": {
         "kind": "task_result",
@@ -43,6 +49,8 @@
     },
     {
       "event_id": "61d7adf0-6c24-4488-9279-000000000002",
+      "producer_id": "7c3adfa1-0ac3-438d-9e72-b196a1b41e34",
+      "producer_epoch": "ed4b0fcf-f064-4cf7-a07d-8d727d617306",
       "session_id": "cancelled-session",
       "payload": {
         "kind": "task_result",

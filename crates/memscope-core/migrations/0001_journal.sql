@@ -34,6 +34,9 @@ CREATE TABLE journal_events (
     observed_version_id text,
     run_id text GENERATED ALWAYS AS (observation ->> 'run_id') STORED,
     session_id text GENERATED ALWAYS AS (observation ->> 'session_id') STORED,
+    producer_id text GENERATED ALWAYS AS (observation ->> 'producer_id') STORED,
+    producer_epoch text GENERATED ALWAYS AS (observation ->> 'producer_epoch') STORED,
+    producer_sequence bigint GENERATED ALWAYS AS ((observation ->> 'sequence')::bigint) STORED,
     operation_id text GENERATED ALWAYS AS (observation ->> 'operation_id') STORED,
     received_at timestamptz NOT NULL DEFAULT now(),
     CHECK ((observed_version_id IS NOT NULL) = (
@@ -83,9 +86,30 @@ CREATE INDEX journal_state_by_identity
     ON journal_events (source_id, (observation #>> '{payload,native_id}'), position)
     WHERE observation #>> '{payload,kind}' IN ('mutation', 'state_observed');
 
-CREATE INDEX journal_capture_gaps
-    ON journal_events (source_id, position)
-    WHERE observation #>> '{payload,kind}' = 'capture_gap';
+CREATE UNIQUE INDEX journal_producer_sequences
+    ON journal_events (source_id, producer_id, producer_epoch, producer_sequence)
+    WHERE producer_sequence IS NOT NULL;
+
+-- Coverage shares the read cut without adding synthetic observations.
+CREATE TABLE journal_capture_gaps (
+    position bigint PRIMARY KEY,
+    source_id text NOT NULL REFERENCES journal_sources (source_id),
+    gap_id text NOT NULL,
+    report jsonb NOT NULL,
+    producer_id text GENERATED ALWAYS AS (report ->> 'producer_id') STORED NOT NULL,
+    producer_epoch text GENERATED ALWAYS AS (report ->> 'producer_epoch') STORED NOT NULL,
+    first_sequence bigint GENERATED ALWAYS AS ((report ->> 'first_sequence')::bigint) STORED NOT NULL,
+    last_sequence bigint GENERATED ALWAYS AS ((report ->> 'last_sequence')::bigint) STORED NOT NULL,
+    definite boolean GENERATED ALWAYS AS (report ->> 'reason' <> 'acknowledgement_unconfirmed') STORED NOT NULL,
+    CHECK (first_sequence >= 0 AND last_sequence >= first_sequence),
+    UNIQUE (source_id, gap_id)
+);
+
+CREATE INDEX journal_capture_gaps_by_source ON journal_capture_gaps (source_id, position DESC);
+CREATE INDEX journal_capture_gaps_by_stream
+    ON journal_capture_gaps (source_id, producer_id, producer_epoch, first_sequence, last_sequence);
+CREATE INDEX journal_definite_gaps_by_source
+    ON journal_capture_gaps (source_id, position DESC) WHERE definite;
 
 CREATE UNIQUE INDEX journal_native_write_positions
     ON journal_events (

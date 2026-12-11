@@ -87,14 +87,9 @@ def test_incomplete_reply_cannot_establish_omission(output_status: str) -> None:
 def test_capture_gap_keeps_omission_inconclusive() -> None:
     """A source-wide gap could hide another reply from the selected session."""
     trace, journal, criterion = _evidence()
-    items(journal["events"]).append(
-        {
-            "source_id": "backend",
-            "observation": {
-                "session_id": None,
-                "payload": {"kind": "capture_gap"},
-            },
-        }
+    coverage = record(record(journal["capture_coverage"])["backend"])
+    items(coverage["gaps"]).append(
+        {"position": "2", "report": {"reason": "queue_full"}}
     )
 
     result = review_extraction(trace, journal, criterion, reviewed="omitted")
@@ -192,6 +187,15 @@ def _evidence(
     }
     journal: dict[str, object] = {
         "through": "3",
+        "capture_coverage": {
+            "backend": {
+                "source_id": "backend",
+                "through": "3",
+                "status": "unknown",
+                "gaps": [],
+                "truncated": False,
+            }
+        },
         "run": {"source_id": "execution", "run_id": "run"},
         "events": [
             {

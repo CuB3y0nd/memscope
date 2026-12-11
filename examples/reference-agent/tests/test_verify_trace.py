@@ -57,8 +57,22 @@ def test_journal_output_keeps_all_pages_when_context_is_unverified(
         if has_run
         else None
     )
+    coverage: dict[str, dict[str, object]] = {
+        source: {
+            "source_id": source,
+            "through": "8",
+            "status": "unknown",
+            "gaps": [],
+            "truncated": False,
+        }
+        for source in ("memory", "execution")
+    }
     responses = {
         "/v1/runs/execution/task": run,
+        **{
+            f"/v1/sources/{source}/coverage?through=8": report
+            for source, report in coverage.items()
+        },
         "/v1/events?include_runs=true&limit=100": {
             "through": "8",
             "events": [newest],
@@ -128,4 +142,5 @@ def test_journal_output_keeps_all_pages_when_context_is_unverified(
         "through": "8",
         "events": [newest, oldest],
         "run": run,
+        "capture_coverage": coverage,
     }

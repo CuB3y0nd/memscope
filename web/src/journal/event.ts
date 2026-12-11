@@ -4,6 +4,7 @@ import {
   capturedText,
   journalPosition,
   nativeRecordTimes,
+  producerSequence,
   taskAuthentication,
   taskResult,
 } from "./schema";
@@ -69,10 +70,6 @@ const payload = z.discriminatedUnion("kind", [
     ),
   }),
   z.object({
-    kind: z.literal("capture_gap"),
-    dropped: z.int().positive().max(4_294_967_295),
-  }),
-  z.object({
     kind: z.literal("task_started"),
     input: capturedText,
   }),
@@ -91,14 +88,26 @@ export const journalEvent = z
     source_id: z.string(),
     position: journalPosition,
     received_at: z.string(),
-    observation: z.object({
-      event_id: z.string(),
-      session_id: z.string().nullable(),
-      operation_id: z.string().optional(),
-      run_id: z.string().nullish(),
-      authentication: taskAuthentication.optional(),
-      payload,
-    }),
+    observation: z
+      .object({
+        event_id: z.string(),
+        producer_id: z.uuidv4().optional(),
+        producer_epoch: z.uuidv4().optional(),
+        sequence: producerSequence.optional(),
+        session_id: z.string().nullable(),
+        operation_id: z.string().optional(),
+        run_id: z.string().nullish(),
+        authentication: taskAuthentication.optional(),
+        payload,
+      })
+      .refine(
+        ({ producer_id, producer_epoch, sequence, payload }) =>
+          (producer_id !== undefined && producer_epoch !== undefined) ||
+          (payload.kind === "state_observed" &&
+            producer_id === undefined &&
+            producer_epoch === undefined &&
+            sequence === undefined),
+      ),
     observed_version_id: z.string().optional(),
     contents: contentSummaries.optional(),
     operation_event_id: z.string().optional(),

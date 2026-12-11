@@ -151,11 +151,12 @@ def verify_update_receipt_loss(
     upsert: Callable[..., UpdateResult] = client.upsert
     lost = OSError("controlled Qdrant update receipt loss")
     observations: list[dict[str, object]] = []
+    reports: list[dict[str, object]] = []
 
     def receive(batch: bytes) -> bool:
-        observations.extend(
-            map(record, items(record(json.loads(batch))["events"]))
-        )
+        packet = record(json.loads(batch))
+        observations.extend(map(record, items(packet["events"])))
+        reports.extend(map(record, items(packet.get("gaps", []))))
         return True
 
     def lose_receipt(*args: object, **kwargs: object) -> UpdateResult:
@@ -190,15 +191,22 @@ def verify_update_receipt_loss(
     finally:
         assert collector.close()
 
-    payloads = [record(event["payload"]) for event in observations]
-    assert len(payloads) == 2
-    assert {"kind": "capture_gap", "dropped": 1} in payloads
-    assert {"kind": "retrieval", "query": QUESTION, "hits": hits} in payloads
+    [observed] = observations
+    assert observed["payload"] == {
+        "kind": "retrieval",
+        "query": QUESTION,
+        "hits": hits,
+    }
+    assert observed["sequence"] == "1"
+    [report] = reports
+    assert report["reason"] == "capture_failed"
+    assert report["first_sequence"] == report["last_sequence"] == "0"
     return {
         "version_advanced": True,
         "history_events": ["ADD"],
         "exception_preserved": True,
         "observations": observations,
+        "gap_reports": reports,
     }
 
 
@@ -233,12 +241,19 @@ def verify_pressured_recall(
         release.set()
         drained = collector.close()
     assert drained
-    assert [
-        record(items(record(json.loads(batch))["events"])[0])["payload"]
-        for batch in batches
-    ] == [
-        {"kind": "control"},
-        {"kind": "capture_gap", "dropped": 1},
-        {"kind": "control"},
+    packets = [record(json.loads(batch)) for batch in batches]
+    observations = [
+        record(event) for packet in packets for event in items(packet["events"])
     ]
+    assert [event["payload"] for event in observations] == [
+        {"kind": "control"}
+    ] * 2
+    assert [event["sequence"] for event in observations] == ["0", "1"]
+    [report] = [
+        record(gap)
+        for packet in packets
+        for gap in items(packet.get("gaps", []))
+    ]
+    assert report["reason"] == "queue_full"
+    assert report["first_sequence"] == report["last_sequence"] == "2"
     return hits

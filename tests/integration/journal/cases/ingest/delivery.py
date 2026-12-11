@@ -2,6 +2,7 @@
 
 import json
 from typing import Any
+from urllib.parse import urlencode
 
 from memscope import Collector, http_delivery
 from transport.http import (
@@ -60,24 +61,42 @@ def smoke() -> None:
         for event_id, events in attempts.items()
         if event_id not in (recovered, exhausted, subsequent)
     )
-    [observation] = json.loads(gap.body)["events"]
-    assert observation["payload"] == {"kind": "capture_gap", "dropped": 1}
-    assert observation["session_id"] == SESSION
-    assert gap.receipts
+    [report] = json.loads(gap.body)["gaps"]
+    [failed] = json.loads(attempts[exhausted][0].body)["events"]
+    assert report["reason"] == "acknowledgement_unconfirmed"
+    assert report["session_id"] == SESSION
+    assert (
+        report["first_sequence"]
+        == report["last_sequence"]
+        == failed["sequence"]
+    )
+    assert gap.receipts and json.loads(gap.receipts) == []
 
     stored = request(f"events/{SOURCE_ID}/{recovered}", token=READ_TOKEN)
     assert stored["observation"]["payload"]["text"] == "Observed text"
     assert stored["position"] == json.loads(committed.receipts)[0]["position"]
-    stored_gap = request(
-        f"events/{SOURCE_ID}/{observation['event_id']}", token=READ_TOKEN
+    scope = urlencode(
+        {
+            field: report[field]
+            for field in (
+                "producer_id",
+                "producer_epoch",
+                "first_sequence",
+                "last_sequence",
+            )
+        }
     )
-    assert stored_gap["observation"] == observation
+    coverage = request(
+        f"sources/{SOURCE_ID}/coverage?{scope}", token=READ_TOKEN
+    )
+    assert coverage["status"] == "unknown"
+    assert [entry["report"] for entry in coverage["gaps"]] == [report]
     later = request(f"events/{SOURCE_ID}/{subsequent}", token=READ_TOKEN)
     assert later["observation"]["payload"]["text"] == "Still observed"
-    assert int(later["position"]) > int(stored_gap["position"])
+    assert int(later["observation"]["sequence"]) > int(report["last_sequence"])
     request(f"events/{SOURCE_ID}/{exhausted}", 404, token=READ_TOKEN)
     print(
-        "Delivery passed: identical retries, one committed event, and an explicit capture gap."
+        "Delivery passed: identical retries, one committed event, and an unconfirmed slot."
     )
 
 

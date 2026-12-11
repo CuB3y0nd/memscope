@@ -71,7 +71,7 @@ Use the local administrative command with `DATABASE_URL` set to an initialized J
 memscope snapshot import --manifest MANIFEST_JSON --artifact-dir ARTIFACT_DIRECTORY
 ```
 
-Prepare the manifest from the adapter's approved and verified native readback while the isolated Target is quiescent. It declares `schema_version` 1, the registered Backend Adapter `source_id`, an immutable `event_id`, and one observed `native_id` and `text`. The `snapshot` records the backend-defined `native_scope`, its verified `scope_lifecycle` UUID, and the actual `captured_at` time. Its `through` field is the decimal Journal position at the capture boundary. `through_event` identifies the exact event at that position, or is `null` at position zero.
+Prepare the manifest from the adapter's approved and verified native readback while the isolated Target is quiescent. It declares `schema_version` 1, the registered Backend Adapter `source_id`, an immutable `event_id`, and one observed `native_id` and `text`. The `snapshot` records the backend-defined `native_scope`, its verified `scope_lifecycle` UUID, and the actual `captured_at` time. Its `through` field is the decimal Journal position at the capture boundary. `through_event` identifies the latest observation at or before that position. Use `null` if no observation had committed. A delivery report can advance the Journal position without adding an observation.
 
 The `artifacts` list contains the files the qualified preparation workflow used, with each file's `name`, decimal `byte_length`, and lowercase `sha256`. The command verifies each file and binds the manifest to the registered source and Journal boundary before writing the observation. The authorized operator establishes native consistency and the record's scope. The imported record receives its own immutable observed version. Other records keep their existing evidence and uncertainty. [Adapter capabilities](architecture.md#capture-evidence-during-existing-target-operations) · [Snapshot observation fixture](../tests/contracts/snapshot-observations.json)
 
@@ -83,13 +83,14 @@ An ingest receipt acknowledges a committed Journal record. The Target supplies t
 
 | Fields | Source and use |
 | --- | --- |
-| `schema_version`, `events`, `contents` | The SDK declares version 1 and submits up to 32 observations per batch. Optional `contents` declares attached fields with the events that own them. A later content-only batch has an empty `events` array and carries chunks. The HTTP body limit is 64 KiB per batch. |
+| `schema_version`, `events`, `contents`, `gaps` | The SDK declares version 1. A batch can carry up to 32 observations, 32 content records, and 32 gap reports. Submit a chunk-only or report-only batch with an empty `events` array. The HTTP body limit is 64 KiB per batch. |
 | `event_id` | The producer’s stable, source-local event UUID. Retries reuse this ID and its normalized payload. A different payload for the same ID is a conflict. |
+| `producer_id`, `producer_epoch`, `sequence` | Live ingestion requires UUIDv4 identifiers for the collector and its epoch. `sequence` is optional and orders observation attempts within that epoch. It accepts canonical nonnegative decimal strings through `9223372036854775807`. Administrative snapshot imports omit producer fields. |
 | `session_id` | The native session supplied by the Target, or `null` when absent. A task-associated observation requires it. |
 | `run_id` | Canonical task UUID in the observation envelope when the actual task association was propagated. The first committed observation binds the run to its session across both registered sources. Task start, context use, and task result require this field. |
 | `authentication` | Optional task-start envelope evidence. `principal.issuer` scopes the identity, `principal.subject` contains the subject identifier established by the Target, and `method` records how the Target authenticated it. Subject identifiers can use up to 128 UTF-8 bytes and must exclude control characters. The task-start event itself is the immutable authentication evidence reference. |
 | `operation_id` | A source-local UUID assigned to one native operation. Extraction events require it and a session. A confirmed write can carry the same ID when the adapter observes that association. |
-| `payload.kind` | The type of observed operation or capture gap. It determines validation and what the workbench can show. |
+| `payload.kind` | The type of observed operation. It determines validation and what the Workspace can show. |
 
 | Event kind | Payload fields and what they establish |
 | --- | --- |
@@ -97,7 +98,6 @@ An ingest receipt acknowledges a committed Journal record. The Target supplies t
 | `mutation` | `native_id` identifies the affected record in its registered source. A write carries its captured `text` and optional `native_times`. Core assigns it an immutable version ID. A confirmed deletion carries `change: "delete"` and omits both text and timestamps. It creates an event for the native identity and leaves the authorized historical versions available. |
 | `state_observed` | A locally imported positive observation carries the actual `native_id`, `text`, and verified `snapshot` boundary. It establishes a historical state within the stated scope. |
 | `retrieval` | `query` records the native search input. Use the envelope for the actual task association when available. `hits` preserves up to 20 entries in native order, including duplicates. Every hit carries `native_id` and `text`. The optional `mutation_event_id` points to a confirmed write in the reporting Backend Adapter source. Core verifies its native ID and text before resolving the exact version. |
-| `capture_gap` | `dropped` counts observations the producer could not capture or whose delivery it could not confirm within its retry budget. The envelope's `session_id` scopes the gap to a known session. A null session leaves the gap at source level. A lost acknowledgement can leave the original observation in the Journal. |
 | `task_started` | `input` holds authorized text captured at the task entry with a capture status and a 4 KiB UTF-8 limit. The reference Target submits the prepared question. The SDK omits the entire text when it exceeds the limit. |
 | `context_use` | `invocation_id` identifies a single actual model request. Delivery retries preserve the identity and a new model request has a distinct identity. `fragment` contains the actual recorded memory text, or `null`. The optional `retrieval` identifies the claimed slot by backend `source_id`, `event_id`, zero-based `position`, and `native_id`. Core checks the registered source, event kind, run, session, slot, native ID, and fragment. An unresolved origin preserves the original observation and produces no verified use. |
 | `task_result` | `outcome` is `completed` for a normal return, `failed` for an observed error, or `cancelled` for observed cancellation. `model` and `output` are nullable. The Target-owned JSON output can be sent inline up to 8 KiB or attached to the result event. Correctness requires an independent check. |
@@ -105,6 +105,18 @@ An ingest receipt acknowledges a committed Journal record. The Target supplies t
 Read an event's `received_at` as the Journal server's receipt time. Read `native_times` from the exact version to find the backend timestamps captured for that write. Missing fields mean the available evidence cannot establish those times. Business effective time still requires independent evidence. [Immutable history ADR](adr/0002-store-immutable-observed-history.md)
 
 Extraction inputs and output each carry a `status`. `available` and `truncated` carry captured `text` up to 4 KiB in UTF-8. An empty available value is valid evidence. `not_captured` records an omission by the source, and `unavailable` records an evidence gap. The reference adapter captures the selected fragments by default. It leaves system instructions, request headers, and hidden reasoning outside this observation. Supply only fields permitted by the source's data scope.
+
+### Report capture coverage
+
+The SDK assigns a sequence before trying to capture an observation. It reports an affected range using `gap_id`, `producer_id`, `producer_epoch`, `first_sequence`, `last_sequence`, and `reason`. The three identifiers use canonical UUIDv4 strings. Both sequence endpoints are inclusive. When known, `session_id` and `run_id` describe the scope reported by the producer. The ingest grant supplies the source identity. Retries reuse the same report ID and fields. The Journal stores reports as metadata, separately from the observed events and their receipts.
+
+| Reason | What the report establishes |
+| --- | --- |
+| `capture_failed` | The producer attempted to capture evidence and could not create the observation. |
+| `queue_full` | The producer could not enqueue the observation. |
+| `acknowledgement_unconfirmed` | Delivery ended without a verified receipt. The original observation may already be in the Journal. |
+
+Sequence values order capture attempts within one producer epoch. Journal positions order what the Journal knew. Native operation order requires evidence from the backend. A stopped process or a lost report can leave an unreported gap, so contiguous observed positions and empty report lists establish no completeness claim. [Shared coverage types](../crates/memscope-protocol/src/coverage.rs)
 
 ### Attach longer evidence
 
@@ -133,6 +145,7 @@ Every path in the table starts with `/v1`. Pass the read token as a bearer crede
 | `POST /memories/search` | Searches retained versions with a JSON body containing a `query` string of 1 to 128 Unicode scalar values. Returns up to 100 matches in descending Journal receipt order. Invalid input returns `invalid_search_query`. A database deadline returns `search_timeout` (503). |
 | `GET /memory-versions/{version_id}/head` | Resolves the native identity behind the selected version and reports what the Journal can establish about its current state. |
 | `GET /runs/{source_id}/{run_id}` | Reads the available entry, native recall, context, and result evidence for a run in the named Execution Hook source. |
+| `GET /sources/{source_id}/coverage` | Reads retained capture and delivery reports for an authorized source at an inclusive Journal boundary. |
 | `GET /settings` | Reports supported workflows and authorized `capture_sources` with the registered source IDs and optional qualified profile. |
 | `GET /memory-versions/{version_id}/uses` | Pages verified uses of the exact version in descending Journal order. |
 
@@ -151,10 +164,13 @@ Every path in the table starts with `/v1`. Pass the read token as a bearer crede
 | Run context | `event_id` links to the request capture in the Execution Hook source. `invocation_id` identifies the actual model request. `fragment` holds the recorded text or `null`. When available, `retrieval` gives the Backend Adapter `source_id`, `event_id`, and original slot `position`. `version_id` is `null` until Core can also resolve the write. |
 | Run result | `event_id` links to the terminal observation. `outcome` carries the observed task termination. `model` and `output` are `null` when their evidence is unavailable. |
 | Recorded use | `source_id`, `run_id`, and `session_id` locate the run. `context_event_id` links to the client request capture. `position` and `received_at` place that observation in the Journal. A verified use establishes inclusion in context. A behavioral effect needs independent evaluation. |
+| Source coverage | `source_id` and `through` identify the scope and Journal boundary. `gaps` contains the newest 32 matching entries at most, each with the report's committed `position` and original `report`. `truncated` identifies additional matching reports. `status` is `partial` when the scope has a definite reported loss and `unknown` otherwise. |
 | Page | `events` or `uses` holds the requested rows. `through` is the inclusive Journal boundary used to resolve rows and their links. `next_cursor` is an opaque continuation or `null` at the end. |
 | Error | `error` identifies a Core rejection. The HTTP status distinguishes unauthorized access, missing resources, invalid batches or pagination, conflicting evidence, and Journal failures. HTTP decoding and body-limit errors use the transport’s own responses. |
 
 Positions and boundaries are decimal strings to preserve PostgreSQL integer precision in JavaScript. They order what the Journal knew. Native occurrence order and a business fact’s effective time need independent evidence. Pages accept `limit` from 1 to 100 with a default of 20. Pass `next_cursor` as `after` for the same resource, parameters, and listener session. Refresh to establish a new boundary, including after server restart. [HTTP transport](../crates/memscope-server/src/transport/http.rs) · [Journal integration tests](../tests/integration/journal/)
+
+Coverage reads use the current Journal boundary by default. Pass a previously returned `through` to keep the same cut when comparing evidence. To narrow a read to one inclusive sequence range, supply all four query parameters `producer_id`, `producer_epoch`, `first_sequence`, and `last_sequence`. A report that overlaps the selection keeps its original range. The status takes account of definite losses across the requested scope, even when those reports fall outside the 32 returned details. An unconfirmed acknowledgement alone leaves the status `unknown`. [Coverage integration test](../tests/integration/journal/cases/ingest/producer_coverage.py)
 
 Search compares Unicode case-folded literal text from the registered backend source. Space and punctuation keep their literal meaning. The POST body carries the query, and the Workbench keeps it in the active page's memory. The HTTP result includes exact versions, their original capture references, and retained text. The MCP tool uses the same query and returns references. A completed empty result covers the retained text in that source. Capture gaps and retention can leave additional Target evidence unavailable. `truncated` indicates more than 100 matching versions. The index helps queries with usable trigrams. PostgreSQL limits the search statement to 750 ms when a term requires more work. [PostgreSQL trigram indexes](https://www.postgresql.org/docs/19/pgtrgm.html)
 
@@ -171,19 +187,6 @@ Connect to `/mcp` with Streamable HTTP and the local Journal read credential. Th
 
 To expand one field through its owning event, provide a section of kind `event_content` with `field`, zero-based `index` and `maximum_bytes`. An oversized chunk returns `content_budget_exceeded`. To read the start of a version's frozen text, use `memory_text` with `maximum_bytes`. It returns a UTF-8 bounded excerpt and a truncation flag. Select from 1 to 8192 bytes. Inspecting metadata and searching omit bodies. An invalid combination of reference and section returns `invalid_evidence_request`. An unknown or inexact reference returns `not_found`. [MCP transport](../crates/memscope-server/src/transport/mcp.rs) · [HTTP and MCP verification](../tests/integration/journal/cases/queries/mcp.py)
 
-## Offline inspection fixture
-
-The preview `memscope memory inspect` command resolves a trusted local fixture without a service or credentials. Its resolved reference shape tests the design’s structured native keys. The local HTTP preview exposes textual native IDs in the Backend Adapter source.
-
-| Fields | Source and use |
-| --- | --- |
-| Fixture `schema_version`, `versions`, `content_objects` | Selects fixture format 1 and provides immutable versions and their captured values. Each content object's `id` resolves a fixture-local `content_ref`. Its `value` is the stored JSON, which can be `null`. |
-| Reference `key`, `version_id` | Selects one exact version for a memory key, even if the same fixture contains later evidence. |
-| Memory key `source_id`, `native_key`, optional `generation` | Scopes the identity to its source and, when established, its native lifecycle. `generation` uses an unsigned 64-bit decimal string. |
-| Native key `kind` and its fields | `id` carries one opaque `id`. `namespaced` carries an ordered `namespace` and a `key`. `composite` carries ordered `parts`. These shapes preserve the backend’s identity without concatenating segments. |
-| Version `reference`, `content`, `captured_by` | Holds the complete reference, the observed content state, and the original event. The event reference carries `source_id` and `event_id` and must match the key’s source. |
-| Content `status`, `content_ref` | `available` and `truncated` refer to a saved full value or fragment. `redacted` may refer to a safe copy. `not_captured` and `unavailable` explain the absence of a value. |
-| Inspection `version`, optional `captured_content` | Returns the exact version and the referenced value if one is recorded. Omission signals content without a saved value. JSON `null` is a possible saved value. An unresolved required content reference or ambiguous selected version is an error. |
-
+## Verify the contract
 
 The protocol suite validates every JSON batch in the cross-language fixture directory against the current wire shape. Verify historical reads, authorization, late links, and storage behavior on the disposable Journal. [Cross-language observation fixtures](../tests/contracts/)

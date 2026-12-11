@@ -20,6 +20,9 @@ export const journalPosition = z
   .regex(/^(0|[1-9][0-9]{0,18})$/)
   .refine((value) => value.length < 19 || value <= "9223372036854775807");
 
+/** A producer's exact sequence slot stored in the same bigint range. */
+export const producerSequence = journalPosition;
+
 /**
  * Bounded text and its evidence status at a capture boundary.
  *

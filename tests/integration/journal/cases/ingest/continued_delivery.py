@@ -6,7 +6,7 @@ from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from memscope import CaptureConfig, CaptureSource
 from ollama import Client
@@ -23,6 +23,7 @@ from transport.http import (
 )
 from transport.relay import Fault, delivery_relay
 
+from benchmarks.inputs.json_fields import items, record
 from benchmarks.inputs.schema import (
     DatasetRef,
     History,
@@ -128,11 +129,19 @@ def run_arm(
     assert backend_drained == (not reject_delivery) and execution_drained
     assert len(operations) == len(set(operations)) == 3
     by_kind: dict[str, list[WireObject]] = {}
+    reports: list[WireObject] = []
+    failed = None
     for records in attempts.values():
         first = records[0]
-        [event] = json.loads(first.body)["events"]
+        packet = json.loads(first.body)
+        if not packet["events"]:
+            reports.extend(packet["gaps"])
+            assert first.receipts and json.loads(first.receipts) == []
+            continue
+        [event] = packet["events"]
         by_kind.setdefault(event["payload"]["kind"], []).append(event)
         if event["event_id"] == rejected:
+            failed = event
             assert len(records) == 3
             assert all(
                 entry.body == first.body and entry.receipts is None
@@ -150,18 +159,35 @@ def run_arm(
     assert later["observation"] == last
     # The receiver can prove the observation is missing in this control.
     if reject_delivery:
-        assert rejected is not None
+        assert rejected is not None and failed is not None
         request(f"events/{SOURCE_ID}/{rejected}", 404, token=READ_TOKEN)
-        [gap] = by_kind["capture_gap"]
-        stored = request(
-            f"events/{SOURCE_ID}/{gap['event_id']}", token=READ_TOKEN
+        [report] = reports
+        query = urlencode(
+            {
+                field: report[field]
+                for field in (
+                    "producer_id",
+                    "producer_epoch",
+                    "first_sequence",
+                    "last_sequence",
+                )
+            }
         )
-        assert stored["observation"] == gap
-        assert gap["session_id"] == session_id
-        assert gap["payload"]["dropped"] == 1
-        assert int(stored["position"]) < int(later["position"])
+        coverage = request(
+            f"sources/{SOURCE_ID}/coverage?{query}", token=READ_TOKEN
+        )
+        assert coverage["status"] == "unknown"
+        assert [entry["report"] for entry in coverage["gaps"]] == [report]
+        assert report["session_id"] == session_id
+        assert report["reason"] == "acknowledgement_unconfirmed"
+        assert (
+            report["first_sequence"]
+            == report["last_sequence"]
+            == failed["sequence"]
+        )
+        assert int(last["sequence"]) > int(report["last_sequence"])
     else:
-        assert rejected is None and not by_kind.get("capture_gap")
+        assert rejected is None and not reports
     [result] = by_kind["task_result"]
     stored_result = request(
         f"events/{EXECUTION_SOURCE}/{result['event_id']}",
@@ -185,10 +211,25 @@ def run_arm(
         assert (version is not None) == (
             reference is not None and reference != rejected
         )
+    model_requests = [
+        record(invocation) for invocation in items(trace["model_requests"])
+    ]
+    assert model_requests
+    for invocation, context in zip(
+        model_requests, by_kind["context_use"], strict=True
+    ):
+        assert invocation["context_event_id"] == context["event_id"]
+        assert invocation["memory_context"] == context["payload"]["fragment"]
     return {
         "writes": [event["payload"]["text"] for event in writes],
         "recall": [hit["text"] for hit in hits],
-        "requests": trace["model_requests"],
+        "requests": [
+            {
+                "memory_context": invocation["memory_context"],
+                "tool_results": invocation["tool_results"],
+            }
+            for invocation in model_requests
+        ],
         "answer": trace["output"],
     }
 
@@ -225,9 +266,8 @@ def verify() -> None:
         trial = run_arm(
             history, task, scratch / "trial.sqlite", reject_delivery=True
         )
-    assert control == trial, (
-        "Native writes or task evidence differed between runs"
-    )
+    differences = [field for field in control if control[field] != trial[field]]
+    assert not differences, f"Native or task evidence differed: {differences}"
     print("Passed continued Mem0 delivery check.")
     print(json.dumps({"appends": 3, "missing_observations": 1, **trial}))
 

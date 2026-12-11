@@ -18,8 +18,6 @@ export function eventTitle(payload: Event["observation"]["payload"]): string {
       return "Verified snapshot";
     case "retrieval":
       return "Native recall";
-    case "capture_gap":
-      return "Capture gap";
     case "task_started":
       return "Task started";
     case "context_use":

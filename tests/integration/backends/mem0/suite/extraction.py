@@ -12,7 +12,7 @@ from replay.ingestion import ingest
 from replay.memory.store import Memory
 
 from benchmarks.evaluators.extraction import extraction_count
-from benchmarks.inputs.json_fields import integer, items, record, text
+from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.inputs.schema import History, TaskInput
 
 
@@ -113,7 +113,8 @@ def probe_extraction(
 
     def receive(batch: bytes) -> bool:
         nonlocal dropped
-        for row in items(record(json.loads(batch))["events"]):
+        packet = record(json.loads(batch))
+        for row in items(packet["events"]):
             event = record(row)
             payload = record(event["payload"])
             if payload["kind"] == "mutation":
@@ -123,8 +124,12 @@ def probe_extraction(
                 session_writes[text(payload["native_id"])] = text(
                     payload["text"]
                 )
-            elif payload["kind"] == "capture_gap":
-                dropped += integer(payload["dropped"])
+        for report in map(record, items(packet.get("gaps", []))):
+            dropped += (
+                int(text(report["last_sequence"]))
+                - int(text(report["first_sequence"]))
+                + 1
+            )
         return True
 
     with report.open("x", encoding="utf-8") as output:

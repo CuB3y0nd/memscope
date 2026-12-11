@@ -39,7 +39,15 @@ function VersionLinks({
 export function EventDetail({ event }: { event: Event }) {
   const {
     source_id: source,
-    observation: { payload, event_id: id, run_id, authentication },
+    observation: {
+      payload,
+      event_id: id,
+      run_id,
+      authentication,
+      producer_id,
+      producer_epoch,
+      sequence,
+    },
   } = event;
 
   return (
@@ -51,6 +59,12 @@ export function EventDetail({ event }: { event: Event }) {
             <dt>Journal position</dt>
             <dd>{event.position}</dd>
           </div>
+          {sequence != null && (
+            <div>
+              <dt>Capture sequence</dt>
+              <dd>{sequence}</dd>
+            </div>
+          )}
           <div>
             <dt>Received</dt>
             <dd>
@@ -58,6 +72,21 @@ export function EventDetail({ event }: { event: Event }) {
             </dd>
           </div>
         </dl>
+        {producer_id && producer_epoch && (
+          <details>
+            <summary>Capture stream</summary>
+            <dl className="details">
+              <div>
+                <dt>Producer</dt>
+                <dd className="mono wrap-anywhere">{producer_id}</dd>
+              </div>
+              <div>
+                <dt>Epoch</dt>
+                <dd className="mono wrap-anywhere">{producer_epoch}</dd>
+              </div>
+            </dl>
+          </details>
+        )}
         {(payload.kind === "task_started" ||
           payload.kind === "context_use" ||
           payload.kind === "task_result") &&
@@ -174,12 +203,6 @@ export function EventDetail({ event }: { event: Event }) {
           </ol>
           {payload.hits.length === 0 && <p>The backend returned no matches.</p>}
         </section>
-      )}
-      {payload.kind === "capture_gap" && (
-        <Unknown>
-          The producer reported {payload.dropped} missing observation
-          {payload.dropped === 1 ? "" : "s"}.
-        </Unknown>
       )}
       {payload.kind === "task_started" && (
         <section>

@@ -22,7 +22,7 @@ from transport.http import (
 def smoke() -> None:
     """Verify authorization, idempotency, exclusive references, and atomic conflicts."""
     assert request("health") == {"status": "ok"}
-    write, recall, gap = json.loads(FIXTURE.read_text())["events"]
+    write, recall = json.loads(FIXTURE.read_text())["events"]
     assert request("events", token=READ_TOKEN)["events"] == [], (
         "Use an empty Journal database"
     )
@@ -41,14 +41,13 @@ def smoke() -> None:
     ]
     request(f"events/wrong-source/{recall['event_id']}", 404, token=READ_TOKEN)
 
-    write_receipts = request("events", token=INGEST_TOKEN, events=[write, gap])
-    assert [receipt["position"] for receipt in write_receipts] == ["2", "3"]
+    write_receipts = request("events", token=INGEST_TOKEN, events=[write])
+    assert [receipt["position"] for receipt in write_receipts] == ["2"]
     version_id = captured_version(write["event_id"])
     assert version_id != write["event_id"]
     request(f"memory-versions/{write['event_id']}", 404, token=READ_TOKEN)
     assert (
-        request("events", token=INGEST_TOKEN, events=[write, gap])
-        == write_receipts
+        request("events", token=INGEST_TOKEN, events=[write]) == write_receipts
     )
     assert captured_version(write["event_id"]) == version_id
     assert request(recall_path, token=READ_TOKEN)["recall_versions"] == [
@@ -68,7 +67,7 @@ def smoke() -> None:
     request(f"events/{SOURCE_ID}/{later['event_id']}", 404, token=READ_TOKEN)
     assert (
         request("events", token=INGEST_TOKEN, events=[later])[0]["position"]
-        == "4"
+        == "3"
     )
 
     later_id = captured_version(later["event_id"])
@@ -92,7 +91,7 @@ def smoke() -> None:
         version_id,
         None,
     ]
-    assert len(request("events", token=READ_TOKEN)["events"]) == 4
+    assert len(request("events", token=READ_TOKEN)["events"]) == 3
     without_times = copy.deepcopy(later)
     without_times["event_id"] = str(uuid.uuid4())
     without_times["payload"].pop("native_times")
@@ -110,7 +109,7 @@ def run_smoke() -> None:
     """Check task evidence, delayed bindings, and rejection of false provenance."""
     fixture = json.loads(FIXTURE.with_name("run-observations.json").read_text())
     context, decision, *terminal_results = fixture["events"]
-    _, recall, _ = json.loads(FIXTURE.read_text())["events"]
+    _, recall = json.loads(FIXTURE.read_text())["events"]
     original_recall = recall["event_id"]
     recall = recall_for(context, recall)
     version_id = captured_version(
@@ -302,7 +301,6 @@ def run_smoke() -> None:
     } == {
         "mutation",
         "retrieval",
-        "capture_gap",
     }
     expanded = request("events?include_runs=true", token=READ_TOKEN)["events"]
     assert all(

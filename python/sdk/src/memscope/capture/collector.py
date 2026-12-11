@@ -5,6 +5,8 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
+from os import getpid
 from queue import Empty, Full, Queue
 
 from memscope.capture.authentication import AuthenticationFields
@@ -18,6 +20,15 @@ from memscope.capture.evidence import (
     valid_capture,
 )
 from memscope.capture.fields import bounded_text, event_id, native_timestamp
+from memscope.capture.stream import GapReason, ObservationStream, Slot
+
+
+@dataclass(frozen=True, slots=True)
+class _QueuedBatch:
+    """Pair frozen bytes with a position when the batch owns an observation."""
+
+    body: bytes
+    slot: Slot | None = None
 
 
 class Collector:
@@ -26,6 +37,7 @@ class Collector:
     Call the record methods with fields already materialized by the Target and
     approved for capture. A returned ID acknowledges admission to the queue.
     Call close at shutdown to drain pending evidence within a bounded wait.
+    Create a collector in each process that captures observations.
     """
 
     def __init__(
@@ -36,7 +48,7 @@ class Collector:
         Args:
             send: Background callback that accepts a frozen JSON batch and
                 returns True when delivery is acknowledged.
-            capacity: Maximum number of queued batches.
+            capacity: Maximum number of queued batches and pending gap ranges.
 
         Raises:
             ValueError: If capacity is less than one.
@@ -44,11 +56,12 @@ class Collector:
         if capacity < 1:
             raise ValueError("Capture queue capacity must be positive")
         self._send = send
-        self._queue: Queue[tuple[str | None, bytes]] = Queue(capacity)
+        self._process_id = getpid()
+        self._queue: Queue[_QueuedBatch] = Queue(capacity)
         self._closing = threading.Event()
         self._lock = threading.Lock()
-        self._dropped: dict[str | None, int] = {}
-        self._undelivered = 0
+        self._stream = ObservationStream(capacity)
+        self._incomplete_delivery = False
         self._thread = threading.Thread(target=self._deliver, daemon=True)
         self._thread.start()
 
@@ -96,41 +109,54 @@ class Collector:
         run_id: str | None = None,
         authentication: AuthenticationFields | None = None,
         content: dict[str, FrozenContent] | None = None,
-        incomplete: bool = False,
     ) -> str | None:
-        """Queue the event before its contents and count a gap if evidence is lost."""
+        """Queue the observation before any separately tracked content chunks."""
+        if getpid() != self._process_id:
+            return None
         content = content or {}
+        with self._lock:
+            slot = self._stream.allocate(session, run_id)
         identity = str(uuid.uuid4())
         try:
             batch = self._encode(
                 identity,
-                session,
+                slot,
                 payload,
                 operation_id,
                 authentication,
-                run_id=run_id,
                 manifests=[
                     body.manifest(identity, field)
                     for field, body in content.items()
                 ],
             )
-            if len(batch) > 64 * 1024:
-                self.record_gap(session_id=session)
-                return None
-            self._queue.put_nowait((session, batch))
-        except Full, ValueError, TypeError:
-            self.record_gap(session_id=session)
+        except ValueError, TypeError, RecursionError:
+            self._report_gap(slot, "capture_failed")
             return None
 
-        try:
-            for field, body in content.items():
-                for packet in body.packets(identity, field):
-                    self._queue.put_nowait((session, packet))
-        except Full:
-            incomplete = True
-        if incomplete:
-            self.record_gap(session_id=session)
+        if len(batch) > 64 * 1024:
+            self._report_gap(slot, "capture_failed")
+            return None
+        if not self._enqueue(_QueuedBatch(batch, slot)):
+            self._report_gap(slot, "queue_full")
+            return None
+
+        for field, body in content.items():
+            for packet in body.packets(identity, field):
+                if not self._enqueue(_QueuedBatch(packet)):
+                    return identity
         return identity
+
+    def _enqueue(self, batch: _QueuedBatch) -> bool:
+        """Attempt one nonblocking enqueue while coordinating with shutdown."""
+        with self._lock:
+            if self._closing.is_set():
+                self._incomplete_delivery = True
+                return False
+            try:
+                self._queue.put_nowait(batch)
+            except Full:
+                return False
+        return True
 
     def record_write(
         self,
@@ -239,11 +265,10 @@ class Collector:
             return None
         attachments: dict[str, FrozenContent] = {}
         remaining = self._content_budget
-        incomplete = False
 
         def capture(field: str, fragment: CapturedText) -> CapturedText:
             """Choose inline or attached storage for this observed fragment."""
-            nonlocal remaining, incomplete
+            nonlocal remaining
             text = fragment.get("text")
             if type(text) is not str:
                 return fragment
@@ -258,10 +283,7 @@ class Collector:
                     return fragment
                 frozen = FrozenContent.text(text, remaining)
             except UnicodeEncodeError:
-                incomplete = True
                 return {"status": "unavailable"}
-            if not frozen.complete:
-                incomplete = True
             if not frozen.body:
                 return {"status": "truncated", "text": ""}
             remaining -= len(frozen.body)
@@ -294,7 +316,6 @@ class Collector:
             session_id,
             operation_id=operation_id,
             content=attachments,
-            incomplete=incomplete,
         )
 
     def record_deletion(
@@ -352,12 +373,12 @@ class Collector:
             or (type(hits) is not list and type(hits) is not tuple)
             or len(hits) > 20
         ):
-            self.record_gap(session_id=session_id)
+            self.record_gap(session_id=session_id, run_id=run_id)
             return None
         captured: list[RecallHit] = []
         for hit in hits:
             if type(hit) is not dict:
-                self.record_gap(session_id=session_id)
+                self.record_gap(session_id=session_id, run_id=run_id)
                 return None
             native_id = hit.get("native_id")
             text = hit.get("text")
@@ -369,7 +390,7 @@ class Collector:
                 or not bounded_text(text, 8192)
                 or (write is not None and not event_id(write))
             ):
-                self.record_gap(session_id=session_id)
+                self.record_gap(session_id=session_id, run_id=run_id)
                 return None
             captured.append(
                 {
@@ -385,25 +406,33 @@ class Collector:
         }
         return self.offer(payload, session_id, run_id=run_id)
 
-    def record_gap(self, *, session_id: str | None = None) -> None:
-        """Count one observation with missing or unconfirmed evidence.
+    def record_gap(
+        self, *, session_id: str | None = None, run_id: str | None = None
+    ) -> None:
+        """Report one observation an adapter could not capture.
 
         Args:
-            session_id: Session of the affected observation, when known. The
-                worker tracks at most one pending scope per queue slot and
-                groups unknown, invalid, and excess scopes at source level.
+            session_id: Session of the affected observation, when known.
+            run_id: Run of the observation, when known within its session.
         """
-        if session_id is not None and not bounded_text(session_id, 128):
-            session_id = None
+        if getpid() != self._process_id:
+            return
         with self._lock:
-            scope_limit = self._queue.maxsize + int(None in self._dropped)
-            if (
-                session_id is not None
-                and session_id not in self._dropped
-                and len(self._dropped) >= scope_limit
+            slot = self._stream.allocate(session_id, run_id)
+            if self._closing.is_set() or not self._stream.report(
+                slot, "capture_failed"
             ):
-                session_id = None
-            self._dropped[session_id] = self._dropped.get(session_id, 0) + 1
+                self._incomplete_delivery = True
+
+    def _report_gap(self, slot: Slot, reason: GapReason) -> None:
+        """Retain an exact range and remember if the report budget ran out."""
+        with self._lock:
+            closed = (
+                self._closing.is_set()
+                and reason != "acknowledgement_unconfirmed"
+            )
+            if closed or not self._stream.report(slot, reason):
+                self._incomplete_delivery = True
 
     def close(self, timeout: float = 12) -> bool:
         """Signal shutdown and wait for the delivery thread to drain.
@@ -412,45 +441,45 @@ class Collector:
             timeout: Maximum number of seconds to wait for the worker.
 
         Returns:
-            True when the worker finished, its gap reports were acknowledged,
-            and no queued batch exhausted its delivery retries.
+            True when this process owns the worker, the worker finished, all
+            gap reports were retained and acknowledged, and no queued batch
+            exhausted its delivery retries.
         """
-        self._closing.set()
+        if getpid() != self._process_id:
+            return False
+        with self._lock:
+            self._closing.set()
         self._thread.join(timeout)
         with self._lock:
-            return (
-                not self._thread.is_alive()
-                and not self._dropped
-                and self._undelivered == 0
-            )
+            return not self._thread.is_alive() and not self._incomplete_delivery
 
     @staticmethod
     def _encode(
         identity: str,
-        session: str | None,
+        slot: Slot,
         payload: dict[str, object],
         operation_id: str | None = None,
         authentication: AuthenticationFields | None = None,
         *,
-        run_id: str | None = None,
         manifests: list[dict[str, object]] | None = None,
     ) -> bytes:
         """Serialize a batch once so retries reuse the same evidence identity."""
         event: dict[str, object] = {
             "event_id": identity,
-            "session_id": session,
+            **slot.position.fields(),
+            "session_id": slot.session_id,
             "payload": payload,
         }
         if operation_id is not None:
             event["operation_id"] = operation_id
-        if run_id is not None:
-            event["run_id"] = run_id
+        if slot.run_id is not None:
+            event["run_id"] = slot.run_id
         if authentication is not None:
             event["authentication"] = authentication
         batch: dict[str, object] = {"schema_version": 1, "events": [event]}
         if manifests:
             batch["contents"] = manifests
-        return json.dumps(batch, ensure_ascii=False).encode()
+        return json.dumps(batch, ensure_ascii=False, allow_nan=False).encode()
 
     def _retry(self, event: bytes) -> bool:
         """Retry the same bytes within three attempts, including at shutdown."""
@@ -467,51 +496,33 @@ class Collector:
         return False
 
     def _deliver(self) -> None:
-        """Drain queued bytes and retain each gap report until acknowledged.
-
-        Counts may increase while a report is in flight. Acknowledgement
-        subtracts only the count already frozen in that report.
-        """
-        gap: tuple[str | None, int, bytes] | None = None
+        """Drain batches, retaining one frozen gap report through retry."""
+        gap_body: bytes | None = None
         while True:
             try:
-                event = self._queue.get(
+                batch = self._queue.get(
                     timeout=0 if self._closing.is_set() else 0.25
                 )
             except Empty:
-                event = None
-            if event is not None and not self._retry(event[1]):
-                self.record_gap(session_id=event[0])
+                batch = None
+            if batch is not None and not self._retry(batch.body):
                 with self._lock:
-                    self._undelivered += 1
+                    self._incomplete_delivery = True
+                if batch.slot is not None:
+                    self._report_gap(batch.slot, "acknowledgement_unconfirmed")
 
-            if gap is None:
-                with self._lock:
-                    pending = next(iter(self._dropped.items()), None)
-                if pending is not None:
-                    session, dropped = pending
-                    gap = (
-                        session,
-                        dropped,
-                        self._encode(
-                            str(uuid.uuid4()),
-                            session,
-                            {
-                                "kind": "capture_gap",
-                                "dropped": dropped,
-                            },
-                        ),
-                    )
-            if gap is not None:
-                session, dropped, batch = gap
-                if self._retry(batch):
+            with self._lock:
+                pending = self._stream.take_gap() if gap_body is None else None
+                # A timed out get can race with an enqueue before close.
+                drained = self._closing.is_set() and self._queue.empty()
+            if pending is not None:
+                gap_body = pending.encode()
+            if gap_body is not None:
+                if self._retry(gap_body):
+                    gap_body = None
+                elif drained and batch is None:
                     with self._lock:
-                        remaining = self._dropped.pop(session) - dropped
-                        if remaining:
-                            self._dropped[session] = remaining
-                    gap = None
-
-            if event is None and self._closing.is_set():
-                with self._lock:
-                    if gap is not None or not self._dropped:
-                        return
+                        self._incomplete_delivery = True
+                    return
+            elif drained and batch is None:
+                return

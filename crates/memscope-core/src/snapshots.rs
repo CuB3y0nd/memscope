@@ -39,8 +39,8 @@ pub enum SnapshotError {
 
 /// Check the manifest's syntax and field bounds before opening files or storage.
 ///
-/// A nonzero Journal position requires an exact event anchor. The actual
-/// registration and position match are checked inside the append transaction.
+/// When present, the anchor names the latest observation at or before the cut.
+/// Core verifies the anchor inside the append transaction.
 fn valid_manifest(manifest: &SnapshotManifest) -> bool {
     let snapshot = &manifest.snapshot;
     let valid_uuid =
@@ -61,7 +61,7 @@ fn valid_manifest(manifest: &SnapshotManifest) -> bool {
             position >= 0
                 && position.to_string() == snapshot.through
                 && match &snapshot.through_event {
-                    None => position == 0,
+                    None => true,
                     Some(anchor) => {
                         position > 0
                             && valid_source_id(&anchor.source_id)
@@ -146,19 +146,22 @@ pub(crate) async fn validate_boundary(
     if !registered {
         return Err(Error::InvalidSource);
     }
-    if let Some(anchor) = &snapshot.through_event {
-        let matches: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM journal_events
-                 WHERE position = $1 AND source_id = $2 AND event_id = $3)",
-        )
-        .bind(through)
-        .bind(&anchor.source_id)
-        .bind(&anchor.event_id)
-        .fetch_one(&mut *connection)
-        .await?;
-        if !matches {
-            return Err(Error::InvalidBatch);
-        }
+    let latest: Option<(String, String)> = sqlx::query_as(
+        "SELECT source_id, event_id FROM journal_events
+          WHERE position <= $1 ORDER BY position DESC LIMIT 1",
+    )
+    .bind(through)
+    .fetch_optional(connection)
+    .await?;
+    if latest
+        .as_ref()
+        .map(|(source, event)| (source.as_str(), event.as_str()))
+        != snapshot
+            .through_event
+            .as_ref()
+            .map(|event| (event.source_id.as_str(), event.event_id.as_str()))
+    {
+        return Err(Error::InvalidBatch);
     }
     Ok(())
 }
@@ -208,6 +211,9 @@ pub async fn import_snapshot(
         .map_err(Error::from)?;
     let event = Observation {
         event_id: manifest.event_id,
+        producer_id: None,
+        producer_epoch: None,
+        sequence: None,
         session_id: None,
         run_id: None,
         operation_id: None,
@@ -222,6 +228,7 @@ pub async fn import_snapshot(
         &pool,
         &manifest.source_id,
         vec![event],
+        Vec::new(),
         &EventManifests::new(),
     )
     .await?

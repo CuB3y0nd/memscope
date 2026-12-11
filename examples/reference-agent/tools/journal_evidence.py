@@ -109,6 +109,15 @@ def save_journal(
         raise ValueError(
             "Journal evidence does not belong to the replay's registered sources"
         )
+    coverage = {}
+    for source in (backend, execution):
+        path = f"sources/{quote(source, safe='')}/coverage?{urlencode({'through': through})}"
+        page = get(path)
+        if (page["source_id"], page["through"]) != (source, through):
+            raise ValueError(
+                "Capture coverage does not match the Journal export boundary"
+            )
+        coverage[source] = page
     for event in events:
         if event.get("has_content") is True:
             _save_content(get, event)
@@ -117,7 +126,14 @@ def save_journal(
         mode="w", dir=output.parent, encoding="utf-8"
     ) as file:
         json.dump(
-            {"events": events, "through": through, "run": run}, file, indent=2
+            {
+                "events": events,
+                "through": through,
+                "run": run,
+                "capture_coverage": coverage,
+            },
+            file,
+            indent=2,
         )
         file.write("\n")
         file.flush()

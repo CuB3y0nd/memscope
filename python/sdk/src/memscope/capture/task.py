@@ -125,19 +125,17 @@ class TaskCapture:
             and write evidence.
         """
         content: dict[str, FrozenContent] = {}
-        incomplete = False
         if fragment is not None and not bounded_text(fragment, CHUNK_BYTES):
             try:
-                if type(fragment) is not str or not fragment:
-                    raise ValueError("Expected a nonempty submitted fragment")
-                frozen = FrozenContent.text(
-                    fragment, self.collector._content_budget
-                )
-                incomplete = not frozen.complete
-                if frozen.body:
-                    content["model_context"] = frozen
-            except ValueError:
-                incomplete = True
+                if type(fragment) is str and fragment:
+                    frozen = FrozenContent.text(
+                        fragment, self.collector._content_budget
+                    )
+                    if frozen.body:
+                        content["model_context"] = frozen
+            except UnicodeEncodeError:
+                # The request still happened even if its text could not be encoded.
+                pass
             fragment = None
         return self.collector._offer(
             {
@@ -151,7 +149,6 @@ class TaskCapture:
             self.session_id,
             run_id=self.run_id,
             content=content,
-            incomplete=incomplete,
         )
 
     def record_result(
@@ -180,12 +177,12 @@ class TaskCapture:
             "failed",
             "cancelled",
         ):
-            self.collector.record_gap(session_id=self.session_id)
+            self.collector.record_gap(
+                session_id=self.session_id, run_id=self.run_id
+            )
             return None
-        incomplete = False
         if model is not None and not bounded_text(model, 128):
             model = None
-            incomplete = True
         content: dict[str, FrozenContent] = {}
         if output is not None:
             try:
@@ -196,11 +193,9 @@ class TaskCapture:
                     output = json.loads(captured.body)
                 else:
                     content["task_output"] = captured
-                    incomplete = incomplete or not captured.complete
                     output = None
             except TypeError, ValueError, RuntimeError:
                 output = None
-                incomplete = True
         return self.collector._offer(
             {
                 "kind": "task_result",
@@ -211,5 +206,4 @@ class TaskCapture:
             self.session_id,
             run_id=self.run_id,
             content=content,
-            incomplete=incomplete,
         )

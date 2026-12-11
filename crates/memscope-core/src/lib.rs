@@ -4,6 +4,7 @@ pub mod analyst;
 
 mod capabilities;
 mod content;
+mod coverage;
 mod cursors;
 mod events;
 mod inspection;
@@ -16,6 +17,9 @@ mod transitions;
 
 pub use capabilities::{BackendObservation, BackendProfile, RegisteredSources};
 pub use content::{ContentChunk, ContentStatus, ContentSummary};
+pub use coverage::{
+    CaptureCoverage, CaptureCoverageQuery, CaptureCoverageStatus, RecordedCaptureGap,
+};
 pub use events::{DeletionHistory, EventPage, JournalEvent, OperationWrites, VersionPreview};
 pub use inspection::{EvidenceDetail, EvidenceMatches};
 pub use memories::{HeadUncertainty, ObservedHead, ObservedVersion, VerifiedSnapshot};
@@ -30,7 +34,8 @@ pub use transitions::NativeWriteScope;
 use std::sync::Arc;
 
 use memscope_protocol::{
-    CapturedText, EventBatch, MutationKind, Observation, ObservationEvent, OperationStatus,
+    CaptureGap, CapturedText, EventBatch, MutationKind, Observation, ObservationEvent,
+    OperationStatus,
 };
 use serde::Serialize;
 use sources::{authorize, valid_source_id};
@@ -179,17 +184,23 @@ impl Journal {
         if batch.schema_version != 1
             || batch.events.len() > 32
             || batch.contents.len() > 32
-            || (batch.events.is_empty() && batch.contents.is_empty())
+            || batch.gaps.len() > usize::from(coverage::MAX_GAPS)
+            || (batch.events.is_empty() && batch.contents.is_empty() && batch.gaps.is_empty())
+            || (batch.events.is_empty() && !batch.contents.is_empty() && !batch.gaps.is_empty())
+            || batch
+                .gaps
+                .iter()
+                .any(|report| !coverage::valid_report(report))
             || batch.events.iter().any(|event| !valid(event))
         {
             return Err(Error::InvalidBatch);
         }
-        if batch.events.is_empty() {
+        if batch.events.is_empty() && !batch.contents.is_empty() {
             content::append_chunks(&self.pool, source_id, batch.contents).await?;
             return Ok(Vec::new());
         }
         let manifests = content::validate_manifests(&batch.events, batch.contents)?;
-        append_observations(&self.pool, source_id, batch.events, &manifests).await
+        append_observations(&self.pool, source_id, batch.events, batch.gaps, &manifests).await
     }
 }
 
@@ -202,6 +213,7 @@ async fn append_observations(
     pool: &PgPool,
     source_id: &str,
     observations: Vec<Observation>,
+    gaps: Vec<CaptureGap>,
     manifests: &content::EventManifests,
 ) -> Result<Vec<Receipt>, Error> {
     let events = observations
@@ -239,6 +251,7 @@ async fn append_observations(
             }
             Some((_, false)) => return Err(Error::Conflict),
             None => {
+                coverage::check_observation(&mut transaction, source_id, &event).await?;
                 if let Some(run) = &event.run_id {
                     let session = event.session_id.as_deref().ok_or(Error::InvalidBatch)?;
                     runs::bind_run(&mut transaction, run, session).await?;
@@ -287,6 +300,9 @@ async fn append_observations(
             position: committed.to_string(),
         });
     }
+    for report in gaps {
+        coverage::append_report(&mut transaction, source_id, report, &mut position).await?;
+    }
     sqlx::query("UPDATE journal_cursor SET position = $1")
         .bind(position)
         .execute(&mut *transaction)
@@ -320,6 +336,14 @@ fn valid_fragment(content: &CapturedText) -> bool {
 fn valid(event: &Observation) -> bool {
     let text = |value: &str, max| !value.is_empty() && value.len() <= max && !value.contains('\0');
     valid_event_id(&event.event_id)
+        && event
+            .producer_id
+            .as_deref()
+            .is_some_and(coverage::valid_stream_id)
+        && event
+            .producer_epoch
+            .as_deref()
+            .is_some_and(coverage::valid_stream_id)
         && event
             .session_id
             .as_ref()
@@ -404,7 +428,6 @@ fn valid(event: &Observation) -> bool {
                             && hit.mutation_event_id.as_deref().is_none_or(valid_event_id)
                     })
             }
-            ObservationEvent::CaptureGap { dropped } => *dropped > 0,
             ObservationEvent::StateObserved { .. } => false,
             ObservationEvent::TaskStarted { input } => {
                 event.run_id.is_some() && valid_fragment(input)

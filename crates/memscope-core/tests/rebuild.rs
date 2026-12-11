@@ -1,6 +1,6 @@
 //! Verify that an isolated Journal can reconstruct its derived historical evidence.
 
-use memscope_core::{CaptureSource, CaptureSources, Error, Journal};
+use memscope_core::{CaptureCoverageQuery, CaptureSource, CaptureSources, Error, Journal};
 use memscope_protocol::EventBatch;
 use serde_json::{Value, json};
 use sqlx::{ConnectOptions, PgPool};
@@ -76,6 +76,8 @@ async fn record_history(journal: &Journal) {
     let deletion = json!({
         "event_id": fixture_id(16),
         "session_id": write["session_id"],
+        "producer_id": write["producer_id"],
+        "producer_epoch": write["producer_epoch"],
         "payload": {
             "kind": "mutation",
             "change": "delete",
@@ -84,17 +86,27 @@ async fn record_history(journal: &Journal) {
     });
     let mut same_text = write;
     same_text["event_id"] = json!(SAME_TEXT);
-    append(
-        journal,
-        INGEST,
-        vec![
-            later,
-            deletion,
-            same_text,
-            observations["events"][2].clone(),
-        ],
-    )
-    .await;
+    let gap_batch = serde_json::from_value(json!({
+        "schema_version": 1,
+        "events": [later, deletion, same_text],
+        "gaps": [{
+            "gap_id": fixture_id(21),
+            "producer_id": observations["events"][0]["producer_id"],
+            "producer_epoch": observations["events"][0]["producer_epoch"],
+            "first_sequence": "10",
+            "last_sequence": "11",
+            "reason": "capture_failed"
+        }]
+    }))
+    .expect("valid gap fixture");
+    assert_eq!(
+        journal
+            .append(INGEST, gap_batch)
+            .await
+            .expect("record a gap")
+            .len(),
+        3
+    );
 
     let mut second_use = context.clone();
     second_use["event_id"] = json!(fixture_id(3));
@@ -219,7 +231,13 @@ async fn history(journal: &Journal, basic_id: &str) -> Value {
         .expect("second use page");
     assert_eq!(first.through, next.through);
     assert!(next.next_cursor.is_none());
+    let coverage = journal
+        .capture_coverage(READ, SOURCE, CaptureCoverageQuery::default())
+        .await
+        .expect("read source coverage");
+    assert_eq!(coverage.gaps.len(), 1);
     json!({
+        "coverage": coverage,
         "versions": versions, "events": events, "earlier": earlier, "recall": recall,
         "original": original, "rejected": rejected, "pending": pending, "uses": uses,
         "use_pages": [first.uses, next.uses], "through": first.through,
@@ -232,7 +250,8 @@ async fn retained_evidence(pool: &PgPool) -> Value {
     sqlx::query_scalar(
         "SELECT jsonb_build_object(
             'watermark', (SELECT position::text FROM journal_cursor),
-            'events', (SELECT jsonb_agg(to_jsonb(event) ORDER BY position) FROM journal_events event)
+            'events', (SELECT jsonb_agg(to_jsonb(event) ORDER BY position) FROM journal_events event),
+            'gaps', (SELECT jsonb_agg(to_jsonb(gap) ORDER BY position) FROM journal_capture_gaps gap)
          )",
     )
     .fetch_one(pool)

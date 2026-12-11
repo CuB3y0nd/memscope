@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CapturedText, ContentRecord, ExtractionInputs, NativeWrite, OperationName, OperationStatus,
-    SnapshotBasis, TaskAuthentication,
+    CaptureGap, CapturedText, ContentRecord, ExtractionInputs, NativeWrite, OperationName,
+    OperationStatus, ProducerSequence, SnapshotBasis, TaskAuthentication,
 };
 
 /// A bounded batch from a registered observation source.
@@ -18,6 +18,9 @@ pub struct EventBatch {
     /// Declarations for these observations, or chunks in a content-only batch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contents: Vec<ContentRecord>,
+    /// Delivery reports separate from observations and their receipts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gaps: Vec<CaptureGap>,
 }
 
 /// A frozen observation, which can be retried with the same identity and payload.
@@ -26,6 +29,15 @@ pub struct EventBatch {
 pub struct Observation {
     /// Source-local UUID assigned at capture.
     pub event_id: String,
+    /// Collector identity, required on live ingest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub producer_id: Option<String>,
+    /// Collector epoch, required on live ingest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub producer_epoch: Option<String>,
+    /// Position in the epoch when the source provides exact sequence evidence.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sequence: Option<ProducerSequence>,
     /// Native session associated with the operation, when known.
     pub session_id: Option<String>,
     /// Actual task propagated from the Target entry, when observed.
@@ -88,11 +100,6 @@ pub enum ObservationEvent {
         query: String,
         /// Hits in their original returned order, including duplicates.
         hits: Vec<RecallHit>,
-    },
-    /// A producer reports observations it could not deliver.
-    CaptureGap {
-        /// Count of observations lost by the producer.
-        dropped: u32,
     },
     /// Input observed at the application's task entry.
     TaskStarted {

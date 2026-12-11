@@ -110,6 +110,7 @@ start_server() {
     local database=$1
     shift
     local attempt url
+    : >"$scratch/server.log"
     DATABASE_URL="$database_base/$database" \
         target/debug/memscope serve --listen 127.0.0.1:0 --capture-config "$capture_file" \
         "$@" >"$scratch/server.log" 2>&1 &
@@ -196,6 +197,7 @@ run_smoke queries.observed_head
 run_smoke ingest.source_scopes
 run_smoke ingest.transitions denied
 PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.delivery
+run_smoke ingest.producer_coverage
 stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope search

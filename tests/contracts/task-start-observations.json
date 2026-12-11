@@ -3,6 +3,8 @@
   "events": [
     {
       "event_id": "f42399bd-b0d3-48bd-bee1-38cab86ee5d1",
+      "producer_id": "7c3adfa1-0ac3-438d-9e72-b196a1b41e34",
+      "producer_epoch": "ed4b0fcf-f064-4cf7-a07d-8d727d617306",
       "session_id": "question-session",
       "payload": {
         "kind": "task_started",
@@ -15,6 +17,8 @@
     },
     {
       "event_id": "9d6baa86-5f5b-4eb2-a155-b97b2896576d",
+      "producer_id": "7c3adfa1-0ac3-438d-9e72-b196a1b41e34",
+      "producer_epoch": "ed4b0fcf-f064-4cf7-a07d-8d727d617306",
       "session_id": "input-omitted-session",
       "payload": {
         "kind": "task_started",

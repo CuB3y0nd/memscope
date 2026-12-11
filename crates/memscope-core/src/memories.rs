@@ -136,13 +136,12 @@ impl Journal {
                 WHERE later.source_id = anchor.source_id
                   AND later.position > (capture.observation #>> '{payload,snapshot,through}')::bigint
                   AND later.position <> anchor.position
-                  AND (
-                      later.observation #>> '{payload,kind}' = 'capture_gap'
-                      OR (
-                        later.observation #>> '{payload,kind}' IN ('mutation', 'state_observed')
-                        AND later.observation #>> '{payload,native_id}' = anchor.native_id
-                      )
-                  )
+                  AND later.observation #>> '{payload,kind}' IN ('mutation', 'state_observed')
+                  AND later.observation #>> '{payload,native_id}' = anchor.native_id
+            ) OR EXISTS (
+                SELECT 1 FROM journal_capture_gaps gap
+                WHERE gap.source_id = anchor.source_id
+                  AND gap.position > (capture.observation #>> '{payload,snapshot,through}')::bigint
             ) AS later_evidence,
             deletion.event_id AS deletion_id
             FROM memory_versions anchor
