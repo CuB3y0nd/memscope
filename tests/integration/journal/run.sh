@@ -29,7 +29,6 @@ password=$(openssl rand -hex 16)
 printf '%s\n' "$password" >"$MEMSCOPE_POSTGRES_PASSWORD_FILE"
 compose=(docker compose --env-file /dev/null --project-directory . --file deploy/compose.yaml --project-name "$project")
 server_pid=
-analyst_container=
 
 stop_server() {
     if [[ -n "$server_pid" ]]; then
@@ -41,9 +40,6 @@ stop_server() {
 
 cleanup() {
     stop_server
-    if [[ -n "$analyst_container" ]]; then
-        docker rm -f "$analyst_container" >/dev/null 2>&1 || true
-    fi
     "${compose[@]}" down --volumes
     rm -f -- "$MEMSCOPE_POSTGRES_PASSWORD_FILE" "$scratch/server.log" \
         "$scratch/memscope-capture.json" \

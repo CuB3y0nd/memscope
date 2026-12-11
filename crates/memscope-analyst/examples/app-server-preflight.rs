@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use std::{error::Error, io, path::PathBuf};
 use thiserror::Error as ThisError;
 use tokio::process::{ChildStdin, ChildStdout};
+use uuid::Uuid;
 
 /// A bounded preflight failure without raw peer-provided messages.
 #[derive(Debug, ThisError)]
@@ -134,11 +135,21 @@ async fn verify(client: &mut AppServer<ChildStdout, ChildStdin>) -> Result<Value
 /// Run the bounded offline preflight through the product Analyst runtime.
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
-    let relay = std::env::args_os()
-        .nth(1)
+    let mut arguments = std::env::args_os().skip(1);
+    let relay = arguments
+        .next()
         .map(PathBuf::from)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing Journal relay path"))?;
-    let sources = AnalystRuntime::default()
+    let image = arguments
+        .next()
+        .and_then(|value| value.into_string().ok())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing local image ID"))?;
+    let attempt = arguments
+        .next()
+        .and_then(|value| value.to_str().and_then(|value| Uuid::parse_str(value).ok()))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing valid attempt ID"))?;
+    require(arguments.next().is_none(), "unexpected preflight argument")?;
+    let sources = AnalystRuntime::new(&image, attempt)?
         .run(&relay, |client| Box::pin(verify(client)))
         .await?;
     serde_json::to_writer(io::stdout().lock(), &sources)?;

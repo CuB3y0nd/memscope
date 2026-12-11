@@ -3,6 +3,9 @@ services:
     build: .
     image: memscope-local/analyst:codex-0.174.0
     network_mode: none
+    cgroup: private
+    logging:
+      driver: none
     user: "65532:65532"
     read_only: true
     cap_drop: [ALL]

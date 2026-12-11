@@ -9,11 +9,11 @@ use std::{
 use thiserror::Error;
 use tokio::{
     process::{Child, ChildStdin, ChildStdout, Command},
+    sync::oneshot,
     time,
 };
 use uuid::Uuid;
 
-const IMAGE: &str = "memscope-local/analyst:codex-0.174.0";
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 const EXECUTION_TIMEOUT: Duration = Duration::from_secs(180);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(15);
@@ -31,6 +31,9 @@ pub enum AnalystRuntimeError {
     /// The approved Journal relay is not a usable Unix socket path.
     #[error("invalid Analyst Journal relay")]
     Relay(#[source] io::Error),
+    /// The configured local image is not an immutable Docker image ID.
+    #[error("expected an immutable local Analyst image ID")]
+    Image,
     /// Docker could not create or inspect the isolated container.
     #[error("could not prepare the Analyst container")]
     Prepare(#[source] io::Error),
@@ -49,6 +52,12 @@ pub enum AnalystRuntimeError {
     /// The complete operation exceeded its runtime budget.
     #[error("Analyst runtime exceeded its 180-second limit")]
     Timeout,
+    /// The caller cancelled the operation.
+    #[error("Analyst runtime operation cancelled")]
+    Cancelled,
+    /// The task supervising the runtime stopped unexpectedly.
+    #[error("Analyst runtime supervision failed")]
+    Supervision(#[source] tokio::task::JoinError),
     /// The container did not stop within the shutdown grace period.
     #[error("Analyst container did not stop within its shutdown grace period")]
     Shutdown,
@@ -66,106 +75,99 @@ pub enum AnalystRuntimeError {
     },
 }
 
-/// Start the pinned offline Analyst image and own its complete lifecycle.
+/// Own one offline App Server operation and its unique Docker container.
 ///
-/// One invocation receives one read-only Unix socket mount. Docker configuration
-/// is inspected before the container starts, then the image entrypoint checks
-/// effective isolation controls before launching App Server. The operation and
-/// clean App Server shutdown share a 180-second deadline. Dropping the future
-/// schedules container removal, and every returned result waits for cleanup.
+/// The image ID identifies a locally built, approved image. Docker never pulls
+/// at runtime. The container starts only after its configuration is inspected.
+/// A supervisor owns preparation and cleanup so cancelling the caller cannot
+/// interrupt either step while the Tokio runtime is still running.
 #[derive(Debug)]
 pub struct AnalystRuntime {
     docker: std::ffi::OsString,
-}
-
-impl Default for AnalystRuntime {
-    fn default() -> Self {
-        Self {
-            docker: "docker".into(),
-        }
-    }
+    image: String,
+    name: String,
 }
 
 impl AnalystRuntime {
-    /// Run one operation through an isolated App Server connected to an approved relay.
+    /// Prepare the runtime with an immutable local image ID and unique attempt ID.
+    ///
+    /// The attempt ID determines the container name so a launcher can recover
+    /// this specific container after an unexpected driver process exit.
+    ///
+    /// # Errors
+    ///
+    /// Rejects image tags and malformed Docker image IDs.
+    pub fn new(image: &str, attempt: Uuid) -> Result<Self, AnalystRuntimeError> {
+        if !image.strip_prefix("sha256:").is_some_and(|digest| {
+            digest.len() == 64
+                && digest
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+        }) {
+            return Err(AnalystRuntimeError::Image);
+        }
+        Ok(Self {
+            docker: "docker".into(),
+            image: image.into(),
+            name: format!("memscope-analyst-{}", attempt.simple()),
+        })
+    }
+
+    /// Run one operation through an isolated App Server and verify container removal.
+    ///
+    /// The operation deadline begins after Docker prepares the container.
+    /// Dropping the caller cancels App Server work and leaves cleanup to the
+    /// supervisor. A process exit requires the launcher to recover by attempt ID.
     ///
     /// # Errors
     ///
     /// Returns an error if the relay is invalid, Docker setup or isolation checks
     /// fail, the operation or App Server fails, a deadline expires, or cleanup fails.
-    pub async fn run<T, E, F>(&self, relay: &Path, operation: F) -> Result<T, AnalystRuntimeError>
+    pub async fn run<T, E, F>(self, relay: &Path, operation: F) -> Result<T, AnalystRuntimeError>
     where
-        T: Send,
+        T: Send + 'static,
         E: Error + Send + Sync + 'static,
         F: for<'a> FnOnce(&'a mut AppServer<ChildStdout, ChildStdin>) -> AnalystOperation<'a, T, E>
-            + Send,
+            + Send
+            + 'static,
     {
         let relay = validate_relay(relay)?;
-        let name = format!("memscope-analyst-{}", Uuid::new_v4().simple());
-        let mut cleanup = ContainerCleanup::new(name.clone(), self.docker.clone());
-        let prepared = async {
-            create_container(&self.docker, &name, &relay).await?;
-            if !inspect_isolated_container(&self.docker, &name, &relay).await? {
+        let (caller, cancelled) = oneshot::channel();
+        let result =
+            tokio::spawn(async move { self.run_supervised(&relay, cancelled, operation).await })
+                .await
+                .map_err(AnalystRuntimeError::Supervision)?;
+        drop(caller);
+        result
+    }
+
+    /// Own the full Docker lifecycle independently of the waiting caller.
+    async fn run_supervised<T, E, F>(
+        self,
+        relay: &Path,
+        mut cancelled: oneshot::Receiver<()>,
+        operation: F,
+    ) -> Result<T, AnalystRuntimeError>
+    where
+        E: Error + Send + Sync + 'static,
+        F: for<'a> FnOnce(&'a mut AppServer<ChildStdout, ChildStdin>) -> AnalystOperation<'a, T, E>,
+    {
+        let result = async {
+            create_container(&self.docker, &self.image, &self.name, relay).await?;
+            if !inspect_isolated_container(&self.docker, &self.image, &self.name, relay).await? {
                 return Err(AnalystRuntimeError::Isolation);
             }
-            attach(&self.docker, &name)
+            if !matches!(
+                cancelled.try_recv(),
+                Err(oneshot::error::TryRecvError::Empty)
+            ) {
+                return Err(AnalystRuntimeError::Cancelled);
+            }
+            let mut attached = attach(&self.docker, &self.name)?;
+            execute(&mut attached, cancelled, operation).await
         }
         .await;
-        let mut attached = match prepared {
-            Ok(attached) => attached,
-            Err(cause) => {
-                let removal = remove_container(&self.docker, &name).await;
-                if removal.is_ok() {
-                    cleanup.disarm();
-                }
-                return match removal {
-                    Ok(()) => Err(cause),
-                    Err(cleanup) => Err(AnalystRuntimeError::Cleanup {
-                        cause: Box::new(cause),
-                        cleanup,
-                    }),
-                };
-            }
-        };
-        let input = attached
-            .stdout
-            .take()
-            .ok_or(AnalystRuntimeError::ContainerExited)?;
-        let output = attached
-            .stdin
-            .take()
-            .ok_or(AnalystRuntimeError::ContainerExited)?;
-        let mut app_server = AppServer::new(input, output, RPC_TIMEOUT, MAX_FRAME);
-
-        let execution = time::timeout(EXECUTION_TIMEOUT, async {
-            let result = operation(&mut app_server)
-                .await
-                .map_err(|error| AnalystRuntimeError::Operation(Box::new(error)))?;
-            app_server
-                .finish()
-                .await
-                .map_err(AnalystRuntimeError::AppServer)?;
-            Ok::<T, AnalystRuntimeError>(result)
-        })
-        .await
-        .unwrap_or(Err(AnalystRuntimeError::Timeout));
-
-        let result = match execution {
-            Ok(value) => match time::timeout(SHUTDOWN_TIMEOUT, attached.wait()).await {
-                Ok(Ok(status)) if status.success() => Ok(value),
-                Ok(Ok(_)) | Ok(Err(_)) => Err(AnalystRuntimeError::ContainerExited),
-                Err(_) => Err(AnalystRuntimeError::Shutdown),
-            },
-            Err(error) => Err(error),
-        };
-
-        let removal = remove_container(&self.docker, &name).await;
-        if removal.is_ok() {
-            cleanup.disarm();
-        }
-        if result.is_err() || removal.is_err() {
-            stop_attached(&mut attached).await;
-        }
+        let removal = remove_container(&self.docker, &self.name).await;
 
         match (result, removal) {
             (Ok(value), Ok(())) => Ok(value),
@@ -176,6 +178,48 @@ impl AnalystRuntime {
                 cleanup,
             }),
         }
+    }
+}
+
+/// Attach stdio, bound App Server work, and require a clean exit for success.
+async fn execute<T, E, F>(
+    attached: &mut Child,
+    cancelled: oneshot::Receiver<()>,
+    operation: F,
+) -> Result<T, AnalystRuntimeError>
+where
+    E: Error + Send + Sync + 'static,
+    F: for<'a> FnOnce(&'a mut AppServer<ChildStdout, ChildStdin>) -> AnalystOperation<'a, T, E>,
+{
+    let input = attached
+        .stdout
+        .take()
+        .ok_or(AnalystRuntimeError::ContainerExited)?;
+    let output = attached
+        .stdin
+        .take()
+        .ok_or(AnalystRuntimeError::ContainerExited)?;
+    let mut app_server = AppServer::new(input, output, RPC_TIMEOUT, MAX_FRAME);
+
+    let result = tokio::select! {
+        biased;
+        _ = cancelled => return Err(AnalystRuntimeError::Cancelled),
+        result = time::timeout(EXECUTION_TIMEOUT, async {
+            let result = operation(&mut app_server)
+                .await
+                .map_err(|error| AnalystRuntimeError::Operation(Box::new(error)))?;
+            app_server
+                .finish()
+                .await
+                .map_err(AnalystRuntimeError::AppServer)?;
+            Ok::<T, AnalystRuntimeError>(result)
+        }) => result.map_err(|_| AnalystRuntimeError::Timeout)??,
+    };
+
+    match time::timeout(SHUTDOWN_TIMEOUT, attached.wait()).await {
+        Ok(Ok(status)) if status.success() => Ok(result),
+        Ok(Ok(_)) | Ok(Err(_)) => Err(AnalystRuntimeError::ContainerExited),
+        Err(_) => Err(AnalystRuntimeError::Shutdown),
     }
 }
 
@@ -201,6 +245,7 @@ fn validate_relay(path: &Path) -> Result<std::path::PathBuf, AnalystRuntimeError
 /// Create a named container with explicit runtime restrictions and no host environment inheritance.
 async fn create_container(
     docker: &OsStr,
+    image: &str,
     name: &str,
     relay: &Path,
 ) -> Result<(), AnalystRuntimeError> {
@@ -212,10 +257,16 @@ async fn create_container(
     command
         .args([
             OsStr::new("create"),
+            OsStr::new("--pull"),
+            OsStr::new("never"),
             OsStr::new("--name"),
             OsStr::new(name),
             OsStr::new("--label"),
             OsStr::new("io.memscope.analyst.runtime=true"),
+            OsStr::new("--log-driver"),
+            OsStr::new("none"),
+            OsStr::new("--cgroupns"),
+            OsStr::new("private"),
             OsStr::new("--interactive"),
             OsStr::new("--network"),
             OsStr::new("none"),
@@ -254,7 +305,7 @@ async fn create_container(
             "--env=http_proxy=",
             "--env=https_proxy=",
             "--env=no_proxy=",
-            IMAGE,
+            image,
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -275,6 +326,7 @@ async fn create_container(
 /// Inspect daemon-applied settings before any Analyst process can start.
 async fn inspect_isolated_container(
     docker: &OsStr,
+    image: &str,
     name: &str,
     relay: &Path,
 ) -> Result<bool, AnalystRuntimeError> {
@@ -333,7 +385,10 @@ async fn inspect_isolated_container(
         })
     });
     let tmpfs = &host["Tmpfs"];
-    Ok(config["User"] == "65532:65532"
+    Ok(container["Image"] == image
+        && config["User"] == "65532:65532"
+        && host["LogConfig"]["Type"] == "none"
+        && host["CgroupnsMode"] == "private"
         && host["NetworkMode"] == "none"
         && host["ReadonlyRootfs"] == true
         && host["CapDrop"]
@@ -364,7 +419,7 @@ fn attach(docker: &OsStr, name: &str) -> Result<Child, AnalystRuntimeError> {
         .args(["start", "--attach", "--interactive", name])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
+        .stderr(Stdio::null())
         .kill_on_drop(true);
     command.spawn().map_err(AnalystRuntimeError::Prepare)
 }
@@ -379,85 +434,40 @@ async fn run_bounded(
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "Docker command timed out"))?
 }
 
-/// Remove the uniquely named container within the cleanup deadline.
+/// Force-remove this attempt and verify absence using an exact container name.
 async fn remove_container(docker: &OsStr, name: &str) -> Result<(), io::Error> {
-    let mut command = Command::new(docker);
-    command
+    let deadline = time::Instant::now() + SHUTDOWN_TIMEOUT;
+    let mut remove = Command::new(docker);
+    remove
         .args(["rm", "--force", name])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    let output = run_bounded(&mut command, SHUTDOWN_TIMEOUT).await?;
-    if output.status.success() {
+    // Docker may report an absent container if preparation failed before creation.
+    let _ = run_bounded(
+        &mut remove,
+        deadline.saturating_duration_since(time::Instant::now()),
+    )
+    .await;
+
+    let mut list = Command::new(docker);
+    list.args(["container", "ls", "--all", "--quiet", "--filter"])
+        .arg(format!("name=^/{name}$"))
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let result = run_bounded(
+        &mut list,
+        deadline.saturating_duration_since(time::Instant::now()),
+    )
+    .await?;
+    if result.status.success() && result.stdout.is_empty() {
         Ok(())
     } else {
         Err(io::Error::other(
-            "Docker did not remove the Analyst container",
+            "Docker could not verify Analyst container removal",
         ))
-    }
-}
-
-/// Reap the Docker attach client after its owned container has stopped.
-async fn stop_attached(attached: &mut Child) {
-    if time::timeout(SHUTDOWN_TIMEOUT, attached.wait())
-        .await
-        .is_err()
-    {
-        let _ = attached.kill().await;
-        let _ = attached.wait().await;
-    }
-}
-
-/// Retry cleanup when a caller cancels the runtime future.
-struct ContainerCleanup {
-    name: String,
-    docker: std::ffi::OsString,
-    armed: bool,
-}
-
-impl ContainerCleanup {
-    /// Track a container before its first asynchronous Docker operation.
-    fn new(name: String, docker: std::ffi::OsString) -> Self {
-        Self {
-            name,
-            docker,
-            armed: true,
-        }
-    }
-
-    /// Disarm after awaited cleanup succeeds.
-    fn disarm(&mut self) {
-        self.armed = false;
-    }
-}
-
-impl Drop for ContainerCleanup {
-    fn drop(&mut self) {
-        if !self.armed {
-            return;
-        }
-        let name = self.name.clone();
-        let fallback_name = name.clone();
-        let docker = self.docker.clone();
-        let fallback_docker = docker.clone();
-        if std::thread::Builder::new()
-            .name("memscope-analyst-cleanup".into())
-            .spawn(move || {
-                let _ = std::process::Command::new(&docker)
-                    .args(["rm", "--force", &name])
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status();
-            })
-            .is_err()
-        {
-            let _ = std::process::Command::new(fallback_docker)
-                .args(["rm", "--force", &fallback_name])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-        }
     }
 }
 
@@ -469,11 +479,16 @@ mod tests {
         time::SystemTime,
     };
 
+    const IMAGE_ID: &str =
+        "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+
     /// Build an isolated fake Docker command that records lifecycle calls.
     fn fake_docker(directory: &Path, relay: &Path) -> std::ffi::OsString {
         let log = directory.join("docker.log");
         let inspect = directory.join("inspect.json");
+        let allocated = directory.join("allocated");
         let document = serde_json::json!([{
+            "Image": IMAGE_ID,
             "Config": {
                 "User": "65532:65532",
                 "Env": [
@@ -491,6 +506,8 @@ mod tests {
                 ]
             },
             "HostConfig": {
+                "LogConfig": {"Type": "none"},
+                "CgroupnsMode": "private",
                 "NetworkMode": "none",
                 "ReadonlyRootfs": true,
                 "CapDrop": ["ALL"],
@@ -519,6 +536,12 @@ mod tests {
             r#"#!/bin/sh
 printf '%s\n' "$1" >> '{}'
 case "$1" in
+  create)
+    while [ -f '{allocated}.pause' ]; do sleep 0.01; done
+    : > '{allocated}'
+    ;;
+  rm) rm -f '{allocated}' ;;
+  container) if [ -f '{allocated}' ]; then printf 'allocated\n'; fi ;;
   inspect) cat '{}' ;;
   start)
     while IFS= read -r line; do
@@ -528,7 +551,8 @@ case "$1" in
 esac
 "#,
             log.display(),
-            inspect.display()
+            inspect.display(),
+            allocated = allocated.display()
         );
         let executable = directory.join("docker");
         std::fs::write(&executable, script).expect("write fake Docker executable");
@@ -557,7 +581,8 @@ esac
     async fn runs_a_bounded_operation_and_removes_its_container() {
         let (directory, endpoint, _listener) = test_fixture("success");
         let docker = fake_docker(&directory, &endpoint);
-        let runtime = AnalystRuntime { docker };
+        let mut runtime = AnalystRuntime::new(IMAGE_ID, Uuid::new_v4()).expect("create runtime");
+        runtime.docker = docker;
         let result = runtime
             .run(&endpoint, |client| {
                 Box::pin(async move { client.request("test", &Value::Null).await })
@@ -569,7 +594,7 @@ esac
             std::fs::read_to_string(directory.join("docker.log")).expect("read lifecycle calls");
         assert_eq!(
             log.lines().collect::<Vec<_>>(),
-            ["create", "inspect", "start", "rm"]
+            ["create", "inspect", "start", "rm", "container"]
         );
         std::fs::remove_dir_all(directory).expect("remove temporary directory");
     }
@@ -578,7 +603,8 @@ esac
     async fn removes_its_container_when_the_runtime_future_is_cancelled() {
         let (directory, endpoint, _listener) = test_fixture("cancel");
         let docker = fake_docker(&directory, &endpoint);
-        let runtime = AnalystRuntime { docker };
+        let mut runtime = AnalystRuntime::new(IMAGE_ID, Uuid::new_v4()).expect("create runtime");
+        runtime.docker = docker;
         let task = tokio::spawn(async move {
             runtime
                 .run(&endpoint, |_client| {
@@ -604,7 +630,7 @@ esac
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 if std::fs::read_to_string(&log)
-                    .is_ok_and(|calls| calls.lines().any(|call| call == "rm"))
+                    .is_ok_and(|calls| calls.lines().any(|call| call == "container"))
                 {
                     break;
                 }
@@ -612,7 +638,53 @@ esac
             }
         })
         .await
-        .expect("cancellation scheduled container removal");
+        .expect("cancellation reached container removal verification");
+        assert!(!directory.join("allocated").exists());
+        std::fs::remove_dir_all(directory).expect("remove temporary directory");
+    }
+
+    #[tokio::test]
+    async fn waits_for_in_flight_creation_before_cleaning_up_a_cancelled_attempt() {
+        let (directory, endpoint, _listener) = test_fixture("cancel-create");
+        let docker = fake_docker(&directory, &endpoint);
+        let mut runtime = AnalystRuntime::new(IMAGE_ID, Uuid::new_v4()).expect("create runtime");
+        runtime.docker = docker;
+        let pause = directory.join("allocated.pause");
+        std::fs::write(&pause, "").expect("hold container creation");
+        let task = tokio::spawn(async move {
+            runtime
+                .run(&endpoint, |_client| {
+                    Box::pin(async { Ok::<(), io::Error>(()) })
+                })
+                .await
+        });
+        let log = directory.join("docker.log");
+        time::timeout(Duration::from_secs(5), async {
+            while !log.exists() {
+                time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("runtime reached container creation");
+        task.abort();
+        let _ = task.await;
+        std::fs::remove_file(pause).expect("finish container creation");
+        let calls = time::timeout(Duration::from_secs(5), async {
+            loop {
+                let calls = std::fs::read_to_string(&log).expect("read lifecycle calls");
+                if calls.lines().any(|call| call == "container") {
+                    break calls;
+                }
+                time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("container allocated during cancellation was removed");
+        assert_eq!(
+            calls.lines().collect::<Vec<_>>(),
+            ["create", "inspect", "rm", "container"]
+        );
+        assert!(!directory.join("allocated").exists());
         std::fs::remove_dir_all(directory).expect("remove temporary directory");
     }
 

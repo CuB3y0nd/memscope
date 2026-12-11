@@ -20,9 +20,17 @@ awk '$2 == "/" && $4 ~ /(^|,)ro(,|$)/ { found=1 } END { exit !found }' /proc/mou
 [ "$(cat /sys/fs/cgroup/memory.max)" = 536870912 ]
 [ "$(cat /sys/fs/cgroup/memory.swap.max)" = 0 ]
 [ "$(cat /sys/fs/cgroup/pids.max)" = 64 ]
-for directory in /state /work /tmp; do
-    awk -v path="$directory" '$2 == path && $3 == "tmpfs" && $4 ~ /(^|,)nosuid(,|$)/ && $4 ~ /(^|,)nodev(,|$)/ && $4 ~ /(^|,)noexec(,|$)/ { found=1 } END { exit !found }' /proc/mounts
-done
+check_tmpfs() {
+    path=$1
+    capacity=$2
+    awk -v path="$path" '$2 == path && $3 == "tmpfs" && $4 ~ /(^|,)nosuid(,|$)/ && $4 ~ /(^|,)nodev(,|$)/ && $4 ~ /(^|,)noexec(,|$)/ { found=1 } END { exit !found }' /proc/mounts
+    [ "$(stat -c '%a %u %g' "$path")" = "700 65532 65532" ]
+    filesystem=$(stat -f -c '%b %S' "$path")
+    [ "$((${filesystem% *} * ${filesystem#* }))" = "$capacity" ]
+}
+check_tmpfs /state 33554432
+check_tmpfs /work 16777216
+check_tmpfs /tmp 16777216
 for interface in /sys/class/net/*; do
     [ "${interface##*/}" = lo ]
 done
