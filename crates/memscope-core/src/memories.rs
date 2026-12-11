@@ -120,6 +120,9 @@ impl Journal {
     /// Rejects unauthorized or unknown versions and reports storage failure.
     pub async fn observed_head(&self, token: &str, id: &str) -> Result<ObservedHead, Error> {
         self.authorize_read(token)?;
+        // A pending receipt adds no uncertainty when every unique slot was already
+        // recorded at the snapshot cut. The subtraction avoids overflowing the
+        // inclusive length of a range spanning the entire bigint sequence space.
         let evidence: HeadEvidence = sqlx::query_as(
             "SELECT capture.event_id,
                     capture.observation #>> '{payload,snapshot,captured_at}' AS snapshot_at,
@@ -142,6 +145,14 @@ impl Journal {
                 SELECT 1 FROM journal_capture_gaps gap
                 WHERE gap.source_id = anchor.source_id
                   AND gap.position > (capture.observation #>> '{payload,snapshot,through}')::bigint
+                  AND (gap.definite OR gap.last_sequence - gap.first_sequence >= (
+                      SELECT count(*) FROM journal_events recorded
+                      WHERE recorded.source_id = gap.source_id
+                        AND recorded.producer_id = gap.producer_id
+                        AND recorded.producer_epoch = gap.producer_epoch
+                        AND recorded.producer_sequence BETWEEN gap.first_sequence AND gap.last_sequence
+                        AND recorded.position <= (capture.observation #>> '{payload,snapshot,through}')::bigint
+                  ))
             ) AS later_evidence,
             deletion.event_id AS deletion_id
             FROM memory_versions anchor

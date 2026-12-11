@@ -102,6 +102,7 @@ def snapshots() -> None:
     native = observation["payload"]
     write = json.loads(FIXTURE.read_text())["events"][0]
     write["event_id"] = str(uuid.uuid4())
+    write["sequence"] = "0"
     write["payload"].update(native_id=native["native_id"], text=native["text"])
     submit([write])
     old = captured_version(write["event_id"])
@@ -177,10 +178,26 @@ def snapshots() -> None:
             "status": "unknown",
             "reason": "no_verified_baseline",
         }
+        request(
+            "events",
+            token=INGEST_TOKEN,
+            gaps=[
+                {
+                    "gap_id": str(uuid.uuid4()),
+                    "producer_id": write["producer_id"],
+                    "producer_epoch": write["producer_epoch"],
+                    "first_sequence": "0",
+                    "last_sequence": "0",
+                    "reason": "acknowledgement_unconfirmed",
+                }
+            ],
+        )
+        assert request(path, token=READ_TOKEN) == head
         _assert_snapshot_is_not_a_write(observation, version)
         unrelated = {
             **write,
             "event_id": str(uuid.uuid4()),
+            "sequence": "1",
             "payload": {**write["payload"], "native_id": "other-scope-id"},
         }
         submit([unrelated])
@@ -192,7 +209,7 @@ def snapshots() -> None:
             ]
             == "unknown"
         )
-        submit([{**write, "event_id": str(uuid.uuid4())}])
+        submit([{**write, "event_id": str(uuid.uuid4()), "sequence": "2"}])
         assert request(path, token=READ_TOKEN) == {
             **head,
             "status": "unknown",

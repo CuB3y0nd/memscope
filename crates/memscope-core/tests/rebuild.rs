@@ -1,6 +1,7 @@
 //! Verify that an isolated Journal can reconstruct its derived historical evidence.
 
-use memscope_core::{CaptureCoverageQuery, CaptureSource, CaptureSources, Error, Journal};
+use memscope_core::{CaptureSource, CaptureSources, Error, Journal};
+use memscope_protocol::CaptureCoverageQuery;
 use memscope_protocol::EventBatch;
 use serde_json::{Value, json};
 use sqlx::{ConnectOptions, PgPool};

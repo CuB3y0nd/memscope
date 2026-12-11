@@ -14,10 +14,13 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use memscope_core::{
-    CaptureCoverage, CaptureCoverageQuery, ContentChunk, Error, EventPage, Journal, JournalEvent,
-    MemoryUsePage, ObservedHead, ObservedVersion, Receipt, RunEvidence,
+    ContentChunk, Error, EventPage, Journal, JournalEvent, MemoryUsePage, ObservedHead,
+    ObservedVersion, Receipt, RunEvidence,
 };
-use memscope_protocol::{ContentField, EventBatch, MemorySearch, MemorySearchResults};
+use memscope_protocol::{
+    CaptureCoverage, CaptureCoverageQuery, ContentField, EventBatch, MemorySearch,
+    MemorySearchResults,
+};
 use serde::Deserialize;
 
 use super::bearer;

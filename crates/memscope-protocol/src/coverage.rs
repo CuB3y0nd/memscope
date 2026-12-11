@@ -77,3 +77,53 @@ pub enum CaptureGapReason {
     /// A delivery attempt ended without a verified receipt. It may have committed.
     AcknowledgementUnconfirmed,
 }
+
+/// A coverage query for a source, optionally limited to an exact stream range.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CaptureCoverageQuery {
+    /// Journal cut, defaulting to the current committed position.
+    pub through: Option<String>,
+    /// Collector identity, required with all of the other range fields.
+    pub producer_id: Option<String>,
+    /// Collector epoch, required for a sequence range to have meaning.
+    pub producer_epoch: Option<String>,
+    /// First requested sequence, inclusive.
+    pub first_sequence: Option<ProducerSequence>,
+    /// Last requested sequence, inclusive.
+    pub last_sequence: Option<ProducerSequence>,
+}
+
+/// Observation coverage supported by the available producer reports.
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptureCoverageStatus {
+    /// At least one definite loss intersects the selected scope.
+    Partial,
+    /// No definite loss is reported. No finite end is proven.
+    Unknown,
+}
+
+/// A bounded view of delivery evidence for one authorized source.
+#[derive(Serialize)]
+pub struct CaptureCoverage {
+    /// Registered source that reported this evidence.
+    pub source_id: String,
+    /// Committed position used by the entire query.
+    pub through: String,
+    /// Strength of the coverage claim, including reports beyond the detail limit.
+    pub status: CaptureCoverageStatus,
+    /// Most recently committed reports intersecting the requested scope.
+    pub gaps: Vec<RecordedCaptureGap>,
+    /// More reports intersect the same scope than are shown here.
+    pub truncated: bool,
+}
+
+/// A producer report and the cut at which the Journal first knew about it.
+#[derive(Serialize)]
+pub struct RecordedCaptureGap {
+    /// Journal position of the report, separate from observation positions.
+    pub position: String,
+    /// Original claims of the authorized producer.
+    pub report: CaptureGap,
+}

@@ -17,9 +17,6 @@ mod transitions;
 
 pub use capabilities::{BackendObservation, BackendProfile, RegisteredSources};
 pub use content::{ContentChunk, ContentStatus, ContentSummary};
-pub use coverage::{
-    CaptureCoverage, CaptureCoverageQuery, CaptureCoverageStatus, RecordedCaptureGap,
-};
 pub use events::{DeletionHistory, EventPage, JournalEvent, OperationWrites, VersionPreview};
 pub use inspection::{EvidenceDetail, EvidenceMatches};
 pub use memories::{HeadUncertainty, ObservedHead, ObservedVersion, VerifiedSnapshot};

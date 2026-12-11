@@ -253,7 +253,9 @@ test("finds literal text without putting it in a URL and shows live setup state"
     page.getByText("Known capture gaps", { exact: true }),
   ).toBeVisible();
   await expect(page.getByText("Capture queue was full")).toBeVisible();
-  await expect(page.getByText("Delivery could not be confirmed")).toBeVisible();
+  await expect(page.getByText("Delivery could not be confirmed")).toHaveCount(
+    2,
+  );
   await expect(
     page.getByText("MemSpec rules are unavailable in this deployment."),
   ).toBeVisible();
