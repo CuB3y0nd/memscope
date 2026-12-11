@@ -188,13 +188,21 @@ where
     ///
     /// Returns an error if the connection was invalidated, if trailing frames
     /// are invalid or contain a reply, or if the peer keeps its stream open.
-    pub async fn finish(mut self) -> Result<(), AppServerError> {
+    pub async fn finish(self) -> Result<(), AppServerError> {
         if !self.usable {
             return Err(AppServerError::Closed);
         }
-        time::timeout(self.timeout, async {
-            self.output.shutdown().await?;
-            while let Some(message) = self.receive().await? {
+        let Self {
+            mut input,
+            mut output,
+            timeout,
+            max_frame,
+            ..
+        } = self;
+        time::timeout(timeout, async move {
+            output.shutdown().await?;
+            drop(output);
+            while let Some(message) = receive(&mut input, max_frame).await? {
                 if let Incoming::Reply { .. } = message {
                     return Err(AppServerError::UnsolicitedReply);
                 }
@@ -242,27 +250,38 @@ where
 
     /// Decode one envelope after checking its incoming size and delimiter.
     async fn receive(&mut self) -> Result<Option<Incoming>, AppServerError> {
-        let mut frame = Vec::new();
-        loop {
-            let chunk = self.input.fill_buf().await?;
-            if chunk.is_empty() {
-                return if frame.is_empty() {
-                    Ok(None)
-                } else {
-                    Err(AppServerError::TruncatedFrame)
-                };
-            }
-            let newline = chunk.iter().position(|&byte| byte == b'\n');
-            let length = newline.map_or(chunk.len(), |index| index + 1);
-            let remaining = self.max_frame - frame.len();
-            if length > remaining || (length == remaining && newline.is_none()) {
-                return Err(AppServerError::FrameTooLarge);
-            }
-            frame.extend_from_slice(&chunk[..length]);
-            self.input.consume(length);
-            if newline.is_some() {
-                return parse_message(serde_json::from_slice(&frame)?).map(Some);
-            }
+        receive(&mut self.input, self.max_frame).await
+    }
+}
+
+/// Decode one bounded envelope from the shared connection reader.
+async fn receive<R>(
+    input: &mut BufReader<R>,
+    max_frame: usize,
+) -> Result<Option<Incoming>, AppServerError>
+where
+    R: AsyncRead + Unpin,
+{
+    let mut frame = Vec::new();
+    loop {
+        let chunk = input.fill_buf().await?;
+        if chunk.is_empty() {
+            return if frame.is_empty() {
+                Ok(None)
+            } else {
+                Err(AppServerError::TruncatedFrame)
+            };
+        }
+        let newline = chunk.iter().position(|&byte| byte == b'\n');
+        let length = newline.map_or(chunk.len(), |index| index + 1);
+        let remaining = max_frame - frame.len();
+        if length > remaining || (length == remaining && newline.is_none()) {
+            return Err(AppServerError::FrameTooLarge);
+        }
+        frame.extend_from_slice(&chunk[..length]);
+        input.consume(length);
+        if newline.is_some() {
+            return parse_message(serde_json::from_slice(&frame)?).map(Some);
         }
     }
 }

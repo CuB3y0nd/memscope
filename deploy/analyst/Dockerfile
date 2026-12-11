@@ -18,7 +18,9 @@ RUN apk add --no-cache netcat-openbsd=1.234.1-r0 && mkdir /run/memscope
 COPY --from=codex /opt/codex /opt/codex
 RUN ln -s /opt/codex/codex-resources/bwrap /usr/local/bin/bwrap
 COPY codex.toml /etc/memscope/codex.toml
+COPY verify-isolation.sh /usr/local/bin/memscope-analyst-verify
+COPY entrypoint.sh /usr/local/bin/memscope-analyst-entrypoint
 ENV CODEX_HOME=/state HOME=/state
 USER 65532:65532
 WORKDIR /work
-ENTRYPOINT ["/bin/sh", "-ec", "cp /etc/memscope/codex.toml /state/config.toml; exec /opt/codex/bin/codex-app-server --strict-config --listen stdio://"]
+ENTRYPOINT ["/usr/local/bin/memscope-analyst-entrypoint"]

@@ -2,11 +2,13 @@
 
 import json
 import os
+import signal
 import socket
 import socketserver
 import subprocess
 import sys
 import threading
+import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -17,7 +19,10 @@ from cases.analyst.bridge import MAX_FRAME, JournalBridge
 from cases.queries.mcp import rpc
 
 ENTRY_TIMEOUT = 20
-APP_SERVER_TIMEOUT = 180
+# Docker preparation, App Server work, graceful exit, and verified removal
+# have separate inner deadlines. Leave room for all of them before recovery.
+APP_SERVER_TIMEOUT = 285
+DOCKER_TIMEOUT = 15
 ISOLATION_SCRIPT = """
 test "$(id -u)" = 65532
 test "$(ls /sys/class/net)" = lo
@@ -100,49 +105,57 @@ def bridge_at(endpoint: Path) -> Iterator[None]:
             endpoint.unlink()
 
 
-def verify_app_server(run: Sequence[str], endpoint: Path, driver: Path) -> None:
-    """Compare the Rust client's App Server read with the authorized HTTP read.
+def _containers_named(name: str) -> list[str]:
+    """List only the container owned by this preflight attempt."""
+    result = subprocess.run(
+        [
+            "docker",
+            "container",
+            "ls",
+            "--all",
+            "--quiet",
+            "--filter",
+            f"name=^/{name}$",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=DOCKER_TIMEOUT,
+    )
+    return result.stdout.splitlines()
 
-    The anonymous socketpair carries the App Server's stdio. The launcher owns
-    Compose and the relay grant, and the Rust driver inherits only its socket.
-    """
+
+def verify_app_server(endpoint: Path, driver: Path, image: str) -> None:
+    """Compare the product runtime's Journal read with the authorized HTTP read."""
     expected = request("sources", token=READ_TOKEN)
     rpc("tools/list", token=None, status=401)
-    app_stdio, client_stdio = socket.socketpair()
-    with (
-        app_stdio,
-        client_stdio,
-        subprocess.Popen(
-            [
-                *run,
-                "--volume",
-                f"{endpoint}:/run/memscope/journal.sock:ro",
-                "analyst",
-            ],
-            stdin=app_stdio.fileno(),
-            stdout=app_stdio.fileno(),
-        ) as process,
-    ):
-        app_stdio.close()
-        try:
-            result = subprocess.run(
-                [driver],
-                stdin=client_stdio.fileno(),
-                stdout=subprocess.PIPE,
-                env={},
-                check=True,
-                timeout=APP_SERVER_TIMEOUT,
-            )
-        finally:
-            client_stdio.close()
-            try:
-                process.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                # The shell's cleanup trap also removes the named container.
-                process.kill()
-                process.wait()
-        assert process.returncode == 0, process.returncode
+    attempt = uuid.uuid4()
+    name = f"memscope-analyst-{attempt.hex}"
+    try:
+        result = subprocess.run(
+            [driver, str(endpoint), image, str(attempt)],
+            stdout=subprocess.PIPE,
+            env={},
+            check=True,
+            timeout=APP_SERVER_TIMEOUT,
+        )
         assert json.loads(result.stdout) == expected
+    finally:
+        remaining = _containers_named(name)
+        if remaining:
+            subprocess.run(
+                ["docker", "rm", "--force", *remaining],
+                check=True,
+                capture_output=True,
+                timeout=DOCKER_TIMEOUT,
+            )
+            if _containers_named(name):
+                raise RuntimeError(
+                    "Analyst preflight container remains after recovery"
+                )
+            raise RuntimeError(
+                "Analyst preflight launcher recovered a leftover container"
+            )
 
 
 def verify_bridge(endpoint: Path) -> None:
@@ -172,8 +185,14 @@ def verify_bridge(endpoint: Path) -> None:
             assert incoming.readline() == b""
 
 
+def _handle_termination(signum: int, _frame: object) -> None:
+    """Unwind through the probe's scoped cleanup on a launcher stop."""
+    raise SystemExit(128 + signum)
+
+
 def main() -> None:
     """Build the pinned image and exercise the real, authorized Journal read."""
+    signal.signal(signal.SIGTERM, _handle_termination)
     compose = [
         "docker",
         "compose",
@@ -182,11 +201,24 @@ def main() -> None:
         "--file",
         sys.argv[1],
         "--project-name",
-        sys.argv[2],
+        f"memscope-analyst-check-{os.getpid()}",
     ]
     subprocess.run([*compose, "build", "analyst"], check=True, timeout=600)
-    name = sys.argv[2]
-    run = [*compose, "run", "--no-deps", "--rm", "-T", "--name", name]
+    image = subprocess.run(
+        [
+            "docker",
+            "image",
+            "inspect",
+            "--format",
+            "{{.Id}}",
+            "memscope-local/analyst:codex-0.174.0",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=DOCKER_TIMEOUT,
+    ).stdout.strip()
+    run = [*compose, "run", "--no-deps", "--rm", "--pull", "never", "-T"]
     canary = Path.cwd() / "analyst-host-canary"
     canary.touch(exist_ok=False)
     try:
@@ -194,7 +226,7 @@ def main() -> None:
         endpoint = Path.cwd() / "analyst-journal.sock"
         with bridge_at(endpoint):
             verify_bridge(endpoint)
-            verify_app_server(run, endpoint, Path(sys.argv[3]))
+            verify_app_server(endpoint, Path(sys.argv[2]), image)
     finally:
         canary.unlink()
     print(
