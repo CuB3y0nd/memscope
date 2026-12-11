@@ -145,6 +145,18 @@ fn rejects_parent_absolute_and_symlink_escape_paths() {
 }
 
 #[test]
+fn reports_the_location_and_io_error_for_a_missing_module() {
+    let project = Project::new();
+    let manifest = MANIFEST.replace("rules/terminal.mspec", "rules/missing.mspec");
+    let output = project.check(&manifest);
+    assert!(!output.status.success());
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(message.contains("memscope.toml:4:"), "{message}");
+    assert!(message.contains("rules/missing.mspec"), "{message}");
+    assert!(message.contains("os error 2"), "{message}");
+}
+
+#[test]
 fn module_name_cannot_shadow_a_declaration_or_subject_alias() {
     let project = Project::new();
     for name in ["complete", "task"] {

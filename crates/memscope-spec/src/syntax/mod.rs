@@ -50,17 +50,25 @@ pub struct SyntaxError {
 impl SyntaxError {
     /// Locate an error at a UTF-8 token boundary or at EOF.
     pub(crate) fn at(source: &str, offset: usize, message: &'static str) -> Self {
-        let prefix = &source[..offset];
+        let (line, column) = source_location(source, offset);
         Self {
-            line: prefix.bytes().filter(|byte| *byte == b'\n').count() + 1,
-            column: prefix
-                .rsplit('\n')
-                .next()
-                .map_or(0, |line| line.chars().count())
-                + 1,
+            line,
+            column,
             message,
         }
     }
+}
+
+/// Translate a UTF-8 byte offset into a one-based line and character column.
+pub(crate) fn source_location(source: &str, offset: usize) -> (usize, usize) {
+    let prefix = &source[..offset];
+    let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
+    let column = prefix
+        .rsplit('\n')
+        .next()
+        .map_or(0, |line| line.chars().count())
+        + 1;
+    (line, column)
 }
 
 impl fmt::Display for SyntaxError {

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
@@ -11,7 +11,7 @@ use thiserror::Error;
 use toml::Spanned;
 
 use crate::rules::compile_module;
-use crate::syntax::{MAX_SOURCE_BYTES, SyntaxError, declaration_name};
+use crate::syntax::{MAX_SOURCE_BYTES, SyntaxError, declaration_name, source_location};
 
 /// Bound the bytes read for a project's declaration file.
 const MAX_MANIFEST_BYTES: usize = 64 * 1024;
@@ -106,6 +106,22 @@ enum EvaluationBoundary {
     Checkpoint,
 }
 
+/// Why a declared module path could not be resolved.
+#[derive(Debug, Error)]
+enum ModulePathError {
+    /// The declaration or its canonical path violates project containment.
+    #[error("module must be a project-relative .mspec file contained in the project")]
+    InvalidPath,
+    /// The path obeys the lexical rules but cannot be resolved on disk.
+    #[error("cannot resolve module {path}: {source}")]
+    Resolve {
+        /// The path as written in the project manifest.
+        path: PathBuf,
+        /// The original file-system error.
+        source: io::Error,
+    },
+}
+
 /// Compile all declared modules and resolve each explicit rule binding.
 ///
 /// Resolve module paths relative to the directory of the manifest. The check
@@ -142,11 +158,9 @@ pub fn check_manifest(path: &Path) -> Result<ManifestCheck, ManifestError> {
             return Err(diagnostic(module.span().start, "invalid module name"));
         }
         let file = &module.get_ref().file;
-        let source_path = module_path(directory, file.get_ref()).ok_or_else(|| {
-            diagnostic(
-                file.span().start,
-                "module must be a project-relative .mspec file contained in the project",
-            )
+        let source_path = module_path(directory, file.get_ref()).map_err(|error| {
+            let (line, column) = source_location(&source, file.span().start);
+            ManifestError::positioned(&path, format_args!("{line}:{column}: {error}"))
         })?;
         if !source_paths.insert(source_path.clone()) {
             return Err(diagnostic(
@@ -210,7 +224,7 @@ pub fn check_manifest(path: &Path) -> Result<ManifestCheck, ManifestError> {
 }
 
 /// Resolve a relative source path and reject traversal and escaping symlinks.
-fn module_path(directory: &Path, file: &Path) -> Option<PathBuf> {
+fn module_path(directory: &Path, file: &Path) -> Result<PathBuf, ModulePathError> {
     if file
         .extension()
         .is_none_or(|extension| extension != "mspec")
@@ -218,14 +232,24 @@ fn module_path(directory: &Path, file: &Path) -> Option<PathBuf> {
             .components()
             .any(|part| !matches!(part, Component::Normal(_) | Component::CurDir))
     {
-        return None;
+        return Err(ModulePathError::InvalidPath);
     }
-    let resolved = directory.join(file).canonicalize().ok()?;
-    (resolved.starts_with(directory)
-        && resolved
+    let resolved =
+        directory
+            .join(file)
+            .canonicalize()
+            .map_err(|source| ModulePathError::Resolve {
+                path: file.to_owned(),
+                source,
+            })?;
+    if !resolved.starts_with(directory)
+        || resolved
             .extension()
-            .is_some_and(|extension| extension == "mspec"))
-    .then_some(resolved)
+            .is_none_or(|extension| extension != "mspec")
+    {
+        return Err(ModulePathError::InvalidPath);
+    }
+    Ok(resolved)
 }
 
 /// Read UTF-8 from a regular file without trusting its reported length.
