@@ -20,16 +20,14 @@ def task_starts() -> None:
     start, omitted = json.loads(
         FIXTURE.with_name("task-start-observations.json").read_text()
     )["events"]
-    path = f"runs/{EXECUTION_SOURCE}/{start['payload']['run_id']}"
+    path = f"runs/{EXECUTION_SOURCE}/{start['run_id']}"
     before = request(path, token=READ_TOKEN)
     assert before["start"] is None
-    assert before["context"] is not None and before["result"] is not None
+    assert before["contexts"] and before["result"] is not None
 
     request("events", 401, token=INGEST_TOKEN, events=[start])
     request(path, 401, token=EXECUTION_TOKEN)
-    request(
-        f"runs/{SOURCE_ID}/{start['payload']['run_id']}", 404, token=READ_TOKEN
-    )
+    request(f"runs/{SOURCE_ID}/{start['run_id']}", 404, token=READ_TOKEN)
     request(
         "events",
         409,
@@ -56,13 +54,12 @@ def task_starts() -> None:
     after = request(path, token=READ_TOKEN)
     assert after == {**before, "start": _start_evidence(start)}
     event_path = f"events/{EXECUTION_SOURCE}/{start['event_id']}"
-    request(event_path, 404, token=READ_TOKEN)
-    recorded = request(f"{event_path}?include_runs=true", token=READ_TOKEN)
+    recorded = request(event_path, token=READ_TOKEN)
     assert recorded["observation"] == start
     assert recorded["position"] == receipt[0]["position"]
     for include_runs in (False, True):
         query = "?include_runs=true" if include_runs else ""
-        events = request(f"events{query}", token=READ_TOKEN)
+        events = request(f"events{query}", token=READ_TOKEN)["events"]
         assert (
             any(row["observation"] == start for row in events) == include_runs
         )
@@ -76,18 +73,18 @@ def task_starts() -> None:
         request("events", 409, token=EXECUTION_TOKEN, events=[event])
     assert request(path, token=READ_TOKEN) == after
 
-    omitted_path = f"runs/{EXECUTION_SOURCE}/{omitted['payload']['run_id']}"
+    omitted_path = f"runs/{EXECUTION_SOURCE}/{omitted['run_id']}"
     request(omitted_path, 404, token=READ_TOKEN)
     submit([omitted], EXECUTION_TOKEN)
     run = request(omitted_path, token=READ_TOKEN)
     assert run["start"] == _start_evidence(omitted)
-    assert run["context"] is None and run["result"] is None
+    assert not run["contexts"] and run["result"] is None
     [identity_claim] = json.loads(
         FIXTURE.with_name("task-authentication-observations.json").read_text()
     )["events"]
     request("events", 401, token=EXECUTION_TOKEN, events=[identity_claim])
     request(
-        f"runs/{EXECUTION_SOURCE}/{identity_claim['payload']['run_id']}",
+        f"runs/{EXECUTION_SOURCE}/{identity_claim['run_id']}",
         404,
         token=READ_TOKEN,
     )

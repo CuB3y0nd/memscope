@@ -57,6 +57,22 @@ fn task_result_requires_an_observed_outcome() {
 }
 
 #[test]
+fn invocation_requires_identity_and_uses_only_the_envelope_run() {
+    let source = include_str!("../../../tests/contracts/run-observations.json");
+    let mut batch: Value = serde_json::from_str(source).expect("valid fixture");
+    let run = batch["events"][0]["run_id"].clone();
+    batch["events"][0]["payload"]["run_id"] = run;
+    assert!(serde_json::from_value::<EventBatch>(batch.clone()).is_err());
+
+    let payload = batch["events"][0]["payload"]
+        .as_object_mut()
+        .expect("object payload");
+    payload.remove("run_id");
+    payload.remove("invocation_id");
+    assert!(serde_json::from_value::<EventBatch>(batch).is_err());
+}
+
+#[test]
 fn content_packets_preserve_declared_completeness_and_utf8() {
     let event_id = "267fe8b5-c430-45a5-9633-1979d018f4bc";
     let chunk = json!({

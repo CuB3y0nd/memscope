@@ -32,8 +32,8 @@ impl Journal {
         sqlx::query("SET LOCAL statement_timeout = '750ms'")
             .execute(&mut *transaction)
             .await?;
-        let rows: Vec<(String, String, String, String)> = sqlx::query_as(
-            "SELECT v.source_id, v.version_id, e.event_id, v.body
+        let rows: Vec<(String, String, String, String, String)> = sqlx::query_as(
+            "SELECT v.source_id, v.version_id, v.native_id, e.event_id, v.body
              FROM memory_versions v
              JOIN journal_events e ON e.position = v.position AND e.source_id = v.source_id
              WHERE v.source_id = $1
@@ -65,9 +65,10 @@ impl Journal {
                 .into_iter()
                 .take(usize::from(SEARCH_RESULT_LIMIT))
                 .map(
-                    |(source_id, version_id, captured_by, text)| MemorySearchHit {
+                    |(source_id, version_id, native_id, captured_by, text)| MemorySearchHit {
                         source_id,
                         version_id,
+                        native_id,
                         captured_by,
                         text,
                     },

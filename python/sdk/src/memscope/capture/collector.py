@@ -58,6 +58,7 @@ class Collector:
         session: str | None,
         *,
         operation_id: str | None = None,
+        run_id: str | None = None,
         authentication: AuthenticationFields | None = None,
     ) -> str | None:
         """Freeze a payload as one event and try to enqueue it without waiting.
@@ -66,6 +67,7 @@ class Collector:
             payload: Materialized JSON fields already validated by the caller.
             session: Application session identifier, if captured.
             operation_id: Source-local UUID of an observed native operation.
+            run_id: Task identity propagated from its entry, when observed.
             authentication: Bounded authentication evidence for a task start.
 
         Returns:
@@ -76,6 +78,7 @@ class Collector:
             payload,
             session,
             operation_id=operation_id,
+            run_id=run_id,
             authentication=authentication,
         )
 
@@ -90,6 +93,7 @@ class Collector:
         session: str | None,
         *,
         operation_id: str | None = None,
+        run_id: str | None = None,
         authentication: AuthenticationFields | None = None,
         content: dict[str, FrozenContent] | None = None,
         incomplete: bool = False,
@@ -104,6 +108,7 @@ class Collector:
                 payload,
                 operation_id,
                 authentication,
+                run_id=run_id,
                 manifests=[
                     body.manifest(identity, field)
                     for field, body in content.items()
@@ -378,9 +383,7 @@ class Collector:
             "query": query,
             "hits": captured,
         }
-        if run_id is not None:
-            payload["run_id"] = run_id
-        return self.offer(payload, session_id)
+        return self.offer(payload, session_id, run_id=run_id)
 
     def record_gap(self, *, session_id: str | None = None) -> None:
         """Count one observation with missing or unconfirmed evidence.
@@ -429,6 +432,7 @@ class Collector:
         operation_id: str | None = None,
         authentication: AuthenticationFields | None = None,
         *,
+        run_id: str | None = None,
         manifests: list[dict[str, object]] | None = None,
     ) -> bytes:
         """Serialize a batch once so retries reuse the same evidence identity."""
@@ -439,6 +443,8 @@ class Collector:
         }
         if operation_id is not None:
             event["operation_id"] = operation_id
+        if run_id is not None:
+            event["run_id"] = run_id
         if authentication is not None:
             event["authentication"] = authentication
         batch: dict[str, object] = {"schema_version": 1, "events": [event]}

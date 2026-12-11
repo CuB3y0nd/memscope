@@ -9,50 +9,62 @@ use std::time::Duration;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use memscope_core::{
-    ContentChunk, Error, EventPage, Journal, JournalEvent, MemoryUse, MemoryUsePage, ObservedHead,
-    ObservedVersion, Receipt, RegisteredSources, RunEvidence,
+    ContentChunk, Error, EventPage, Journal, JournalEvent, MemoryUsePage, ObservedHead,
+    ObservedVersion, Receipt, RunEvidence,
 };
 use memscope_protocol::{ContentField, EventBatch, MemorySearch, MemorySearchResults};
 use serde::Deserialize;
 
 use super::bearer;
+use super::session::{self, BrowserAccess, Updates};
 
 /// Mount the Journal's JSON endpoints and bound incoming request bodies.
 ///
 /// The server mounts this router below `/v1`. Health is available without a
 /// credential on the loopback listener. Reads pass the Journal read credential to
 /// Core, and appends pass the reporting source's ingest credential.
-pub(super) fn router(journal: Journal) -> Router {
-    Router::new()
-        .route("/health", get(health))
-        .route("/sources", get(sources))
-        .route("/events", get(events).post(append))
-        .route("/events/page", get(event_page))
+pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
+    let reads = Router::new()
+        .route("/settings", get(settings))
+        .route("/events", get(event_page))
         .route("/events/{source_id}/{event_id}", get(event))
         .route(
             "/events/{source_id}/{event_id}/content/{field}/{index}",
             get(content),
         )
         .route("/runs/{source_id}/{run_id}", get(run))
-        .route("/memories", get(versions))
         .route(
             "/memories/search",
             post(search_memories).layer(DefaultBodyLimit::max(2 * 1024)),
         )
         .route("/memory-versions/{version_id}", get(version))
         .route("/memory-versions/{version_id}/head", get(observed_head))
-        .route("/memory-versions/{version_id}/uses", get(memory_uses))
-        .route(
-            "/memory-versions/{version_id}/uses/page",
-            get(memory_use_page),
+        .route("/memory-versions/{version_id}/uses", get(memory_use_page))
+        .route_layer(middleware::from_fn_with_state(
+            access.clone(),
+            session::authorize_browser_read,
+        ))
+        .with_state(journal.clone());
+    Router::new()
+        .route("/health", get(health))
+        .with_state(journal.clone())
+        .merge(
+            Router::new()
+                .route("/events", post(append))
+                .with_state(Ingest {
+                    journal: journal.clone(),
+                    updates: access.updates.clone(),
+                }),
         )
+        .merge(reads)
+        .merge(session::router(journal, access))
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(DefaultBodyLimit::max(64 * 1024))
-        .with_state(journal)
 }
 
 /// Map Core errors to stable HTTP status and error codes without exposing storage details.
@@ -80,6 +92,8 @@ impl IntoResponse for ApiError {
             Error::InvalidPageSize => (StatusCode::BAD_REQUEST, "invalid_page_size"),
             Error::InvalidPageQuery => (StatusCode::BAD_REQUEST, "invalid_page_query"),
             Error::InvalidSearchQuery => (StatusCode::BAD_REQUEST, "invalid_search_query"),
+            Error::InvalidEvidenceRequest => (StatusCode::BAD_REQUEST, "invalid_evidence_request"),
+            Error::ContentBudgetExceeded => (StatusCode::BAD_REQUEST, "content_budget_exceeded"),
             Error::SearchTimedOut => (StatusCode::SERVICE_UNAVAILABLE, "search_timeout"),
             Error::InvalidCursor => (StatusCode::BAD_REQUEST, "invalid_cursor"),
             Error::Conflict => (StatusCode::CONFLICT, "event_conflict"),
@@ -106,14 +120,33 @@ async fn health(State(journal): State<Journal>) -> (StatusCode, Json<serde_json:
     }
 }
 
-/// Return current deployment source identities and qualified observations.
+/// Report which workflows this server actually exposes to the Workbench.
 ///
-/// This read requires the Journal credential and never contacts the Target.
-async fn sources(
+/// Read availability is a deployment capability. It does not claim capture
+/// completeness for a particular source, memory, or run.
+async fn settings(
     State(journal): State<Journal>,
     headers: HeaderMap,
-) -> Result<Json<RegisteredSources>, ApiError> {
-    Ok(Json(journal.registered_sources(bearer(&headers))?))
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let sources = journal.registered_sources(bearer(&headers))?;
+    Ok(Json(serde_json::json!({
+        "capture_sources": sources,
+        "observations": "available",
+        "findings": "unavailable",
+        "rules": "unavailable",
+        "experiments": "unavailable",
+        "analyst": "unavailable",
+        "apply": "unavailable",
+    })))
+}
+
+/// Ingest can notify readers after a successful distributed report commits.
+#[derive(Clone)]
+struct Ingest {
+    /// Target-registered Core write path.
+    journal: Journal,
+    /// Coalesces reader wakeups independently of observation durability.
+    updates: Updates,
 }
 
 /// Submit a bounded batch to Core under the reporting source's ingest credential.
@@ -126,35 +159,13 @@ async fn sources(
 /// Core rejects unauthorized event kinds, invalid batches, and conflicting
 /// observations that reuse a stored identity.
 async fn append(
-    State(journal): State<Journal>,
+    State(ingest): State<Ingest>,
     headers: HeaderMap,
     Json(batch): Json<EventBatch>,
 ) -> Result<Json<Vec<Receipt>>, ApiError> {
-    Ok(Json(journal.append(bearer(&headers), batch).await?))
-}
-
-/// List up to 100 events in descending Journal receipt order.
-///
-/// Use `include_runs=true` to include task entry, model context, and task result
-/// events. Use the paged endpoint to continue past this bounded list.
-async fn events(
-    State(journal): State<Journal>,
-    headers: HeaderMap,
-    Query(options): Query<EventOptions>,
-) -> Result<Json<Vec<JournalEvent>>, ApiError> {
-    Ok(Json(
-        journal
-            .events(bearer(&headers), None, options.include_runs)
-            .await?,
-    ))
-}
-
-/// Filter shared by the timeline list and exact event lookup.
-#[derive(Deserialize)]
-struct EventOptions {
-    /// Include task entry, model context, and task result observations. Defaults to false.
-    #[serde(default)]
-    include_runs: bool,
+    let receipts = ingest.journal.append(bearer(&headers), batch).await?;
+    ingest.updates.notify();
+    Ok(Json(receipts))
 }
 
 /// Timeline filter and continuation parameters for a paged read.
@@ -196,23 +207,14 @@ async fn event_page(
     ))
 }
 
-/// Resolve one immutable event using its reporting source and event ID.
-///
-/// An event ID is source-local. Use `include_runs=true` for a task entry,
-/// context, or result event. A missing or filtered-out event returns HTTP 404.
+/// Resolve an immutable event by its reporting source and exact event ID.
+/// A list filter never changes availability of this event.
 async fn event(
     State(journal): State<Journal>,
     headers: HeaderMap,
     Path((source, id)): Path<(String, String)>,
-    Query(options): Query<EventOptions>,
 ) -> Result<Json<JournalEvent>, ApiError> {
-    journal
-        .events(bearer(&headers), Some((&source, &id)), options.include_runs)
-        .await?
-        .into_iter()
-        .next()
-        .map(Json)
-        .ok_or(Error::NotFound.into())
+    Ok(Json(journal.event(bearer(&headers), &source, &id).await?))
 }
 
 /// Read one authorized chunk from a specific event field, in capture order.
@@ -243,17 +245,6 @@ async fn run(
     Ok(Json(journal.run(bearer(&headers), &source, &id).await?))
 }
 
-/// List up to 100 recent observed versions from the registered Backend Adapter.
-///
-/// The list follows Journal receipt order and can contain several versions of
-/// the same native memory.
-async fn versions(
-    State(journal): State<Journal>,
-    headers: HeaderMap,
-) -> Result<Json<Vec<ObservedVersion>>, ApiError> {
-    Ok(Json(journal.versions(bearer(&headers)).await?))
-}
-
 /// Search retained memory text from an authorized JSON request.
 async fn search_memories(
     State(journal): State<Journal>,
@@ -276,18 +267,6 @@ async fn version(
     Path(id): Path<String>,
 ) -> Result<Json<ObservedVersion>, ApiError> {
     Ok(Json(journal.version(bearer(&headers), &id).await?))
-}
-
-/// List up to 100 model contexts verified to contain this exact memory version.
-///
-/// A use records inclusion in a submitted context. Whether the memory
-/// influenced the task's result requires separate evidence.
-async fn memory_uses(
-    State(journal): State<Journal>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-) -> Result<Json<Vec<MemoryUse>>, ApiError> {
-    Ok(Json(journal.memory_uses(bearer(&headers), &id).await?))
 }
 
 /// Report what the Journal can establish about the native record's current state.

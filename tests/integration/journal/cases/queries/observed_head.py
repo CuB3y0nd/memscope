@@ -65,8 +65,8 @@ def current_state_smoke() -> None:
             )
         )
     assert head(old_id) == UNORDERED
-    versions = request("memories", token=READ_TOKEN)
-    assert old_id not in {item["version_id"] for item in versions}
+    recent = request("events?limit=100", token=READ_TOKEN)["events"]
+    assert old_id not in {item.get("observed_version_id") for item in recent}
     versions_are_immutable(old)
 
     unrelated = mutation("unrelated", "east")

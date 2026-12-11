@@ -149,8 +149,8 @@ if [[ "${1:-}" == --task-authentication ]]; then
 fi
 start_server memscope
 if [[ ${1:-} == --analyst ]]; then
-    cargo test --locked -p memscope-analyst --test stdio
-    cargo build --locked -p memscope-analyst --example app-server-preflight
+    cargo test --locked -p memscope-core --test analyst_stdio
+    cargo build --locked -p memscope-core --example app-server-preflight
     run_smoke analyst.probe "$repository/deploy/analyst/compose.yaml" \
         "$repository/target/debug/examples/app-server-preflight"
     exit
@@ -185,6 +185,7 @@ run_smoke ingest.deletions
 run_smoke ingest.task_starts
 DATABASE_URL="$database_base/memscope" run_smoke ingest.snapshots
 run_smoke queries.mcp
+run_smoke queries.browser_session
 run_smoke queries.non_interference
 if [[ "${1:-}" == --browser ]]; then
     pnpm --dir web test:e2e

@@ -4,7 +4,6 @@ import json
 import os
 import signal
 import socket
-import socketserver
 import subprocess
 import sys
 import threading
@@ -13,10 +12,17 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
-from transport.http import READ_TOKEN, request
+from transport.http import (
+    FIXTURE,
+    INGEST_TOKEN,
+    READ_TOKEN,
+    SOURCE_ID,
+    WireObject,
+    request,
+)
 
-from cases.analyst.bridge import MAX_FRAME, JournalBridge
-from cases.queries.mcp import rpc
+from cases.analyst.bridge import MAX_FRAME, EvidenceBridge
+from cases.queries.mcp import event_reference, inspect_request, rpc
 
 ENTRY_TIMEOUT = 20
 # Docker preparation, App Server work, graceful exit, and verified removal
@@ -89,9 +95,9 @@ def verify_container(run: Sequence[str], canary: Path) -> None:
 
 
 @contextmanager
-def bridge_at(endpoint: Path) -> Iterator[None]:
+def bridge_at(endpoint: Path, allowed: WireObject) -> Iterator[None]:
     """Serve the private test socket until the App Server exits."""
-    with socketserver.UnixStreamServer(str(endpoint), JournalBridge) as bridge:
+    with EvidenceBridge(str(endpoint), allowed) as bridge:
         # The scratch directory is private on the host. Mount only this socket
         # into the container, whose worker UID need not match the host account.
         endpoint.chmod(0o666)
@@ -125,15 +131,36 @@ def _containers_named(name: str) -> list[str]:
     return result.stdout.splitlines()
 
 
-def verify_app_server(endpoint: Path, driver: Path, image: str) -> None:
-    """Compare the product runtime's Journal read with the authorized HTTP read."""
-    expected = request("sources", token=READ_TOKEN)
+def verify_app_server(
+    endpoint: Path, driver: Path, image: str, events: tuple[str, str]
+) -> None:
+    """Compare the runtime's authorized reference with durable HTTP metadata."""
+    allowed, denied = events
+    actual = request(f"events/{SOURCE_ID}/{allowed}", token=READ_TOKEN)
+    request(f"events/{SOURCE_ID}/{denied}", token=READ_TOKEN)
+    expected = {
+        "kind": "event",
+        "reference": {"source_id": SOURCE_ID, "event_id": allowed},
+        "event_kind": actual["observation"]["payload"]["kind"],
+        "position": actual["position"],
+        "received_at": actual["received_at"],
+        "run_id": actual["observation"].get("run_id"),
+        "contents": actual.get("contents", []),
+    }
     rpc("tools/list", token=None, status=401)
     attempt = uuid.uuid4()
     name = f"memscope-analyst-{attempt.hex}"
     try:
         result = subprocess.run(
-            [driver, str(endpoint), image, str(attempt)],
+            [
+                driver,
+                str(endpoint),
+                image,
+                str(attempt),
+                SOURCE_ID,
+                allowed,
+                denied,
+            ],
             stdout=subprocess.PIPE,
             env={},
             check=True,
@@ -158,7 +185,7 @@ def verify_app_server(endpoint: Path, driver: Path, image: str) -> None:
             )
 
 
-def verify_bridge(endpoint: Path) -> None:
+def verify_bridge(endpoint: Path, allowed: WireObject) -> None:
     """Check the socket itself denies extra arguments and oversized frames."""
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(5)
@@ -166,8 +193,14 @@ def verify_bridge(endpoint: Path) -> None:
         with client.makefile("rb") as incoming:
             for ident, params in enumerate(
                 (
-                    {"name": "inspect_memory", "arguments": {}},
-                    {"name": "list_sources", "arguments": {"scope": "other"}},
+                    {
+                        "name": "search_memories",
+                        "arguments": {"query": "office"},
+                    },
+                    {
+                        "name": "inspect_evidence",
+                        "arguments": {**allowed, "scope": "other"},
+                    },
                 ),
                 start=1,
             ):
@@ -224,13 +257,21 @@ def main() -> None:
     try:
         verify_container(run, canary)
         endpoint = Path.cwd() / "analyst-journal.sock"
-        with bridge_at(endpoint):
-            verify_bridge(endpoint)
-            verify_app_server(endpoint, Path(sys.argv[2]), image)
+        observations = json.loads(FIXTURE.read_text())["events"][:2]
+        approved, denied = (event["event_id"] for event in observations)
+        request("events", token=INGEST_TOKEN, events=observations)
+        allowed = inspect_request(event_reference(SOURCE_ID, approved))[
+            "arguments"
+        ]
+        with bridge_at(endpoint, allowed):
+            verify_bridge(endpoint, allowed)
+            verify_app_server(
+                endpoint, Path(sys.argv[2]), image, (approved, denied)
+            )
     finally:
         canary.unlink()
     print(
-        "App Server accepted one authorized Journal read and denied an undeclared tool."
+        "App Server read one authorized event and denied another recorded event."
     )
 
 

@@ -85,7 +85,7 @@ def main() -> None:
         recall["observation"]["session_id"] != trace["session_id"]
         or run["session_id"] != trace["session_id"]
         or run["run_id"] != trace["run_id"]
-        or recall["observation"]["payload"].get("run_id") != run["run_id"]
+        or recall["observation"].get("run_id") != run["run_id"]
     ):
         raise SystemExit(
             "The recall and model result do not share the replay task and session."
@@ -103,10 +103,21 @@ def main() -> None:
         raise SystemExit(
             "The recalled version does not resolve to its original write."
         )
-    recorded_context = run["context"]
-    recorded_slot = (
-        recorded_context["retrieval"] if recorded_context is not None else None
+    requests = trace["model_requests"]
+    context_event_id = requests[0].get("context_event_id") if requests else None
+    recorded_context = next(
+        (
+            observation
+            for observation in run["contexts"]
+            if observation["event_id"] == context_event_id
+        ),
+        None,
     )
+    if recorded_context is None:
+        raise SystemExit(
+            "The initial model request has no matching Journal event."
+        )
+    recorded_slot = recorded_context["retrieval"]
     if recorded_slot is None or (
         recorded_slot["source_id"] != backend
         or recall["source_id"] != backend

@@ -2,7 +2,7 @@
 
 mod cli;
 mod deployment;
-mod fixture;
+mod spec_cli;
 mod transport;
 
 use std::process::ExitCode;

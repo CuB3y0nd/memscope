@@ -132,7 +132,7 @@ def test_tool_failure_receipt_reaches_the_next_request_once(
         )
     assert len(requests) == 2
     assert calls == ["exit 7"]
-    assert observed == ["Original context."]
+    assert observed == ["Original context.", "Original context."]
     [initial, followup] = trace.requests
     assert initial["memory_context"] == "Original context."
     assert initial["tool_results"] == []

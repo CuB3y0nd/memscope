@@ -28,6 +28,9 @@ pub struct Observation {
     pub event_id: String,
     /// Native session associated with the operation, when known.
     pub session_id: Option<String>,
+    /// Actual task propagated from the Target entry, when observed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
     /// Source-local identity of the observed native operation, when established.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operation_id: Option<String>,
@@ -81,9 +84,6 @@ pub enum ObservationEvent {
     },
     /// Results returned by one native search.
     Retrieval {
-        /// The task propagated from its execution boundary, when known.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        run_id: Option<String>,
         /// Query supplied to the native backend.
         query: String,
         /// Hits in their original returned order, including duplicates.
@@ -96,15 +96,13 @@ pub enum ObservationEvent {
     },
     /// Input observed at the application's task entry.
     TaskStarted {
-        /// Task identity within the Target execution scope.
-        run_id: String,
         /// Authorized input captured at entry, or its missing-evidence status.
         input: CapturedText,
     },
     /// Context observed in a serialized request sent by a task.
     ContextUse {
-        /// Task identity within the Target execution scope.
-        run_id: String,
+        /// Identity assigned at this actual model request boundary.
+        invocation_id: String,
         /// Exact context observed at the model client, when captured.
         fragment: Option<String>,
         /// Recall slot reported by the producer, pending Journal verification.
@@ -112,8 +110,6 @@ pub enum ObservationEvent {
     },
     /// Outcome and any output observed at the task termination boundary.
     TaskResult {
-        /// Task identity within the Target execution scope.
-        run_id: String,
         /// How the application observed the task end.
         outcome: TaskOutcome,
         /// Model identifier, when observed at the result boundary.
@@ -163,19 +159,6 @@ pub struct NativeRecordTimes {
     /// Native last modification time in ISO 8601 format with a UTC offset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<String>,
-}
-
-impl ObservationEvent {
-    /// Returns the task linked to an execution observation.
-    #[must_use]
-    pub fn execution_run_id(&self) -> Option<&str> {
-        match self {
-            Self::TaskStarted { run_id, .. }
-            | Self::ContextUse { run_id, .. }
-            | Self::TaskResult { run_id, .. } => Some(run_id),
-            _ => None,
-        }
-    }
 }
 
 /// The exact recall slot reported as the source of an observed fragment.

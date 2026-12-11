@@ -17,7 +17,7 @@ fn advertises_the_public_commands_and_binary_version() {
     assert!(output.stderr.is_empty());
     let help = String::from_utf8(output.stdout).expect("help text");
     assert!(help.contains("Usage: memscope"));
-    for command in ["serve", "memory", "snapshot", "native-write-scope"] {
+    for command in ["serve", "spec", "snapshot", "native-write-scope"] {
         assert!(help.contains(command));
     }
 
@@ -60,8 +60,55 @@ fn reports_missing_and_unknown_flags_on_standard_error() {
     assert!(missing.stdout.is_empty());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("--artifact-dir"));
 
-    let unknown = invoke(&["memory", "inspect", "--unknown"]);
+    let unknown = invoke(&["spec", "fmt", "--unknown"]);
     assert_eq!(unknown.status.code(), Some(2));
     assert!(unknown.stdout.is_empty());
     assert!(String::from_utf8_lossy(&unknown.stderr).contains("--unknown"));
+}
+
+#[test]
+fn formats_only_spec_files_and_check_never_writes() {
+    let directory = std::env::temp_dir().join(format!("memscope-fmt-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&directory).expect("create formatter fixture");
+    let file = directory.join("rule.mspec");
+    let other = directory.join("notes.txt");
+    let invalid = directory.join("z-invalid.mspec");
+    let source = "rule ok{on Retrieval as e;require true;}\n";
+    std::fs::write(&file, source).expect("write unformatted module");
+    std::fs::write(&other, "unrelated").expect("write non-module");
+    let directory_name = directory.to_str().expect("UTF-8 fixture path");
+    let check = invoke(&["spec", "fmt", "--check", directory_name]);
+    assert!(!check.status.success());
+    assert!(String::from_utf8_lossy(&check.stderr).contains("rule.mspec"));
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("read original"),
+        source
+    );
+
+    std::fs::write(&invalid, "rule invalid {").expect("write malformed module");
+    let failed = invoke(&["spec", "fmt", directory_name]);
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("z-invalid.mspec:1:"));
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("read original"),
+        source
+    );
+    std::fs::remove_file(invalid).expect("remove malformed fixture");
+
+    let written = invoke(&["spec", "fmt", directory_name]);
+    assert!(written.status.success());
+    assert!(
+        invoke(&["spec", "fmt", "--check", directory_name])
+            .status
+            .success()
+    );
+    assert_eq!(
+        std::fs::read_to_string(file).expect("read canonical module"),
+        "rule ok {\n    on Retrieval as e;\n\n    require true;\n}\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(other).expect("read unrelated file"),
+        "unrelated"
+    );
+    std::fs::remove_dir_all(directory).expect("remove formatter fixture");
 }

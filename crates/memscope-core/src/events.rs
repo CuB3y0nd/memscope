@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
 use crate::content::content_summaries;
-use crate::cursors::{Cursor, CursorScope, MAX_PAGE_SIZE, PageRequest};
+use crate::cursors::{Cursor, CursorScope, PageRequest};
 use crate::{ContentSummary, Error, Journal, authorize};
 
 const MAX_OPERATION_WRITES: u8 = 20;
@@ -84,28 +84,23 @@ pub struct EventPage {
 }
 
 impl Journal {
-    /// Reads up to 100 recent events, or an exact event when an ID is specified.
-    ///
-    /// Pass the Journal read credential. An exact reference names both the
-    /// registered source and its event ID. A missing or filtered event produces
-    /// an empty result. Enable `include_runs` to include task observations.
+    /// Resolve one exact event and its recorded field ownership.
     ///
     /// # Errors
-    /// Rejects an unauthorized caller and reports storage failure.
-    pub async fn events(
+    /// Rejects unauthorized callers and unknown references or reports storage failure.
+    pub async fn event(
         &self,
         token: &str,
-        reference: Option<(&str, &str)>,
-        include_runs: bool,
-    ) -> Result<Vec<JournalEvent>, Error> {
+        source: &str,
+        event_id: &str,
+    ) -> Result<JournalEvent, Error> {
         authorize(token, &self.read_token)?;
-        let (_, mut rows) = self
-            .read_events(reference, include_runs, None, i64::from(MAX_PAGE_SIZE))
+        let (_, rows) = self
+            .read_events(Some((source, event_id)), true, None, 1)
             .await?;
-        if let (Some((source, event)), Some((_, detail))) = (reference, rows.first_mut()) {
-            detail.contents = content_summaries(&self.pool, source, event).await?;
-        }
-        Ok(rows.into_iter().map(|(_, event)| event).collect())
+        let (_, mut event) = rows.into_iter().next().ok_or(Error::NotFound)?;
+        event.contents = content_summaries(&self.pool, source, event_id).await?;
+        Ok(event)
     }
 
     /// Opens or continues an event page at a fixed Journal position.

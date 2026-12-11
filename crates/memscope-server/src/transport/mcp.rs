@@ -9,15 +9,15 @@ use axum::http::{StatusCode, header, request::Parts};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use memscope_core::{Error, Journal};
-use memscope_protocol::MemorySearch;
+use memscope_protocol::{InspectEvidence, MemorySearch};
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
 use rmcp::model::CallToolResult;
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
 };
-use rmcp::{ErrorData, ServerHandler, schemars, tool, tool_handler, tool_router};
-use serde::{Deserialize, Serialize};
+use rmcp::{ErrorData, ServerHandler, tool, tool_handler, tool_router};
+use serde::Serialize;
 use serde_json::json;
 
 use super::bearer;
@@ -83,39 +83,6 @@ struct JournalTools {
     tool_router: Arc<ToolRouter<Self>>,
 }
 
-// MCP arguments address an immutable Journal version. Schemars includes the
-// field documentation in the published tool schema.
-#[derive(Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct InspectMemory {
-    /// Immutable Journal version identifier.
-    version_id: String,
-}
-
-/// Address a chunk by its parent event and evidence slot.
-#[derive(Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct ReadContent {
-    /// Registered source that reported the event.
-    source_id: String,
-    /// Immutable event whose field owns the content.
-    event_id: String,
-    /// Field name from the event's content summaries.
-    field: String,
-    /// Zero-based index of the stored chunk.
-    index: u32,
-}
-
-/// A task reference scoped to the Execution Hook source that recorded it.
-#[derive(Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct InspectRun {
-    /// Registered Execution Hook source identifier.
-    source_id: String,
-    /// Run identifier within that source.
-    run_id: String,
-}
-
 /// Forward the MCP middleware's credential so Core also authorizes each query.
 fn read_token(context: &RequestContext<RoleServer>) -> &str {
     context
@@ -129,13 +96,23 @@ fn read_token(context: &RequestContext<RoleServer>) -> &str {
 fn read_result(result: Result<impl Serialize, Error>) -> Result<CallToolResult, ErrorData> {
     match result {
         Ok(value) => serde_json::to_value(value)
-            .map(CallToolResult::structured)
+            .map(|value| {
+                let mut result = CallToolResult::success(Vec::new());
+                result.structured_content = Some(value);
+                result
+            })
             .map_err(|_| ErrorData::internal_error("journal_unavailable", None)),
         Err(Error::NotFound) => Ok(CallToolResult::structured_error(
             json!({"error": "not_found"}),
         )),
         Err(Error::Unauthorized) => Ok(CallToolResult::structured_error(
             json!({"error": "unauthorized"}),
+        )),
+        Err(Error::InvalidEvidenceRequest) => Ok(CallToolResult::structured_error(
+            json!({"error": "invalid_evidence_request"}),
+        )),
+        Err(Error::ContentBudgetExceeded) => Ok(CallToolResult::structured_error(
+            json!({"error": "content_budget_exceeded"}),
         )),
         Err(Error::InvalidSearchQuery) => Ok(CallToolResult::structured_error(
             json!({"error": "invalid_search_query"}),
@@ -149,25 +126,9 @@ fn read_result(result: Result<impl Serialize, Error>) -> Result<CallToolResult, 
 
 #[tool_router]
 impl JournalTools {
-    /// Read deployment source registrations under the Journal read grant.
-    #[tool(
-        description = "Read the current source identities and qualified observation boundaries.",
-        annotations(
-            read_only_hint = true,
-            destructive_hint = false,
-            open_world_hint = false
-        )
-    )]
-    fn list_sources(
-        &self,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        read_result(self.journal.registered_sources(read_token(&context)))
-    }
-
     /// Search the same observed versions as HTTP through the authorized Core query.
     #[tool(
-        description = "Search observed memory text in the Journal with a case-insensitive literal substring.",
+        description = "Find exact Journal references by case-insensitive literal text without returning their bodies.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -181,83 +142,28 @@ impl JournalTools {
     ) -> Result<CallToolResult, ErrorData> {
         read_result(
             self.journal
-                .search_versions(read_token(&context), &args.query)
+                .search_evidence(read_token(&context), &args.query)
                 .await,
         )
     }
 
-    /// Resolve the same immutable version as HTTP, forwarding the read credential to Core.
-    ///
-    /// Return structured Journal data on success and a tool error for a missing
-    /// version or rejected credential. Other failures return a generic MCP
-    /// internal error.
+    /// Inspect a scoped event, version, or run and expand only explicitly selected content.
     #[tool(
-        description = "Read an exact observed memory version and its capture event from the Journal.",
+        description = "Inspect an exact Journal reference. Returns metadata unless a supported content selection and byte budget are supplied.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
             open_world_hint = false
         )
     )]
-    async fn inspect_memory(
+    async fn inspect_evidence(
         &self,
-        Parameters(args): Parameters<InspectMemory>,
+        Parameters(args): Parameters<InspectEvidence>,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         read_result(
             self.journal
-                .version(read_token(&context), &args.version_id)
-                .await,
-        )
-    }
-
-    /// Return a bounded chunk belonging to an authorized parent event field.
-    #[tool(
-        description = "Read one ordered evidence chunk from a recorded event field.",
-        annotations(
-            read_only_hint = true,
-            destructive_hint = false,
-            open_world_hint = false
-        )
-    )]
-    async fn read_content(
-        &self,
-        Parameters(args): Parameters<ReadContent>,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let field = serde_json::from_value(json!(args.field))
-            .map_err(|_| ErrorData::invalid_params("unknown content field", None))?;
-        read_result(
-            self.journal
-                .content_chunk(
-                    read_token(&context),
-                    &args.source_id,
-                    &args.event_id,
-                    field,
-                    args.index,
-                )
-                .await,
-        )
-    }
-
-    /// Return the same recorded task evidence as HTTP for an authorized Run.
-    /// Core resolves the source and task together and retains missing evidence.
-    #[tool(
-        description = "Read a recorded task's start, ordered recalls, model context, and outcome.",
-        annotations(
-            read_only_hint = true,
-            destructive_hint = false,
-            open_world_hint = false
-        )
-    )]
-    async fn inspect_run(
-        &self,
-        Parameters(args): Parameters<InspectRun>,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        read_result(
-            self.journal
-                .run(read_token(&context), &args.source_id, &args.run_id)
+                .inspect_evidence(read_token(&context), args)
                 .await,
         )
     }

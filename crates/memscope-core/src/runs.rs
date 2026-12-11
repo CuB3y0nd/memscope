@@ -7,15 +7,16 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Row};
 
 use crate::content::content_summaries;
-use crate::cursors::{Cursor, CursorScope, MAX_PAGE_SIZE, PageRequest};
+use crate::cursors::{Cursor, CursorScope, PageRequest};
 use crate::{ContentSummary, Error, Journal, authorize};
 
 const MAX_RECALL_SEARCHES: u8 = 5;
+const MAX_CONTEXT_REQUESTS: u8 = 8;
 
 /// The recorded evidence for one task within a registered source.
 #[derive(Serialize)]
 pub struct RunEvidence {
-    /// Registered source that reported these observations.
+    /// Registered Execution Hook paired with the task's Backend Adapter.
     pub source_id: String,
     /// Stable task identity within the source.
     pub run_id: String,
@@ -23,8 +24,10 @@ pub struct RunEvidence {
     pub session_id: String,
     /// Task entry evidence, if delivered.
     pub start: Option<RunStart>,
-    /// Captured model request evidence, if delivered.
-    pub context: Option<RunContext>,
+    /// Most recent observed model requests in ascending Journal receipt order.
+    pub contexts: Vec<RunContext>,
+    /// Older observed model requests exist outside this result.
+    pub contexts_truncated: bool,
     /// Captured task termination, if delivered.
     pub result: Option<RunResult>,
     /// Bounded backend search evidence in the exact task and session.
@@ -81,6 +84,8 @@ pub struct RunStart {
 pub struct RunContext {
     /// Immutable event that captured the fragment.
     pub event_id: String,
+    /// Actual model invocation identified by the Execution Hook.
+    pub invocation_id: String,
     /// Exact fragment, when available.
     pub fragment: Option<String>,
     /// Verified link to the original recall slot, when resolvable.
@@ -166,29 +171,45 @@ impl Journal {
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .execute(&mut *snapshot)
             .await?;
+        let session_id =
+            sqlx::query_scalar("SELECT session_id FROM run_bindings WHERE run_id = $1")
+                .bind(id)
+                .fetch_optional(&mut *snapshot)
+                .await?
+                .ok_or(Error::NotFound)?;
         let rows = sqlx::query(
-            r"SELECT e.observation, e.observation ->> 'session_id' AS session_id,
+            r"WITH run_events AS (
+                  SELECT source_id, event_id, position, observation FROM journal_events
+                   WHERE source_id = $1 AND run_id = $2
+                     AND observation #>> '{payload,kind}' IN ('task_started', 'task_result')
+                  UNION ALL
+                  (SELECT source_id, event_id, position, observation FROM journal_events
+                   WHERE source_id = $1 AND run_id = $2
+                     AND observation #>> '{payload,kind}' = 'context_use'
+                   ORDER BY position DESC LIMIT $3)
+              )
+              SELECT e.observation,
                      recall.retrieval_source_id, recall.retrieval_event_id,
                      recall.recall_position, recall.version_id
-                FROM journal_events e
+                FROM run_events e
                 LEFT JOIN verified_context_recalls recall
                   ON recall.source_id = e.source_id
                  AND recall.context_event_id = e.event_id
-               WHERE e.source_id = $1 AND e.run_id = $2
-                 AND e.observation #>> '{payload,kind}' IN ('task_started', 'context_use', 'task_result')",
+               ORDER BY e.position DESC",
         )
         .bind(source)
         .bind(id)
+        .bind(i64::from(MAX_CONTEXT_REQUESTS) + 1)
         .fetch_all(&mut *snapshot)
         .await?;
 
-        let first = rows.first().ok_or(Error::NotFound)?;
         let mut evidence = RunEvidence {
             source_id: source.to_owned(),
             run_id: id.to_owned(),
-            session_id: first.try_get("session_id")?,
+            session_id,
             start: None,
-            context: None,
+            contexts: Vec::new(),
+            contexts_truncated: false,
             result: None,
             recalls: RunRecalls::default(),
         };
@@ -207,7 +228,15 @@ impl Journal {
                         authentication,
                     });
                 }
-                ObservationEvent::ContextUse { fragment, .. } => {
+                ObservationEvent::ContextUse {
+                    invocation_id,
+                    fragment,
+                    ..
+                } => {
+                    if evidence.contexts.len() == usize::from(MAX_CONTEXT_REQUESTS) {
+                        evidence.contexts_truncated = true;
+                        continue;
+                    }
                     let retrieval_source: Option<String> = row.try_get("retrieval_source_id")?;
                     let retrieval = if let Some(source_id) = retrieval_source {
                         Some(VerifiedRecall {
@@ -219,9 +248,10 @@ impl Journal {
                     } else {
                         None
                     };
-                    evidence.context = Some(RunContext {
+                    evidence.contexts.push(RunContext {
                         contents: content_summaries(&mut *snapshot, source, &event_id).await?,
                         event_id,
+                        invocation_id,
                         fragment,
                         retrieval,
                     });
@@ -243,6 +273,7 @@ impl Journal {
                 _ => {}
             }
         }
+        evidence.contexts.reverse();
         evidence.recalls = read_run_recalls(
             &mut snapshot,
             &self.sources.backend.id,
@@ -252,18 +283,6 @@ impl Journal {
         .await?;
         snapshot.commit().await?;
         Ok(evidence)
-    }
-
-    /// Reads up to 100 verified uses of the exact historical version in receipt order, newest first.
-    ///
-    /// # Errors
-    /// Rejects unauthorized or unknown versions and reports storage failure.
-    pub async fn memory_uses(&self, token: &str, id: &str) -> Result<Vec<MemoryUse>, Error> {
-        authorize(token, &self.read_token)?;
-        let (_, rows) = self
-            .read_memory_uses(id, None, i64::from(MAX_PAGE_SIZE))
-            .await?;
-        Ok(rows.into_iter().map(|(_, item)| item).collect())
     }
 
     /// Opens a fixed historical page or continues a previous page of verified memory uses.
@@ -358,6 +377,35 @@ impl Journal {
         }
         Ok((through, uses))
     }
+}
+
+/// Establish or check the session shared by both registered capture sources.
+///
+/// The caller holds the Journal append lock for this transaction, so another
+/// append cannot establish a different binding between the lookup and insert.
+pub(crate) async fn bind_run(
+    transaction: &mut PgConnection,
+    run_id: &str,
+    session_id: &str,
+) -> Result<(), Error> {
+    let existing: Option<String> =
+        sqlx::query_scalar("SELECT session_id FROM run_bindings WHERE run_id = $1")
+            .bind(run_id)
+            .fetch_optional(&mut *transaction)
+            .await?;
+    if let Some(bound) = existing {
+        return if bound == session_id {
+            Ok(())
+        } else {
+            Err(Error::Conflict)
+        };
+    }
+    sqlx::query("INSERT INTO run_bindings (run_id, session_id) VALUES ($1, $2)")
+        .bind(run_id)
+        .bind(session_id)
+        .execute(transaction)
+        .await?;
+    Ok(())
 }
 
 /// Read only matching backend searches and verify each slot against its original write.

@@ -27,6 +27,20 @@ This page records what the development preview has verified and what remains for
 
 The HaluMem replay and the two reduced STALE probes are development evidence. Their observations support investigation, and the formal cohort still requires frozen independent expectations, recorded coverage and outcome evaluation. [Model feasibility](mem0-feasibility.md) · [Benchmark evaluation](benchmark-evaluation.md)
 
+The rewritten Workspace replay used the pinned HaluMem history and the current source build on real Mem0, Qdrant, SQLite, and Ollama. The Journal accepted 15 observations. The recorded invocation and actual recall resolved to the precise submitted memory version and original write. The observed terminal outcome was completed. This confirms the capture and query path for the tested task. Independent evaluation of task correctness is separate. [Run a local case](../examples/reference-agent/README.md#run-a-case)
+
+## Current implementation boundaries
+
+| Area | Implementation and remaining release work |
+| --- | --- |
+| Observation and Journal | A run uses one envelope identity with its session bound across the configured Backend Adapter and Execution Hook. Distinct submitted requests have invocation identities. Verify the rest of the nine-event contract, source/producer/epoch coverage, multi-Target authorization, native generations and generated cross-language schemas in #41 and #19. |
+| Evidence queries | Workspace, HTTP and current MCP queries read the Journal. Event and memory-use collections have one paged HTTP path each. Exact event reads are independent of the page filter. Typed reference expansion, bounded comparison and version history remain in #4, #37 and #39. |
+| Workspace | Workspace and Setup replace the separate preview pages. Observations, exact evidence, and recorded usage are available with a local same-origin session. The browser reloads durable evidence after an update and drops its session cache after revocation. Real Findings and Verification depend on independent checks, experiments and authorized application. |
+| MemSpec and independent evaluation | The current implementation has benchmark evidence review utilities. The published language, approved independent facts, independent semantic results and derived Findings require the implementation and acceptance tracked in #5 and #42–#43. |
+| Cold native state | The filesystem control verified sealed artifacts, physical reflink and ordinary copy using stopped Qdrant/SQLite and actual Mem0 state. Complete approved artifact registration, workload admission, Worker execution, scoped evidence closure and native repair remain in #6–#8 and #44. [Cold copy procedure](runner-isolation.md#check-cold-native-storage) |
+| Analyst | The isolated Codex transport is in Core. The offline preflight proves restricted Journal access and cleanup. A real authenticated model turn, provider egress, hard accounting and durable recovery remain in #9. [Offline runtime](analyst-runtime.md) |
+| External evaluation and release | The structural MemTraceBench graph preflight is evidence for that graph. Original-trace localization, formal cohorts, privacy recovery, non-interference, performance and release claims require their separate acceptance. [Release criteria](roadmap.md#release-criteria) |
+
 ## Locked dependencies and roles
 
 | Area | Verified implementation or future gate |

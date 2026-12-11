@@ -16,7 +16,7 @@ from transport.http import (
     request,
 )
 
-from cases.queries.mcp import rpc
+from cases.queries.mcp import event_reference, inspect_request, rpc
 
 
 def attachment(
@@ -46,13 +46,18 @@ def attachment(
     return manifest, chunks
 
 
-def event(payload: WireObject, session: str) -> WireObject:
+def event(
+    payload: WireObject, session: str, *, run_id: str | None = None
+) -> WireObject:
     """Assign a stable source-local ID to evidence from one task session."""
-    return {
+    observation = {
         "event_id": str(uuid.uuid4()),
         "session_id": session,
         "payload": payload,
     }
+    if run_id is not None:
+        observation["run_id"] = run_id
+    return observation
 
 
 def content_path(source: str, manifest: WireObject, index: int) -> str:
@@ -89,11 +94,12 @@ def verify_sdk() -> None:
     )
     assert context_id is not None and result_id is not None
     run = request(f"runs/{EXECUTION_SOURCE}/{capture.run_id}", token=READ_TOKEN)
+    [context] = run["contexts"]
     for section, event_id, field, expected in (
-        ("context", context_id, "model_context", text),
-        ("result", result_id, "task_output", output),
+        (context, context_id, "model_context", text),
+        (run["result"], result_id, "task_output", output),
     ):
-        [summary] = run[section]["contents"]
+        [summary] = section["contents"]
         assert summary["status"] == "available"
         assert summary["field"] == field
         manifest = {
@@ -138,12 +144,12 @@ def main() -> None:
     result = event(
         {
             "kind": "task_result",
-            "run_id": run_id,
             "outcome": "completed",
             "model": None,
             "output": None,
         },
         session,
+        run_id=run_id,
     )
     output = json.dumps({"answer": "證拠🙂" * 7600}, ensure_ascii=False)
     assert len(output.encode()) > 64 * 1024
@@ -153,11 +159,12 @@ def main() -> None:
     context = event(
         {
             "kind": "context_use",
-            "run_id": run_id,
+            "invocation_id": str(uuid.uuid4()),
             "fragment": None,
             "retrieval": None,
         },
         session,
+        run_id=run_id,
     )
     context_text = "observed context 🌱\n" * 800
     context_manifest, context_chunks = attachment(
@@ -206,28 +213,40 @@ def main() -> None:
         token=EXECUTION_TOKEN,
         contents=[{**context_tail, "text": changed}],
     )
-    context_summary = request(run_path, token=READ_TOKEN)["context"][
+    context_summary = request(run_path, token=READ_TOKEN)["contexts"][0][
         "contents"
     ][0]
     assert context_summary["status"] == "partial"
     assert context_summary["received"] == len(context_chunks) - 1
     request("events", token=EXECUTION_TOKEN, contents=[context_tail])
     run = request(run_path, token=READ_TOKEN)
-    assert run["context"]["contents"][0]["status"] == "available"
+    assert run["contexts"][0]["contents"][0]["status"] == "available"
     assert run["result"]["contents"][0]["status"] == "available"
     assert read_all(EXECUTION_SOURCE, result_manifest) == output
     assert read_all(EXECUTION_SOURCE, context_manifest) == context_text
-    arguments = {
-        "source_id": EXECUTION_SOURCE,
-        "event_id": result["event_id"],
+    reference = event_reference(EXECUTION_SOURCE, result["event_id"])
+    section = {
+        "kind": "event_content",
         "field": "task_output",
         "index": 0,
+        "maximum_bytes": 8192,
     }
-    call = {"name": "read_content", "arguments": arguments}
-    observed = rpc("tools/call", call)["result"]
-    assert observed["structuredContent"] == request(
+    call = inspect_request(reference, section)
+    observed = rpc("tools/call", call)["result"]["structuredContent"]
+    observed_chunk = request(
         content_path(EXECUTION_SOURCE, result_manifest, 0), token=READ_TOKEN
     )
+    assert observed == {
+        "kind": "event_content",
+        "reference": reference["reference"],
+        "field": "task_output",
+        **observed_chunk,
+    }
+    denied = rpc(
+        "tools/call",
+        inspect_request(reference, {**section, "maximum_bytes": 1}),
+    )["result"]
+    assert denied["structuredContent"] == {"error": "content_budget_exceeded"}
     rpc("tools/call", call, token=EXECUTION_TOKEN, status=401)
     for token in (None, INGEST_TOKEN, EXECUTION_TOKEN):
         request(

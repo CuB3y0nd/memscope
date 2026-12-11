@@ -41,14 +41,14 @@ By default, the launcher generates a fresh PostgreSQL password, separate ingest 
 
 The replay uses available source session dates for extraction. The answer model gets a question date only when the dataset supplies one. Native record timestamps reflect when Mem0 writes each record. [Historical date compatibility](../../docs/mem0-feasibility.md#retire-the-historical-date-workaround-after-qualification)
 
-1. Open the address and enter the read token printed in the terminal. The workbench remembers an accepted token across reloads of that tab. If the Journal rejects it, enter the token for the running replay. The default address is [http://127.0.0.1:5700](http://127.0.0.1:5700).
-2. Under **Timeline**, select **Task started** to open Run Inspector. Under **Recorded task input**, confirm the original benchmark question. Select **Open task start event**, **Open context event**, or **Open task result event** to inspect the original observation.
-3. Select **Open recall** to see the native results in order. The Target sends the first returned hit to the model. Select **View memory** to inspect its historical text, original write, and recorded use.
+1. Open [Workspace](http://127.0.0.1:5700/workspace), enter the printed **Journal read token**, and select **Open Workspace**.
+2. Open **Evidence**, select **Task result recorded** under **Recorded activity**, and choose **Open run** in the Inspector. Inspect the recorded task input, native recall, submitted model context, and result.
+3. In **Submitted model context**, select **Open submitted version** when the Journal verified its exact reference. The pinned replay sends the first returned hit. **Evidence lookup** also searches recorded memory or opens a known reference.
 4. Press Ctrl+C in the launcher terminal to remove the temporary services and data. Ollama keeps the downloaded models.
 
-Use **Memory extraction** in Timeline to inspect the captured input sections, extraction response, and confirmed versions from the same operation. You can return to this detail from a version's original write event. [Extraction evidence](../../docs/mem0-capture.md#interpret-the-recent-message-window)
+In **Recorded activity**, open **Memory extraction** to inspect available extraction evidence for the original operation. [Extraction evidence](../../docs/mem0-capture.md#interpret-the-recent-message-window)
 
-Run Inspector displays **Completed**, **Failed**, or **Cancelled** when the Journal receives a terminal observation. A completed replay can still produce an incorrect answer. When the task process stops before it can report, the Inspector shows an unknown outcome for any recorded run context.
+The run view shows the outcome the Journal received. Verify answer quality against the independent expectation. An interrupted replay can leave the outcome unknown.
 
 To retain evidence in the checkout, add `--trace-output TRACE_JSON` and `--evaluation-output EVALUATOR_DIR` with new destinations under `benchmarks/results/`. [Independent review](../../benchmarks/README.md#prepare-a-split-or-run-a-task)
 
@@ -80,7 +80,7 @@ This profile exercises the local isolated tool boundary. The launcher starts a s
 
 The Worker allows up to three commands per Run, with a 12-second deadline and 4 KiB each for standard output and standard error. Docker limits the shell container to one CPU, 256 MiB of memory, and 64 processes. The launcher confirms container removal before leaving the Workbench open for review. This container isolation uses the host Linux kernel. [Docker rootless mode](https://docs.docker.com/engine/security/rootless/) · [Docker network isolation](https://docs.docker.com/engine/network/drivers/none/)
 
-Command results are available in the private trace alongside the selected fields in subsequent Ollama requests. The preview Journal exposes the initial model context and final answer. Later model requests and the tool receipts remain in the private trace.
+The Journal shows the authorized memory fragment from each observed Ollama request and the final answer. A separate invocation identity distinguishes successive requests with identical memory. The private trace contains tool receipts and links each recorded request to its Journal event when capture was admitted.
 
 ## Verify a saved trace
 

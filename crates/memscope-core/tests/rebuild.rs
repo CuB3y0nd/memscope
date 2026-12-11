@@ -98,25 +98,28 @@ async fn record_history(journal: &Journal) {
 
     let mut second_use = context.clone();
     second_use["event_id"] = json!(fixture_id(3));
-    second_use["payload"]["run_id"] = json!(fixture_id(4));
+    second_use["run_id"] = json!(fixture_id(4));
+    second_use["payload"]["invocation_id"] = json!(fixture_id(18));
     second_use["payload"]["retrieval"]["event_id"] = json!(fixture_id(11));
     let mut second_recall = recall.clone();
     second_recall["event_id"] = json!(fixture_id(11));
-    second_recall["payload"]["run_id"] = json!(fixture_id(4));
+    second_recall["run_id"] = json!(fixture_id(4));
     let mut wrong_session = context.clone();
     wrong_session["event_id"] = json!(fixture_id(5));
     wrong_session["session_id"] = json!("another-session");
-    wrong_session["payload"]["run_id"] = json!(fixture_id(6));
+    wrong_session["run_id"] = json!(fixture_id(6));
+    wrong_session["payload"]["invocation_id"] = json!(fixture_id(19));
     wrong_session["payload"]["retrieval"]["event_id"] = json!(fixture_id(12));
     let mut mismatched_recall = recall.clone();
     mismatched_recall["event_id"] = json!(fixture_id(12));
-    mismatched_recall["payload"]["run_id"] = json!(fixture_id(6));
+    mismatched_recall["run_id"] = json!(fixture_id(17));
     let mut pending = context;
     pending["event_id"] = json!(fixture_id(7));
-    pending["payload"]["run_id"] = json!(fixture_id(8));
+    pending["run_id"] = json!(fixture_id(8));
+    pending["payload"]["invocation_id"] = json!(fixture_id(20));
     pending["payload"]["retrieval"]["event_id"] = json!(fixture_id(9));
     recall["event_id"] = json!(fixture_id(9));
-    recall["payload"]["run_id"] = json!(fixture_id(8));
+    recall["run_id"] = json!(fixture_id(8));
     recall["payload"]["hits"][0]["mutation_event_id"] = json!(fixture_id(10));
     append(
         journal,
@@ -134,21 +137,35 @@ async fn record_history(journal: &Journal) {
 
 async fn captured_version_id(journal: &Journal, event_id: &str) -> String {
     journal
-        .events(READ, Some((SOURCE, event_id)), false)
+        .event(READ, SOURCE, event_id)
         .await
         .expect("read capture event")
-        .into_iter()
-        .next()
-        .and_then(|event| event.observed_version_id)
+        .observed_version_id
         .expect("the Journal resolved the capture's version")
 }
 
 async fn history(journal: &Journal, basic_id: &str) -> Value {
-    let versions = journal.versions(READ).await.expect("read versions");
     let events = journal
-        .events(READ, None, true)
+        .event_page(READ, true, Some(100), None)
         .await
-        .expect("read Timeline");
+        .expect("read retained activity");
+    assert!(
+        events.next_cursor.is_none(),
+        "rebuild fixture must fit one page"
+    );
+    let events = events.events;
+    let mut versions = Vec::new();
+    for id in events
+        .iter()
+        .filter_map(|event| event.observed_version_id.as_deref())
+    {
+        versions.push(
+            journal
+                .version(READ, id)
+                .await
+                .expect("read retained version"),
+        );
+    }
     let first_events = journal
         .event_page(READ, true, Some(3), None)
         .await
@@ -163,7 +180,7 @@ async fn history(journal: &Journal, basic_id: &str) -> Value {
         .await
         .expect("read earlier version");
     let recall = journal
-        .events(READ, Some((SOURCE, RECALL)), false)
+        .event(READ, SOURCE, RECALL)
         .await
         .expect("read original recall");
     let original = journal
@@ -179,9 +196,10 @@ async fn history(journal: &Journal, basic_id: &str) -> Value {
         .await
         .expect("read pending version");
     let uses = journal
-        .memory_uses(READ, basic_id)
+        .memory_use_page(READ, basic_id, Some(100), None)
         .await
-        .expect("read earlier version uses");
+        .expect("read earlier version uses")
+        .uses;
     let observed_head = journal
         .observed_head(READ, basic_id)
         .await
@@ -257,13 +275,6 @@ async fn reconstructs_historical_versions_and_verified_uses(pool: PgPool) {
         .expect("migrate");
     discard_projection(&pool).await;
     rebuild_projection(&pool).await;
-    assert!(
-        journal
-            .versions(READ)
-            .await
-            .expect("read empty version index")
-            .is_empty()
-    );
     assert_eq!(
         journal
             .event_page(READ, true, None, None)
@@ -302,24 +313,27 @@ async fn reconstructs_historical_versions_and_verified_uses(pool: PgPool) {
         "The deployment uses the west region."
     );
     assert_eq!(
-        expected["recall"][0]["recall_versions"],
+        expected["recall"]["recall_versions"],
         json!([earlier, null, earlier])
     );
     assert_eq!(
-        expected["original"]["context"]["retrieval"]["version_id"],
+        expected["original"]["contexts"][0]["retrieval"]["version_id"],
         earlier
     );
     assert_eq!(expected["original"]["result"]["output"]["region"], "west");
     assert_eq!(expected["uses"][0]["run_id"], fixture_id(4));
     assert_eq!(expected["uses"][1]["run_id"], ORIGINAL_RUN);
     assert_eq!(expected["uses"].as_array().expect("uses").len(), 2);
-    assert_eq!(expected["rejected"]["context"]["retrieval"], Value::Null);
     assert_eq!(
-        expected["pending"]["context"]["retrieval"]["event_id"],
+        expected["rejected"]["contexts"][0]["retrieval"],
+        Value::Null
+    );
+    assert_eq!(
+        expected["pending"]["contexts"][0]["retrieval"]["event_id"],
         fixture_id(9)
     );
     assert_eq!(
-        expected["pending"]["context"]["retrieval"]["version_id"],
+        expected["pending"]["contexts"][0]["retrieval"]["version_id"],
         Value::Null
     );
 
@@ -342,14 +356,15 @@ async fn reconstructs_historical_versions_and_verified_uses(pool: PgPool) {
         for version in [&later, &same_text] {
             assert!(
                 journal
-                    .memory_uses(READ, version)
+                    .memory_use_page(READ, version, None, None)
                     .await
                     .expect("unused version")
+                    .uses
                     .is_empty()
             );
         }
         assert!(matches!(
-            journal.memory_uses(INGEST, &earlier).await,
+            journal.memory_use_page(INGEST, &earlier, None, None).await,
             Err(Error::Unauthorized)
         ));
         assert!(matches!(

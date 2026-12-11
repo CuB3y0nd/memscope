@@ -18,13 +18,22 @@ CREATE TABLE journal_sources (
         OR (kind = 'execution' AND authentication_issuer IS NOT NULL AND authentication_method IS NOT NULL))
 );
 
+-- A database is provisioned for one Target and one execution scope. Both
+-- registered sources use the session established by the first observed event.
+CREATE TABLE run_bindings (
+    run_id text PRIMARY KEY,
+    session_id text NOT NULL CHECK (session_id <> ''),
+    UNIQUE (run_id, session_id)
+);
+
 CREATE TABLE journal_events (
     position bigint PRIMARY KEY,
     source_id text NOT NULL REFERENCES journal_sources (source_id),
     event_id text NOT NULL,
     observation jsonb NOT NULL,
     observed_version_id text,
-    run_id text GENERATED ALWAYS AS (observation #>> '{payload,run_id}') STORED,
+    run_id text GENERATED ALWAYS AS (observation ->> 'run_id') STORED,
+    session_id text GENERATED ALWAYS AS (observation ->> 'session_id') STORED,
     operation_id text GENERATED ALWAYS AS (observation ->> 'operation_id') STORED,
     received_at timestamptz NOT NULL DEFAULT now(),
     CHECK ((observed_version_id IS NOT NULL) = (
@@ -32,12 +41,26 @@ CREATE TABLE journal_events (
         OR (observation #>> '{payload,kind}' = 'mutation'
             AND COALESCE(observation #>> '{payload,change}', 'write') = 'write')
     )),
-    UNIQUE (source_id, event_id)
+    UNIQUE (source_id, event_id),
+    FOREIGN KEY (run_id, session_id) REFERENCES run_bindings (run_id, session_id),
+    CHECK (run_id IS NULL OR session_id IS NOT NULL),
+    CHECK (observation #>> '{payload,kind}' NOT IN ('task_started', 'context_use', 'task_result')
+        OR run_id IS NOT NULL),
+    CHECK (observation #>> '{payload,kind}' <> 'context_use'
+        OR observation #>> '{payload,invocation_id}' IS NOT NULL)
 );
 
-CREATE UNIQUE INDEX journal_run_observation
+CREATE UNIQUE INDEX journal_run_boundaries
     ON journal_events (source_id, run_id, (observation #>> '{payload,kind}'))
-    WHERE observation #>> '{payload,kind}' IN ('task_started', 'context_use', 'task_result');
+    WHERE observation #>> '{payload,kind}' IN ('task_started', 'task_result');
+
+CREATE UNIQUE INDEX journal_run_invocations
+    ON journal_events (source_id, (observation #>> '{payload,invocation_id}'))
+    WHERE observation #>> '{payload,kind}' = 'context_use';
+
+CREATE INDEX journal_run_contexts
+    ON journal_events (source_id, run_id, position DESC)
+    WHERE observation #>> '{payload,kind}' = 'context_use';
 
 CREATE INDEX journal_recall_searches_by_run
     ON journal_events (source_id, run_id, (observation ->> 'session_id'), position DESC)

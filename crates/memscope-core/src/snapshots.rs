@@ -209,6 +209,7 @@ pub async fn import_snapshot(
     let event = Observation {
         event_id: manifest.event_id,
         session_id: None,
+        run_id: None,
         operation_id: None,
         authentication: None,
         payload: ObservationEvent::StateObserved {

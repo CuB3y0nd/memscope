@@ -63,9 +63,8 @@ def _assert_snapshot_is_not_a_write(
     )["events"]
     recall["event_id"] = str(uuid.uuid4())
     context["event_id"] = str(uuid.uuid4())
-    recall["payload"]["run_id"] = context["payload"]["run_id"] = str(
-        uuid.uuid4()
-    )
+    context["payload"]["invocation_id"] = str(uuid.uuid4())
+    recall["run_id"] = context["run_id"] = str(uuid.uuid4())
     context["payload"]["fragment"] = observation["payload"]["text"]
     context["payload"]["retrieval"].update(
         event_id=recall["event_id"],
@@ -85,11 +84,14 @@ def _assert_snapshot_is_not_a_write(
     )
     assert recorded["recall_versions"] == [None]
     run = request(
-        f"runs/{EXECUTION_SOURCE}/{context['payload']['run_id']}",
+        f"runs/{EXECUTION_SOURCE}/{context['run_id']}",
         token=READ_TOKEN,
     )
-    assert run["context"]["retrieval"]["version_id"] is None
-    assert request(f"memory-versions/{version}/uses", token=READ_TOKEN) == []
+    assert run["contexts"][0]["retrieval"]["version_id"] is None
+    assert (
+        request(f"memory-versions/{version}/uses", token=READ_TOKEN)["uses"]
+        == []
+    )
 
 
 def snapshots() -> None:
@@ -103,7 +105,7 @@ def snapshots() -> None:
     write["payload"].update(native_id=native["native_id"], text=native["text"])
     submit([write])
     old = captured_version(write["event_id"])
-    page = request("events/page?limit=1", token=READ_TOKEN)
+    page = request("events?limit=1", token=READ_TOKEN)
     native["snapshot"].update(
         through=page["through"],
         through_event={"source_id": SOURCE_ID, "event_id": write["event_id"]},
@@ -210,7 +212,7 @@ def snapshots() -> None:
         assert version not in {entry["version_id"] for entry in historical}
 
         # Leave an independent multi-file snapshot for the browser check.
-        current = request("events/page?limit=1", token=READ_TOKEN)
+        current = request("events?limit=1", token=READ_TOKEN)
         (directory / "index.metadata").write_bytes(b"extra")
         multi = copy.deepcopy(manifest)
         multi.update(event_id=VISIBLE_EVENT, native_id="snapshot-browser")

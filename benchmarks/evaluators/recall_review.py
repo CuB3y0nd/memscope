@@ -29,7 +29,7 @@ def _events(
             gap = True
         if (
             event["session_id"] != session
-            or payload.get("run_id") != trace["run_id"]
+            or event.get("run_id") != trace["run_id"]
         ):
             continue
         if source == backend and kind == "retrieval":
@@ -55,6 +55,7 @@ def _submitted_position(
         return None
     request = record(requests[0])
     payload = record(context_event["payload"])
+    invocation = payload.get("invocation_id")
     fragment = context["fragment"]
     verified = context.get("retrieval")
     claimed = payload.get("retrieval")
@@ -64,7 +65,11 @@ def _submitted_position(
         or fragment != payload["fragment"]
         or request.get("memory_context") != fragment
         or request.get("tool_results") != []
+        or request.get("context_event_id") != context_event["event_id"]
         or context["event_id"] != context_event["event_id"]
+        or not isinstance(invocation, str)
+        or not invocation
+        or context.get("invocation_id") != invocation
         or not isinstance(verified, dict)
         or not isinstance(claimed, dict)
     ):
@@ -189,21 +194,27 @@ def review_recall(
             "reason": "At least one reviewed candidate has no version in the recorded recall.",
         }
 
-    context = record(journal["run"])["context"]
+    run = record(journal["run"])
+    observed_contexts = items(run["contexts"])
+    context = (
+        record(observed_contexts[0])
+        if len(observed_contexts) == 1 and not run["contexts_truncated"]
+        else None
+    )
     submitted = (
         _submitted_position(
-            trace.get("model_requests"), record(context), contexts[0], recall
+            trace.get("model_requests"), context, contexts[0], recall
         )
         if context is not None and len(contexts) == 1
         else None
     )
-    if submitted is None:
+    if context is None or submitted is None:
         return {
             **output,
             "reason": "The submitted fragment or its recall origin is unverified.",
         }
     output.update(
-        context_event_id=record(context)["event_id"],
+        context_event_id=context["event_id"],
         execution_source_id=trace["execution_source_id"],
         submitted_recall_position=submitted,
     )

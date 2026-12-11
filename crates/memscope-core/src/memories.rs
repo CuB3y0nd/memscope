@@ -84,25 +84,6 @@ pub struct ObservedVersion {
 }
 
 impl Journal {
-    /// Reads the 100 most recently observed versions.
-    ///
-    /// # Errors
-    /// Rejects an unauthorized caller and reports storage failure.
-    pub async fn versions(&self, token: &str) -> Result<Vec<ObservedVersion>, Error> {
-        self.authorize_read(token)?;
-        Ok(sqlx::query_as(
-            "SELECT v.source_id, v.version_id, v.native_id, v.body AS text, e.event_id AS captured_by,
-                    e.observation #> '{payload,native_times}' AS native_times,
-                    NULL::text AS previous_version_id
-             FROM memory_versions v
-             JOIN journal_events e ON e.position = v.position AND e.source_id = v.source_id
-             WHERE v.source_id = $1 ORDER BY v.position DESC LIMIT 100",
-        )
-        .bind(&self.sources.backend.id)
-        .fetch_all(&self.pool)
-        .await?)
-    }
-
     /// Resolves one exact historical version from the local source.
     ///
     /// Use the Journal-assigned version ID. The result preserves the original

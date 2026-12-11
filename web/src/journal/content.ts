@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { JournalReader } from "./client";
+import { readJournal } from "./client";
 import { journalPosition } from "./schema";
 
 const partNumber = z.int().min(0).max(0xffff_ffff);
@@ -36,28 +36,22 @@ export const contentSummaries = z
       new Set(values.map(({ field }) => field)).size === values.length,
   );
 
-/** The authorized observation that owns the requested content. */
-export type ContentScope = {
-  source: string;
-  event: string;
-  read: JournalReader;
-  summaries: ContentSummary[] | undefined;
-};
+/** A bounded part of a field, authorized through the owning event. */
+export const contentPart = z.object({
+  index: partNumber,
+  text: z.string().max(8192),
+});
 
-const chunk = z.object({ index: partNumber, text: z.string().max(8192) });
-
-/**
- * Read one original UTF-8 part through its observation and field.
- * The caller cancels the request when the current part is replaced.
- */
+/** Retrieve a particular captured part and reject any mismatched part receipt. */
 export async function readContentPart(
-  { event, read, source }: Pick<ContentScope, "event" | "read" | "source">,
+  source: string,
+  event: string,
   field: ContentSummary["field"],
   index: number,
   signal: AbortSignal,
 ): Promise<string> {
   const path = `events/${encodeURIComponent(source)}/${encodeURIComponent(event)}/content/${field}/${index.toString(10)}`;
-  const part = chunk.parse(await read(path, signal));
+  const part = await readJournal(path, contentPart, signal);
   if (part.index !== index)
     throw new Error("The Journal returned the wrong part.");
   return part.text;

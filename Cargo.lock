@@ -972,17 +972,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
-name = "memscope-analyst"
-version = "0.0.1"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror",
- "tokio",
- "uuid",
-]
-
-[[package]]
 name = "memscope-core"
 version = "0.0.1"
 dependencies = [
@@ -997,6 +986,7 @@ dependencies = [
  "sqlx",
  "subtle",
  "thiserror",
+ "tokio",
  "uuid",
 ]
 
@@ -1015,13 +1005,24 @@ version = "0.0.1"
 dependencies = [
  "axum",
  "clap",
+ "futures-util",
  "memscope-core",
  "memscope-protocol",
+ "memscope-spec",
  "rmcp",
  "serde",
  "serde_json",
+ "subtle",
  "tokio",
  "tower-http",
+ "uuid",
+]
+
+[[package]]
+name = "memscope-spec"
+version = "0.0.1"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
@@ -1983,6 +1984,7 @@ checksum = "4a0e2d11620c50695fe12bbbfde96b3477fe606e7284c22d505c12ce51214514"
 dependencies = [
  "getrandom",
  "js-sys",
+ "serde_core",
  "wasm-bindgen",
 ]
 

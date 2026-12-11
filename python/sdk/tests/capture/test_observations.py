@@ -193,9 +193,7 @@ class ObservationTests(unittest.TestCase):
 
         context, output = [json.loads(body)["events"][0] for body in batches]
         self.assertEqual(context["session_id"], output["session_id"])
-        self.assertEqual(
-            context["payload"]["run_id"], output["payload"]["run_id"]
-        )
+        self.assertEqual(context["run_id"], output["run_id"])
         self.assertEqual(output["payload"]["outcome"], "completed")
         self.assertEqual(
             context["payload"]["fragment"], "actual submitted fragment"
@@ -231,11 +229,17 @@ class ObservationTests(unittest.TestCase):
             event["payload"]["kind"]: event["payload"] for event in events
         }
         self.assertIsNone(payloads["context_use"]["fragment"])
+        self.assertTrue(
+            all(
+                item["run_id"] == capture.run_id
+                for item in events
+                if item["payload"]["kind"] != "capture_gap"
+            )
+        )
         self.assertEqual(
             payloads["task_result"],
             {
                 "kind": "task_result",
-                "run_id": capture.run_id,
                 "outcome": "completed",
                 "model": None,
                 "output": None,

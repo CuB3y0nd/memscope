@@ -1,9 +1,12 @@
 //! Envelopes for content carried separately from an observation.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The existing observation field whose captured bytes are carried separately.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(
+    Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, Ord, PartialEq, PartialOrd, Serialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ContentField {
     /// JSON serialization of the structured task output.

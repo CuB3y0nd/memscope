@@ -164,7 +164,7 @@ def run_arm(
         assert rejected is None and not by_kind.get("capture_gap")
     [result] = by_kind["task_result"]
     stored_result = request(
-        f"events/{EXECUTION_SOURCE}/{result['event_id']}?include_runs=true",
+        f"events/{EXECUTION_SOURCE}/{result['event_id']}",
         token=READ_TOKEN,
     )
     payload = stored_result["observation"]["payload"]

@@ -18,6 +18,8 @@ pub struct MemorySearchHit {
     pub source_id: String,
     /// Immutable historical memory version.
     pub version_id: String,
+    /// Native record identity in the registered backend source.
+    pub native_id: String,
     /// Original capture event in the registered source.
     pub captured_by: String,
     /// Text retained for the matched version.

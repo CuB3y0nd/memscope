@@ -3,7 +3,7 @@
 import json
 import unittest
 from pathlib import Path
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 from unittest.mock import patch
 from uuid import UUID
 
@@ -16,6 +16,7 @@ FIXTURES = Path(__file__).resolve().parents[4] / "tests/contracts"
 class _FixtureEvent(TypedDict):
     event_id: str
     session_id: str | None
+    run_id: NotRequired[str]
     payload: dict[str, object]
 
 
@@ -57,8 +58,9 @@ class ContractTests(unittest.TestCase):
         execution = Collector(send_execution)
         try:
             event_ids = [
-                expected_context["payload"]["run_id"],
+                expected_context["run_id"],
                 origin["event_id"],
+                expected_context["payload"]["invocation_id"],
                 expected_context["event_id"],
             ]
             with patch(
@@ -89,6 +91,11 @@ class ContractTests(unittest.TestCase):
         ]
         self.assertEqual(recall, expected_recall)
         self.assertEqual(context, expected_context)
+        self.assertEqual(malformed["run_id"], context["run_id"])
+        self.assertNotEqual(
+            malformed["payload"]["invocation_id"],
+            context["payload"]["invocation_id"],
+        )
         self.assertEqual(malformed["payload"]["fragment"], "retained fragment")
         self.assertIsNone(malformed["payload"]["retrieval"])
 
@@ -122,6 +129,7 @@ class ContractTests(unittest.TestCase):
                         collector.offer(
                             event["payload"],
                             event["session_id"],
+                            run_id=event.get("run_id"),
                         ),
                         event["event_id"],
                     )

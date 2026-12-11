@@ -1,51 +1,78 @@
-/**
- * Read a resource relative to the versioned Journal API.
- *
- * The caller controls cancellation and validates the response against the
- * schema for the selected resource.
- */
-export type JournalReader = (
+import { z } from "zod";
+
+/** Status from an authenticated Journal resource. */
+export class JournalError extends Error {
+  /** The server's HTTP status without exposing its response body. */
+  readonly status: number;
+
+  constructor(status: number) {
+    super(
+      status === 401
+        ? "Your session has ended."
+        : status === 403
+          ? "This evidence is outside your access."
+          : status === 404
+            ? "The requested evidence is unavailable."
+            : "The Journal could not complete this request.",
+    );
+    this.status = status;
+  }
+}
+
+/** Request an authorized resource using the same-origin browser session. */
+export async function readJournal<T>(
   path: string,
+  schema: z.ZodType<T>,
   signal: AbortSignal,
   body?: object,
-) => Promise<unknown>;
+): Promise<T> {
+  const response = await fetch(`/v1/${path}`, {
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+    ...(body === undefined
+      ? {}
+      : {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+  });
+  if (!response.ok) throw new JournalError(response.status);
+  const data: unknown = await response.json();
+  return schema.parse(data);
+}
 
-/** The Journal rejected the read credential. */
-export class JournalAccessError extends Error {}
+const session = z.object({
+  id: z.string(),
+  csrf_token: z.string(),
+});
 
-/** The requested evidence or part is unavailable to this reader. */
-export class JournalNotFoundError extends Error {}
+/** Session metadata kept only in memory. The actual cookie is HttpOnly. */
+export type Session = z.infer<typeof session>;
 
-/**
- * Fetch a resource below `/v1` using the current Journal read credential.
- *
- * @param path Journal resource path and any encoded query arguments.
- * @param token Read credential issued to this Workbench.
- * @param signal Cancels the HTTP request when the view is left.
- * @param body JSON body for a POST read. Omit for GET.
- * @returns Decoded JSON whose shape still needs validation.
- * @throws {JournalAccessError} The Journal rejected the credential.
- * @throws {Error} The resource is missing or the request could not complete.
- */
-export async function readJournal(
-  path: string,
+/** Check whether the current browser has an authorized Journal session. */
+export function checkSession(signal: AbortSignal): Promise<Session> {
+  return readJournal("session", session, signal);
+}
+
+/** Exchange a read credential for a same-origin browser session. */
+export function openSession(
   token: string,
   signal: AbortSignal,
-  body?: object,
-): Promise<unknown> {
-  const headers = new Headers({ Authorization: `Bearer ${token}` });
-  if (body !== undefined) headers.set("Content-Type", "application/json");
-  const response = await fetch(`/v1/${path}`, {
-    method: body === undefined ? "GET" : "POST",
-    body: body === undefined ? null : JSON.stringify(body),
-    headers,
+): Promise<Session> {
+  return readJournal("session", session, signal, { token });
+}
+
+/** End the server session using its in-memory CSRF token. */
+export async function closeSession(csrf: string, signal: AbortSignal) {
+  const response = await fetch("/v1/session", {
+    method: "DELETE",
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: { "X-CSRF-Token": csrf },
     signal,
   });
-  if (response.status === 401)
-    throw new JournalAccessError("This read token was rejected.");
-  if (response.status === 404)
-    throw new JournalNotFoundError("The requested record was not found.");
-  if (!response.ok) throw new Error("The Journal could not load this view.");
-  const data: unknown = await response.json();
-  return data;
+  if (!response.ok && response.status !== 401)
+    throw new JournalError(response.status);
 }

@@ -53,18 +53,18 @@ def test_journal_output_keeps_all_pages_when_context_is_unverified(
     newest = {"source_id": "execution", "position": "8"}
     oldest = {"source_id": "memory", "position": "3"}
     run = (
-        {"source_id": "execution", "run_id": "task", "context": None}
+        {"source_id": "execution", "run_id": "task", "contexts": []}
         if has_run
         else None
     )
     responses = {
         "/v1/runs/execution/task": run,
-        "/v1/events/page?include_runs=true&limit=100": {
+        "/v1/events?include_runs=true&limit=100": {
             "through": "8",
             "events": [newest],
             "next_cursor": "opaque+/=",
         },
-        "/v1/events/page?include_runs=true&limit=100&after=opaque%2B%2F%3D": {
+        "/v1/events?include_runs=true&limit=100&after=opaque%2B%2F%3D": {
             "through": "8",
             "events": [oldest],
             "next_cursor": None,

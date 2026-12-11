@@ -94,14 +94,13 @@ def test_retains_context_and_original_error(
     assert (
         started["session_id"] == context["session_id"] == terminal["session_id"]
     )
+    assert started["run_id"] == context["run_id"] == terminal["run_id"]
     assert started["payload"] == {
         "kind": "task_started",
-        "run_id": context["payload"]["run_id"],
         "input": {"status": "available", "text": "Which note?"},
     }
     assert terminal["payload"] == {
         "kind": "task_result",
-        "run_id": context["payload"]["run_id"],
         "outcome": outcome,
         "model": None,
         "output": None,

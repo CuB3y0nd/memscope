@@ -1,0 +1,244 @@
+import type { Event } from "../journal/event";
+import {
+  capturedEvent,
+  capturedMemory,
+  capturedRun,
+} from "../journal/references";
+import { Unknown } from "../ui/status";
+import { eventTitle } from "./activity";
+import { CapturedValue, ContentFields, RecordedText } from "./content";
+import { EvidenceLink } from "./links";
+
+function VersionLinks({
+  versions,
+  truncated,
+}: {
+  versions: { text: string; version_id: string }[];
+  truncated: boolean;
+}) {
+  return (
+    <>
+      <ul className="reference-list">
+        {versions.map((version) => (
+          <li key={version.version_id}>
+            <p className="line-clamp-3 wrap-anywhere">{version.text}</p>
+            <EvidenceLink reference={capturedMemory(version.version_id)}>
+              Open observed version
+            </EvidenceLink>
+          </li>
+        ))}
+      </ul>
+      {truncated && (
+        <Unknown>Additional versions are outside this result.</Unknown>
+      )}
+    </>
+  );
+}
+
+/** Draw the observed data for one event and expose the original evidence links. */
+export function EventDetail({ event }: { event: Event }) {
+  const {
+    source_id: source,
+    observation: { payload, event_id: id, run_id, authentication },
+  } = event;
+
+  return (
+    <div className="detail-stack">
+      <section>
+        <h3>{eventTitle(payload)}</h3>
+        <dl className="details">
+          <div>
+            <dt>Journal position</dt>
+            <dd>{event.position}</dd>
+          </div>
+          <div>
+            <dt>Received</dt>
+            <dd>
+              <time dateTime={event.received_at}>{event.received_at}</time>
+            </dd>
+          </div>
+        </dl>
+        {(payload.kind === "task_started" ||
+          payload.kind === "context_use" ||
+          payload.kind === "task_result") &&
+          run_id && (
+            <EvidenceLink reference={capturedRun(source, run_id)}>
+              Open run
+            </EvidenceLink>
+          )}
+      </section>
+      {payload.kind === "operation" && (
+        <>
+          <section>
+            <h4>Extraction inputs</h4>
+            <dl className="detail-stack">
+              <div>
+                <dt>New messages</dt>
+                <dd>
+                  <CapturedValue value={payload.inputs.new_messages} />
+                </dd>
+              </div>
+              <div>
+                <dt>Recent messages</dt>
+                <dd>
+                  <CapturedValue value={payload.inputs.recent_messages} />
+                </dd>
+              </div>
+              <div>
+                <dt>Existing memories</dt>
+                <dd>
+                  <CapturedValue value={payload.inputs.existing_memories} />
+                </dd>
+              </div>
+            </dl>
+          </section>
+          <section>
+            <h4>Extraction response</h4>
+            <p className="text-muted">{payload.status}</p>
+            <CapturedValue value={payload.output} />
+          </section>
+          <section>
+            <h4>Confirmed writes</h4>
+            {event.operation_writes &&
+            event.operation_writes.writes.length > 0 ? (
+              <VersionLinks
+                versions={event.operation_writes.writes}
+                truncated={event.operation_writes.truncated}
+              />
+            ) : (
+              <Unknown>
+                No confirmed writes are linked to this operation.
+              </Unknown>
+            )}
+          </section>
+        </>
+      )}
+      {payload.kind === "mutation" && (
+        <section>
+          <h4>Native record</h4>
+          <p className="mono wrap-anywhere">{payload.native_id}</p>
+          {payload.change === "write" && <RecordedText text={payload.text} />}
+          {payload.change === "delete" && (
+            <div className="detail-stack">
+              <h4>Retained observed versions</h4>
+              {event.deletion_history &&
+              event.deletion_history.versions.length > 0 ? (
+                <VersionLinks
+                  versions={event.deletion_history.versions}
+                  truncated={event.deletion_history.truncated}
+                />
+              ) : (
+                <Unknown>
+                  The earlier version was not observed in this view.
+                </Unknown>
+              )}
+              <p className="text-muted">
+                Versions listed by Journal receipt. Native write order is
+                unverified.
+              </p>
+            </div>
+          )}
+        </section>
+      )}
+      {payload.kind === "state_observed" && (
+        <section>
+          <h4>Captured state</h4>
+          <p className="mono wrap-anywhere">{payload.native_id}</p>
+          <RecordedText text={payload.text} />
+          <p className="text-muted">
+            Verified at {payload.snapshot.captured_at}
+          </p>
+        </section>
+      )}
+      {payload.kind === "retrieval" && (
+        <section>
+          <h4>Returned by the backend</h4>
+          <RecordedText text={payload.query} />
+          <ol className="reference-list">
+            {payload.hits.map((hit, index) => {
+              const version = event.recall_versions[index];
+              return (
+                <li key={index}>
+                  <span className="text-muted">Position {index + 1}</span>
+                  <p className="wrap-anywhere">{hit.text}</p>
+                  {version ? (
+                    <EvidenceLink reference={capturedMemory(version)}>
+                      Open observed version
+                    </EvidenceLink>
+                  ) : (
+                    <p className="text-warn">Version unverified.</p>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+          {payload.hits.length === 0 && <p>The backend returned no matches.</p>}
+        </section>
+      )}
+      {payload.kind === "capture_gap" && (
+        <Unknown>
+          The producer reported {payload.dropped} missing observation
+          {payload.dropped === 1 ? "" : "s"}.
+        </Unknown>
+      )}
+      {payload.kind === "task_started" && (
+        <section>
+          <h4>Task input</h4>
+          <CapturedValue value={payload.input} />
+          {authentication ? (
+            <dl className="details">
+              <div>
+                <dt>Issuer</dt>
+                <dd>{authentication.principal.issuer}</dd>
+              </div>
+              <div>
+                <dt>Subject</dt>
+                <dd>{authentication.principal.subject}</dd>
+              </div>
+              <div>
+                <dt>Method</dt>
+                <dd>{authentication.method}</dd>
+              </div>
+            </dl>
+          ) : (
+            <Unknown>Task caller authentication was not observed.</Unknown>
+          )}
+        </section>
+      )}
+      {payload.kind === "context_use" && (
+        <section>
+          <h4>Submitted context</h4>
+          <RecordedText text={payload.fragment} />
+        </section>
+      )}
+      {payload.kind === "task_result" && (
+        <section>
+          <h4>Observed outcome</h4>
+          <p>{payload.outcome}</p>
+          <RecordedText
+            text={
+              payload.output === null
+                ? null
+                : JSON.stringify(payload.output, null, 2)
+            }
+          />
+        </section>
+      )}
+      <ContentFields source={source} event={id} fields={event.contents} />
+      <div className="flex flex-wrap gap-3">
+        {event.observed_version_id && (
+          <EvidenceLink reference={capturedMemory(event.observed_version_id)}>
+            Open observed version
+          </EvidenceLink>
+        )}
+        {event.operation_event_id && (
+          <EvidenceLink
+            reference={capturedEvent(source, event.operation_event_id)}
+          >
+            Open extraction
+          </EvidenceLink>
+        )}
+      </div>
+    </div>
+  );
+}

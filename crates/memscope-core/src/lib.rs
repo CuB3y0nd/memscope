@@ -1,9 +1,12 @@
 //! Authorized operations on the local observation Journal.
 
+pub mod analyst;
+
 mod capabilities;
 mod content;
 mod cursors;
 mod events;
+mod inspection;
 mod memories;
 mod runs;
 mod search;
@@ -14,6 +17,7 @@ mod transitions;
 pub use capabilities::{BackendObservation, BackendProfile, RegisteredSources};
 pub use content::{ContentChunk, ContentStatus, ContentSummary};
 pub use events::{DeletionHistory, EventPage, JournalEvent, OperationWrites, VersionPreview};
+pub use inspection::{EvidenceDetail, EvidenceMatches};
 pub use memories::{HeadUncertainty, ObservedHead, ObservedVersion, VerifiedSnapshot};
 pub use runs::{
     MemoryUse, MemoryUsePage, RecordedRecall, RecordedRecallHit, RunContext, RunEvidence,
@@ -65,6 +69,12 @@ pub enum Error {
     /// The memory search query is missing, empty, or exceeds its character limit.
     #[error("invalid memory search query")]
     InvalidSearchQuery,
+    /// The selected section or byte budget does not apply to this evidence.
+    #[error("invalid evidence request")]
+    InvalidEvidenceRequest,
+    /// The requested recorded chunk cannot fit in the supplied byte budget.
+    #[error("content budget exceeded")]
+    ContentBudgetExceeded,
     /// The Journal did not complete the search within its database deadline.
     #[error("search timed out")]
     SearchTimedOut,
@@ -229,6 +239,10 @@ async fn append_observations(
             }
             Some((_, false)) => return Err(Error::Conflict),
             None => {
+                if let Some(run) = &event.run_id {
+                    let session = event.session_id.as_deref().ok_or(Error::InvalidBatch)?;
+                    runs::bind_run(&mut transaction, run, session).await?;
+                }
                 position += 1;
                 let memory = match &event.payload {
                     ObservationEvent::Mutation {
@@ -246,13 +260,7 @@ async fn append_observations(
                 let version_id = sqlx::query_scalar::<_, Option<String>>(
                     "INSERT INTO journal_events
                             (position, source_id, event_id, observation, observed_version_id)
-                         SELECT $1, $2, $3, $4,
-                                CASE WHEN $7 THEN gen_random_uuid()::text END
-                         WHERE $5::text IS NULL OR NOT EXISTS (
-                             SELECT 1 FROM journal_events
-                             WHERE source_id = $2 AND run_id = $5
-                               AND observation ->> 'session_id' <> $6
-                         )
+                         VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN gen_random_uuid()::text END)
                          ON CONFLICT DO NOTHING
                          RETURNING observed_version_id",
                 )
@@ -260,8 +268,6 @@ async fn append_observations(
                 .bind(source_id)
                 .bind(&event.event_id)
                 .bind(Json(value))
-                .bind(event.payload.execution_run_id())
-                .bind(event.session_id.as_deref())
                 .bind(memory.is_some())
                 .fetch_optional(&mut *transaction)
                 .await?
@@ -318,6 +324,10 @@ fn valid(event: &Observation) -> bool {
             .session_id
             .as_ref()
             .is_none_or(|session| text(session, 128))
+        && event
+            .run_id
+            .as_deref()
+            .is_none_or(|run| valid_event_id(run) && event.session_id.is_some())
         && event.operation_id.as_deref().is_none_or(|operation| {
             valid_event_id(operation)
                 && event.session_id.is_some()
@@ -385,15 +395,8 @@ fn valid(event: &Observation) -> bool {
                         })
                 }
             },
-            ObservationEvent::Retrieval {
-                run_id,
-                query,
-                hits,
-            } => {
-                run_id
-                    .as_deref()
-                    .is_none_or(|run| valid_event_id(run) && event.session_id.is_some())
-                    && text(query, 4096)
+            ObservationEvent::Retrieval { query, hits } => {
+                text(query, 4096)
                     && hits.len() <= 20
                     && hits.iter().all(|hit| {
                         text(&hit.native_id, 128)
@@ -403,16 +406,16 @@ fn valid(event: &Observation) -> bool {
             }
             ObservationEvent::CaptureGap { dropped } => *dropped > 0,
             ObservationEvent::StateObserved { .. } => false,
-            ObservationEvent::TaskStarted { run_id, input } => {
-                valid_event_id(run_id) && event.session_id.is_some() && valid_fragment(input)
+            ObservationEvent::TaskStarted { input } => {
+                event.run_id.is_some() && valid_fragment(input)
             }
             ObservationEvent::ContextUse {
-                run_id,
+                invocation_id,
                 fragment,
                 retrieval,
             } => {
-                valid_event_id(run_id)
-                    && event.session_id.is_some()
+                event.run_id.is_some()
+                    && valid_event_id(invocation_id)
                     && fragment
                         .as_deref()
                         .is_none_or(|value| text(value, MAX_CAPTURED_CONTENT_BYTES))
@@ -424,14 +427,8 @@ fn valid(event: &Observation) -> bool {
                             && text(&reference.native_id, 128)
                     })
             }
-            ObservationEvent::TaskResult {
-                run_id,
-                model,
-                output,
-                ..
-            } => {
-                valid_event_id(run_id)
-                    && event.session_id.is_some()
+            ObservationEvent::TaskResult { model, output, .. } => {
+                event.run_id.is_some()
                     && model.as_deref().is_none_or(|value| text(value, 128))
                     && output.as_ref().is_none_or(|value| {
                         serde_json::to_vec(value)

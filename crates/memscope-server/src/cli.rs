@@ -1,4 +1,4 @@
-//! Command-line arguments and dispatch for the local Workbench.
+//! Command-line arguments and dispatch for the local Workspace.
 
 use std::env;
 use std::error::Error;
@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use clap::{Parser, Subcommand};
 
-use crate::{deployment, fixture, transport};
+use crate::{deployment, spec_cli, transport};
 
 #[derive(Parser)]
 #[command(name = "memscope", version, about, arg_required_else_help = true)]
@@ -20,12 +20,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Start the local Journal and Workbench.
+    /// Start the local Journal and Workspace.
     Serve {
-        /// Loopback address and port for the Journal and Workbench.
+        /// Loopback address and port for the Journal and Workspace.
         #[arg(long, default_value = "127.0.0.1:5700")]
         listen: SocketAddr,
-        /// Directory containing the built Workbench.
+        /// Directory containing the built Workspace.
         #[arg(long, default_value = "web/dist", value_name = "DIR")]
         web_dir: PathBuf,
         /// Deployment file with the backend and execution grants.
@@ -35,23 +35,36 @@ enum Command {
         #[arg(long, value_name = "FILE")]
         native_write_registration: Option<PathBuf>,
     },
-    /// Inspect recorded memory evidence.
-    #[command(arg_required_else_help = true)]
-    Memory {
-        #[command(subcommand)]
-        action: MemoryAction,
-    },
     /// Work with verified native snapshots.
     #[command(arg_required_else_help = true)]
     Snapshot {
         #[command(subcommand)]
         action: SnapshotAction,
     },
+    /// Work with MemSpec source modules.
+    #[command(arg_required_else_help = true)]
+    Spec {
+        #[command(subcommand)]
+        action: SpecAction,
+    },
     /// Prepare a registration for a qualified isolated writer.
     #[command(arg_required_else_help = true)]
     NativeWriteScope {
         #[command(subcommand)]
         action: NativeWriteScopeAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum SpecAction {
+    /// Format canonical MemSpec source in place.
+    Fmt {
+        /// Report formatting differences without writing files.
+        #[arg(long)]
+        check: bool,
+        /// Source files or directories that contain regular .mspec files.
+        #[arg(required = true, value_name = "PATH")]
+        paths: Vec<PathBuf>,
     },
 }
 
@@ -69,19 +82,6 @@ enum NativeWriteScopeAction {
             value_name = "FILE"
         )]
         output: PathBuf,
-    },
-}
-
-#[derive(Subcommand)]
-enum MemoryAction {
-    /// Resolve a historical memory reference in a local fixture.
-    Inspect {
-        /// Trusted fixture containing the recorded memory evidence.
-        #[arg(long, value_name = "FILE")]
-        fixture: PathBuf,
-        /// Historical memory reference encoded as JSON.
-        #[arg(long, value_name = "JSON")]
-        reference: String,
     },
 }
 
@@ -118,9 +118,6 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
             &capture_config,
             native_write_registration.as_deref(),
         )),
-        Command::Memory {
-            action: MemoryAction::Inspect { fixture, reference },
-        } => fixture::inspect_memory(&fixture, &reference),
         Command::Snapshot {
             action:
                 SnapshotAction::Import {
@@ -128,6 +125,9 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
                     artifact_dir,
                 },
         } => import_snapshot(&manifest, &artifact_dir),
+        Command::Spec {
+            action: SpecAction::Fmt { check, paths },
+        } => spec_cli::format(&paths, check),
         Command::NativeWriteScope {
             action:
                 NativeWriteScopeAction::Prepare {

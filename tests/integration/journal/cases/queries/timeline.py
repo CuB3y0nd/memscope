@@ -24,7 +24,7 @@ def page(
     *, status: int = 200, token: str | None = READ_TOKEN, **params: str | int
 ) -> Any:
     """Read one page of the authorized Journal history."""
-    return request(f"events/page?{urlencode(params)}", status, token=token)
+    return request(f"events?{urlencode(params)}", status, token=token)
 
 
 def event_ids(result: WireObject) -> list[str]:
@@ -83,14 +83,14 @@ def fixed_history() -> tuple[str, WireObject, WireObject, WireObject]:
         version_id,
     ]
 
-    old_reader = page(limit=3)
-    assert old_reader["next_cursor"] is None
-    assert event_ids(old_reader) == [
+    filtered_page = page(limit=3)
+    assert filtered_page["next_cursor"] is None
+    assert event_ids(filtered_page) == [
         write["event_id"],
         recall["event_id"],
         gap["event_id"],
     ]
-    assert request("events", token=READ_TOKEN) == old_reader["events"]
+    assert page() == filtered_page
     assert request(
         f"events/{SOURCE_ID}/{recall['event_id']}", token=READ_TOKEN
     )["recall_versions"] == [version_id, None, version_id]
@@ -109,7 +109,7 @@ def fixed_history() -> tuple[str, WireObject, WireObject, WireObject]:
     for limit in (0, 101, 256, -1, "two"):
         page(status=400, limit=limit, include_runs="true")
     assert (
-        request("events/page?limit=1&limit=2", 400, token=READ_TOKEN)["error"]
+        request("events?limit=1&limit=2", 400, token=READ_TOKEN)["error"]
         == "invalid_page_query"
     )
     assert (
@@ -126,10 +126,11 @@ def bounded_walk(
     """Traverse more than 100 rows and isolate cursor query shapes."""
     other_context = copy.deepcopy(context)
     other_context["event_id"] = str(uuid.uuid4())
-    other_context["payload"]["run_id"] = str(uuid.uuid4())
+    other_context["run_id"] = str(uuid.uuid4())
+    other_context["payload"]["invocation_id"] = str(uuid.uuid4())
     submit([recall_for(other_context, recall)])
     submit([other_context], EXECUTION_TOKEN)
-    uses_path = f"memory-versions/{version_id}/uses/page"
+    uses_path = f"memory-versions/{version_id}/uses"
     uses_cursor = request(f"{uses_path}?limit=1", token=READ_TOKEN)[
         "next_cursor"
     ]
@@ -180,7 +181,7 @@ def bounded_walk(
     version = request(f"memory-versions/{version_id}", token=READ_TOKEN)
     assert all(
         event.get("observed_version_id") != version_id
-        for event in request("events", token=READ_TOKEN)
+        for event in page(limit=100)["events"]
     )
     _, deletion = json.loads(
         FIXTURE.with_name("deletion-observations.json").read_text()

@@ -1,0 +1,57 @@
+//! Typed reads for the supported local evidence resources.
+
+use schemars::JsonSchema;
+use serde::Deserialize;
+
+use crate::{ContentField, EventRef, MemoryRef};
+
+/// Inspect a recorded reference using the caller's authorized Journal scope.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InspectEvidence {
+    /// Exact reference to resolve.
+    pub reference: InspectRef,
+    /// Optional content selection. An omitted selection returns metadata.
+    pub section: Option<InspectSection>,
+}
+
+/// A typed reference accepted by the local evidence read.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum InspectRef {
+    /// A recorded source event.
+    Event {
+        /// Source and event identity.
+        reference: EventRef,
+    },
+    /// An immutable observed memory version.
+    Memory {
+        /// Native key and exact captured version.
+        reference: MemoryRef,
+    },
+    /// A task in the local registered Target.
+    Run {
+        /// Run ID associated with observed evidence.
+        run_id: String,
+    },
+}
+
+/// One supported content selection attached to a verified parent.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum InspectSection {
+    /// A retained field chunk resolved through its owning EventRef.
+    EventContent {
+        /// Recorded event field that owns the content.
+        field: ContentField,
+        /// Zero-based position of the requested chunk.
+        index: u32,
+        /// Maximum UTF-8 bytes permitted for this chunk.
+        maximum_bytes: u16,
+    },
+    /// The beginning of the frozen text for an exact MemoryRef.
+    MemoryText {
+        /// Maximum UTF-8 bytes permitted for this excerpt.
+        maximum_bytes: u16,
+    },
+}

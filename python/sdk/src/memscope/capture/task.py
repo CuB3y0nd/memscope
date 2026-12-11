@@ -99,17 +99,17 @@ class TaskCapture:
         return self.collector.offer(
             {
                 "kind": "task_started",
-                "run_id": self.run_id,
                 "input": _task_input(input_text),
             },
             self.session_id,
+            run_id=self.run_id,
             authentication=authentication.fields() if authentication else None,
         )
 
     def record_context(
         self, fragment: str | None, *, origin: RecallSlot | None = None
     ) -> str | None:
-        """Record the memory fragment at the actual model request boundary.
+        """Record a distinct invocation at the actual model request boundary.
 
         Args:
             fragment: Materialized text actually submitted, or None when
@@ -120,7 +120,9 @@ class TaskCapture:
 
         Returns:
             The queued event ID, or None if capture could not enqueue it.
-            Core verifies any origin against the actual recall and write.
+            Each call identifies a separate native request. Delivery retries
+            preserve that identity. Core verifies any origin against recall
+            and write evidence.
         """
         content: dict[str, FrozenContent] = {}
         incomplete = False
@@ -140,13 +142,14 @@ class TaskCapture:
         return self.collector._offer(
             {
                 "kind": "context_use",
-                "run_id": self.run_id,
+                "invocation_id": str(uuid.uuid4()),
                 "fragment": fragment,
                 "retrieval": _recall_slot(origin)
                 if fragment is not None
                 else None,
             },
             self.session_id,
+            run_id=self.run_id,
             content=content,
             incomplete=incomplete,
         )
@@ -201,12 +204,12 @@ class TaskCapture:
         return self.collector._offer(
             {
                 "kind": "task_result",
-                "run_id": self.run_id,
                 "outcome": outcome,
                 "model": model,
                 "output": output,
             },
             self.session_id,
+            run_id=self.run_id,
             content=content,
             incomplete=incomplete,
         )

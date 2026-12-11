@@ -49,7 +49,7 @@ def _save_content(get: ReadResource, event: dict[str, Any]) -> None:
     identity = quote(event["observation"]["event_id"], safe="")
     path = f"events/{source}/{identity}"
     attachment: dict[str, dict[str, str]] = {}
-    for summary in get(f"{path}?include_runs=true").get("contents", []):
+    for summary in get(path).get("contents", []):
         field = summary["field"]
         parts: list[str] = []
         for index in range(summary["chunks"]):
@@ -94,12 +94,12 @@ def save_journal(
         FileExistsError: The destination already holds local evidence.
     """
     query = {"include_runs": "true", "limit": "100"}
-    page = get(f"events/page?{urlencode(query)}")
+    page = get(f"events?{urlencode(query)}")
     through = page["through"]
     events = page["events"]
     while page["next_cursor"] is not None:
         query["after"] = page["next_cursor"]
-        page = get(f"events/page?{urlencode(query)}")
+        page = get(f"events?{urlencode(query)}")
         if page["through"] != through:
             raise ValueError("Journal pages do not share a fixed boundary")
         events.extend(page["events"])

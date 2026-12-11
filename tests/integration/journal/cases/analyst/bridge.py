@@ -1,4 +1,4 @@
-"""Expose source discovery over a local socket with a disposable Journal grant."""
+"""Expose one recorded EventRef over a private Journal relay socket."""
 
 import json
 import socketserver
@@ -10,8 +10,8 @@ from cases.queries.mcp import PROTOCOL_VERSION, rpc
 MAX_FRAME = 16 * 1024
 
 
-def reply(message: WireObject) -> WireObject | None:
-    """Forward MCP discovery and the argument-free source tool to the Journal.
+def reply(message: WireObject, allowed: WireObject) -> WireObject | None:
+    """Forward MCP discovery and the one admitted evidence reference.
 
     The upstream endpoint and local read grant come from the test process. The
     Analyst cannot select a destination, supply headers, or read the grant.
@@ -39,18 +39,20 @@ def reply(message: WireObject) -> WireObject | None:
             result["result"]["tools"] = [
                 tool
                 for tool in result["result"]["tools"]
-                if tool["name"] == "list_sources"
+                if tool["name"] == "inspect_evidence"
             ]
             return result
         if (
             method == "tools/call"
-            and params.get("name") == "list_sources"
-            and params.get("arguments", {}) == {}
+            and params.get("name") == "inspect_evidence"
+            and params.get("arguments") == allowed
             and set(params) <= {"name", "arguments", "_meta"}
         ):
             # Forward only the authorized tool. App Server's client adds
             # per-Thread progress metadata that the Journal does not need.
-            result = rpc(method, {"name": "list_sources", "arguments": {}})
+            result = rpc(
+                method, {"name": "inspect_evidence", "arguments": allowed}
+            )
             result["id"] = ident
             return result
     return {
@@ -58,7 +60,7 @@ def reply(message: WireObject) -> WireObject | None:
         "id": ident,
         "error": {
             "code": -32601,
-            "message": "Outside the source discovery grant",
+            "message": "Outside the scoped evidence grant",
         },
     }
 
@@ -68,6 +70,8 @@ class JournalBridge(socketserver.StreamRequestHandler):
 
     def handle(self) -> None:
         """Close incomplete, oversized, or idle streams without forwarding them."""
+        if not isinstance(self.server, EvidenceBridge):
+            raise RuntimeError("Journal relay is missing its evidence grant")
         self.request.settimeout(10)
         try:
             while frame := self.rfile.readline(MAX_FRAME + 1):
@@ -76,8 +80,17 @@ class JournalBridge(socketserver.StreamRequestHandler):
                 message = json.loads(frame)
                 if not isinstance(message, dict):
                     return
-                response = reply(message)
+                response = reply(message, self.server.allowed)
                 if response is not None:
                     self.wfile.write(json.dumps(response).encode() + b"\n")
         except ValueError, ConnectionError, TimeoutError:
             return
+
+
+class EvidenceBridge(socketserver.UnixStreamServer):
+    """Serve one admitted event query on a disposable Unix socket."""
+
+    def __init__(self, address: str, allowed: WireObject) -> None:
+        """Bind the exact tool arguments for the lifetime of this relay."""
+        self.allowed = allowed
+        super().__init__(address, JournalBridge)

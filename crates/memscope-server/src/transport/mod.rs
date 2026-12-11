@@ -4,6 +4,7 @@
 
 mod http;
 mod mcp;
+mod session;
 
 use std::env;
 use std::net::SocketAddr;
@@ -12,7 +13,7 @@ use std::path::Path;
 use axum::Router;
 use axum::http::{HeaderMap, HeaderValue, header};
 use memscope_core::Journal;
-use tower_http::services::ServeDir;
+use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::deployment;
@@ -32,16 +33,22 @@ pub(crate) async fn serve(
     if !address.ip().is_loopback() {
         return Err("the local workbench requires a loopback listen address".into());
     }
+    let read_token = env::var("MEMSCOPE_READ_TOKEN")?;
     let journal = Journal::open(
         &env::var("DATABASE_URL")?,
         deployment::capture_sources(capture_config, native_write_registration)?,
-        env::var("MEMSCOPE_READ_TOKEN")?,
+        read_token.clone(),
     )
     .await?;
     let listener = tokio::net::TcpListener::bind(address).await?;
     let local_address = listener.local_addr()?;
+    let access = session::BrowserAccess::new(local_address, &read_token)?;
+    let index = ServeFile::new(web_dir.join("index.html"));
     let app = Router::new()
-        .nest("/v1", http::router(journal.clone()))
+        .nest("/v1", http::router(journal.clone(), access))
+        .route_service("/workspace", index.clone())
+        .route_service("/workspace/{*selection}", index.clone())
+        .route_service("/setup", index)
         .merge(mcp::router(journal, local_address))
         .layer(SetResponseHeaderLayer::overriding(
             header::CACHE_CONTROL,

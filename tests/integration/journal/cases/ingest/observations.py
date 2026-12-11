@@ -23,7 +23,7 @@ def smoke() -> None:
     """Verify authorization, idempotency, exclusive references, and atomic conflicts."""
     assert request("health") == {"status": "ok"}
     write, recall, gap = json.loads(FIXTURE.read_text())["events"]
-    assert request("events", token=READ_TOKEN) == [], (
+    assert request("events", token=READ_TOKEN)["events"] == [], (
         "Use an empty Journal database"
     )
     request("events", 401, token=INGEST_TOKEN)
@@ -92,14 +92,14 @@ def smoke() -> None:
         version_id,
         None,
     ]
-    assert len(request("events", token=READ_TOKEN)) == 4
-    legacy = copy.deepcopy(later)
-    legacy["event_id"] = str(uuid.uuid4())
-    legacy["payload"].pop("native_times")
-    request("events", token=INGEST_TOKEN, events=[legacy])
-    legacy_id = captured_version(legacy["event_id"])
+    assert len(request("events", token=READ_TOKEN)["events"]) == 4
+    without_times = copy.deepcopy(later)
+    without_times["event_id"] = str(uuid.uuid4())
+    without_times["payload"].pop("native_times")
+    request("events", token=INGEST_TOKEN, events=[without_times])
+    without_times_id = captured_version(without_times["event_id"])
     assert "native_times" not in request(
-        f"memory-versions/{legacy_id}", token=READ_TOKEN
+        f"memory-versions/{without_times_id}", token=READ_TOKEN
     )
     print(
         "Journal smoke passed: authorization, late links, retries, conflicts, and old versions."
@@ -117,7 +117,7 @@ def run_smoke() -> None:
         recall["payload"]["hits"][0]["mutation_event_id"]
     )
     uses_path = f"memory-versions/{version_id}/uses"
-    run_id = context["payload"]["run_id"]
+    run_id = context["run_id"]
     path = f"runs/{EXECUTION_SOURCE}/{run_id}"
 
     def append(events: list[WireObject], status: int = 200) -> Any:
@@ -126,19 +126,24 @@ def run_smoke() -> None:
     request(
         "events", 400, token=EXECUTION_TOKEN, events=[context], schema_version=2
     )
-    request(path, 404, token=READ_TOKEN)
+    backend_only = request(path, token=READ_TOKEN)
+    assert not backend_only["contexts"] and backend_only["result"] is None
+    assert backend_only["recalls"]["searches"][0]["event_id"] == original_recall
     context_receipt = append([context])
     assert append([context]) == context_receipt
     partial = request(path, token=READ_TOKEN)
-    assert partial["context"]["retrieval"] is None and partial["result"] is None
+    assert (
+        partial["contexts"][0]["retrieval"] is None
+        and partial["result"] is None
+    )
     assert [
         search["event_id"] for search in partial["recalls"]["searches"]
     ] == [original_recall]
-    assert partial["context"]["fragment"] == context["payload"]["fragment"]
-    assert request(uses_path, token=READ_TOKEN) == []
+    assert partial["contexts"][0]["fragment"] == context["payload"]["fragment"]
+    assert request(uses_path, token=READ_TOKEN)["uses"] == []
 
     request("events", token=INGEST_TOKEN, events=[recall])
-    first_uses = request(uses_path, token=READ_TOKEN)
+    first_uses = request(uses_path, token=READ_TOKEN)["uses"]
     assert [use["run_id"] for use in first_uses] == [run_id]
     assert first_uses[0]["context_event_id"] == context["event_id"]
     bad_session = {**decision, "session_id": "another-session"}
@@ -171,7 +176,7 @@ def run_smoke() -> None:
         ],
         "truncated": False,
     }
-    assert run["context"]["retrieval"] == {
+    assert run["contexts"][0]["retrieval"] == {
         "source_id": SOURCE_ID,
         "event_id": recall["event_id"],
         "position": 0,
@@ -181,7 +186,7 @@ def run_smoke() -> None:
     assert run["result"]["outcome"] == "completed"
     for terminal in terminal_results:
         result = terminal["payload"]
-        terminal_path = f"runs/{EXECUTION_SOURCE}/{result['run_id']}"
+        terminal_path = f"runs/{EXECUTION_SOURCE}/{terminal['run_id']}"
         request("events", 401, token=INGEST_TOKEN, events=[terminal])
         receipts = append([terminal])
         assert append([terminal]) == receipts
@@ -190,15 +195,15 @@ def run_smoke() -> None:
             empty_search = {
                 "event_id": str(uuid.uuid4()),
                 "session_id": terminal["session_id"],
+                "run_id": terminal["run_id"],
                 "payload": {
                     **recall["payload"],
-                    "run_id": result["run_id"],
                     "hits": [],
                 },
             }
             request("events", token=INGEST_TOKEN, events=[empty_search])
         observed = request(terminal_path, token=READ_TOKEN)
-        assert observed["context"] is None
+        assert not observed["contexts"]
         assert observed["recalls"] == {
             "truncated": False,
             "searches": [
@@ -221,7 +226,7 @@ def run_smoke() -> None:
         conflicting = copy.deepcopy(terminal)
         conflicting["payload"]["outcome"] = "completed"
         append([conflicting], 409)
-    expanded = request("events?include_runs=true", token=READ_TOKEN)
+    expanded = request("events?include_runs=true", token=READ_TOKEN)["events"]
     assert {"context_use", "task_result"} <= {
         event["observation"]["payload"]["kind"] for event in expanded
     }
@@ -233,7 +238,8 @@ def run_smoke() -> None:
         claim = copy.deepcopy(context)
         claim["event_id"] = str(uuid.uuid4())
         payload = claim["payload"]
-        payload["run_id"] = str(uuid.uuid4())
+        claim["run_id"] = str(uuid.uuid4())
+        payload["invocation_id"] = str(uuid.uuid4())
         task_recall = recall_for(claim, recall)
         if case == "position":
             payload["retrieval"]["position"] = 19
@@ -246,27 +252,33 @@ def run_smoke() -> None:
         else:
             payload["retrieval"]["position"] = 1
         request("events", token=INGEST_TOKEN, events=[task_recall])
+        if case == "session":
+            append([claim], 409)
+            continue
         append([claim])
         observed = request(
-            f"runs/{EXECUTION_SOURCE}/{payload['run_id']}", token=READ_TOKEN
+            f"runs/{EXECUTION_SOURCE}/{claim['run_id']}", token=READ_TOKEN
         )
         if case == "version_unknown":
-            assert observed["context"]["retrieval"] == {
+            assert observed["contexts"][0]["retrieval"] == {
                 "source_id": SOURCE_ID,
                 "event_id": task_recall["event_id"],
                 "position": 1,
                 "version_id": None,
             }
         else:
-            assert observed["context"]["retrieval"] is None, case
+            assert observed["contexts"][0]["retrieval"] is None, case
 
-    assert request(uses_path, token=READ_TOKEN) == first_uses
+    assert request(uses_path, token=READ_TOKEN)["uses"] == first_uses
     write = json.loads(FIXTURE.read_text())["events"][0]
     write["event_id"] = str(uuid.uuid4())
     request("events", token=INGEST_TOKEN, events=[write])
     other_id = captured_version(write["event_id"])
-    assert request(f"memory-versions/{other_id}/uses", token=READ_TOKEN) == []
-    assert request(uses_path, token=READ_TOKEN) == first_uses
+    assert (
+        request(f"memory-versions/{other_id}/uses", token=READ_TOKEN)["uses"]
+        == []
+    )
+    assert request(uses_path, token=READ_TOKEN)["uses"] == first_uses
     request(uses_path, 401, token=INGEST_TOKEN)
     request(f"memory-versions/{uuid.uuid4()}/uses", 404, token=READ_TOKEN)
 
@@ -277,13 +289,14 @@ def run_smoke() -> None:
     for _ in range(20):
         use = copy.deepcopy(context)
         use["event_id"] = str(uuid.uuid4())
-        use["payload"]["run_id"] = str(uuid.uuid4())
+        use["run_id"] = str(uuid.uuid4())
+        use["payload"]["invocation_id"] = str(uuid.uuid4())
         recalls.append(recall_for(use, recall))
         newer.append(use)
     request("events", token=INGEST_TOKEN, events=recalls)
     append(newer)
 
-    default_feed = request("events", token=READ_TOKEN)
+    default_feed = request("events?limit=100", token=READ_TOKEN)["events"]
     assert {
         event["observation"]["payload"]["kind"] for event in default_feed
     } == {
@@ -291,7 +304,7 @@ def run_smoke() -> None:
         "retrieval",
         "capture_gap",
     }
-    expanded = request("events?include_runs=true", token=READ_TOKEN)
+    expanded = request("events?include_runs=true", token=READ_TOKEN)["events"]
     assert all(
         event["source_id"] == EXECUTION_SOURCE
         for event in expanded
