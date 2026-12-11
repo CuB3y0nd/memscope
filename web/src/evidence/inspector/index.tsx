@@ -25,10 +25,12 @@ const kinds = {
 export default function Inspector({
   reference,
   registration,
+  setRunPosition,
   close,
 }: {
   reference: EvidenceReference;
   registration: CaptureSources | undefined;
+  setRunPosition: (position: string | undefined) => void;
   close: () => void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
@@ -60,6 +62,10 @@ export default function Inspector({
   });
 
   const selected = evidence.data;
+  const fixedPosition =
+    reference.kind === "run" ? reference.through : undefined;
+  const livePosition =
+    selected?.kind === "run" ? selected.value.coverage.through : undefined;
   const source = selected?.value.source_id;
   const session =
     selected?.kind === "run"
@@ -96,6 +102,38 @@ export default function Inspector({
         </button>
       </div>
       <div className="inspector-body">
+        {fixedPosition !== undefined ? (
+          <section
+            className="detail-stack"
+            aria-label="Run observation position"
+          >
+            <p className="text-muted">
+              Fixed Journal position <strong>{fixedPosition}</strong>. Attached
+              content reflects current availability.
+            </p>
+            <button
+              type="button"
+              className="button quiet self-start"
+              onClick={() => {
+                setRunPosition(undefined);
+              }}
+            >
+              Return to latest
+            </button>
+          </section>
+        ) : (
+          livePosition !== undefined && (
+            <button
+              type="button"
+              className="button quiet self-start"
+              onClick={() => {
+                setRunPosition(livePosition);
+              }}
+            >
+              Pin current Journal position
+            </button>
+          )
+        )}
         {evidence.isPending && <Loading>Loading selected evidence…</Loading>}
         {evidence.isError && <ReadError error={evidence.error} />}
         {evidence.isSuccess && (

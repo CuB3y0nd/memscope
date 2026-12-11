@@ -64,15 +64,18 @@ test("loads a captured attachment only on demand and never treats the text as ma
       exact: true,
     }),
   ).toBeVisible();
+  expect([...new Set(seen)]).toEqual([0]);
   await detail.getByRole("button", { name: "Next part" }).click();
   await expect(detail.getByRole("alert")).toHaveText(
     "The requested evidence is unavailable.",
   );
+  expect([...new Set(seen)]).toEqual([0, 1]);
   await detail.getByRole("button", { name: "Next part" }).click();
   await expect(
     detail.getByText("Closing fragment", { exact: true }),
   ).toBeVisible();
-  expect(seen).toEqual([0, 1, 2]);
+  // Live query invalidation may reread the selected part between clicks.
+  expect([...new Set(seen)]).toEqual([0, 1, 2]);
   await detail.getByRole("button", { name: "Close Inspector" }).click();
   await expect(page.getByText("Closing fragment", { exact: true })).toHaveCount(
     0,

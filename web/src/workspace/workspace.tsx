@@ -26,15 +26,18 @@ export function Workspace() {
     kind,
     id,
     source,
+    through,
   } = useSearch({ from: "/workspace" });
   const navigate = useNavigate({ from: "/workspace" });
   const heading = useRef<HTMLHeadingElement>(null);
   const reference: EvidenceReference | undefined =
     kind === "memory" && id
       ? { kind, id }
-      : (kind === "run" || kind === "event") && id && source
-        ? { kind, id, source }
-        : undefined;
+      : kind === "run" && id && source
+        ? { kind, id, source, ...(through === undefined ? {} : { through }) }
+        : kind === "event" && id && source
+          ? { kind, id, source }
+          : undefined;
   const capabilities = useQuery({
     queryKey: ["settings"],
     queryFn: ({ signal }) => readJournal("settings", settings, signal),
@@ -156,6 +159,16 @@ export function Workspace() {
           <Inspector
             reference={reference}
             registration={capabilities.data?.capture_sources}
+            setRunPosition={(position) => {
+              void navigate({
+                search: (current) =>
+                  current.kind === "run" &&
+                  current.source === source &&
+                  current.id === id
+                    ? { ...current, through: position }
+                    : current,
+              });
+            }}
             close={() => {
               void navigate({ search: { view }, replace: true }).then(() => {
                 heading.current?.focus();

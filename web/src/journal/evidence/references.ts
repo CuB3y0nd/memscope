@@ -15,7 +15,8 @@ export const opaqueReference = z
 /** One authorized object that the Workspace Inspector can select. */
 export type EvidenceReference =
   | { kind: "memory"; id: string }
-  | { kind: "event" | "run"; source: string; id: string };
+  | { kind: "event"; source: string; id: string }
+  | { kind: "run"; source: string; id: string; through?: string };
 
 /** A validated registered-source reference from the Journal. */
 export const eventReference = z.object({
@@ -43,7 +44,9 @@ export function referencePath(reference: EvidenceReference): string {
   const id = encodeURIComponent(reference.id);
   if (reference.kind === "memory") return `memory-versions/${id}`;
   const source = encodeURIComponent(reference.source);
-  return reference.kind === "run"
-    ? `runs/${source}/${id}`
-    : `events/${source}/${id}`;
+  if (reference.kind === "event") return `events/${source}/${id}`;
+  const path = `runs/${source}/${id}`;
+  return reference.through === undefined
+    ? path
+    : `${path}?${new URLSearchParams({ through: reference.through })}`;
 }

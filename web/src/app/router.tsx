@@ -2,6 +2,8 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  defaultParseSearch,
+  defaultStringifySearch,
   Link,
   Navigate,
   Outlet,
@@ -9,6 +11,7 @@ import {
 import { Layers3 } from "lucide-react";
 import { z } from "zod";
 import { opaqueReference } from "../journal/evidence/references";
+import { journalPosition } from "../journal/evidence/schema";
 import { Setup } from "../setup/setup";
 import { Workspace } from "../workspace/workspace";
 import { WorkbenchSession } from "./session";
@@ -21,6 +24,7 @@ const workspaceSearch = z.object({
   kind: z.enum(["event", "memory", "run"]).optional(),
   source: opaqueReference.optional(),
   id: opaqueReference.optional(),
+  through: journalPosition.optional(),
 });
 
 const rootRoute = createRootRoute({
@@ -38,7 +42,9 @@ const workspaceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/workspace",
   validateSearch: (search: Record<string, unknown>) => {
-    const result = workspaceSearch.safeParse(search);
+    const result = workspaceSearch.safeParse(
+      search["kind"] === "run" ? search : { ...search, through: undefined },
+    );
     return result.success ? result.data : {};
   },
   component: Workspace,
@@ -54,6 +60,19 @@ const setupRoute = createRoute({
 export const router = createRouter({
   routeTree: rootRoute.addChildren([initialRoute, workspaceRoute, setupRoute]),
   defaultPreload: false,
+  parseSearch: (search) => {
+    const parsed: Record<string, unknown> = defaultParseSearch(search);
+    // Journal positions can exceed the precision of the router's default numeric parser.
+    const positions = new URLSearchParams(search).getAll("through");
+    if (positions.length === 1) parsed["through"] = positions[0];
+    return parsed;
+  },
+  stringifySearch: ({ through, ...other }: Record<string, unknown>) => {
+    const search = defaultStringifySearch(other);
+    return typeof through === "string"
+      ? `${search}${search ? "&" : "?"}through=${encodeURIComponent(through)}`
+      : search;
+  },
 });
 
 declare module "@tanstack/react-router" {
