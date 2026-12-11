@@ -1,14 +1,22 @@
 //! Verify the offline Analyst connection without sending a model Turn.
 
-use memscope_analyst::{AppServer, AppServerError};
+use memscope_analyst::{AnalystRuntime, AppServer, AppServerError};
 use serde_json::{Value, json};
-use std::{error::Error, io, os::fd::AsFd, time::Duration};
-use tokio::io::{AsyncRead, AsyncWrite};
+use std::{error::Error, io, path::PathBuf};
+use thiserror::Error as ThisError;
+use tokio::process::{ChildStdin, ChildStdout};
+use uuid::Uuid;
 
-/// Maximum encoded frame size for this source-discovery test.
-const MAX_FRAME: usize = 16 * 1024;
-/// Deadline per operation, independent of the runtime's model or Turn budget.
-const OPERATION_TIMEOUT: Duration = Duration::from_secs(20);
+/// A bounded preflight failure without raw peer-provided messages.
+#[derive(Debug, ThisError)]
+enum PreflightError {
+    /// The App Server rejected or failed an operation.
+    #[error(transparent)]
+    AppServer(#[from] AppServerError),
+    /// A preflight invariant did not hold.
+    #[error(transparent)]
+    Check(#[from] io::Error),
+}
 
 /// Fail an acceptance check without printing raw App Server messages.
 fn require(condition: bool, message: &'static str) -> io::Result<()> {
@@ -20,9 +28,7 @@ fn require(condition: bool, message: &'static str) -> io::Result<()> {
 }
 
 /// Verify a logged-out ephemeral Thread and return only the permitted tool result.
-async fn verify(
-    client: &mut AppServer<impl AsyncRead + Unpin, impl AsyncWrite + Unpin>,
-) -> Result<Value, Box<dyn Error>> {
+async fn verify(client: &mut AppServer<ChildStdout, ChildStdin>) -> Result<Value, PreflightError> {
     let info = client
         .request(
             "initialize",
@@ -126,17 +132,26 @@ async fn verify(
         .ok_or_else(|| io::Error::other("App Server omitted the Journal result").into())
 }
 
-/// Read and write the App Server wire over the launcher's inherited socket.
+/// Run the bounded offline preflight through the product Analyst runtime.
 #[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<(), Box<dyn Error>> {
-    let socket =
-        std::os::unix::net::UnixStream::from(std::io::stdin().as_fd().try_clone_to_owned()?);
-    socket.set_nonblocking(true)?;
-    let socket = tokio::net::UnixStream::from_std(socket)?;
-    let (input, output) = socket.into_split();
-    let mut client = AppServer::new(input, output, OPERATION_TIMEOUT, MAX_FRAME);
-    let sources = verify(&mut client).await?;
-    client.finish().await?;
+async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
+    let mut arguments = std::env::args_os().skip(1);
+    let relay = arguments
+        .next()
+        .map(PathBuf::from)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing Journal relay path"))?;
+    let image = arguments
+        .next()
+        .and_then(|value| value.into_string().ok())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing local image ID"))?;
+    let attempt = arguments
+        .next()
+        .and_then(|value| value.to_str().and_then(|value| Uuid::parse_str(value).ok()))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing valid attempt ID"))?;
+    require(arguments.next().is_none(), "unexpected preflight argument")?;
+    let sources = AnalystRuntime::new(&image, attempt)?
+        .run(&relay, |client| Box::pin(verify(client)))
+        .await?;
     serde_json::to_writer(io::stdout().lock(), &sources)?;
     Ok(())
 }

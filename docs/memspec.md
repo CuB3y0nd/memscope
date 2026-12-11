@@ -4,7 +4,7 @@ MemSpec is the executable specification for independent checks on recorded memor
 
 ## Authority and lifecycle
 
-A project administrator registers approved modules, schemas, fact tables and explicit rule bindings in `memscope.toml`. A binding fixes the Target, authorized scope, subject and applicable event kinds, and a boundary of `event`, `task_end` or `checkpoint`. Event evaluation reads the actual committed boundary. Task evaluation uses a recorded terminal boundary and its coverage. Checkpoint evaluation requires a registered native snapshot. Fact revisions and deadlines can schedule fresh checks while preserving prior results.
+A project administrator registers approved modules, schemas, fact tables and explicit rule bindings in `memscope.toml`. A binding fixes the Target, authorized scope, subject and applicable event kinds, and a boundary of `event`, `task_end` or `checkpoint`. Event evaluation reads the actual committed boundary. Task evaluation uses a recorded terminal boundary and its coverage. Checkpoint evaluation uses a preregistered actual event slot or the anchor of a qualified StateObserved snapshot. State checks require the real snapshot and its applicable scope and coverage. Fact revisions and deadlines can schedule fresh checks while preserving prior results.
 
 Rules consume typed views of actual Memory IR. Registered schemas validate permitted observed content. Versioned fact tables supply independent authorized truth with provenance and effective intervals. Keep original labels on the independent evaluation side. Observation time, backend time, business effective time and Journal knowledge remain distinct. Registered module imports expose directly declared approved named criteria only. Imports never activate a rule or create bindings.
 
@@ -67,7 +67,7 @@ A complete empty collection makes `all` true and `exists` false. A known false i
 | `is_absent` | value. Test proven absence with uncertainty preserved. |
 | `count` | items. Count a proven complete collection. |
 
-Semantic calls use a separate authorized evaluator identity with approved criteria, versioned models and cache, and independent quotas, time and spend limits. They can return uncertainty. Protect hidden criteria and labels in output, errors, logs, timing and caches. Missing, erased or forbidden content can prevent a decision.
+Semantic calls use a separate authorized evaluator identity with approved criteria, versioned models and cache, and independent quotas, time and spend limits. For a high-risk business or security claim, require independently authorized human confirmation or a sufficient-evidence method approved for that property. Report unknown when that threshold is unmet. An LLM judgment alone cannot authorize native application. Protect hidden criteria and labels in output, errors, logs, timing and caches. Missing, erased or forbidden content can prevent a decision.
 
 ## Compiler and tooling
 

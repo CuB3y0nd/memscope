@@ -10,7 +10,7 @@ The launcher generates a private capture file for the Journal and mounts it read
 
 ## Before you begin
 
-- Install the pinned Rust and Node.js versions, pnpm, Docker with Compose, OpenSSL, curl, GNU timeout, and uv. The local Target container needs Docker host networking to reach Ollama and the local services. [Rust toolchain](../../rust-toolchain.toml) · [Node.js version](../../web/.node-version)
+- Install the pinned Rust and Node.js versions, pnpm, Docker with Compose, OpenSSL, curl, GNU timeout, and uv. The preview uses Docker host networking to reach Ollama and the other local services. Qualified release experiments use separate restricted networking. [Rust toolchain](../../rust-toolchain.toml) · [Node.js version](../../web/.node-version)
 - Save the pinned HaluMem-Medium JSON Lines file in `benchmarks/data/`. Check the publisher terms before use. [Benchmark inputs](../../benchmarks/README.md#get-the-pinned-files)
 - Run Ollama locally with cloud mode disabled and at least 16,384 context tokens. If you start the server manually, run this in a separate terminal.
 
