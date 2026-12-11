@@ -1,5 +1,7 @@
 # Verify the offline Analyst runtime
 
+This development preflight verifies the offline App Server and one preview MCP read. The [Analyst architecture](architecture.md#analyst-integration) defines the product tool contract and privileges.
+
 Run the preflight from a Linux host with a local Docker Engine, the Compose plugin, and the repository's pinned Rust and uv tooling. The Engine must be local and use cgroup v2 so the preflight can verify effective resource limits and mount its Unix socket. On Ubuntu, install Docker Engine and Compose using the official instructions. The container supplies Codex App Server and its bundled `bwrap`. The build downloads the official standalone package for the image architecture and validates its SHA-256 checksum. [Install Docker on Ubuntu](https://docs.docker.com/engine/install/ubuntu/) · [Codex 0.174.0 release](https://github.com/openai/codex/releases/tag/rust-v0.174.0) · [Development tools](../CONTRIBUTING.md)
 
 ```sh
@@ -21,3 +23,5 @@ The image uses pinned Alpine 3.24 and keeps the complete upstream standalone pac
 App Server initialization and a host-authorized MCP call work in the offline container independently of the command sandbox. The preflight separately asks bundled `bwrap` to create namespaces for `/bin/true`. On the tested rootless Engine, this probe reported a namespace denial even though a user namespace could be created directly on the host. Docker's default seccomp policy can deny namespace setup. Ubuntu's host-side user namespace policy can also affect it. The probe measures the combined environment and reports the outcome and keeps the host and container policies in force. [Docker seccomp](https://docs.docker.com/engine/security/seccomp/) · [Ubuntu user namespace policy](https://docs.docker.com/engine/security/rootless/troubleshoot/) · [Codex Linux sandbox](https://github.com/openai/codex/blob/main/codex-rs/linux-sandbox/README.md)
 
 The offline profile exercises source discovery with a temporary, read-only Thread and keeps shell tools, provider access, and automatic memory disabled. Enabling model Turns requires separate acceptance for credentials, provider egress, evidence authorization, and resource controls. [Analyst integration issue](https://github.com/CuB3y0nd/memscope/issues/9)
+
+The product gate also verifies a supported ChatGPT login or API-key flow, per-investigation permissions for evidence egress, an interactive reserve, current provider quota, actual accounting, and independently tested spending controls. A local-model comparison can qualify the transport. [Analyst acceptance](https://github.com/CuB3y0nd/memscope/issues/9)

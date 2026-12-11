@@ -1,6 +1,6 @@
 # Replay a pinned memory workload
 
-Use the HaluMem-Medium development manifest to run an original conversation prefix through Mem0. The manifest pins one cross-session smoke task. Assess memory evidence independently from answer quality. [Development roadmap](../docs/roadmap.md) · [Benchmark evidence policy](../docs/benchmark-evaluation.md)
+Use the local preview to run one pinned HaluMem-Medium history prefix through real Mem0. Trace native writes and recall through the Journal, then independently assess the task. The manifest qualifies a development smoke workload. Formal MemSpec checks, native experiments, and feedback use the separate MVP evaluation plan. [Development roadmap](../docs/roadmap.md) · [Benchmark evidence policy](../docs/benchmark-evaluation.md)
 
 ## Get the pinned files
 
@@ -39,7 +39,7 @@ uv run --no-project --no-env-file python -m benchmarks.run \
 
 For a shared reproduction, publish the manifest or permitted source selector, tested code and model configuration, and independent evaluation method. Keep the actual Journal export, source mapping, labels, and run identifiers with the local evidence under `benchmarks/results/`. Use fresh output paths for subsequent runs.
 
-The QA review command binds the independent label to the trace and reports a pending judgment. Record the assessment method, version, and uncertainty on the evaluator side.
+The preview QA review command binds the independent label to the trace and reports a pending judgment. Record the assessment method, version, and uncertainty on the evaluator side.
 
 ```sh
 uv run --no-project --no-env-file python -m benchmarks.evaluators.qa \
@@ -62,7 +62,7 @@ uv run --no-project --no-env-file python -m benchmarks.run \
 
 The manifest pins one scenario and two original probes. The first asks about the current state. The second asks the model to act on an earlier premise. This reduced development variant keeps the first 31 of 50 sessions in publisher order, including the observations in zero-based sessions 5 and 30 and all intervening turns. The annotated fact positions informed the cutoff just after the newer observation. That choice favors access to the newer fact relative to the full history with its remaining 19 sessions. The publisher supplies no separate probe timestamp or single reference answer. Each prepared input contains one original probe and its permitted history. The source selectors, annotated observations, indices, and explanation are held in the private provenance and evaluation files. Evaluate the probe against its context and keep an uncertain conclusion when the observations do not settle the current state. This preparation qualifies the input boundary for development. Official full-history evaluation has a separate scope and procedure. [Publisher evaluation design](https://github.com/icedreamc/STALE/tree/main/STALE)
 
-For live qualification, admit 31 native session additions and one probe per independently writable attempt, with up to 2,100 seconds of Target runtime per probe. A 900-second trial covered 19 sessions when Ollama partly placed extraction on the CPU. The observed upper-tail interval between completed requests was about 65 seconds, which motivates a 35-minute cap for the same development profile. Keep the model, context window, and input fixed when checking this budget. Reuse a quiescent baseline once its restore and isolation are verified. Independent ingestion is suitable when both attempts fit the budget. Trace the relevant observations through writes, ordered recall, and actual model context. Stop on a failed restore, exhausted budget, or insufficient Coverage, and report the blocked boundary. [Delivery milestones](../docs/roadmap.md#delivery-milestones)
+For live qualification, admit 31 native session additions and one probe per independently writable attempt, with up to 2,100 seconds of Target runtime per probe. A 900-second trial covered 19 sessions when Ollama partly placed extraction on the CPU. The observed upper-tail interval between completed requests was about 65 seconds, which motivates a 35-minute cap for the same development profile. Keep the model, context window, and input fixed when checking this budget. Reuse a quiescent baseline once its restore and isolation are verified. Independent ingestion is suitable when both attempts fit the budget. Trace the relevant observations through writes, ordered recall, and actual model context. Stop on a failed restore, exhausted budget, or insufficient Coverage, and report the blocked boundary. [Delivery milestones](../docs/roadmap.md)
 
 Pass `--journal-output` with a new local file for a batch replay. The launcher uses a disposable Journal and exports its committed events before teardown, including when the Target times out. Use `--trace-output` and `--evaluation-output` to keep the Target trace and independently held labels in separate paths. A missing trace can leave the exported Run empty while committed events remain available. [Replay and evidence export](../examples/reference-agent/README.md#export-evidence-in-batch-mode)
 
@@ -74,7 +74,7 @@ Before the replay, record the selected task, original turns, required facts and 
 2. Check each required fact against the native recall slots and the fragment actually sent in the model request.
 3. Check the output contract and assess the answer against the independently held reference. Record the method, version, and uncertainty. Mark a judgment inconclusive when its required evidence is unavailable.
 
-Assign a scoped outcome from the actual recorded evidence, and report a separate answer assessment. File confirmed faults by category in the ignored local case index. Keep controlled CRUD, scope, retry, and deletion tests separate from natural workload statistics. [Case classification](../docs/benchmark-evaluation.md#classify-the-recorded-result) · [Case index and categories](../docs/benchmark-evaluation.md#record-a-reviewed-case)
+Assign a scoped outcome from actual evidence and independently established expectations. Record answer assessment separately. Use reusable MemSpec bindings and independent facts for formal evaluation. A native recall result, the model's context, and the final answer establish different observations. File confirmed faults by category in the ignored local case index. Keep controlled CRUD, scope, retry, and deletion tests separate from natural workload statistics. [Case classification](../docs/benchmark-evaluation.md#classify-the-recorded-result) · [Case index and categories](../docs/benchmark-evaluation.md#record-a-reviewed-case)
 
 ### Review extraction evidence
 
@@ -114,7 +114,7 @@ The report maps each candidate to its confirmed versions and the zero-based posi
 | `submitted` | The verified submitted version covers all reviewed candidates. |
 | `inconclusive` | The available evidence cannot establish the required path. Examples include a capture gap, an unresolved slot that may hold a required version, and multiple model requests. |
 
-These findings describe the selected historical versions. Semantically equivalent text in other records and answer correctness require separate review.
+These review outcomes describe the selected historical versions. Equivalent content in other legitimate sources, whether the information was independently required, and answer correctness all require separate review.
 
 ## Compare Target configurations
 
@@ -122,8 +122,14 @@ Use direct question answering as the control for a tool-enabled run. Freeze the 
 
 ## Measure model feasibility
 
-Freeze a separate development cohort before evaluating a model change. Keep independently verified facts and qualifiers on the evaluator side. Pin the model digests, native configuration, request settings, allowed history boundary, attempt limits, and evaluation method. Record eligible, attempted, completed, assessable, and missing cases for each measure. The pinned smoke manifest verifies one execution path. Use the cohort and the published acceptance thresholds for aggregate qualification. [Feasibility gates](../docs/roadmap.md#feasibility-gates)
+Freeze a separate development cohort before evaluating a model change. Keep independently verified facts and qualifiers on the evaluator side. Pin the model digests, native configuration, request settings, allowed history boundary, attempt limits, and evaluation method. Record eligible, attempted, completed, assessable, and missing cases for each measure. The pinned smoke manifest verifies one execution path. Use the cohort and the published acceptance thresholds for aggregate qualification. [Feasibility gates](../docs/roadmap.md)
 
 1. Run the native extraction probe for each case. Check the response shape, completion reason, required facts and qualifiers, and associated confirmed writes. [Extract and inspect](../tests/integration/backends/mem0/README.md#inspect-a-benchmark-extraction)
 2. Run fresh native replays to verify the required evidence in the declared top-k recall. Compare those hits with what the model actually receives.
 3. Assess the Target's response shape and answer correctness separately. Use an isolated complete-context control to assess model behavior when independently verified evidence reaches the request.
+
+## Prepare formal evaluation
+
+Use tracked manifests or permitted source selectors to reproduce workloads. Keep frozen formal cases separate from development and demos. Formal evaluation uses the approved MemSpec rule binding and independent facts for each declared subject, along with evidence from the actual Journal, native snapshot or Runner execution. Reserve hidden gold labels and results for independent scoring after plans are frozen. [Evaluation plan and sample floors](../docs/benchmark-evaluation.md#freeze-and-evaluate-two-sets) · [MemSpec](../docs/memspec.md)
+
+Use the original MemTraceBench graph preflight for offline trace qualification. Those mappings describe its original execution only. Qualify the limited feedback protocol before formal execution. Each independent arm starts from the same immutable baseline and keeps its own evolving state across rounds. [Original graph preflight](../docs/benchmark-evaluation.md#verify-one-original-mem0-graph) · [Runner architecture](../docs/architecture.md#validate-and-apply-a-repair)

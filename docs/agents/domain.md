@@ -1,9 +1,7 @@
-# Domain docs
+# Domain guidance
 
-This repo uses a single-context layout with `GLOSSARY.md` at the root and architecture decision records (ADRs) in `docs/adr/`.
+Consult the [glossary](../../GLOSSARY.md) and the relevant [architecture decisions](../adr/) before changing shared terms or boundaries. Use glossary terms in public contracts, issues, and tests.
 
-Before exploring an area, read the glossary and the ADRs relevant to that area. If either is absent, continue with the available material. Use the `domain-modeling` skill to add definitions or decisions when they are settled.
+Keep the Target's native state, Journal observations, and independently approved MemSpec facts distinct. Establish recall, context use, business outcomes, and causal effects from their own evidence. Keep unavailable evidence and unconfirmed causes visible.
 
-Use glossary terms in issues, proposals, hypotheses, and test names. If a concept is missing, check the terminology already used in the repo and record any genuine gap for `domain-modeling`.
-
-If a proposal conflicts with an ADR, cite the ADR and explain why the decision should be revisited.
+Record a durable scope or authority decision in an ADR, with the evidence and trade-off. Update the glossary when a domain term changes. [Architecture](../architecture.md) · [MemSpec](../memspec.md)

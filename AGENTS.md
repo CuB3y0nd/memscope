@@ -4,9 +4,9 @@ Read and follow [CONTRIBUTING.md](CONTRIBUTING.md) before changing the repositor
 
 ## Project constraints
 
-- **MVP scope.** Select cases for a defined memory behavior. Confirm faults from observed evidence and independent expectations before proposing repairs. Use the [benchmark evidence policy](docs/benchmark-evaluation.md) for case selection, fault attribution, and evaluation.
+- **MVP scope.** Select cases for a defined memory behavior. Confirm faults from actual observations and approved independent checks. Use [MemSpec](docs/memspec.md) for executable specifications. Use the [benchmark evidence policy](docs/benchmark-evaluation.md) for case selection, fault attribution, and evaluation.
 - **Production observation.** Capture evidence at existing Target operation boundaries. Preserve native call counts, arguments, results, and exceptions. Queue evidence without waiting for ingestion or analysis. Serve debug queries from the Journal and its indexes.
-- **Experiments and repair.** Run active probes and validate repairs on isolated Target copies. For the MVP, apply patches only to independently authorized, quiescent demo instances after checking native preconditions.
+- **Experiments and repair.** Run approved workloads and validate native repairs on independent copies from one verified cold baseline. For the MVP, apply patches only to independently authorized, quiescent demo instances after checking native preconditions.
 - **Evidence.** Use immutable references for historical observations. Distinguish observed facts, independent check results, and Analyst hypotheses. Mark insufficient evidence as inconclusive.
 - **Shared contracts.** Follow the [protocol and transport ADR](docs/adr/0004-share-core-across-transports.md) when changing shared types, authorization, or a transport.
 

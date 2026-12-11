@@ -22,7 +22,7 @@ Follow Google Python Style. Use Google-style docstrings for public interfaces an
 
 Start with an unblocked GitHub issue. Use the roadmap to check which user action and evidence the issue must deliver. Use glossary terms in the change and its tests. [GitHub Issues](https://github.com/CuB3y0nd/memscope/issues) · [Roadmap](docs/roadmap.md) · [Glossary](GLOSSARY.md)
 
-Match new Rust crate names and directories using `memscope-<role>` and inherit the workspace lints. For changes to the Journal or its interfaces, consult the [architecture](docs/architecture.md) and [Journal contract](docs/journal-contract.md).
+Match new Rust crate names and directories using `memscope-<role>` and inherit the workspace lints. For changes to the Journal or its interfaces, consult the [architecture](docs/architecture.md) and [Journal contract](docs/journal-contract.md). For independent check behavior, use the [MemSpec contract](docs/memspec.md).
 
 Document exported and nontrivial internal interfaces in English. Cover inputs, results, defaults, errors, and side effects where they affect callers. Describe evidence and authorization boundaries at the interface that enforces them. Use Rustdoc for Rust, Google-style docstrings for Python, and JSDoc for TypeScript exports. A short description is enough for a simple contract. Use the [project checks](#contribute-to-memscope) to validate documentation coverage, format, and links.
 

@@ -1,6 +1,12 @@
-# Local Journal contract
+# Local Journal API preview
 
-This reference covers the local development preview. The HTTP API uses `/v1` and each ingest batch declares `schema_version: 1`. Recreate the disposable database and recapture the example after changes to the initial schema or the stored event shape. The database migration numbers identify changes to PostgreSQL. The first release freezes the public HTTP and event semantics. [Architecture](architecture.md) · [ADR 0004](adr/0004-share-core-across-transports.md)
+Use this reference to run and inspect the development build. Its HTTP API uses `/v1` and each ingest batch declares `schema_version: 1`. If the stored event shape changes, recreate disposable development data and capture it again or explicitly reimport compatible evidence. PostgreSQL migration numbers track storage independently. The first release freezes the public contract. [Shared contract ADR](adr/0004-share-core-across-transports.md)
+
+## Release contract acceptance
+
+The release contract defines `Operation`, `StateObserved`, `Mutation`, `Retrieval`, `RecallState`, `TaskStarted`, `ContextUse`, `TaskResult`, and `ConfigurationChanged` as observation variants. Each authorized stream can report bounded coverage gaps in its ingest batch using a source, producer, epoch, and sequence range. A published check states its evaluated event, task or snapshot boundary, coverage, and independently approved specification. Late evidence can revise the check while preserving the earlier result and what was known at that time.
+
+The release also requires exact content and evidence references within their own authorization scopes, recorded multiple calls per task, and shared authorized Core methods for HTTP, Web and the 13 MCP tools. The browser reloads durable resources after an update notification. The preview details in the rest of this page apply only to the current implementation. [Journal design](architecture.md#journal-and-historical-queries) · [Independent checks](memspec.md) · [Roadmap](roadmap.md)
 
 ## Register capture sources
 
@@ -28,7 +34,7 @@ The benchmark launcher provisions the temporary database and credentials and use
 
 [Reference replay instructions](../examples/reference-agent/README.md#run-a-case)
 
-Use distinct source identities of 1 to 128 ASCII letters, digits, hyphens, or underscores. Supply distinct bearer credentials with at least 24 printable non-space ASCII characters. Core assigns the reporting source from the ingest credential and rejects a batch if any event falls outside that grant. The local read credential covers both sources in its database. Project-level, per-run, and content grants belong to the broader authorization design. [MVP roadmap](roadmap.md)
+Use distinct source identities of 1 to 128 ASCII letters, digits, hyphens, or underscores. Supply distinct bearer credentials with at least 24 printable non-space ASCII characters. Core assigns the reporting source from the ingest credential and rejects a batch if any event falls outside that grant. In the preview, the local read credential covers both sources in its database. Release queries require the Project, Target, execution and referenced content authorization checks described in the architecture. [MVP roadmap](roadmap.md)
 
 The reference deployment supplies the Mem0 profile automatically. The reference adapter matches it to the installed release and materialized storage and provider configuration without calling Mem0. It reports the matched observation boundaries in the local trace. `GET /v1/sources` and the MCP `list_sources` tool show the authorized deployment registration without credentials. They describe the approved configuration. Use recorded events and resolved references to establish the evidence available for a particular task. A profile describes observation of existing calls. Side-effect-free native reads, active execution, and repair require their own qualification. [Source grants](../crates/memscope-core/src/sources.rs) · [Capability model](architecture.md#capture-evidence-during-existing-target-operations)
 
@@ -63,7 +69,7 @@ Prepare the manifest from the adapter's approved and verified native readback wh
 
 The `artifacts` list contains the files the qualified preparation workflow used, with each file's `name`, decimal `byte_length`, and lowercase `sha256`. The command verifies each file and binds the manifest to the registered source and Journal boundary before writing the observation. The authorized operator establishes native consistency and the record's scope. The imported record receives its own immutable observed version. Other records keep their existing evidence and uncertainty. [Adapter capabilities](architecture.md#capture-evidence-during-existing-target-operations) · [Snapshot observation fixture](../tests/contracts/snapshot-observations.json)
 
-For the reference Mem0 stack, the bundle pairs a Qdrant collection snapshot with a SQLite backup captured at the same quiescent boundary. The former preserves the native vector store and point payloads. The latter preserves Mem0 history and recent messages. The files stay in the artifact directory. The Journal stores the approved readback for one record, its scope and capture boundary, and the file identities needed to trace that readback. [Native snapshot control](mem0-capture.md#verify-a-paired-native-snapshot)
+In the native storage control, the bundle pairs a Qdrant collection snapshot with a SQLite backup captured at the same quiescent boundary. The former preserves the native vector store and point payloads. The latter preserves Mem0 history and recent messages. The files stay in the artifact directory. The preview import stores the approved readback for one record, its scope and capture boundary, and the file identities needed to trace that readback. A complete scope check requires a qualified `StateObserved` manifest. Runner restore requires its own verified cold native artifact. [Native snapshot control](mem0-capture.md#verify-a-paired-native-snapshot)
 
 ## Observation fields
 
@@ -101,7 +107,7 @@ Send indexed UTF-8 chunks of at most 8 KiB each. A content object can span batch
 
 An event list flags attached content with `has_content`. Event details and Run context and result responses expose `contents` summaries. Each summary carries the field, status, declared byte and chunk counts, and received chunk count. An inline placeholder for an attached field is interpreted together with its summary. Read individual chunks by the parent source, event, field, and index. The Workbench loads them after expansion.
 
-The preview accepts one start, one context, and one result event per local run. The start can arrive with or after other run evidence. An absent start leaves the task entry unobserved. An absent result leaves the outcome unknown, including when a process exits before capture or delivery. An absent authentication field leaves the caller unknown. Historical configuration requires separate evidence. A link can resolve after the Backend Adapter delivers a delayed recall or write. Captured facts such as model output can be inputs to a registered independent check. Rule verdicts belong to Check Results. [Shared observations](../crates/memscope-protocol/src/observation.rs) · [Independent check design](architecture.md#diagnose-with-independent-evidence)
+The preview accepts one start, one context, and one result event per local run. The start can arrive with or after other run evidence. An absent start leaves the task entry unobserved. An absent result leaves the outcome unknown, including when a process exits before capture or delivery. An absent authentication field leaves the caller unknown. Historical configuration requires separate evidence. A link can resolve after the Backend Adapter delivers a delayed recall or write. Captured facts such as model output can be inputs to a registered independent check. A release `CheckResult` comes from an independently approved specification and actual evidence. [Shared observations](../crates/memscope-protocol/src/observation.rs) · [Independent check design](architecture.md#diagnose-with-independent-evidence)
 
 ## Journal API
 
@@ -143,13 +149,13 @@ Positions and boundaries are decimal strings to preserve PostgreSQL integer prec
 
 Search compares Unicode case-folded literal text from the registered backend source. Space and punctuation keep their literal meaning. The POST body carries the query, and the Workbench keeps it in the active page's memory. The same Core query serves `search_memories` over MCP. Each result contains its exact version, source, original capture, and retained text. A completed empty result covers the retained text in that source. Capture gaps and retention can leave additional Target evidence unavailable. `truncated` indicates more than 100 matching versions. The index helps queries with usable trigrams. PostgreSQL limits the search statement to 750 ms when a term requires more work. [PostgreSQL trigram indexes](https://www.postgresql.org/docs/19/pgtrgm.html)
 
-The Streamable HTTP MCP endpoint uses `/mcp` and requires the read credential. The `inspect_memory` and `read_content` tools call the same authorized Core queries as their HTTP counterparts. `read_content` takes `source_id`, `event_id`, `field`, and `index`. The `search_memories` tool takes the same `query` as HTTP memory search and returns the same bounded result. Their structured results carry the same observed evidence fields. [MCP transport](../crates/memscope-server/src/transport/mcp.rs)
+The preview Streamable HTTP MCP endpoint uses `/mcp` and requires the read credential. The `inspect_memory` and `read_content` tools call the same authorized Core queries as their HTTP counterparts. `read_content` takes `source_id`, `event_id`, `field`, and `index`. The `search_memories` tool takes the same `query` as HTTP memory search and returns the same bounded result. Their structured results carry the same observed evidence fields. [MCP transport](../crates/memscope-server/src/transport/mcp.rs)
 
 Use `inspect_run` with the registered Execution Hook `source_id` and its `run_id`. It calls the same authorized Core query as `GET /v1/runs/{source_id}/{run_id}`. The structured result preserves the observed start, bounded ordered recall, actual context links, and task outcome. Missing observations remain null. Unknown Runs and mismatched sources return the same `not_found` tool error. [Run query](../crates/memscope-core/src/runs.rs) · [HTTP and MCP verification](../tests/integration/journal/cases/queries/mcp.py)
 
 ## Offline inspection fixture
 
-The `memscope memory inspect` command resolves a trusted local fixture without a service or credentials. Its resolved reference shape tests the design’s structured native keys. The local HTTP preview exposes textual native IDs in the Backend Adapter source.
+The preview `memscope memory inspect` command resolves a trusted local fixture without a service or credentials. Its resolved reference shape tests the design’s structured native keys. The local HTTP preview exposes textual native IDs in the Backend Adapter source.
 
 | Fields | Source and use |
 | --- | --- |

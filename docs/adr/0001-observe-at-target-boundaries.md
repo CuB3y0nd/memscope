@@ -1,5 +1,5 @@
 # Observe existing Target operations
 
-Native retrieval can update the state that drives later retrieval. Capture evidence at existing Target operation boundaries, enqueue bounded immutable snapshots without waiting, and serve investigative reads from the Journal. This keeps the collector off the synchronous business path and makes coverage a property of each piece of evidence.
+Native retrieval can update accesses, reinforcement, or decay. Observe the Target's existing calls and actual commit boundaries, enqueue bounded immutable evidence without waiting, and serve investigation reads from the Journal. Measure native equivalence and resource overhead separately.
 
-Best-effort capture can miss the interval between a native commit and event delivery. A future Audit Mode needs a verified transactional outbox, committed change stream, or equivalent native capture contract for its declared scope. The MVP uses Observability Mode.
+Observability Mode is the production capture contract. Best-effort capture can miss the interval between a native commit and delivery. Record known gaps without blocking business operations. A finite isolated execution can establish declared stream coverage using a qualified completion boundary. That coverage applies only to the verified sources and fields.
