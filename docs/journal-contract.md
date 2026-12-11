@@ -186,4 +186,4 @@ The preview `memscope memory inspect` command resolves a trusted local fixture w
 | Inspection `version`, optional `captured_content` | Returns the exact version and the referenced value if one is recorded. Omission signals content without a saved value. JSON `null` is a possible saved value. An unresolved required content reference or ambiguous selected version is an error. |
 
 
-Verify exact historical reads, authorization, late links, and storage behavior on the disposable Journal. [Cross-language observation fixtures](../tests/contracts/)
+The protocol suite validates every JSON batch in the cross-language fixture directory against the current wire shape. Verify historical reads, authorization, late links, and storage behavior on the disposable Journal. [Cross-language observation fixtures](../tests/contracts/)
