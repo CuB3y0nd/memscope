@@ -72,7 +72,7 @@ Refs: #16
 
 ## Submit a pull request
 
-Submit changes through a pull request, regardless of repository membership or permissions. Open a draft for staged work and mark it ready when it meets its acceptance criteria. The repository owner reviews the change and decides when and how to merge. Reserve exceptions to review for the repository owner's explicit decision.
+Open a separate pull request for each feature, fix, or other independently verifiable change, regardless of repository membership or permissions. Open a draft while its acceptance checks are in progress and mark it ready after they pass. The repository owner reviews the change and decides when and how to merge. Reserve exceptions to review for the repository owner's explicit decision.
 
 ## Title your pull request
 
