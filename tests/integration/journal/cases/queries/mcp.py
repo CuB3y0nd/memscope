@@ -129,6 +129,7 @@ def verify_run_queries() -> None:
         assert tool["isError"] is False
         run = tool["structuredContent"]
         assert run["kind"] == "run" and run["run_id"] == identity
+        assert run["coverage"] == http["coverage"]
         assert [item["reference"]["event_id"] for item in run["contexts"]] == [
             item["event_id"] for item in http["contexts"]
         ]

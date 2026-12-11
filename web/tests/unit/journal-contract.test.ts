@@ -62,13 +62,33 @@ describe("recorded evidence wire", () => {
       source_id: "execution",
       run_id: "run",
       session_id: "session",
+      coverage: {
+        through: "9007199254740993",
+        sources: [
+          {
+            source_id: "backend",
+            status: "partial",
+            gaps: [],
+            truncated: true,
+          },
+          {
+            source_id: "execution",
+            status: "unknown",
+            gaps: [],
+            truncated: false,
+          },
+        ],
+      },
       start: null,
       result: null,
       recalls: { searches: [], truncated: false },
       contexts,
       contexts_truncated: false,
     };
-    expect(runEvidence.parse(run).contexts).toEqual(contexts);
+    expect(runEvidence.parse(run)).toMatchObject({
+      coverage: run.coverage,
+      contexts,
+    });
     expect(
       runEvidence.safeParse({
         ...run,

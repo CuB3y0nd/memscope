@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { contentSummaries } from "./content";
+import { runCoverage } from "./coverage";
 import { capturedText, taskAuthentication, taskResult } from "./schema";
 
 const context = z.object({
@@ -22,6 +23,7 @@ export const runEvidence = z.object({
   source_id: z.string(),
   run_id: z.string(),
   session_id: z.string(),
+  coverage: runCoverage,
   start: z
     .object({
       event_id: z.string(),

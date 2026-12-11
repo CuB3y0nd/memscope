@@ -153,6 +153,12 @@ test("traces ordered duplicate recall and submitted context to the exact version
     activity.getByRole("cell", { name: "Execution Hook" }).first(),
   ).toBeVisible();
   await expect(detail.getByText("Recorded run · Execution Hook")).toBeVisible();
+  const coverage = detail.getByLabel("Capture coverage");
+  await expect(coverage.getByText("Backend capture")).toBeVisible();
+  await expect(coverage.getByText("Execution capture")).toBeVisible();
+  await expect(
+    coverage.getByText("Capture completeness unverified"),
+  ).toHaveCount(2);
   await detail.getByText("Evidence reference", { exact: true }).click();
   await expect(detail.getByText(execution, { exact: true })).toBeVisible();
   const recalled = detail.getByRole("region", { name: "Native recall" });

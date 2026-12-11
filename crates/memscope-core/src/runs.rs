@@ -1,12 +1,14 @@
 //! Scoped reads of the evidence captured for a task.
 
 use memscope_protocol::{
-    CapturedText, Observation, ObservationEvent, TaskAuthentication, TaskOutcome, TaskOutput,
+    CapturedText, Observation, ObservationEvent, RunCaptureCoverage, TaskAuthentication,
+    TaskOutcome, TaskOutput,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Row};
 
 use crate::content::content_summaries;
+use crate::coverage::run_coverage;
 use crate::cursors::{Cursor, CursorScope, PageRequest};
 use crate::{ContentSummary, Error, Journal, authorize};
 
@@ -32,6 +34,8 @@ pub struct RunEvidence {
     pub result: Option<RunResult>,
     /// Bounded backend search evidence in the exact task and session.
     pub recalls: RunRecalls,
+    /// Scoped producer reports at the same Journal cut as these observations.
+    pub coverage: RunCaptureCoverage,
 }
 
 /// A bounded selection of search events recorded for a run.
@@ -158,6 +162,8 @@ impl Journal {
     /// Supply the registered Execution Hook source and its run ID. Missing
     /// observations remain absent independently. A resolved recall can still
     /// lack a verified origin write when the backend evidence is incomplete.
+    /// Coverage includes only reports naming the exact bound task and session.
+    /// The read only uses Journal storage and never invokes the Target.
     ///
     /// # Errors
     /// Rejects an unauthorized or unavailable reference and reports storage failure.
@@ -171,12 +177,22 @@ impl Journal {
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .execute(&mut *snapshot)
             .await?;
-        let session_id =
-            sqlx::query_scalar("SELECT session_id FROM run_bindings WHERE run_id = $1")
-                .bind(id)
-                .fetch_optional(&mut *snapshot)
-                .await?
-                .ok_or(Error::NotFound)?;
+        let (session_id, through): (String, i64) = sqlx::query_as(
+            "SELECT session_id, position FROM run_bindings CROSS JOIN journal_cursor WHERE run_id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&mut *snapshot)
+        .await?
+        .ok_or(Error::NotFound)?;
+        let coverage = run_coverage(
+            &mut snapshot,
+            &self.sources.backend.id,
+            source,
+            id,
+            &session_id,
+            through,
+        )
+        .await?;
         let rows = sqlx::query(
             r"WITH run_events AS (
                   SELECT source_id, event_id, position, observation FROM journal_events
@@ -212,6 +228,7 @@ impl Journal {
             contexts_truncated: false,
             result: None,
             recalls: RunRecalls::default(),
+            coverage,
         };
         for row in rows {
             let Observation {

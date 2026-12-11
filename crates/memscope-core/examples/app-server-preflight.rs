@@ -1,7 +1,6 @@
 //! Verify the offline Analyst connection without sending a model Turn.
 
 use memscope_core::analyst::{AnalystRuntime, AppServer, AppServerError};
-use memscope_protocol::EventRef;
 use serde_json::{Value, json};
 use std::{error::Error, io, path::PathBuf};
 use thiserror::Error as ThisError;
@@ -31,8 +30,8 @@ fn require(condition: bool, message: &'static str) -> io::Result<()> {
 /// Verify a logged-out ephemeral Thread and return only the permitted tool result.
 async fn verify(
     client: &mut AppServer<ChildStdout, ChildStdin>,
-    approved: EventRef,
-    outside_grant: EventRef,
+    approved_run: String,
+    outside_grant_run: String,
 ) -> Result<Value, PreflightError> {
     let info = client
         .request(
@@ -103,7 +102,7 @@ async fn verify(
                 "threadId": thread_id,
                 "server": "memscope",
                 "tool": "inspect_evidence",
-                "arguments": {"reference": {"kind": "event", "reference": approved}}
+                "arguments": {"reference": {"kind": "run", "run_id": approved_run}}
             }),
         )
         .await?
@@ -121,7 +120,7 @@ async fn verify(
                 "threadId": thread_id,
                 "server": "memscope",
                 "tool": "inspect_evidence",
-                "arguments": {"reference": {"kind": "event", "reference": outside_grant}}
+                "arguments": {"reference": {"kind": "run", "run_id": outside_grant_run}}
             }),
         )
         .await;
@@ -130,7 +129,7 @@ async fn verify(
         Err(error) => return Err(error.into()),
         Ok(_) => {
             return Err(
-                io::Error::other("App Server read an event outside the inspection grant").into(),
+                io::Error::other("App Server read a task outside the inspection grant").into(),
             );
         }
     }
@@ -161,23 +160,16 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             .and_then(|value| value.into_string().ok())
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, reason))
     };
-    let source_id = required("missing fixture source")?;
-    let approved = EventRef {
-        source_id: source_id.clone(),
-        event_id: required("missing approved fixture event")?,
-    };
-    let outside_grant = EventRef {
-        source_id,
-        event_id: required("missing other fixture event")?,
-    };
+    let approved_run = required("missing approved fixture run")?;
+    let outside_grant_run = required("missing outside-grant fixture run")?;
     require(arguments.next().is_none(), "unexpected preflight argument")?;
     require(
-        approved.event_id != outside_grant.event_id,
-        "fixture events must differ",
+        approved_run != outside_grant_run,
+        "fixture runs must differ",
     )?;
     let evidence = AnalystRuntime::new(&image, attempt)?
         .run(&relay, move |client| {
-            Box::pin(verify(client, approved, outside_grant))
+            Box::pin(verify(client, approved_run, outside_grant_run))
         })
         .await?;
     serde_json::to_writer(io::stdout().lock(), &evidence)?;

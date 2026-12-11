@@ -1,4 +1,4 @@
-"""Expose one recorded EventRef over a private Journal relay socket."""
+"""Expose one recorded task over a private Journal relay socket."""
 
 import json
 import socketserver
@@ -88,7 +88,7 @@ class JournalBridge(socketserver.StreamRequestHandler):
 
 
 class EvidenceBridge(socketserver.UnixStreamServer):
-    """Serve one admitted event query on a disposable Unix socket."""
+    """Serve one admitted task query on a disposable Unix socket."""
 
     def __init__(self, address: str, allowed: WireObject) -> None:
         """Bind the exact tool arguments for the lifetime of this relay."""

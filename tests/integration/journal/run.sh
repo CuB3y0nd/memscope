@@ -191,6 +191,7 @@ run_smoke queries.non_interference
 if [[ "${1:-}" == --browser ]]; then
     pnpm --dir web test:e2e
 fi
+run_smoke queries.run_coverage
 PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.content
 run_smoke queries.version_uses
 run_smoke queries.observed_head

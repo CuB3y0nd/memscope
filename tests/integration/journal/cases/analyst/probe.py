@@ -12,8 +12,9 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
+from fixtures.task_capture import capture_report, record_task_starts
 from transport.http import (
-    FIXTURE,
+    EXECUTION_SOURCE,
     INGEST_TOKEN,
     READ_TOKEN,
     SOURCE_ID,
@@ -22,7 +23,7 @@ from transport.http import (
 )
 
 from cases.analyst.bridge import MAX_FRAME, EvidenceBridge
-from cases.queries.mcp import event_reference, inspect_request, rpc
+from cases.queries.mcp import inspect_request, rpc
 
 ENTRY_TIMEOUT = 20
 # Docker preparation, App Server work, graceful exit, and verified removal
@@ -132,20 +133,29 @@ def _containers_named(name: str) -> list[str]:
 
 
 def verify_app_server(
-    endpoint: Path, driver: Path, image: str, events: tuple[str, str]
+    endpoint: Path,
+    driver: Path,
+    image: str,
+    runs: tuple[str, str],
+    approved_report: WireObject,
 ) -> None:
-    """Compare the runtime's authorized reference with durable HTTP metadata."""
-    allowed, denied = events
-    actual = request(f"events/{SOURCE_ID}/{allowed}", token=READ_TOKEN)
-    request(f"events/{SOURCE_ID}/{denied}", token=READ_TOKEN)
+    """Compare the permitted task coverage with the same authorized HTTP read."""
+    allowed, denied = runs
+    actual = request(f"runs/{EXECUTION_SOURCE}/{allowed}", token=READ_TOKEN)
+    request(f"runs/{EXECUTION_SOURCE}/{denied}", token=READ_TOKEN)
     expected = {
-        "kind": "event",
-        "reference": {"source_id": SOURCE_ID, "event_id": allowed},
-        "event_kind": actual["observation"]["payload"]["kind"],
-        "position": actual["position"],
-        "received_at": actual["received_at"],
-        "run_id": actual["observation"].get("run_id"),
-        "contents": actual.get("contents", []),
+        "kind": "run",
+        "run_id": allowed,
+        "start": {
+            "source_id": EXECUTION_SOURCE,
+            "event_id": actual["start"]["event_id"],
+        },
+        "contexts": [],
+        "contexts_truncated": False,
+        "result": None,
+        "recalls": [],
+        "recalls_truncated": False,
+        "coverage": actual["coverage"],
     }
     rpc("tools/list", token=None, status=401)
     attempt = uuid.uuid4()
@@ -157,7 +167,6 @@ def verify_app_server(
                 str(endpoint),
                 image,
                 str(attempt),
-                SOURCE_ID,
                 allowed,
                 denied,
             ],
@@ -166,7 +175,16 @@ def verify_app_server(
             check=True,
             timeout=APP_SERVER_TIMEOUT,
         )
-        assert json.loads(result.stdout) == expected
+        read = json.loads(result.stdout)
+        assert read == expected
+        backend, execution = read["coverage"]["sources"]
+        assert backend["source_id"] == SOURCE_ID
+        assert backend["status"] == "unknown"
+        assert [entry["report"] for entry in backend["gaps"]] == [
+            approved_report
+        ]
+        assert execution["source_id"] == EXECUTION_SOURCE
+        assert execution["status"] == "unknown" and execution["gaps"] == []
     finally:
         remaining = _containers_named(name)
         if remaining:
@@ -257,21 +275,44 @@ def main() -> None:
     try:
         verify_container(run, canary)
         endpoint = Path.cwd() / "analyst-journal.sock"
-        observations = json.loads(FIXTURE.read_text())["events"][:2]
-        approved, denied = (event["event_id"] for event in observations)
-        request("events", token=INGEST_TOKEN, events=observations)
-        allowed = inspect_request(event_reference(SOURCE_ID, approved))[
+        approved, denied, producer, epoch = (
+            str(uuid.uuid4()) for _ in range(4)
+        )
+        session_id = "analyst-session"
+        record_task_starts(session_id=session_id, run_ids=(approved, denied))
+        acknowledgement = capture_report(
+            producer,
+            epoch,
+            0,
+            "acknowledgement_unconfirmed",
+            session_id=session_id,
+            run_id=approved,
+        )
+        sibling = capture_report(
+            producer,
+            epoch,
+            1,
+            "queue_full",
+            session_id=session_id,
+            run_id=denied,
+        )
+        request("events", token=INGEST_TOKEN, gaps=[acknowledgement, sibling])
+        allowed = inspect_request({"kind": "run", "run_id": approved})[
             "arguments"
         ]
         with bridge_at(endpoint, allowed):
             verify_bridge(endpoint, allowed)
             verify_app_server(
-                endpoint, Path(sys.argv[2]), image, (approved, denied)
+                endpoint,
+                Path(sys.argv[2]),
+                image,
+                (approved, denied),
+                acknowledgement,
             )
     finally:
         canary.unlink()
     print(
-        "App Server read one authorized event and denied another recorded event."
+        "App Server read one authorized task's coverage and denied a recorded sibling task."
     )
 
 

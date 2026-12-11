@@ -1,31 +1,44 @@
 import { z } from "zod";
 import { journalPosition, producerSequence } from "./schema";
 
-/** A source's retained gap reports at one Journal boundary. */
-export const sourceCoverage = z.object({
+/** Exact report as it was recorded, with the position at which it became visible. */
+const recordedGap = z.object({
+  position: journalPosition,
+  report: z.object({
+    gap_id: z.uuidv4(),
+    producer_id: z.uuidv4(),
+    producer_epoch: z.uuidv4(),
+    first_sequence: producerSequence,
+    last_sequence: producerSequence,
+    reason: z.enum([
+      "capture_failed",
+      "queue_full",
+      "acknowledgement_unconfirmed",
+    ]),
+    session_id: z.string().nullish(),
+    run_id: z.string().nullish(),
+  }),
+});
+
+/** Reported loss for a scope, distinct from unverified completeness. */
+const sourceSummary = z.object({
   source_id: z.string(),
-  through: journalPosition,
   status: z.enum(["partial", "unknown"]),
-  gaps: z
-    .array(
-      z.object({
-        position: journalPosition,
-        report: z.object({
-          gap_id: z.uuidv4(),
-          producer_id: z.uuidv4(),
-          producer_epoch: z.uuidv4(),
-          first_sequence: producerSequence,
-          last_sequence: producerSequence,
-          reason: z.enum([
-            "capture_failed",
-            "queue_full",
-            "acknowledgement_unconfirmed",
-          ]),
-          session_id: z.string().nullish(),
-          run_id: z.string().nullish(),
-        }),
-      }),
-    )
-    .max(32),
   truncated: z.boolean(),
+});
+
+/** A source's retained gap reports at one Journal boundary. */
+export const sourceCoverage = sourceSummary.extend({
+  through: journalPosition,
+  gaps: z.array(recordedGap).max(32),
+});
+
+const runSourceCoverage = sourceSummary.extend({
+  gaps: z.array(recordedGap).max(8),
+});
+
+/** Reports for the exact task and session across its two registered sources. */
+export const runCoverage = z.object({
+  through: journalPosition,
+  sources: z.tuple([runSourceCoverage, runSourceCoverage]),
 });

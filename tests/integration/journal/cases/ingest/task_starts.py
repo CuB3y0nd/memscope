@@ -52,7 +52,14 @@ def task_starts() -> None:
     receipt = submit([start], EXECUTION_TOKEN)
     assert submit([start], EXECUTION_TOKEN) == receipt
     after = request(path, token=READ_TOKEN)
-    assert after == {**before, "start": _start_evidence(start)}
+    assert after == {
+        **before,
+        "start": _start_evidence(start),
+        "coverage": {
+            **before["coverage"],
+            "through": receipt[0]["position"],
+        },
+    }
     event_path = f"events/{EXECUTION_SOURCE}/{start['event_id']}"
     recorded = request(event_path, token=READ_TOKEN)
     assert recorded["observation"] == start

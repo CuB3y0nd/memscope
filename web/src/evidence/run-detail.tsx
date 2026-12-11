@@ -6,11 +6,30 @@ import { EvidenceLink } from "./links";
 
 /** Inspect the recorded task phases without implying cause or completeness. */
 export function RunDetail({ run }: { run: RunEvidence }) {
+  const [backend, execution] = run.coverage.sources;
+  const sources = [
+    { label: "Backend capture", coverage: backend },
+    { label: "Execution capture", coverage: execution },
+  ];
   const source = run.source_id;
   return (
     <div className="detail-stack">
       <section>
         <h3>Recorded run</h3>
+        <dl className="details" aria-label="Capture coverage">
+          {sources.map(({ label, coverage }) => (
+            <div key={coverage.source_id}>
+              <dt>{label}</dt>
+              <dd>
+                {coverage.status === "partial"
+                  ? "Known capture gaps"
+                  : coverage.gaps.length > 0
+                    ? "Delivery could not be confirmed"
+                    : "Capture completeness unverified"}
+              </dd>
+            </div>
+          ))}
+        </dl>
       </section>
       <section>
         <h4>Task started</h4>

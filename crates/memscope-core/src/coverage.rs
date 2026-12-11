@@ -2,7 +2,7 @@
 
 use memscope_protocol::{
     CaptureCoverage, CaptureCoverageQuery, CaptureCoverageStatus, CaptureGap, CaptureGapReason,
-    Observation, ProducerSequence, RecordedCaptureGap,
+    Observation, ProducerSequence, RecordedCaptureGap, RunCaptureCoverage, RunSourceCoverage,
 };
 use sqlx::{PgConnection, types::Json};
 
@@ -217,4 +217,73 @@ impl Journal {
             truncated,
         })
     }
+}
+
+/// Read both sources in the caller's authorized task snapshot.
+///
+/// The caller has already established the run's session and registered pair.
+/// A report that names only a session or uses a different session is not
+/// attributable to this task, even when the producer stream is shared.
+pub(crate) async fn run_coverage(
+    connection: &mut PgConnection,
+    backend: &str,
+    execution: &str,
+    run: &str,
+    session: &str,
+    through: i64,
+) -> Result<RunCaptureCoverage, Error> {
+    let backend = read_run_source(connection, backend, run, session, through).await?;
+    let execution = read_run_source(connection, execution, run, session, through).await?;
+    Ok(RunCaptureCoverage {
+        through: through.to_string(),
+        sources: [backend, execution],
+    })
+}
+
+/// Read bounded report details and the loss status over the full matched scope.
+async fn read_run_source(
+    connection: &mut PgConnection,
+    source: &str,
+    run: &str,
+    session: &str,
+    through: i64,
+) -> Result<RunSourceCoverage, Error> {
+    const DETAIL_LIMIT: u8 = 8;
+    // Status includes losses outside the detail limit. Each scan can use the
+    // task index without collecting all matching reports in memory.
+    let rows: Vec<(i64, Json<CaptureGap>, bool)> = sqlx::query_as(
+        "WITH matching AS NOT MATERIALIZED (
+            SELECT position, report, definite FROM journal_capture_gaps
+            WHERE source_id = $1 AND report ->> 'run_id' = $2
+              AND report ->> 'session_id' = $3 AND position <= $4
+         )
+         SELECT position, report, EXISTS(SELECT 1 FROM matching WHERE definite)
+         FROM matching ORDER BY position DESC LIMIT $5",
+    )
+    .bind(source)
+    .bind(run)
+    .bind(session)
+    .bind(through)
+    .bind(i64::from(DETAIL_LIMIT) + 1)
+    .fetch_all(connection)
+    .await?;
+    let status = if rows.first().is_some_and(|(_, _, definite)| *definite) {
+        CaptureCoverageStatus::Partial
+    } else {
+        CaptureCoverageStatus::Unknown
+    };
+    let truncated = rows.len() > usize::from(DETAIL_LIMIT);
+    Ok(RunSourceCoverage {
+        source_id: source.to_owned(),
+        status,
+        gaps: rows
+            .into_iter()
+            .take(usize::from(DETAIL_LIMIT))
+            .map(|(position, Json(report), _)| RecordedCaptureGap {
+                position: position.to_string(),
+                report,
+            })
+            .collect(),
+        truncated,
+    })
 }

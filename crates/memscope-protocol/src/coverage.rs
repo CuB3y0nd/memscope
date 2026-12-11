@@ -127,3 +127,28 @@ pub struct RecordedCaptureGap {
     /// Original claims of the authorized producer.
     pub report: CaptureGap,
 }
+
+/// Producer reports attributable to both the task and its recorded session.
+///
+/// Both sources are examined at the same Journal cut as the task evidence.
+/// An open source with no attributable definite report has unknown coverage.
+#[derive(Serialize)]
+pub struct RunCaptureCoverage {
+    /// Inclusive Journal cut for the task evidence and both sources.
+    pub through: String,
+    /// Coverage from the Backend Adapter and Execution Hook, in that order.
+    pub sources: [RunSourceCoverage; 2],
+}
+
+/// The reported coverage of an individual source for one task.
+#[derive(Serialize)]
+pub struct RunSourceCoverage {
+    /// Registered source that submitted the matching reports.
+    pub source_id: String,
+    /// Whether any attributable report establishes a definite loss at the cut.
+    pub status: CaptureCoverageStatus,
+    /// The latest matching reports, bounded independently of the status.
+    pub gaps: Vec<RecordedCaptureGap>,
+    /// Additional matching reports were omitted from the detail list.
+    pub truncated: bool,
+}

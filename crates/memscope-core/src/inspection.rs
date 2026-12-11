@@ -2,7 +2,7 @@
 
 use memscope_protocol::{
     ContentField, EventRef, InspectEvidence, InspectRef, InspectSection, MemoryKey, MemoryRef,
-    NativeKey, NativeRecordTimes, ObservationEvent, TaskOutcome,
+    NativeKey, NativeRecordTimes, ObservationEvent, RunCaptureCoverage, TaskOutcome,
 };
 use serde::Serialize;
 
@@ -59,6 +59,8 @@ pub enum EvidenceDetail {
         recalls: Vec<EventRef>,
         /// Earlier observed lookup events were outside the result limit.
         recalls_truncated: bool,
+        /// Task and source coverage at the cut used for the returned evidence.
+        coverage: RunCaptureCoverage,
     },
     /// One explicitly requested, event-owned UTF-8 content chunk.
     EventContent {
@@ -326,5 +328,6 @@ fn run_detail(run: RunEvidence) -> EvidenceDetail {
             .map(|recall| event_ref(recall.source_id, recall.event_id))
             .collect(),
         recalls_truncated: run.recalls.truncated,
+        coverage: run.coverage,
     }
 }

@@ -14,7 +14,7 @@ pub use authentication::{PrincipalRef, TaskAuthentication};
 pub use content::{ContentField, ContentManifest, ContentPart, ContentRecord};
 pub use coverage::{
     CaptureCoverage, CaptureCoverageQuery, CaptureCoverageStatus, CaptureGap, CaptureGapReason,
-    ProducerSequence, RecordedCaptureGap,
+    ProducerSequence, RecordedCaptureGap, RunCaptureCoverage, RunSourceCoverage,
 };
 pub use inspection::{InspectEvidence, InspectRef, InspectSection};
 pub use native_write::{NativeWrite, PreviousWrite};
