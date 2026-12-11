@@ -14,16 +14,16 @@ import httpx
 import pytest
 from qdrant_client import QdrantClient
 from qdrant_client.models import Record
-from replay.memory.baseline import (
-    BaselineArtifact,
-    WorkloadBinding,
-    prepare_baseline,
-    restore_baseline,
-)
 from replay.memory.store import Memory, connect_store, open_store, recall
 from replay.profile import PROFILE
 
 from benchmarks.inputs.json_fields import items, record, text
+from suite.paired_snapshot import (
+    PairedSnapshot,
+    WorkloadBinding,
+    capture_pair,
+    restore_pair,
+)
 
 _SCOPE = "entity-index-history"
 _SESSION = "entity-index-session"
@@ -123,7 +123,7 @@ def _verify_scope_guards(
             wait=True,
         )
         with pytest.raises(ValueError, match="unverified entity link"):
-            prepare_baseline(
+            capture_pair(
                 source,
                 destination,
                 workload,
@@ -135,7 +135,7 @@ def _verify_scope_guards(
 
 
 def _verify_restore_guards(
-    artifact: BaselineArtifact,
+    artifact: PairedSnapshot,
     workload: WorkloadBinding,
     client: QdrantClient,
     restore_dir: Path,
@@ -147,7 +147,7 @@ def _verify_restore_guards(
         item.name for item in client.get_collections().collections
     }
     restore = partial(
-        restore_baseline,
+        restore_pair,
         expected=workload,
         scratch=restore_dir,
         ollama_url=ollama_url,
@@ -210,7 +210,7 @@ def _verify_lazy_store(
     )
     with closing(reopened.vector_store.client), closing(reopened):
         assert reopened._entity_store is None
-        artifact = prepare_baseline(
+        artifact = capture_pair(
             reopened,
             scratch / "lazy-entity-baseline",
             workload,
@@ -218,7 +218,7 @@ def _verify_lazy_store(
             ollama_url=ollama_url,
         )
         assert reopened._entity_store is None
-    with restore_baseline(
+    with restore_pair(
         artifact,
         workload,
         scratch=restore_dir,
@@ -282,7 +282,7 @@ def verify_entity_snapshot(
             ]
 
         snapshots = client.list_snapshots(entity_name)
-        artifact = prepare_baseline(
+        artifact = capture_pair(
             source,
             scratch / "entity-baseline",
             workload,
@@ -298,7 +298,7 @@ def verify_entity_snapshot(
             item.name for item in client.get_collections().collections
         }
         restore = partial(
-            restore_baseline,
+            restore_pair,
             artifact,
             workload,
             scratch=restore_dir,

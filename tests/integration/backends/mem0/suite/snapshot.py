@@ -13,17 +13,17 @@ from unittest.mock import patch
 import pytest
 from qdrant_client.http.exceptions import ResponseHandlingException
 from qdrant_client.models import Distance, VectorParams, VectorStructOutput
-from replay.memory.baseline import (
-    BaselineArtifact,
-    WorkloadBinding,
-    prepare_baseline,
-    restore_baseline,
-)
 from replay.memory.store import Memory, connect_store, open_store, recall
 from replay.profile import PROFILE
 
 from benchmarks.inputs.json_fields import items, record
 from suite import lifecycle
+from suite.paired_snapshot import (
+    PairedSnapshot,
+    WorkloadBinding,
+    capture_pair,
+    restore_pair,
+)
 from suite.snapshot_entities import embedding_offset, verify_entity_snapshot
 from suite.vector_order import (
     completed_positions,
@@ -157,17 +157,15 @@ def _binding(fixture_embeddings: bool) -> WorkloadBinding:
     )
 
 
-def _copy_baseline(
-    artifact: BaselineArtifact, directory: Path
-) -> BaselineArtifact:
+def _copy_baseline(artifact: PairedSnapshot, directory: Path) -> PairedSnapshot:
     """Keep a trusted artifact intact while preparing an invalid copy."""
     shutil.copytree(artifact.directory, directory)
     return replace(artifact, directory=directory)
 
 
 def _change_manifest(
-    artifact: BaselineArtifact, directory: Path, field: str
-) -> BaselineArtifact:
+    artifact: PairedSnapshot, directory: Path, field: str
+) -> PairedSnapshot:
     """Keep the native bytes but clear one required manifest mapping."""
     copy = _copy_baseline(artifact, directory)
     manifest = copy.directory / "manifest.json"
@@ -180,7 +178,7 @@ def _change_manifest(
 
 
 def _verify_rejections(
-    artifact: BaselineArtifact,
+    artifact: PairedSnapshot,
     workload: WorkloadBinding,
     scratch: Path,
     restore_dir: Path,
@@ -189,7 +187,7 @@ def _verify_rejections(
 ) -> None:
     """Exercise admission guards and failure after a native upload."""
     restore = partial(
-        restore_baseline,
+        restore_pair,
         scratch=restore_dir,
         ollama_url=ollama_url,
         qdrant_port=qdrant_port,
@@ -245,7 +243,7 @@ def _verify_reopened_payload_indexes(
     collection = source.vector_store.collection_name
     client.delete_payload_index(collection, "actor_id", wait=True)
     assert "actor_id" not in client.get_collection(collection).payload_schema
-    artifact = prepare_baseline(
+    artifact = capture_pair(
         source,
         scratch / "missing-payload-index",
         workload,
@@ -258,7 +256,7 @@ def _verify_reopened_payload_indexes(
     restore_dir = scratch / "rejected-index-restores"
     restore_dir.mkdir()
     with pytest.raises(ValueError, match="Reopened index"):
-        with restore_baseline(
+        with restore_pair(
             artifact,
             workload,
             scratch=restore_dir,
@@ -291,7 +289,7 @@ def _verify_preparation_guards(
         )
         _assert_recall(source, expected, lifecycle.ORIGINAL)
         with pytest.raises(ValueError, match="out-of-scope Qdrant point"):
-            prepare_baseline(
+            capture_pair(
                 source,
                 destination,
                 workload,
@@ -309,7 +307,7 @@ def _verify_preparation_guards(
             infer=False,
         )
         with pytest.raises(ValueError, match="out-of-scope Qdrant point"):
-            prepare_baseline(
+            capture_pair(
                 source,
                 destination,
                 workload,
@@ -325,7 +323,7 @@ def _verify_preparation_guards(
             f"run_id=another-session&user_id={_SCOPE}",
         )
         with pytest.raises(ValueError, match="unapproved SQLite session"):
-            prepare_baseline(
+            capture_pair(
                 source,
                 destination,
                 workload,
@@ -338,7 +336,7 @@ def _verify_preparation_guards(
         retired = lifecycle.add_record(source, lifecycle.ORIGINAL, _SCOPE)
         source.delete(retired)
         with pytest.raises(ValueError, match="unverified SQLite history"):
-            prepare_baseline(
+            capture_pair(
                 source,
                 destination,
                 workload,
@@ -353,7 +351,7 @@ def _verify_preparation_guards(
         native.create_collection(entities, vectors_config={})
         try:
             with pytest.raises(ValueError, match="auxiliary entity collection"):
-                prepare_baseline(
+                capture_pair(
                     source,
                     destination,
                     workload,
@@ -366,7 +364,7 @@ def _verify_preparation_guards(
 
         with patch.object(source.llm.config, "model", "unapproved:4b"):
             with pytest.raises(ValueError, match="approved Mem0 configuration"):
-                prepare_baseline(
+                capture_pair(
                     source,
                     destination,
                     workload,
@@ -376,7 +374,7 @@ def _verify_preparation_guards(
         assert not destination.exists()
 
         with pytest.raises(ValueError, match="Qdrant endpoint"):
-            prepare_baseline(
+            capture_pair(
                 source, destination, workload, 1, ollama_url=ollama_url
             )
         assert not destination.exists()
@@ -399,7 +397,7 @@ def _verify_preparation_guards(
         with pytest.raises(
             ValueError, match="primary collection vector layout"
         ):
-            prepare_baseline(
+            capture_pair(
                 source,
                 destination,
                 workload,
@@ -462,7 +460,7 @@ def verify_snapshot(
 
         # This disposable source has one synchronous writer, idle during both captures.
         source_snapshots = client.list_snapshots(collection)
-        artifact = prepare_baseline(
+        artifact = capture_pair(
             source, baseline_dir, workload, qdrant_port, ollama_url=ollama_url
         )
         assert client.list_snapshots(collection) == source_snapshots
@@ -479,7 +477,7 @@ def verify_snapshot(
         after_snapshot = _read_state(source, native_id)
 
         restore = partial(
-            restore_baseline,
+            restore_pair,
             artifact,
             scratch=restore_dir,
             ollama_url=ollama_url,

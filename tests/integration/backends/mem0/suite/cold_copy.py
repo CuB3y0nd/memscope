@@ -1,0 +1,175 @@
+"""Exercise sealed cold filesystem copies with native Mem0 stores."""
+
+import subprocess
+import time
+import uuid
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from urllib.request import urlopen
+
+from memscope_runner.storage import seal_baseline
+from replay.memory.store import Memory, connect_store, recall
+from replay.profile import PROFILE
+
+# The locked Qdrant release used by the native backend controls.
+_IMAGE = (
+    "qdrant/qdrant@sha256:"
+    "688a2aad51c5d5321b475f797ba54d706c712988b80a20d4a56bc70b321f3649"
+)
+_COLLECTION = "cold_copy_control"
+_SCOPE = "cold-control"
+_MESSAGE_SCOPE = f"user_id={_SCOPE}"
+_SQLITE = "history.sqlite"
+_TEXT = "The office opens at nine."
+_TURN = "Preserve this scoped history."
+_BUDGET = 2 * 1024 * 1024 * 1024
+
+
+class FixedEmbeddingClient:
+    """Return the pinned dimension without introducing generation variance."""
+
+    def __init__(self, *, host: str) -> None:
+        """Accept the configured origin without opening a provider connection."""
+
+    def embed(
+        self, *, model: str, input: str | list[str]
+    ) -> dict[str, list[list[float]]]:
+        """Supply the same supported vector for a request and its replay."""
+        assert model == PROFILE["embedding"]["tag"]
+        values = [input] if isinstance(input, str) else input
+        vector = [1.0] + [0.0] * (PROFILE["embedding"]["dimensions"] - 1)
+        return {"embeddings": [vector for _ in values]}
+
+    def list(self) -> dict[str, list[dict[str, str]]]:
+        """Declare the pinned embedder used by the native storage control."""
+        return {"models": [{"name": PROFILE["embedding"]["tag"]}]}
+
+
+def _docker(*args: str) -> str:
+    return subprocess.check_output(
+        ["docker", *args], text=True, timeout=35
+    ).strip()
+
+
+@contextmanager
+def _vector_store(state: Path) -> Iterator[int]:
+    """Start and stop one Qdrant with an independent bind-mounted tree."""
+    name = f"memscope-cold-check-{uuid.uuid4().hex[:12]}"
+    storage = state / "qdrant"
+    storage.mkdir(exist_ok=True)
+    _docker(
+        "run",
+        "--detach",
+        "--rm",
+        "--name",
+        name,
+        "--publish",
+        "127.0.0.1::6333",
+        "--env",
+        "QDRANT__TELEMETRY_DISABLED=true",
+        "--env",
+        "QDRANT__STORAGE__WAL__WAL_CAPACITY_MB=1",
+        "--mount",
+        f"type=bind,source={storage},target=/qdrant/storage",
+        _IMAGE,
+    )
+    try:
+        port = int(_docker("port", name, "6333/tcp").rsplit(":", 1)[-1])
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            try:
+                with urlopen(
+                    f"http://127.0.0.1:{port}/readyz", timeout=0.6
+                ) as reply:
+                    if reply.status == 200:
+                        break
+            except OSError:
+                time.sleep(0.10)
+        else:
+            raise RuntimeError("Qdrant did not become ready")
+        yield port
+    finally:
+        _docker("stop", "--time", "10", name)
+
+
+@contextmanager
+def _memory(state: Path) -> Iterator[Memory]:
+    with (
+        _vector_store(state) as port,
+        closing(
+            connect_store(
+                state / _SQLITE, "http://127.0.0.1:1", port, _COLLECTION
+            )
+        ) as store,
+    ):
+        yield store
+
+
+def _recall(store: Memory) -> list[tuple[str, str]]:
+    return [
+        (hit["native_id"], hit["text"])
+        for hit in recall(store, _SCOPE, "office hours", {})
+    ]
+
+
+def main() -> None:
+    """Restore the same cold Mem0 state twice and compare independent writes."""
+    build = Path("target").resolve()
+    build.mkdir(exist_ok=True)
+    with (
+        TemporaryDirectory(prefix="memscope-cold-check-", dir=build) as volume,
+        TemporaryDirectory(prefix="memscope-cold-check-") as second_volume,
+        patch("mem0.embeddings.ollama.Client", FixedEmbeddingClient),
+    ):
+        scratch = Path(volume)
+        source = scratch / "source"
+        source.mkdir()
+        with _memory(source) as store:
+            store.add(
+                _TEXT,
+                user_id=_SCOPE,
+                metadata={"history_id": _SCOPE},
+                infer=False,
+            )
+            store.db.save_messages(
+                [{"role": "user", "content": _TURN}], _MESSAGE_SCOPE
+            )
+            (original,) = _recall(store)
+            assert original[1] == _TEXT
+        baseline = seal_baseline(
+            source, scratch / "baseline", byte_limit=_BUDGET
+        )
+        with (
+            baseline.clone(scratch, byte_limit=_BUDGET) as first,
+            baseline.clone(Path(second_volume), byte_limit=_BUDGET) as second,
+        ):
+            arms = (
+                (first, "The office opens at ten."),
+                (second, "The office opens at eight."),
+            )
+            for attempt, replacement in arms:
+                with _memory(attempt.directory) as store:
+                    assert _recall(store) == [original]
+                    assert [
+                        message["content"]
+                        for message in store.db.get_last_messages(
+                            _MESSAGE_SCOPE
+                        )
+                    ] == [_TURN]
+                    store.update(original[0], text=replacement)
+                    assert _recall(store) == [(original[0], replacement)]
+            for attempt, replacement in arms:
+                with _memory(attempt.directory) as store:
+                    assert _recall(store) == [(original[0], replacement)]
+            modes = f"{first.mode}, {second.mode}"
+        with _memory(source) as store:
+            assert _recall(store) == [original]
+        baseline.verify(byte_limit=_BUDGET)
+    print(f"Verified cold Mem0 restoration and independent writes ({modes}).")
+
+
+if __name__ == "__main__":
+    main()

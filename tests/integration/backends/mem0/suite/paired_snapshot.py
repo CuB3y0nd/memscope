@@ -1,4 +1,4 @@
-"""Prepare and restore a quiescent native baseline for the reference Target."""
+"""Prepare and restore the paired snapshot used by native backend controls."""
 
 import hashlib
 import json
@@ -20,8 +20,6 @@ import httpx
 from pydantic import TypeAdapter
 from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, Modifier, VectorParams
-
-from replay.memory.baseline_scope import verify_visible_scope
 from replay.memory.native_collections import (
     disposable_collections,
     entity_collection_name,
@@ -29,6 +27,8 @@ from replay.memory.native_collections import (
 )
 from replay.memory.store import Memory, connect_store
 from replay.profile import PROFILE
+
+from suite.paired_snapshot_scope import verify_visible_scope
 
 _MANIFEST = "manifest.json"
 _VECTORS = "collection.snapshot"
@@ -101,7 +101,7 @@ _MANIFEST_SCHEMA = TypeAdapter(_Manifest)
 
 
 @dataclass(frozen=True)
-class BaselineArtifact:
+class PairedSnapshot:
     """Reference a sealed local artifact by its reviewed manifest digest.
 
     Keep the expected digest with the admission plan. The directory locates
@@ -121,7 +121,7 @@ class BaselineArtifact:
         return manifest
 
 
-def _read_manifest(artifact: BaselineArtifact) -> _Manifest:
+def _read_manifest(artifact: PairedSnapshot) -> _Manifest:
     content = (artifact.directory / _MANIFEST).read_bytes()
     if hashlib.sha256(content).hexdigest() != artifact.sha256:
         raise ValueError("Baseline manifest does not match the approved digest")
@@ -263,14 +263,14 @@ def _source_entity_index(
     return (entities if entities in store_names else None, active is not None)
 
 
-def prepare_baseline(
+def capture_pair(
     store: Memory,
     directory: Path,
     workload: WorkloadBinding,
     qdrant_port: int,
     *,
     ollama_url: str,
-) -> BaselineArtifact:
+) -> PairedSnapshot:
     """Seal the Qdrant collections and SQLite backup as one local artifact.
 
     The caller keeps the isolated source quiescent throughout capture and
@@ -360,7 +360,7 @@ def prepare_baseline(
         manifest_path.write_bytes(content)
         for path in directory.iterdir():
             path.chmod(0o400)
-        return BaselineArtifact(directory, hashlib.sha256(content).hexdigest())
+        return PairedSnapshot(directory, hashlib.sha256(content).hexdigest())
     except BaseException as error:
         try:
             shutil.rmtree(directory)
@@ -391,8 +391,8 @@ def _upload_vectors(
 
 
 @contextmanager
-def restore_baseline(
-    artifact: BaselineArtifact,
+def restore_pair(
+    artifact: PairedSnapshot,
     expected: WorkloadBinding,
     *,
     scratch: Path,
