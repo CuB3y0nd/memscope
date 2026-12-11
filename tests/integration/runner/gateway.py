@@ -1,0 +1,279 @@
+"""Meter the fixed direct-answer qualification on a private Unix socket."""
+
+import json
+import socket
+from collections.abc import Iterator
+from contextlib import closing, contextmanager, suppress
+from dataclasses import dataclass
+from http.client import HTTPConnection, HTTPException
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+from socketserver import UnixStreamServer
+from tempfile import TemporaryDirectory
+from threading import Event, Lock, Thread
+from time import monotonic
+from typing import cast
+from uuid import uuid4
+
+MODEL_SOCKET = "/run/memscope-model.sock"
+CHAT = "/api/chat"
+MAX_REQUEST = 64 * 1024
+MAX_REPLY = 1024 * 1024
+PROVIDER_TIMEOUT = 40
+
+
+@dataclass(frozen=True)
+class Usage:
+    """Evidence of one reserved gateway call, including provider failure."""
+
+    request_id: str
+    provider_status: int | None
+    input_tokens: int | None
+    output_tokens: int | None
+    elapsed_seconds: float
+
+
+def _unique_fields(items: list[tuple[str, object]]) -> dict[str, object]:
+    fields = dict(items)
+    if len(fields) != len(items):
+        raise ValueError("Repeated JSON field")
+    return fields
+
+
+def _tokens(reply: dict[str, object], field: str) -> int | None:
+    value = reply.get(field)
+    return value if type(value) is int and value >= 0 else None
+
+
+class _Gateway(UnixStreamServer):
+    """Own the single-call budget and bind it to one local pinned model."""
+
+    def __init__(
+        self,
+        address: Path,
+        port: int,
+        model: str,
+        options: dict[str, int],
+        answer_schema: dict[str, object],
+    ) -> None:
+        self.port = port
+        self.model = model
+        self.options = options
+        self.answer_schema = answer_schema
+        self.usage: list[Usage] = []
+        self.reserved = False
+        self._client: socket.socket | None = None
+        self._lock = Lock()
+        self._closing = Event()
+        super().__init__(str(address), _Request)
+
+    def get_request(self) -> tuple[socket.socket, str]:
+        """Set a socket deadline and track the active reader for shutdown."""
+        client, address = self.socket.accept()
+        with self._lock:
+            if self._closing.is_set():
+                client.close()
+                raise OSError("The gateway is shutting down")
+            self._client = client
+        client.settimeout(2)
+        return client, cast(str, address)
+
+    def close_request(
+        self, request: socket.socket | tuple[bytes, socket.socket]
+    ) -> None:
+        """Forget a connection after closing it."""
+        with self._lock:
+            self._client = None
+            super().close_request(request)
+
+    def stop(self) -> None:
+        """Interrupt a stuck client and wait for any in-flight provider call."""
+        with self._lock:
+            self._closing.set()
+            if self._client is not None:
+                with suppress(OSError):
+                    self._client.shutdown(socket.SHUT_RDWR)
+        self.shutdown()
+
+    def handle_error(
+        self,
+        request: socket.socket | tuple[bytes, socket.socket],
+        client_address: str,
+    ) -> None:
+        """A discarded client connection does not expose its input in logs."""
+
+    def admit(self, request: object) -> bool:
+        """Allow only the original, tool-free direct answer wire request."""
+        if not isinstance(request, dict) or request.keys() != {
+            "model",
+            "messages",
+            "tools",
+            "stream",
+            "think",
+            "format",
+            "options",
+        }:
+            return False
+        messages = request["messages"]
+        options = request["options"]
+        return (
+            request["model"] == self.model
+            and request["tools"] == []
+            and request["stream"] is False
+            and request["think"] is False
+            and request["format"] == self.answer_schema
+            and options == self.options
+            and isinstance(options, dict)
+            and all(type(value) in (int, float) for value in options.values())
+            and isinstance(messages, list)
+            and len(messages) == 2
+            and all(
+                isinstance(message, dict)
+                and message.keys() == {"role", "content"}
+                and message["role"] == role
+                and isinstance(message["content"], str)
+                for message, role in zip(
+                    messages, ("system", "user"), strict=True
+                )
+            )
+        )
+
+    def forward(self, body: bytes) -> tuple[int, bytes]:
+        """Reserve before forwarding and count failure and disconnects."""
+        if self.reserved:
+            return 429, b'{"error":"Generation budget exhausted"}'
+        self.reserved = True
+        request_id = uuid4().hex
+        started = monotonic()
+        provider_status = None
+        input_tokens = None
+        output_tokens = None
+        try:
+            with closing(
+                HTTPConnection("127.0.0.1", self.port, timeout=PROVIDER_TIMEOUT)
+            ) as provider:
+                provider.request(
+                    "POST", CHAT, body, {"Content-Type": "application/json"}
+                )
+                with provider.getresponse() as response:
+                    provider_status = response.status
+                    if provider_status == 200:
+                        reply = response.read(MAX_REPLY + 1)
+                        if len(reply) <= MAX_REPLY:
+                            document = json.loads(reply)
+                            if (
+                                isinstance(document, dict)
+                                and document.get("model") == self.model
+                            ):
+                                input_tokens = _tokens(
+                                    document, "prompt_eval_count"
+                                )
+                                output_tokens = _tokens(document, "eval_count")
+                                return 200, reply
+        except OSError, HTTPException, ValueError, RecursionError:
+            pass
+        finally:
+            self.usage.append(
+                Usage(
+                    request_id,
+                    provider_status,
+                    input_tokens,
+                    output_tokens,
+                    monotonic() - started,
+                )
+            )
+        return 502, b'{"error":"Pinned model request failed"}'
+
+
+class _Request(BaseHTTPRequestHandler):
+    """Reject noncanonical requests before forwarding the fixed operation."""
+
+    def log_message(self, format: str, *args: object) -> None:
+        """Keep supplied URLs, headers and inputs out of operational logs."""
+
+    def _reply(self, status: int, body: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self) -> None:
+        """Check the request path, transport framing, and registered schema."""
+        if self.path != CHAT:
+            self._reply(403, b'{"error":"Unregistered model operation"}')
+            return
+        lengths = self.headers.get_all("Content-Length", [])
+        if (
+            self.headers.get("Transfer-Encoding") is not None
+            or len(lengths) != 1
+            or not lengths[0].isascii()
+            or not lengths[0].isdecimal()
+            or len(lengths[0]) > len(str(MAX_REQUEST))
+        ):
+            self._reply(400, b'{"error":"Invalid request framing"}')
+            return
+        length = int(lengths[0])
+        if not 0 < length <= MAX_REQUEST:
+            self._reply(413, b'{"error":"Request exceeds body limit"}')
+            return
+        body = self.rfile.read(length)
+        try:
+            request = json.loads(body, object_pairs_hook=_unique_fields)
+        except ValueError, RecursionError:
+            self._reply(400, b'{"error":"Invalid JSON request"}')
+            return
+        server = cast(_Gateway, self.server)
+        if len(body) != length or not server.admit(request):
+            self._reply(403, b'{"error":"Unregistered model request"}')
+            return
+        self._reply(*server.forward(body))
+
+
+def _verify_model(port: int, model: str, digest: str) -> None:
+    """Require the local provider to advertise the one approved model digest."""
+    with closing(HTTPConnection("127.0.0.1", port, timeout=2)) as provider:
+        provider.request("GET", "/api/tags")
+        with provider.getresponse() as response:
+            if response.status != 200:
+                raise ValueError("Could not verify local Ollama model identity")
+            reply = json.loads(response.read(MAX_REPLY + 1))
+    models = reply.get("models") if isinstance(reply, dict) else None
+    if not isinstance(models, list) or [
+        entry.get("digest")
+        for entry in models
+        if isinstance(entry, dict) and entry.get("name") == model
+    ] != [digest]:
+        raise ValueError(
+            "Local Ollama model digest differs from the approved profile"
+        )
+
+
+@contextmanager
+def answer_gateway(
+    port: int,
+    model: str,
+    digest: str,
+    options: dict[str, int],
+    answer_schema: dict[str, object],
+) -> Iterator[tuple[Path, list[Usage]]]:
+    """Bind one verified answer request to a disposable execution capability.
+
+    The host creates a socket in a private directory. The container receives
+    only that socket, mounted read-only. The gateway closes the capability
+    and drains any provider call before removing the directory on exit.
+    """
+    _verify_model(port, model, digest)
+    with TemporaryDirectory(prefix="memscope-model-") as scratch:
+        address = Path(scratch) / "call.sock"
+        with _Gateway(address, port, model, options, answer_schema) as server:
+            # The private parent directory is host-only. Docker exposes only
+            # this inode to the mapped non-root execution user.
+            address.chmod(0o666)
+            thread = Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                yield address, server.usage
+            finally:
+                server.stop()
+                thread.join()
