@@ -82,7 +82,7 @@ CREATE TABLE memory_versions (
 );
 
 CREATE INDEX memory_versions_by_native_id
-    ON memory_versions (source_id, native_id, version_id);
+    ON memory_versions (source_id, native_id, position DESC);
 
 CREATE TABLE content_objects (
     content_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

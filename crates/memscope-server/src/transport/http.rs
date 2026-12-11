@@ -13,8 +13,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use memscope_core::{
-    ContentChunk, Error, EventPage, Journal, JournalEvent, MemoryUse, MemoryUsePage, ObservedHead,
-    ObservedVersion, Receipt, RegisteredSources, RunEvidence,
+    ContentChunk, Error, EventPage, Journal, JournalEvent, MemoryHistoryPage, MemoryUse,
+    MemoryUsePage, ObservedHead, ObservedVersion, Receipt, RegisteredSources, RunEvidence,
 };
 use memscope_protocol::{ContentField, EventBatch, MemorySearch, MemorySearchResults};
 use serde::Deserialize;
@@ -45,6 +45,10 @@ pub(super) fn router(journal: Journal) -> Router {
         )
         .route("/memory-versions/{version_id}", get(version))
         .route("/memory-versions/{version_id}/head", get(observed_head))
+        .route(
+            "/memory-versions/{version_id}/history/page",
+            get(memory_history_page),
+        )
         .route("/memory-versions/{version_id}/uses", get(memory_uses))
         .route(
             "/memory-versions/{version_id}/uses/page",
@@ -303,7 +307,30 @@ async fn observed_head(
     Ok(Json(journal.observed_head(bearer(&headers), &id).await?))
 }
 
-/// Pagination parameters for verified uses of an exact memory version.
+/// Read observed versions of the selected native identity at a fixed boundary.
+///
+/// Journal receipt order is not native update order. Use the returned cursor
+/// with a version of the same native identity and the original page size.
+async fn memory_history_page(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    options: Result<Query<PageOptions>, QueryRejection>,
+) -> Result<Json<MemoryHistoryPage>, ApiError> {
+    let Query(options) = options.map_err(|_| Error::InvalidPageQuery)?;
+    Ok(Json(
+        journal
+            .memory_history_page(
+                bearer(&headers),
+                &id,
+                options.limit,
+                options.after.as_deref(),
+            )
+            .await?,
+    ))
+}
+
+/// Pagination parameters for an exact memory version's history or verified uses.
 #[derive(Deserialize)]
 struct PageOptions {
     /// Requested page size. Core defaults the first page to 20 and accepts 1 through 100.

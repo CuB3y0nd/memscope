@@ -212,6 +212,11 @@ start_server timeline
 run_smoke queries.timeline
 stop_server
 
+"${compose[@]}" exec -T postgres createdb --username memscope history
+start_server history
+run_smoke queries.memory_history
+stop_server
+
 "${compose[@]}" exec -T postgres createdb --username memscope transitions
 registration="$scratch/memscope-native-write.json"
 target/debug/memscope native-write-scope prepare version-collection --output "$registration"

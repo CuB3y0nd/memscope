@@ -31,6 +31,13 @@ pub(super) enum CursorScope<'a> {
         /// Immutable version selected by the query.
         version: &'a str,
     },
+    /// Observed history of one native identity.
+    MemoryHistory {
+        /// Backend source registered with the Journal.
+        source: &'a str,
+        /// Native identity selected through an exact version.
+        native_id: &'a str,
+    },
     /// Timeline events for the Journal.
     Timeline {
         /// Backend source registered with the Journal.
@@ -158,7 +165,9 @@ fn signature(
 ) -> Result<SimpleHmac<Sha256>, Error> {
     let mut mac = SimpleHmac::new_from_slice(key).map_err(|_| Error::InvalidCursor)?;
     let source = match scope {
-        CursorScope::MemoryUses { source, .. } | CursorScope::Timeline { source, .. } => source,
+        CursorScope::MemoryUses { source, .. }
+        | CursorScope::MemoryHistory { source, .. }
+        | CursorScope::Timeline { source, .. } => source,
     };
     mac.update(source.as_bytes());
     mac.update(b"\0");
@@ -166,6 +175,10 @@ fn signature(
         CursorScope::MemoryUses { version, .. } => {
             mac.update(b"memory-uses\0");
             mac.update(version.as_bytes());
+        }
+        CursorScope::MemoryHistory { native_id, .. } => {
+            mac.update(b"memory-history\0");
+            mac.update(native_id.as_bytes());
         }
         CursorScope::Timeline { include_runs, .. } => {
             mac.update(b"timeline\0");
@@ -213,6 +226,42 @@ mod tests {
             ),
             Err(Error::InvalidCursor)
         ));
+    }
+
+    #[test]
+    fn history_continuation_requires_the_original_native_identity() {
+        let key = [43; 32];
+        let cursor = Cursor {
+            through: 20,
+            before: 10,
+            limit: 20,
+        };
+        let scope = CursorScope::MemoryHistory {
+            source: "source",
+            native_id: "native/one",
+        };
+        let token = cursor.encode(&key, scope).expect("cursor encodes");
+        assert_eq!(
+            Cursor::decode(&token, &key, scope)
+                .expect("cursor decodes")
+                .before,
+            10
+        );
+        for other in [
+            CursorScope::MemoryHistory {
+                source: "source",
+                native_id: "native/two",
+            },
+            CursorScope::MemoryUses {
+                source: "source",
+                version: "native/one",
+            },
+        ] {
+            assert!(matches!(
+                Cursor::decode(&token, &key, other),
+                Err(Error::InvalidCursor)
+            ));
+        }
     }
 
     #[test]

@@ -76,6 +76,18 @@ def search_request(query: str) -> WireObject:
     return {"name": "search_memories", "arguments": {"query": query}}
 
 
+def history_request(
+    version_id: str, *, limit: int | None = None, after: str | None = None
+) -> WireObject:
+    """Build an observed-history read matching the MCP tool input schema."""
+    arguments: WireObject = {"version_id": version_id}
+    if limit is not None:
+        arguments["limit"] = limit
+    if after is not None:
+        arguments["after"] = after
+    return {"name": "list_memory_history", "arguments": arguments}
+
+
 def verify_run_queries() -> None:
     """Compare complete and partial Run evidence and denial across transports."""
     observed = json.loads(
@@ -178,12 +190,16 @@ def verify_history() -> None:
     assert set(tools) == {
         "inspect_memory",
         "inspect_run",
+        "list_memory_history",
         "list_sources",
         "read_content",
         "search_memories",
     }
     assert all(tool["annotations"]["readOnlyHint"] for tool in tools.values())
     assert tools["inspect_memory"]["inputSchema"]["required"] == ["version_id"]
+    assert tools["list_memory_history"]["inputSchema"]["required"] == [
+        "version_id"
+    ]
     assert tools["inspect_run"]["inputSchema"]["required"] == [
         "source_id",
         "run_id",
@@ -209,6 +225,40 @@ def verify_history() -> None:
     assert observed["version_id"] != observed["captured_by"]
     assert observed["text"] == write["payload"]["text"]
     assert observed["native_times"] == write["payload"]["native_times"]
+
+    history_path = f"memory-versions/{basic_id}/history/page"
+    first_history = request(f"{history_path}?limit=1", token=READ_TOKEN)
+    assert first_history["next_cursor"]
+    history_call = history_request(basic_id, limit=1)
+    result = rpc("tools/call", history_call)["result"]
+    assert result["isError"] is False
+    assert result["structuredContent"] == first_history
+    assert json.loads(result["content"][0]["text"]) == first_history
+    older_history = request(
+        f"{history_path}?after={first_history['next_cursor']}", token=READ_TOKEN
+    )
+    assert older_history["through"] == first_history["through"]
+    assert (
+        rpc(
+            "tools/call",
+            history_request(basic_id, after=first_history["next_cursor"]),
+        )["result"]["structuredContent"]
+        == older_history
+    )
+    for token in (None, INGEST_TOKEN, EXECUTION_TOKEN, "invalid"):
+        request(history_path, 401, token=token)
+        rpc("tools/call", history_call, token=token, status=401)
+    for limit in (0, 101):
+        result = rpc("tools/call", history_request(basic_id, limit=limit))[
+            "result"
+        ]
+        assert result["isError"] is True
+        assert result["structuredContent"] == {"error": "invalid_page_size"}
+    result = rpc("tools/call", history_request(basic_id, after="invalid"))[
+        "result"
+    ]
+    assert result["isError"] is True
+    assert result["structuredContent"] == {"error": "invalid_cursor"}
 
     search_path = "memories/search"
     matches = request(search_path, body={"query": "WEST"}, token=READ_TOKEN)
@@ -263,7 +313,11 @@ def verify_history() -> None:
 
     missing = str(uuid.uuid4())
     request(f"memory-versions/{missing}", 404, token=READ_TOKEN)
+    request(f"memory-versions/{missing}/history/page", 404, token=READ_TOKEN)
     result = rpc("tools/call", inspect_request(missing))["result"]
+    assert result["isError"] is True
+    assert result["structuredContent"] == {"error": "not_found"}
+    result = rpc("tools/call", history_request(missing))["result"]
     assert result["isError"] is True
     assert result["structuredContent"] == {"error": "not_found"}
 
@@ -286,7 +340,7 @@ def verify_history() -> None:
     assert request("events", token=READ_TOKEN) == events
     assert request("memories", token=READ_TOKEN) == history
     print(
-        "MCP smoke passed: version and Run parity, denied access, and read-only behavior."
+        "MCP smoke passed: version, history, and Run parity, denied access, and read-only behavior."
     )
 
 

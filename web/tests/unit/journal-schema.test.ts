@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { version } from "../../src/features/memories/schema";
+import { parseHistoryPage } from "../../src/features/memories/version-history";
 import { runEvidence } from "../../src/features/runs/schema";
 import { parseEventPage } from "../../src/features/timeline/schema";
 import { contentSummaries, readContentPart } from "../../src/journal/content";
@@ -17,6 +18,30 @@ describe("Journal read contracts", () => {
     expect(version.safeParse({ ...stored, captured_by: null }).success).toBe(
       false,
     );
+  });
+
+  test("preserves distinct history versions with identical text", () => {
+    const stored = {
+      source_id: "local",
+      native_id: "record",
+      text: "same",
+      captured_by: "write",
+    };
+    const page = parseHistoryPage({
+      versions: [
+        { ...stored, version_id: "00000000-0000-4000-8000-000000000001" },
+        { ...stored, version_id: "00000000-0000-4000-8000-000000000002" },
+      ],
+      through: "9007199254740993",
+      next_cursor: "opaque",
+    });
+    expect(page.items.map((item) => item.version_id)).toEqual([
+      "00000000-0000-4000-8000-000000000001",
+      "00000000-0000-4000-8000-000000000002",
+    ]);
+    expect(page.through).toBe("9007199254740993");
+    expect(page.nextCursor).toBe("opaque");
+    expect(() => parseHistoryPage({ versions: [], through: "0" })).toThrow();
   });
 
   test("distinguishes unavailable evidence from invalid evidence", () => {

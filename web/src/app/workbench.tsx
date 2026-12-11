@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState, type SubmitEvent } from "react";
 import { MemoryCard } from "../features/memories/memory-card";
 import { MemoryCollection } from "../features/memories/memory-collection";
 import { ObservedHead } from "../features/memories/observed-head";
+import { VersionHistory } from "../features/memories/version-history";
 import { VersionUses } from "../features/memories/version-uses";
 import { RunInspector } from "../features/runs/run-inspector";
 import { EventCard } from "../features/timeline/event-card";
@@ -148,6 +149,7 @@ export function Workbench() {
             <Fragment key={data.version.version_id}>
               <ObservedHead version={data.version.version_id} read={read} />
               <MemoryCard item={data.version} detail />
+              <VersionHistory id={data.version.version_id} read={read} />
               <VersionUses id={data.version.version_id} read={read} />
             </Fragment>
           )}

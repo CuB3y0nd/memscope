@@ -78,7 +78,9 @@ test("follows a recorded deletion without losing the earlier memory", async ({
   await page.goto(`${baseUrl}/#/timeline/contract-source/${write.event_id}`);
   await enterToken(page, token);
   await page.getByRole("link", { name: "View memory" }).click();
-  await expect(page.getByText(write.payload.text)).toBeVisible();
+  await expect(
+    page.getByRole("article").getByText(write.payload.text),
+  ).toBeVisible();
   const head = page.getByRole("region", { name: "Current state" });
   await expect(head.getByText("Unknown", { exact: true })).toBeVisible();
   await head.getByRole("link", { name: "View recorded deletion" }).click();
@@ -88,7 +90,9 @@ test("follows a recorded deletion without losing the earlier memory", async ({
   const history = page.getByRole("region", { name: "Recorded history" });
   await expect(history.getByText(write.payload.text)).toBeVisible();
   await history.getByRole("link", { name: "View version" }).click();
-  await expect(page.getByText(write.payload.text)).toBeVisible();
+  await expect(
+    page.getByRole("article").getByText(write.payload.text),
+  ).toBeVisible();
   await expect(head.getByText("Unknown", { exact: true })).toBeVisible();
 
   await page.getByRole("link", { name: "Timeline", exact: true }).click();
@@ -208,9 +212,13 @@ test("recovers from a denied token and follows a recorded use to the original co
       "The Journal recorded multiple versions. Their native write order is unknown.",
     ),
   ).toBeVisible();
-  await expect(page.getByText(write.payload.text)).toBeVisible();
   await expect(
-    page.getByText(write.payload.native_times.created_at, { exact: true }),
+    page.getByRole("article").getByText(write.payload.text),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("article")
+      .getByText(write.payload.native_times.created_at, { exact: true }),
   ).toBeVisible();
   await page.getByRole("link", { name: "View capture event" }).click();
   await page.getByRole("link", { name: "View memory" }).click();
@@ -288,7 +296,9 @@ test("recovers from a denied token and follows a recorded use to the original co
   ).toBeVisible();
   await page.getByRole("link", { name: "View memory" }).first().click();
   await expect(head).toBeVisible();
-  await expect(page.getByText(write.payload.text)).toBeVisible();
+  await expect(
+    page.getByRole("article").getByText(write.payload.text),
+  ).toBeVisible();
   await page.getByRole("link", { name: "Timeline", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Timeline" })).toBeVisible();
   await page.getByRole("button", { name: "Load older events" }).click();
@@ -448,6 +458,55 @@ test("searches observed memory text and restores recent versions", async ({
       .getByText("The deployment uses the west region.", { exact: true })
       .first(),
   ).toBeVisible();
+});
+
+test("pages observed history and opens the selected version's capture", async ({
+  page,
+}) => {
+  const { baseUrl, token } = journalCredentials();
+  const write = fixture.parse(observations.events[0]);
+  await page.route("**/v1/memory-versions/*/history/page*", async (route) => {
+    const url = new URL(route.request().url());
+    if (!url.searchParams.has("after")) url.searchParams.set("limit", "1");
+    await route.continue({ url: url.toString() });
+  });
+  await page.goto(baseUrl);
+  await enterToken(page, token);
+  await openFixtureVersion(page);
+
+  const history = page.getByRole("region", { name: "Observed history" });
+  await expect(
+    history.getByText(
+      "Newest received first. Journal receipt order does not establish native update order.",
+    ),
+  ).toBeVisible();
+  const current = history.getByText("Currently open version", { exact: true });
+  for (
+    let attempt = 0;
+    (await current.count()) === 0 && attempt < 100;
+    attempt++
+  ) {
+    const older = history.getByRole("button", {
+      name: "Load older versions",
+    });
+    await expect(older).toBeVisible();
+    const response = page.waitForResponse((result) =>
+      result.url().includes("/history/page?after="),
+    );
+    await older.click();
+    expect((await response).ok()).toBe(true);
+  }
+  await expect(current).toBeVisible();
+  const currentItem = history
+    .getByRole("listitem")
+    .filter({ hasText: "Currently open version" });
+  await expect(currentItem.getByText(write.payload.text)).toBeVisible();
+  await expect(
+    history.getByText("End of observed history at this Journal boundary."),
+  ).toBeVisible();
+  await currentItem.getByRole("link", { name: "View capture" }).click();
+  await expect(page).toHaveURL(new RegExp(`${write.event_id}$`));
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
 test("mounts one current-state panel only on the version detail after navigation", async ({

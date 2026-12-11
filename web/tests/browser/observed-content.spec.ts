@@ -110,6 +110,56 @@ test("opens authorized parts on demand and distinguishes a missing context part"
   ]);
 });
 
+test("restarts observed history after a Journal read failure", async ({
+  page,
+}) => {
+  const item = {
+    source_id: "backend",
+    version_id: "history-id",
+    native_id: "record",
+    text: "Retained observation",
+    captured_by: "write",
+  };
+  await page.route("**/v1/memory-versions/history-id", (route) =>
+    route.fulfill({ json: item }),
+  );
+  await page.route("**/v1/memory-versions/history-id/head", (route) =>
+    route.fulfill({
+      json: { status: "unknown", reason: "no_verified_baseline" },
+    }),
+  );
+  await page.route("**/v1/memory-versions/history-id/uses/page", (route) =>
+    route.fulfill({ json: { uses: [], through: "1", next_cursor: null } }),
+  );
+  let unavailable = true;
+  await page.route("**/v1/memory-versions/history-id/history/page", (route) => {
+    if (unavailable) {
+      return route.fulfill({
+        status: 503,
+        json: { error: "journal_unavailable" },
+      });
+    }
+    return route.fulfill({
+      json: { versions: [item], through: "1", next_cursor: null },
+    });
+  });
+
+  await openJournal(page, "memories/history-id");
+  const history = page.getByRole("region", { name: "Observed history" });
+  await expect(history.getByRole("alert")).toHaveText(
+    "The Journal could not load this view.",
+  );
+  unavailable = false;
+  await history
+    .getByRole("button", { name: "Restart observed history" })
+    .click();
+  await expect(history.getByText("Currently open version")).toBeVisible();
+  await expect(history.getByText(item.text)).toBeVisible();
+  await expect(
+    history.getByText("End of observed history at this Journal boundary."),
+  ).toBeVisible();
+});
+
 test("opens extraction attachments and aborts the read when leaving the event", async ({
   page,
 }) => {

@@ -14,7 +14,9 @@ mod transitions;
 pub use capabilities::{BackendObservation, BackendProfile, RegisteredSources};
 pub use content::{ContentChunk, ContentStatus, ContentSummary};
 pub use events::{DeletionHistory, EventPage, JournalEvent, OperationWrites, VersionPreview};
-pub use memories::{HeadUncertainty, ObservedHead, ObservedVersion, VerifiedSnapshot};
+pub use memories::{
+    HeadUncertainty, MemoryHistoryPage, ObservedHead, ObservedVersion, VerifiedSnapshot,
+};
 pub use runs::{
     MemoryUse, MemoryUsePage, RecordedRecall, RecordedRecallHit, RunContext, RunEvidence,
     RunRecalls, RunResult, RunStart, VerifiedRecall,

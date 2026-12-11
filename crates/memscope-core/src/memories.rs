@@ -2,9 +2,10 @@
 
 use memscope_protocol::{EventRef, NativeRecordTimes};
 use serde::Serialize;
-use sqlx::FromRow;
+use sqlx::{FromRow, Row};
 
-use crate::{Error, Journal};
+use crate::cursors::{Cursor, CursorScope, PageRequest};
+use crate::{Error, Journal, authorize};
 
 /// The latest native state supported by the Journal's evidence.
 #[derive(Serialize)]
@@ -83,6 +84,17 @@ pub struct ObservedVersion {
     pub previous_version_id: Option<String>,
 }
 
+/// Retained observations of one native identity at a fixed Journal boundary.
+#[derive(Serialize)]
+pub struct MemoryHistoryPage {
+    /// Versions in descending Journal receipt order.
+    pub versions: Vec<ObservedVersion>,
+    /// Inclusive Journal knowledge boundary encoded as a decimal string.
+    pub through: String,
+    /// Opaque continuation, when older versions exist within the boundary.
+    pub next_cursor: Option<String>,
+}
+
 impl Journal {
     /// Reads the 100 most recently observed versions.
     ///
@@ -127,6 +139,144 @@ impl Journal {
         .fetch_optional(&self.pool)
         .await?
         .ok_or(Error::NotFound)
+    }
+
+    /// Opens or continues the observed history of an exact version's native identity.
+    ///
+    /// Rows use descending Journal receipt positions, including distinct versions
+    /// with identical text. The first page fixes the boundary used by every
+    /// continuation. Receipt order does not establish native update order.
+    ///
+    /// # Errors
+    /// Rejects unauthorized or unknown versions, invalid limits or cursors, and storage failures.
+    pub async fn memory_history_page(
+        &self,
+        token: &str,
+        id: &str,
+        limit: Option<u8>,
+        after: Option<&str>,
+    ) -> Result<MemoryHistoryPage, Error> {
+        authorize(token, &self.read_token)?;
+        let native_id = sqlx::query_scalar::<_, String>(
+            "SELECT native_id FROM memory_versions WHERE source_id = $1 AND version_id = $2",
+        )
+        .bind(&self.sources.backend.id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(Error::NotFound)?;
+        let scope = CursorScope::MemoryHistory {
+            source: &self.sources.backend.id,
+            native_id: &native_id,
+        };
+        let page = PageRequest::open(&self.cursor_key, scope, limit, after)?;
+        let (through, rows) = self
+            .read_memory_history(id, &native_id, page.cursor(), page.fetch_count())
+            .await?;
+        let (versions, next_cursor) = page.finish(rows, through, &self.cursor_key, scope)?;
+        Ok(MemoryHistoryPage {
+            versions,
+            through: through.to_string(),
+            next_cursor,
+        })
+    }
+
+    /// Read one bounded history page and resolve its evidence at the same cutoff.
+    async fn read_memory_history(
+        &self,
+        id: &str,
+        native_id: &str,
+        cursor: Option<&Cursor>,
+        fetch: i64,
+    ) -> Result<(i64, Vec<(i64, ObservedVersion)>), Error> {
+        let rows = sqlx::query(
+            r"SELECT history.position, history.source_id, history.version_id, history.native_id,
+                     history.text, history.captured_by, history.native_times,
+                     history.previous_version_id,
+                     COALESCE($3::bigint, watermark.position) AS through
+                FROM memory_versions anchor
+                CROSS JOIN journal_cursor watermark
+                LEFT JOIN LATERAL (
+                    SELECT v.position, v.source_id, v.version_id, v.native_id, v.body AS text,
+                           capture.event_id AS captured_by,
+                           capture.observation #> '{payload,native_times}' AS native_times,
+                           transition.previous_version_id
+                      FROM memory_versions v
+                      JOIN journal_events capture
+                        ON capture.source_id = v.source_id AND capture.position = v.position
+                      LEFT JOIN LATERAL (
+                          SELECT earlier.observed_version_id AS previous_version_id
+                            FROM journal_events later
+                            JOIN journal_events earlier
+                              ON earlier.source_id = later.source_id
+                             AND earlier.event_id = later.observation #>> '{payload,native_write,previous,event_id}'
+                             AND earlier.observation #>> '{payload,native_id}' = later.observation #>> '{payload,native_id}'
+                             AND earlier.observation #>> '{payload,native_write,native_scope}'
+                                 = later.observation #>> '{payload,native_write,native_scope}'
+                             AND earlier.observation #>> '{payload,native_write,scope_lifecycle}'
+                                 = later.observation #>> '{payload,native_write,scope_lifecycle}'
+                             AND earlier.observation #>> '{payload,native_write,position}'
+                                 = later.observation #>> '{payload,native_write,previous,position}'
+                             AND earlier.observation #>> '{payload,text}'
+                                 = later.observation #>> '{payload,native_write,previous,text}'
+                           WHERE later.source_id = v.source_id AND later.position = v.position
+                             AND later.observation #> '{payload,native_write,previous}' IS NOT NULL
+                             AND earlier.position <= COALESCE($3::bigint, watermark.position)
+                             AND NOT EXISTS (
+                                 SELECT 1
+                                   FROM journal_events intervening
+                                  WHERE intervening.source_id = later.source_id
+                                    AND intervening.position <= COALESCE($3::bigint, watermark.position)
+                                    AND intervening.observation #>> '{payload,native_id}' = later.observation #>> '{payload,native_id}'
+                                    AND intervening.observation #> '{payload,native_write}' IS NOT NULL
+                                    AND (intervening.observation #>> '{payload,native_write,position}')::numeric
+                                        > (earlier.observation #>> '{payload,native_write,position}')::numeric
+                                    AND (intervening.observation #>> '{payload,native_write,position}')::numeric
+                                        < (later.observation #>> '{payload,native_write,position}')::numeric
+                             )
+                      ) transition ON true
+                     WHERE v.source_id = anchor.source_id
+                       AND v.native_id = $4
+                       AND v.position <= COALESCE($3::bigint, watermark.position)
+                       AND ($5::bigint IS NULL OR v.position < $5::bigint)
+                     ORDER BY v.position DESC
+                     LIMIT $6
+                ) history ON true
+               WHERE anchor.source_id = $1 AND anchor.version_id = $2
+                 AND anchor.native_id = $4
+                 AND anchor.position <= COALESCE($3::bigint, watermark.position)
+               ORDER BY history.position DESC",
+        )
+        .bind(&self.sources.backend.id)
+        .bind(id)
+        .bind(cursor.map(|value| value.through))
+        .bind(native_id)
+        .bind(cursor.map(|value| value.before))
+        .bind(fetch)
+        .fetch_all(&self.pool)
+        .await?;
+        let through = rows.first().ok_or(Error::NotFound)?.try_get("through")?;
+        let mut versions = Vec::with_capacity(rows.len());
+        for row in rows {
+            if let Some(position) = row.try_get::<Option<i64>, _>("position")? {
+                let native_times = row
+                    .try_get::<Option<sqlx::types::Json<NativeRecordTimes>>, _>("native_times")?
+                    .map(|times| times.0);
+                versions.push((
+                    position,
+                    ObservedVersion {
+                        source_id: row.try_get("source_id")?,
+                        version_id: row.try_get("version_id")?,
+                        native_id: row.try_get("native_id")?,
+                        text: row.try_get("text")?,
+                        captured_by: row.try_get("captured_by")?,
+                        native_times,
+                        previous_version_id: row.try_get("previous_version_id")?,
+                    },
+                ));
+            }
+        }
+        Ok((through, versions))
     }
 
     /// Resolves the known current state of the native identity behind an exact version.

@@ -92,6 +92,18 @@ struct InspectMemory {
     version_id: String,
 }
 
+/// Page through the native identity behind an exact Journal version.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MemoryHistory {
+    /// Immutable Journal version identifier used to select the native identity.
+    version_id: String,
+    /// Requested page size from 1 to 100. Defaults to 20 on the first page.
+    limit: Option<u8>,
+    /// Opaque continuation returned by the previous page.
+    after: Option<String>,
+}
+
 /// Address a chunk by its parent event and evidence slot.
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -139,6 +151,12 @@ fn read_result(result: Result<impl Serialize, Error>) -> Result<CallToolResult, 
         )),
         Err(Error::InvalidSearchQuery) => Ok(CallToolResult::structured_error(
             json!({"error": "invalid_search_query"}),
+        )),
+        Err(Error::InvalidPageSize) => Ok(CallToolResult::structured_error(
+            json!({"error": "invalid_page_size"}),
+        )),
+        Err(Error::InvalidCursor) => Ok(CallToolResult::structured_error(
+            json!({"error": "invalid_cursor"}),
         )),
         Err(Error::SearchTimedOut) => Ok(CallToolResult::structured_error(
             json!({"error": "search_timeout"}),
@@ -207,6 +225,32 @@ impl JournalTools {
         read_result(
             self.journal
                 .version(read_token(&context), &args.version_id)
+                .await,
+        )
+    }
+
+    /// Page through observed versions of the selected native identity.
+    #[tool(
+        description = "Read observed memory history in Journal receipt order with a fixed-boundary continuation.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn list_memory_history(
+        &self,
+        Parameters(args): Parameters<MemoryHistory>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        read_result(
+            self.journal
+                .memory_history_page(
+                    read_token(&context),
+                    &args.version_id,
+                    args.limit,
+                    args.after.as_deref(),
+                )
                 .await,
         )
     }

@@ -201,11 +201,23 @@ async fn history(journal: &Journal, basic_id: &str) -> Value {
         .expect("second use page");
     assert_eq!(first.through, next.through);
     assert!(next.next_cursor.is_none());
+    let history_first = journal
+        .memory_history_page(READ, basic_id, Some(1), None)
+        .await
+        .expect("first observed-history page");
+    let history_next = journal
+        .memory_history_page(READ, basic_id, None, history_first.next_cursor.as_deref())
+        .await
+        .expect("second observed-history page");
+    assert_eq!(history_first.through, history_next.through);
+    assert!(history_next.next_cursor.is_some());
     json!({
         "versions": versions, "events": events, "earlier": earlier, "recall": recall,
         "original": original, "rejected": rejected, "pending": pending, "uses": uses,
         "use_pages": [first.uses, next.uses], "through": first.through,
         "timeline_pages": [first_events.events, older_events.events],
+        "history_pages": [history_first.versions, history_next.versions],
+        "history_through": history_first.through,
         "observed_head": observed_head,
     })
 }
@@ -362,6 +374,10 @@ async fn reconstructs_historical_versions_and_verified_uses(pool: PgPool) {
         .memory_use_page(READ, &earlier, Some(1), None)
         .await
         .expect("continue a valid use list");
+    let history_page = journal
+        .memory_history_page(READ, &earlier, Some(1), None)
+        .await
+        .expect("continue a valid history list");
     assert!(matches!(
         Journal::open(
             url.as_str(),
@@ -377,6 +393,12 @@ async fn reconstructs_historical_versions_and_verified_uses(pool: PgPool) {
     assert!(matches!(
         reopened
             .memory_use_page(READ, &earlier, None, page.next_cursor.as_deref())
+            .await,
+        Err(Error::InvalidCursor)
+    ));
+    assert!(matches!(
+        reopened
+            .memory_history_page(READ, &earlier, None, history_page.next_cursor.as_deref())
             .await,
         Err(Error::InvalidCursor)
     ));
