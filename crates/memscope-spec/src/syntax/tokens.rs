@@ -1,10 +1,10 @@
 //! Lexer for the sole MemSpec source dialect.
 
-use crate::SyntaxError;
+use super::SyntaxError;
 
 /// Lexical category before checking contextual keywords.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Kind {
+pub(super) enum Kind {
     /// An ASCII identifier spelling or a keyword.
     Word,
     /// An integer or fixed decimal spelling.
@@ -55,15 +55,22 @@ pub(crate) enum Kind {
 #[derive(Clone, Copy)]
 pub(crate) struct Token<'source> {
     /// Lexical category.
-    pub(crate) kind: Kind,
+    pub(super) kind: Kind,
     /// Original spelling, including string escapes or comment text.
     pub(crate) text: &'source str,
     /// UTF-8 byte offset.
     pub(crate) start: usize,
 }
 
+impl Token<'_> {
+    /// Identify retained comment trivia without exposing lexical grammar to the formatter.
+    pub(crate) fn is_comment(self) -> bool {
+        self.kind == Kind::Comment
+    }
+}
+
 /// Tokenize the input with longest matches for multi-character operators.
-pub(crate) fn lex(source: &str) -> Result<Vec<Token<'_>>, SyntaxError> {
+pub(super) fn lex(source: &str) -> Result<Vec<Token<'_>>, SyntaxError> {
     let bytes = source.as_bytes();
     let mut tokens = Vec::new();
     let mut cursor = 0;

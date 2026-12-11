@@ -1,6 +1,6 @@
 //! Runtime assembly and HTTP and MCP transports for the local Workspace.
 
-mod deployment;
+mod runtime;
 mod transport;
 
-pub use transport::serve;
+pub use runtime::serve;

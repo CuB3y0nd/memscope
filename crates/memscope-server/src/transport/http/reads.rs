@@ -1,38 +1,23 @@
-//! Loopback HTTP endpoints for the local Journal.
-//!
-//! The handlers decode HTTP requests and map Core results to JSON. Core owns
-//! the source grants, historical query boundaries, and verification of links
-//! between observations. A query reads the Journal and its indexes.
-
-use std::time::Duration;
+//! HTTP reads of authorized, retained Journal evidence.
 
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::HeaderMap;
 use axum::middleware;
-use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use memscope_core::{
-    ContentChunk, Error, EventPage, Journal, JournalEvent, MemoryUsePage, ObservedHead,
-    ObservedVersion, Receipt, RunEvidence,
-};
-use memscope_protocol::{
-    CaptureCoverage, CaptureCoverageQuery, ContentField, EventBatch, MemorySearch,
-    MemorySearchResults,
-};
+use memscope_core::{ContentChunk, Error, EventPage, Journal, JournalEvent};
+use memscope_core::{MemoryUsePage, ObservedHead, ObservedVersion, RunEvidence};
+use memscope_protocol::{CaptureCoverage, CaptureCoverageQuery};
+use memscope_protocol::{ContentField, MemorySearch, MemorySearchResults};
 use serde::Deserialize;
 
-use super::bearer;
-use super::session::{self, BrowserAccess, Updates};
+use super::session::{self, BrowserAccess};
+use super::{ApiError, bearer};
 
-/// Mount the Journal's JSON endpoints and bound incoming request bodies.
-///
-/// The server mounts this router below `/v1`. Health is available without a
-/// credential on the loopback listener. Reads pass the Journal read credential to
-/// Core, and appends pass the reporting source's ingest credential.
+/// Mount evidence queries with the browser session and Core read boundary.
 pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
-    let reads = Router::new()
+    Router::new()
         .route("/settings", get(settings))
         .route("/sources/{source_id}/coverage", get(capture_coverage))
         .route("/events", get(event_page))
@@ -50,78 +35,10 @@ pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
         .route("/memory-versions/{version_id}/head", get(observed_head))
         .route("/memory-versions/{version_id}/uses", get(memory_use_page))
         .route_layer(middleware::from_fn_with_state(
-            access.clone(),
+            access,
             session::authorize_browser_read,
         ))
-        .with_state(journal.clone());
-    Router::new()
-        .route("/health", get(health))
-        .with_state(journal.clone())
-        .merge(
-            Router::new()
-                .route("/events", post(append))
-                .with_state(Ingest {
-                    journal: journal.clone(),
-                    updates: access.updates.clone(),
-                }),
-        )
-        .merge(reads)
-        .merge(session::router(journal, access))
-        .fallback(|| async { StatusCode::NOT_FOUND })
-        .layer(DefaultBodyLimit::max(64 * 1024))
-}
-
-/// Map Core errors to stable HTTP status and error codes without exposing storage details.
-///
-/// Axum handles request extraction and body-limit failures. The paged handlers
-/// translate malformed queries to the Journal's `invalid_page_query` response.
-struct ApiError(Error);
-
-impl From<Error> for ApiError {
-    /// Carry the Core error to HTTP response conversion.
-    fn from(error: Error) -> Self {
-        Self(error)
-    }
-}
-
-impl IntoResponse for ApiError {
-    /// Return a status and machine-readable error code for the client.
-    fn into_response(self) -> Response {
-        let (status, code) = match self.0 {
-            Error::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
-            Error::InvalidSource | Error::SourceMismatch => {
-                (StatusCode::SERVICE_UNAVAILABLE, "invalid_source")
-            }
-            Error::InvalidBatch => (StatusCode::BAD_REQUEST, "invalid_batch"),
-            Error::InvalidPageSize => (StatusCode::BAD_REQUEST, "invalid_page_size"),
-            Error::InvalidPageQuery => (StatusCode::BAD_REQUEST, "invalid_page_query"),
-            Error::InvalidSearchQuery => (StatusCode::BAD_REQUEST, "invalid_search_query"),
-            Error::InvalidEvidenceRequest => (StatusCode::BAD_REQUEST, "invalid_evidence_request"),
-            Error::ContentBudgetExceeded => (StatusCode::BAD_REQUEST, "content_budget_exceeded"),
-            Error::SearchTimedOut => (StatusCode::SERVICE_UNAVAILABLE, "search_timeout"),
-            Error::InvalidCursor => (StatusCode::BAD_REQUEST, "invalid_cursor"),
-            Error::Conflict => (StatusCode::CONFLICT, "event_conflict"),
-            Error::NotFound => (StatusCode::NOT_FOUND, "not_found"),
-            Error::Storage(_) | Error::Migration(_) | Error::Json(_) => {
-                (StatusCode::SERVICE_UNAVAILABLE, "journal_unavailable")
-            }
-        };
-        (status, Json(serde_json::json!({"error": code}))).into_response()
-    }
-}
-
-/// Report whether the Journal can query PostgreSQL within one second.
-///
-/// Respond with HTTP 200 and `status: "ok"` on success. A failed or timed-out
-/// storage check returns HTTP 503 with `status: "unavailable"`.
-async fn health(State(journal): State<Journal>) -> (StatusCode, Json<serde_json::Value>) {
-    match tokio::time::timeout(Duration::from_secs(1), journal.check_storage()).await {
-        Ok(Ok(())) => (StatusCode::OK, Json(serde_json::json!({"status": "ok"}))),
-        _ => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({"status": "unavailable"})),
-        ),
-    }
+        .with_state(journal)
 }
 
 /// Report which workflows this server actually exposes to the Workbench.
@@ -157,34 +74,6 @@ async fn capture_coverage(
             .capture_coverage(bearer(&headers), &source_id, options)
             .await?,
     ))
-}
-
-/// Ingest can notify readers after a successful distributed report commits.
-#[derive(Clone)]
-struct Ingest {
-    /// Target-registered Core write path.
-    journal: Journal,
-    /// Coalesces reader wakeups independently of observation durability.
-    updates: Updates,
-}
-
-/// Submit a bounded batch to Core under the reporting source's ingest credential.
-///
-/// All observations in the batch commit together. Each receipt returns the
-/// committed Journal position, and an identical retry returns the same position.
-///
-/// # Errors
-///
-/// Core rejects unauthorized event kinds, invalid batches, and conflicting
-/// observations that reuse a stored identity.
-async fn append(
-    State(ingest): State<Ingest>,
-    headers: HeaderMap,
-    Json(batch): Json<EventBatch>,
-) -> Result<Json<Vec<Receipt>>, ApiError> {
-    let receipts = ingest.journal.append(bearer(&headers), batch).await?;
-    ingest.updates.notify();
-    Ok(Json(receipts))
 }
 
 /// Timeline filter and continuation parameters for a paged read.

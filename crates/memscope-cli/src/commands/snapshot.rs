@@ -11,7 +11,7 @@ use std::path::Path;
 /// # Errors
 /// Reports unreadable, invalid or oversized manifests, missing database
 /// configuration, and failures to verify or record the snapshot.
-pub(crate) fn import(manifest: &Path, artifact_dir: &Path) -> Result<(), Box<dyn Error>> {
+pub(super) fn import(manifest: &Path, artifact_dir: &Path) -> Result<(), Box<dyn Error>> {
     const MAX_MANIFEST_BYTES: usize = 64 * 1024;
     let mut input = File::open(manifest)?.take(MAX_MANIFEST_BYTES as u64 + 1);
     let mut bytes = Vec::new();

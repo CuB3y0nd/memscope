@@ -1,15 +1,12 @@
 //! MemScope executable.
 
-mod cli;
-mod snapshot;
-mod spec;
-mod write_registration;
+mod commands;
 
 use std::process::ExitCode;
 
 /// Run the selected command and report operational errors on standard error.
 fn main() -> ExitCode {
-    match cli::run() {
+    match commands::run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");

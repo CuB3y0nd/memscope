@@ -1,14 +1,33 @@
 //! Parse canonical source into a lossless, syntax-guided layout.
 
-use crate::SyntaxError;
-use crate::format::Piece;
-use crate::tokens::{Kind, Token};
+use super::SyntaxError;
+use super::tokens::{Kind, Token};
 
 /// Bound nested expressions before entering another recursive production.
 const MAX_NESTING: usize = 128;
 
+/// One layout decision made by the grammar production.
+pub(crate) enum Piece<'source> {
+    /// A source token or comment at its original relative position.
+    Token(Token<'source>),
+    /// Separate adjacent tokens when they remain on a line.
+    Space,
+    /// Start a new line before the next non-trivia token.
+    Line,
+    /// Separate logical groups with an empty line.
+    Blank,
+    /// Increase structural indentation.
+    Indent,
+    /// Decrease structural indentation.
+    Dedent,
+    /// Add a legal optional final comma to a multiline list.
+    Comma,
+    /// Allow a long expression to continue on another line.
+    Wrap,
+}
+
 /// Parse one complete source file, including its trailing comments.
-pub(crate) fn parse<'source>(
+pub(super) fn parse<'source>(
     source: &'source str,
     tokens: &[Token<'source>],
 ) -> Result<Vec<Piece<'source>>, SyntaxError> {

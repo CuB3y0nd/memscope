@@ -1,4 +1,4 @@
-//! Local file creation for a qualified isolated writer.
+//! Local Journal registration for an already qualified single writer.
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -11,9 +11,12 @@ use std::os::unix::fs::OpenOptionsExt;
 
 /// Create a private registration for a qualified isolated writer.
 ///
+/// Core assigns a new lifecycle to the named native scope. The command writes
+/// only the local registration file that `memscope serve` can load.
+///
 /// # Errors
 /// Rejects invalid scope identifiers, existing files, and file write failures.
-pub(crate) fn prepare(
+pub(super) fn prepare(
     native_scope: String,
     output: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::EventRef;
+use super::reference::EventRef;
 
 /// A local import manifest for one positively observed record.
 #[derive(Debug, Deserialize)]

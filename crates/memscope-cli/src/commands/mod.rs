@@ -1,12 +1,14 @@
 //! Command-line arguments and dispatch for the local Workspace.
 
+mod snapshot;
+mod spec;
+mod write_registration;
+
 use std::error::Error;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-
-use crate::{snapshot, spec, write_registration};
 
 /// Top-level arguments for the `memscope` executable.
 #[derive(Parser)]
@@ -104,7 +106,7 @@ enum SnapshotAction {
 ///
 /// Returns errors from local configuration or the requested operation. Clap
 /// reports invalid arguments before dispatch and exits with a usage error.
-pub(crate) fn run() -> Result<(), Box<dyn Error>> {
+pub(super) fn run() -> Result<(), Box<dyn Error>> {
     match Cli::parse().command {
         Command::Serve {
             listen,

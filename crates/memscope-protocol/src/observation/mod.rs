@@ -1,11 +1,17 @@
 //! Captured evidence shared by the SDK and Journal.
 
+mod authentication;
+mod native_write;
+mod operation;
+
+pub use authentication::{PrincipalRef, TaskAuthentication};
+pub use native_write::{NativeWrite, PreviousWrite};
+pub use operation::{CapturedText, ExtractionInputs, OperationName, OperationStatus};
+
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    CaptureGap, CapturedText, ContentRecord, ExtractionInputs, NativeWrite, OperationName,
-    OperationStatus, ProducerSequence, SnapshotBasis, TaskAuthentication,
-};
+use crate::coverage::{CaptureGap, ProducerSequence};
+use crate::evidence::{ContentRecord, SnapshotBasis};
 
 /// A bounded batch from a registered observation source.
 #[derive(Debug, Deserialize, Serialize)]

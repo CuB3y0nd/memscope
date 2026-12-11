@@ -1,34 +1,28 @@
 //! Render syntax-guided spacing without interpreting the literal contents.
 
-use crate::tokens::{Kind, Token};
+use crate::syntax::{self, Piece, SyntaxError};
 
 /// Canonical indentation per nested body or argument list.
 const INDENT_WIDTH: usize = 4;
 /// Preferred column at which to break the next binary operation.
 const WRAP_COLUMN: usize = 80;
 
-/// One layout decision made by the grammar production.
-pub(crate) enum Piece<'source> {
-    /// A source token or comment at its original relative position.
-    Token(Token<'source>),
-    /// Separate adjacent tokens when they remain on a line.
-    Space,
-    /// Start a new line before the next non-trivia token.
-    Line,
-    /// Separate logical groups with an empty line.
-    Blank,
-    /// Increase structural indentation.
-    Indent,
-    /// Decrease structural indentation.
-    Dedent,
-    /// Add a legal optional final comma to a multiline list.
-    Comma,
-    /// Allow a long expression to continue on another line.
-    Wrap,
+/// Format a MemSpec module while preserving its tokens, comments, and declaration order.
+///
+/// Formatting normalizes whitespace and adds optional trailing commas to
+/// multiline named argument and record lists. Resolution and type assertions
+/// belong to the separate compiler.
+///
+/// # Errors
+///
+/// Returns the source location of malformed syntax or an exceeded language
+/// input limit.
+pub fn format_source(source: &str) -> Result<String, SyntaxError> {
+    Ok(render(source, syntax::parse(source)?))
 }
 
 /// Produce canonical line breaks, indentation, and spacing.
-pub(crate) fn render(source: &str, layout: Vec<Piece<'_>>) -> String {
+fn render(source: &str, layout: Vec<Piece<'_>>) -> String {
     let mut output = Output {
         text: String::with_capacity(source.len()),
         depth: 0,
@@ -46,7 +40,7 @@ pub(crate) fn render(source: &str, layout: Vec<Piece<'_>>) -> String {
             Piece::Indent => output.depth += 1,
             Piece::Dedent => output.depth -= 1,
             Piece::Token(token) => {
-                if token.kind == Kind::Comment {
+                if token.is_comment() {
                     let was_inline = previous_end
                         .is_some_and(|end| !source.as_bytes()[end..token.start].contains(&b'\n'));
                     let after_comment = if was_inline {

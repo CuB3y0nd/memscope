@@ -3,9 +3,8 @@
 use std::fs;
 use std::path::Path;
 
-use memscope_core::{
-    AuthenticationAuthority, BackendProfile, CaptureSource, CaptureSources, NativeWriteScope,
-};
+use memscope_core::{AuthenticationAuthority, BackendProfile, NativeWriteScope};
+use memscope_core::{CaptureSource, CaptureSources};
 use serde::Deserialize;
 
 /// Connection file distributed by the deployment to the Journal and SDK.
@@ -32,7 +31,7 @@ struct CaptureFile {
 ///
 /// # Errors
 /// Reports unreadable or invalid configuration before the Journal opens.
-pub(crate) fn capture_sources(
+pub(super) fn capture_sources(
     capture_path: &Path,
     registration_path: Option<&Path>,
 ) -> Result<CaptureSources, Box<dyn std::error::Error>> {

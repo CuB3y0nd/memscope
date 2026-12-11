@@ -14,7 +14,7 @@ use memscope_spec::{MAX_SOURCE_BYTES, format_source};
 /// # Errors
 ///
 /// Reports malformed modules, input or output failure, or differences in check mode.
-pub(crate) fn format(paths: &[PathBuf], check: bool) -> Result<(), Box<dyn Error>> {
+pub(super) fn format(paths: &[PathBuf], check: bool) -> Result<(), Box<dyn Error>> {
     let mut files = BTreeSet::new();
     for path in paths {
         collect(path, &mut files)?;
