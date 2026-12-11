@@ -1,16 +1,12 @@
-//! Load source configuration and prepare isolated native write registrations.
+//! Load the server's capture configuration and isolated writer registration.
 
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::Path;
 
 use memscope_core::{
     AuthenticationAuthority, BackendProfile, CaptureSource, CaptureSources, NativeWriteScope,
 };
 use serde::Deserialize;
-
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 
 /// Connection file distributed by the deployment to the Journal and SDK.
 #[derive(Deserialize)]
@@ -59,23 +55,4 @@ pub(crate) fn capture_sources(
         native_write_scope,
         execution_authentication: capture.execution_authentication,
     })
-}
-
-/// Create a private registration for a qualified isolated writer.
-///
-/// # Errors
-/// Rejects invalid scope identifiers, existing files, and file write failures.
-pub(crate) fn prepare_native_write_scope(
-    native_scope: String,
-    output: &Path,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let registration = NativeWriteScope::prepare(native_scope)?;
-    let mut bytes = serde_json::to_vec_pretty(&registration)?;
-    bytes.push(b'\n');
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    options.mode(0o600);
-    options.open(output)?.write_all(&bytes)?;
-    Ok(())
 }

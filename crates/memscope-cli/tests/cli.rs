@@ -42,6 +42,14 @@ fn shows_local_deployment_options_without_opening_the_journal() {
 }
 
 #[test]
+fn rejects_non_loopback_listeners_before_opening_the_journal() {
+    let output = invoke(&["serve", "--listen", "0.0.0.0:5700"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("requires a loopback listen address"));
+}
+
+#[test]
 fn shows_snapshot_import_arguments_without_opening_the_journal() {
     let output = invoke(&["snapshot", "import", "--help"]);
     assert!(output.status.success());

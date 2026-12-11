@@ -18,13 +18,17 @@ use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::deployment;
 
-/// Open the Journal with its configured source grants and serve the local Workbench.
+/// Open the Journal with its configured source grants and serve the local Workspace.
+///
+/// The runtime reads `DATABASE_URL` and `MEMSCOPE_READ_TOKEN` from the deployment
+/// environment. The caller supplies the loopback listen address, built Web files,
+/// capture configuration, and optional isolated writer registration.
 ///
 /// # Errors
 ///
 /// Returns an error for invalid configuration, a non-loopback listen address,
 /// or a failure to open the Journal or serve the listener.
-pub(crate) async fn serve(
+pub async fn serve(
     address: SocketAddr,
     web_dir: &Path,
     capture_config: &Path,

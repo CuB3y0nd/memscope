@@ -13,6 +13,14 @@ uv run --no-project --no-env-file python -m benchmarks.run \
 
 Open [Workspace](http://127.0.0.1:5700/workspace) and enter the Journal read token printed in the terminal. In **Evidence**, open a recorded task result and follow **Open run** into the Inspector. Select a submitted model request to see the memory actually included. The browser session survives refresh. Press Ctrl+C in the launcher terminal to stop the example.
 
+## Use the command line
+
+List the available commands from the repository root.
+
+```sh
+cargo run --locked -p memscope-cli -- --help
+```
+
 ## Use the preview API
 
 Check that the server can read the Journal.

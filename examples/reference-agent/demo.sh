@@ -126,7 +126,7 @@ else
     pnpm --dir web install --frozen-lockfile
     pnpm --dir web build
 fi
-cargo build --locked -p memscope-server
+cargo build --locked -p memscope-cli --bin memscope
 
 # Supply the image builder with repository code and lock files only.
 tar -cf - deploy/containers/reference-agent.Dockerfile \

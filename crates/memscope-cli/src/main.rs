@@ -1,12 +1,13 @@
 //! MemScope executable.
 
 mod cli;
-mod deployment;
+mod native_write_scope;
+mod snapshot;
 mod spec_cli;
-mod transport;
 
 use std::process::ExitCode;
 
+/// Run the selected command and report operational errors on standard error.
 fn main() -> ExitCode {
     match cli::run() {
         Ok(()) => ExitCode::SUCCESS,

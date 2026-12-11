@@ -1,16 +1,14 @@
 //! Command-line arguments and dispatch for the local Workspace.
 
-use std::env;
 use std::error::Error;
-use std::fs::File;
-use std::io::Read;
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
-use crate::{deployment, spec_cli, transport};
+use crate::{native_write_scope, snapshot, spec_cli};
 
+/// Top-level arguments for the `memscope` executable.
 #[derive(Parser)]
 #[command(name = "memscope", version, about, arg_required_else_help = true)]
 struct Cli {
@@ -18,6 +16,7 @@ struct Cli {
     command: Command,
 }
 
+/// Operations exposed by the local executable.
 #[derive(Subcommand)]
 enum Command {
     /// Start the local Journal and Workspace.
@@ -112,7 +111,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
             web_dir,
             capture_config,
             native_write_registration,
-        } => tokio::runtime::Runtime::new()?.block_on(transport::serve(
+        } => tokio::runtime::Runtime::new()?.block_on(memscope_server::serve(
             listen,
             &web_dir,
             &capture_config,
@@ -124,7 +123,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
                     manifest,
                     artifact_dir,
                 },
-        } => import_snapshot(&manifest, &artifact_dir),
+        } => snapshot::import(&manifest, &artifact_dir),
         Command::Spec {
             action: SpecAction::Fmt { check, paths },
         } => spec_cli::format(&paths, check),
@@ -134,23 +133,6 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
                     native_scope,
                     output,
                 },
-        } => deployment::prepare_native_write_scope(native_scope, &output),
+        } => native_write_scope::prepare(native_scope, &output),
     }
-}
-
-fn import_snapshot(manifest: &Path, artifact_dir: &Path) -> Result<(), Box<dyn Error>> {
-    const MAX_MANIFEST_BYTES: usize = 64 * 1024;
-    let mut input = File::open(manifest)?.take(MAX_MANIFEST_BYTES as u64 + 1);
-    let mut bytes = Vec::new();
-    input.read_to_end(&mut bytes)?;
-    if bytes.len() > MAX_MANIFEST_BYTES {
-        return Err("snapshot manifest exceeds 64 KiB".into());
-    }
-    let receipt = tokio::runtime::Runtime::new()?.block_on(memscope_core::import_snapshot(
-        &env::var("DATABASE_URL")?,
-        serde_json::from_slice(&bytes)?,
-        artifact_dir,
-    ))?;
-    println!("{}", serde_json::to_string(&receipt)?);
-    Ok(())
 }
