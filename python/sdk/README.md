@@ -1,6 +1,6 @@
-# MemScope Python SDK
+# MemScope Python SDK preview
 
-Connect the SDK to an existing write boundary in your application. Use the record identity and text that the backend actually committed. Pass native creation and modification times when the same boundary exposes them and your capture policy permits them. The SDK accepts ISO 8601 timestamps with an offset and omits unavailable times.
+Use these APIs to attach the development SDK to existing Target boundaries. At a write boundary, call the SDK after the native commit is confirmed. Use the record identity and text that the backend actually committed. Pass native creation and modification times when the same boundary exposes them and your capture policy permits them. The SDK accepts ISO 8601 timestamps with an offset and omits unavailable times.
 
 Use the SDK in an Agent framework or a custom application. A Backend Adapter translates evidence at the native operation boundary, and an Execution Hook captures evidence at the existing task and model client boundaries. Keep your application lifecycle and memory client in place. [Capture architecture](../../docs/architecture.md#capture-evidence-during-existing-target-operations)
 
@@ -12,7 +12,7 @@ from memscope import CaptureConfig
 backend, execution = CaptureConfig.load().connect()
 ```
 
-Load the deployment's capture file once at application startup. The SDK uses `memscope-capture.json` from the working directory by default. A launcher can supply a different path, or the application can pass a path to `CaptureConfig.load()`. The file provides the Journal origin and the two separately scoped credentials. Use the backend collector at the existing native memory boundary and the execution collector at the existing task boundary. At the approved commit boundary, pass the values already available to your adapter. [Local source registration](../../docs/journal-contract.md#register-capture-sources)
+For local development, load the deployment's capture file once at application startup. The SDK uses `memscope-capture.json` from the working directory by default. A launcher can supply a different path, or the application can pass a path to `CaptureConfig.load()`. The file provides the Journal origin and the two separately scoped credentials. Use the backend collector at the existing native memory boundary and the execution collector at the existing task boundary. At the approved commit boundary, pass the values already available to your adapter. [Local source registration](../../docs/journal-contract.md#register-capture-sources)
 
 ```python
 capture_id = backend.record_write(
@@ -26,11 +26,11 @@ capture_id = backend.record_write(
 
 Delivery runs on a bounded background worker. A returned capture ID identifies the queued observation. Close both collectors and check delivery at application shutdown after producers have stopped. Keep the native operation's arguments, return value, and exception path intact. The reference adapter calls `record_write()` with the Qdrant point already present in a confirmed write. [Reference adapter](../../examples/reference-agent/replay/memory/writes.py) · [LangChain and PydanticAI compatibility checks](../../tests/integration/frameworks/README.md)
 
-Delivery retries reuse the original bytes and event ID. The background worker keeps the retry interval while draining. If retries end without an acknowledgement, the worker reports a capture gap and `close()` reports incomplete delivery. The gap retains the observation's session when known. To report missing capture at an existing operation boundary, use `record_gap(session_id=...)` with the session already available to the adapter. The collector limits the pending session counts using its queue capacity and records excess or unknown scopes at source level. Check the original event reference to establish whether the Journal committed an event whose acknowledgement was lost. [Journal delivery checks](../../tests/integration/journal/cases/ingest/delivery.py)
+In this preview, delivery retries reuse the original bytes and event ID. The background worker keeps the retry interval while draining. If retries end without an acknowledgement, the worker reports a capture gap and `close()` reports incomplete delivery. The preview gap retains the observation's session when known. It can indicate that acknowledgement was lost even when a batch committed. To report missing capture at an existing operation boundary, use `record_gap(session_id=...)` with the session already available to the adapter. The collector limits the pending session counts using its queue capacity and records excess or unknown scopes at source level. Check the original event reference to establish whether the Journal committed an event whose acknowledgement was lost. [Journal delivery checks](../../tests/integration/journal/cases/ingest/delivery.py)
 
 `record_write()` accepts textual memory records from any adapter that can confirm a native write. When you add an adapter, verify the backend's commit receipt, native identity, and available fields.
 
-For a provisioned isolated writer, `record_write()` also accepts `NativeWrite` evidence. Pass the registered scope and lifecycle, the position from the completed native receipt, and the operation ID. Include `previous` only when the native update's original read identifies the exact captured predecessor in that writer's scope. The SDK queues the evidence, and the Journal decides whether the reference resolves. [Scope setup and evidence fields](../../docs/journal-contract.md#register-an-isolated-native-write-scope)
+For the registered isolated-writer preview, `record_write()` also accepts `NativeWrite` evidence. Pass the registered scope and lifecycle, the position from the completed native receipt, and the operation ID. Include `previous` only when the native update's original read identifies the exact captured predecessor in that writer's scope. The SDK queues the evidence, and the Journal decides whether the reference resolves. [Scope setup and evidence fields](../../docs/journal-contract.md#register-an-isolated-native-write-scope)
 
 ## Record a recall and its use
 
@@ -57,4 +57,8 @@ The SDK attaches longer task outputs, model context, and extraction text to the 
 
 At the model client boundary, pass the actual submitted fragment and its explicitly mapped origin to `record_context()`. Build `selected_slot` with the backend `source_id`, the `event_id` returned by `record_recall()`, the zero-based `position`, and the selected `native_id`. Pass `None` when the origin is unavailable. The SDK preserves the fragment if the origin is malformed. Record the actual output at the existing result boundary. The Journal verifies the link within the same registered Target, task, and session. [Reference task implementation](../../examples/reference-agent/run.py)
 
-The queue and exporter failure handling follow the same design principles as OpenTelemetry. The SDK uses its own Journal protocol, and the integration keeps the underlying client call and result intact. [OpenTelemetry error handling](https://opentelemetry.io/docs/specs/otel/error-handling/) · [OpenTelemetry queue limits](https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor) · [wrapt wrapper semantics](https://wrapt.readthedocs.io/en/master/wrappers.html)
+## Release integration requirements
+
+Qualify each integration at its existing Backend Adapter and Execution Hook boundaries. The deployment registers source identity and authority. The adapter and hook report supported evidence capabilities from the actual qualified boundaries. Preserve native call counts, arguments, results, errors and lazy consumption. Use independently bounded asynchronous delivery and allow the Target to finish during ingestion or analysis failure.
+
+The release contract requires source-local sequence coverage, stable original references, immutable resolution, actual repeated calls within one task, and explicit partial or unknown evidence. A native experiment requires separate authorization. A state check uses a registered observation manifest with an actual consistency boundary. The examples on this page use the working preview SDK API. [Capture architecture](../../docs/architecture.md#capture-evidence-during-existing-target-operations) · [Journal API preview](../../docs/journal-contract.md)

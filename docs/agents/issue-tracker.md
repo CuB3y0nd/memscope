@@ -24,7 +24,9 @@ Replace `ISSUE`, `PARENT`, `CHILD`, and `BLOCKER` with GitHub issue numbers. Rep
 
 - Link a child to its parent with `gh issue edit PARENT --add-sub-issue CHILD`. To link it during creation, use `gh issue create --parent PARENT`. If sub-issues are unavailable, add `Part of #PARENT` to the top of the child issue. [GitHub sub-issue API](https://docs.github.com/en/rest/issues/sub-issues)
 - Record a blocker with `gh issue edit CHILD --add-blocked-by BLOCKER`. To add blockers during creation, use `gh issue create --blocked-by BLOCKER`. If dependencies are unavailable, list the blockers in a `Blocked by: #BLOCKER` line at the top of the child issue. [GitHub issue dependencies API](https://docs.github.com/en/rest/issues/issue-dependencies)
-- A ticket is unblocked when every blocker is closed. For native dependencies, inspect `gh issue view CHILD --json blockedBy` and count entries in `blockedBy.nodes` whose state is `OPEN`.
+- A ticket is unblocked when its prerequisites are accepted or a maintainer explicitly records their replacement. Closing a superseded blocker alone does not satisfy acceptance. For native dependencies, inspect `gh issue view CHILD --json blockedBy` and count entries in `blockedBy.nodes` whose state is `OPEN`.
+
+Mark replaced scope with `superseded`, link its replacement, and close it with a reason. Use `historical` for closed records of earlier verified work. Keep past evidence attached to its tested contract and disclose which criteria require reruns. Document spikes that can run while integration prerequisites are open.
 
 ## Pull requests as a triage surface
 
