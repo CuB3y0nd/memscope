@@ -79,4 +79,18 @@ Keep the evaluator pure over frozen inputs and independently approved semantic r
 
 Use `memscope spec fmt rules/` to format regular `.mspec` files and `memscope spec fmt --check rules/` to report differences without writing files. The command accepts files or directories, reports syntax errors with source positions, and validates inputs before writing. The formatter preserves comments, string escapes, and declaration order. It accepts up to 256 KiB of UTF-8 source and bounds nested expressions.
 
-Static checking, lint, offline rule tests, evidence explanation, and facts import belong to the planned compiler workflow. Run the design Appendix A.12 and A.16 corpus for grammar and types, truth and collections, evidence and isolation, facts, routing, checkpoints, experiments and late evidence. Publish incremental/full evaluation and matched-budget Analyst comparisons on frozen evidence.
+The Rust crate `memscope-spec` can compile and evaluate a task termination rule on a selected observation. The caller supplies the observation and its registered source ID from the same authorized Journal row. The evaluator returns the rule outcome, that reference, and the number of requirements evaluated in order.
+
+```memspec
+rule task_finishes {
+    on TaskResult as event;
+
+    when event.payload.outcome != TaskOutcome.Cancelled;
+
+    require event.payload.outcome == TaskOutcome.Completed;
+}
+```
+
+This rule tests an independently declared expectation about task termination. It says nothing about the answer's correctness or the completeness of capture. A missing task result is `Inconclusive`. An observed cancellation makes this rule `NotApplicable`. The compiler supports the `TaskResult` subject, `payload.outcome`, the three `TaskOutcome` members, Boolean literals and operators, and exact same-type equality and inequality. It produces a positioned error for unsupported constructs. Imports, bindings, facts, additional evidence fields, and evaluation from a registered Journal rule are planned. Run `cargo test --locked -p memscope-spec` to verify the implemented behavior.
+
+Lint, offline rule tests, evidence explanation, and facts import belong to the planned compiler workflow. Run the design Appendix A.12 and A.16 corpus for grammar and types, truth and collections, evidence and isolation, facts, routing, checkpoints, experiments and late evidence. Publish incremental/full evaluation and matched-budget Analyst comparisons on frozen evidence.

@@ -1033,7 +1033,9 @@ dependencies = [
 name = "memscope-spec"
 version = "0.0.1"
 dependencies = [
+ "memscope-protocol",
  "serde_json",
+ "thiserror",
 ]
 
 [[package]]

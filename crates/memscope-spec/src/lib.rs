@@ -1,7 +1,11 @@
-//! Canonical MemSpec source syntax and formatting.
+//! Canonical MemSpec source, formatting, and pure rule evaluation.
 
 mod format;
+mod rules;
 mod syntax;
 
 pub use format::format_source;
+pub use rules::{
+    CheckOutcome, CompileError, CompiledRule, Evaluation, EvaluationError, compile_source,
+};
 pub use syntax::{MAX_SOURCE_BYTES, SyntaxError};

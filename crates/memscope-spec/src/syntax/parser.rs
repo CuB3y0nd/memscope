@@ -2,6 +2,7 @@
 
 use super::SyntaxError;
 use super::tokens::{Kind, Token};
+use super::tree::{Declaration, Expression, ExpressionId, Rule, SyntaxTree};
 
 /// Bound nested expressions before entering another recursive production.
 const MAX_NESTING: usize = 128;
@@ -26,19 +27,31 @@ pub(crate) enum Piece<'source> {
     Wrap,
 }
 
+/// The shared grammar result consumed by formatting and typed compilation.
+pub(crate) struct ParsedModule<'source> {
+    /// Source tokens and layout decisions.
+    pub(crate) layout: Vec<Piece<'source>>,
+    /// Structured grammar nodes.
+    pub(crate) tree: SyntaxTree<'source>,
+}
+
 /// Parse one complete source file, including its trailing comments.
 pub(super) fn parse<'source>(
     source: &'source str,
     tokens: &[Token<'source>],
-) -> Result<Vec<Piece<'source>>, SyntaxError> {
+) -> Result<ParsedModule<'source>, SyntaxError> {
     let mut parser = Parser {
         source,
         tokens,
         next: 0,
         layout: Vec::with_capacity(tokens.len()),
+        tree: SyntaxTree::default(),
     };
     parser.module()?;
-    Ok(parser.layout)
+    Ok(ParsedModule {
+        layout: parser.layout,
+        tree: parser.tree,
+    })
 }
 
 /// One parser shared by source validation and formatting.
@@ -51,16 +64,19 @@ struct Parser<'tokens, 'source> {
     next: usize,
     /// Tokens and spacing selected at their grammar production.
     layout: Vec<Piece<'source>>,
+    /// Structured declarations and expressions validated by the parser.
+    tree: SyntaxTree<'source>,
 }
 
-impl Parser<'_, '_> {
+impl<'source> Parser<'_, 'source> {
     /// Parse imports followed by criterion and rule declarations.
     fn module(&mut self) -> Result<(), SyntaxError> {
         let mut imports = false;
         while self.at_word("import") {
             self.read_word("import")?;
             self.layout.push(Piece::Space);
-            self.ident()?;
+            let name = self.ident()?;
+            self.tree.declarations.push(Declaration::ModuleItem(name));
             self.read(Kind::Semicolon, "expected ';' after import")?;
             self.layout.push(Piece::Line);
             imports = true;
@@ -71,11 +87,13 @@ impl Parser<'_, '_> {
                 self.layout.push(Piece::Blank);
             }
             if self.at_word("rule") {
-                self.rule()?;
+                let rule = self.rule()?;
+                self.tree.declarations.push(Declaration::Rule(rule));
             } else if self.at_word("criterion") {
                 self.read_word("criterion")?;
                 self.layout.push(Piece::Space);
-                self.ident()?;
+                let name = self.ident()?;
+                self.tree.declarations.push(Declaration::ModuleItem(name));
                 self.layout.push(Piece::Space);
                 self.read(Kind::Assign, "expected '=' after criterion name")?;
                 self.layout.push(Piece::Space);
@@ -91,42 +109,53 @@ impl Parser<'_, '_> {
     }
 
     /// Parse a subject, optional applicability, and mandatory requirements.
-    fn rule(&mut self) -> Result<(), SyntaxError> {
+    fn rule(&mut self) -> Result<Rule<'source>, SyntaxError> {
         self.read_word("rule")?;
         self.layout.push(Piece::Space);
-        self.ident()?;
+        let name = self.ident()?;
         self.layout.push(Piece::Space);
         self.read(Kind::LeftBrace, "expected '{' after rule name")?;
         self.layout.extend([Piece::Indent, Piece::Line]);
         self.read_word("on")?;
         self.layout.push(Piece::Space);
-        self.ident()?;
+        let subject = self.ident()?;
         self.layout.push(Piece::Space);
         self.read_word("as")?;
         self.layout.push(Piece::Space);
-        self.ident()?;
+        let alias = self.ident()?;
         self.read(Kind::Semicolon, "expected ';' after rule subject")?;
-        self.bindings()?;
-        if self.at_word("when") {
+        let mut binding = self.bindings()?;
+        let when = if self.at_word("when") {
             self.layout.push(Piece::Blank);
-            self.expression_statement("when")?;
-            self.bindings()?;
-        }
+            let when = self.expression_statement("when")?;
+            binding = binding.or(self.bindings()?);
+            Some(when)
+        } else {
+            None
+        };
         self.layout.push(Piece::Blank);
-        self.expression_statement("require")?;
+        let mut requirements = vec![self.expression_statement("require")?];
         while self.at_word("require") {
             self.layout.push(Piece::Line);
-            self.expression_statement("require")?;
+            requirements.push(self.expression_statement("require")?);
         }
         self.comments();
         self.layout.extend([Piece::Dedent, Piece::Line]);
         self.read(Kind::RightBrace, "expected '}' after rule requirements")?;
-        Ok(())
+        Ok(Rule {
+            name,
+            subject,
+            alias,
+            binding,
+            when,
+            requirements,
+        })
     }
 
-    /// Read a consecutive group of lazy bindings.
-    fn bindings(&mut self) -> Result<(), SyntaxError> {
-        if self.at_word("let") {
+    /// Read a consecutive group of lazy bindings and retain the first declaration.
+    fn bindings(&mut self) -> Result<Option<Token<'source>>, SyntaxError> {
+        let first = self.peek().filter(|token| token.text == "let");
+        if first.is_some() {
             self.layout.push(Piece::Blank);
             while self.at_word("let") {
                 self.read_word("let")?;
@@ -140,43 +169,61 @@ impl Parser<'_, '_> {
                 self.layout.push(Piece::Line);
             }
         }
-        Ok(())
+        Ok(first)
     }
 
     /// Parse a guarded expression or requirement through its semicolon.
-    fn expression_statement(&mut self, keyword: &'static str) -> Result<(), SyntaxError> {
+    fn expression_statement(&mut self, keyword: &'static str) -> Result<ExpressionId, SyntaxError> {
         self.read_word(keyword)?;
         self.layout.push(Piece::Space);
-        self.expression(0, 0)?;
+        let expression = self.expression(0, 0)?;
         self.read(Kind::Semicolon, "expected ';' after rule expression")?;
-        Ok(())
+        Ok(expression)
     }
 
     /// Parse left-associative operators by binding power.
     ///
     /// Equality and order allow only one occurrence per precedence level.
-    fn expression(&mut self, minimum: u8, depth: usize) -> Result<(), SyntaxError> {
+    fn expression(&mut self, minimum: u8, depth: usize) -> Result<ExpressionId, SyntaxError> {
         if depth >= MAX_NESTING {
             return Err(self.error("expression nesting limit exceeded"));
         }
-        while self.at(Kind::Not) || self.at(Kind::Minus) {
+        let mut prefix = Vec::new();
+        while let Some(operator) = self
+            .peek()
+            .filter(|token| matches!(token.kind, Kind::Not | Kind::Minus))
+        {
             self.advance();
+            prefix.push(operator);
         }
-        self.primary(depth)?;
+        let mut left = self.primary(depth)?;
         loop {
             if self.at(Kind::Dot) {
                 self.advance();
-                self.read(Kind::Word, "expected a field name after '.'")?;
-            } else if self.at(Kind::LeftBracket) {
+                let name = self.read(Kind::Word, "expected a field name after '.'")?;
+                left = self.tree.push(Expression::Field { parent: left, name });
+            } else if let Some(bracket) =
+                self.peek().filter(|token| token.kind == Kind::LeftBracket)
+            {
                 self.advance();
                 self.read(Kind::String, "expected a quoted field name")?;
                 self.read(Kind::RightBracket, "expected ']' after the quoted field")?;
+                left = self.tree.push(Expression::Unsupported(bracket));
             } else {
                 break;
             }
         }
+        for operator in prefix.into_iter().rev() {
+            left = self.tree.push(Expression::Unary {
+                operator,
+                operand: left,
+            });
+        }
         let mut comparison = None;
-        while let Some((precedence, single)) = self.peek().and_then(|token| infix(token.kind)) {
+        while let Some((operator, (precedence, single))) = self
+            .peek()
+            .and_then(|token| infix(token.kind).map(|binding| (token, binding)))
+        {
             if precedence < minimum {
                 break;
             }
@@ -187,66 +234,78 @@ impl Parser<'_, '_> {
             self.layout.push(Piece::Wrap);
             self.advance();
             self.layout.push(Piece::Space);
-            self.expression(precedence + 1, depth + 1)?;
+            let right = self.expression(precedence + 1, depth + 1)?;
+            left = self.tree.push(Expression::Binary {
+                operator,
+                left,
+                right,
+            });
         }
-        Ok(())
+        Ok(left)
     }
 
     /// Parse literals, static calls, names, records, and nested expressions.
-    fn primary(&mut self, depth: usize) -> Result<(), SyntaxError> {
-        match self.peek().map(|token| token.kind) {
-            Some(Kind::Number | Kind::String) => self.advance(),
-            Some(Kind::LeftParen) => {
+    fn primary(&mut self, depth: usize) -> Result<ExpressionId, SyntaxError> {
+        let token = self
+            .peek()
+            .ok_or_else(|| self.error("expected an expression"))?;
+        let expression = match token.kind {
+            Kind::Number | Kind::String => {
                 self.advance();
-                self.expression(0, depth + 1)?;
+                Expression::Primary(token)
+            }
+            Kind::LeftParen => {
+                self.advance();
+                let inner = self.expression(0, depth + 1)?;
                 self.read(Kind::RightParen, "expected ')' after expression")?;
+                return Ok(inner);
             }
-            Some(Kind::LeftBrace) => self.named_list(Kind::RightBrace, depth)?,
-            Some(Kind::Word)
-                if ["true", "false", "null"]
-                    .iter()
-                    .any(|word| self.at_word(word)) =>
-            {
-                self.advance();
+            Kind::LeftBrace => {
+                self.named_list(Kind::RightBrace, depth)?;
+                Expression::Unsupported(token)
             }
-            Some(Kind::Word)
-                if ["all", "exists", "map"]
-                    .iter()
-                    .any(|word| self.at_word(word)) =>
-            {
-                self.advance();
-                self.layout.push(Piece::Space);
-                self.ident()?;
-                self.layout.push(Piece::Space);
-                self.read_word("in")?;
-                self.layout.push(Piece::Space);
-                self.expression(0, depth + 1)?;
-                self.layout.push(Piece::Space);
-                self.read(Kind::LeftBrace, "expected '{' after the collection")?;
-                self.layout.extend([Piece::Indent, Piece::Line]);
-                self.expression(0, depth + 1)?;
-                self.comments();
-                self.layout.extend([Piece::Dedent, Piece::Line]);
-                self.read(
-                    Kind::RightBrace,
-                    "expected '}' after the collection expression",
-                )?;
-            }
-            Some(Kind::Word) => {
-                if self.is_call() {
-                    self.ident()?;
-                    while self.at(Kind::Dot) {
-                        self.advance();
-                        self.ident()?;
-                    }
-                    self.named_list(Kind::RightParen, depth)?;
-                } else {
-                    self.ident()?;
+            Kind::Word => match token.text {
+                "true" | "false" | "null" => {
+                    self.advance();
+                    Expression::Primary(token)
                 }
-            }
+                "all" | "exists" | "map" => {
+                    self.advance();
+                    self.layout.push(Piece::Space);
+                    self.ident()?;
+                    self.layout.push(Piece::Space);
+                    self.read_word("in")?;
+                    self.layout.push(Piece::Space);
+                    self.expression(0, depth + 1)?;
+                    self.layout.push(Piece::Space);
+                    self.read(Kind::LeftBrace, "expected '{' after the collection")?;
+                    self.layout.extend([Piece::Indent, Piece::Line]);
+                    self.expression(0, depth + 1)?;
+                    self.comments();
+                    self.layout.extend([Piece::Dedent, Piece::Line]);
+                    self.read(
+                        Kind::RightBrace,
+                        "expected '}' after the collection expression",
+                    )?;
+                    Expression::Unsupported(token)
+                }
+                _ => {
+                    let name = self.ident()?;
+                    if self.is_call() {
+                        while self.at(Kind::Dot) {
+                            self.advance();
+                            self.ident()?;
+                        }
+                        self.named_list(Kind::RightParen, depth)?;
+                        Expression::Unsupported(name)
+                    } else {
+                        Expression::Primary(name)
+                    }
+                }
+            },
             _ => return Err(self.error("expected an expression")),
-        }
-        Ok(())
+        };
+        Ok(self.tree.push(expression))
     }
 
     /// Detect a dotted static name followed by an opening parenthesis.
@@ -254,7 +313,6 @@ impl Parser<'_, '_> {
         let mut tokens = self.tokens[self.next..]
             .iter()
             .filter(|token| token.kind != Kind::Comment);
-        tokens.next();
         loop {
             match tokens.next().map(|token| token.kind) {
                 Some(Kind::LeftParen) => return true,
@@ -294,16 +352,13 @@ impl Parser<'_, '_> {
     }
 
     /// Read a declaration or call-path identifier.
-    fn ident(&mut self) -> Result<(), SyntaxError> {
-        if self
+    fn ident(&mut self) -> Result<Token<'source>, SyntaxError> {
+        let token = self
             .peek()
-            .is_some_and(|token| token.kind == Kind::Word && !reserved(token.text))
-        {
-            self.advance();
-            Ok(())
-        } else {
-            Err(self.error("expected a non-reserved identifier"))
-        }
+            .filter(|token| token.kind == Kind::Word && !reserved(token.text))
+            .ok_or_else(|| self.error("expected a non-reserved identifier"))?;
+        self.advance();
+        Ok(token)
     }
 
     /// Read a context-specific keyword.
@@ -323,13 +378,13 @@ impl Parser<'_, '_> {
     }
 
     /// Read punctuation or a literal of the requested category.
-    fn read(&mut self, kind: Kind, message: &'static str) -> Result<(), SyntaxError> {
-        if self.at(kind) {
-            self.advance();
-            Ok(())
-        } else {
-            Err(self.error(message))
-        }
+    fn read(&mut self, kind: Kind, message: &'static str) -> Result<Token<'source>, SyntaxError> {
+        let token = self
+            .peek()
+            .filter(|token| token.kind == kind)
+            .ok_or_else(|| self.error(message))?;
+        self.advance();
+        Ok(token)
     }
 
     /// Test the next significant token's lexical category.
@@ -344,7 +399,7 @@ impl Parser<'_, '_> {
     }
 
     /// Inspect the next significant token, skipping comments.
-    fn peek(&self) -> Option<Token<'_>> {
+    fn peek(&self) -> Option<Token<'source>> {
         self.tokens[self.next..]
             .iter()
             .find(|token| token.kind != Kind::Comment)
