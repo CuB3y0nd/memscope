@@ -1,12 +1,16 @@
-"""Offer an explicitly granted Bash tool over the local Sandbox socket."""
+"""Expose the approved Bash capability over the private Sandbox socket."""
 
 import json
 import socket
 import stat
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
+from typing import TYPE_CHECKING
 
-from replay.model.tool import Tool
+if TYPE_CHECKING:
+    from ollama import Tool
 
 _MAX_COMMAND_BYTES = 8192
 _MAX_OUTPUT_BYTES = 8192
@@ -30,47 +34,67 @@ class SandboxError(RuntimeError):
     """The granted Sandbox could not return a complete execution result."""
 
 
-def sandbox_tool(path: Path) -> Tool:
-    """Declare Bash backed by the trusted deployment's private Unix socket.
+@dataclass(frozen=True, slots=True)
+class Bash:
+    """An explicitly granted shell capability for the Reference Target."""
 
-    Args:
-        path: An absolute socket path supplied by the approved application
-            launch. The Target only submits a command and its remaining budget.
+    _execute: Callable[[str, float], str]
+    name = "bash"
 
-    Raises:
-        ValueError: The granted socket path is missing or is not a socket.
-    """
-    if not path.is_absolute():
-        raise ValueError("Sandbox grant must be an absolute Unix socket path")
-    try:
-        mode = path.lstat().st_mode
-    except OSError as error:
-        raise ValueError("Sandbox grant is not accessible") from error
-    if not stat.S_ISSOCK(mode):
-        raise ValueError("Sandbox grant must identify a Unix socket")
+    @classmethod
+    def connect(cls, path: Path) -> Bash:
+        """Bind Bash to the deployment's private Unix socket.
 
-    from ollama import Tool as ToolDefinition
+        Args:
+            path: Absolute socket path supplied by the approved launch.
 
-    definition = ToolDefinition.model_validate(
-        {
-            "type": "function",
-            "function": {
-                "name": "bash",
-                "description": (
-                    "Run a Bash command for deterministic computation in an "
-                    "isolated workspace without external files or network."
-                ),
-                "parameters": {
-                    "type": "object",
-                    "required": ["command"],
-                    "properties": {"command": {"type": "string"}},
+        Raises:
+            ValueError: The grant is missing or does not identify a Unix socket.
+        """
+        if not path.is_absolute():
+            raise ValueError(
+                "Sandbox grant must be an absolute Unix socket path"
+            )
+        try:
+            mode = path.lstat().st_mode
+        except OSError as error:
+            raise ValueError("Sandbox grant is not accessible") from error
+        if not stat.S_ISSOCK(mode):
+            raise ValueError("Sandbox grant must identify a Unix socket")
+
+        def execute(command: str, deadline: float) -> str:
+            return _execute_command(path, command, deadline)
+
+        return cls(execute)
+
+    @classmethod
+    def declaration(cls) -> Tool:
+        """Describe the shell and its available inputs to the model."""
+        from ollama import Tool
+
+        return Tool.model_validate(
+            {
+                "type": "function",
+                "function": {
+                    "name": cls.name,
+                    "description": (
+                        "Run a Bash command or script when it helps with the "
+                        "current request. Use pipelines, installed programs, "
+                        "and temporary files in a fresh isolated workspace. "
+                        "The workspace has no network or host file access. "
+                        "Returns the exit status, stdout, and stderr."
+                    ),
+                    "parameters": {
+                        "type": "object",
+                        "required": ["command"],
+                        "properties": {"command": {"type": "string"}},
+                    },
                 },
-            },
-        }
-    )
+            }
+        )
 
-    def invoke(arguments: dict[str, object], remaining: float) -> str:
-        """Forward one command within the current Target deadline."""
+    def invoke(self, arguments: dict[str, object], remaining: float) -> str:
+        """Validate the model's arguments and run within the Target budget."""
         deadline = monotonic() + remaining
         command = arguments.get("command")
         if (
@@ -81,22 +105,25 @@ def sandbox_tool(path: Path) -> Tool:
             or not _bounded_utf8(command, _MAX_COMMAND_BYTES)
         ):
             raise SandboxError("Bash requires one bounded command string")
-        budget_ms = int((deadline - monotonic()) * 1000)
-        if budget_ms < 1:
-            raise SandboxError("Sandbox deadline exceeded")
-        request = (
-            json.dumps(
-                {
-                    "command": command,
-                    "timeout_ms": min(budget_ms, _MAX_EXECUTION_MS),
-                },
-                ensure_ascii=False,
-            ).encode("utf-8")
-            + b"\n"
-        )
-        return _result(_exchange(path, request, deadline))
+        return self._execute(command, deadline)
 
-    return Tool(definition, invoke)
+
+def _execute_command(path: Path, command: str, deadline: float) -> str:
+    """Send one shell script with only the remaining execution allowance."""
+    budget_ms = int((deadline - monotonic()) * 1000)
+    if budget_ms < 1:
+        raise SandboxError("Sandbox deadline exceeded")
+    request = (
+        json.dumps(
+            {
+                "command": command,
+                "timeout_ms": min(budget_ms, _MAX_EXECUTION_MS),
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+        + b"\n"
+    )
+    return _result(_exchange(path, request, deadline))
 
 
 def _exchange(path: Path, request: bytes, deadline: float) -> bytes:

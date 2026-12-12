@@ -12,25 +12,29 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from time import monotonic
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 from httpx import HTTPTransport, Request
 
+from replay.model.bash import Bash
 from replay.model.context import RequestContext, build_context
-from replay.model.tool import Tool, ToolObserver
 from replay.profile import PROFILE
 
 if TYPE_CHECKING:
     from ollama import Client, Message
 
 MODEL = PROFILE["answer"]["tag"]
-_MAX_TOOL_CALLS = 2
+_MAX_BASH_CALLS = 2
 _MAX_SECONDS = 75
 _MAX_ANSWER_BYTES = 16 * 1024
-_MAX_TOOL_RESULT_BYTES = 16 * 1024
+_MAX_BASH_RESULT_BYTES = 16 * 1024
 
 type ContextObserver = Callable[
     [RequestContext], AbstractContextManager[object]
+]
+type ToolStatus = Literal["returned", "failed"]
+type ToolObserver = Callable[
+    [str, dict[str, object], str | None, ToolStatus], None
 ]
 
 
@@ -101,18 +105,18 @@ def answer_question(
     memory: str | None,
     *,
     reference_date: date | None = None,
-    tool: Tool | None = None,
+    bash: Bash | None = None,
     observe_context: ContextObserver | None = None,
     observe_tool: ToolObserver | None = None,
 ) -> AnswerTrace:
-    """Answer through the original client with at most one declared tool.
+    """Answer through the original client with the optional Bash capability.
 
     Args:
         model: Existing real client selected by the Target.
         question: The application's actual question.
         memory: The selected native recall text, when available.
         reference_date: An explicit calendar date supplied to this task.
-        tool: The optional application-owned tool available for this request.
+        bash: The approved Bash capability available for this request.
         observe_context: SDK scope supplying the placement of actual memory text.
         observe_tool: Observer for an actual tool invocation and its result.
 
@@ -122,20 +126,19 @@ def answer_question(
     Raises:
         AnswerError: A response is missing, truncated, or exceeds the profile.
     """
-    context = build_context(
-        question, memory, reference_date, tool_available=tool is not None
-    )
+    context = build_context(question, memory, reference_date)
+    tools = [bash.declaration()] if bash is not None else None
     requests: list[ModelRequest] = []
     results: list[ToolResult] = []
     deadline = monotonic() + _MAX_SECONDS
-    for _ in range(_MAX_TOOL_CALLS + 1):
+    for _ in range(_MAX_BASH_CALLS + 1):
         _remaining_time(deadline)
         with observe_context(context) if observe_context else nullcontext():
             response = model.chat(
                 model=MODEL,
                 messages=context.messages,
                 options=PROFILE["answer"]["options"],
-                tools=[tool.definition] if tool is not None else None,
+                tools=tools,
                 stream=False,
                 think=False,
             )
@@ -160,11 +163,11 @@ def answer_question(
             return AnswerTrace(
                 response.model or MODEL, {"answer": answer}, requests
             )
-        if tool is None or len(calls) + len(results) > _MAX_TOOL_CALLS:
+        if bash is None or len(calls) + len(results) > _MAX_BASH_CALLS:
             raise AnswerError(
                 "Model tool requests exceed the permitted profile"
             )
-        if any(call.function.name != tool.name for call in calls):
+        if any(call.function.name != bash.name for call in calls):
             raise AnswerError("Model requested an unregistered tool")
         context.messages.append(
             {
@@ -176,20 +179,20 @@ def answer_question(
             }
         )
         for call in calls:
-            result = _invoke_tool(tool, call, observe_tool, deadline)
-            results.append({"name": tool.name, "content": result})
+            result = _invoke_bash(bash, call, observe_tool, deadline)
+            results.append({"name": bash.name, "content": result})
             context.messages.append(
                 {
                     "role": "tool",
-                    "tool_name": tool.name,
+                    "tool_name": bash.name,
                     "content": result,
                 }
             )
     raise AnswerError("Model step budget exhausted")
 
 
-def _invoke_tool(
-    tool: Tool,
+def _invoke_bash(
+    bash: Bash,
     call: Message.ToolCall,
     observe: ToolObserver | None,
     deadline: float,
@@ -198,16 +201,16 @@ def _invoke_tool(
     arguments: dict[str, object] = dict(call.function.arguments)
     remaining = _remaining_time(deadline)
     try:
-        result = tool.invoke(arguments, remaining)
+        result = bash.invoke(arguments, remaining)
     except Exception:
         if observe is not None:
             with suppress(Exception):
-                observe(tool.name, arguments, None, "failed")
+                observe(bash.name, arguments, None, "failed")
         raise
     if observe is not None:
         with suppress(Exception):
-            observe(tool.name, arguments, result, "returned")
-    if len(result.encode()) > _MAX_TOOL_RESULT_BYTES:
+            observe(bash.name, arguments, result, "returned")
+    if len(result.encode()) > _MAX_BASH_RESULT_BYTES:
         raise AnswerError("Tool result exceeds the model input budget")
     return result
 

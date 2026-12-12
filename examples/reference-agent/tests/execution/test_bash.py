@@ -10,7 +10,7 @@ from threading import Thread
 from time import monotonic
 
 import pytest
-from replay.model.sandbox import SandboxError, sandbox_tool
+from replay.model.bash import Bash, SandboxError
 
 
 @pytest.fixture(autouse=True)
@@ -56,7 +56,7 @@ def test_granted_bash_forwards_only_command_and_budget() -> None:
     with sandbox_endpoint(
         b'{"exit_code":5,"stdout":"first\\n","stderr":"second\\n"}\n'
     ) as (path, requests):
-        tool = sandbox_tool(path)
+        tool = Bash.connect(path)
         result = tool.invoke({"command": "printf 'first\\n'; exit 5"}, 0.5)
 
     [request] = requests
@@ -73,7 +73,7 @@ def test_granted_bash_forwards_only_command_and_budget() -> None:
 def test_target_deadline_closes_an_unresponsive_sandbox() -> None:
     """Fail the tool call within its remaining budget and release the stream."""
     with sandbox_endpoint(None) as (path, requests):
-        tool = sandbox_tool(path)
+        tool = Bash.connect(path)
         start = monotonic()
         with pytest.raises(SandboxError, match="deadline"):
             tool.invoke({"command": "printf '42'"}, 0.1)
@@ -90,7 +90,7 @@ def test_target_clamps_a_large_bash_budget_to_the_worker_cap() -> None:
         path,
         requests,
     ):
-        assert "42" in sandbox_tool(path).invoke({"command": "printf '42'"}, 75)
+        assert "42" in Bash.connect(path).invoke({"command": "printf '42'"}, 75)
 
     [request] = requests
     assert request["timeout_ms"] == 30_000
@@ -120,7 +120,7 @@ def test_invalid_or_failed_sandbox_reply_is_not_a_tool_result(
 ) -> None:
     """Reject invalid responses and expose only declared worker failures."""
     with sandbox_endpoint(response) as (path, requests):
-        tool = sandbox_tool(path)
+        tool = Bash.connect(path)
         with pytest.raises(SandboxError, match=reason):
             tool.invoke({"command": "printf '42'"}, 0.5)
     assert len(requests) == 1
@@ -134,7 +134,7 @@ def test_model_cannot_expand_granted_sandbox_authority() -> None:
             server.bind(str(path))
             server.listen(1)
             server.setblocking(False)
-            tool = sandbox_tool(path)
+            tool = Bash.connect(path)
             invalid: tuple[dict[str, object], ...] = (
                 {"command": "printf '42'", "timeout_ms": 10_000},
                 {"command": "é" * 4097},
@@ -150,8 +150,8 @@ def test_model_cannot_expand_granted_sandbox_authority() -> None:
 def test_invalid_explicit_grant_does_not_declare_bash(tmp_path: Path) -> None:
     """Refuse startup when the explicit capability is missing or a regular file."""
     with pytest.raises(ValueError, match="not accessible"):
-        sandbox_tool(tmp_path / "missing.sock")
+        Bash.connect(tmp_path / "missing.sock")
     file = tmp_path / "ordinary.txt"
     file.touch()
     with pytest.raises(ValueError, match="Unix socket"):
-        sandbox_tool(file)
+        Bash.connect(file)

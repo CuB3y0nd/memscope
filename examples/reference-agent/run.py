@@ -14,7 +14,7 @@ from memscope import MemScope
 from replay.application import ReferenceTarget
 from replay.memory.store import connect_store, open_store
 from replay.model.answer import open_model
-from replay.model.sandbox import sandbox_tool
+from replay.model.bash import Bash
 from replay.protocol import serve
 
 
@@ -46,7 +46,7 @@ def main() -> int:
     parser.add_argument(
         "--sandbox-socket",
         type=Path,
-        help="Approved private Unix socket for the optional Bash tool.",
+        help="Approved private Unix socket for Bash.",
     )
     args = parser.parse_args()
     if (args.history_db is None) != (args.collection is None):
@@ -54,8 +54,8 @@ def main() -> int:
     if args.trace_output is not None and args.trace_output.exists():
         parser.error("--trace-output must name a new file")
     try:
-        tool = (
-            sandbox_tool(args.sandbox_socket) if args.sandbox_socket else None
+        bash = (
+            Bash.connect(args.sandbox_socket) if args.sandbox_socket else None
         )
     except ValueError as error:
         parser.error(str(error))
@@ -95,7 +95,7 @@ def main() -> int:
                 model,
                 sdk,
                 historical_dates=not args.native_dates,
-                tool=tool,
+                bash=bash,
             )
             return serve(sys.stdin.buffer, output, target.handle)
     finally:

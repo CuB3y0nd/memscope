@@ -12,9 +12,9 @@ from memscope import BusinessTime, MemScope, Origin
 from replay.ingestion import ingest
 from replay.memory.qualification import qualify_backend, reference_profile
 from replay.memory.store import EMBEDDING_MODEL, EXTRACTION_MODEL, Memory
-from replay.model.answer import answer_question
+from replay.model.answer import ToolStatus, answer_question
+from replay.model.bash import Bash
 from replay.model.context import RequestContext
-from replay.model.tool import Tool, ToolStatus
 from replay.profile import PROFILE
 from replay.protocol import IngestRequest, Request, TaskRequest
 
@@ -32,12 +32,12 @@ class ReferenceTarget:
         sdk: MemScope,
         *,
         historical_dates: bool,
-        tool: Tool | None = None,
+        bash: Bash | None = None,
     ) -> None:
         """Bind existing clients once before handling any actual request."""
         self.store, self.model = sdk.instrument(store, model)
         self.sdk = sdk
-        self.tool = tool
+        self.bash = bash
         self.historical_dates = historical_dates
         self.trace: dict[str, object] | None = None
         self.backend_source = sdk.source_of(self.store)
@@ -142,7 +142,7 @@ class ReferenceTarget:
                 request.question,
                 memory,
                 reference_date=request.reference_date,
-                tool=self.tool,
+                bash=self.bash,
                 observe_context=observe_context,
                 observe_tool=observe_tool,
             )
@@ -174,7 +174,7 @@ class ReferenceTarget:
             "extraction_model": EXTRACTION_MODEL,
             "embedding_model": EMBEDDING_MODEL,
             "answer_model": PROFILE["answer"]["tag"],
-            "tools": [self.tool.name] if self.tool is not None else [],
+            "tools": [self.bash.name] if self.bash is not None else [],
             "observation_date_policy": (
                 "supplied_business_date"
                 if self.historical_dates

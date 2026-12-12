@@ -65,7 +65,7 @@ MEMSCOPE_PORT=5701 MEMSCOPE_POSTGRES_PORT=0 MEMSCOPE_QDRANT_PORT=0 \
 
 ## Offer Bash to the model
 
-Run the Sandbox preflight and start its private listener on the host. Use `--sandbox-socket /absolute/path/bash.sock` with `benchmarks.run` to grant Bash to this replay. The prompt and original Benchmark inputs stay fixed. The model can use the tool when a deterministic calculation helps. If the socket is unavailable or belongs to another service, the launcher stops before mounting it. Close the dedicated listener after the replay. [Sandbox setup and limits](../../docs/runner-isolation.md#qualify-the-sandbox)
+Run the Sandbox preflight and start its private listener on the host. Use `--sandbox-socket /absolute/path/bash.sock` with `benchmarks.run` to grant Bash to this replay. The model decides whether scripts, pipelines, or temporary files help with the task. The same answer prompt and original Benchmark inputs apply to both configurations. If the socket is unavailable or belongs to another service, the launcher stops before mounting it. Close the dedicated listener after the replay. [Sandbox setup and limits](../../docs/runner-isolation.md#qualify-the-sandbox)
 
 Open **Tool calls** in the Run detail to inspect the actual operation. For longer approved output, expand **Full recorded tool output** and use **Next part** to read subsequent chunks. The linked event shows the same output under its original observation. [Journal content](../../docs/journal-contract.md#attach-longer-evidence)
 
