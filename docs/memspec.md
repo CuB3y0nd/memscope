@@ -91,6 +91,38 @@ rule task_finishes {
 }
 ```
 
-This rule tests an independently declared expectation about task termination. It says nothing about the answer's correctness or the completeness of capture. A missing task result is `Inconclusive`. An observed cancellation makes this rule `NotApplicable`. The compiler supports the `TaskResult` subject, `payload.outcome`, the three `TaskOutcome` members, Boolean literals and operators, and exact same-type equality and inequality. It produces a positioned error for unsupported constructs. Imports, bindings, facts, additional evidence fields, and evaluation from a registered Journal rule are planned. Run `cargo test --locked -p memscope-spec` to verify the implemented behavior.
+This rule tests an independently declared expectation about task termination. It says nothing about the answer's correctness or the completeness of capture. A missing task result is `Inconclusive`. An observed cancellation makes this rule `NotApplicable`. The compiler supports the `TaskResult` subject, `payload.outcome`, the three `TaskOutcome` members, Boolean literals and operators, and exact same-type equality and inequality. It produces a positioned error for unsupported constructs. Runtime binding approval, additional evidence fields, and evaluation from a registered Journal rule are planned. Run `cargo test --locked -p memscope-spec` to verify the compiler and evaluator.
+
+Save the rule above in `rules/termination.mspec` and put the following
+`memscope.toml` in its project directory.
+
+```toml
+language_version = 1
+
+[modules.termination]
+file = "rules/termination.mspec"
+
+[rules.task_completion]
+module = "termination"
+rule = "task_finishes"
+evaluate_at = "event"
+revision = 1
+target = "reference-target"
+severity = "high"
+source = "task-termination-contract"
+```
+
+Run `memscope spec check --manifest memscope.toml` to typecheck all declared
+modules and resolve each explicit binding to the named rule in its selected
+module. The command reports the numbers of checked modules and bindings.
+It reads at most 64 KiB for the manifest and 256 KiB per source file. Module
+paths must be relative to the project directory, and their resolved files
+must stay inside it. Each resolved source file has one module name, which
+can be referenced by multiple bindings. The check supports module and
+binding tables for the task outcome compiler. Imports, schema declarations
+and fact tables remain pending. Actual deployment scope, applicability and
+approval belong to the separate Core registration path. Run
+`cargo test --locked -p memscope-cli --test cli manifests` to verify the
+command.
 
 Lint, offline rule tests, evidence explanation, and facts import belong to the planned compiler workflow. Run the design Appendix A.12 and A.16 corpus for grammar and types, truth and collections, evidence and isolation, facts, routing, checkpoints, experiments and late evidence. Publish incremental/full evaluation and matched-budget Analyst comparisons on frozen evidence.

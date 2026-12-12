@@ -1,4 +1,4 @@
-//! Local file handling for the MemSpec formatter.
+//! Local commands for checking and formatting MemSpec source.
 
 use std::collections::BTreeSet;
 use std::error::Error;
@@ -7,7 +7,18 @@ use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use memscope_spec::{MAX_SOURCE_BYTES, format_source};
+use memscope_spec::{MAX_SOURCE_BYTES, check_manifest, format_source};
+
+/// Print counts of the declarations checked in the local manifest.
+///
+/// # Errors
+/// Reports file, manifest, compilation, and static binding diagnostics.
+pub(super) fn check(manifest: &Path) -> Result<(), Box<dyn Error>> {
+    let result = check_manifest(manifest)?;
+    println!("Modules checked: {}", result.modules);
+    println!("Rule bindings checked: {}", result.bindings);
+    Ok(())
+}
 
 /// Validate selected files or replace their contents with canonical formatting.
 ///

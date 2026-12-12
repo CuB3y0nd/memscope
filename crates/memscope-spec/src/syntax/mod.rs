@@ -14,6 +14,28 @@ use std::fmt;
 /// Upper bound on UTF-8 bytes accepted for one specification module.
 pub const MAX_SOURCE_BYTES: usize = 256 * 1024;
 
+/// Check a static module or rule name with the source language's spelling rules.
+pub(crate) fn declaration_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    let Some((first, rest)) = bytes.split_first() else {
+        return false;
+    };
+    (first.is_ascii_alphabetic() || *first == b'_')
+        && rest
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+        && !parser::reserved(name)
+        && !reserved_namespace(name)
+}
+
+/// Check built-in namespaces and currently registered enum names.
+pub(crate) fn reserved_namespace(name: &str) -> bool {
+    matches!(
+        name,
+        "schemas" | "facts" | "content" | "obs" | "semantic" | "memory" | "TaskOutcome"
+    )
+}
+
 /// An invalid source token, grammar production, or syntax resource limit.
 #[derive(Debug)]
 pub struct SyntaxError {
@@ -28,17 +50,25 @@ pub struct SyntaxError {
 impl SyntaxError {
     /// Locate an error at a UTF-8 token boundary or at EOF.
     pub(crate) fn at(source: &str, offset: usize, message: &'static str) -> Self {
-        let prefix = &source[..offset];
+        let (line, column) = source_location(source, offset);
         Self {
-            line: prefix.bytes().filter(|byte| *byte == b'\n').count() + 1,
-            column: prefix
-                .rsplit('\n')
-                .next()
-                .map_or(0, |line| line.chars().count())
-                + 1,
+            line,
+            column,
             message,
         }
     }
+}
+
+/// Translate a UTF-8 byte offset into a one-based line and character column.
+pub(crate) fn source_location(source: &str, offset: usize) -> (usize, usize) {
+    let prefix = &source[..offset];
+    let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
+    let column = prefix
+        .rsplit('\n')
+        .next()
+        .map_or(0, |line| line.chars().count())
+        + 1;
+    (line, column)
 }
 
 impl fmt::Display for SyntaxError {
