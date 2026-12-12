@@ -1,4 +1,4 @@
-//! Shared wire types for capture, evidence references, and investigation queries.
+//! Shared capture, evidence, and query contracts and the read-only observation types.
 
 mod coverage;
 mod evidence;
@@ -19,6 +19,8 @@ pub use observation::{CapturedText, ExtractionInputs};
 pub use observation::{ContextMemory, MappingCoverage};
 pub use observation::{EventBatch, Observation, ObservationEvent};
 pub use observation::{MutationKind, NativeRecordTimes, NativeWrite, PreviousWrite};
+pub use observation::{OBSERVATION_EVENT_KINDS, OBSERVATION_TYPES_VERSION};
+pub use observation::{ObservationField, ObservationType, observation_enum_members};
 pub use observation::{OperationInputs, OperationName, OperationStatus};
 pub use observation::{PrincipalRef, TaskAuthentication, TaskOutcome, TaskOutput};
 pub use observation::{RecallHit, RecallSlot};

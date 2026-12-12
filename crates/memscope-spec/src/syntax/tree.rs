@@ -2,12 +2,12 @@
 
 use super::tokens::Token;
 
-/// Index of an expression in its module's arena.
-#[derive(Clone, Copy)]
+/// Index of an expression in its file's arena.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ExpressionId(pub(super) usize);
 
 /// Parsed declarations and expression nodes, retaining source locations.
-#[derive(Default)]
+#[derive(Debug, Default, Eq, PartialEq)]
 pub(crate) struct SyntaxTree<'source> {
     /// Top-level declarations in source order.
     pub(crate) declarations: Vec<Declaration<'source>>,
@@ -30,30 +30,60 @@ impl<'source> SyntaxTree<'source> {
 }
 
 /// A syntactically valid top-level declaration.
+#[derive(Debug, Eq, PartialEq)]
 pub(crate) enum Declaration<'source> {
     /// A rule and its parsed body.
     Rule(Rule<'source>),
-    /// An import or criterion awaiting module resolution.
-    ModuleItem(Token<'source>),
+    /// A local criterion with the author's original JSON string spelling.
+    Criterion {
+        /// Name introduced by this declaration.
+        name: Token<'source>,
+        /// Quoted criterion text.
+        text: Token<'source>,
+    },
 }
 
 /// A rule ready for subject, name, and expression resolution.
+#[derive(Debug, Eq, PartialEq)]
 pub(crate) struct Rule<'source> {
     /// Name of the declared rule.
     pub(crate) name: Token<'source>,
+    /// Optional independent input, always of type `Collection<String>`.
+    pub(crate) parameter: Option<Token<'source>>,
     /// Declared observation variant following `on`.
     pub(crate) subject: Token<'source>,
     /// Name bound to the subject observation.
     pub(crate) alias: Token<'source>,
-    /// First lazy binding, if present. The initial compiler requires a binding-free body.
-    pub(crate) binding: Option<Token<'source>>,
+    /// Lazy bindings in scope for the applicability expression.
+    pub(crate) before_when: Vec<Binding<'source>>,
     /// Optional Boolean applicability expression.
     pub(crate) when: Option<ExpressionId>,
+    /// Additional lazy bindings declared after the applicability expression.
+    pub(crate) after_when: Vec<Binding<'source>>,
     /// Boolean obligations in source order.
     pub(crate) requirements: Vec<ExpressionId>,
 }
 
+/// A named expression in a let declaration or a primitive call.
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) struct Binding<'source> {
+    /// Identifier or argument label.
+    pub(crate) name: Token<'source>,
+    /// Expression assigned to the name.
+    pub(crate) value: ExpressionId,
+}
+
+/// The two syntactically distinct argument forms.
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum Arguments<'source> {
+    /// A single positional argument.
+    Positional(ExpressionId),
+    /// One or more named arguments in source order, including any duplicates.
+    Named(Vec<Binding<'source>>),
+}
+
 /// A grammar-validated expression before name and type resolution.
+#[derive(Debug, Eq, PartialEq)]
 pub(crate) enum Expression<'source> {
     /// A bare name or literal.
     Primary(Token<'source>),
@@ -80,18 +110,37 @@ pub(crate) enum Expression<'source> {
         /// Second operand.
         right: ExpressionId,
     },
-    /// A production understood by the formatter and unavailable for typed execution.
-    Unsupported(Token<'source>),
+    /// A two-part static primitive name followed by arguments.
+    Call {
+        /// Primitive namespace.
+        namespace: Token<'source>,
+        /// Primitive name within the namespace.
+        name: Token<'source>,
+        /// Expressions supplied by the caller.
+        arguments: Arguments<'source>,
+    },
+    /// A quantifier or a projection over the original collection slots.
+    Collection {
+        /// The `all`, `exists` or `map` keyword.
+        operator: Token<'source>,
+        /// Local name in scope in the body.
+        binding: Token<'source>,
+        /// Expression producing the collection to traverse.
+        collection: ExpressionId,
+        /// Predicate or projection for each element.
+        body: ExpressionId,
+    },
 }
 
 impl<'source> Expression<'source> {
     /// Find the token associated with the expression's root.
     pub(crate) fn token(&self) -> Token<'source> {
         match *self {
-            Self::Primary(token) | Self::Unsupported(token) | Self::Field { name: token, .. } => {
-                token
-            }
-            Self::Unary { operator, .. } | Self::Binary { operator, .. } => operator,
+            Self::Primary(token) => token,
+            Self::Field { name, .. } | Self::Call { name, .. } => name,
+            Self::Unary { operator, .. }
+            | Self::Binary { operator, .. }
+            | Self::Collection { operator, .. } => operator,
         }
     }
 }

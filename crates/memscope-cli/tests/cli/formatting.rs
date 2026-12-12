@@ -10,8 +10,8 @@ fn formats_only_spec_files_and_check_never_writes() {
     let other = directory.join("notes.txt");
     let invalid = directory.join("z-invalid.mspec");
     let source = "rule ok{on Retrieval as e;require true;}\n";
-    std::fs::write(&file, source).expect("write unformatted module");
-    std::fs::write(&other, "unrelated").expect("write non-module");
+    std::fs::write(&file, source).expect("write unformatted source");
+    std::fs::write(&other, "unrelated").expect("write unrelated file");
     let directory_name = directory.to_str().expect("UTF-8 fixture path");
     let check = invoke(&["spec", "fmt", "--check", directory_name]);
     assert!(!check.status.success());
@@ -21,7 +21,7 @@ fn formats_only_spec_files_and_check_never_writes() {
         source
     );
 
-    std::fs::write(&invalid, "rule invalid {").expect("write malformed module");
+    std::fs::write(&invalid, "rule invalid {").expect("write malformed source");
     let failed = invoke(&["spec", "fmt", directory_name]);
     assert!(!failed.status.success());
     assert!(String::from_utf8_lossy(&failed.stderr).contains("z-invalid.mspec:1:"));
@@ -39,7 +39,7 @@ fn formats_only_spec_files_and_check_never_writes() {
             .success()
     );
     assert_eq!(
-        std::fs::read_to_string(file).expect("read canonical module"),
+        std::fs::read_to_string(file).expect("read canonical source"),
         "rule ok {\n    on Retrieval as e;\n\n    require true;\n}\n"
     );
     assert_eq!(

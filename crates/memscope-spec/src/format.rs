@@ -1,28 +1,27 @@
 //! Render syntax-guided spacing without interpreting the literal contents.
 
-use crate::syntax::{self, Piece, SyntaxError};
+use crate::syntax::{self, MAX_SOURCE_BYTES, Piece, SourceError};
 
 /// Canonical indentation per nested body or argument list.
 const INDENT_WIDTH: usize = 4;
-/// Preferred column at which to break the next binary operation.
+/// Preferred width of a line containing a call or binary operation.
 const WRAP_COLUMN: usize = 80;
 
-/// Format a MemSpec module while preserving its tokens, comments, and declaration order.
+/// Format a MemSpec file while preserving its comments, literals, and declaration order.
 ///
-/// Formatting normalizes whitespace and adds optional trailing commas to
-/// multiline named argument and record lists. Resolution and type assertions
-/// belong to the separate compiler.
+/// Formatting normalizes whitespace and adds trailing commas to multiline
+/// calls. Name resolution and signature checks belong to the compiler.
 ///
 /// # Errors
 ///
-/// Returns the source location of malformed syntax or an exceeded language
-/// input limit.
-pub fn format_source(source: &str) -> Result<String, SyntaxError> {
-    Ok(render(source, syntax::parse(source)?.layout))
+/// Returns a positioned error on malformed syntax, excessive nesting, or
+/// input or output exceeding [`MAX_SOURCE_BYTES`].
+pub fn format_source(source: &str) -> Result<String, SourceError> {
+    render(source, &syntax::parse(source)?.layout)
 }
 
 /// Produce canonical line breaks, indentation, and spacing.
-fn render(source: &str, layout: Vec<Piece<'_>>) -> String {
+fn render(source: &str, layout: &[Piece<'_>]) -> Result<String, SourceError> {
     let mut output = Output {
         text: String::with_capacity(source.len()),
         depth: 0,
@@ -32,7 +31,8 @@ fn render(source: &str, layout: Vec<Piece<'_>>) -> String {
         column: 0,
     };
     let mut previous_end = None;
-    for piece in layout {
+    let mut positional = Vec::new();
+    for (index, piece) in layout.iter().enumerate() {
         match piece {
             Piece::Space => output.space = true,
             Piece::Line => output.line(1),
@@ -54,16 +54,53 @@ fn render(source: &str, layout: Vec<Piece<'_>>) -> String {
                     } else {
                         output.line(1);
                     }
-                    output.write(token.text.trim_end_matches('\r'));
+                    output.write(token.text);
                     output.line(after_comment);
                 } else {
                     output.write(token.text);
                 }
+                // Reserve the final newline so the result can always be parsed again.
+                if output.text.len() >= MAX_SOURCE_BYTES {
+                    return Err(SourceError::new(
+                        source,
+                        token.span(),
+                        "MSPEC_LIMIT",
+                        "formatted file exceeds its source byte limit",
+                    ));
+                }
                 previous_end = Some(token.start + token.text.len());
             }
-            Piece::Comma => output.write(","),
+            Piece::Positional(end) => {
+                let argument = &layout[index + 1..*end];
+                let multiline = argument.iter().any(|piece| match piece {
+                    Piece::Token(token) => token.is_comment(),
+                    Piece::Line | Piece::Blank => true,
+                    _ => false,
+                }) || output.column + width(argument) + 1 > WRAP_COLUMN;
+                positional.push(multiline);
+                if multiline {
+                    output.depth += 1;
+                    output.line(1);
+                }
+            }
+            Piece::EndPositional => {
+                if positional.pop() == Some(true) {
+                    output.depth -= 1;
+                    output.line(1);
+                }
+            }
+            Piece::Comma => {
+                if positional.last() != Some(&false) {
+                    output.write(",");
+                }
+            }
             Piece::Wrap => {
-                if output.column >= WRAP_COLUMN {
+                let rest = &layout[index + 1..];
+                let length = rest
+                    .iter()
+                    .position(|piece| matches!(piece, Piece::Wrap | Piece::Line | Piece::Blank))
+                    .unwrap_or(rest.len());
+                if output.column + 1 + width(&rest[..length]) > WRAP_COLUMN {
                     output.line(1);
                     output.continuation = true;
                 } else {
@@ -75,7 +112,19 @@ fn render(source: &str, layout: Vec<Piece<'_>>) -> String {
     if !output.text.is_empty() {
         output.text.push('\n');
     }
-    output.text
+    Ok(output.text)
+}
+
+/// Measure one uninterrupted run of tokens in Unicode characters.
+fn width(pieces: &[Piece<'_>]) -> usize {
+    pieces
+        .iter()
+        .map(|piece| match piece {
+            Piece::Space | Piece::Wrap | Piece::Comma => 1,
+            Piece::Token(token) => token.text.chars().count(),
+            _ => 0,
+        })
+        .sum()
 }
 
 /// Pending whitespace and column of the rendered source.

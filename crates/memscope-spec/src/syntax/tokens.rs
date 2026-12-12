@@ -1,14 +1,16 @@
 //! Lexer for the sole MemSpec source dialect.
 
-use super::SyntaxError;
+use std::ops::Range;
+
+use super::SourceError;
 
 /// Lexical category before checking contextual keywords.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Kind {
     /// An ASCII identifier spelling or a keyword.
     Word,
-    /// An integer or fixed decimal spelling.
-    Number,
+    /// A nonnegative base-ten integer.
+    Integer,
     /// A JSON string literal.
     String,
     /// A line comment.
@@ -21,10 +23,6 @@ pub(super) enum Kind {
     LeftParen,
     /// A closing parenthesis.
     RightParen,
-    /// An opening bracket.
-    LeftBracket,
-    /// A closing bracket.
-    RightBracket,
     /// A field or call-path separator.
     Dot,
     /// A named field separator.
@@ -43,16 +41,12 @@ pub(super) enum Kind {
     Equality,
     /// Strict or inclusive comparison.
     Order,
-    /// Addition.
-    Add,
-    /// Subtraction or unary negation.
-    Minus,
     /// Logical negation.
     Not,
 }
 
 /// A source token with spelling and byte position.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Token<'source> {
     /// Lexical category.
     pub(super) kind: Kind,
@@ -63,6 +57,11 @@ pub(crate) struct Token<'source> {
 }
 
 impl Token<'_> {
+    /// Half-open UTF-8 byte range within the original source.
+    pub(crate) fn span(self) -> Range<usize> {
+        self.start..self.start + self.text.len()
+    }
+
     /// Identify retained comment trivia without exposing lexical grammar to the formatter.
     pub(crate) fn is_comment(self) -> bool {
         self.kind == Kind::Comment
@@ -70,7 +69,7 @@ impl Token<'_> {
 }
 
 /// Tokenize the input with longest matches for multi-character operators.
-pub(super) fn lex(source: &str) -> Result<Vec<Token<'_>>, SyntaxError> {
+pub(super) fn lex(source: &str) -> Result<Vec<Token<'_>>, SourceError> {
     let bytes = source.as_bytes();
     let mut tokens = Vec::new();
     let mut cursor = 0;
@@ -88,25 +87,20 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token<'_>>, SyntaxError> {
                     byte.is_ascii_alphanumeric() || byte == b'_'
                 }),
             ),
-            b'0'..=b'9' => {
-                let integer = scan(bytes, start + 1, |byte| byte.is_ascii_digit());
-                let decimal = bytes.get(integer) == Some(&b'.')
-                    && bytes.get(integer + 1).is_some_and(u8::is_ascii_digit);
-                let end = if decimal {
-                    scan(bytes, integer + 1, |byte| byte.is_ascii_digit())
-                } else {
-                    integer
-                };
-                (Kind::Number, end)
-            }
+            b'0'..=b'9' => (
+                Kind::Integer,
+                scan(bytes, start + 1, |byte| byte.is_ascii_digit()),
+            ),
             b'"' => (Kind::String, string_end(source, start)?),
             b'/' if bytes.get(start + 1) == Some(&b'/') => {
                 let end = scan(bytes, start + 2, |byte| byte != b'\n');
-                (Kind::Comment, end)
+                // Keep the CR of a CRLF outside the comment's text and measured width.
+                let comment = source[start..end].trim_end_matches('\r');
+                (Kind::Comment, start + comment.len())
             }
             _ => symbol(&bytes[start..])
                 .map(|(kind, width)| (kind, start + width))
-                .ok_or_else(|| SyntaxError::at(source, start, "unexpected character"))?,
+                .ok_or_else(|| SourceError::at(source, start, "unexpected character"))?,
         };
         tokens.push(Token {
             kind,
@@ -129,7 +123,7 @@ fn scan(bytes: &[u8], start: usize, predicate: impl Fn(u8) -> bool) -> usize {
 }
 
 /// Find the closing quote and validate JSON escapes and characters.
-fn string_end(source: &str, start: usize) -> Result<usize, SyntaxError> {
+fn string_end(source: &str, start: usize) -> Result<usize, SourceError> {
     let bytes = source.as_bytes();
     let mut cursor = start + 1;
     while cursor < bytes.len() {
@@ -139,14 +133,22 @@ fn string_end(source: &str, start: usize) -> Result<usize, SyntaxError> {
                 let end = cursor + 1;
                 return serde_json::from_str::<String>(&source[start..end])
                     .map(|_| end)
-                    .map_err(|_| SyntaxError::at(source, start, "invalid JSON string literal"));
+                    .map_err(|_| {
+                        SourceError::new(
+                            source,
+                            start..end,
+                            "MSPEC_LEXICAL",
+                            "invalid JSON string literal",
+                        )
+                    });
             }
             _ => cursor += 1,
         }
     }
-    Err(SyntaxError::at(
+    Err(SourceError::new(
         source,
-        start,
+        start..source.len(),
+        "MSPEC_LEXICAL",
         "unterminated string literal",
     ))
 }
@@ -165,16 +167,12 @@ fn symbol(bytes: &[u8]) -> Option<(Kind, usize)> {
                 b'}' => RightBrace,
                 b'(' => LeftParen,
                 b')' => RightParen,
-                b'[' => LeftBracket,
-                b']' => RightBracket,
                 b'.' => Dot,
                 b':' => Colon,
                 b',' => Comma,
                 b';' => Semicolon,
                 b'=' => Assign,
                 b'<' | b'>' => Order,
-                b'+' => Add,
-                b'-' => Minus,
                 b'!' => Not,
                 _ => return None,
             },

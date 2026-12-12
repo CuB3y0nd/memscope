@@ -3,7 +3,7 @@
 use memscope_protocol::{EventRef, Observation, ObservationEvent, TaskOutcome};
 use thiserror::Error;
 
-use super::{Boolean, CompiledRule, OutcomeValue};
+use super::{Binary, CompiledRule, Node, Value};
 
 /// Result of applying one compiled rule to its selected observation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -38,6 +38,9 @@ pub enum EvaluationError {
     /// The observation's variant does not match the declared subject.
     #[error("the selected observation is not a TaskResult")]
     SubjectMismatch,
+    /// The selected expression requires evidence or an evaluator unavailable locally.
+    #[error("CAPABILITY_GAP: outside the local task outcome evaluator")]
+    CapabilityGap,
 }
 
 impl CompiledRule {
@@ -52,7 +55,8 @@ impl CompiledRule {
     ///
     /// # Errors
     ///
-    /// Rejects an observation with a variant other than `TaskResult`.
+    /// Rejects incompatible subjects and reports a capability gap for checks
+    /// that require a resolver. Static acceptance cannot supply missing evidence.
     pub fn evaluate(
         &self,
         subject: Option<(&str, &Observation)>,
@@ -64,6 +68,9 @@ impl CompiledRule {
                 evaluated_requirements: 0,
             });
         };
+        if self.subject != "TaskResult" {
+            return Err(EvaluationError::CapabilityGap);
+        }
         let ObservationEvent::TaskResult { outcome, .. } = event.payload else {
             return Err(EvaluationError::SubjectMismatch);
         };
@@ -75,18 +82,20 @@ impl CompiledRule {
             }),
             evaluated_requirements: 0,
         };
-        if self
-            .when
-            .as_ref()
-            .is_some_and(|when| !when.evaluate(outcome))
+        let mut evaluation = TaskEvaluation {
+            outcome,
+            nodes: &self.nodes,
+            values: vec![None; self.nodes.len()],
+        };
+        if let Some(when) = self.when
+            && !evaluation.boolean(when)?
         {
             return Ok(result);
         }
-
         result.outcome = CheckOutcome::Satisfied;
-        for requirement in &self.requirements {
+        for &requirement in &self.requirements {
             result.evaluated_requirements += 1;
-            if !requirement.evaluate(outcome) {
+            if !evaluation.boolean(requirement)? {
                 result.outcome = CheckOutcome::Violated;
                 break;
             }
@@ -95,34 +104,56 @@ impl CompiledRule {
     }
 }
 
-impl Boolean {
-    /// Evaluate a typed Boolean with left-to-right short-circuiting.
-    fn evaluate(&self, outcome: TaskOutcome) -> bool {
-        match self {
-            Self::Literal(value) => *value,
-            Self::Not(operand) => !operand.evaluate(outcome),
-            Self::And(left, right) => left.evaluate(outcome) && right.evaluate(outcome),
-            Self::Or(left, right) => left.evaluate(outcome) || right.evaluate(outcome),
-            Self::CompareTruth {
-                left,
-                right,
-                negate,
-            } => (left.evaluate(outcome) == right.evaluate(outcome)) != *negate,
-            Self::CompareOutcome {
-                left,
-                right,
-                negate,
-            } => (left.evaluate(outcome) == right.evaluate(outcome)) != *negate,
-        }
-    }
+/// Locally decidable values. Unavailable evidence must never equal itself.
+#[derive(Clone, Copy, PartialEq)]
+enum Scalar {
+    /// A known Boolean value.
+    Boolean(bool),
+    /// A member of the protocol's task outcome enum.
+    Outcome(TaskOutcome),
 }
 
-impl OutcomeValue {
-    /// Read the actual observed enum or a compiled enum constant.
-    fn evaluate(&self, observed: TaskOutcome) -> TaskOutcome {
-        match self {
-            Self::Field => observed,
-            Self::Constant(outcome) => *outcome,
+/// A memo belongs to one subject only. Lazy bindings reuse their checked node
+/// so repeated references need no repeated evaluation or tree expansion.
+struct TaskEvaluation<'a> {
+    /// Actual observed termination.
+    outcome: TaskOutcome,
+    /// Immutable, acyclic rule expressions.
+    nodes: &'a [Node],
+    /// Values already demanded by this branch.
+    values: Vec<Option<Scalar>>,
+}
+
+impl TaskEvaluation<'_> {
+    /// Resolve a clause only when control reaches it.
+    fn boolean(&mut self, id: usize) -> Result<bool, EvaluationError> {
+        match self.resolve(id)? {
+            Scalar::Boolean(value) => Ok(value),
+            Scalar::Outcome(_) => Err(EvaluationError::CapabilityGap),
         }
+    }
+
+    /// Evaluate in source order and stop before any unnecessary resolver request.
+    fn resolve(&mut self, id: usize) -> Result<Scalar, EvaluationError> {
+        if let Some(value) = self.values[id] {
+            return Ok(value);
+        }
+        let value = match self.nodes[id].value {
+            Value::Boolean(value) => Scalar::Boolean(value),
+            Value::Outcome(value) => Scalar::Outcome(value),
+            Value::ObservedOutcome => Scalar::Outcome(self.outcome),
+            Value::Not(child) => Scalar::Boolean(!self.boolean(child)?),
+            Value::Binary(ref operator, left, right) => Scalar::Boolean(match operator {
+                Binary::And => self.boolean(left)? && self.boolean(right)?,
+                Binary::Or => self.boolean(left)? || self.boolean(right)?,
+                Binary::Equal => self.resolve(left)? == self.resolve(right)?,
+                Binary::Different => self.resolve(left)? != self.resolve(right)?,
+            }),
+            Value::Unavailable | Value::Path(_) | Value::EventKind(_) => {
+                return Err(EvaluationError::CapabilityGap);
+            }
+        };
+        self.values[id] = Some(value);
+        Ok(value)
     }
 }
