@@ -1,20 +1,19 @@
 //! Scoped reads of the evidence captured for a task.
 
-use memscope_protocol::{BusinessTime, CapturedText, JournalPosition, MappingCoverage};
-use memscope_protocol::{Observation, ObservationEvent, OperationInputs, OperationStatus};
+mod observations;
+
+use memscope_protocol::{BusinessTime, CapturedText, JournalPosition};
+use memscope_protocol::{MappingCoverage, OperationStatus};
 use memscope_protocol::{RunCaptureCoverage, TaskAuthentication, TaskOutcome, TaskOutput};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Row};
 
 use super::ContentSummary;
-use super::content::content_summaries;
 use crate::journal::coverage::run_coverage;
 use crate::journal::sources::authorize;
 use crate::{Error, Journal};
 
 const MAX_RECALL_SEARCHES: u8 = 5;
-const MAX_CONTEXT_REQUESTS: u8 = 8;
-const MAX_TOOL_CALLS: u8 = 8;
 
 /// The recorded evidence for one task within a registered source.
 #[derive(Serialize)]
@@ -150,17 +149,6 @@ pub struct VerifiedRecall {
     pub version_id: Option<String>,
 }
 
-/// A resolved slot and its position in the invocation's origin declarations.
-#[derive(Deserialize)]
-struct ResolvedOrigin {
-    /// Index of the fragment in the invocation.
-    memory_index: usize,
-    /// Index of the claimed slot within that fragment.
-    source_index: usize,
-    /// Scoped link to the original recall evidence.
-    recall: VerifiedRecall,
-}
-
 /// The observed task termination and available output.
 #[derive(Serialize)]
 pub struct RunResult {
@@ -246,56 +234,6 @@ impl Journal {
             through,
         )
         .await?;
-        // The view verifies the relationship against retained evidence. Bound both linked records here.
-        let rows = sqlx::query(
-            r"WITH run_events AS (
-                  SELECT source_id, event_id, position, observation FROM journal_events
-                   WHERE source_id = $1 AND run_id = $2 AND position <= $3
-                     AND observation #>> '{payload,kind}' IN ('task_started', 'task_result')
-                  UNION ALL
-                  (SELECT source_id, event_id, position, observation FROM journal_events
-                   WHERE source_id = $1 AND run_id = $2 AND position <= $3
-                     AND observation #>> '{payload,kind}' = 'context_use'
-                   ORDER BY position DESC LIMIT $4)
-                  UNION ALL
-                  (SELECT source_id, event_id, position, observation FROM journal_events
-                   WHERE source_id = $1 AND run_id = $2 AND position <= $3
-                     AND observation #>> '{payload,kind}' = 'operation'
-                     AND observation #>> '{payload,name}' = 'tool'
-                   ORDER BY position DESC LIMIT $5)
-              )
-              SELECT e.observation, COALESCE(origins.resolved, '[]') AS resolved
-                FROM run_events e
-                LEFT JOIN LATERAL (
-                    SELECT jsonb_agg(jsonb_build_object(
-                        'memory_index', recall.memory_index,
-                        'source_index', recall.source_index,
-                        'recall', jsonb_build_object(
-                            'source_id', recall.retrieval_source_id,
-                            'event_id', recall.retrieval_event_id,
-                            'position', recall.recall_position,
-                            'version_id', known_write.version_id
-                        )
-                    )) AS resolved
-                    FROM verified_context_recalls recall
-                    LEFT JOIN memory_versions known_write
-                      ON known_write.source_id = recall.retrieval_source_id
-                     AND known_write.version_id = recall.version_id
-                     AND known_write.position <= $3
-                    WHERE recall.source_id = e.source_id
-                      AND recall.context_event_id = e.event_id
-                      AND recall.retrieval_position <= $3
-                ) origins ON e.observation #>> '{payload,kind}' = 'context_use'
-               ORDER BY e.position DESC",
-        )
-        .bind(source)
-        .bind(id)
-        .bind(through)
-        .bind(i64::from(MAX_CONTEXT_REQUESTS) + 1)
-        .bind(i64::from(MAX_TOOL_CALLS) + 1)
-        .fetch_all(&mut *snapshot)
-        .await?;
-
         let mut evidence = RunEvidence {
             source_id: source.to_owned(),
             run_id: id.to_owned(),
@@ -309,103 +247,7 @@ impl Journal {
             recalls: RunRecalls::default(),
             coverage,
         };
-        for row in rows {
-            let Observation {
-                event_id,
-                payload,
-                authentication,
-                request_context,
-                ..
-            } = serde_json::from_value(row.try_get("observation")?)?;
-            match payload {
-                ObservationEvent::TaskStarted { input, .. } => {
-                    let business_time = request_context
-                        .map(|context| context.business_time)
-                        .filter(|time| matches_time_basis(time, source, &event_id, &input));
-                    evidence.start = Some(RunStart {
-                        event_id,
-                        input,
-                        authentication,
-                        business_time,
-                    });
-                }
-                ObservationEvent::ContextUse {
-                    invocation_id,
-                    model,
-                    request,
-                    response,
-                    memories,
-                    mapping_coverage,
-                } => {
-                    if evidence.contexts.len() == usize::from(MAX_CONTEXT_REQUESTS) {
-                        evidence.contexts_truncated = true;
-                        continue;
-                    }
-                    let mut memories: Vec<RunContextMemory> = memories
-                        .into_iter()
-                        .map(|memory| RunContextMemory {
-                            injected: memory.injected,
-                            sources: (0..memory.sources.len()).map(|_| None).collect(),
-                        })
-                        .collect();
-                    let resolutions: sqlx::types::Json<Vec<ResolvedOrigin>> =
-                        row.try_get("resolved")?;
-                    for origin in resolutions.0 {
-                        if let Some(slot) = memories
-                            .get_mut(origin.memory_index)
-                            .and_then(|memory| memory.sources.get_mut(origin.source_index))
-                        {
-                            *slot = Some(origin.recall);
-                        }
-                    }
-                    evidence.contexts.push(RunContext {
-                        contents: content_summaries(&mut *snapshot, source, &event_id).await?,
-                        event_id,
-                        invocation_id,
-                        model,
-                        request,
-                        response,
-                        memories,
-                        mapping_coverage,
-                    });
-                }
-                ObservationEvent::Operation {
-                    status,
-                    inputs:
-                        OperationInputs::Tool {
-                            tool_name,
-                            arguments,
-                        },
-                    output,
-                    ..
-                } => {
-                    if evidence.tools.len() == usize::from(MAX_TOOL_CALLS) {
-                        evidence.tools_truncated = true;
-                        continue;
-                    }
-                    evidence.tools.push(RunToolCall {
-                        event_id,
-                        tool_name,
-                        status,
-                        arguments,
-                        output,
-                    });
-                }
-                ObservationEvent::TaskResult {
-                    outcome, output, ..
-                } => {
-                    evidence.result = Some(RunResult {
-                        contents: content_summaries(&mut *snapshot, source, &event_id).await?,
-                        event_id,
-                        outcome,
-                        output,
-                    });
-                }
-                _ => {}
-            }
-        }
-        evidence.contexts.reverse();
-        evidence.tools.reverse();
+        evidence.read_observations(&mut snapshot, through).await?;
         evidence.recalls = read_run_recalls(
             &mut snapshot,
             &self.sources.backend.id,
@@ -417,32 +259,6 @@ impl Journal {
         snapshot.commit().await?;
         Ok(evidence)
     }
-}
-
-/// Resolve a date supported by the same authorized structured task entry.
-///
-/// Additional evidence-basis kinds require explicit resolution at this cut.
-fn matches_time_basis(
-    time: &BusinessTime,
-    source: &str,
-    event_id: &str,
-    input: &CapturedText,
-) -> bool {
-    let CapturedText::Available { text } = input else {
-        return false;
-    };
-    time.basis.source_id == source
-        && time.basis.event_id == event_id
-        && time.instant.is_none()
-        && time.timezone.is_none()
-        && time.date.as_deref().is_some_and(|date| {
-            serde_json::from_str::<serde_json::Value>(text).is_ok_and(|request| {
-                request
-                    .get("reference_date")
-                    .and_then(serde_json::Value::as_str)
-                    == Some(date)
-            })
-        })
 }
 
 /// Read matching backend searches and resolve their original writes at the selected cut.
