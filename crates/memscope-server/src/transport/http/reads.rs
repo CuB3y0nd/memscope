@@ -8,7 +8,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use memscope_core::{ContentChunk, Error, EventPage, Journal, JournalEvent};
 use memscope_core::{MemoryUsePage, ObservedHead, ObservedVersion, RunEvidence};
-use memscope_protocol::{CaptureCoverage, CaptureCoverageQuery};
+use memscope_protocol::{CaptureCoverage, CaptureCoverageQuery, CheckResult};
 use memscope_protocol::{ContentField, JournalPosition, MemorySearch, MemorySearchResults};
 use serde::Deserialize;
 
@@ -19,6 +19,7 @@ use super::{ApiError, bearer};
 pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
     Router::new()
         .route("/settings", get(settings))
+        .route("/checks/{check_id}", get(check_result))
         .route("/sources/{source_id}/coverage", get(capture_coverage))
         .route("/events", get(event_page))
         .route("/events/{source_id}/{event_id}", get(event))
@@ -59,6 +60,17 @@ async fn settings(
         "analyst": "unavailable",
         "apply": "unavailable",
     })))
+}
+
+/// Read an exact Selected result through the current Journal read grant.
+async fn check_result(
+    State(journal): State<Journal>,
+    Path(check_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<CheckResult>, ApiError> {
+    Ok(Json(
+        journal.check_result(bearer(&headers), &check_id).await?,
+    ))
 }
 
 /// Read producer delivery evidence at an optional fixed Journal cut.

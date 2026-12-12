@@ -2,9 +2,12 @@
 
 pub mod analyst;
 
+mod checks;
 mod evidence;
 mod journal;
 mod memory;
+
+pub use checks::{RuleAdministration, RuleError};
 
 pub use evidence::{ContentChunk, ContentStatus, ContentSummary};
 pub use evidence::{DeletionHistory, EventPage, JournalEvent, OperationWrites, VersionPreview};

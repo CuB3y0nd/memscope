@@ -984,6 +984,7 @@ version = "0.0.1"
 dependencies = [
  "clap",
  "memscope-core",
+ "memscope-protocol",
  "memscope-server",
  "memscope-spec",
  "serde_json",
@@ -999,6 +1000,7 @@ dependencies = [
  "hmac",
  "jiff",
  "memscope-protocol",
+ "memscope-spec",
  "rand",
  "serde",
  "serde_json",

@@ -1,10 +1,12 @@
 //! Shared capture, evidence, and query contracts and the read-only observation types.
 
+mod check;
 mod coverage;
 mod evidence;
 mod inspection;
 mod observation;
 
+pub use check::{CheckOutcome, CheckResult};
 pub use coverage::{CaptureCoverage, CaptureCoverageQuery, CaptureCoverageStatus};
 pub use coverage::{CaptureGap, CaptureGapReason, ProducerSequence, RecordedCaptureGap};
 pub use coverage::{RecordedRunGap, RunCaptureCoverage, RunGapReport, RunSourceCoverage};

@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 pub use compile::compile_source;
-pub use evaluate::{CheckOutcome, Evaluation, EvaluationError, EvaluationStep, TextSlots};
+pub use evaluate::{Evaluation, EvaluationError, EvaluationStep, TextSlots};
 use types::Type;
 
 /// Versions required to interpret a checked file. None grants access to evidence.

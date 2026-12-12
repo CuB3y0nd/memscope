@@ -1,6 +1,6 @@
 //! Evaluate typed clauses against immutable task termination evidence.
 
-use memscope_protocol::{EventRef, Observation, ObservationEvent, TaskOutcome};
+use memscope_protocol::{CheckOutcome, EventRef, Observation, ObservationEvent, TaskOutcome};
 use thiserror::Error;
 
 use super::{Binary, Collection, CompiledRule, Node, Value};
@@ -29,19 +29,6 @@ pub enum EvaluationStep {
     BudgetExhausted,
 }
 
-/// Result of applying one compiled rule to its selected observation.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CheckOutcome {
-    /// The rule applied and every requirement was true.
-    Satisfied,
-    /// The rule applied and an evaluated requirement was false.
-    Violated,
-    /// The observed subject made the applicability condition false.
-    NotApplicable,
-    /// The required observation was unavailable.
-    Inconclusive,
-}
-
 /// The outcome and subject reference for this pure evaluation.
 ///
 /// The caller supplies the already authorized subject. Binding approval,
@@ -54,6 +41,10 @@ pub struct Evaluation {
     pub evidence: Option<EventRef>,
     /// Number of requirement clauses evaluated in order, including the first false clause.
     pub evaluated_requirements: usize,
+    /// Truth of each evaluated requirement in declaration order.
+    pub requirements: Vec<Option<bool>>,
+    /// Whether evaluation actually resolved the producer sequence field.
+    pub sequence_read: bool,
     /// Decisions in evaluation order. A skipped expression has no result.
     pub steps: Vec<EvaluationStep>,
 }
@@ -124,6 +115,8 @@ impl CompiledRule {
                 outcome: CheckOutcome::Inconclusive,
                 evidence: None,
                 evaluated_requirements: 0,
+                requirements: Vec::new(),
+                sequence_read: false,
                 steps: Vec::new(),
             });
         };
@@ -140,6 +133,8 @@ impl CompiledRule {
                 event_id: event.event_id.clone(),
             }),
             evaluated_requirements: 0,
+            requirements: Vec::new(),
+            sequence_read: false,
             steps: Vec::new(),
         };
         let mut evaluation = TaskEvaluation {
@@ -150,6 +145,7 @@ impl CompiledRule {
             values: vec![None; self.nodes.len()],
             remaining: MAX_EVALUATION_STEPS,
             steps: &mut result.steps,
+            sequence_read: &mut result.sequence_read,
         };
         if let Some(when) = self.when {
             match evaluation.boolean(when)? {
@@ -164,7 +160,9 @@ impl CompiledRule {
         result.outcome = CheckOutcome::Satisfied;
         for &requirement in &self.requirements {
             result.evaluated_requirements += 1;
-            match evaluation.boolean(requirement)? {
+            let decision = evaluation.boolean(requirement)?;
+            result.requirements.push(decision);
+            match decision {
                 Some(false) => {
                     result.outcome = CheckOutcome::Violated;
                     break;
@@ -195,6 +193,8 @@ enum Scalar<'a> {
 struct TaskEvaluation<'a, 'trace> {
     /// Trace of decisive witnesses and skipped work.
     steps: &'trace mut Vec<EvaluationStep>,
+    /// Recording an actual field read distinguishes it from a skipped expression.
+    sequence_read: &'trace mut bool,
     /// The actual task event at the selected boundary.
     event: &'a Observation,
     /// The selected subject's termination.
@@ -249,11 +249,13 @@ impl<'a> TaskEvaluation<'a, '_> {
             Value::Field(_, path) if path == "TaskResult.payload.outcome" => {
                 Scalar::Text(self.outcome.member_name())
             }
-            Value::Field(_, path) if path == "TaskResult.sequence" => self
-                .event
-                .sequence
-                .and_then(|sequence| u64::try_from(sequence.get()).ok())
-                .map_or(Scalar::Unknown, Scalar::Number),
+            Value::Field(_, path) if path == "TaskResult.sequence" => {
+                *self.sequence_read = true;
+                self.event
+                    .sequence
+                    .and_then(|sequence| u64::try_from(sequence.get()).ok())
+                    .map_or(Scalar::Unknown, Scalar::Number)
+            }
             Value::Call("content.text", arguments)
                 if self.nodes[arguments[0]].path.as_deref()
                     == Some("TaskResult.payload.output") =>
