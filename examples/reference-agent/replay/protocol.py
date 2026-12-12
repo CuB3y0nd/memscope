@@ -10,7 +10,7 @@ from typing import BinaryIO, Literal, TextIO
 
 _LOG = logging.getLogger(__name__)
 _ID = re.compile(r"[A-Za-z0-9_.-]{1,96}")
-_MAX_FRAME_BYTES = 1024 * 1024
+MAX_FRAME_BYTES = 1024 * 1024  # Transport frame, including its newline.
 _MAX_REQUESTS = 1024
 _REQUIRED = frozenset({"request_id", "operation", "history_id", "session_id"})
 
@@ -78,7 +78,7 @@ def serve(
         Zero after a clean input end, or one after the first failed frame.
     """
     seen: set[str] = set()
-    while line := source.readline(_MAX_FRAME_BYTES + 1):
+    while line := source.readline(MAX_FRAME_BYTES + 1):
         request_id = None
         try:
             frame = _frame(line)
@@ -134,7 +134,7 @@ def _reply(
 
 def _frame(line: bytes) -> dict[str, object]:
     """Decode one complete UTF-8 object without ambiguous field names."""
-    if len(line) > _MAX_FRAME_BYTES or not line.endswith(b"\n"):
+    if len(line) > MAX_FRAME_BYTES or not line.endswith(b"\n"):
         raise RequestError("Expected a complete bounded JSON line")
     try:
         frame: object = json.loads(
@@ -243,7 +243,7 @@ def _message(raw: object) -> Message:
         raise RequestError("Expected an original user or assistant role")
     return Message(
         role,
-        _text(raw["content"], "content", _MAX_FRAME_BYTES),
+        _text(raw["content"], "content", MAX_FRAME_BYTES),
         _text(raw["original_time"], "original_time", 256)
         if raw.get("original_time") is not None
         else None,

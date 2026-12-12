@@ -1,5 +1,6 @@
 """Exercise sealed cold filesystem copies with native Mem0 stores."""
 
+import argparse
 import subprocess
 import time
 import uuid
@@ -13,6 +14,8 @@ from urllib.request import urlopen
 from memscope_runner.storage import seal_baseline
 from replay.memory.store import Memory, connect_store
 from replay.profile import PROFILE
+from runner.model import build_reference_image
+from runner.restored.launch import run_restored
 
 from benchmarks.inputs.json_fields import text
 from suite.native.queries import search_hits
@@ -25,6 +28,7 @@ _IMAGE = (
 _COLLECTION = "cold_copy_control"
 _SCOPE = "cold-control"
 _MESSAGE_SCOPE = f"user_id={_SCOPE}"
+_HISTORY = "history"
 _SQLITE = "history.sqlite"
 _TEXT = "The office opens at nine."
 _TURN = "Preserve this scoped history."
@@ -58,19 +62,25 @@ def _docker(*args: str) -> str:
 
 
 @contextmanager
-def _vector_store(state: Path) -> Iterator[int]:
+def _vector_store(
+    state: Path, *, confined: bool = False
+) -> Iterator[tuple[str, int | None]]:
     """Start and stop one Qdrant with an independent bind-mounted tree."""
     name = f"memscope-cold-check-{uuid.uuid4().hex[:12]}"
     storage = state / "qdrant"
     storage.mkdir(exist_ok=True)
-    _docker(
+    network = (
+        ["--pull", "never", "--network", "none", "--log-driver", "none"]
+        if confined
+        else ["--publish", "127.0.0.1::6333"]
+    )
+    container = _docker(
         "run",
         "--detach",
         "--rm",
         "--name",
         name,
-        "--publish",
-        "127.0.0.1::6333",
+        *network,
         "--env",
         "QDRANT__TELEMETRY_DISABLED=true",
         "--env",
@@ -80,6 +90,9 @@ def _vector_store(state: Path) -> Iterator[int]:
         _IMAGE,
     )
     try:
+        if confined:
+            yield container, None
+            return
         port = int(_docker("port", name, "6333/tcp").rsplit(":", 1)[-1])
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
@@ -93,22 +106,33 @@ def _vector_store(state: Path) -> Iterator[int]:
                 time.sleep(0.10)
         else:
             raise RuntimeError("Qdrant did not become ready")
-        yield port
+        yield container, port
     finally:
         _docker("stop", "--time", "10", name)
 
 
 @contextmanager
 def _memory(state: Path) -> Iterator[Memory]:
+    history = state / _HISTORY
+    history.mkdir(exist_ok=True)
     with (
-        _vector_store(state) as port,
+        _vector_store(state) as (_, port),
         closing(
             connect_store(
-                state / _SQLITE, "http://127.0.0.1:1", port, _COLLECTION
+                history / _SQLITE,
+                "http://127.0.0.1:1",
+                _require_port(port),
+                _COLLECTION,
             )
         ) as store,
     ):
         yield store
+
+
+def _require_port(port: int | None) -> int:
+    if port is None:
+        raise RuntimeError("The native copy control requires a loopback port")
+    return port
 
 
 def _recall(store: Memory) -> list[tuple[str, str]]:
@@ -120,6 +144,9 @@ def _recall(store: Memory) -> list[tuple[str, str]]:
 
 def main() -> None:
     """Restore the same cold Mem0 state twice and compare independent writes."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--application", action="store_true")
+    args = parser.parse_args()
     build = Path("target").resolve()
     build.mkdir(exist_ok=True)
     with (
@@ -128,6 +155,7 @@ def main() -> None:
         patch("mem0.embeddings.ollama.Client", FixedEmbeddingClient),
     ):
         scratch = Path(volume)
+        image = build_reference_image(scratch) if args.application else None
         source = scratch / "source"
         source.mkdir()
         with _memory(source) as store:
@@ -149,6 +177,38 @@ def main() -> None:
             baseline.clone(scratch, byte_limit=_BUDGET) as first,
             baseline.clone(Path(second_volume), byte_limit=_BUDGET) as second,
         ):
+            if image is not None:
+                canary = scratch / "host-file-canary"
+                canary.touch()
+                for restore, requests in ((first, 1), (second, 2)):
+                    with _vector_store(restore.directory, confined=True) as (
+                        container,
+                        _,
+                    ):
+                        observed = run_restored(
+                            image,
+                            container,
+                            restore.directory / _HISTORY,
+                            _COLLECTION,
+                            _SCOPE,
+                            requests,
+                            canary,
+                        )
+                        assert (
+                            observed
+                            == (
+                                {
+                                    "answer": f"Observed restored memory: {_TEXT}"
+                                },
+                            )
+                            * requests
+                        )
+                print(
+                    "Ordinary Target qualified on two independent copies "
+                    f"({first.mode}, {second.mode}). "
+                    "One and two ordered task responses matched the actual "
+                    "memory delivered to the controlled provider."
+                )
             arms = (
                 (first, "The office opens at ten."),
                 (second, "The office opens at eight."),

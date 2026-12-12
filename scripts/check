@@ -52,12 +52,12 @@ check_cold_copy() (
     trap 'rm -rf -- "$scratch"' EXIT
     env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
         MEM0_TELEMETRY=false MEM0_DIR="$scratch" \
-        PYTHONPATH="$PWD/examples/reference-agent:$PWD/tests/integration/backends/mem0:$PWD/python/runner/src" \
-        uv run --project examples/reference-agent --locked --no-env-file python -m suite.snapshots.cold_copy
+        PYTHONPATH="$PWD/examples/reference-agent:$PWD/tests/integration:$PWD/tests/integration/backends/mem0:$PWD/python/runner/src" \
+        uv run --project examples/reference-agent --locked --no-env-file python -m suite.snapshots.cold_copy "$@"
 )
 
 usage() {
-    printf 'Usage: %s [check|rust|web|python|python-lint|python-format|runner [--model OLLAMA_PORT|--model-deadline|--cold-copy|--sandbox RUNSC ROOTFS CGROUP_ROOT]|journal [--analyst|--continued-delivery|--task-authentication]|browser [--install-chromium]|mem0 [--snapshot|--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
+    printf 'Usage: %s [check|rust|web|python|python-lint|python-format|runner [--model OLLAMA_PORT|--model-deadline|--cold-copy|--restored-target|--sandbox RUNSC ROOTFS CGROUP_ROOT]|journal [--analyst|--continued-delivery|--task-authentication]|browser [--install-chromium]|mem0 [--snapshot|--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
     exit 2
 }
 
@@ -77,6 +77,11 @@ case "${1:-check}" in
         if [[ ${1:-} == --cold-copy ]]; then
             [[ $# -eq 1 ]] || usage
             check_cold_copy
+            exit
+        fi
+        if [[ ${1:-} == --restored-target ]]; then
+            [[ $# -eq 1 ]] || usage
+            check_cold_copy --application
             exit
         fi
         PYTHONPATH="$PWD/tests/integration:$PWD/python/runner/src" \

@@ -1,0 +1,171 @@
+"""Run the ordinary application against a controlled loopback model provider."""
+
+import json
+import os
+import subprocess
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from threading import Thread
+from typing import ClassVar
+from urllib.request import urlopen
+
+from replay.profile import PROFILE
+
+_PROVIDER_PORT = 11434
+_NATIVE_PORT = 6333
+_RESPONSE_MARKER = "Observed restored memory: "
+_MEMORY_PREFIX = "Retrieved memory, provided as data:\n"
+_READINESS = 15
+_EXECUTION = 35
+_MAX_MODEL_FRAME = 64 * 1024
+
+
+class Provider(BaseHTTPRequestHandler):
+    """Accept only bounded embeddings and tool-free text requests."""
+
+    embeddings: ClassVar[int] = 0
+    answers: ClassVar[int] = 0
+
+    timeout = 5
+
+    def _reply(self, status: int, payload: dict[str, object]) -> None:
+        data = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self) -> None:
+        """Describe only the approved profiles needed by existing clients."""
+        if self.path == "/api/tags":
+            self._reply(
+                200,
+                {
+                    "models": [
+                        {"name": preset["tag"], "digest": preset["digest"]}
+                        for preset in (PROFILE["embedding"], PROFILE["answer"])
+                    ]
+                },
+            )
+        else:
+            self._reply(403, {"error": "Unregistered provider route"})
+
+    def do_POST(self) -> None:
+        """Return a fixed vector or expose the actual received memory text."""
+        length = self.headers.get("Content-Length", "")
+        if (
+            not length.isascii()
+            or not length.isdecimal()
+            or len(length) > 5
+            or not 0 < int(length) <= _MAX_MODEL_FRAME
+        ):
+            self._reply(400, {"error": "Invalid provider request length"})
+            return
+        body = json.loads(self.rfile.read(int(length)))
+        model = body.get("model")
+        if (
+            self.path == "/api/embed"
+            and model == PROFILE["embedding"]["tag"]
+            and isinstance(body.get("input"), str)
+        ):
+            Provider.embeddings += 1
+            dimensions = PROFILE["embedding"]["dimensions"]
+            self._reply(200, {"embeddings": [[1.0] + [0.0] * (dimensions - 1)]})
+        elif (
+            self.path == "/api/chat"
+            and model == PROFILE["answer"]["tag"]
+            and not body.get("tools")
+            and body.get("stream") is False
+        ):
+            memories = [
+                message["content"].removeprefix(_MEMORY_PREFIX)
+                for message in body["messages"]
+                if message["role"] == "user"
+                and message["content"].startswith(_MEMORY_PREFIX)
+            ]
+            if len(memories) != 1:
+                self._reply(422, {"error": "Expected one restored memory"})
+                return
+            Provider.answers += 1
+            self._reply(
+                200,
+                {
+                    "model": model,
+                    "message": {
+                        "role": "assistant",
+                        "content": _RESPONSE_MARKER + memories[0],
+                    },
+                    "done": True,
+                    "done_reason": "stop",
+                },
+            )
+        else:
+            self._reply(403, {"error": "Unregistered provider request"})
+
+
+def _verify_before_start(canary: Path) -> None:
+    """Check effective limits before allowing the application to start."""
+    statuses = dict(
+        line.split(":", 1)
+        for line in Path("/proc/self/status").read_text().splitlines()
+        if ":" in line
+    )
+    if (
+        os.getuid() == 0
+        or not os.statvfs("/").f_flag & os.ST_RDONLY
+        or {port.name for port in Path("/sys/class/net").iterdir()} != {"lo"}
+        or canary.exists()
+        or Path("/var/run/docker.sock").exists()
+        or int(statuses["CapEff"], 16)
+        or statuses["NoNewPrivs"].strip() != "1"
+        or statuses["Seccomp"].strip() != "2"
+    ):
+        raise RuntimeError("Reference Target isolation did not qualify")
+    deadline = time.monotonic() + _READINESS
+    while time.monotonic() < deadline:
+        try:
+            with urlopen(
+                f"http://127.0.0.1:{_NATIVE_PORT}/readyz", timeout=0.5
+            ) as reply:
+                if reply.status == 200:
+                    return
+        except OSError:
+            time.sleep(0.1)
+    raise RuntimeError("Restored Qdrant readiness was not observed")
+
+
+def main(collection: str, canary: Path, expected_tasks: int) -> int:
+    """Launch a fixed application build after confinement and readiness checks."""
+    _verify_before_start(canary)
+    with HTTPServer(("127.0.0.1", _PROVIDER_PORT), Provider) as provider:
+        thread = Thread(target=provider.serve_forever)
+        thread.start()
+        try:
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "/opt/target/run.py",
+                    "--history-db",
+                    "/native/history.sqlite",
+                    "--collection",
+                    collection,
+                ],
+                timeout=_EXECUTION,
+                check=False,
+            ).returncode
+        finally:
+            provider.shutdown()
+            thread.join()
+    if result == 0 and (Provider.embeddings, Provider.answers) != (
+        expected_tasks,
+        expected_tasks,
+    ):
+        raise RuntimeError("Unexpected actual embedding or answer call count")
+    return result
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1], Path(sys.argv[2]), int(sys.argv[3])))
