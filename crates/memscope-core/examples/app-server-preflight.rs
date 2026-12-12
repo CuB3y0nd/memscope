@@ -2,7 +2,7 @@
 
 use memscope_core::analyst::{AnalystRuntime, AppServer, AppServerError};
 use serde_json::{Value, json};
-use std::{error::Error, io, path::PathBuf};
+use std::{collections::BTreeSet, error::Error, io, path::PathBuf};
 use thiserror::Error as ThisError;
 use tokio::process::{ChildStdin, ChildStdout};
 use uuid::Uuid;
@@ -25,6 +25,79 @@ fn require(condition: bool, message: &'static str) -> io::Result<()> {
     } else {
         Err(io::Error::other(message))
     }
+}
+
+/// Maximum pages of feature inventory examined within the App Server deadline.
+const FEATURE_PAGE_LIMIT: usize = 10;
+
+/// Maximum feature records per bounded reply.
+const FEATURES_PER_PAGE: usize = 30;
+
+/// Verify the server's loaded settings and normalized features for this Thread.
+///
+/// The configured feature values can be overridden by runtime normalization.
+/// Read the effective feature inventory in addition to the config document.
+async fn verify_settings(
+    client: &mut AppServer<ChildStdout, ChildStdin>,
+    thread_id: &str,
+) -> Result<(), PreflightError> {
+    let response = client
+        .request("config/read", &json!({"cwd": "/work"}))
+        .await?;
+    let config = &response["config"];
+    require(
+        config["sandbox_mode"] == "read-only"
+            && config["approval_policy"] == "never"
+            && config["web_search"] == "disabled"
+            && config["memories"]["generate_memories"] == false
+            && config["memories"]["use_memories"] == false,
+        "App Server did not load the offline approval, sandbox, web or memory policy",
+    )?;
+
+    let mut disabled = BTreeSet::from([
+        "apps",
+        "code_mode",
+        "plugins",
+        "shell_snapshot",
+        "shell_tool",
+    ]);
+    let mut cursor = Value::Null;
+    for _ in 0..FEATURE_PAGE_LIMIT {
+        let response = client
+            .request(
+                "experimentalFeature/list",
+                &json!({"threadId": thread_id, "limit": FEATURES_PER_PAGE, "cursor": cursor}),
+            )
+            .await?;
+        let entries = response["data"]
+            .as_array()
+            .ok_or_else(|| io::Error::other("App Server omitted the Thread feature inventory"))?;
+        for entry in entries {
+            if let Some(name) = entry["name"].as_str()
+                && disabled.remove(name)
+            {
+                require(
+                    entry["enabled"] == false,
+                    "App Server enabled a capability prohibited by the offline Thread policy",
+                )?;
+            }
+        }
+        if disabled.is_empty() {
+            return Ok(());
+        }
+        let Some(next) = response["nextCursor"].as_str() else {
+            break;
+        };
+        require(
+            cursor != next,
+            "App Server repeated a Thread feature cursor",
+        )?;
+        cursor = json!(next);
+    }
+    Err(
+        io::Error::other("App Server did not qualify all required disabled Thread capabilities")
+            .into(),
+    )
 }
 
 /// Verify a logged-out ephemeral Thread and return only the permitted tool result.
@@ -78,6 +151,7 @@ async fn verify(
         .as_str()
         .filter(|id| !id.is_empty())
         .ok_or_else(|| io::Error::other("App Server did not return a Thread ID"))?;
+    verify_settings(client, thread_id).await?;
     let inventory = client
         .request(
             "mcpServerStatus/list",

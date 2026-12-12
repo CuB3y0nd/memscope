@@ -11,7 +11,7 @@ apps = false
 code_mode = false
 plugins = false
 shell_tool = false
-unified_exec = false
+shell_snapshot = false
 
 [mcp_servers.memscope]
 command = "/usr/bin/nc"
