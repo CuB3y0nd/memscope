@@ -2,9 +2,12 @@
 
 import json
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
+from runner.gateway import MODEL_SOCKET, ModelCapability
+from runner.restored.capture_socket import CAPTURE_SOCKET
 from runner.restored.responses import correlate
 from runner.worker import (
     CONTAINER_ID,
@@ -18,7 +21,25 @@ from runner.worker import (
 
 # Includes confinement and native readiness, separate from the application budget.
 _ATTEMPT_TIMEOUT = 55
-_PROVIDER_ENTRY = Path(__file__).with_name("provider_entry.py").resolve()
+_LIVE_ATTEMPT_TIMEOUT = 75
+_QUALIFICATION = Path(__file__).parent.resolve()
+
+
+@dataclass(frozen=True)
+class RestoredCapabilities:
+    """Attempt-scoped read-only sockets and generated SDK settings."""
+
+    model: ModelCapability
+    capture: Path
+    configuration: Path
+
+
+@dataclass(frozen=True)
+class RestoredResult:
+    """An ordered application reply with its Worker-assigned request identity."""
+
+    request_id: str
+    result: dict[str, object]
 
 
 def run_restored(
@@ -29,7 +50,9 @@ def run_restored(
     native_scope: str,
     questions: tuple[str, ...],
     canary: Path,
-) -> tuple[dict[str, object], ...]:
+    *,
+    capabilities: RestoredCapabilities | None = None,
+) -> tuple[RestoredResult, ...]:
     """Dispatch a finite ordered test workload once on an independent copy.
 
     Only the restored Qdrant's isolated network namespace, the attempt's
@@ -43,10 +66,34 @@ def run_restored(
         and CONTAINER_ID.fullmatch(vector_container)
         and history.is_absolute()
         and "," not in str(history)
-        and "," not in str(_PROVIDER_ENTRY)
+        and "," not in str(_QUALIFICATION)
         and len(questions) in (1, 2)
     ):
         raise ValueError("Expected a verified image, native copy and workload")
+    extra_mounts: list[str] = []
+    if capabilities is not None:
+        # Only the ambient test-write grants named in this generated SDK
+        # config enter the guest. Credentials never appear in Docker argv.
+        for mount, destination in (
+            (capabilities.model.address, MODEL_SOCKET),
+            (capabilities.capture, CAPTURE_SOCKET),
+            (capabilities.configuration, "/qualification/memscope-sdk.toml"),
+        ):
+            if not mount.is_absolute() or "," in str(mount):
+                raise ValueError("Expected an exact restricted mount path")
+            extra_mounts.extend(
+                ("--mount", f"type=bind,src={mount},dst={destination},readonly")
+            )
+        extra_mounts.extend(
+            (
+                "--env",
+                "MEMSCOPE_CONFIG=/qualification/memscope-sdk.toml",
+                "--env",
+                "TEST_EXECUTION_TOKEN",
+                "--env",
+                "TEST_BACKEND_TOKEN",
+            )
+        )
     # Only this disposable mount is writable by the mapped guest identity.
     history.chmod(0o777)
     (history / "history.sqlite").chmod(0o666)
@@ -108,7 +155,10 @@ def run_restored(
                 "--mount",
                 f"type=bind,src={history},dst=/native",
                 "--mount",
-                f"type=bind,src={_PROVIDER_ENTRY},dst=/probe.py,readonly",
+                f"type=bind,src={_QUALIFICATION},dst=/qualification/runner/restored,readonly",
+                *extra_mounts,
+                "--env",
+                "PYTHONPATH=/qualification",
                 "--env",
                 "MEM0_DIR=/work",
                 "--env",
@@ -121,10 +171,12 @@ def run_restored(
                 "--entrypoint",
                 "/opt/target/.venv/bin/python",
                 image,
-                "/probe.py",
+                "-m",
+                "runner.restored.provider_entry",
                 collection,
                 str(canary),
                 str(len(questions)),
+                "live" if capabilities is not None else "control",
             ],
             timeout=DOCKER_TIMEOUT,
         )
@@ -135,9 +187,16 @@ def run_restored(
             ["docker", "start", "--attach", "--interactive", container],
             input=requests,
             capture_output=True,
-            timeout=_ATTEMPT_TIMEOUT,
+            timeout=_LIVE_ATTEMPT_TIMEOUT if capabilities else _ATTEMPT_TIMEOUT,
             check=True,
         )
-        return correlate(result.stdout, request_ids)
+        return tuple(
+            RestoredResult(request_id, reply)
+            for request_id, reply in zip(
+                request_ids, correlate(result.stdout, request_ids), strict=True
+            )
+        )
     finally:
+        if capabilities is not None:
+            capabilities.model.interrupt()
         _remove(owner)

@@ -26,7 +26,17 @@ Run the restored application qualification on a Linux Docker host.
 
 The control seals stopped native Qdrant and SQLite state once. The pinned Reference Target starts through its ordinary `run.py` entry in each of two independent copies. It receives one JSON Lines task in the first copy and two ordered tasks with different questions in the second. The application can reach only its own restored Qdrant and a controlled provider over loopback. Before startup the launch checks that a host-only file and the Docker socket are inaccessible. It also verifies guest identity, read-only root, network interfaces, and effective privileges. The provider returns fixed embeddings and reports the memory text it actually received. Each task must have one embedding call, one answer call, and one complete response with the expected request identity and the question actually sent to the provider. The native control then verifies different writes on both copies and an unchanged origin.
 
-This control qualifies the ordinary entry, native recall, response association, and cleanup in a disposable environment. It uses controlled generation and no Journal credential. The remaining release checks include an approved application and artifact binding, a restricted real model gateway, capture and execution identity in the Journal, ending evidence, and recovery after Worker failure.
+This control qualifies the ordinary entry, native recall, response association, and cleanup in a disposable environment. It uses controlled generation and avoids requiring a Journal.
+
+Exercise one restored task through the real pinned answer profile and a disposable PostgreSQL Journal with a local, offline Ollama instance. This check requires the answer model from the Reference Target profile to be installed.
+
+```sh
+./scripts/check runner --restored-gateway 11434
+```
+
+The fixed-vector control keeps the embedding stable across baseline and restore. The ordinary application reaches the answer provider through one metered generation request on a private Unix socket. The SDK submits only bounded writes for the attempt through a second private socket. The guest cannot read the Journal or open direct network connections. Match the Worker's request ID to the recorded TaskStarted, then verify the original native recall slot, its model-context origin and the recorded terminal reply. Require actual provider status and token accounting, confirm cleanup, and check that the sealed baseline remains unchanged. Both Journal source streams still have unknown ending coverage.
+
+The remaining release checks include an approved application and artifact binding, real embedding access through a restricted gateway, authenticated execution and source identity, verified ending evidence, and recovery after Worker failure.
 
 Check an execution deadline while the model request is in flight.
 

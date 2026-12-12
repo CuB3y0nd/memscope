@@ -57,7 +57,7 @@ check_cold_copy() (
 )
 
 usage() {
-    printf 'Usage: %s [check|rust|web|python|python-lint|python-format|runner [--model OLLAMA_PORT|--model-deadline|--cold-copy|--restored-target|--sandbox RUNSC ROOTFS CGROUP_ROOT]|journal [--analyst|--continued-delivery|--task-authentication]|browser [--install-chromium]|mem0 [--snapshot|--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
+    printf 'Usage: %s [check|rust|web|python|python-lint|python-format|runner [--model OLLAMA_PORT|--model-deadline|--cold-copy|--restored-target|--restored-gateway OLLAMA_PORT|--sandbox RUNSC ROOTFS CGROUP_ROOT]|journal [--analyst|--continued-delivery|--task-authentication]|browser [--install-chromium]|mem0 [--snapshot|--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
     exit 2
 }
 
@@ -83,6 +83,10 @@ case "${1:-check}" in
             [[ $# -eq 1 ]] || usage
             check_cold_copy --application
             exit
+        fi
+        if [[ ${1:-} == --restored-gateway ]]; then
+            [[ $# -eq 2 ]] || usage
+            exec bash tests/integration/journal/run.sh --restored-gateway "$2"
         fi
         PYTHONPATH="$PWD/tests/integration:$PWD/python/runner/src" \
             exec uv run --no-project --no-env-file --python "$(<.python-version)" python -m runner "$@"

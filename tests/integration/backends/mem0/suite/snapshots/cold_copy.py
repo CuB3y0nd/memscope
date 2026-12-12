@@ -1,6 +1,7 @@
 """Exercise sealed cold filesystem copies with native Mem0 stores."""
 
 import argparse
+import os
 import time
 import uuid
 from collections.abc import Iterator
@@ -14,6 +15,7 @@ from memscope_runner.storage import seal_baseline
 from replay.memory.store import Memory, connect_store
 from replay.profile import PROFILE
 from runner.model import build_reference_image
+from runner.restored.acceptance import verify_restored_capture
 from runner.restored.launch import run_restored
 from runner.worker import CONTAINER_ID, OWNER_LABEL, _docker, _remove
 
@@ -159,9 +161,13 @@ def _recall(store: Memory) -> list[tuple[str, str]]:
 def main() -> None:
     """Restore the same cold Mem0 state twice and compare independent writes."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--application", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--application", action="store_true")
+    mode.add_argument("--live-answer", type=int, metavar="OLLAMA_PORT")
     args = parser.parse_args()
-    build = Path("target").resolve()
+    build = Path(
+        os.environ.get("MEMSCOPE_CHECK_TARGET_DIR", "target")
+    ).resolve()
     build.mkdir(exist_ok=True)
     with (
         TemporaryDirectory(prefix="memscope-cold-check-", dir=build) as volume,
@@ -169,7 +175,11 @@ def main() -> None:
         patch("mem0.embeddings.ollama.Client", FixedEmbeddingClient),
     ):
         scratch = Path(volume)
-        image = build_reference_image(scratch) if args.application else None
+        image = (
+            build_reference_image(scratch)
+            if args.application or args.live_answer is not None
+            else None
+        )
         source = scratch / "source"
         source.mkdir()
         with _memory(source) as store:
@@ -191,7 +201,25 @@ def main() -> None:
             baseline.clone(scratch, byte_limit=_BUDGET) as first,
             baseline.clone(Path(second_volume), byte_limit=_BUDGET) as second,
         ):
-            if image is not None:
+            if args.live_answer is not None and image is not None:
+                canary = scratch / "host-file-canary"
+                canary.touch()
+                with _vector_store(first.directory, confined=True) as (
+                    container,
+                    _,
+                ):
+                    verify_restored_capture(
+                        image,
+                        container,
+                        first.directory / _HISTORY,
+                        _COLLECTION,
+                        _SCOPE,
+                        _QUESTIONS[0],
+                        _TEXT,
+                        canary,
+                        args.live_answer,
+                    )
+            elif image is not None:
                 canary = scratch / "host-file-canary"
                 canary.touch()
                 for restore, questions in (
@@ -211,7 +239,9 @@ def main() -> None:
                             questions,
                             canary,
                         )
-                        assert observed == tuple(
+                        assert tuple(
+                            reply.result for reply in observed
+                        ) == tuple(
                             {
                                 "answer": f"{question}\nObserved restored memory: {_TEXT}"
                             }
