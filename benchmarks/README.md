@@ -135,3 +135,28 @@ Freeze a separate development cohort before evaluating a model change. Keep inde
 Use tracked manifests or permitted source selectors to reproduce workloads. Keep frozen formal cases separate from development and demos. Reuse approved MemSpec rule bindings across cases. Select each actual subject from Journal observations, a qualified native snapshot or Runner evidence. Bind any required independent inputs to that subject using their approved versions. Reserve hidden gold labels and results for independent scoring after plans are frozen. [Evaluation plan and sample floors](../docs/benchmark-evaluation.md#freeze-and-evaluate-two-sets) · [MemSpec](../docs/memspec.md)
 
 Use the original MemTraceBench graph preflight for offline trace qualification. Those mappings describe its original execution only. Qualify the limited feedback protocol before formal execution. Each independent arm starts from the same immutable baseline and keeps its own evolving state across rounds. [Original graph preflight](../docs/benchmark-evaluation.md#verify-one-original-mem0-graph) · [Runner architecture](../docs/architecture.md#validate-and-apply-a-repair)
+
+## Review the meaning of one recalled claim
+
+The private semantic review accepts one independently selected HaluMem answer-evidence proposition and one matching trace and Journal export. Choose the claim, source split, and expected observation boundary before replay. Keep the prepared labels and report in the independent evaluator directory. Do not mount either into the Target, Runner, or Analyst.
+
+```sh
+uv run --no-project --no-env-file python -m benchmarks.evaluators.semantic.recall \
+  "$trace_json" "$journal_json" "$held_labels_json" \
+  --claim 0 --model gemma4:e4b-it-qat --digest "$installed_model_digest" \
+  > "$private_report_json"
+```
+
+Use a trusted local Ollama listener with cloud disabled. The command verifies the named installed digest before and after evaluation and rejects the Target's model identity. It sends only the selected claim and the ordered text from one scope per request. The provider receives no file paths, reference answers, arbitrary tools, Target trace, or Journal grants. The report pins the review method, provider model, private input digest and path, and actual event slots. Keep the report out of Git.
+
+Review the three projections independently.
+
+| Projection | What the decision measures |
+| --- | --- |
+| Prior observed writes | Support from recorded writes in the original replay history before the recall at this Journal cut. Positive witnesses do not prove a complete before-state or native liveness. |
+| Native recall | Semantic support in the exact captured response to the selected search. Complete empty results and unobserved searches have separate outcomes. |
+| Submitted memory | Semantic support in the observed memory fragments. A model's negative judgment on partial mapping remains inconclusive for the complete memory context. |
+
+The HaluMem development replay produced a supporting earlier write for the job title. Independent local evaluation found no support among the three returned hits. It also found no support in the one observed submitted memory fragment, whose mapping remains partial. This identifies a gap in the observed native response. Independent before-state and lawful source sufficiency still determine fault attribution and whether any native repair is eligible.
+
+This command qualifies the isolated semantic method and its projection for research. A model response is a candidate decision. The production path still needs an approved MemSpec rule, a registered method and authorized evidence and input binding in Core. [Independent inputs](../docs/memspec.md#independent-input-revisions) · [Benchmark evidence policy](../docs/benchmark-evaluation.md)
