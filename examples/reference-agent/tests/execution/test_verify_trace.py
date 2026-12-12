@@ -15,6 +15,91 @@ VERIFIER = Path(__file__).resolve().parents[2] / "tools" / "verify_trace.py"
 EXPORTER = VERIFIER.with_name("export_journal.py")
 
 
+@pytest.mark.parametrize("journal_slot", [0, 1])
+def test_verifier_resolves_the_exact_recall_slot_without_a_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, journal_slot: int
+) -> None:
+    """Verify the submitted fragment without inferring a native version."""
+    output = {"answer": "Known response"}
+    text = "One native hit"
+    trace = tmp_path / "trace.json"
+    trace.write_text(
+        json.dumps(
+            {
+                "backend_source_id": "backend",
+                "execution_source_id": "execution",
+                "run_id": "task",
+                "session_id": "session",
+                "journal_delivery_confirmed": True,
+                "context_use": {
+                    "recall_position": 0,
+                    "native_id": "point",
+                    "text": text,
+                },
+                "retrieval_event_id": "recall",
+                "output": output,
+                "model_requests": [
+                    {"context_event_id": "request", "tool_results": []}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    hit = {"native_id": "point", "text": text, "mutation_event_id": None}
+    responses = {
+        "/v1/events/backend/recall": {
+            "source_id": "backend",
+            "recall_versions": [None, None],
+            "observation": {
+                "session_id": "session",
+                "run_id": "task",
+                "payload": {"kind": "retrieval", "hits": [hit, hit]},
+            },
+        },
+        "/v1/runs/execution/task": {
+            "source_id": "execution",
+            "run_id": "task",
+            "session_id": "session",
+            "contexts": [
+                {
+                    "event_id": "request",
+                    "memories": [
+                        {
+                            "injected": {"status": "available", "text": text},
+                            "sources": [
+                                {
+                                    "source_id": "backend",
+                                    "event_id": "recall",
+                                    "position": journal_slot,
+                                    "version_id": None,
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ],
+            "tools": [],
+            "result": {"outcome": "completed", "output": output},
+        },
+    }
+
+    class Journal:
+        def open(
+            self, request: urllib.request.Request, *, timeout: int
+        ) -> BytesIO:
+            return BytesIO(json.dumps(responses[request.selector]).encode())
+
+    monkeypatch.syspath_prepend(str(VERIFIER.parent))
+    monkeypatch.setenv("MEMSCOPE_READ_TOKEN", "test-read-token")
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_: Journal())
+    monkeypatch.setattr(sys, "argv", [str(VERIFIER), str(trace)])
+    if journal_slot == 0:
+        runpy.run_path(str(VERIFIER), run_name="__main__")
+    else:
+        with pytest.raises(SystemExit, match="verify the recorded recall slot"):
+            runpy.run_path(str(VERIFIER), run_name="__main__")
+
+
 @pytest.mark.parametrize(
     "change", [None, "attached", "partial", "missing", "failed", "submitted"]
 )

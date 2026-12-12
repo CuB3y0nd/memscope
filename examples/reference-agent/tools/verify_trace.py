@@ -1,4 +1,4 @@
-"""Verify a replay trace against the recall and the original Journal write."""
+"""Verify a replay trace against the original recorded recall slot."""
 
 import argparse
 import getpass
@@ -16,7 +16,7 @@ from journal_evidence import (
 
 
 def main() -> None:
-    """Resolve the exact references and compare the actual outgoing fragment."""
+    """Resolve the exact recall slot and compare the outgoing fragment."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
     parser.add_argument("--port", type=int, default=5700)
@@ -73,14 +73,16 @@ def main() -> None:
         raise SystemExit("The recall event was not queued.")
     recall = get(f"events/{backend}/{retrieval_id}")
     position = context["recall_position"]
-    version_id = recall["recall_versions"][position]
-    if version_id is None:
-        raise SystemExit("The Journal could not verify the recalled version.")
-    version = get(f"memory-versions/{version_id}")
-    write = get(f"events/{backend}/{version['captured_by']}")
     if run is None:
         run = get(run_path)
-    hit = recall["observation"]["payload"]["hits"][position]
+    payload = recall["observation"]["payload"]
+    if (
+        payload["kind"] != "retrieval"
+        or type(position) is not int
+        or not 0 <= position < len(payload["hits"])
+    ):
+        raise SystemExit("The recorded recall does not contain that slot.")
+    hit = payload["hits"][position]
 
     if (
         recall["observation"]["session_id"] != trace["session_id"]
@@ -90,19 +92,6 @@ def main() -> None:
     ):
         raise SystemExit(
             "The recall and model result do not share the replay task and session."
-        )
-    if write["observation"]["session_id"] == trace["session_id"]:
-        raise SystemExit(
-            "The recall and original write must come from separate sessions."
-        )
-    if (
-        version["version_id"] != version_id
-        or write["observed_version_id"] != version_id
-        or write["observation"]["event_id"] == version_id
-        or hit["mutation_event_id"] != write["observation"]["event_id"]
-    ):
-        raise SystemExit(
-            "The recalled version does not resolve to its original write."
         )
     requests = trace["model_requests"]
     context_event_id = requests[0].get("context_event_id") if requests else None
@@ -122,7 +111,6 @@ def main() -> None:
         "source_id": backend,
         "event_id": retrieval_id,
         "position": position,
-        "version_id": version_id,
     }
     fragments = [
         memory["injected"]
@@ -135,23 +123,16 @@ def main() -> None:
         len(fragments) != 1
         or fragments[0]["status"] != "available"
         or recall["source_id"] != backend
-        or write["source_id"] != backend
         or run["source_id"] != execution
     ):
         raise SystemExit(
             "The Journal could not verify the recorded recall slot in context."
         )
-    if not (hit["native_id"] == context["native_id"] == version["native_id"]):
+    if hit["native_id"] != context["native_id"]:
         raise SystemExit(
             "The native memory identity differs across the recorded evidence."
         )
-    if not (
-        hit["text"]
-        == context["text"]
-        == fragments[0]["text"]
-        == version["text"]
-        == write["observation"]["payload"]["text"]
-    ):
+    if not hit["text"] == context["text"] == fragments[0]["text"]:
         raise SystemExit(
             "The outgoing fragment differs from the recorded memory text."
         )
@@ -162,7 +143,7 @@ def main() -> None:
     ):
         raise SystemExit("The Journal could not verify the recorded answer.")
     print(
-        f"Verified recall position {position} against its original write and model context."
+        f"Verified recall position {position} against the actual model context."
     )
     if run["tools"] or any(request["tool_results"] for request in requests):
         _verify_tool_results(get, execution, run, requests)

@@ -240,13 +240,8 @@ def run_arm(
     )
     hits = retrieval["payload"]["hits"]
     assert stored_recall["observation"] == retrieval
-    for hit, version in zip(
-        hits, stored_recall["recall_versions"], strict=True
-    ):
-        reference = hit["mutation_event_id"]
-        assert (version is not None) == (
-            reference is not None and reference != rejected
-        )
+    assert all(hit["mutation_event_id"] is None for hit in hits)
+    assert stored_recall["recall_versions"] == [None] * len(hits)
     model_requests = [
         record(invocation) for invocation in items(trace["model_requests"])
     ]

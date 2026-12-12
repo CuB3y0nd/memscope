@@ -15,6 +15,7 @@ from memscope.capture.evidence.fields import (
 )
 from memscope.capture.evidence.types import RecallHit, RecallSlot
 from memscope.configuration import BackendSource
+from memscope.instrumentation.context import RecallEvidence
 from memscope.instrumentation.instances import (
     Placement,
     argument,
@@ -31,7 +32,6 @@ from memscope.instrumentation.mem0.operation import (
     record_gap,
 )
 from memscope.instrumentation.mem0.receipts import (
-    RevisionLinks,
     observe_receipts,
     point_identity,
 )
@@ -81,7 +81,6 @@ def instrument(
     calls: ContextVar[MemoryCall | None] = ContextVar(
         "memscope_memory_operation", default=None
     )
-    revisions = RevisionLinks()
     methods = {
         name: _mutation_call(getattr(store, name), calls, current, collector)
         for name in ("add", "update", "delete")
@@ -110,14 +109,14 @@ def instrument(
             if not bounded_text(
                 query, MAX_RECALL_QUERY_BYTES
             ) or not _observe_recall(
-                collector, marker.source, query, result, revisions, scope
+                collector, marker.source, query, result, scope
             ):
                 gap()
         except Exception:
             gap()
         return result
 
-    observe_receipts(qdrant, marker, collection, collector, calls, revisions)
+    observe_receipts(qdrant, marker, collection, collector, calls)
     provider = getattr(getattr(store, "llm", None), "client", None)
     if qualified_sync_client(provider) and placement(provider) is None:
         observe_extraction(provider, marker, collector, calls)
@@ -165,15 +164,22 @@ def _observe_recall(
     source: str,
     query: str,
     result: object,
-    revisions: RevisionLinks,
     scope: TaskScope | None,
 ) -> bool:
-    """Keep exact original positions and only associate version proof when present."""
-    hits = result.get("results") if type(result) is dict else None
-    if type(hits) is not list or len(hits) > MAX_RECALL_HITS:
+    """Keep original positions and text from the native Mem0 return.
+
+    Mem0 omits the Qdrant point revision. The hit retains its native identity
+    and emitted recall slot while the persisted version remains unknown.
+    """
+    if type(result) is not dict:
         return False
+    raw_hits = result.get("results")
+    if type(raw_hits) is not list or len(raw_hits) > MAX_RECALL_HITS:
+        return False
+    hits = cast("list[object]", raw_hits)
     captured: list[RecallHit] = []
-    for item in hits:
+    original_items = tuple(hits)
+    for item in original_items:
         if type(item) is not dict:
             return False
         native_id = point_identity(item.get("id"))
@@ -184,7 +190,7 @@ def _observe_recall(
             {
                 "native_id": native_id,
                 "text": text,
-                "mutation_event_id": revisions.match(native_id, text, item),
+                "mutation_event_id": None,
             }
         )
     event = collector.record_recall(
@@ -203,5 +209,24 @@ def _observe_recall(
             }
             for index, hit in enumerate(captured)
         )
-        scope._remember(result, event, slots)
+
+        def matches_slot(position: int) -> bool:
+            """Recheck the exact returned object and its frozen identity and body."""
+            if result.get("results") is not hits:
+                return False
+            try:
+                item = hits[position]
+            except IndexError:
+                return False
+            if type(item) is not dict or item is not original_items[position]:
+                return False
+            text = item.get("memory")
+            return (
+                point_identity(item.get("id"))
+                == captured[position]["native_id"]
+                and type(text) is str
+                and text == captured[position]["text"]
+            )
+
+        scope._remember(RecallEvidence(result, event, slots, matches_slot))
     return True

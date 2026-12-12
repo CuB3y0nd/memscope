@@ -78,7 +78,24 @@ def verify_capture(store: Memory, collection: str) -> dict[str, object]:
         assert [(row["id"], row["memory"]) for row in before_recall] == [
             (native_id, original)
         ]
+        initial, _ = point_versions(client, collection, native_id)
+        metadata_update = client.set_payload(
+            collection_name=collection,
+            payload={"capture_review": "metadata-only update"},
+            points=[native_id],
+            wait=True,
+        )
+        assert metadata_update.status.value == "completed"
         before, _ = point_versions(client, collection, native_id)
+        assert before > initial
+        (metadata_recall,) = search_hits(store, HISTORY, QUESTION)
+        assert metadata_recall["id"] == native_id
+        assert metadata_recall["memory"] == original
+        assert metadata_recall["created_at"] == stored["created_at"]
+        assert metadata_recall["updated_at"] == stored["updated_at"]
+        assert record(metadata_recall["metadata"])["capture_review"] == (
+            "metadata-only update"
+        )
         lose_receipt = True
         try:
             store.update(native_id, text=original)
@@ -127,26 +144,21 @@ def verify_capture(store: Memory, collection: str) -> dict[str, object]:
         "change": "delete",
         "native_id": native_id,
     }
-    first, second = [
+    recalls = [
         record(event["payload"])
         for event in capture.observations
         if record(event["payload"])["kind"] == "retrieval"
     ]
-    assert first["hits"] == [
-        {
-            "native_id": native_id,
-            "text": original,
-            "mutation_event_id": written["event_id"],
-        }
-    ]
-    assert second["hits"] == [
+    expected_hit = [
         {"native_id": native_id, "text": original, "mutation_event_id": None}
     ]
+    assert [recall["hits"] for recall in recalls] == [expected_hit] * 3
     assert {report["reason"] for report in capture.gaps} == {"capture_failed"}
     return {
         "inferred_write": normal.summary(),
         "truncated_extraction": truncated.summary(),
         "valid_empty_extraction": empty.summary(),
+        "metadata_only_update_preserved_text_and_timestamps": True,
         "native_update_committed_before_receipt_loss": True,
         "native_delete_committed_before_history_failure": True,
         "original_errors_preserved": True,

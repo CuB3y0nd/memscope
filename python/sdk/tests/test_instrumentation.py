@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from memscope import MemScope
+from memscope import MemScope, Origin
 
 if TYPE_CHECKING:
     from replay.memory.store import Memory
@@ -359,16 +359,12 @@ def test_unqualified_distribution_keeps_backend_uninstrumented(
     assert not events
 
 
-def test_recall_link_eviction_preserves_native_calls_and_captured_writes(
+def test_recall_preserves_the_native_order_without_inferred_versions(
     native_memory: "Memory",
     recorded: tuple[MemScope, list[dict[str, object]]],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A local link budget limits proof without discarding observed events."""
+    """Keep the recall and confirmed writes as separate observations."""
     sdk, events = recorded
-    monkeypatch.setattr(
-        "memscope.instrumentation.mem0.receipts._MAX_RECALL_LINKS", 1
-    )
     sdk.instrument(native_memory)
     assert sdk.source_of(native_memory) == "backend", sdk.issues
 
@@ -381,27 +377,132 @@ def test_recall_link_eviction_preserves_native_calls_and_captured_writes(
     result = native_memory.search(
         "memory", filters={"user_id": "test-user"}, threshold=0
     )
-    assert {hit["id"] for hit in result["results"]} == {first_id, second_id}
+    native_hits = [
+        {
+            "native_id": hit["id"],
+            "text": hit["memory"],
+            "mutation_event_id": None,
+        }
+        for hit in result["results"]
+    ]
+    assert {hit["native_id"] for hit in native_hits} == {first_id, second_id}
+
+    sdk.finish()
+    observations = [
+        cast("dict[str, object]", event["payload"]) for event in events
+    ]
+    writes = {
+        payload["native_id"]: payload["text"]
+        for payload in observations
+        if payload["kind"] == "mutation"
+    }
+    assert writes == {first_id: "first memory", second_id: "second memory"}
+    [recall] = [
+        payload for payload in observations if payload["kind"] == "retrieval"
+    ]
+    assert recall["hits"] == native_hits
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "unchanged",
+        "reorder_before",
+        "reorder_after",
+        "edit_after",
+        "edit_in_transport",
+    ],
+)
+def test_context_origin_requires_the_original_native_slot(
+    change: str,
+    native_memory: "Memory",
+    recorded: tuple[MemScope, list[dict[str, object]]],
+) -> None:
+    """Keep the actual model request when a recall result changes in place."""
+    from httpx import MockTransport, Request, Response
+    from ollama import Client
+
+    sdk, events = recorded
+    requests: list[object] = []
+    hits: list[dict[str, object]] = []
+
+    def send(request: Request) -> Response:
+        requests.append(json.loads(request.content))
+        if change == "edit_in_transport":
+            hits[0]["memory"] = "changed after the request was serialized"
+        return Response(
+            200,
+            json={
+                "model": "test",
+                "message": {"role": "assistant", "content": "answer"},
+                "done": True,
+            },
+        )
+
+    with Client("http://127.0.0.1:1", transport=MockTransport(send)) as client:
+        memory, model = sdk.instrument(native_memory, client)
+        for text in ("first memory", "second memory"):
+            memory.add(text, user_id="test-user", infer=False)
+        with sdk.task(session_id="actual-session"):
+            result = memory.search(
+                "memory", filters={"user_id": "test-user"}, threshold=0
+            )
+            hits = result["results"]
+            original_ids = [hit["id"] for hit in hits]
+            assert len(original_ids) == 2
+            if change == "reorder_before":
+                hits.reverse()
+            fragment = f"Summary of {hits[0]['memory']}"
+            messages = [{"role": "user", "content": fragment}]
+            origin: Origin = {
+                "message_index": 0,
+                "span": (0, len(fragment)),
+                "sources": [(result, 0)],
+            }
+            with sdk.context(messages, origins=[origin]):
+                if change == "reorder_after":
+                    hits.reverse()
+                if change == "edit_after":
+                    hits[0]["memory"] = "different materialized text"
+                assert model.chat("test", messages).message.content == "answer"
 
     sdk.finish()
     observations = [
         (event["event_id"], cast("dict[str, object]", event["payload"]))
         for event in events
     ]
-    writes = {
-        payload["native_id"]: event_id
-        for event_id, payload in observations
-        if payload["kind"] == "mutation"
-    }
-    assert set(writes) == {first_id, second_id}
-    [recall] = [
-        payload for _, payload in observations if payload["kind"] == "retrieval"
+    [(recall_id, recall)] = [
+        pair for pair in observations if pair[1]["kind"] == "retrieval"
     ]
-    references = {
-        hit["native_id"]: hit["mutation_event_id"]
+    [context] = [
+        payload
+        for _, payload in observations
+        if payload["kind"] == "context_use"
+    ]
+    assert [
+        hit["native_id"]
         for hit in cast("list[dict[str, object]]", recall["hits"])
-    }
-    assert references == {first_id: None, second_id: writes[second_id]}
+    ] == original_ids
+    assert len(requests) == 1
+    actual = cast("dict[str, str]", context["request"])
+    assert json.loads(actual["text"]) == requests[0]
+    if change in {"unchanged", "edit_in_transport"}:
+        assert context["memories"] == [
+            {
+                "injected": {"status": "available", "text": fragment},
+                "sources": [
+                    {
+                        "source_id": "backend",
+                        "event_id": recall_id,
+                        "position": 0,
+                        "native_id": original_ids[0],
+                    }
+                ],
+            }
+        ]
+    else:
+        assert context["memories"] == []
+        assert context["mapping_coverage"] == "unknown"
 
 
 def test_shared_provider_does_not_publish_native_extraction_as_model_context(

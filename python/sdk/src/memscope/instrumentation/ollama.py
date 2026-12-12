@@ -4,10 +4,11 @@ import inspect
 from collections.abc import Awaitable
 from contextlib import suppress
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import wraps
 from typing import Protocol, cast
 
+from memscope.capture.task import SubmittedMemory
 from memscope.instrumentation.context import ContextHint
 from memscope.instrumentation.instances import (
     Placement,
@@ -43,6 +44,7 @@ class _Invocation:
     messages: object
     request: dict[str, object] | None = None
     response: object = None
+    memories: list[SubmittedMemory] = field(default_factory=list)
 
     def request_started(
         self, args: tuple[object, ...], kwargs: dict[str, object]
@@ -59,6 +61,10 @@ class _Invocation:
                 self.scope._gap()
                 return
             self.request = value
+            if self.hint is not None:
+                self.memories = self.scope._submitted_memories(
+                    self.hint, self.messages, value.get("messages")
+                )
 
     def finish(self) -> None:
         """Emit evidence only after a known native request was attempted."""
@@ -68,9 +74,7 @@ class _Invocation:
                 self.request.get("model"),
                 self.request if _permitted_messages(messages) else None,
                 self.response,
-                self.hint,
-                self.messages,
-                submitted_messages=messages,
+                self.memories,
             )
 
 

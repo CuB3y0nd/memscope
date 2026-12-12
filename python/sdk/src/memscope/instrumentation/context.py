@@ -1,5 +1,6 @@
 """Validate declared message spans against an observed client submission."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TypedDict
 
@@ -26,6 +27,13 @@ class RecallEvidence:
     result: object
     event_id: str
     slots: tuple[RecallSlot, ...]
+    matches_slot: Callable[[int], bool]
+
+    def at(self, position: int) -> RecallSlot | None:
+        """Resolve an original position only while its native slot still matches."""
+        if 0 <= position < len(self.slots) and self.matches_slot(position):
+            return self.slots[position]
+        return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,7 +43,7 @@ class _Insertion:
     index: int
     span: tuple[int, int]
     text: str
-    sources: list[RecallSlot]
+    sources: list[tuple[RecallEvidence, int]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,10 +89,11 @@ class ContextHint:
                 candidates = [
                     recall for recall in recalls if recall.result is original
                 ]
-                if len(candidates) == 1 and 0 <= position < len(
-                    candidates[0].slots
+                if (
+                    len(candidates) == 1
+                    and candidates[0].at(position) is not None
                 ):
-                    sources.append(candidates[0].slots[position])
+                    sources.append((candidates[0], position))
             if fragment is not None and sources:
                 insertions.append(_Insertion(index, span, fragment, sources))
         return cls(messages, tuple(insertions))
@@ -95,15 +104,26 @@ class ContextHint:
         """Retain only declared spans that survive actual client serialization."""
         if original is not self.messages:
             return []
-        return [
-            {
-                "injected": {"status": "available", "text": item.text},
-                "sources": item.sources,
-            }
-            for item in self.insertions
-            if _text_at(original, item.index, item.span) == item.text
-            and _text_at(submitted, item.index, item.span) == item.text
-        ]
+        memories: list[SubmittedMemory] = []
+        for item in self.insertions:
+            if (
+                _text_at(original, item.index, item.span) != item.text
+                or _text_at(submitted, item.index, item.span) != item.text
+            ):
+                continue
+            sources = [
+                slot
+                for recall, position in item.sources
+                if (slot := recall.at(position)) is not None
+            ]
+            if sources:
+                memories.append(
+                    {
+                        "injected": {"status": "available", "text": item.text},
+                        "sources": sources,
+                    }
+                )
+        return memories
 
 
 def _text_at(messages: object, index: int, span: tuple[int, int]) -> str | None:

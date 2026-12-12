@@ -13,8 +13,8 @@ from typing import cast, overload
 from memscope.capture.evidence.authentication import TaskAuthentication
 from memscope.capture.evidence.fields import bounded_text
 from memscope.capture.evidence.time import BusinessTime
-from memscope.capture.evidence.types import OperationStatus, RecallSlot
-from memscope.capture.task import TaskEvidence, TaskOutcome
+from memscope.capture.evidence.types import OperationStatus
+from memscope.capture.task import SubmittedMemory, TaskEvidence, TaskOutcome
 from memscope.instrumentation.context import ContextHint, RecallEvidence
 
 _MAX_LOCAL_LINKS = 16
@@ -72,7 +72,7 @@ class TaskScope:
         Use this hook at an actual request/return boundary that has no model
         Adapter. The request and response must already be materialized.
         """
-        self._record_context(model, request, response, None, None)
+        self._record_context(model, request, response, [])
 
     def record_tool(
         self,
@@ -82,7 +82,7 @@ class TaskScope:
         result: object,
         status: OperationStatus = "returned",
     ) -> None:
-        """Report the already executed computation at the native tool boundary."""
+        """Report an observed call and its result at the actual tool boundary."""
         if self._active and self._evidence is not None:
             with suppress(Exception):
                 if bounded_text(name, 128):
@@ -90,32 +90,34 @@ class TaskScope:
                 else:
                     self._evidence.gap()
 
-    def _remember(
-        self, result: object, event_id: str, slots: tuple[RecallSlot, ...]
-    ) -> None:
+    def _remember(self, recall: RecallEvidence) -> None:
         """Keep original objects alive only within this bounded actual task."""
         if self._active and len(self._recalls) < _MAX_LOCAL_LINKS:
-            self._recalls.append(RecallEvidence(result, event_id, slots))
+            self._recalls.append(recall)
+
+    def _submitted_memories(
+        self, hint: ContextHint, supplied_messages: object, submitted: object
+    ) -> list[SubmittedMemory]:
+        """Freeze qualified origins only for an authorized client request."""
+        if (
+            self._active
+            and self._evidence is not None
+            and self._evidence.source.capture_request
+        ):
+            return hint.submitted(supplied_messages, submitted)
+        return []
 
     def _record_context(
         self,
         model: object,
         request: object,
         response: object,
-        hint: ContextHint | None,
-        supplied_messages: object,
-        *,
-        submitted_messages: object = None,
+        memories: list[SubmittedMemory],
     ) -> None:
         """Record this invocation and its validated, materialized fragments."""
         if not self._active or self._evidence is None:
             return
         try:
-            memories = (
-                hint.submitted(supplied_messages, submitted_messages)
-                if hint is not None and self._evidence.source.capture_request
-                else []
-            )
             event = self._evidence.context(model, request, response, memories)
             if (
                 event is not None
