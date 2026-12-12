@@ -16,6 +16,16 @@ pub const MAX_SOURCE_BYTES: usize = 256 * 1024;
 
 /// Check a static module or rule name with the source language's spelling rules.
 pub(crate) fn declaration_name(name: &str) -> bool {
+    identifier(name) && !reserved_namespace(name)
+}
+
+/// Check an identifier in a declaration position that reserves language keywords.
+pub(crate) fn identifier(name: &str) -> bool {
+    word_name(name) && !parser::reserved(name)
+}
+
+/// Check a word token, including record fields that can use language keywords.
+pub(crate) fn word_name(name: &str) -> bool {
     let bytes = name.as_bytes();
     let Some((first, rest)) = bytes.split_first() else {
         return false;
@@ -24,8 +34,6 @@ pub(crate) fn declaration_name(name: &str) -> bool {
         && rest
             .iter()
             .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
-        && !parser::reserved(name)
-        && !reserved_namespace(name)
 }
 
 /// Check built-in namespaces and currently registered enum names.

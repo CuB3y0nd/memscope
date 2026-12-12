@@ -58,9 +58,9 @@ enum Command {
 
 #[derive(Subcommand)]
 enum SpecAction {
-    /// Check declared modules and rule bindings without opening the Journal.
+    /// Check declared modules, rule bindings, schemas and fact tables offline.
     Check {
-        /// Project manifest naming the modules and bindings to check.
+        /// Project manifest containing the declarations to check.
         #[arg(long, value_name = "FILE")]
         manifest: PathBuf,
     },

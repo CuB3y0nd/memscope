@@ -118,15 +118,56 @@ source = "task-termination-contract"
 
 Run `memscope spec check --manifest memscope.toml` to typecheck all declared
 modules and resolve each explicit binding to the named rule in its selected
-module. The command reports the numbers of checked modules and bindings.
-It reads at most 64 KiB for the manifest and 256 KiB per source file. Module
-paths must be relative to the project directory, and their resolved files
-must stay inside it. Each resolved source file has one module name, which
-can be referenced by multiple bindings. The check supports module and
-binding tables for the task outcome compiler. Imports, schema declarations
-and fact tables remain pending. Actual deployment scope, applicability and
-approval belong to the separate Core registration path. Run
+module. It reports the numbers of modules, bindings, schemas, and fact tables
+checked. It reads at most 64 KiB for the manifest and 256 KiB per module or
+schema. Each source path must be project-relative and resolve inside the
+project. Each canonical source file can have one declared name of its kind.
+Multiple bindings or tables can reference that name. The executable rules
+currently cover task outcomes. Imports remain pending. Run
 `cargo test --locked -p memscope-cli --test cli manifests` to verify the
 command.
+
+Add a table declaration and its value schema to the same manifest.
+
+```toml
+[schemas.memory_expectation]
+file = "schemas/memory-expectation.json"
+
+[facts.memory_expectation]
+key = { snapshot = "SnapshotRef" }
+schema = "memory_expectation"
+source = "approved-independent-evaluation"
+```
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "required": {"type": "array", "items": {"type": "string"}}
+  },
+  "required": ["required"],
+  "additionalProperties": false
+}
+```
+
+The schema checker accepts closed objects with declared properties, arrays of
+one item type, strings, Booleans, signed 64-bit integers, and decimals with
+up to 18 digits of precision and nine fractional digits. Use an array of
+exactly one supported type and `"null"` for a nullable value. A scalar enum
+must contain at least one literal and each literal must match the declared
+type. References, alternative schemas, duplicate keys, and executable
+extensions are rejected.
+
+A fact key names at least one field and specifies each field's type. The
+checker recognizes `String`, `Bool`, `Int`, `Decimal`, `Timestamp`,
+`SnapshotRef`, `RunId`, `InvocationId`, `PrincipalRef`, and `MemoryKey`.
+The optional `x-memspec-type` annotation checks the JSON base type of
+registered domain types and the required outer fields of `PrincipalRef`
+and `MemoryKey`. Enumerated memory generations must use canonical decimal
+strings. The CLI checks the declaration. Native key variants and typed
+identities must be checked against the protocol and actual evidence when
+facts are imported.
+Approving a source, importing rows, and selecting a deployment scope require
+separate Core operations.
 
 Lint, offline rule tests, evidence explanation, and facts import belong to the planned compiler workflow. Run the design Appendix A.12 and A.16 corpus for grammar and types, truth and collections, evidence and isolation, facts, routing, checkpoints, experiments and late evidence. Publish incremental/full evaluation and matched-budget Analyst comparisons on frozen evidence.

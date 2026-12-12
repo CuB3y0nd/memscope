@@ -1,5 +1,7 @@
 //! Local manifest checks exercised through the public command.
 
+mod facts;
+
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
@@ -72,7 +74,7 @@ fn checks_explicit_bindings_without_writing_or_running_rules() {
     );
     assert_eq!(
         output.stdout,
-        b"Modules checked: 2\nRule bindings checked: 1\n"
+        b"Modules checked: 2\nRule bindings checked: 1\nSchemas checked: 0\nFact tables checked: 0\n"
     );
     assert_eq!(
         fs::read_to_string(project.0.join("memscope.toml")).expect("read manifest"),
@@ -213,7 +215,7 @@ fn rejects_unsupported_shapes_and_invalid_configurations() {
         ),
         (
             format!("{MANIFEST}\n[facts.retention]\nsource = \"other\"\n"),
-            "unknown field",
+            "missing field",
         ),
         (
             MANIFEST.replace("revision = 2", "revision = 2\nrevision = 3"),

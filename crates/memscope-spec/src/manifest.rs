@@ -1,5 +1,8 @@
 //! Read-only validation of declarations in one local MemSpec project.
 
+mod facts;
+mod schema;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 use std::fs::{self, File};
@@ -10,6 +13,7 @@ use serde::Deserialize;
 use thiserror::Error;
 use toml::Spanned;
 
+use self::facts::{FactTable, SchemaFile, check_facts};
 use crate::rules::compile_module;
 use crate::syntax::{MAX_SOURCE_BYTES, SyntaxError, declaration_name, source_location};
 
@@ -26,6 +30,10 @@ pub struct ManifestCheck {
     pub modules: usize,
     /// Number of explicit bindings resolved to their selected declarations.
     pub bindings: usize,
+    /// Number of restricted JSON Schema declarations checked on disk.
+    pub schemas: usize,
+    /// Number of independent fact table declarations checked before approval.
+    pub fact_tables: usize,
 }
 
 /// A diagnostic tied to the manifest or a local source file.
@@ -63,6 +71,12 @@ struct Manifest {
     /// Binding identifiers and the declarations they select.
     #[serde(default)]
     rules: BTreeMap<String, Spanned<Binding>>,
+    /// Schema identifiers and their contained JSON Schema files.
+    #[serde(default)]
+    schemas: BTreeMap<String, Spanned<SchemaFile>>,
+    /// Independent fact table signatures proposed for approval.
+    #[serde(default)]
+    facts: BTreeMap<String, Spanned<FactTable>>,
 }
 
 /// One module declaration.
@@ -106,14 +120,17 @@ enum EvaluationBoundary {
     Checkpoint,
 }
 
-/// Why a declared module path could not be resolved.
+/// Why a declared source path could not be resolved.
 #[derive(Debug, Error)]
-enum ModulePathError {
+enum SourcePathError {
     /// The declaration or its canonical path violates project containment.
-    #[error("module must be a project-relative .mspec file contained in the project")]
-    InvalidPath,
+    #[error("expected a project-relative .{extension} file contained in the project")]
+    InvalidPath {
+        /// Required file extension for the declared source.
+        extension: &'static str,
+    },
     /// The path obeys the lexical rules but cannot be resolved on disk.
-    #[error("cannot resolve module {path}: {source}")]
+    #[error("cannot resolve {path}: {source}")]
     Resolve {
         /// The path as written in the project manifest.
         path: PathBuf,
@@ -122,15 +139,16 @@ enum ModulePathError {
     },
 }
 
-/// Compile all declared modules and resolve each explicit rule binding.
+/// Validate a local MemSpec project's declared module, binding, and fact inputs.
 ///
 /// Resolve module paths relative to the directory of the manifest. The check
 /// reads bounded local files only, compiles the currently supported TaskResult
-/// rules, and leaves files and runtime state untouched.
+/// rules, and checks declared schemas and fact table signatures. It leaves
+/// local files and runtime state untouched and grants no authority to facts.
 ///
 /// # Errors
 /// Reports unreadable paths, unsupported manifest fields or revisions,
-/// compile diagnostics, and missing or invalid binding declarations.
+/// compile diagnostics, and missing or invalid binding and fact declarations.
 pub fn check_manifest(path: &Path) -> Result<ManifestCheck, ManifestError> {
     let path = path
         .canonicalize()
@@ -158,10 +176,7 @@ pub fn check_manifest(path: &Path) -> Result<ManifestCheck, ManifestError> {
             return Err(diagnostic(module.span().start, "invalid module name"));
         }
         let file = &module.get_ref().file;
-        let source_path = module_path(directory, file.get_ref()).map_err(|error| {
-            let (line, column) = source_location(&source, file.span().start);
-            ManifestError::positioned(&path, format_args!("{line}:{column}: {error}"))
-        })?;
+        let source_path = declared_path(&path, directory, &source, file, "mspec")?;
         if !source_paths.insert(source_path.clone()) {
             return Err(diagnostic(
                 file.span().start,
@@ -217,37 +232,60 @@ pub fn check_manifest(path: &Path) -> Result<ManifestCheck, ManifestError> {
             }
         }
     }
+    check_facts(
+        &path,
+        directory,
+        &source,
+        &manifest.schemas,
+        &manifest.facts,
+    )?;
     Ok(ManifestCheck {
         modules: manifest.modules.len(),
         bindings: manifest.rules.len(),
+        schemas: manifest.schemas.len(),
+        fact_tables: manifest.facts.len(),
+    })
+}
+
+/// Resolve a declared file while attaching failures to its manifest field.
+fn declared_path(
+    manifest: &Path,
+    directory: &Path,
+    source: &str,
+    file: &Spanned<PathBuf>,
+    extension: &'static str,
+) -> Result<PathBuf, ManifestError> {
+    source_path(directory, file.get_ref(), extension).map_err(|error| {
+        let (line, column) = source_location(source, file.span().start);
+        ManifestError::positioned(manifest, format_args!("{line}:{column}: {error}"))
     })
 }
 
 /// Resolve a relative source path and reject traversal and escaping symlinks.
-fn module_path(directory: &Path, file: &Path) -> Result<PathBuf, ModulePathError> {
-    if file
-        .extension()
-        .is_none_or(|extension| extension != "mspec")
+fn source_path(
+    directory: &Path,
+    file: &Path,
+    extension: &'static str,
+) -> Result<PathBuf, SourcePathError> {
+    if file.extension().is_none_or(|value| value != extension)
         || file
             .components()
             .any(|part| !matches!(part, Component::Normal(_) | Component::CurDir))
     {
-        return Err(ModulePathError::InvalidPath);
+        return Err(SourcePathError::InvalidPath { extension });
     }
     let resolved =
         directory
             .join(file)
             .canonicalize()
-            .map_err(|source| ModulePathError::Resolve {
+            .map_err(|source| SourcePathError::Resolve {
                 path: file.to_owned(),
                 source,
             })?;
     if !resolved.starts_with(directory)
-        || resolved
-            .extension()
-            .is_none_or(|extension| extension != "mspec")
+        || resolved.extension().is_none_or(|value| value != extension)
     {
-        return Err(ModulePathError::InvalidPath);
+        return Err(SourcePathError::InvalidPath { extension });
     }
     Ok(resolved)
 }
