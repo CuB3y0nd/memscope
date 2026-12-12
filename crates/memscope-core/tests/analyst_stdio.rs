@@ -19,7 +19,9 @@ type TestClient = AppServer<tokio::io::ReadHalf<DuplexStream>, tokio::io::WriteH
 fn connect() -> (TestClient, DuplexStream) {
     let (transport, peer) = tokio::io::duplex(FRAME_LIMIT * 2);
     let (input, output) = tokio::io::split(transport);
-    (AppServer::new(input, output, TIMEOUT, FRAME_LIMIT), peer)
+    let mut client = AppServer::new(input, output, TIMEOUT, FRAME_LIMIT);
+    client.on_notification(|method, _| matches!(method, "thread/status/changed" | "thread/closed"));
+    (client, peer)
 }
 
 #[tokio::test]
@@ -242,5 +244,43 @@ async fn includes_the_delimiter_in_the_frame_limit() {
     assert!(matches!(
         client.finish().await,
         Err(AppServerError::FrameTooLarge)
+    ));
+}
+
+#[tokio::test]
+async fn dispatches_interleaved_and_final_notifications_in_order() {
+    let (mut client, mut peer) = connect();
+    let (send, mut messages) = tokio::sync::mpsc::channel(2);
+    client.on_notification(move |method, params| {
+        send.try_send((method.to_owned(), params.cloned())).is_ok()
+    });
+    peer.write_all(b"{\"method\":\"turn/completed\",\"params\":{\"status\":\"interrupted\"}}\n{\"id\":1,\"result\":{}}\n{\"method\":\"thread/closed\"}\n").await.unwrap();
+    peer.shutdown().await.unwrap();
+    client.request("test", &json!({})).await.unwrap();
+    client.finish().await.unwrap();
+    assert_eq!(
+        messages.try_recv().unwrap(),
+        (
+            "turn/completed".into(),
+            Some(json!({"status": "interrupted"}))
+        )
+    );
+    assert_eq!(messages.try_recv().unwrap(), ("thread/closed".into(), None));
+}
+
+#[tokio::test]
+async fn stops_dispatch_if_a_quota_update_cannot_be_processed() {
+    let (mut client, mut peer) = connect();
+    client.on_notification(|method, _| method != "account/rateLimits/updated");
+    peer.write_all(b"{\"method\":\"account/rateLimits/updated\"}\n{\"id\":1,\"result\":{}}\n")
+        .await
+        .unwrap();
+    assert!(matches!(
+        client.request("test", &json!({})).await,
+        Err(AppServerError::UnhandledNotification)
+    ));
+    assert!(matches!(
+        client.request("test", &json!({})).await,
+        Err(AppServerError::Closed)
     ));
 }
