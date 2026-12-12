@@ -25,6 +25,7 @@ test("opens a stored check and follows the exact observed task result", async ({
             outcome: "violated",
             requirements: [false],
             observed_outcome: "completed",
+            sequence_read: false,
             observed_sequence: null,
             checked_at: "2026-01-01T00:00:00Z",
           },

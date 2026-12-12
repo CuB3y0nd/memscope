@@ -37,10 +37,10 @@ export function CheckDetail({ check }: { check: CheckResult }) {
           <dt>Journal position</dt>
           <dd>{check.through}</dd>
         </div>
-        {check.observed_sequence !== null && (
+        {check.sequence_read && (
           <div>
             <dt>Capture sequence</dt>
-            <dd>{check.observed_sequence}</dd>
+            <dd>{check.observed_sequence ?? "Evidence unavailable"}</dd>
           </div>
         )}
         <div>
@@ -58,6 +58,11 @@ export function CheckDetail({ check }: { check: CheckResult }) {
       >
         Open task result event
       </EvidenceLink>
+      {check.outcome === "inconclusive" && check.requirements.length === 0 && (
+        <p>
+          The available evidence could not establish whether the rule applies.
+        </p>
+      )}
       {check.requirements.length > 0 && (
         <section className="detail-stack" aria-label="Evaluated requirements">
           <h4>Evaluated requirements</h4>

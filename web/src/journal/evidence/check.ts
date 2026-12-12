@@ -12,6 +12,7 @@ export const checkResult = z.object({
   outcome: z.enum(["satisfied", "violated", "inconclusive", "not_applicable"]),
   requirements: z.array(z.boolean().nullable()),
   observed_outcome: taskResult.shape.outcome,
+  sequence_read: z.boolean(),
   observed_sequence: producerSequence.nullable(),
   checked_at: z.iso.datetime({ offset: true }),
 });
