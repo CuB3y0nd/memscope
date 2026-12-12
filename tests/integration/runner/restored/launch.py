@@ -27,7 +27,7 @@ def run_restored(
     history: Path,
     collection: str,
     native_scope: str,
-    request_count: int,
+    questions: tuple[str, ...],
     canary: Path,
 ) -> tuple[dict[str, object], ...]:
     """Dispatch a finite ordered test workload once on an independent copy.
@@ -44,14 +44,14 @@ def run_restored(
         and history.is_absolute()
         and "," not in str(history)
         and "," not in str(_PROVIDER_ENTRY)
-        and request_count in (1, 2)
+        and len(questions) in (1, 2)
     ):
         raise ValueError("Expected a verified image, native copy and workload")
     # Only this disposable mount is writable by the mapped guest identity.
     history.chmod(0o777)
     (history / "history.sqlite").chmod(0o666)
     owner = f"{OWNER_LABEL}={uuid4().hex}"
-    request_ids = tuple(uuid4().hex for _ in range(request_count))
+    request_ids = tuple(uuid4().hex for _ in questions)
     requests = b"".join(
         (
             json.dumps(
@@ -61,12 +61,14 @@ def run_restored(
                     "task_id": f"restored-{index}",
                     "history_id": native_scope,
                     "session_id": "restored-workload",
-                    "question": "When does the office open?",
+                    "question": question,
                 }
             )
             + "\n"
         ).encode()
-        for index, request in enumerate(request_ids)
+        for index, (request, question) in enumerate(
+            zip(request_ids, questions, strict=True)
+        )
     )
     try:
         created = _docker(
@@ -122,7 +124,7 @@ def run_restored(
                 "/probe.py",
                 collection,
                 str(canary),
-                str(request_count),
+                str(len(questions)),
             ],
             timeout=DOCKER_TIMEOUT,
         )

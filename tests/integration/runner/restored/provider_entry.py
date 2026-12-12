@@ -89,6 +89,10 @@ class Provider(BaseHTTPRequestHandler):
             if len(memories) != 1:
                 self._reply(422, {"error": "Expected one restored memory"})
                 return
+            task = body["messages"][-1]
+            if task["role"] != "user":
+                self._reply(422, {"error": "Expected a task question"})
+                return
             Provider.answers += 1
             self._reply(
                 200,
@@ -96,7 +100,10 @@ class Provider(BaseHTTPRequestHandler):
                     "model": model,
                     "message": {
                         "role": "assistant",
-                        "content": _RESPONSE_MARKER + memories[0],
+                        "content": task["content"]
+                        + "\n"
+                        + _RESPONSE_MARKER
+                        + memories[0],
                     },
                     "done": True,
                     "done_reason": "stop",
