@@ -12,27 +12,57 @@ Run this check to verify that a local Docker Engine can enforce the Runner's off
 
 The command builds a fixed control image from a pinned Python base and runs its entry in disposable containers. Before the control writes to its workspace, it checks effective non-root identity, read-only root, absence of external network interfaces and routes, excluded host data and credentials, no added capabilities, no privilege escalation, and active seccomp filtering. It reads the cgroup limits for one CPU, 128 MiB of memory without swap, and 32 processes, then checks the 16 MiB temporary workspace. The overdue control starts a child process and reaches the three-second deadline. The host removes each container by its attempt ownership label and verifies its absence before reporting an outcome.
 
-## Check the direct-answer model gateway
+## Qualify the ordinary application entry
 
-Use a dedicated loopback Ollama instance with cloud access disabled and the [pinned answer model](../examples/reference-agent/model-profile.json) installed. Use the same Docker and cgroup configuration as the offline check.
+The Runner's release qualification starts the approved Reference Target through its JSON Lines entry once per writable arm. Keep the application and launch and call contracts in the approved artifact. Verify the restored native services, boundary before the first actual task, request correlation and result, independent post-task slots, ending source evidence, and teardown. An unknown or reused request correlation leaves the affected slot inconclusive. Treat process failure, timeout, and invalid response framing distinctly from an observed task result.
 
-1. Start the dedicated provider on an available loopback port. This example uses `21606`.
+The earlier gateway component evidence qualified one bounded, tool-free Ollama call through a private Unix socket. It verified effective denial, reservation, and cleanup for that isolated control. The complete same-application smoke also requires actual restored memory, scoped embedding and generation, and Journal evidence. [Runner architecture](architecture.md#validate-and-apply-a-repair)
 
-   ```sh
-   OLLAMA_HOST=127.0.0.1:21606 OLLAMA_NO_CLOUD=1 ollama serve
-   ```
+## Qualify the Sandbox
 
-2. Run the model check from the repository root.
+Use a separate execution boundary for model-generated Bash. The model can use scripts, pipelines, installed programs, and temporary files when they help with the task. A trusted executor runs the command in a disposable environment and the application records the actual invocation. An experiment's container runs approved Target code and qualifies separately. [Inspect AI sandbox design](https://inspect.aisi.org.uk/sandboxing.html)
 
-   ```sh
-   ./scripts/check runner --model 21606
-   ```
+Before enabling Bash, verify the exact runtime, filesystem and network boundaries with a harmless command. The command can access the declared runtime and bounded scratch space. Host and Target files, native memory, Benchmark inputs and labels, credentials, networking and host control interfaces must be unreachable. Exercise output, time, CPU, memory, process, space and concurrency limits, then verify teardown after success, failure and cancellation. Freeze the runtime, declared tool, call limit and deadline with the workload. Run the tool-free application when that qualification is unavailable.
 
-3. Confirm the JSON report contains the fixture answer `Asteron-742`, one provider call with status `200` and both token counts, two admission denials with status `403`, and an exhausted-budget response with status `429`. Confirm both cleanup fields report `verified`.
+The optional Reference Target uses direct rootless gVisor. Each call gets a fresh Linux cgroup v2 with one CPU of quota, 1 GiB of memory, no swap, and a 64-task limit. The Worker checks the real limits and runtime placement before releasing the command. A separate supervisor enforces the deadline and cleans up the entire cgroup even if the Worker exits abruptly. The guest receives a read-only approved root filesystem, fresh 4 MiB scratch, an unprivileged identity, a per-user process limit, and loopback only. Commands and combined output each have an 8 KiB cap. The execution deadline is at most 30 seconds, followed by bounded teardown. Successful output is NUL-free UTF-8. A nonzero Bash exit is an observed result. Incomplete cleanup disables further calls from that Worker. [gVisor rootless runtime](https://gvisor.dev/docs/user_guide/rootless/) · [Linux cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)
 
-The check builds the locked Reference Target, verifies the installed model digest, and runs its original direct-answer function with fixed context. The container has no external interface. Its only model route is a read-only bind mount of a private Unix socket. The gateway admits the fixed non-streaming, tool-free request, reserves its single call before forwarding, and records a request ID, provider status, wall time, and token counts when available. The container checks direct IP egress before importing the answer function. The host verifies container removal and closes the gateway before reporting the outcome.
+Bash can read the runtime's physical clock. For a time-sensitive task, verify that the actual command used the approved business reference date. If the time basis cannot be established, leave the time-dependent result inconclusive. [Time and tool conditions](benchmark-evaluation.md#record-time-and-tool-conditions)
 
-The Target has a 50-second deadline and the gateway uses a 40-second provider socket inactivity timeout. Provider completion after disconnect, total provider wall time, native baseline admission, Mem0 embedding, isolated Journal evidence, and Worker recovery require separate qualification. [Runner architecture](architecture.md#validate-and-apply-a-repair)
+Use a checksum-verified absolute `RUNSC` path with its official companion files and an absolute `ROOTFS` built from an approved image. The preflight uses a root filesystem with Bash and Python. [Install gVisor](https://gvisor.dev/docs/user_guide/install/)
+
+Set `CGROUP_ROOT` to the dedicated absolute cgroup v2 directory assigned by the deployment. The deployment enables `cpu`, `memory`, and `pids` for its children and gives the non-root Worker permission to create, populate, and remove child groups. Launch the Worker from a cgroup that can move its own descendants into those children. The host can delegate through its service manager or provision the subtree directly. The Sandbox uses the kernel's cgroup files for execution and cleanup. [cgroup v2 delegation](https://docs.kernel.org/admin-guide/cgroup-v2.html#delegation)
+
+For deployment, put the Worker, its cleanup supervisor, and the per-call cgroups within one externally managed subtree. When stopping the entire deployment, stop that subtree so the same shutdown reaches any active Sandbox. The preflight checks cleanup after killing the Worker process itself.
+
+Export the pinned image's filesystem from a fresh container. The host owns the resulting directory and the Sandbox mounts it read-only.
+
+```sh
+ROOTFS=$(mktemp -d)
+(
+  set -euo pipefail
+  image=python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+  fixture=$(docker create "$image")
+  trap 'docker rm "$fixture" >/dev/null' EXIT
+  docker export "$fixture" | tar --no-same-owner --no-same-permissions -xf - -C "$ROOTFS"
+  chmod -R a+rX "$ROOTFS"
+)
+```
+
+```sh
+./scripts/check runner --sandbox "$RUNSC" "$ROOTFS" "$CGROUP_ROOT"
+```
+
+Use an owner-only directory and start the trusted listener after the preflight. Associate it with one approved workload. Stop the listener when the workload ends.
+
+```sh
+SANDBOX_DIR=$(mktemp -d)
+PYTHONPATH="$PWD/python/runner/src" uv run --no-project --no-env-file \
+  python -m memscope_runner.sandbox.serve \
+  --runsc "$RUNSC" --rootfs "$ROOTFS" --cgroup-root "$CGROUP_ROOT" \
+  --socket "$SANDBOX_DIR/bash.sock"
+```
+
+The normal benchmark launcher can mount this specific capability read-only and pass it to the ordinary JSON Lines application entry. Compose continues to start the local native services. Use this optional launch path for development runs. Formal comparisons and release Runner admission require freezing the actual runtime and root filesystem with each approved baseline, distinct authority per attempt, and a complete test restoring that baseline. [Run the Reference Target](../examples/reference-agent/README.md#offer-bash-to-the-model)
 
 ## Check cold native storage
 

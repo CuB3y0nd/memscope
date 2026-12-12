@@ -37,7 +37,9 @@ export function CapturedValue({ value }: { value: CapturedText }) {
 
 const contentLabels: Record<ContentSummary["field"], string> = {
   task_output: "Full recorded task output",
-  model_context: "Full recorded model context",
+  tool_output: "Full recorded tool output",
+  model_request: "Full recorded model request",
+  model_response: "Full recorded model response",
   extraction_new_messages: "Full recorded new messages",
   extraction_recent_messages: "Full recorded recent messages",
   extraction_existing_memories: "Full recorded existing memories",

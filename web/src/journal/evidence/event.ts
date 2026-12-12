@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { contentSummaries } from "./content";
 import {
+  businessTime,
   capturedText,
   journalPosition,
   nativeRecordTimes,
+  mappingCoverage,
   producerSequence,
   taskAuthentication,
   taskResult,
@@ -21,6 +23,14 @@ const operation = z.object({
   output: capturedText,
 });
 
+const toolOperation = z.object({
+  kind: z.literal("operation"),
+  name: z.literal("tool"),
+  status: z.enum(["returned", "failed", "cancelled"]),
+  inputs: z.object({ tool_name: z.string(), arguments: capturedText }),
+  output: capturedText,
+});
+
 const versionPreview = z.object({ version_id: z.string(), text: z.string() });
 
 const operationWrites = z.object({
@@ -34,53 +44,75 @@ export type Operation = z.infer<typeof operation>;
 /** Immutable version links for confirmed writes associated with the operation. */
 export type OperationWrites = z.infer<typeof operationWrites>;
 
-const payload = z.discriminatedUnion("kind", [
-  operation,
-  z
-    .object({
-      kind: z.literal("mutation"),
-      native_id: z.string(),
-      change: z.enum(["write", "delete"]).default("write"),
-      text: z.string().optional(),
-      native_times: nativeRecordTimes.optional(),
-    })
-    .refine(({ change, text, native_times }) =>
-      change === "write"
-        ? text !== undefined
-        : text === undefined && native_times === undefined,
-    ),
-  z.object({
-    kind: z.literal("state_observed"),
-    native_id: z.string(),
-    text: z.string(),
-    snapshot: z.object({
-      native_scope: z.string(),
-      scope_lifecycle: z.uuid(),
-      captured_at: z.string(),
-    }),
-  }),
-  z.object({
-    kind: z.literal("retrieval"),
-    query: z.string(),
-    hits: z.array(
-      z.object({
+const payload = z.union([
+  z.discriminatedUnion("name", [operation, toolOperation]),
+  z.discriminatedUnion("kind", [
+    z
+      .object({
+        kind: z.literal("mutation"),
         native_id: z.string(),
-        text: z.string(),
+        change: z.enum(["write", "delete"]).default("write"),
+        text: z.string().optional(),
+        native_times: nativeRecordTimes.optional(),
+      })
+      .refine(({ change, text, native_times }) =>
+        change === "write"
+          ? text !== undefined
+          : text === undefined && native_times === undefined,
+      ),
+    z.object({
+      kind: z.literal("state_observed"),
+      native_id: z.string(),
+      text: z.string(),
+      snapshot: z.object({
+        native_scope: z.string(),
+        scope_lifecycle: z.uuid(),
+        captured_at: z.string(),
       }),
-    ),
-  }),
-  z.object({
-    kind: z.literal("task_started"),
-    input: capturedText,
-  }),
-  z.object({
-    kind: z.literal("context_use"),
-    invocation_id: z.uuid(),
-    fragment: z.string().nullable(),
-  }),
-  taskResult.extend({
-    kind: z.literal("task_result"),
-  }),
+    }),
+    z.object({
+      kind: z.literal("retrieval"),
+      query: z.string(),
+      hits: z.array(
+        z.object({
+          native_id: z.string(),
+          text: z.string(),
+        }),
+      ),
+    }),
+    z.object({
+      kind: z.literal("task_started"),
+      input: capturedText,
+    }),
+    z.object({
+      kind: z.literal("context_use"),
+      invocation_id: z.uuid(),
+      model: z.string().optional(),
+      request: capturedText,
+      response: capturedText,
+      memories: z
+        .array(
+          z.object({
+            injected: capturedText,
+            sources: z
+              .array(
+                z.object({
+                  source_id: z.string(),
+                  event_id: z.uuid(),
+                  position: z.int().min(0).max(19),
+                  native_id: z.string(),
+                }),
+              )
+              .max(20),
+          }),
+        )
+        .max(20),
+      mapping_coverage: mappingCoverage,
+    }),
+    taskResult.extend({
+      kind: z.literal("task_result"),
+    }),
+  ]),
 ]);
 /** Exact shape of a stored Journal observation. */
 export const journalEvent = z
@@ -98,6 +130,7 @@ export const journalEvent = z
         operation_id: z.string().optional(),
         run_id: z.string().nullish(),
         authentication: taskAuthentication.optional(),
+        request_context: z.object({ business_time: businessTime }).optional(),
         payload,
       })
       .refine(

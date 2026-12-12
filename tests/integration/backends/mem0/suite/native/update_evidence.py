@@ -7,7 +7,8 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from memscope import Collector, NativeWrite
+from memscope.capture.collector import Collector
+from memscope.capture.evidence.types import NativeWrite
 from qdrant_client.models import Record
 from replay.memory.store import Memory, connect_store, open_store
 

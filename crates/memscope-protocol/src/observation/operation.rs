@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 pub enum OperationName {
     /// Extract candidate memories from the inputs submitted to a model.
     Extract,
+    /// Execute a tool at the Target's original call boundary.
+    Tool,
 }
 
 /// Outcome observed at the operation boundary.
@@ -63,4 +65,19 @@ pub struct ExtractionInputs {
     pub recent_messages: CapturedText,
     /// Previously stored memories included by the backend in the request.
     pub existing_memories: CapturedText,
+}
+
+/// Input shapes for evidence captured at the original operation boundary.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum OperationInputs {
+    /// Inputs sent by the memory backend to its extraction model.
+    Extraction(ExtractionInputs),
+    /// Actual tool name and arguments selected at the call boundary.
+    Tool {
+        /// Name of the tool the application called.
+        tool_name: String,
+        /// Authorized arguments passed to the tool.
+        arguments: CapturedText,
+    },
 }

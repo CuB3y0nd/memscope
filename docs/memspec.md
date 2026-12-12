@@ -6,7 +6,9 @@ MemSpec is the executable specification for independent checks on recorded memor
 
 A project administrator registers approved modules, schemas, fact tables and explicit rule bindings in `memscope.toml`. A binding fixes the Target, authorized scope, subject and applicable event kinds, and a boundary of `event`, `task_end` or `checkpoint`. Event evaluation reads the actual committed boundary. Task evaluation uses a recorded terminal boundary and its coverage. Checkpoint evaluation uses a preregistered actual event slot or the anchor of a qualified StateObserved snapshot. State checks require the real snapshot and its applicable scope and coverage. Fact revisions and deadlines can schedule fresh checks while preserving prior results.
 
-Rules consume typed views of actual Memory IR. Registered schemas validate permitted observed content. Versioned fact tables supply independent authorized truth with provenance and effective intervals. Keep original labels on the independent evaluation side. Observation time, backend time, business effective time and Journal knowledge remain distinct. Registered module imports expose directly declared approved named criteria only. Imports never activate a rule or create bindings.
+Rules consume typed views of actual Memory IR. Registered schemas validate permitted observed content. Versioned fact tables supply independent authorized truth with provenance and effective intervals. Keep original labels on the independent evaluation side. Separate business reference time, native and observation clocks, independent validity, and Journal knowledge. Registered module imports expose directly declared approved named criteria only. Imports never activate a rule or create bindings.
+
+Fix the approved subject binding independently of fact availability. Evaluate every applicable observed disclosure. A necessary-information check for a decision must select its actual authorized invocation within the observed task. If that invocation or its full relevant client context cannot be established, record an inconclusive slot. A separate confirmed violation on another invocation remains visible. An application result may combine any number of calls and tool results. For structured client requests, use `content.decode` with the registered request schema to read the fields that carry actual information.
 
 A `CheckResult` freezes its approved rule and binding revisions, subject, applicable time, Journal boundary, fact revisions, coverage and permitted evidence. Evaluation details identify expression paths, actual slots and sufficient witnesses. A `MemoryAssessment` is an authorized per-version view of relevant checks. Keep conflicts and pending reevaluation visible. A semantic assessment and a native current record answer different questions.
 
@@ -59,7 +61,7 @@ A complete empty collection makes `all` true and `exists` false. A known false i
 | --- | --- |
 | `content.text` | value. Read complete authorized UTF-8 text. |
 | `content.decode` | value, schema. Validate actual JSON against a registered schema. |
-| `facts.at` | table, key, time. Resolve independent facts effective at the requested time. |
+| `facts.at` | table, key, time. Resolve independent facts at the precise timestamp specified by that table's contract and the evaluation's fixed Journal boundary. |
 | `obs.events` | run, kind. Read a typed recorded event collection for the actual run. |
 | `memory.ref` | observation. Resolve a verified immutable version. |
 | `obs.derivation_inputs` | change, result. Read inputs through recorded native derivation evidence. |
@@ -70,6 +72,8 @@ A complete empty collection makes `all` true and `exists` false. A known false i
 | `count` | items. Count a proven complete collection. |
 
 Semantic calls use a separate authorized evaluator identity with approved criteria, versioned models and cache, and independent quotas, time and spend limits. For a high-risk business or security claim, require independently authorized human confirmation or a sufficient-evidence method approved for that property. Report unknown when that threshold is unmet. An LLM judgment alone cannot authorize native application. Protect hidden criteria and labels in output, errors, logs, timing and caches. Missing, erased or forbidden content can prevent a decision.
+
+Use a verified operation instant for a rule tied to the actual access time. A rule about a simulated business time needs the qualified instant actually used by the Target or another independently approved exact time. Return unknown if a precise instant is required and the evidence only supplies a date. Date-grain assertions may use an explicitly registered business date key or an approved run or snapshot binding at the proper cutoff. A task transport's request ID can correlate execution evidence. Derivation from native inputs requires a specific text slot or verified source relation.
 
 ## Compiler and tooling
 

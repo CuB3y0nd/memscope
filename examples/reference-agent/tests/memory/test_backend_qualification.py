@@ -3,8 +3,7 @@
 from dataclasses import replace
 from types import SimpleNamespace
 
-from memscope import BackendProfile
-from replay.memory.qualification import qualify_backend
+from replay.memory.qualification import BackendProfile, qualify_backend
 from replay.memory.store import Memory
 
 

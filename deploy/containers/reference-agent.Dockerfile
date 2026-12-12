@@ -7,9 +7,8 @@ ENV UV_PYTHON_DOWNLOADS=never PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/opt/target U
 COPY python/sdk/ ./python/sdk/
 COPY examples/reference-agent/pyproject.toml examples/reference-agent/uv.lock ./examples/reference-agent/
 RUN uv sync --project examples/reference-agent --locked --no-dev --no-install-project --no-editable --no-cache
-COPY benchmarks/__init__.py ./benchmarks/
-COPY benchmarks/inputs/ ./benchmarks/inputs/
 COPY examples/reference-agent/run.py ./run.py
 COPY examples/reference-agent/model-profile.json ./model-profile.json
+COPY examples/reference-agent/memory-profile.json ./memory-profile.json
 COPY examples/reference-agent/replay/ ./replay/
 ENTRYPOINT ["/opt/target/.venv/bin/python", "run.py"]

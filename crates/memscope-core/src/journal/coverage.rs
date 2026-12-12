@@ -239,7 +239,7 @@ pub(crate) async fn run_coverage(
     backend: &str,
     execution: &str,
     run: &str,
-    session: &str,
+    session: Option<&str>,
     through: i64,
 ) -> Result<RunCaptureCoverage, Error> {
     let backend = read_run_source(connection, backend, run, session, through).await?;
@@ -255,7 +255,7 @@ async fn read_run_source(
     connection: &mut PgConnection,
     source: &str,
     run: &str,
-    session: &str,
+    session: Option<&str>,
     through: i64,
 ) -> Result<RunSourceCoverage, Error> {
     const DETAIL_LIMIT: u8 = 8;
@@ -265,7 +265,7 @@ async fn read_run_source(
         "WITH matching AS NOT MATERIALIZED (
             SELECT position, report, definite FROM journal_capture_gaps
             WHERE source_id = $1 AND report ->> 'run_id' = $2
-              AND report ->> 'session_id' = $3 AND position <= $4
+              AND (report ->> 'session_id') IS NOT DISTINCT FROM $3 AND position <= $4
          )
          SELECT position, report, EXISTS(SELECT 1 FROM matching WHERE definite)
          FROM matching ORDER BY position DESC LIMIT $5",

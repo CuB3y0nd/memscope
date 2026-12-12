@@ -1,18 +1,19 @@
 //! Scoped reads of the evidence captured for a task.
 
-use memscope_protocol::{CapturedText, JournalPosition, Observation, ObservationEvent};
+mod observations;
+
+use memscope_protocol::{BusinessTime, CapturedText, JournalPosition};
+use memscope_protocol::{MappingCoverage, OperationStatus};
 use memscope_protocol::{RunCaptureCoverage, TaskAuthentication, TaskOutcome, TaskOutput};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Row};
 
 use super::ContentSummary;
-use super::content::content_summaries;
 use crate::journal::coverage::run_coverage;
 use crate::journal::sources::authorize;
 use crate::{Error, Journal};
 
 const MAX_RECALL_SEARCHES: u8 = 5;
-const MAX_CONTEXT_REQUESTS: u8 = 8;
 
 /// The recorded evidence for one task within a registered source.
 #[derive(Serialize)]
@@ -21,14 +22,18 @@ pub struct RunEvidence {
     pub source_id: String,
     /// Stable task identity within the source.
     pub run_id: String,
-    /// Session in which the task ran.
-    pub session_id: String,
+    /// Actual session when an observation supplied it.
+    pub session_id: Option<String>,
     /// Task entry evidence, if delivered.
     pub start: Option<RunStart>,
     /// Most recent observed model requests in ascending Journal receipt order.
     pub contexts: Vec<RunContext>,
     /// Older observed model requests exist outside this result.
     pub contexts_truncated: bool,
+    /// Tool operations observed at their original dispatch boundary.
+    pub tools: Vec<RunToolCall>,
+    /// Older tool observations exist outside this result.
+    pub tools_truncated: bool,
     /// Captured task termination, if delivered.
     pub result: Option<RunResult>,
     /// Bounded backend search evidence in the exact task and session.
@@ -80,26 +85,62 @@ pub struct RunStart {
     /// Credential-free authentication evidence in the start event, when available.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub authentication: Option<TaskAuthentication>,
+    /// Actual business time supported by the authorized captured task input.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub business_time: Option<BusinessTime>,
 }
 
 /// Context evidence captured at the model client's request boundary.
 #[derive(Serialize)]
 pub struct RunContext {
-    /// Immutable event that captured the fragment.
+    /// Immutable event that captured the invocation.
     pub event_id: String,
     /// Actual model invocation identified by the Execution Hook.
     pub invocation_id: String,
-    /// Exact fragment, when available.
-    pub fragment: Option<String>,
-    /// Verified link to the original recall slot, when resolvable.
-    pub retrieval: Option<VerifiedRecall>,
+    /// Actual model, if visible at the client boundary.
+    pub model: Option<String>,
+    /// Authorized submitted request.
+    pub request: CapturedText,
+    /// Authorized visible response.
+    pub response: CapturedText,
+    /// Mapped request fragments and original recall slots.
+    pub memories: Vec<RunContextMemory>,
+    /// Extent of the local mapping, subject to evidence availability.
+    pub mapping_coverage: MappingCoverage,
     /// Separately stored context evidence owned by this event.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub contents: Vec<ContentSummary>,
 }
 
-/// A verified link to one slot in an observed retrieval.
+/// A request fragment with the sources resolved at the selected cut.
 #[derive(Serialize)]
+pub struct RunContextMemory {
+    /// Actual captured fragment.
+    pub injected: CapturedText,
+    /// Source claims in their original order. Unresolved positions are null.
+    pub sources: Vec<Option<VerifiedRecall>>,
+}
+
+/// One actual application tool invocation recorded during a task.
+#[derive(Serialize)]
+pub struct RunToolCall {
+    /// Immutable event that captured the invocation.
+    pub event_id: String,
+    /// Name of the dispatched tool.
+    pub tool_name: String,
+    /// Actual observed call outcome.
+    pub status: OperationStatus,
+    /// Captured call arguments.
+    pub arguments: CapturedText,
+    /// Captured call result.
+    pub output: CapturedText,
+    /// Separately stored result owned by this observation.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub contents: Vec<ContentSummary>,
+}
+
+/// A verified link to one slot in an observed retrieval.
+#[derive(Deserialize, Serialize)]
 pub struct VerifiedRecall {
     /// Registered Backend Adapter source that reported the retrieval.
     pub source_id: String,
@@ -118,9 +159,7 @@ pub struct RunResult {
     pub event_id: String,
     /// Observed termination at the task boundary.
     pub outcome: TaskOutcome,
-    /// Model identifier reported by the capture producer, when available.
-    pub model: Option<String>,
-    /// Structured output in the Target's vocabulary, when available.
+    /// JSON output in the Target's vocabulary, when available.
     pub output: Option<TaskOutput>,
     /// Separately stored output evidence owned by this event.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -164,19 +203,16 @@ impl Journal {
             .execute(&mut *snapshot)
             .await?;
         let requested_cut = requested_cut.map(JournalPosition::get);
-        // A binding supplies the session. An observation within the cut establishes visibility.
-        let (current, session_id): (i64, Option<String>) = sqlx::query_as(
-            "SELECT watermark.position, visible.session_id
+        // A later session claim must not change what was visible at an earlier cut.
+        let (current, visible, session_id): (i64, bool, Option<String>) = sqlx::query_as(
+            "SELECT watermark.position, COALESCE(visible.present, false), visible.session_id
                FROM journal_cursor watermark
                LEFT JOIN LATERAL (
-                   SELECT binding.session_id FROM run_bindings binding
-                    WHERE binding.run_id = $1
-                      AND EXISTS (
-                          SELECT 1 FROM journal_events observed
-                           WHERE observed.run_id = binding.run_id
-                             AND observed.source_id IN ($3, $4)
-                             AND observed.position <= COALESCE($2, watermark.position)
-                      )
+                   SELECT true AS present, observed.session_id FROM journal_events observed
+                    WHERE observed.run_id = $1 AND observed.source_id IN ($3, $4)
+                      AND observed.position <= COALESCE($2, watermark.position)
+                    ORDER BY (observed.session_id IS NULL), observed.position
+                    LIMIT 1
                ) visible ON TRUE",
         )
         .bind(id)
@@ -189,49 +225,18 @@ impl Journal {
         if through > current {
             return Err(Error::InvalidEvidenceRequest);
         }
-        let session_id = session_id.ok_or(Error::NotFound)?;
+        if !visible {
+            return Err(Error::NotFound);
+        }
         let coverage = run_coverage(
             &mut snapshot,
             &self.sources.backend.id,
             source,
             id,
-            &session_id,
+            session_id.as_deref(),
             through,
         )
         .await?;
-        // The view verifies the relationship against retained evidence. Bound both linked records here.
-        let rows = sqlx::query(
-            r"WITH run_events AS (
-                  SELECT source_id, event_id, position, observation FROM journal_events
-                   WHERE source_id = $1 AND run_id = $2 AND position <= $3
-                     AND observation #>> '{payload,kind}' IN ('task_started', 'task_result')
-                  UNION ALL
-                  (SELECT source_id, event_id, position, observation FROM journal_events
-                   WHERE source_id = $1 AND run_id = $2 AND position <= $3
-                     AND observation #>> '{payload,kind}' = 'context_use'
-                   ORDER BY position DESC LIMIT $4)
-              )
-              SELECT e.observation,
-                     recall.retrieval_source_id, recall.retrieval_event_id,
-                     recall.recall_position, known_write.version_id
-                FROM run_events e
-                LEFT JOIN verified_context_recalls recall
-                  ON recall.source_id = e.source_id
-                 AND recall.context_event_id = e.event_id
-                 AND recall.retrieval_position <= $3
-                LEFT JOIN memory_versions known_write
-                  ON known_write.source_id = recall.retrieval_source_id
-                 AND known_write.version_id = recall.version_id
-                 AND known_write.position <= $3
-               ORDER BY e.position DESC",
-        )
-        .bind(source)
-        .bind(id)
-        .bind(through)
-        .bind(i64::from(MAX_CONTEXT_REQUESTS) + 1)
-        .fetch_all(&mut *snapshot)
-        .await?;
-
         let mut evidence = RunEvidence {
             source_id: source.to_owned(),
             run_id: id.to_owned(),
@@ -239,76 +244,18 @@ impl Journal {
             start: None,
             contexts: Vec::new(),
             contexts_truncated: false,
+            tools: Vec::new(),
+            tools_truncated: false,
             result: None,
             recalls: RunRecalls::default(),
             coverage,
         };
-        for row in rows {
-            let Observation {
-                event_id,
-                payload,
-                authentication,
-                ..
-            } = serde_json::from_value(row.try_get("observation")?)?;
-            match payload {
-                ObservationEvent::TaskStarted { input, .. } => {
-                    evidence.start = Some(RunStart {
-                        event_id,
-                        input,
-                        authentication,
-                    });
-                }
-                ObservationEvent::ContextUse {
-                    invocation_id,
-                    fragment,
-                    ..
-                } => {
-                    if evidence.contexts.len() == usize::from(MAX_CONTEXT_REQUESTS) {
-                        evidence.contexts_truncated = true;
-                        continue;
-                    }
-                    let retrieval_source: Option<String> = row.try_get("retrieval_source_id")?;
-                    let retrieval = if let Some(source_id) = retrieval_source {
-                        Some(VerifiedRecall {
-                            source_id,
-                            event_id: row.try_get("retrieval_event_id")?,
-                            position: row.try_get("recall_position")?,
-                            version_id: row.try_get("version_id")?,
-                        })
-                    } else {
-                        None
-                    };
-                    evidence.contexts.push(RunContext {
-                        contents: content_summaries(&mut *snapshot, source, &event_id).await?,
-                        event_id,
-                        invocation_id,
-                        fragment,
-                        retrieval,
-                    });
-                }
-                ObservationEvent::TaskResult {
-                    outcome,
-                    model,
-                    output,
-                    ..
-                } => {
-                    evidence.result = Some(RunResult {
-                        contents: content_summaries(&mut *snapshot, source, &event_id).await?,
-                        event_id,
-                        outcome,
-                        model,
-                        output,
-                    });
-                }
-                _ => {}
-            }
-        }
-        evidence.contexts.reverse();
+        evidence.read_observations(&mut snapshot, through).await?;
         evidence.recalls = read_run_recalls(
             &mut snapshot,
             &self.sources.backend.id,
             id,
-            &evidence.session_id,
+            evidence.session_id.as_deref(),
             through,
         )
         .await?;
@@ -322,7 +269,7 @@ async fn read_run_recalls(
     snapshot: &mut PgConnection,
     source: &str,
     run: &str,
-    session: &str,
+    session: Option<&str>,
     through: i64,
 ) -> Result<RunRecalls, Error> {
     let rows = sqlx::query(
@@ -336,7 +283,7 @@ async fn read_run_recalls(
                           hit), '[]') AS hits
             FROM (
                 SELECT event_id, observation, position FROM journal_events
-                 WHERE source_id = $1 AND run_id = $2 AND observation ->> 'session_id' = $3
+                 WHERE source_id = $1 AND run_id = $2 AND session_id IS NOT DISTINCT FROM $3
                    AND observation #>> '{payload,kind}' = 'retrieval' AND position <= $4
                  ORDER BY position DESC LIMIT $5
             ) recall

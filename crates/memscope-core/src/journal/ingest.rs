@@ -118,8 +118,7 @@ pub(crate) async fn append_observations(
             Some((_, false)) => return Err(Error::Conflict),
             None => {
                 coverage::check_observation(&mut transaction, source_id, &event).await?;
-                if let Some(run) = &event.run_id {
-                    let session = event.session_id.as_deref().ok_or(Error::InvalidBatch)?;
+                if let (Some(run), Some(session)) = (&event.run_id, event.session_id.as_deref()) {
                     bind_run(&mut transaction, run, session).await?;
                 }
                 position += 1;

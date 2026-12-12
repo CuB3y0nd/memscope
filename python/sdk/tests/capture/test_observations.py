@@ -6,13 +6,19 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
 
-from memscope import Collector, RecallHit, TaskAuthentication, TaskCapture
+from memscope.capture.collector import Collector
+from memscope.capture.evidence.authentication import TaskAuthentication
+from memscope.capture.evidence.types import RecallHit
+from memscope.capture.task import TaskEvidence
+from memscope.configuration import ExecutionSource, Source
+
+_EXECUTION = ExecutionSource(Source("execution", ""), True, True, True)
 
 
 class ObservationTests(unittest.TestCase):
     """Exercise observation capture and its input bounds."""
 
-    def test_task_start_omits_oversized_utf8_input_in_full(self) -> None:
+    def test_task_start_marks_oversized_utf8_input_partial(self) -> None:
         """Keep complete bounded input distinct from omitted or unavailable text."""
         batches: list[bytes] = []
 
@@ -23,8 +29,8 @@ class ObservationTests(unittest.TestCase):
         collector = Collector(send)
         try:
             for value in ("é" * 2048, "é" * 2049, None, "\0", ""):
-                task = TaskCapture(collector, "session")
-                self.assertIsNotNone(task.record_start(value))
+                task = TaskEvidence(collector, _EXECUTION, "session")
+                self.assertIsNotNone(task.start(value, None, None))
         finally:
             self.assertTrue(collector.close())
         evidence = [
@@ -35,7 +41,7 @@ class ObservationTests(unittest.TestCase):
             evidence,
             [
                 {"status": "available", "text": "é" * 2048},
-                {"status": "not_captured"},
+                {"status": "truncated", "text": "é" * 2048},
                 {"status": "not_captured"},
                 {"status": "unavailable"},
                 {"status": "available", "text": ""},
@@ -63,8 +69,8 @@ class ObservationTests(unittest.TestCase):
                 caller = TaskAuthentication(
                     "local-entry", subject, "unix_peer_credentials"
                 )
-                TaskCapture(collector, "session").record_start(
-                    "Question", authentication=caller
+                TaskEvidence(collector, _EXECUTION, "session").start(
+                    "Question", caller, None
                 )
         finally:
             self.assertTrue(collector.close())
@@ -145,7 +151,7 @@ class ObservationTests(unittest.TestCase):
             self.assertIsNotNone(collector.record_recall("query", []))
             self.assertIsNotNone(collector.record_recall("query", [hit] * 20))
             self.assertIsNone(collector.record_recall("query", [hit] * 21))
-            self.assertIsNone(
+            self.assertIsNotNone(
                 collector.record_recall(
                     "query",
                     [hit],
@@ -174,8 +180,8 @@ class ObservationTests(unittest.TestCase):
                 int(gap["first_sequence"]), int(gap["last_sequence"]) + 1
             )
         }
-        self.assertEqual(recalls, [[], [hit] * 20])
-        self.assertEqual(missing, {2, 3, 4, 5})
+        self.assertEqual(recalls, [[], [hit] * 20, [hit]])
+        self.assertEqual(missing, {2, 4, 5})
 
     def test_task_capture_binds_model_evidence_and_preserves_missing_origin(
         self,
@@ -189,14 +195,12 @@ class ObservationTests(unittest.TestCase):
 
         collector = Collector(send)
         try:
-            capture = TaskCapture(collector, "session")
+            capture = TaskEvidence(collector, _EXECUTION, "session")
             self.assertIsNotNone(
-                capture.record_context("actual submitted fragment")
+                capture.context("model", "actual submitted fragment", None, [])
             )
             self.assertIsNotNone(
-                capture.record_result(
-                    "completed", model="model", output={"answer": "observed"}
-                )
+                capture.result("completed", {"answer": "observed"})
             )
         finally:
             self.assertTrue(collector.close())
@@ -206,9 +210,10 @@ class ObservationTests(unittest.TestCase):
         self.assertEqual(context["run_id"], output["run_id"])
         self.assertEqual(output["payload"]["outcome"], "completed")
         self.assertEqual(
-            context["payload"]["fragment"], "actual submitted fragment"
+            context["payload"]["request"],
+            {"status": "available", "text": "actual submitted fragment"},
         )
-        self.assertIsNone(context["payload"]["retrieval"])
+        self.assertEqual(context["payload"]["memories"], [])
 
     def test_task_capture_keeps_boundaries_when_optional_content_is_invalid(
         self,
@@ -222,24 +227,24 @@ class ObservationTests(unittest.TestCase):
 
         collector = Collector(send)
         try:
-            capture = TaskCapture(collector, "session")
-            self.assertIsNotNone(capture.record_context(""))
-            self.assertIsNotNone(capture.record_context("\ud800"))
+            capture = TaskEvidence(collector, _EXECUTION, "session")
+            self.assertIsNotNone(capture.context(None, "", None, []))
+            self.assertIsNotNone(capture.context(None, "\ud800", None, []))
             self.assertIsNotNone(
-                capture.record_result(
-                    "completed",
-                    model="m" * 129,
-                    output={"answer": float("nan")},
-                )
+                capture.result("completed", {"answer": float("nan")})
             )
         finally:
             self.assertTrue(collector.close())
 
-        events = [json.loads(body)["events"][0] for body in batches]
+        events = [
+            event for body in batches for event in json.loads(body)["events"]
+        ]
         payloads = {
             event["payload"]["kind"]: event["payload"] for event in events
         }
-        self.assertIsNone(payloads["context_use"]["fragment"])
+        self.assertEqual(
+            payloads["context_use"]["request"], {"status": "unavailable"}
+        )
         self.assertTrue(
             all(item["run_id"] == capture.run_id for item in events)
         )
@@ -248,13 +253,10 @@ class ObservationTests(unittest.TestCase):
             {
                 "kind": "task_result",
                 "outcome": "completed",
-                "model": None,
                 "output": None,
             },
         )
-        self.assertTrue(
-            all(not json.loads(body).get("gaps") for body in batches)
-        )
+        self.assertTrue(any(json.loads(body).get("gaps") for body in batches))
 
     def test_write_retains_known_time_when_other_time_is_unavailable(
         self,

@@ -1,8 +1,14 @@
-"""Validate scalar evidence fields before enqueueing."""
+"""Validate observed fields against the Journal admission limits."""
 
 import re
 import uuid
 from datetime import datetime
+from typing import TypeGuard
+
+MAX_NATIVE_ID_BYTES = 128
+MAX_MEMORY_TEXT_BYTES = 8192
+MAX_RECALL_QUERY_BYTES = 4096
+MAX_RECALL_HITS = 20
 
 _TIMESTAMP = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
@@ -29,7 +35,7 @@ def native_timestamp(value: object) -> str | None:
     return value
 
 
-def bounded_text(value: str, limit: int) -> bool:
+def bounded_text(value: object, limit: int) -> TypeGuard[str]:
     """Check a nonempty, NUL-free string against the UTF-8 byte limit.
 
     Invalid or unencodable text returns False so the caller can report a gap.
@@ -47,7 +53,7 @@ def bounded_text(value: str, limit: int) -> bool:
         return False
 
 
-def event_id(value: str) -> bool:
+def event_id(value: object) -> TypeGuard[str]:
     """Check the canonical spelling of a source-local UUID."""
     if type(value) is not str or len(value) != 36:
         return False

@@ -1,8 +1,10 @@
 """History and task data supplied to a benchmark Target."""
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import groupby
 
 _ENGLISH_MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 _HALUMEM_TIME = re.compile(
@@ -124,3 +126,27 @@ def source_datetime(value: str) -> datetime:
     except ValueError as error:
         raise ValueError("Unsupported source timestamp") from error
     raise ValueError("Unsupported source timestamp")
+
+
+def ingestion_batches(
+    session: Session,
+) -> Iterator[tuple[str | None, tuple[Message, ...]]]:
+    """Keep consecutive original messages together at their reference date.
+
+    Prefer a message's own source time. A missing message timestamp may use
+    its actual session date. Preserve unknown session time, source order,
+    and date precision.
+    """
+    session_date = (
+        source_datetime(session.original_time).date().isoformat()
+        if session.original_time is not None
+        else None
+    )
+
+    def reference_date(message: Message) -> str | None:
+        if message.original_time is None:
+            return session_date
+        return source_datetime(message.original_time).date().isoformat()
+
+    for day, group in groupby(session.messages, key=reference_date):
+        yield day, tuple(group)

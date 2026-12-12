@@ -6,7 +6,7 @@ import os
 import sys
 from pathlib import Path
 
-from journal_evidence import journal_reader, optional_run, save_journal
+from journal_evidence import journal_reader, save_journal
 
 
 def main() -> None:
@@ -30,7 +30,7 @@ def main() -> None:
     execution = capture["execution"]["id"]
     get = journal_reader(args.port, os.environ["MEMSCOPE_READ_TOKEN"])
 
-    run = None
+    run_id = None
     try:
         trace = json.loads(args.trace.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -47,9 +47,9 @@ def main() -> None:
             execution,
         ):
             parser.error("Trace registration differs from the active replay")
-        run = optional_run(get, f"runs/{execution}/{trace['run_id']}")
+        run_id = trace.get("run_id")
     try:
-        save_journal(get, backend, execution, run, args.output)
+        save_journal(get, backend, execution, run_id, args.output)
     except FileExistsError:
         parser.error("Journal output already exists. Choose a new file.")
 

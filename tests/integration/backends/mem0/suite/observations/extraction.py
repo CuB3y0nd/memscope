@@ -5,15 +5,17 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Literal, cast
 
 from httpx import Client, Response
-from memscope import Collector
 from replay.ingestion import ingest
 from replay.memory.store import Memory
+from replay.protocol import IngestRequest, Message
 
 from benchmarks.evaluators.extraction import extraction_count
 from benchmarks.inputs.json_fields import items, record, text
-from benchmarks.inputs.schema import History, TaskInput
+from benchmarks.inputs.schema import History, TaskInput, source_datetime
+from suite.observations.observer import Captured, observe_native
 
 
 @dataclass(frozen=True)
@@ -99,7 +101,6 @@ def observe_extraction_responses(
 
 def probe_extraction(
     store: Memory,
-    collection: str,
     history: History,
     task: TaskInput,
     model_digests: dict[str, str],
@@ -110,51 +111,71 @@ def probe_extraction(
     expected_sessions = [session.session_id for session in history.sessions]
     writes: dict[str, dict[str, str]] = {}
     dropped = 0
-
-    def receive(batch: bytes) -> bool:
-        nonlocal dropped
-        packet = record(json.loads(batch))
-        for row in items(packet["events"]):
-            event = record(row)
-            payload = record(event["payload"])
-            if payload["kind"] == "mutation":
-                session_writes = writes.setdefault(
-                    text(event["session_id"]), {}
-                )
-                session_writes[text(payload["native_id"])] = text(
-                    payload["text"]
-                )
-        for report in map(record, items(packet.get("gaps", []))):
-            dropped += (
-                int(text(report["last_sequence"]))
-                - int(text(report["first_sequence"]))
-                + 1
-            )
-        return True
-
+    captured = Captured()
     with report.open("x", encoding="utf-8") as output:
-        collector = Collector(receive)
         try:
-            for session in history.sessions:
-                evidence: dict[str, object] = {
-                    "session_id": session.session_id,
-                    "responses": [],
-                }
-                sessions.append(evidence)
-                one_session = replace(history, sessions=(session,))
-                with observe_extraction_responses(store) as responses:
-                    try:
-                        _, added = ingest(
-                            store, collection, one_session, collector
+            with observe_native(store) as captured:
+                for index, session in enumerate(history.sessions):
+                    evidence: dict[str, object] = {
+                        "session_id": session.session_id,
+                        "responses": [],
+                    }
+                    sessions.append(evidence)
+                    reference_date = (
+                        source_datetime(session.original_time).date()
+                        if session.original_time
+                        else None
+                    )
+                    messages = []
+                    for message in session.messages:
+                        role = message.original_role
+                        if role != "user" and role != "assistant":
+                            raise ValueError(
+                                "Unsupported role in native extraction control"
+                            )
+                        messages.append(
+                            Message(
+                                cast("Literal['user', 'assistant']", role),
+                                message.content,
+                                message.original_time,
+                                message.speaker,
+                            )
                         )
-                    finally:
-                        evidence["responses"] = [
-                            {"content": response.content, **response.summary()}
-                            for response in responses
-                        ]
-                evidence["native_results"] = added
+                    request = IngestRequest(
+                        f"native-probe-{index}",
+                        history.history_id,
+                        session.session_id,
+                        reference_date,
+                        tuple(messages),
+                    )
+                    with observe_extraction_responses(store) as responses:
+                        try:
+                            evidence["native_results"] = ingest(store, request)
+                        finally:
+                            evidence["responses"] = [
+                                {
+                                    "content": response.content,
+                                    **response.summary(),
+                                }
+                                for response in responses
+                            ]
         finally:
-            drained = collector.close()
+            drained = captured.drained
+            for event in captured.observations:
+                payload = record(event["payload"])
+                if payload["kind"] == "mutation":
+                    session_writes = writes.setdefault(
+                        text(event["session_id"]), {}
+                    )
+                    session_writes[text(payload["native_id"])] = text(
+                        payload["text"]
+                    )
+            for gap in captured.gaps:
+                dropped += (
+                    int(text(gap["last_sequence"]))
+                    - int(text(gap["first_sequence"]))
+                    + 1
+                )
             for evidence in sessions:
                 evidence["confirmed_writes"] = dict(
                     writes.get(text(evidence["session_id"]), {})

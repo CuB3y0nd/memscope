@@ -1,0 +1,566 @@
+"""Verify the integration seam through existing application calls."""
+
+import json
+from collections.abc import Iterator
+from contextlib import closing
+from importlib.metadata import version
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+import pytest
+from memscope import MemScope, Origin
+
+if TYPE_CHECKING:
+    from replay.memory.store import Memory
+
+
+@pytest.fixture
+def recorded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Iterator[tuple[MemScope, list[dict[str, object]]]]:
+    """Install separate deployment credentials and a deterministic HTTP sink."""
+    configuration = tmp_path / "memscope-sdk.toml"
+    configuration.write_text(
+        "version = 1\n"
+        'journal_url = "http://127.0.0.1:5700"\n'
+        'target = "qualified-target"\n'
+        "[execution]\n"
+        'id = "execution"\n'
+        'token_env = "TEST_EXECUTION"\n'
+        "capture_input = true\n"
+        "capture_output = true\n"
+        "capture_request = true\n"
+        "[backends.memory]\n"
+        'id = "backend"\n'
+        'token_env = "TEST_BACKEND"\n'
+        'adapter = "mem0"\n'
+        'version = "2.2.1"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MEMSCOPE_CONFIG", str(configuration))
+    monkeypatch.setenv("TEST_EXECUTION", "e" * 30)
+    monkeypatch.setenv("TEST_BACKEND", "m" * 30)
+    events: list[dict[str, object]] = []
+
+    def sink(origin: str, token: str) -> object:
+        assert origin == "http://127.0.0.1:5700"
+        assert token in {"e" * 30, "m" * 30}
+
+        def send(body: bytes) -> bool:
+            events.extend(
+                cast("list[dict[str, object]]", json.loads(body)["events"])
+            )
+            return True
+
+        return send
+
+    monkeypatch.setattr("memscope.client.http_delivery", sink)
+    sdk = MemScope()
+    yield sdk, events
+    assert sdk.finish()["execution"] is not None
+
+
+def test_real_task_return_and_unknown_session(
+    recorded: tuple[MemScope, list[dict[str, object]]],
+) -> None:
+    """Capture the true entry and result without inventing a session."""
+    sdk, events = recorded
+
+    @sdk.task
+    def handle(request: str) -> str:
+        return request
+
+    assert handle("materialized") == "materialized"
+    sdk.finish()
+    assert [event["session_id"] for event in events] == [None, None]
+    assert [event["payload"] for event in events] == [
+        {"kind": "task_started", "input": {"status": "not_captured"}},
+        {
+            "kind": "task_result",
+            "outcome": "completed",
+            "output": "materialized",
+        },
+    ]
+    assert events[0]["run_id"] == events[1]["run_id"]
+
+
+def test_model_wraps_instance_once_and_captures_actual_requests(
+    recorded: tuple[MemScope, list[dict[str, object]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pair each actual native request with its return under one Task Scope."""
+    for proxy in ("ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY"):
+        monkeypatch.delenv(proxy, raising=False)
+        monkeypatch.delenv(proxy.lower(), raising=False)
+
+    from httpx import MockTransport, Request, Response
+    from ollama import Client
+
+    sdk, events = recorded
+    requests: list[object] = []
+
+    def send(request: Request) -> Response:
+        requests.append(json.loads(request.content))
+        return Response(
+            200,
+            json={
+                "model": "test",
+                "message": {
+                    "role": "assistant",
+                    "content": "Observed response",
+                    "thinking": "private reasoning",
+                },
+                "done": True,
+            },
+        )
+
+    with Client(
+        "http://127.0.0.1:11434", transport=MockTransport(send)
+    ) as client:
+        assert sdk.instrument(client) is client
+        assert sdk.instrument(client) is client
+        competing = MemScope()
+        assert competing.instrument(client) is client
+        assert competing.source_of(client) is None
+        competing.finish()
+        with sdk.task(input="question", session_id="actual-session") as scope:
+            for prompt in ("first", "second"):
+                reply = client.chat(
+                    "test", [{"role": "user", "content": prompt}]
+                )
+                assert reply.message.thinking == "private reasoning"
+                assert reply.message.content == "Observed response"
+            client.chat(
+                "test",
+                [
+                    {
+                        "role": "assistant",
+                        "content": "earlier answer",
+                        "thinking": "private earlier reasoning",
+                    }
+                ],
+            )
+            scope.record_result("actual task result")
+    sdk.finish()
+    assert len(requests) == 3
+    first, second, withheld = [
+        cast("dict[str, object]", event["payload"])
+        for event in events
+        if cast("dict[str, object]", event["payload"])["kind"] == "context_use"
+    ]
+    assert first["invocation_id"] != second["invocation_id"]
+    for payload, request in zip((first, second), requests[:2], strict=True):
+        captured_request = cast("dict[str, str]", payload["request"])
+        response = cast("dict[str, str]", payload["response"])
+        assert json.loads(captured_request["text"]) == request
+        assert json.loads(response["text"]) == {"content": "Observed response"}
+        assert payload["memories"] == []
+        assert payload["mapping_coverage"] == "unknown"
+    assert "private earlier reasoning" in json.dumps(requests[2])
+    assert withheld["request"] == {"status": "not_captured"}
+    assert events[-1]["payload"] == {
+        "kind": "task_result",
+        "outcome": "completed",
+        "output": "actual task result",
+    }
+
+
+def test_nested_async_task_propagates_cancellation(
+    recorded: tuple[MemScope, list[dict[str, object]]],
+) -> None:
+    """Preserve the original cancellation and record the actual root once."""
+    import asyncio
+
+    sdk, events = recorded
+    original = asyncio.CancelledError("original cancellation")
+
+    @sdk.task
+    async def nested() -> None:
+        raise original
+
+    @sdk.task
+    async def outer() -> None:
+        await nested()
+
+    with pytest.raises(asyncio.CancelledError) as raised:
+        asyncio.run(outer())
+    assert raised.value is original
+    sdk.finish()
+    assert [event["payload"] for event in events] == [
+        {"kind": "task_started", "input": {"status": "not_captured"}},
+        {"kind": "task_result", "outcome": "cancelled", "output": None},
+    ]
+
+
+def test_task_cites_only_the_business_date_actually_captured(
+    recorded: tuple[MemScope, list[dict[str, object]]],
+) -> None:
+    """Use the authorized actual request as basis and omit a different date."""
+    from memscope import BusinessTime
+
+    sdk, events = recorded
+    for actual in ("2024-02-29", "2024-03-01"):
+        with sdk.task(
+            input={"reference_date": actual, "question": "What is today?"},
+            session_id="application-session",
+            business_time=BusinessTime(basis="task_input", date="2024-02-29"),
+        ):
+            pass
+    sdk.finish()
+    assert events[0]["request_context"] == {
+        "business_time": {
+            "date": "2024-02-29",
+            "basis": {
+                "source_id": "execution",
+                "event_id": events[0]["event_id"],
+            },
+        }
+    }
+    assert "request_context" not in events[2]
+
+
+def test_one_explicit_boundary_can_be_reused_inside_and_across_tasks(
+    recorded: tuple[MemScope, list[dict[str, object]]],
+) -> None:
+    """Keep a separate owner token for each actual root and nested entry."""
+    import asyncio
+
+    sdk, events = recorded
+    boundary = sdk.task(session_id="session")
+
+    async def exercise() -> None:
+        ready = asyncio.Event()
+        entered: list[str] = []
+
+        async def call(output: str) -> None:
+            with boundary as scope:
+                assert scope.run_id is not None
+                entered.append(scope.run_id)
+                with boundary as nested:
+                    assert nested is scope
+                if len(entered) == 2:
+                    ready.set()
+                await asyncio.wait_for(ready.wait(), 1)
+                scope.record_result(output)
+
+        await asyncio.gather(call("left"), call("right"))
+        assert len(set(entered)) == 2
+
+    asyncio.run(exercise())
+    sdk.finish()
+    assert len({event["run_id"] for event in events}) == 2
+    assert {event["run_id"] for event in events[:2]} == {
+        event["run_id"] for event in events[2:]
+    }
+    assert {
+        json.dumps(event["payload"], sort_keys=True) for event in events[2:]
+    } == {
+        json.dumps(
+            {"kind": "task_result", "outcome": "completed", "output": output},
+            sort_keys=True,
+        )
+        for output in ("left", "right")
+    }
+
+
+def test_lazy_return_keeps_original_result_and_never_runs_the_output_selector(
+    recorded: tuple[MemScope, list[dict[str, object]]],
+) -> None:
+    """Avoid claiming an application completed before its lazy result was used."""
+    sdk, events = recorded
+    produced: list[str] = []
+    selection: list[object] = []
+
+    def generate() -> Iterator[str]:
+        produced.append("value")
+        yield produced[-1]
+
+    original = generate()
+
+    def output(result: object) -> object:
+        selection.append(result)
+        raise AssertionError("SDK tried to read a lazy output")
+
+    @sdk.task(output=output)
+    def task() -> Iterator[str]:
+        return original
+
+    assert task() is original
+    assert produced == []
+    assert selection == []
+    sdk.finish()
+    assert [event["payload"] for event in events] == [
+        {"kind": "task_started", "input": {"status": "not_captured"}}
+    ]
+    assert list(original) == ["value"]
+
+
+@pytest.fixture
+def native_memory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator["Memory"]:
+    """Open real Mem0 and local Qdrant with deterministic offline embeddings."""
+    for proxy in ("ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY"):
+        monkeypatch.delenv(proxy, raising=False)
+        monkeypatch.delenv(proxy.lower(), raising=False)
+    monkeypatch.setenv("MEM0_TELEMETRY", "false")
+    monkeypatch.setenv("MEM0_DIR", str(tmp_path / "mem0"))
+
+    from mem0.embeddings.ollama import OllamaEmbedding  # type: ignore[import-untyped]
+    from qdrant_client import QdrantClient
+    from replay.memory.store import connect_store
+
+    monkeypatch.setattr(OllamaEmbedding, "_ensure_model_exists", lambda _: None)
+    with (
+        closing(QdrantClient(":memory:")) as qdrant,
+        closing(
+            connect_store(
+                tmp_path / "history.sqlite",
+                "http://127.0.0.1:1",
+                1,
+                "sdk-control",
+                qdrant=qdrant,
+            )
+        ) as store,
+    ):
+        monkeypatch.setattr(
+            store.embedding_model,
+            "embed",
+            lambda *args, **kwargs: [0.05] * 1024,
+        )
+        yield store
+
+
+@pytest.mark.parametrize("distribution", ["mem0ai", "qdrant-client"])
+def test_unqualified_distribution_keeps_backend_uninstrumented(
+    distribution: str,
+    native_memory: "Memory",
+    recorded: tuple[MemScope, list[dict[str, object]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A configured binding cannot declare a different release qualified."""
+    sdk, events = recorded
+    native_add = native_memory.add
+
+    def installed_version(name: str) -> str:
+        return "0.0" if name == distribution else version(name)
+
+    monkeypatch.setattr(
+        "memscope.instrumentation.instances.version", installed_version
+    )
+
+    assert sdk.instrument(native_memory) is native_memory
+    assert sdk.source_of(native_memory) is None
+    assert sdk.issues
+    assert native_memory.add == native_add
+    result = native_memory.add("real write", user_id="test-user", infer=False)
+    assert result["results"][0]["memory"] == "real write"
+    sdk.finish()
+    assert not events
+
+
+def test_recall_preserves_the_native_order_without_inferred_versions(
+    native_memory: "Memory",
+    recorded: tuple[MemScope, list[dict[str, object]]],
+) -> None:
+    """Keep the recall and confirmed writes as separate observations."""
+    sdk, events = recorded
+    sdk.instrument(native_memory)
+    assert sdk.source_of(native_memory) == "backend", sdk.issues
+
+    first = native_memory.add("first memory", user_id="test-user", infer=False)
+    second = native_memory.add(
+        "second memory", user_id="test-user", infer=False
+    )
+    first_id = first["results"][0]["id"]
+    second_id = second["results"][0]["id"]
+    result = native_memory.search(
+        "memory", filters={"user_id": "test-user"}, threshold=0
+    )
+    native_hits = [
+        {
+            "native_id": hit["id"],
+            "text": hit["memory"],
+            "mutation_event_id": None,
+        }
+        for hit in result["results"]
+    ]
+    assert {hit["native_id"] for hit in native_hits} == {first_id, second_id}
+
+    sdk.finish()
+    observations = [
+        cast("dict[str, object]", event["payload"]) for event in events
+    ]
+    writes = {
+        payload["native_id"]: payload["text"]
+        for payload in observations
+        if payload["kind"] == "mutation"
+    }
+    assert writes == {first_id: "first memory", second_id: "second memory"}
+    [recall] = [
+        payload for payload in observations if payload["kind"] == "retrieval"
+    ]
+    assert recall["hits"] == native_hits
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "unchanged",
+        "reorder_before",
+        "reorder_after",
+        "edit_after",
+        "edit_in_transport",
+    ],
+)
+def test_context_origin_requires_the_original_native_slot(
+    change: str,
+    native_memory: "Memory",
+    recorded: tuple[MemScope, list[dict[str, object]]],
+) -> None:
+    """Keep the actual model request when a recall result changes in place."""
+    from httpx import MockTransport, Request, Response
+    from ollama import Client
+
+    sdk, events = recorded
+    requests: list[object] = []
+    hits: list[dict[str, object]] = []
+
+    def send(request: Request) -> Response:
+        requests.append(json.loads(request.content))
+        if change == "edit_in_transport":
+            hits[0]["memory"] = "changed after the request was serialized"
+        return Response(
+            200,
+            json={
+                "model": "test",
+                "message": {"role": "assistant", "content": "answer"},
+                "done": True,
+            },
+        )
+
+    with Client("http://127.0.0.1:1", transport=MockTransport(send)) as client:
+        memory, model = sdk.instrument(native_memory, client)
+        for text in ("first memory", "second memory"):
+            memory.add(text, user_id="test-user", infer=False)
+        with sdk.task(session_id="actual-session"):
+            result = memory.search(
+                "memory", filters={"user_id": "test-user"}, threshold=0
+            )
+            hits = result["results"]
+            original_ids = [hit["id"] for hit in hits]
+            assert len(original_ids) == 2
+            if change == "reorder_before":
+                hits.reverse()
+            fragment = f"Summary of {hits[0]['memory']}"
+            messages = [{"role": "user", "content": fragment}]
+            origin: Origin = {
+                "message_index": 0,
+                "span": (0, len(fragment)),
+                "sources": [(result, 0)],
+            }
+            with sdk.context(messages, origins=[origin]):
+                if change == "reorder_after":
+                    hits.reverse()
+                if change == "edit_after":
+                    hits[0]["memory"] = "different materialized text"
+                assert model.chat("test", messages).message.content == "answer"
+
+    sdk.finish()
+    observations = [
+        (event["event_id"], cast("dict[str, object]", event["payload"]))
+        for event in events
+    ]
+    [(recall_id, recall)] = [
+        pair for pair in observations if pair[1]["kind"] == "retrieval"
+    ]
+    [context] = [
+        payload
+        for _, payload in observations
+        if payload["kind"] == "context_use"
+    ]
+    assert [
+        hit["native_id"]
+        for hit in cast("list[dict[str, object]]", recall["hits"])
+    ] == original_ids
+    assert len(requests) == 1
+    actual = cast("dict[str, str]", context["request"])
+    assert json.loads(actual["text"]) == requests[0]
+    if change in {"unchanged", "edit_in_transport"}:
+        assert context["memories"] == [
+            {
+                "injected": {"status": "available", "text": fragment},
+                "sources": [
+                    {
+                        "source_id": "backend",
+                        "event_id": recall_id,
+                        "position": 0,
+                        "native_id": original_ids[0],
+                    }
+                ],
+            }
+        ]
+    else:
+        assert context["memories"] == []
+        assert context["mapping_coverage"] == "unknown"
+
+
+def test_shared_provider_does_not_publish_native_extraction_as_model_context(
+    recorded: tuple[MemScope, list[dict[str, object]]],
+    native_memory: "Memory",
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exercise both observer roles when Mem0 and the application share a client."""
+    for proxy in ("ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY"):
+        monkeypatch.delenv(proxy, raising=False)
+        monkeypatch.delenv(proxy.lower(), raising=False)
+    from httpx import MockTransport, Request, Response
+    from ollama import Client
+
+    sdk, events = recorded
+    requests: list[object] = []
+
+    def send(request: Request) -> Response:
+        requests.append(json.loads(request.content))
+        return Response(
+            200,
+            json={
+                "model": "test",
+                "message": {
+                    "role": "assistant",
+                    "content": '{"memory": []}'
+                    if len(requests) == 1
+                    else "answer",
+                },
+                "done": True,
+                "done_reason": "stop",
+            },
+        )
+
+    with Client("http://127.0.0.1:1", transport=MockTransport(send)) as client:
+        native_memory.llm.client = client
+        model, memory = sdk.instrument(client, native_memory)
+        assert model is client and memory is native_memory
+        assert sdk.source_of(memory) == "backend", sdk.issues
+        with sdk.task(
+            input="this question", session_id="actual-session"
+        ) as scope:
+            memory.add(
+                "memory input", user_id="test-user", run_id="actual-session"
+            )
+            response = model.chat(
+                "test", [{"role": "user", "content": "answer this"}]
+            )
+            assert response.message.content == "answer"
+            scope.record_result("done")
+        completion = sdk.finish()
+    assert len(requests) == 2
+    assert completion["backend"] is not None
+    assert completion["backend"].known_lost == 1
+    [context] = [
+        cast("dict[str, object]", event["payload"])
+        for event in events
+        if cast("dict[str, object]", event["payload"])["kind"] == "context_use"
+    ]
+    actual = cast("dict[str, str]", context["request"])
+    assert json.loads(actual["text"]) == requests[1]

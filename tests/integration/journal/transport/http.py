@@ -103,7 +103,30 @@ def recall_for(context: WireObject, template: WireObject) -> WireObject:
     recall = copy.deepcopy(template)
     recall["event_id"] = str(uuid.uuid4())
     recall["run_id"] = context["run_id"]
-    context["payload"]["retrieval"].update(
+    context["payload"]["memories"][0]["sources"][0].update(
         source_id=SOURCE_ID, event_id=recall["event_id"]
     )
     return recall
+
+
+def context_payload(
+    text: str | None = None, origin: WireObject | None = None
+) -> WireObject:
+    """Build an invocation fixture with optional explicit recall provenance."""
+    return {
+        "kind": "context_use",
+        "invocation_id": str(uuid.uuid4()),
+        "request": {"status": "not_captured"},
+        "response": {"status": "not_captured"},
+        "memories": (
+            [
+                {
+                    "injected": {"status": "available", "text": text},
+                    "sources": [origin] if origin is not None else [],
+                }
+            ]
+            if text is not None
+            else []
+        ),
+        "mapping_coverage": "partial" if origin is not None else "unknown",
+    }

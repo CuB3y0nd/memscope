@@ -26,6 +26,10 @@ Match new Rust crate names and directories using `memscope-<role>` and inherit t
 
 Group source files by the responsibility they implement. Keep entry points focused on assembly and keep shared types at the boundary that owns their meaning. Use short, coherent Rust import groups and let `rustfmt` format them.
 
+Keep integration-specific knowledge in the integration that verifies it. Dependency locks pin a reproducible build. The adapter owns the versions and capabilities backed by its tests. An upgrade rechecks those capabilities at the native boundary. Name limits for what they measure and test what happens when they are reached. Use a shared abstraction when its callers rely on the same behavior.
+
+Review a change by tracing one real request from its entry to its result and evidence. Check that authorization, side effects, and failure behavior are visible at their owning boundaries. Adding a backend should primarily change its adapter and qualification tests. Extend shared contracts when the new behavior has meaning beyond one integration.
+
 Place tests of public Rust behavior in the owning crate's `tests/` directory. Keep tests of private invariants beside their implementation. In Python and Web suites, group cases by the behavior they exercise. Share fixture and environment setup when multiple suites use it and keep each case's expected behavior visible in its assertions.
 
 Document exported and nontrivial internal interfaces in English. Cover inputs, results, defaults, errors, and side effects where they affect callers. Describe evidence and authorization boundaries at the interface that enforces them. Use Rustdoc for Rust, Google-style docstrings for Python, and JSDoc for TypeScript exports. A short description is enough for a simple contract. Use the [project checks](#contribute-to-memscope) to validate documentation coverage, format, and links.

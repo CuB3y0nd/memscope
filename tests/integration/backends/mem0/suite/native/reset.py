@@ -3,9 +3,10 @@
 from pathlib import Path
 from unittest.mock import patch
 
-from replay.memory.store import Memory, connect_store, open_store, recall
+from replay.memory.store import Memory, connect_store, open_store
 
 from suite.native import lifecycle
+from suite.native.queries import search_hits
 
 QUESTION = lifecycle.QUESTION
 SCOPES = (lifecycle.HISTORY, lifecycle.OTHER_HISTORY)
@@ -19,7 +20,7 @@ def _seed(store: Memory, scope: str) -> str:
     store.db.save_messages(MESSAGES, scope)
     assert lifecycle.history_events(store, native_id) == ["ADD"]
     assert len(store.db.get_last_messages(scope)) == 1
-    assert [hit["native_id"] for hit in recall(store, scope, QUESTION, {})] == [
+    assert [hit["id"] for hit in search_hits(store, scope, QUESTION)] == [
         native_id
     ]
     return native_id
@@ -30,7 +31,7 @@ def _expect_cleared(store: Memory, identities: dict[str, str]) -> None:
         assert store.vector_store.get(native_id) is None
         assert lifecycle.history_events(store, native_id) == []
         assert store.db.get_last_messages(scope) == []
-        assert recall(store, scope, QUESTION, {}) == []
+        assert search_hits(store, scope, QUESTION) == []
 
 
 def _observe_partial_reset(
@@ -87,7 +88,9 @@ def verify_reset(
             _expect_cleared(reopened, identities)
             fresh_id = _seed(reopened, lifecycle.HISTORY)
             assert fresh_id not in identities.values()
-            assert recall(reopened, lifecycle.OTHER_HISTORY, QUESTION, {}) == []
+            assert (
+                search_hits(reopened, lifecycle.OTHER_HISTORY, QUESTION) == []
+            )
         finally:
             reopened.close()
 
@@ -95,8 +98,8 @@ def verify_reset(
         assert lifecycle.history_events(control, control_id) == ["ADD"]
         assert len(control.db.get_last_messages(lifecycle.HISTORY)) == 1
         assert [
-            hit["native_id"]
-            for hit in recall(control, lifecycle.HISTORY, QUESTION, {})
+            hit["id"]
+            for hit in search_hits(control, lifecycle.HISTORY, QUESTION)
         ] == [control_id]
 
     _observe_partial_reset(scratch, ollama_url, qdrant_port)

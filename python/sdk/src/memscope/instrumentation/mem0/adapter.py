@@ -1,0 +1,232 @@
+"""Observe Mem0 mutations and recall at existing native call boundaries."""
+
+import uuid
+from collections.abc import Callable
+from contextvars import ContextVar
+from functools import wraps
+from typing import cast
+
+from memscope.capture.collector import Collector
+from memscope.capture.evidence.fields import (
+    MAX_MEMORY_TEXT_BYTES,
+    MAX_RECALL_HITS,
+    MAX_RECALL_QUERY_BYTES,
+    bounded_text,
+)
+from memscope.capture.evidence.types import RecallHit, RecallSlot
+from memscope.configuration import BackendSource
+from memscope.instrumentation.context import RecallEvidence
+from memscope.instrumentation.instances import (
+    Placement,
+    argument,
+    attach,
+    concrete,
+    installed,
+    native_memory_call,
+    placement,
+)
+from memscope.instrumentation.mem0.extraction import observe_extraction
+from memscope.instrumentation.mem0.operation import (
+    MemoryCall,
+    active_task,
+    record_gap,
+)
+from memscope.instrumentation.mem0.receipts import (
+    observe_receipts,
+    point_identity,
+)
+from memscope.instrumentation.ollama import qualified_sync_client
+from memscope.instrumentation.scope import TaskScope
+
+# This pair was qualified together. The installed distributions and the binding
+# both have to match before trusting the observed method and receipt shapes.
+_MEM0_VERSION = "2.2.1"
+_QDRANT_CLIENT_VERSION = "1.20.0"
+_MAX_COLLECTION_NAME_BYTES = 256
+
+
+def supports(value: object) -> bool:
+    """Match the exact supported Mem0 memory client, with no speculative adapter."""
+    return concrete(value, "mem0.memory.main", "Memory")
+
+
+def accepts_source(binding: BackendSource) -> bool:
+    """Match a deployment binding to the Mem0 behavior actually qualified."""
+    return binding.adapter == "mem0" and binding.version == _MEM0_VERSION
+
+
+def instrument(
+    store: object,
+    marker: Placement,
+    collector: Collector,
+    current: ContextVar[TaskScope | None],
+) -> bool:
+    """Observe a qualified isolated client's provider receipt and recall boundaries."""
+    if not installed("mem0ai", _MEM0_VERSION) or not installed(
+        "qdrant-client", _QDRANT_CLIENT_VERSION
+    ):
+        return False
+    vector = getattr(store, "vector_store", None)
+    if not concrete(vector, "mem0.vector_stores.qdrant", "Qdrant"):
+        return False
+    qdrant = getattr(vector, "client", None)
+    collection = getattr(vector, "collection_name", None)
+    if (
+        not concrete(qdrant, "qdrant_client.qdrant_client", "QdrantClient")
+        or placement(qdrant) is not None
+        or not bounded_text(collection, _MAX_COLLECTION_NAME_BYTES)
+    ):
+        return False
+
+    calls: ContextVar[MemoryCall | None] = ContextVar(
+        "memscope_memory_operation", default=None
+    )
+    methods = {
+        name: _mutation_call(getattr(store, name), calls, current, collector)
+        for name in ("add", "update", "delete")
+    }
+    search = cast("Callable[..., object]", getattr(store, "search", None))
+
+    @wraps(search)
+    def observed_search(*args: object, **kwargs: object) -> object:
+        """Observe the actual returned order and leave the result object intact."""
+        scope = active_task(current)
+
+        def gap() -> None:
+            record_gap(
+                collector,
+                session_id=scope.session_id if scope is not None else None,
+                run_id=scope.run_id if scope is not None else None,
+            )
+
+        native_token = native_memory_call.set(gap)
+        try:
+            result = search(*args, **kwargs)
+        finally:
+            native_memory_call.reset(native_token)
+        try:
+            query = argument(args, kwargs, 0, "query")
+            if not bounded_text(
+                query, MAX_RECALL_QUERY_BYTES
+            ) or not _observe_recall(
+                collector, marker.source, query, result, scope
+            ):
+                gap()
+        except Exception:
+            gap()
+        return result
+
+    observe_receipts(qdrant, marker, collection, collector, calls)
+    provider = getattr(getattr(store, "llm", None), "client", None)
+    if qualified_sync_client(provider) and placement(provider) is None:
+        observe_extraction(provider, marker, collector, calls)
+    attach(store, marker, {**methods, "search": observed_search})
+    return True
+
+
+def _mutation_call(
+    native: Callable[..., object],
+    calls: ContextVar[MemoryCall | None],
+    current: ContextVar[TaskScope | None],
+    collector: Collector,
+) -> Callable[..., object]:
+    """Provide actual call scope while forwarding the original invocation once."""
+
+    @wraps(native)
+    def observe(*args: object, **kwargs: object) -> object:
+        scope = active_task(current)
+        native_session = kwargs.get("run_id")
+        session = (
+            scope.session_id
+            if scope is not None
+            else native_session
+            if bounded_text(native_session, 128)
+            else None
+        )
+        call = MemoryCall(
+            str(uuid.uuid4()),
+            session,
+            scope.run_id if scope is not None else None,
+        )
+        token = calls.set(call)
+        marker = native_memory_call.set(lambda: call.record_gap(collector))
+        try:
+            return native(*args, **kwargs)
+        finally:
+            native_memory_call.reset(marker)
+            calls.reset(token)
+
+    return observe
+
+
+def _observe_recall(
+    collector: Collector,
+    source: str,
+    query: str,
+    result: object,
+    scope: TaskScope | None,
+) -> bool:
+    """Keep original positions and text from the native Mem0 return.
+
+    Mem0 omits the Qdrant point revision. The hit retains its native identity
+    and emitted recall slot while the persisted version remains unknown.
+    """
+    if type(result) is not dict:
+        return False
+    raw_hits = result.get("results")
+    if type(raw_hits) is not list or len(raw_hits) > MAX_RECALL_HITS:
+        return False
+    hits = cast("list[object]", raw_hits)
+    captured: list[RecallHit] = []
+    original_items = tuple(hits)
+    for item in original_items:
+        if type(item) is not dict:
+            return False
+        native_id = point_identity(item.get("id"))
+        text = item.get("memory")
+        if native_id is None or not bounded_text(text, MAX_MEMORY_TEXT_BYTES):
+            return False
+        captured.append(
+            {
+                "native_id": native_id,
+                "text": text,
+                "mutation_event_id": None,
+            }
+        )
+    event = collector.record_recall(
+        query,
+        captured,
+        session_id=scope.session_id if scope is not None else None,
+        run_id=scope.run_id if scope is not None else None,
+    )
+    if event is not None and scope is not None:
+        slots: tuple[RecallSlot, ...] = tuple(
+            {
+                "source_id": source,
+                "event_id": event,
+                "position": index,
+                "native_id": hit["native_id"],
+            }
+            for index, hit in enumerate(captured)
+        )
+
+        def matches_slot(position: int) -> bool:
+            """Recheck the exact returned object and its frozen identity and body."""
+            if result.get("results") is not hits:
+                return False
+            try:
+                item = hits[position]
+            except IndexError:
+                return False
+            if type(item) is not dict or item is not original_items[position]:
+                return False
+            text = item.get("memory")
+            return (
+                point_identity(item.get("id"))
+                == captured[position]["native_id"]
+                and type(text) is str
+                and text == captured[position]["text"]
+            )
+
+        scope._remember(RecallEvidence(result, event, slots, matches_slot))
+    return True

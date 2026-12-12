@@ -1,8 +1,9 @@
 //! Typed evidence views for callers that request metadata before content.
 
-use memscope_protocol::{ContentField, EventRef, InspectEvidence, InspectRef, InspectSection};
+use memscope_protocol::{BusinessTime, ContentField, EventRef, InspectEvidence};
+use memscope_protocol::{InspectRef, InspectSection};
+use memscope_protocol::{MappingCoverage, ObservationEvent, RunCaptureCoverage, TaskOutcome};
 use memscope_protocol::{MemoryKey, MemoryRef, NativeKey, NativeRecordTimes};
-use memscope_protocol::{ObservationEvent, RunCaptureCoverage, TaskOutcome};
 use serde::Serialize;
 
 use super::{ContentSummary, MAX_CAPTURED_CONTENT_BYTES, RunEvidence, VerifiedRecall};
@@ -46,10 +47,17 @@ pub enum EvidenceDetail {
         run_id: String,
         /// Entry event, when captured.
         start: Option<EventRef>,
+        /// Business time verified from the associated task entry.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        business_time: Option<BusinessTime>,
         /// Actual model request records in Journal receipt order.
         contexts: Vec<ContextEvidence>,
         /// Earlier observed model request records were outside the result limit.
         contexts_truncated: bool,
+        /// Actual tool call events in observed receipt order.
+        tools: Vec<EventRef>,
+        /// Earlier tool call evidence is outside the result limit.
+        tools_truncated: bool,
         /// Terminal event and outcome, when captured.
         result: Option<TerminalEvidence>,
         /// Actual lookup events in the Journal.
@@ -81,15 +89,21 @@ pub enum EvidenceDetail {
     },
 }
 
-/// One actual model context and its verified origin, when resolved.
+/// One actual invocation and the resolved origins of its submitted fragments.
 #[derive(Serialize)]
 pub struct ContextEvidence {
     /// Recorded model context event.
     pub reference: EventRef,
     /// Actual invocation identified by the Execution Hook.
     pub invocation_id: String,
-    /// Verified origin within the exact recall, when captured.
-    pub retrieval: Option<VerifiedRecall>,
+    /// Original recall slots by fragment, retaining unresolved positions.
+    pub origins: Vec<Vec<Option<VerifiedRecall>>>,
+    /// Extent of the source mapping captured at the client.
+    pub mapping_coverage: MappingCoverage,
+    /// Whether the invocation has a bounded inline request at chunk zero.
+    pub request_inline: bool,
+    /// Whether the invocation has a bounded inline response at chunk zero.
+    pub response_inline: bool,
     /// Recorded model request fields carried as separate content.
     pub contents: Vec<ContentSummary>,
 }
@@ -300,20 +314,37 @@ fn observation_kind(event: &ObservationEvent) -> &'static str {
 
 fn run_detail(run: RunEvidence) -> EvidenceDetail {
     let event = |event_id| event_ref(run.source_id.clone(), event_id);
+    let (start, business_time) = run.start.map_or((None, None), |start| {
+        (Some(event(start.event_id)), start.business_time)
+    });
     EvidenceDetail::Run {
         run_id: run.run_id,
-        start: run.start.map(|start| event(start.event_id)),
+        start,
+        business_time,
         contexts: run
             .contexts
             .into_iter()
             .map(|context| ContextEvidence {
                 reference: event(context.event_id),
                 invocation_id: context.invocation_id,
-                retrieval: context.retrieval,
+                origins: context
+                    .memories
+                    .into_iter()
+                    .map(|memory| memory.sources)
+                    .collect(),
+                mapping_coverage: context.mapping_coverage,
+                request_inline: context.request.text().is_some(),
+                response_inline: context.response.text().is_some(),
                 contents: context.contents,
             })
             .collect(),
         contexts_truncated: run.contexts_truncated,
+        tools: run
+            .tools
+            .into_iter()
+            .map(|tool| event(tool.event_id))
+            .collect(),
+        tools_truncated: run.tools_truncated,
         result: run.result.map(|result| TerminalEvidence {
             reference: event(result.event_id),
             outcome: result.outcome,

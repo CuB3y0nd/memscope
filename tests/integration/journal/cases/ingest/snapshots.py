@@ -65,8 +65,10 @@ def _assert_snapshot_is_not_a_write(
     context["event_id"] = str(uuid.uuid4())
     context["payload"]["invocation_id"] = str(uuid.uuid4())
     recall["run_id"] = context["run_id"] = str(uuid.uuid4())
-    context["payload"]["fragment"] = observation["payload"]["text"]
-    context["payload"]["retrieval"].update(
+    context["payload"]["memories"][0]["injected"]["text"] = observation[
+        "payload"
+    ]["text"]
+    context["payload"]["memories"][0]["sources"][0].update(
         event_id=recall["event_id"],
         native_id=observation["payload"]["native_id"],
     )
@@ -87,7 +89,7 @@ def _assert_snapshot_is_not_a_write(
         f"runs/{EXECUTION_SOURCE}/{context['run_id']}",
         token=READ_TOKEN,
     )
-    assert run["contexts"][0]["retrieval"]["version_id"] is None
+    assert run["contexts"][0]["memories"][0]["sources"][0]["version_id"] is None
     assert (
         request(f"memory-versions/{version}/uses", token=READ_TOKEN)["uses"]
         == []

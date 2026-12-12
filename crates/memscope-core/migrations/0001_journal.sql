@@ -46,7 +46,6 @@ CREATE TABLE journal_events (
     )),
     UNIQUE (source_id, event_id),
     FOREIGN KEY (run_id, session_id) REFERENCES run_bindings (run_id, session_id),
-    CHECK (run_id IS NULL OR session_id IS NOT NULL),
     CHECK (observation #>> '{payload,kind}' NOT IN ('task_started', 'context_use', 'task_result')
         OR run_id IS NOT NULL),
     CHECK (observation #>> '{payload,kind}' <> 'context_use'
@@ -64,6 +63,10 @@ CREATE UNIQUE INDEX journal_run_invocations
 CREATE INDEX journal_run_contexts
     ON journal_events (source_id, run_id, position DESC)
     WHERE observation #>> '{payload,kind}' = 'context_use';
+
+CREATE INDEX journal_events_by_run
+    ON journal_events (run_id, position)
+    WHERE run_id IS NOT NULL;
 
 CREATE INDEX journal_recall_searches_by_run
     ON journal_events (source_id, run_id, (observation ->> 'session_id'), position DESC)
@@ -149,7 +152,7 @@ CREATE TABLE content_refs (
     source_id text NOT NULL,
     event_id text NOT NULL,
     field text NOT NULL CHECK (field IN (
-        'task_output', 'model_context', 'extraction_new_messages',
+        'task_output', 'tool_output', 'model_request', 'model_response', 'extraction_new_messages',
         'extraction_recent_messages', 'extraction_existing_memories', 'extraction_response'
     )),
     content_id bigint NOT NULL UNIQUE REFERENCES content_objects (content_id),

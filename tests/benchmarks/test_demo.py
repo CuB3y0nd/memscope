@@ -4,9 +4,11 @@ import json
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -20,7 +22,11 @@ def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     launcher = tmp_path / "examples/reference-agent/demo.sh"
     launcher.parent.mkdir(parents=True)
     shutil.copy2(ROOT / launcher.relative_to(tmp_path), launcher)
-    for relative in ("tools/provision_capture.py", "memory-profile.json"):
+    for relative in (
+        "tools/provision_capture.py",
+        "tools/check_sandbox.py",
+        "memory-profile.json",
+    ):
         destination = launcher.parent / relative
         destination.parent.mkdir(exist_ok=True)
         shutil.copy2(ROOT / destination.relative_to(tmp_path), destination)
@@ -28,6 +34,12 @@ def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         '{"answer": {"tag": "fixture", "digest": "fixture-digest"}}',
         encoding="utf-8",
     )
+    adapter = (
+        tmp_path / "python/sdk/src/memscope/instrumentation/mem0/adapter.py"
+    )
+    adapter.parent.mkdir(parents=True)
+    adapter.touch()
+    adapter.with_name("capture.json").touch()
     (launcher.parent / "tools/export_journal.py").write_text(
         """import os
 import sys
@@ -46,18 +58,6 @@ with output.open('x') as evidence:
 """,
         encoding="utf-8",
     )
-    (launcher.parent / "tools/serve_worker.py").write_text(
-        """import signal
-import socket
-import sys
-
-with socket.socket(socket.AF_UNIX) as endpoint:
-    endpoint.bind(sys.argv[1])
-    signal.pause()
-""",
-        encoding="utf-8",
-    )
-
     commands = tmp_path / "bin"
     commands.mkdir()
     real_timeout = shutil.which("timeout")
@@ -73,8 +73,18 @@ with socket.socket(socket.AF_UNIX) as endpoint:
         commands / "cargo",
         '[[ "$*" == "build --locked -p memscope-cli --bin memscope" ]]\n',
     )
-    for name in ("pnpm", "tar"):
-        executable(commands / name, "exit 0\n")
+    executable(commands / "pnpm", "exit 0\n")
+    executable(
+        commands / "tar",
+        """case " $* " in
+    *" python/sdk/src/memscope/instrumentation/mem0/adapter.py "*) ;;
+    *) exit 3 ;;
+esac
+case " $* " in
+    *" python/sdk/src/memscope/instrumentation/mem0/capture.json "*) exit 4 ;;
+esac
+""",
+    )
     executable(commands / "uv", 'exec "$TEST_PYTHON" "${@:5}"\n')
     executable(
         commands / "curl",
@@ -95,14 +105,9 @@ esac
             *) exit 3 ;;
         esac
         ;;
-    *" run --detach --init "*) exec simulate-target "$@" ;;
-    *" wait "*)
-        touch "$TEST_DIRECTORY/target-finished"
-        printf '%s\n' "$TEST_TARGET_STATUS"
-        ;;
+    *" run --interactive --init "*) exec simulate-target "$@" ;;
     *" stop --timeout 3 "*) touch "$TEST_DIRECTORY/target-stopped" ;;
-    *" container ls --all --quiet "*) printf '%s\n' 'fixture-sandbox' ;;
-    *" container rm --force fixture-sandbox "*) exit "${TEST_WORKER_REMOVE_STATUS:-0}" ;;
+    *" rm --force "*) exit "${TEST_TARGET_REMOVE_STATUS:-0}" ;;
     *" down --volumes "*)
         touch "$TEST_DIRECTORY/cleanup-started"
         if [[ ${TEST_HOLD_CLEANUP:-} == 1 ]]; then
@@ -116,21 +121,19 @@ esac
     )
     executable(
         commands / "simulate-target",
-        """capture_mounted=
-input_mounted=
+        """sdk_mounted=
+output_mounted=
+sandbox_mounted=
 for argument in "$@"; do
     case "$argument" in
-        type=bind,source=*,target=/opt/target/memscope-capture.json,readonly)
-            capture_path=${argument#type=bind,source=}
-            capture_path=${capture_path%,target=/opt/target/memscope-capture.json,readonly}
-            [[ -f "$capture_path" ]]
-            capture_mounted=1
-            ;;
-        type=bind,source=*,target=/input.json,readonly)
-            input_path=${argument#type=bind,source=}
-            input_path=${input_path%,target=/input.json,readonly}
-            [[ "$input_path" == "$TEST_DIRECTORY/prepared.json" ]]
-            input_mounted=1
+        type=bind,source=*,target=/opt/target/memscope-sdk.toml,readonly)
+            sdk_path=${argument#type=bind,source=}
+            sdk_path=${sdk_path%,target=/opt/target/memscope-sdk.toml,readonly}
+            [[ -f "$sdk_path" && -n "$MEMSCOPE_BACKEND_TOKEN" && -n "$MEMSCOPE_EXECUTION_TOKEN" ]]
+            if grep -q -e "$MEMSCOPE_BACKEND_TOKEN" -e "$MEMSCOPE_EXECUTION_TOKEN" "$sdk_path"; then
+                exit 9
+            fi
+            sdk_mounted=1
             ;;
         type=bind,source=*,target=/output)
             trace_dir=${argument#type=bind,source=}
@@ -138,22 +141,51 @@ for argument in "$@"; do
             if [[ -n "$TEST_TRACE" ]]; then
                 printf '%s\n' "$TEST_TRACE" > "$trace_dir/trace.json"
             fi
+            output_mounted=1
             ;;
-        type=bind,source=*,target=/worker,readonly)
-            worker_dir=${argument#type=bind,source=}
-            worker_dir=${worker_dir%,target=/worker,readonly}
-            [[ -S "$worker_dir/bash.sock" ]]
+        type=bind,source=*,target=/opt/target/sandbox.sock,readonly)
+            sandbox_path=${argument#type=bind,source=}
+            sandbox_path=${sandbox_path%,target=/opt/target/sandbox.sock,readonly}
+            [[ "$sandbox_path" == "$TEST_SANDBOX_SOCKET" && -S $sandbox_path ]]
+            sandbox_mounted=1
             ;;
         type=bind,*) exit 10 ;;
     esac
 done
-[[ -n "$capture_mounted" && -n "$input_mounted" ]]
+[[ -n "$sdk_mounted" && -n "$output_mounted" ]]
+if [[ -n ${TEST_SANDBOX_SOCKET:-} ]]; then
+    [[ -n "$sandbox_mounted" && " $* " == *" --sandbox-socket /opt/target/sandbox.sock "* ]]
+else
+    [[ -z "$sandbox_mounted" && " $* " != *" --sandbox-socket "* ]]
+fi
+"$TEST_PYTHON" -c '
+import json
+import os
+import sys
+from pathlib import Path
+
+frames = [json.loads(line) for line in sys.stdin]
+assert [item["operation"] for item in frames] == ["ingest", "task"]
+assert len({item["request_id"] for item in frames}) == 2
+assert all("label" not in item and "dataset" not in item for item in frames)
+assert frames[0]["messages"] == [{"role": "user", "content": "Original memory"}]
+result = [
+    {"request_id": item["request_id"], "status": "completed", "result": {}}
+    for item in frames
+]
+if os.environ.get("TEST_WRONG_RESPONSE"):
+    result[-1]["request_id"] = "mismatched"
+for item in result:
+    print(json.dumps(item))
+Path(os.environ["TEST_DIRECTORY"], "target-finished").touch()
+'
+exit "$TEST_TARGET_STATUS"
 """,
     )
     executable(
         commands / "timeout",
         """[[ "$1" == --foreground && "$2" == --kill-after=5s ]]
-[[ "$4" == docker && "$5" == wait ]]
+[[ "$4" == docker && "$5" == run ]]
 if [[ ${TEST_HOLD_TARGET:-} == 1 ]]; then
     exec "$TEST_REAL_TIMEOUT" "$1" "$2" "$3" bash -c '
         touch "$TEST_DIRECTORY/target-running"
@@ -182,7 +214,67 @@ exec "${@:4}"
     monkeypatch.setenv("TEST_DIRECTORY", str(tmp_path))
     monkeypatch.setenv("TEST_PYTHON", sys.executable)
     monkeypatch.setenv("TEST_REAL_TIMEOUT", real_timeout)
+    monkeypatch.setenv("PYTHONPATH", str(ROOT))
+    monkeypatch.delenv("CARGO_TARGET_DIR", raising=False)
     return launcher
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_replay_mounts_only_the_approved_sandbox_socket(
+    demo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, approved: bool
+) -> None:
+    """The normal Target entry receives the private capability file alone."""
+    workload = _prepared_workload(tmp_path)
+    provenance = tmp_path / "provenance.json"
+    provenance.write_text("{}", encoding="utf-8")
+    private_directory = tmp_path / "private"
+    private_directory.mkdir(mode=0o700)
+    with (
+        socket.socket(socket.AF_UNIX) as listener,
+        ThreadPoolExecutor(max_workers=1) as worker,
+    ):
+        socket_path = private_directory / "s"
+        sandbox = str(socket_path)
+        listener.bind(sandbox)
+        listener.listen(1)
+        listener.settimeout(1)
+        socket_path.chmod(0o600)
+
+        def reply() -> None:
+            peer, _ = listener.accept()
+            with peer, peer.makefile("rb") as calls:
+                assert calls.readline() == b'{"operation":"ready"}\n'
+                response = (
+                    b'{"sandbox":"memscope","version":1}\n'
+                    if approved
+                    else b'{"status":"other service"}\n'
+                )
+                peer.sendall(response)
+
+        preflight = worker.submit(reply)
+        monkeypatch.setenv("TEST_SANDBOX_SOCKET", sandbox)
+        monkeypatch.setenv("TEST_TARGET_STATUS", "0")
+        monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", "0")
+        monkeypatch.setenv("TEST_TRACE", "{}")
+        result = subprocess.run(
+            [
+                "bash",
+                str(demo),
+                str(workload),
+                str(provenance),
+                "30",
+                "",
+                str(tmp_path / "journal"),
+                sandbox,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        preflight.result(timeout=2)
+    assert result.returncode == (0 if approved else 2), result.stderr
+    assert (tmp_path / "target-finished").exists() is approved
 
 
 @pytest.mark.parametrize(
@@ -198,8 +290,7 @@ def test_journal_export_exits_without_waiting_for_preview(
     expected_status: int,
 ) -> None:
     """Export Journal reads before teardown even when the Target times out."""
-    workload = tmp_path / "prepared.json"
-    workload.touch()
+    workload = _prepared_workload(tmp_path)
     provenance = tmp_path / "provenance.json"
     provenance.write_text("{}", encoding="utf-8")
     destination = tmp_path / "journal.json"
@@ -218,7 +309,6 @@ def test_journal_export_exits_without_waiting_for_preview(
             str(workload),
             str(provenance),
             "30",
-            "direct",
             "",
             str(destination),
         ],
@@ -237,35 +327,29 @@ def test_journal_export_exits_without_waiting_for_preview(
 
 
 @pytest.mark.parametrize(
-    ("target_status", "existing_trace", "expected_status"),
-    [(124, False, 124), (0, True, 1), (0, False, 42)],
+    ("remove_fails", "wrong_response"), [(True, False), (False, True)]
 )
-def test_worker_cleanup_failure_preserves_batch_evidence(
+def test_transport_failure_preserves_batch_evidence(
     demo: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    target_status: int,
-    existing_trace: bool,
-    expected_status: int,
+    remove_fails: bool,
+    wrong_response: bool,
 ) -> None:
-    """Attempt both exports before teardown even when the sandbox remains."""
-    workload = tmp_path / "prepared.json"
-    workload.touch()
+    """Retain private evidence after failed cleanup or request correlation."""
+    workload = _prepared_workload(tmp_path)
     provenance = tmp_path / "provenance.json"
     provenance.write_text("{}", encoding="utf-8")
     trace = tmp_path / "trace.json"
     journal = tmp_path / "journal.json"
-    if existing_trace:
-        trace.write_text("previous trace", encoding="utf-8")
-    if target_status:
-        monkeypatch.setenv("TEST_WAIT_STATUS", str(target_status))
+    if wrong_response:
+        monkeypatch.setenv("TEST_WRONG_RESPONSE", "1")
     monkeypatch.setenv("TEST_TARGET_STATUS", "0")
     monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", "0")
-    monkeypatch.setenv("TEST_WORKER_REMOVE_STATUS", "42")
     monkeypatch.setenv(
-        "TEST_TRACE", '{"runtime": {}}' if not target_status else ""
+        "TEST_TARGET_REMOVE_STATUS", "42" if remove_fails else "0"
     )
-
+    monkeypatch.setenv("TEST_TRACE", '{"runtime": {}}')
     result = subprocess.run(
         [
             "bash",
@@ -273,7 +357,6 @@ def test_worker_cleanup_failure_preserves_batch_evidence(
             str(workload),
             str(provenance),
             "30",
-            "tools",
             str(trace),
             str(journal),
         ],
@@ -283,15 +366,14 @@ def test_worker_cleanup_failure_preserves_batch_evidence(
         check=False,
     )
 
-    assert result.returncode == expected_status, result.stderr
+    assert result.returncode == 1, result.stderr
     assert journal.read_text(encoding="utf-8") == "saved Journal"
-    if existing_trace:
-        assert trace.read_text(encoding="utf-8") == "previous trace"
-    elif not target_status:
-        assert json.loads(trace.read_text(encoding="utf-8"))["workload"] == {}
-    assert "Sandbox cleanup after replay failed" in result.stderr
-    assert "Sandbox cleanup was not confirmed" in result.stderr
+    assert json.loads(trace.read_text(encoding="utf-8"))["workload"] == {}
     assert (tmp_path / "cleaned-up").exists()
+    if remove_fails:
+        assert "Target cleanup was not confirmed" in result.stderr
+    else:
+        assert "Target response does not match the request" in result.stderr
 
 
 @pytest.mark.parametrize(
@@ -323,8 +405,7 @@ def test_trace_export_preserves_replay_outcome(
     expected_status: int,
 ) -> None:
     """Retain available evidence and preserve the Target's failure and cleanup."""
-    workload = tmp_path / "prepared.json"
-    workload.touch()
+    workload = _prepared_workload(tmp_path)
     provenance = tmp_path / "provenance.json"
     provenance.write_text('{"dataset": "fixture"}', encoding="utf-8")
     destination = tmp_path / "trace.json"
@@ -349,7 +430,6 @@ def test_trace_export_preserves_replay_outcome(
             str(workload),
             str(provenance),
             "30",
-            "direct",
             str(destination),
         ],
         capture_output=True,
@@ -377,8 +457,54 @@ def test_trace_export_preserves_replay_outcome(
                 "sqlite": "fixture-version",
                 "model_digests": {"fixture": "fixture-digest"},
                 "image": "fixture-image",
+                "task_transport": "jsonl",
+                "request_count": 2,
             },
         }
+
+
+def _prepared_workload(directory: Path) -> Path:
+    """Return one authorized original turn and task from the host side."""
+    path = directory / "prepared.json"
+    path.write_text(
+        json.dumps(
+            {
+                "history": {
+                    "dataset": {
+                        "name": "fixture",
+                        "revision": "fixture",
+                        "variant": "fixture",
+                        "digest": "fixture",
+                    },
+                    "history_id": "example",
+                    "sessions": [
+                        {
+                            "session_id": "earlier",
+                            "original_time": None,
+                            "messages": [
+                                {
+                                    "message_id": "original",
+                                    "original_role": "user",
+                                    "speaker": None,
+                                    "content": "Original memory",
+                                    "source_locator": "example:1",
+                                }
+                            ],
+                        }
+                    ],
+                },
+                "task": {
+                    "task_id": "task",
+                    "history_id": "example",
+                    "question": "Original question",
+                    "original_time": None,
+                    "session_count": 1,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
 
 
 def _wait_for(path: Path, launcher: subprocess.Popen[str]) -> None:
@@ -402,8 +528,7 @@ def test_interrupted_launcher_waits_for_cleanup(
     target_running: bool,
 ) -> None:
     """Forward shutdown only once and exit after Compose teardown."""
-    workload = tmp_path / "prepared.json"
-    workload.touch()
+    workload = _prepared_workload(tmp_path)
     provenance = tmp_path / "provenance.json"
     provenance.touch()
     monkeypatch.setenv("TEST_HOLD_CLEANUP", "1")
@@ -421,7 +546,6 @@ def test_interrupted_launcher_waits_for_cleanup(
         str(workload),
         str(provenance),
         "5",
-        "direct",
     ]
     with subprocess.Popen(
         command,

@@ -10,6 +10,8 @@ from transport.http import (
     INGEST_TOKEN,
     READ_TOKEN,
     SOURCE_ID,
+    WireObject,
+    context_payload,
     request,
     submit,
 )
@@ -33,12 +35,6 @@ def task_starts() -> None:
         409,
         token=EXECUTION_TOKEN,
         events=[{**start, "session_id": "other"}],
-    )
-    request(
-        "events",
-        400,
-        token=EXECUTION_TOKEN,
-        events=[{**start, "session_id": None}],
     )
     invalid = {
         **start,
@@ -106,5 +102,117 @@ def _start_evidence(event: dict[str, object]) -> dict[str, object]:
     return {"event_id": event["event_id"], "input": payload["input"]}
 
 
+def unbound_session_and_tool() -> None:
+    """Preserve absent session, supported date, and a generic tool call."""
+    run_id = str(uuid.uuid4())
+    event_id = str(uuid.uuid4())
+    basis = {"source_id": EXECUTION_SOURCE, "event_id": event_id}
+    start: WireObject = {
+        "run_id": run_id,
+        "event_id": event_id,
+        "session_id": None,
+        "request_context": {
+            "business_time": {"date": "2024-03-05", "basis": basis}
+        },
+        "payload": {
+            "kind": "task_started",
+            "input": {
+                "status": "available",
+                "text": json.dumps(
+                    {
+                        "request_id": "client-request",
+                        "reference_date": "2024-03-05",
+                    }
+                ),
+            },
+        },
+    }
+    tool = {
+        "run_id": run_id,
+        "event_id": str(uuid.uuid4()),
+        "operation_id": str(uuid.uuid4()),
+        "session_id": None,
+        "payload": {
+            "kind": "operation",
+            "name": "tool",
+            "status": "returned",
+            "inputs": {
+                "tool_name": "inventory-count",
+                "arguments": {
+                    "status": "available",
+                    "text": '{"values":[1,2]}',
+                },
+            },
+            "output": {"status": "available", "text": "2"},
+        },
+    }
+    request("events", 401, token=INGEST_TOKEN, events=[tool])
+    receipts = submit([start, tool], EXECUTION_TOKEN)
+    path = f"runs/{EXECUTION_SOURCE}/{run_id}"
+    earlier = request(
+        f"{path}?through={receipts[0]['position']}", token=READ_TOKEN
+    )
+    current = request(path, token=READ_TOKEN)
+    assert current["session_id"] is None
+    assert (
+        current["start"]["business_time"]
+        == start["request_context"]["business_time"]
+    )
+    assert earlier["tools"] == []
+    [observed_tool] = current["tools"]
+    assert observed_tool["event_id"] == tool["event_id"]
+    assert observed_tool["tool_name"] == "inventory-count"
+    assert observed_tool["output"]["text"] == "2"
+    assert current["result"] is None
+
+    recall = {
+        "event_id": str(uuid.uuid4()),
+        "run_id": run_id,
+        "session_id": None,
+        "payload": {
+            "kind": "retrieval",
+            "query": "Count the inventory",
+            "hits": [
+                {
+                    "native_id": "inventory",
+                    "text": "Two items",
+                    "mutation_event_id": None,
+                }
+            ],
+        },
+    }
+    origin = {
+        "source_id": SOURCE_ID,
+        "event_id": recall["event_id"],
+        "position": 0,
+        "native_id": "inventory",
+    }
+    payload = context_payload("Two items", origin)
+    payload["memories"][0]["sources"].append(
+        {**origin, "native_id": "another-record"}
+    )
+    context = {
+        "event_id": str(uuid.uuid4()),
+        "run_id": run_id,
+        "session_id": None,
+        "payload": payload,
+    }
+    before_recall = submit([context], EXECUTION_TOKEN)[0]["position"]
+    submit([recall], INGEST_TOKEN)
+    early = request(f"{path}?through={before_recall}", token=READ_TOKEN)
+    late = request(path, token=READ_TOKEN)
+    assert early["contexts"][0]["memories"][0]["sources"] == [None, None]
+    assert late["contexts"][0]["memories"][0]["sources"] == [
+        {
+            "source_id": SOURCE_ID,
+            "event_id": recall["event_id"],
+            "position": 0,
+            "version_id": None,
+        },
+        None,
+    ]
+
+
 if __name__ == "__main__":
     task_starts()
+    unbound_session_and_tool()

@@ -11,7 +11,7 @@ afterEach(() => {
 describe("recorded content", () => {
   it("distinguishes partial attachment summaries from inconsistent complete claims", () => {
     const summary = {
-      field: "model_context",
+      field: "model_request",
       status: "partial",
       byte_length: "29",
       chunks: 2,
@@ -24,21 +24,24 @@ describe("recorded content", () => {
     expect(contentSummaries.safeParse([summary, summary]).success).toBe(false);
   });
 
-  it("reconstructs original UTF-8 text and uses the owning field path", async () => {
-    const text = "exact <memory> ✅ \n";
-    const fetcher = vi
-      .fn<typeof fetch>()
-      .mockResolvedValue(new Response(JSON.stringify({ index: 1, text })));
-    vi.stubGlobal("fetch", fetcher);
-    const signal = new AbortController().signal;
-    await expect(
-      readContentPart("source", "event", "model_context", 1, signal),
-    ).resolves.toBe(text);
-    expect(fetcher).toHaveBeenCalledWith(
-      "/v1/events/source/event/content/model_context/1",
-      { credentials: "same-origin", cache: "no-store", signal },
-    );
-  });
+  it.each(["model_request", "tool_output"] as const)(
+    "reconstructs original UTF-8 text from the owning %s field",
+    async (field) => {
+      const text = "exact <memory> ✅ \n";
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(new Response(JSON.stringify({ index: 1, text })));
+      vi.stubGlobal("fetch", fetcher);
+      const signal = new AbortController().signal;
+      await expect(
+        readContentPart("source", "event", field, 1, signal),
+      ).resolves.toBe(text);
+      expect(fetcher).toHaveBeenCalledWith(
+        `/v1/events/source/event/content/${field}/1`,
+        { credentials: "same-origin", cache: "no-store", signal },
+      );
+    },
+  );
 
   it("rejects a chunk receipt for the wrong index", async () => {
     const fetcher = vi
@@ -51,7 +54,7 @@ describe("recorded content", () => {
       readContentPart(
         "source",
         "event",
-        "model_context",
+        "model_request",
         1,
         new AbortController().signal,
       ),

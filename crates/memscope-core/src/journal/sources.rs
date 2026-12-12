@@ -72,9 +72,13 @@ impl SourceKind {
     /// Check which event types the role may submit through live ingest.
     pub(crate) fn allows(self, observation: &ObservationEvent) -> bool {
         match observation {
-            ObservationEvent::Operation { .. }
-            | ObservationEvent::Mutation { .. }
-            | ObservationEvent::Retrieval { .. } => matches!(self, Self::Backend),
+            ObservationEvent::Operation { name, .. } => match name {
+                memscope_protocol::OperationName::Extract => matches!(self, Self::Backend),
+                memscope_protocol::OperationName::Tool => matches!(self, Self::Execution),
+            },
+            ObservationEvent::Mutation { .. } | ObservationEvent::Retrieval { .. } => {
+                matches!(self, Self::Backend)
+            }
             ObservationEvent::TaskStarted { .. }
             | ObservationEvent::ContextUse { .. }
             | ObservationEvent::TaskResult { .. } => matches!(self, Self::Execution),

@@ -5,7 +5,13 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from uuid import uuid4
 
-from benchmarks.inputs.schema import History, Message, Session, TaskInput
+from benchmarks.inputs.schema import (
+    History,
+    Message,
+    Session,
+    TaskInput,
+    ingestion_batches,
+)
 from benchmarks.preparation.manifest import Manifest
 
 
@@ -64,6 +70,7 @@ def export_case(
                     message.speaker,
                     message.content,
                     opaque,
+                    message.original_time,
                 )
             )
             sources[opaque] = {
@@ -78,6 +85,10 @@ def export_case(
             "session_id": original.session_id,
             "original_time": original.original_time,
             "original_end_time": original.original_end_time,
+            "ingestion_batches": [
+                {"reference_date": day, "message_count": len(messages)}
+                for day, messages in ingestion_batches(original)
+            ],
             "messages": sources,
         }
 
@@ -109,7 +120,14 @@ def export_case(
             "source_task_id": task.task_id,
             "source_history_id": history.history_id,
             "session_count": task.session_count,
-            "ingest": "one_native_add_per_session",
+            "ingest": (
+                "one_native_add_per_date_batch"
+                if any(
+                    sum(1 for _ in ingestion_batches(session)) != 1
+                    for session in target_sessions
+                )
+                else "one_native_add_per_session"
+            ),
             "role_mapping": "original-role-v1",
             "sessions": source_sessions,
         },

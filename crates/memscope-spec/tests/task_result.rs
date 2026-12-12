@@ -17,9 +17,9 @@ fn task_result(outcome: TaskOutcome) -> Observation {
         run_id: Some("1fe2f4dc-67b2-4f42-8628-acfe865b688e".to_owned()),
         operation_id: None,
         authentication: None,
+        request_context: None,
         payload: ObservationEvent::TaskResult {
             outcome,
-            model: None,
             output: None,
         },
     }

@@ -46,14 +46,20 @@ describe("recorded evidence wire", () => {
       {
         event_id: "one",
         invocation_id: "836de1cf-662c-45d3-9cad-8f333a04d1a9",
-        fragment: "observed A",
-        retrieval: null,
+        model: null,
+        request: { status: "available", text: "observed A" },
+        response: { status: "not_captured" },
+        mapping_coverage: "unknown",
+        memories: [],
       },
       {
         event_id: "two",
         invocation_id: "836de1cf-662c-45d3-9cad-8f333a04d1aa",
-        fragment: "observed B",
-        retrieval: null,
+        model: null,
+        request: { status: "available", text: "observed B" },
+        response: { status: "not_captured" },
+        mapping_coverage: "unknown",
+        memories: [],
       },
     ];
     const run = {
@@ -82,6 +88,8 @@ describe("recorded evidence wire", () => {
       recalls: { searches: [], truncated: false },
       contexts,
       contexts_truncated: false,
+      tools: [],
+      tools_truncated: false,
     };
     expect(runEvidence.parse(run)).toMatchObject({
       coverage: run.coverage,

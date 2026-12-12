@@ -14,10 +14,11 @@ import httpx
 import pytest
 from qdrant_client import QdrantClient
 from qdrant_client.models import Record
-from replay.memory.store import Memory, connect_store, open_store, recall
+from replay.memory.store import Memory, connect_store, open_store
 from replay.profile import PROFILE
 
 from benchmarks.inputs.json_fields import items, record, text
+from suite.native.queries import search_hits
 from suite.snapshots.paired import (
     PairedSnapshot,
     WorkloadBinding,
@@ -322,11 +323,11 @@ def verify_entity_snapshot(
             assert client.count(first.entity_store.collection_name).count == 0
             assert client.count(second.entity_store.collection_name).count == 1
             assert _scores(second) == baseline_scores
-            first_recall = recall(first, _SCOPE, _QUESTION, {})
+            first_recall = search_hits(first, _SCOPE, _QUESTION)
             assert {item["text"] for item in first_recall} == {_REVISED, _OTHER}
 
             second.update(ids[_OTHER], text="The spare badges moved upstairs.")
-            assert recall(first, _SCOPE, _QUESTION, {}) == first_recall
+            assert search_hits(first, _SCOPE, _QUESTION) == first_recall
             assert _scores(source) == baseline_scores
             assert client.count(entity_name).count == 1
 

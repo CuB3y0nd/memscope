@@ -6,39 +6,39 @@ umask 077
 input=$1
 provenance=$2
 budget=$3
-mode=$4
-trace_output=${5:-}
-journal_output=${6:-}
+trace_output=${4:-}
+journal_output=${5:-}
+sandbox_socket=${6:-}
+sandbox_mount=()
+sandbox_args=()
 cd "$(dirname "$0")/../.."
+if [[ -n "$sandbox_socket" ]]; then
+    uv run --no-project --no-env-file python examples/reference-agent/tools/check_sandbox.py "$sandbox_socket"
+    sandbox_mount=(--mount "type=bind,source=$sandbox_socket,target=/opt/target/sandbox.sock,readonly")
+    sandbox_args=(--sandbox-socket /opt/target/sandbox.sock)
+fi
 repository=$PWD
+build_target_dir=${CARGO_TARGET_DIR:-"$repository/target"}
+if [[ "$build_target_dir" != /* ]]; then
+    build_target_dir="$repository/$build_target_dir"
+fi
 project="memscope-benchmark-$(openssl rand -hex 6)"
 scratch=$(mktemp -d)
 password_file="$scratch/postgres-password"
 database_password=$(openssl rand -hex 16)
 printf '%s\n' "$database_password" >"$password_file"
 server_pid=
-worker_pid=
+target_pid=
 compose() {
     MEMSCOPE_POSTGRES_PASSWORD_FILE="$password_file" \
         docker compose --project-directory . --file deploy/compose.yaml --project-name "$project" "$@"
 }
-stop_worker() {
-    local sandbox
-    if [[ -n "$worker_pid" ]]; then
-        kill "$worker_pid" 2>/dev/null || true
-        wait "$worker_pid" 2>/dev/null || true
-        worker_pid=
-    fi
-    sandbox=$(docker container ls --all --quiet --filter "name=^/$project-shell$") || return
-    if [[ -n "$sandbox" ]]; then
-        docker container rm --force "$sandbox" >/dev/null || return
-    fi
-}
 cleanup() {
-    local replay_status=$? compose_status=0 scratch_status=0 worker_status=0
+    local replay_status=$? compose_status=0 scratch_status=0
     docker rm --force "$project-target" >/dev/null 2>&1 || true
-    if [[ "$mode" == tools ]]; then
-        stop_worker || worker_status=$?
+    if [[ -n "$target_pid" ]]; then
+        kill "$target_pid" 2>/dev/null || true
+        wait "$target_pid" 2>/dev/null || true
     fi
     if [[ -n "$server_pid" ]]; then
         kill "$server_pid" 2>/dev/null || true
@@ -53,17 +53,11 @@ cleanup() {
     if (( scratch_status != 0 )); then
         printf 'Scratch cleanup failed (exit %s).\n' "$scratch_status" >&2
     fi
-    if (( worker_status != 0 )); then
-        printf 'Sandbox cleanup was not confirmed for %s-shell.\n' "$project" >&2
-    fi
     if (( replay_status != 0 )); then
         exit "$replay_status"
     fi
     if (( compose_status != 0 )); then
         exit "$compose_status"
-    fi
-    if (( worker_status != 0 )); then
-        exit "$worker_status"
     fi
     exit "$scratch_status"
 }
@@ -128,17 +122,21 @@ else
 fi
 cargo build --locked -p memscope-cli --bin memscope
 
+# Prepare the allowed input before the Target is started.
+uv run --no-project --no-env-file python -m benchmarks.application prepare \
+    "$input" >"$scratch/requests.jsonl"
+
 # Supply the image builder with repository code and lock files only.
-tar -cf - deploy/containers/reference-agent.Dockerfile \
-    examples/reference-agent/pyproject.toml examples/reference-agent/uv.lock \
-    examples/reference-agent/run.py examples/reference-agent/model-profile.json \
-    examples/reference-agent/replay/*.py examples/reference-agent/replay/{memory,model,tools}/*.py \
-    python/sdk/pyproject.toml python/sdk/src/memscope/py.typed \
-    python/sdk/src/memscope/*.py python/sdk/src/memscope/capture/*.py \
-    python/sdk/src/memscope/capture/evidence/*.py \
-    benchmarks/__init__.py benchmarks/inputs/*.py \
-    | docker build --iidfile "$scratch/image" --force-rm \
-        --file deploy/containers/reference-agent.Dockerfile -
+(
+    shopt -s globstar nullglob
+    tar -cf - deploy/containers/reference-agent.Dockerfile \
+        examples/reference-agent/pyproject.toml examples/reference-agent/uv.lock \
+        examples/reference-agent/run.py examples/reference-agent/{model,memory}-profile.json \
+        examples/reference-agent/replay/**/*.py \
+        python/sdk/pyproject.toml python/sdk/src/memscope/py.typed \
+        python/sdk/src/memscope/**/*.py
+) | docker build --iidfile "$scratch/image" --force-rm \
+    --file deploy/containers/reference-agent.Dockerfile -
 
 compose up --detach --wait --wait-timeout 45
 database_address=$(compose port postgres 5432)
@@ -148,8 +146,12 @@ export MEMSCOPE_READ_TOKEN="${MEMSCOPE_READ_TOKEN:-$(openssl rand -hex 18)}"
 listen="127.0.0.1:$port"
 journal_url="http://$listen"
 capture_file="$scratch/memscope-capture.json"
+sdk_file="$scratch/memscope-sdk.toml"
+MEMSCOPE_BACKEND_TOKEN=$(openssl rand -hex 24)
+MEMSCOPE_EXECUTION_TOKEN=$(openssl rand -hex 24)
+export MEMSCOPE_BACKEND_TOKEN MEMSCOPE_EXECUTION_TOKEN
 uv run --no-project --no-env-file python examples/reference-agent/tools/provision_capture.py \
-    "$capture_file" "$journal_url" "$project"
+    "$capture_file" "$sdk_file" "$journal_url" "$project"
 export OLLAMA_URL="$ollama_url"
 export QDRANT_PORT="${qdrant_address##*:}"
 
@@ -161,7 +163,7 @@ wait_http() {
 wait_http "http://$qdrant_address/readyz"
 (
     cd "$scratch"
-    exec "$repository/target/debug/memscope" serve \
+    exec "$build_target_dir/debug/memscope" serve \
         --listen "$listen" --web-dir "$web_dir"
 ) >"$scratch/server.log" 2>&1 &
 server_pid=$!
@@ -171,94 +173,61 @@ if ! wait_http "$journal_url/v1/health" || ! kill -0 "$server_pid" 2>/dev/null; 
 fi
 
 mkdir "$scratch/output"
-worker_mount=()
-worker_args=()
-if [[ "$mode" == tools ]]; then
-    mkdir "$scratch/worker"
-    docker run --detach --rm --name "$project-shell" --init --network none --read-only \
-        --user 65534:65534 --cap-drop ALL --security-opt=no-new-privileges \
-        --ipc none --cgroupns private --ulimit core=0:0 --log-driver none \
-        --cpus=1 --memory=256m --memory-swap=256m --pids-limit=64 \
-        --tmpfs /work:rw,nodev,nosuid,size=32m,mode=1777 --workdir /work \
-        --env HOME=/work --env TMPDIR=/work \
-        python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 \
-        sleep infinity >/dev/null
-    PYTHONPATH="$PWD/examples/reference-agent" \
-        uv run --no-project --no-env-file python examples/reference-agent/tools/serve_worker.py \
-        "$scratch/worker/bash.sock" "$project-shell" &
-    worker_pid=$!
-    for (( attempt=0; attempt<30; attempt++ )); do
-        [[ ! -S "$scratch/worker/bash.sock" ]] || break
-        sleep 0.1
-    done
-    [[ -S "$scratch/worker/bash.sock" ]]
-    worker_mount=(--mount "type=bind,source=$scratch/worker,target=/worker,readonly")
-    worker_args=(--worker /worker/bash.sock)
-fi
 runtime_user="$(id -u):$(id -g)"
 if [[ $(docker info --format '{{json .SecurityOptions}}') == *name=rootless* ]]; then
     runtime_user=0:0
 fi
 target_status=0
 target_container="$project-target"
-docker run --detach --init --name "$target_container" --network host --read-only \
+timeout --foreground --kill-after=5s "$budget" \
+    docker run --interactive --init --name "$target_container" --network host --read-only \
     --user "$runtime_user" --cap-drop ALL --security-opt=no-new-privileges \
     --tmpfs /tmp:rw,nodev,nosuid,size=512m \
     --env HOME=/tmp --env MEM0_DIR=/tmp/mem0 --env MEM0_TELEMETRY=false \
-    --mount "type=bind,source=$capture_file,target=/opt/target/memscope-capture.json,readonly" \
     --env OLLAMA_URL --env QDRANT_PORT \
-    --mount "type=bind,source=$input,target=/input.json,readonly" \
+    --env MEMSCOPE_BACKEND_TOKEN --env MEMSCOPE_EXECUTION_TOKEN \
+    --mount "type=bind,source=$sdk_file,target=/opt/target/memscope-sdk.toml,readonly" \
     --mount "type=bind,source=$scratch/output,target=/output" \
-    "${worker_mount[@]}" \
-    "$(<"$scratch/image")" /input.json --trace-output /output/trace.json "${worker_args[@]}" >/dev/null || target_status=$?
-if (( target_status == 0 )); then
-    if outcome=$(timeout --foreground --kill-after=5s "$budget" docker wait "$target_container"); then
-        if [[ "$outcome" =~ ^(0|[1-9][0-9]{0,2})$ ]] && (( outcome <= 255 )); then
-            target_status=$outcome
-        else
-            printf 'Docker did not report a valid Target exit status.\n' >&2
-            target_status=1
-        fi
-    else
-        target_status=$?
-        # Waiting for the Docker client does not stop the container itself.
-        if ! docker stop --timeout 3 "$target_container" >/dev/null; then
-            printf 'Graceful Target stop was not confirmed.\n' >&2
-        fi
-    fi
-    docker logs "$target_container" || true
-    if ! docker rm --force "$target_container" >/dev/null; then
-        printf 'Target cleanup was not confirmed.\n' >&2
-        if (( target_status == 0 )); then
-            target_status=1
-        fi
+    "${sandbox_mount[@]}" \
+    "$(<"$scratch/image")" --trace-output /output/trace.json "${sandbox_args[@]}" \
+    <"$scratch/requests.jsonl" >"$scratch/responses.jsonl" &
+target_pid=$!
+wait "$target_pid" || target_status=$?
+target_pid=
+if (( target_status == 124 || target_status == 137 )); then
+    if ! docker stop --timeout 3 "$target_container" >/dev/null; then
+        printf 'Graceful Target stop was not confirmed.\n' >&2
     fi
 fi
-
-# The sandbox belongs to the task. End it before keeping the Workbench open.
-worker_status=0
-if [[ -n "$worker_pid" ]]; then
-    stop_worker || worker_status=$?
-    if (( worker_status != 0 )); then
-        printf 'Sandbox cleanup after replay failed for %s-shell (exit %s).\n' \
-            "$project" "$worker_status" >&2
+if ! docker rm --force "$target_container" >/dev/null; then
+    printf 'Target cleanup was not confirmed.\n' >&2
+    if (( target_status == 0 )); then
+        target_status=1
     fi
+fi
+if (( target_status == 0 )); then
+    uv run --no-project --no-env-file python -m benchmarks.application verify \
+        "$scratch/requests.jsonl" "$scratch/responses.jsonl" || target_status=$?
 fi
 
 trace_status=0
 if [[ -n "$trace_output" && ( "$target_status" -eq 0 || -f "$scratch/output/trace.json" ) ]]; then
     uv run --no-project --no-env-file python - \
-        "$scratch/output/trace.json" "$provenance" "$scratch/models.json" "$scratch/image" "$trace_output" <<'PY' || trace_status=$?
+        "$scratch/output/trace.json" "$provenance" "$scratch/models.json" "$scratch/image" \
+        "$scratch/requests.jsonl" "$trace_output" <<'PY' || trace_status=$?
 import json
 import os
 import sys
 from pathlib import Path
 
-trace_path, provenance_path, models_path, image_path, output = map(Path, sys.argv[1:])
+trace_path, provenance_path, models_path, image_path, requests_path, output = map(Path, sys.argv[1:])
 trace = json.loads(trace_path.read_text(encoding="utf-8"))
 trace["workload"] = json.loads(provenance_path.read_text(encoding="utf-8"))
 trace["runtime"]["model_digests"] = json.loads(models_path.read_text(encoding="utf-8"))
 trace["runtime"]["image"] = image_path.read_text(encoding="utf-8").strip()
+trace["runtime"]["task_transport"] = "jsonl"
+with requests_path.open(encoding="utf-8") as source:
+    trace["runtime"]["request_count"] = sum(1 for _ in source)
 fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 with os.fdopen(fd, "w", encoding="utf-8") as file:
     json.dump(trace, file, ensure_ascii=False, indent=2)
@@ -286,9 +255,6 @@ if (( trace_status != 0 )); then
 fi
 if (( journal_status != 0 )); then
     exit "$journal_status"
-fi
-if (( worker_status != 0 )); then
-    exit "$worker_status"
 fi
 if [[ -n "$journal_output" ]]; then
     exit 0

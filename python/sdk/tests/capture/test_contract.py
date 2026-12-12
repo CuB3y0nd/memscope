@@ -7,7 +7,10 @@ from typing import NotRequired, TypedDict
 from unittest.mock import patch
 from uuid import UUID
 
-from memscope import Collector, RecallHit, RecallSlot, TaskCapture
+from memscope.capture.collector import Collector
+from memscope.capture.evidence.types import RecallHit, RecallSlot
+from memscope.capture.task import TaskEvidence
+from memscope.configuration import ExecutionSource, Source
 from pydantic import TypeAdapter
 
 FIXTURES = Path(__file__).resolve().parents[4] / "tests/contracts"
@@ -67,7 +70,7 @@ class ContractTests(unittest.TestCase):
             expected_recall["payload"]["hits"]
         )
         origin = TypeAdapter(RecallSlot).validate_python(
-            expected_context["payload"]["retrieval"]
+            expected_context["payload"]["memories"][0]["sources"][0]
         )
         session = expected_context["session_id"]
         backend_batches: list[bytes] = []
@@ -94,20 +97,33 @@ class ContractTests(unittest.TestCase):
                 "memscope.capture.collector.uuid.uuid4",
                 side_effect=[UUID(item) for item in event_ids],
             ):
-                task = TaskCapture(execution, session)
+                task = TaskEvidence(
+                    execution,
+                    ExecutionSource(
+                        Source("execution", ""), capture_request=True
+                    ),
+                    session,
+                )
                 backend.record_recall(
                     expected_recall["payload"]["query"],
                     hits,
                     session_id=session,
                     run_id=task.run_id,
                 )
-                task.record_context(
-                    expected_context["payload"]["fragment"], origin=origin
+                task.context(
+                    None,
+                    None,
+                    None,
+                    [
+                        {
+                            "injected": expected_context["payload"]["memories"][
+                                0
+                            ]["injected"],
+                            "sources": [origin],
+                        }
+                    ],
                 )
-            task.record_context(
-                "retained fragment",
-                origin={**origin, "source_id": "invalid source"},
-            )
+            task.context(None, "retained request", None, [])
         finally:
             self.assertTrue(backend.close())
             self.assertTrue(execution.close())
@@ -135,8 +151,12 @@ class ContractTests(unittest.TestCase):
             malformed["payload"]["invocation_id"],
             context["payload"]["invocation_id"],
         )
-        self.assertEqual(malformed["payload"]["fragment"], "retained fragment")
-        self.assertIsNone(malformed["payload"]["retrieval"])
+        self.assertEqual(
+            malformed["payload"]["request"],
+            {"status": "available", "text": "retained request"},
+        )
+        self.assertEqual(malformed["payload"]["memories"], [])
+        self.assertEqual(malformed["payload"]["mapping_coverage"], "unknown")
 
     def test_wire_contract(self) -> None:
         """Check both observation schema fixtures against collector encoding."""

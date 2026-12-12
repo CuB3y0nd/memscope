@@ -26,7 +26,10 @@ def _run_launcher(command: list[str]) -> int:
             if interruption is None:
                 interruption = signum
                 with suppress(ProcessLookupError):
-                    os.killpg(replay.pid, signum)
+                    # Bash can defer SIGINT according to the status of its
+                    # foreground command. Use the launcher's teardown signal
+                    # and retain the original signal as the public exit status.
+                    os.killpg(replay.pid, signal.SIGTERM)
 
         handlers = {
             signum: signal.signal(signum, forward)
@@ -53,13 +56,6 @@ def main() -> None:
         type=Path,
         default=ROOT / "benchmarks/manifests/dev-halumem.json",
     )
-    parser.add_argument("--backend", choices=("mem0",), default="mem0")
-    parser.add_argument(
-        "--mode",
-        choices=("direct", "tools"),
-        default="direct",
-        help="Run the direct answer control or enable isolated Bash.",
-    )
     parser.add_argument(
         "--dataset", type=Path, help="Path to the pinned local dataset file."
     )
@@ -82,11 +78,23 @@ def main() -> None:
         type=Path,
         help="Save Journal evidence and stop after replay without opening the Workbench.",
     )
+    parser.add_argument(
+        "--sandbox-socket",
+        type=Path,
+        help="Use the owner-approved private Sandbox socket for this replay.",
+    )
     args = parser.parse_args()
     if args.prepare and (
-        args.trace_output or args.evaluation_output or args.journal_output
+        args.trace_output
+        or args.evaluation_output
+        or args.journal_output
+        or args.sandbox_socket
     ):
         parser.error("--prepare exports evaluation inputs and runs no Target")
+    if args.sandbox_socket and (
+        not args.sandbox_socket.is_socket() or args.sandbox_socket.is_symlink()
+    ):
+        parser.error("--sandbox-socket must name an existing Unix socket")
     if args.journal_output:
         if (
             args.journal_output.exists()
@@ -133,16 +141,21 @@ def main() -> None:
                 str(prepared.input),
                 str(prepared.provenance),
                 str(manifest.timeout_seconds),
-                args.mode,
             ]
-            if args.trace_output or args.journal_output:
+            if args.trace_output or args.journal_output or args.sandbox_socket:
                 command.append(
                     str(args.trace_output.resolve())
                     if args.trace_output
                     else ""
                 )
-            if args.journal_output:
-                command.append(str(args.journal_output.resolve()))
+            if args.journal_output or args.sandbox_socket:
+                command.append(
+                    str(args.journal_output.resolve())
+                    if args.journal_output
+                    else ""
+                )
+            if args.sandbox_socket:
+                command.append(str(args.sandbox_socket.resolve()))
             if status := _run_launcher(command):
                 raise SystemExit(status)
     except (KeyError, OSError, ValueError) as error:

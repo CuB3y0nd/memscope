@@ -60,10 +60,13 @@ def verify_run_queries() -> None:
         assert [item["event_id"] for item in run["recalls"]] == [
             item["event_id"] for item in http["recalls"]["searches"]
         ]
-        assert all("fragment" not in item for item in run["contexts"])
+        assert all(
+            {"request", "response", "memories"}.isdisjoint(item)
+            for item in run["contexts"]
+        )
         assert run["contexts_truncated"] == http["contexts_truncated"]
         if identity == run_id:
-            assert run["contexts"][0]["retrieval"]["version_id"]
+            assert run["contexts"][0]["origins"][0][0]["version_id"]
             assert run["result"]["outcome"] == http["result"]["outcome"]
             assert "output" not in run["result"]
         else:

@@ -1,4 +1,4 @@
-"""Run the pinned Mem0 backend and capture confirmed writes and recall order."""
+"""Open the application's pinned Mem0 backend and storage."""
 
 import uuid
 from collections.abc import Iterator
@@ -6,12 +6,9 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from mem0 import Memory as Memory  # type: ignore[import-untyped]  # Mem0 2.2.1 has no py.typed marker.
-from memscope import Collector, RecallHit
 from qdrant_client import QdrantClient
 
-from replay.memory.extraction import observe_extraction
 from replay.memory.native_collections import disposable_collections
-from replay.memory.writes import observe_writes
 from replay.profile import PROFILE
 
 EXTRACTION_MODEL = PROFILE["extraction"]["tag"]
@@ -103,80 +100,3 @@ def open_store(
         ) as store,
     ):
         yield store, collection
-
-
-@contextmanager
-def observe_add(
-    store: Memory,
-    collection: str,
-    collector: Collector,
-    writes: dict[str, tuple[str, str]],
-    session_id: str,
-) -> Iterator[None]:
-    """Bind extraction and committed writes from one Mem0 add.
-
-    Args:
-        store: Dedicated Mem0 instance for the replay.
-        collection: Collection within which write receipts are observed.
-        collector: Queue for the registered Backend Adapter.
-        writes: Mutable index of captured write IDs and their exact text.
-        session_id: Source session that supplies the native add.
-
-    Yields:
-        Control to the original add call. The hooks share an operation UUID
-        and restore the native clients when the scope exits.
-    """
-    operation_id = str(uuid.uuid4())
-    with (
-        observe_extraction(
-            store.llm.client, collector, session_id, operation_id
-        ),
-        observe_writes(
-            store.vector_store.client,
-            collection,
-            collector,
-            writes,
-            session_id,
-            operation_id=operation_id,
-        ),
-    ):
-        yield
-
-
-def recall(
-    store: Memory,
-    history_id: str,
-    question: str,
-    writes: dict[str, tuple[str, str]],
-) -> list[RecallHit]:
-    """Run one scoped search and preserve the order of its returned slots.
-
-    Args:
-        store: Native Mem0 instance.
-        history_id: Identity applied to both retrieval filters.
-        question: Original question passed to search.
-        writes: Captured write IDs and texts indexed by native record.
-
-    Returns:
-        The ordered results from the native call. A hit points to a recorded
-        write only when its exact text matches that write's captured content.
-    """
-    returned = store.search(
-        question,
-        filters={"user_id": history_id, "history_id": history_id},
-        top_k=3,
-    )
-    hits: list[RecallHit] = []
-    for hit in returned["results"]:
-        native_id, text = hit["id"], hit["memory"]
-        write = writes.get(native_id)
-        hits.append(
-            {
-                "native_id": native_id,
-                "text": text,
-                "mutation_event_id": write[0]
-                if write and write[1] == text
-                else None,
-            }
-        )
-    return hits

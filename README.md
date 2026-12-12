@@ -8,10 +8,10 @@ Run the example from the repository root.
 
 ```sh
 uv run --no-project --no-env-file python -m benchmarks.run \
-  --manifest benchmarks/manifests/dev-halumem.json --backend mem0
+  --manifest benchmarks/manifests/dev-halumem.json
 ```
 
-Open [Workspace](http://127.0.0.1:5700/workspace) and enter the Journal read token printed in the terminal. In **Evidence**, open a recorded task result and follow **Open run** into the Inspector. Select a submitted model request to see the memory actually included. The browser session survives refresh. Press Ctrl+C in the launcher terminal to stop the example.
+Open [Workspace](http://127.0.0.1:5700/workspace) and enter the Journal read token printed in the terminal. In **Evidence**, open a task result and follow **Open run** into the Inspector. Select a model request to inspect submitted memory and its observed source. The browser session survives refresh. Press Ctrl+C in the launcher terminal to stop the example.
 
 ## Use the command line
 

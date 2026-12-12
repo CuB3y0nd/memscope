@@ -11,6 +11,7 @@ from transport.http import (
     READ_TOKEN,
     SOURCE_ID,
     captured_version,
+    context_payload,
     request,
     submit,
 )
@@ -104,17 +105,15 @@ def verify_late_evidence() -> None:
             {
                 **identity,
                 "event_id": context_id,
-                "payload": {
-                    "kind": "context_use",
-                    "invocation_id": str(uuid.uuid4()),
-                    "fragment": text,
-                    "retrieval": {
+                "payload": context_payload(
+                    text,
+                    {
                         "source_id": SOURCE_ID,
                         "event_id": recall_id,
                         "position": 0,
                         "native_id": native_id,
                     },
-                },
+                ),
             }
         ],
         EXECUTION_TOKEN,
@@ -161,7 +160,6 @@ def verify_late_evidence() -> None:
                 "payload": {
                     "kind": "task_result",
                     "outcome": "completed",
-                    "model": None,
                     "output": {"location": "east cabinet"},
                 },
             }
@@ -184,8 +182,8 @@ def verify_late_evidence() -> None:
         == context_id
     )
     assert (
-        context["contexts"][0]["retrieval"]
-        is context_mcp["contexts"][0]["retrieval"]
+        context["contexts"][0]["memories"][0]["sources"][0]
+        is context_mcp["contexts"][0]["origins"][0][0]
         is None
     )
 
@@ -202,8 +200,8 @@ def verify_late_evidence() -> None:
         "version_id": None,
     }
     assert (
-        at_recall["contexts"][0]["retrieval"]
-        == recall_mcp["contexts"][0]["retrieval"]
+        at_recall["contexts"][0]["memories"][0]["sources"][0]
+        == recall_mcp["contexts"][0]["origins"][0][0]
         == link
     )
     assert at_recall["recalls"]["searches"][0]["hits"] == [
@@ -213,8 +211,8 @@ def verify_late_evidence() -> None:
     at_write, write_mcp = read_run(run_id, write_cut)
     assert at_write["result"] is write_mcp["result"] is None
     assert (
-        at_write["contexts"][0]["retrieval"]
-        == write_mcp["contexts"][0]["retrieval"]
+        at_write["contexts"][0]["memories"][0]["sources"][0]
+        == write_mcp["contexts"][0]["origins"][0][0]
         == {**link, "version_id": version_id}
     )
     assert (
@@ -242,12 +240,7 @@ def verify_late_evidence() -> None:
             {
                 **identity,
                 "event_id": str(uuid.uuid4()),
-                "payload": {
-                    "kind": "context_use",
-                    "invocation_id": str(uuid.uuid4()),
-                    "fragment": "A later model request.",
-                    "retrieval": None,
-                },
+                "payload": context_payload("A later model request."),
             }
             for _ in range(8)
         ],

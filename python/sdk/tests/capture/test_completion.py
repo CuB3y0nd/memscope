@@ -3,7 +3,7 @@
 import json
 import threading
 
-from memscope import Collector
+from memscope.capture.collector import Collector
 
 
 def test_finish_identifies_the_final_allocated_position() -> None:

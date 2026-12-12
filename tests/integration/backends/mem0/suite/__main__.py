@@ -129,10 +129,8 @@ def main() -> None:
             args.scratch / "extraction.sqlite",
             args.ollama_url,
             args.qdrant_port,
-        ) as (store, collection):
-            probe_extraction(
-                store, collection, history, task, models, args.report
-            )
+        ) as (store, _):
+            probe_extraction(store, history, task, models, args.report)
         assert not blocked, f"Unexpected connection attempts: {blocked}"
         return
 

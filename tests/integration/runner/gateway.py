@@ -54,12 +54,10 @@ class _Gateway(UnixStreamServer):
         port: int,
         model: str,
         options: dict[str, int],
-        answer_schema: dict[str, object],
     ) -> None:
         self.port = port
         self.model = model
         self.options = options
-        self.answer_schema = answer_schema
         self.usage: list[Usage] = []
         self.reserved = False
         self._client: socket.socket | None = None
@@ -110,7 +108,6 @@ class _Gateway(UnixStreamServer):
             "tools",
             "stream",
             "think",
-            "format",
             "options",
         }:
             return False
@@ -121,19 +118,20 @@ class _Gateway(UnixStreamServer):
             and request["tools"] == []
             and request["stream"] is False
             and request["think"] is False
-            and request["format"] == self.answer_schema
             and options == self.options
             and isinstance(options, dict)
             and all(type(value) in (int, float) for value in options.values())
             and isinstance(messages, list)
-            and len(messages) == 2
+            and 2 <= len(messages) <= 3
             and all(
                 isinstance(message, dict)
                 and message.keys() == {"role", "content"}
                 and message["role"] == role
                 and isinstance(message["content"], str)
                 for message, role in zip(
-                    messages, ("system", "user"), strict=True
+                    messages,
+                    ("system",) + ("user",) * (len(messages) - 1),
+                    strict=True,
                 )
             )
         )
@@ -199,7 +197,7 @@ class _Request(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self) -> None:
-        """Check the request path, transport framing, and registered schema."""
+        """Check request path, transport framing and pinned model conditions."""
         if self.path != CHAT:
             self._reply(403, b'{"error":"Unregistered model operation"}')
             return
@@ -255,7 +253,6 @@ def answer_gateway(
     model: str,
     digest: str,
     options: dict[str, int],
-    answer_schema: dict[str, object],
 ) -> Iterator[tuple[Path, list[Usage]]]:
     """Bind one verified answer request to a disposable execution capability.
 
@@ -266,7 +263,7 @@ def answer_gateway(
     _verify_model(port, model, digest)
     with TemporaryDirectory(prefix="memscope-model-") as scratch:
         address = Path(scratch) / "call.sock"
-        with _Gateway(address, port, model, options, answer_schema) as server:
+        with _Gateway(address, port, model, options) as server:
             # The private parent directory is host-only. Docker exposes only
             # this inode to the mapped non-root execution user.
             address.chmod(0o666)

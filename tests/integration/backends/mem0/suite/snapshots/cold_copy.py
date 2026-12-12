@@ -11,8 +11,11 @@ from unittest.mock import patch
 from urllib.request import urlopen
 
 from memscope_runner.storage import seal_baseline
-from replay.memory.store import Memory, connect_store, recall
+from replay.memory.store import Memory, connect_store
 from replay.profile import PROFILE
+
+from benchmarks.inputs.json_fields import text
+from suite.native.queries import search_hits
 
 # The locked Qdrant release used by the native backend controls.
 _IMAGE = (
@@ -110,8 +113,8 @@ def _memory(state: Path) -> Iterator[Memory]:
 
 def _recall(store: Memory) -> list[tuple[str, str]]:
     return [
-        (hit["native_id"], hit["text"])
-        for hit in recall(store, _SCOPE, "office hours", {})
+        (text(hit["id"]), text(hit["memory"]))
+        for hit in search_hits(store, _SCOPE, "office hours")
     ]
 
 

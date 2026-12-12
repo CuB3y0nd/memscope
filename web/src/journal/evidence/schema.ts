@@ -39,19 +39,26 @@ export const capturedText = z.discriminatedUnion("status", [
 /** Text evidence validated against the Journal response. */
 export type CapturedText = z.infer<typeof capturedText>;
 
-/** Target-owned structured output displayed as recorded evidence. */
-const taskOutput = z.record(z.string(), z.json());
+/** Reference time used by the application and the event that supplied it. */
+export const businessTime = z.object({
+  date: z.iso.date().optional(),
+  instant: z.string().optional(),
+  timezone: z.string().optional(),
+  basis: z.object({ source_id: z.string(), event_id: z.uuid() }),
+});
+
+/** Extent of the producer's mapping for one actual request. */
+export const mappingCoverage = z.enum(["partial", "unknown"]);
 
 /**
  * Observed termination and the authorized fields captured with it.
  *
- * The model and output are nullable. The outcome describes how the task
- * ended, and correctness requires an independent check.
+ * The outcome describes how the task ended. Correctness requires an
+ * independent check.
  */
 export const taskResult = z.object({
   outcome: z.enum(["completed", "failed", "cancelled"]),
-  model: z.string().nullable(),
-  output: taskOutput.nullable(),
+  output: z.json(),
 });
 
 /** Validated terminal evidence from the Journal. */
