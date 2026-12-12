@@ -11,9 +11,10 @@ from memscope.capture.completion import ProducerCompletion
 from memscope.capture.task import TaskEvidence
 from memscope.configuration import BackendSource, Connection, Source
 from memscope.delivery import http_delivery
-from memscope.instrumentation import memory, model
+from memscope.instrumentation import ollama
 from memscope.instrumentation.context import ContextHint, Origin
 from memscope.instrumentation.instances import Placement, placement
+from memscope.instrumentation.mem0 import adapter as mem0
 from memscope.instrumentation.scope import TaskEntry, TaskScope
 
 
@@ -75,7 +76,7 @@ class MemScope:
 
     def source_of(self, component: object) -> str | None:
         """Return the source actually attached to this component by this SDK."""
-        if not (memory.supports(component) or model.supports(component)):
+        if not (mem0.supports(component) or ollama.supports(component)):
             return None
         registered = placement(component)
         return (
@@ -138,16 +139,14 @@ class MemScope:
         """Pick a unique deployment registration for a qualified memory type."""
         if (
             self._connection is None
-            or not memory.supports(component)
+            or not mem0.supports(component)
             or placement(component) is not None
         ):
             return None
         candidates = [
             binding
             for alias, binding in self._connection.backends.items()
-            if (name is None or name == alias)
-            and binding.adapter == "mem0"
-            and binding.version == memory.RELEASE
+            if (name is None or name == alias) and mem0.accepts_source(binding)
         ]
         return candidates[0] if len(candidates) == 1 else None
 
@@ -161,7 +160,7 @@ class MemScope:
         """Bind exact qualified implementations to their existing source grant."""
         execution = self._connection.execution if self._connection else None
         try:
-            if memory.supports(component):
+            if mem0.supports(component):
                 current = placement(component)
                 if current is not None and current.owner is self:
                     return
@@ -174,7 +173,7 @@ class MemScope:
                         "Memory instance has no unique unbound source."
                     )
                     return
-                if memory.instrument(
+                if mem0.instrument(
                     component,
                     Placement(self, binding.source.id, "memory"),
                     self._collector(binding.source),
@@ -183,7 +182,7 @@ class MemScope:
                     self._backends[binding.source.id] = component
                     return
             elif (
-                model.supports(component)
+                ollama.supports(component)
                 and allow_model
                 and execution is not None
             ):
@@ -194,7 +193,7 @@ class MemScope:
                     and current.role == "model"
                 ):
                     return
-                if current is None and model.instrument(
+                if current is None and ollama.instrument(
                     component,
                     Placement(self, execution.source.id, "model"),
                     self._current,

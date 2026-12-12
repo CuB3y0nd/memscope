@@ -11,6 +11,7 @@ from typing import Protocol, cast
 from memscope.instrumentation.context import ContextHint
 from memscope.instrumentation.instances import (
     Placement,
+    argument,
     attach,
     concrete,
     installed,
@@ -18,8 +19,10 @@ from memscope.instrumentation.instances import (
 )
 from memscope.instrumentation.scope import TaskScope
 
-_RELEASE = "0.6.5"
-_MODULE = "ollama._client"
+# Both observation roles rely on this Python client's materialized types.
+_QUALIFIED_VERSION = "0.6.5"
+_CLIENT_MODULE = "ollama._client"
+_MAX_REQUEST_MESSAGES = 256
 _MAX_TOOL_CALLS = 16
 
 
@@ -73,7 +76,7 @@ class _Invocation:
 
 def _permitted_messages(messages: object) -> bool:
     """Keep the complete request only when all its messages have approved data."""
-    if type(messages) is not list or len(messages) > 256:
+    if type(messages) is not list or len(messages) > _MAX_REQUEST_MESSAGES:
         return False
     for message in messages:
         if type(message) is not dict:
@@ -94,8 +97,15 @@ def _permitted_messages(messages: object) -> bool:
 
 def supports(value: object) -> bool:
     """Match supported exact synchronous and asynchronous Ollama clients."""
-    return concrete(value, _MODULE, "Client") or concrete(
-        value, _MODULE, "AsyncClient"
+    return concrete(value, _CLIENT_MODULE, "Client") or concrete(
+        value, _CLIENT_MODULE, "AsyncClient"
+    )
+
+
+def qualified_sync_client(value: object) -> bool:
+    """Identify a synchronous client eligible for either observation role."""
+    return concrete(value, _CLIENT_MODULE, "Client") and installed(
+        "ollama", _QUALIFIED_VERSION
     )
 
 
@@ -106,7 +116,7 @@ def instrument(
     context_hint: ContextVar[tuple[TaskScope, ContextHint] | None],
 ) -> bool:
     """Attach a private request observer to one qualified transport instance."""
-    if not installed("ollama", _RELEASE):
+    if not installed("ollama", _QUALIFIED_VERSION):
         return False
     # Use the pinned provider's serialized request before HTTPX sends it.
     # The streaming path bypasses this method. Preserve the lazy stream and
@@ -130,7 +140,7 @@ def instrument(
         if kwargs.get("stream", False) is not False:
             scope._gap()
             return None
-        messages = args[1] if len(args) > 1 else kwargs.get("messages")
+        messages = argument(args, kwargs, 1, "messages")
         declaration = context_hint.get()
         hint = (
             declaration[1] if declaration and declaration[0] is scope else None
@@ -202,14 +212,21 @@ def instrument(
     return True
 
 
-def _response(result: object) -> dict[str, object] | None:
-    """Copy authorized authored output from the pinned result's materialized fields."""
+def response_message(result: object) -> dict[str, object] | None:
+    """Read only a fully materialized native Ollama chat response message."""
     if not concrete(result, "ollama._types", "ChatResponse"):
         return None
     message = vars(result).get("message")
-    if not concrete(message, "ollama._types", "Message"):
+    return (
+        vars(message) if concrete(message, "ollama._types", "Message") else None
+    )
+
+
+def _response(result: object) -> dict[str, object] | None:
+    """Copy approved content and tool calls from a materialized response."""
+    fields = response_message(result)
+    if fields is None:
         return None
-    fields = vars(message)
     content = fields.get("content")
     output: dict[str, object] = (
         {"content": content} if type(content) is str else {}

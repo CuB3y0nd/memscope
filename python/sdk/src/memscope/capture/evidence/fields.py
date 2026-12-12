@@ -1,9 +1,14 @@
-"""Validate scalar evidence fields before enqueueing."""
+"""Validate observed fields against the Journal admission limits."""
 
 import re
 import uuid
 from datetime import datetime
 from typing import TypeGuard
+
+MAX_NATIVE_ID_BYTES = 128
+MAX_MEMORY_TEXT_BYTES = 8192
+MAX_RECALL_QUERY_BYTES = 4096
+MAX_RECALL_HITS = 20
 
 _TIMESTAMP = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"

@@ -2,11 +2,16 @@
 
 import json
 from collections.abc import Iterator
+from contextlib import closing
+from importlib.metadata import version
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import pytest
 from memscope import MemScope
+
+if TYPE_CHECKING:
+    from replay.memory.store import Memory
 
 
 @pytest.fixture
@@ -290,28 +295,128 @@ def test_lazy_return_keeps_original_result_and_never_runs_the_output_selector(
     assert list(original) == ["value"]
 
 
-def test_shared_provider_does_not_publish_native_extraction_as_model_context(
-    recorded: tuple[MemScope, list[dict[str, object]]],
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Exercise both observer roles when Mem0 and the application share a client."""
+@pytest.fixture
+def native_memory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator["Memory"]:
+    """Open real Mem0 and local Qdrant with deterministic offline embeddings."""
     for proxy in ("ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY"):
         monkeypatch.delenv(proxy, raising=False)
         monkeypatch.delenv(proxy.lower(), raising=False)
     monkeypatch.setenv("MEM0_TELEMETRY", "false")
     monkeypatch.setenv("MEM0_DIR", str(tmp_path / "mem0"))
 
-    from contextlib import closing
-
-    from httpx import MockTransport, Request, Response
     from mem0.embeddings.ollama import OllamaEmbedding  # type: ignore[import-untyped]
-    from ollama import Client
     from qdrant_client import QdrantClient
     from replay.memory.store import connect_store
 
-    sdk, events = recorded
     monkeypatch.setattr(OllamaEmbedding, "_ensure_model_exists", lambda _: None)
+    with (
+        closing(QdrantClient(":memory:")) as qdrant,
+        closing(
+            connect_store(
+                tmp_path / "history.sqlite",
+                "http://127.0.0.1:1",
+                1,
+                "sdk-control",
+                qdrant=qdrant,
+            )
+        ) as store,
+    ):
+        monkeypatch.setattr(
+            store.embedding_model,
+            "embed",
+            lambda *args, **kwargs: [0.05] * 1024,
+        )
+        yield store
+
+
+@pytest.mark.parametrize("distribution", ["mem0ai", "qdrant-client"])
+def test_unqualified_distribution_keeps_backend_uninstrumented(
+    distribution: str,
+    native_memory: "Memory",
+    recorded: tuple[MemScope, list[dict[str, object]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A configured binding cannot declare a different release qualified."""
+    sdk, events = recorded
+    native_add = native_memory.add
+
+    def installed_version(name: str) -> str:
+        return "0.0" if name == distribution else version(name)
+
+    monkeypatch.setattr(
+        "memscope.instrumentation.instances.version", installed_version
+    )
+
+    assert sdk.instrument(native_memory) is native_memory
+    assert sdk.source_of(native_memory) is None
+    assert sdk.issues
+    assert native_memory.add == native_add
+    result = native_memory.add("real write", user_id="test-user", infer=False)
+    assert result["results"][0]["memory"] == "real write"
+    sdk.finish()
+    assert not events
+
+
+def test_recall_link_eviction_preserves_native_calls_and_captured_writes(
+    native_memory: "Memory",
+    recorded: tuple[MemScope, list[dict[str, object]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A local link budget limits proof without discarding observed events."""
+    sdk, events = recorded
+    monkeypatch.setattr(
+        "memscope.instrumentation.mem0.receipts._MAX_RECALL_LINKS", 1
+    )
+    sdk.instrument(native_memory)
+    assert sdk.source_of(native_memory) == "backend", sdk.issues
+
+    first = native_memory.add("first memory", user_id="test-user", infer=False)
+    second = native_memory.add(
+        "second memory", user_id="test-user", infer=False
+    )
+    first_id = first["results"][0]["id"]
+    second_id = second["results"][0]["id"]
+    result = native_memory.search(
+        "memory", filters={"user_id": "test-user"}, threshold=0
+    )
+    assert {hit["id"] for hit in result["results"]} == {first_id, second_id}
+
+    sdk.finish()
+    observations = [
+        (event["event_id"], cast("dict[str, object]", event["payload"]))
+        for event in events
+    ]
+    writes = {
+        payload["native_id"]: event_id
+        for event_id, payload in observations
+        if payload["kind"] == "mutation"
+    }
+    assert set(writes) == {first_id, second_id}
+    [recall] = [
+        payload for _, payload in observations if payload["kind"] == "retrieval"
+    ]
+    references = {
+        hit["native_id"]: hit["mutation_event_id"]
+        for hit in cast("list[dict[str, object]]", recall["hits"])
+    }
+    assert references == {first_id: None, second_id: writes[second_id]}
+
+
+def test_shared_provider_does_not_publish_native_extraction_as_model_context(
+    recorded: tuple[MemScope, list[dict[str, object]]],
+    native_memory: "Memory",
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exercise both observer roles when Mem0 and the application share a client."""
+    for proxy in ("ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY"):
+        monkeypatch.delenv(proxy, raising=False)
+        monkeypatch.delenv(proxy.lower(), raising=False)
+    from httpx import MockTransport, Request, Response
+    from ollama import Client
+
+    sdk, events = recorded
     requests: list[object] = []
 
     def send(request: Request) -> Response:
@@ -331,27 +436,10 @@ def test_shared_provider_does_not_publish_native_extraction_as_model_context(
             },
         )
 
-    with (
-        closing(QdrantClient(":memory:")) as qdrant,
-        Client("http://127.0.0.1:1", transport=MockTransport(send)) as client,
-        closing(
-            connect_store(
-                tmp_path / "history.sqlite",
-                "http://127.0.0.1:1",
-                1,
-                "sdk-control",
-                qdrant=qdrant,
-            )
-        ) as store,
-    ):
-        store.llm.client = client
-        monkeypatch.setattr(
-            store.embedding_model,
-            "embed",
-            lambda *args, **kwargs: [0.05] * 1024,
-        )
-        model, memory = sdk.instrument(client, store)
-        assert model is client and memory is store
+    with Client("http://127.0.0.1:1", transport=MockTransport(send)) as client:
+        native_memory.llm.client = client
+        model, memory = sdk.instrument(client, native_memory)
+        assert model is client and memory is native_memory
         assert sdk.source_of(memory) == "backend", sdk.issues
         with sdk.task(
             input="this question", session_id="actual-session"

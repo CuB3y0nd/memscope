@@ -32,6 +32,16 @@ def concrete(value: object, module: str, name: str) -> bool:
     )
 
 
+def argument(
+    args: tuple[object, ...],
+    kwargs: dict[str, object],
+    position: int,
+    name: str,
+) -> object:
+    """Read a present original argument without invoking framework defaults."""
+    return args[position] if len(args) > position else kwargs.get(name)
+
+
 def installed(distribution: str, release: str) -> bool:
     """Require the locally qualified release without querying the network."""
     try:

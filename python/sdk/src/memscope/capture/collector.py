@@ -13,6 +13,10 @@ from memscope.capture.completion import DrainOutcome, ProducerCompletion
 from memscope.capture.evidence.authentication import AuthenticationFields
 from memscope.capture.evidence.content import CHUNK_BYTES, FrozenContent
 from memscope.capture.evidence.fields import (
+    MAX_MEMORY_TEXT_BYTES,
+    MAX_NATIVE_ID_BYTES,
+    MAX_RECALL_HITS,
+    MAX_RECALL_QUERY_BYTES,
     bounded_text,
     event_id,
     native_timestamp,
@@ -200,8 +204,8 @@ class Collector:
             The queued event ID, or None when validation or enqueueing fails.
         """
         if (
-            not bounded_text(native_id, 128)
-            or not bounded_text(text, 8192)
+            not bounded_text(native_id, MAX_NATIVE_ID_BYTES)
+            or not bounded_text(text, MAX_MEMORY_TEXT_BYTES)
             or (session_id is not None and not bounded_text(session_id, 128))
             or (native_write is not None and operation_id is None)
             or (
@@ -353,7 +357,7 @@ class Collector:
             The queued event ID, or None on validation or enqueueing failure.
             The Journal uses the native identity to find its retained history.
         """
-        if not bounded_text(native_id, 128) or (
+        if not bounded_text(native_id, MAX_NATIVE_ID_BYTES) or (
             session_id is not None and not bounded_text(session_id, 128)
         ):
             self.record_gap(session_id=session_id, run_id=run_id)
@@ -386,11 +390,11 @@ class Collector:
             evidence could not be admitted.
         """
         if (
-            not bounded_text(query, 4096)
+            not bounded_text(query, MAX_RECALL_QUERY_BYTES)
             or (session_id is not None and not bounded_text(session_id, 128))
             or (run_id is not None and not event_id(run_id))
             or (type(hits) is not list and type(hits) is not tuple)
-            or len(hits) > 20
+            or len(hits) > MAX_RECALL_HITS
         ):
             self.record_gap(session_id=session_id, run_id=run_id)
             return None
@@ -404,9 +408,9 @@ class Collector:
             write = hit.get("mutation_event_id")
             if (
                 native_id is None
-                or not bounded_text(native_id, 128)
+                or not bounded_text(native_id, MAX_NATIVE_ID_BYTES)
                 or text is None
-                or not bounded_text(text, 8192)
+                or not bounded_text(text, MAX_MEMORY_TEXT_BYTES)
                 or (write is not None and not event_id(write))
             ):
                 self.record_gap(session_id=session_id, run_id=run_id)
