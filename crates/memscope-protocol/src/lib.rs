@@ -15,7 +15,7 @@ pub use evidence::{MemorySearch, MemorySearchHit, MemorySearchResults};
 pub use evidence::{SnapshotArtifact, SnapshotBasis, SnapshotManifest};
 pub use inspection::{InspectEvidence, InspectRef, InspectSection};
 pub use observation::{BusinessTime, BusinessTimeBasis, BusinessTimeFields, RequestContext};
-pub use observation::{CapturedText, ExtractionInputs};
+pub use observation::{CapturedText, ExtractionInputs, MemoryAction};
 pub use observation::{ContextMemory, MappingCoverage};
 pub use observation::{EventBatch, Observation, ObservationEvent};
 pub use observation::{MutationKind, NativeRecordTimes, NativeWrite, PreviousWrite};

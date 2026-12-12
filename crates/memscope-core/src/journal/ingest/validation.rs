@@ -68,12 +68,8 @@ pub(super) fn valid(event: &Observation) -> bool {
                 (matches!(status, OperationStatus::Returned) || output.text().is_none())
                     && valid_fragment(output)
                     && match (name, inputs) {
-                        (OperationName::Memory, OperationInputs::Memory { action }) => {
-                            matches!(action.as_str(), "add" | "update" | "delete")
-                                && matches!(
-                                    status,
-                                    OperationStatus::Failed | OperationStatus::Cancelled
-                                )
+                        (OperationName::Memory, OperationInputs::Memory { .. }) => {
+                            matches!(status, OperationStatus::Failed | OperationStatus::Cancelled)
                                 && matches!(output, CapturedText::NotCaptured)
                         }
                         (OperationName::Extract, OperationInputs::Extraction(inputs)) => {

@@ -69,6 +69,18 @@ pub struct ExtractionInputs {
     pub existing_memories: CapturedText,
 }
 
+/// Native action attempted by the backend. The action alone proves no commit.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryAction {
+    /// Add one or more items, possibly following extraction.
+    Add,
+    /// Modify an existing item.
+    Update,
+    /// Request removal of an existing item.
+    Delete,
+}
+
 /// Input shapes for evidence captured at the original operation boundary.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(untagged, deny_unknown_fields)]
@@ -78,7 +90,7 @@ pub enum OperationInputs {
     /// Operation on the backend, without raw exception or argument data.
     Memory {
         /// Native action observed at the call boundary.
-        action: String,
+        action: MemoryAction,
     },
     /// Actual tool name and arguments selected at the call boundary.
     Tool {

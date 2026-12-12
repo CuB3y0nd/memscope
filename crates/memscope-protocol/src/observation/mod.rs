@@ -9,7 +9,7 @@ mod types;
 pub use authentication::{PrincipalRef, TaskAuthentication};
 pub use business_time::{BusinessTime, BusinessTimeBasis, BusinessTimeFields, RequestContext};
 pub use native_write::{NativeWrite, PreviousWrite};
-pub use operation::{CapturedText, ExtractionInputs};
+pub use operation::{CapturedText, ExtractionInputs, MemoryAction};
 pub use operation::{OperationInputs, OperationName, OperationStatus};
 pub use types::{OBSERVATION_EVENT_KINDS, OBSERVATION_TYPES_VERSION};
 pub use types::{ObservationField, ObservationType, observation_enum_members};
@@ -57,7 +57,7 @@ pub struct Observation {
     pub run_id: Option<String>,
     /// Source-local identity of the observed operation.
     ///
-    /// Required on operation and retrieval observations. A retrieval's operation
+    /// Required on operation, mutation and retrieval observations. A retrieval's operation
     /// ID identifies the actual search. Its event ID identifies the captured evidence.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operation_id: Option<String>,
