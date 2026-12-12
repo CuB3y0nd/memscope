@@ -23,6 +23,7 @@ from runner.worker import (
 _ATTEMPT_TIMEOUT = 55
 _LIVE_ATTEMPT_TIMEOUT = 75
 _QUALIFICATION = Path(__file__).parent.resolve()
+_GUEST_FILES = ("provider_entry.py", "capture_socket.py")
 
 
 @dataclass(frozen=True)
@@ -154,8 +155,15 @@ def run_restored(
                 "/work:uid=65532,gid=65532,mode=0700,nosuid,nodev,noexec,size=16m",
                 "--mount",
                 f"type=bind,src={history},dst=/native",
-                "--mount",
-                f"type=bind,src={_QUALIFICATION},dst=/qualification/runner/restored,readonly",
+                *[
+                    item
+                    for name in _GUEST_FILES
+                    for item in (
+                        "--mount",
+                        f"type=bind,src={_QUALIFICATION / name},"
+                        f"dst=/qualification/runner/restored/{name},readonly",
+                    )
+                ],
                 *extra_mounts,
                 "--env",
                 "PYTHONPATH=/qualification",

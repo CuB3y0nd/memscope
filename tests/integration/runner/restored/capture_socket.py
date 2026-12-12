@@ -2,12 +2,12 @@
 
 import socket
 from collections.abc import Callable, Iterator
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from socketserver import UnixStreamServer
-from threading import Thread
+from threading import Thread, Timer
 from typing import cast
 
 import httpx
@@ -16,12 +16,34 @@ CAPTURE_SOCKET = "/run/memscope-capture.sock"
 CAPTURE_ORIGIN = "http://127.0.0.1:5701"
 _EVENTS = "/v1/events"
 _MAX_BATCH = 64 * 1024
+_FRAME_SECONDS = 2.0
+
+
+@contextmanager
+def _frame_deadline(connection: socket.socket) -> Iterator[None]:
+    """Interrupt a frame even if a peer keeps resetting socket idle timeouts."""
+
+    def interrupt() -> None:
+        with suppress(OSError):
+            connection.shutdown(socket.SHUT_RDWR)
+
+    timer = Timer(_FRAME_SECONDS, interrupt)
+    timer.start()
+    try:
+        yield
+    finally:
+        timer.cancel()
 
 
 class _CaptureRequest(BaseHTTPRequestHandler):
     """Accept one framed SDK batch and return only the commit status."""
 
     timeout = 1
+
+    def handle(self) -> None:
+        """Bound the whole request, including header and body parsing."""
+        with _frame_deadline(self.connection):
+            super().handle()
 
     def log_message(self, format: str, *args: object) -> None:
         """Keep task-controlled headers and paths out of diagnostic output."""
@@ -79,17 +101,21 @@ class _CaptureServer(UnixStreamServer):
             with closing(
                 HTTPConnection("127.0.0.1", self.port, timeout=1)
             ) as client:
-                client.request(
-                    "POST",
-                    _EVENTS,
-                    data,
-                    {
-                        "Authorization": authorization,
-                        "Content-Type": "application/json",
-                    },
-                )
-                with client.getresponse() as result:
-                    return result.status
+                client.connect()
+                if client.sock is None:
+                    return 502
+                with _frame_deadline(client.sock):
+                    client.request(
+                        "POST",
+                        _EVENTS,
+                        data,
+                        {
+                            "Authorization": authorization,
+                            "Content-Type": "application/json",
+                        },
+                    )
+                    with client.getresponse() as result:
+                        return result.status
         except OSError, HTTPException:
             return 502
 

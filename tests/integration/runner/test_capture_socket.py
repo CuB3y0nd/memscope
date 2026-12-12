@@ -1,10 +1,12 @@
 """Exercise the Runner's write-only evidence capability over real sockets."""
 
+import socket
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
+from time import monotonic, sleep
 from typing import ClassVar
 
 import httpx
@@ -94,3 +96,31 @@ def test_attempt_only_posts_reach_journal(tmp_path: Path) -> None:
         )
         assert Journal.captured == [("/v1/events", AUTH, body)]
     assert not address.exists()
+
+
+def test_shutdown_bounds_a_slow_capture_frame(tmp_path: Path) -> None:
+    """An active guest that stalls a body cannot hold teardown open."""
+    transmitting = Event()
+    with journal() as port, closing(socket.socket(socket.AF_UNIX)) as peer:
+        with capture_gateway(tmp_path, port, frozenset({AUTH})) as address:
+            peer.connect(str(address))
+            peer.sendall(
+                b"POST /v1/events HTTP/1.1\r\nContent-Length: 128\r\n"
+                + f"Authorization: {AUTH}\r\n\r\n".encode()
+            )
+
+            def send_slowly() -> None:
+                with suppress(OSError):
+                    for _ in range(48):
+                        peer.sendall(b"x")
+                        transmitting.set()
+                        sleep(0.1)
+
+            sender = Thread(target=send_slowly)
+            sender.start()
+            assert transmitting.wait(1)
+            start = monotonic()
+        assert monotonic() - start < 3
+        sender.join(1)
+        assert not sender.is_alive()
+        assert not Journal.captured

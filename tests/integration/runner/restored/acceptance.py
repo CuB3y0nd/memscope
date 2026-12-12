@@ -118,7 +118,10 @@ def _verify_evidence(
     assert recorded["request_id"] == reply.request_id
     assert recorded["question"] == question
     run_id = start_event["run_id"]
-    run = request(f"runs/{EXECUTION_SOURCE}/{run_id}", token=READ_TOKEN)
+    through = page["through"]
+    run = request(
+        f"runs/{EXECUTION_SOURCE}/{run_id}?through={through}", token=READ_TOKEN
+    )
     assert run["start"]["event_id"] == start_event["event_id"]
     assert run["result"]["outcome"] == "completed"
     assert run["result"]["output"] == reply.result
@@ -146,7 +149,20 @@ def _verify_evidence(
             "native_id": hit["native_id"],
         }
     ]
+    (submitted,) = run["contexts"]
+    assert submitted["event_id"] == context["observation"]["event_id"]
+    (resolved,) = submitted["memories"]
+    assert resolved["injected"] == fragment["injected"]
+    assert resolved["sources"] == [
+        {
+            "source_id": SOURCE_ID,
+            "event_id": recall["event_id"],
+            "position": 0,
+            "version_id": hit["version_id"],
+        }
+    ]
     report = run["coverage"]
+    assert report["through"] == through
     assert tuple(source["source_id"] for source in report["sources"]) == (
         SOURCE_ID,
         EXECUTION_SOURCE,
