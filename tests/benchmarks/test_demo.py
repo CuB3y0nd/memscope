@@ -4,9 +4,11 @@ import json
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -20,7 +22,11 @@ def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     launcher = tmp_path / "examples/reference-agent/demo.sh"
     launcher.parent.mkdir(parents=True)
     shutil.copy2(ROOT / launcher.relative_to(tmp_path), launcher)
-    for relative in ("tools/provision_capture.py", "memory-profile.json"):
+    for relative in (
+        "tools/provision_capture.py",
+        "tools/check_sandbox.py",
+        "memory-profile.json",
+    ):
         destination = launcher.parent / relative
         destination.parent.mkdir(exist_ok=True)
         shutil.copy2(ROOT / destination.relative_to(tmp_path), destination)
@@ -117,6 +123,7 @@ esac
         commands / "simulate-target",
         """sdk_mounted=
 output_mounted=
+sandbox_mounted=
 for argument in "$@"; do
     case "$argument" in
         type=bind,source=*,target=/opt/target/memscope-sdk.toml,readonly)
@@ -136,10 +143,21 @@ for argument in "$@"; do
             fi
             output_mounted=1
             ;;
+        type=bind,source=*,target=/opt/target/sandbox.sock,readonly)
+            sandbox_path=${argument#type=bind,source=}
+            sandbox_path=${sandbox_path%,target=/opt/target/sandbox.sock,readonly}
+            [[ "$sandbox_path" == "$TEST_SANDBOX_SOCKET" && -S $sandbox_path ]]
+            sandbox_mounted=1
+            ;;
         type=bind,*) exit 10 ;;
     esac
 done
 [[ -n "$sdk_mounted" && -n "$output_mounted" ]]
+if [[ -n ${TEST_SANDBOX_SOCKET:-} ]]; then
+    [[ -n "$sandbox_mounted" && " $* " == *" --sandbox-socket /opt/target/sandbox.sock "* ]]
+else
+    [[ -z "$sandbox_mounted" && " $* " != *" --sandbox-socket "* ]]
+fi
 "$TEST_PYTHON" -c '
 import json
 import os
@@ -199,6 +217,64 @@ exec "${@:4}"
     monkeypatch.setenv("PYTHONPATH", str(ROOT))
     monkeypatch.delenv("CARGO_TARGET_DIR", raising=False)
     return launcher
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_replay_mounts_only_the_approved_sandbox_socket(
+    demo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, approved: bool
+) -> None:
+    """The normal Target entry receives the private capability file alone."""
+    workload = _prepared_workload(tmp_path)
+    provenance = tmp_path / "provenance.json"
+    provenance.write_text("{}", encoding="utf-8")
+    private_directory = tmp_path / "private"
+    private_directory.mkdir(mode=0o700)
+    with (
+        socket.socket(socket.AF_UNIX) as listener,
+        ThreadPoolExecutor(max_workers=1) as worker,
+    ):
+        socket_path = private_directory / "s"
+        sandbox = str(socket_path)
+        listener.bind(sandbox)
+        listener.listen(1)
+        listener.settimeout(1)
+        socket_path.chmod(0o600)
+
+        def reply() -> None:
+            peer, _ = listener.accept()
+            with peer, peer.makefile("rb") as calls:
+                assert calls.readline() == b'{"operation":"ready"}\n'
+                response = (
+                    b'{"sandbox":"memscope","version":1}\n'
+                    if approved
+                    else b'{"status":"other service"}\n'
+                )
+                peer.sendall(response)
+
+        preflight = worker.submit(reply)
+        monkeypatch.setenv("TEST_SANDBOX_SOCKET", sandbox)
+        monkeypatch.setenv("TEST_TARGET_STATUS", "0")
+        monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", "0")
+        monkeypatch.setenv("TEST_TRACE", "{}")
+        result = subprocess.run(
+            [
+                "bash",
+                str(demo),
+                str(workload),
+                str(provenance),
+                "30",
+                "",
+                str(tmp_path / "journal"),
+                sandbox,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        preflight.result(timeout=2)
+    assert result.returncode == (0 if approved else 2), result.stderr
+    assert (tmp_path / "target-finished").exists() is approved
 
 
 @pytest.mark.parametrize(

@@ -57,7 +57,7 @@ check_cold_copy() (
 )
 
 usage() {
-    printf 'Usage: %s [check|rust|web|python|python-lint|python-format|runner [--model OLLAMA_PORT|--cold-copy]|journal [--analyst|--continued-delivery|--task-authentication]|browser [--install-chromium]|mem0 [--snapshot|--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
+    printf 'Usage: %s [check|rust|web|python|python-lint|python-format|runner [--model OLLAMA_PORT|--cold-copy|--sandbox RUNSC ROOTFS]|journal [--analyst|--continued-delivery|--task-authentication]|browser [--install-chromium]|mem0 [--snapshot|--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
     exit 2
 }
 
@@ -79,7 +79,7 @@ case "${1:-check}" in
             check_cold_copy
             exit
         fi
-        PYTHONPATH="$PWD/tests/integration" \
+        PYTHONPATH="$PWD/tests/integration:$PWD/python/runner/src" \
             exec uv run --no-project --no-env-file --python "$(<.python-version)" python -m runner "$@"
         ;;
     browser)

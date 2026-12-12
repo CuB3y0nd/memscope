@@ -14,6 +14,7 @@ from memscope import MemScope
 from replay.application import ReferenceTarget
 from replay.memory.store import connect_store, open_store
 from replay.model.answer import open_model
+from replay.model.sandbox import sandbox_tool
 from replay.protocol import serve
 
 
@@ -42,11 +43,22 @@ def main() -> int:
         type=Path,
         help="Trusted Unix socket for answer requests.",
     )
+    parser.add_argument(
+        "--sandbox-socket",
+        type=Path,
+        help="Approved private Unix socket for the optional Bash tool.",
+    )
     args = parser.parse_args()
     if (args.history_db is None) != (args.collection is None):
         parser.error("--history-db and --collection require each other")
     if args.trace_output is not None and args.trace_output.exists():
         parser.error("--trace-output must name a new file")
+    try:
+        tool = (
+            sandbox_tool(args.sandbox_socket) if args.sandbox_socket else None
+        )
+    except ValueError as error:
+        parser.error(str(error))
     logging.basicConfig(stream=sys.stderr, level=logging.WARNING)
     ollama = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
     qdrant_port = int(os.environ.get("QDRANT_PORT", "6333"))
@@ -83,6 +95,7 @@ def main() -> int:
                 model,
                 sdk,
                 historical_dates=not args.native_dates,
+                tool=tool,
             )
             return serve(sys.stdin.buffer, output, target.handle)
     finally:

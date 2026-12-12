@@ -78,11 +78,23 @@ def main() -> None:
         type=Path,
         help="Save Journal evidence and stop after replay without opening the Workbench.",
     )
+    parser.add_argument(
+        "--sandbox-socket",
+        type=Path,
+        help="Use the owner-approved private Sandbox socket for this replay.",
+    )
     args = parser.parse_args()
     if args.prepare and (
-        args.trace_output or args.evaluation_output or args.journal_output
+        args.trace_output
+        or args.evaluation_output
+        or args.journal_output
+        or args.sandbox_socket
     ):
         parser.error("--prepare exports evaluation inputs and runs no Target")
+    if args.sandbox_socket and (
+        not args.sandbox_socket.is_socket() or args.sandbox_socket.is_symlink()
+    ):
+        parser.error("--sandbox-socket must name an existing Unix socket")
     if args.journal_output:
         if (
             args.journal_output.exists()
@@ -130,14 +142,20 @@ def main() -> None:
                 str(prepared.provenance),
                 str(manifest.timeout_seconds),
             ]
-            if args.trace_output or args.journal_output:
+            if args.trace_output or args.journal_output or args.sandbox_socket:
                 command.append(
                     str(args.trace_output.resolve())
                     if args.trace_output
                     else ""
                 )
-            if args.journal_output:
-                command.append(str(args.journal_output.resolve()))
+            if args.journal_output or args.sandbox_socket:
+                command.append(
+                    str(args.journal_output.resolve())
+                    if args.journal_output
+                    else ""
+                )
+            if args.sandbox_socket:
+                command.append(str(args.sandbox_socket.resolve()))
             if status := _run_launcher(command):
                 raise SystemExit(status)
     except (KeyError, OSError, ValueError) as error:

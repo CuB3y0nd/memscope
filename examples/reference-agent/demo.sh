@@ -8,7 +8,15 @@ provenance=$2
 budget=$3
 trace_output=${4:-}
 journal_output=${5:-}
+sandbox_socket=${6:-}
+sandbox_mount=()
+sandbox_args=()
 cd "$(dirname "$0")/../.."
+if [[ -n "$sandbox_socket" ]]; then
+    uv run --no-project --no-env-file python examples/reference-agent/tools/check_sandbox.py "$sandbox_socket"
+    sandbox_mount=(--mount "type=bind,source=$sandbox_socket,target=/opt/target/sandbox.sock,readonly")
+    sandbox_args=(--sandbox-socket /opt/target/sandbox.sock)
+fi
 repository=$PWD
 build_target_dir=${CARGO_TARGET_DIR:-"$repository/target"}
 if [[ "$build_target_dir" != /* ]]; then
@@ -180,7 +188,8 @@ timeout --foreground --kill-after=5s "$budget" \
     --env MEMSCOPE_BACKEND_TOKEN --env MEMSCOPE_EXECUTION_TOKEN \
     --mount "type=bind,source=$sdk_file,target=/opt/target/memscope-sdk.toml,readonly" \
     --mount "type=bind,source=$scratch/output,target=/output" \
-    "$(<"$scratch/image")" --trace-output /output/trace.json \
+    "${sandbox_mount[@]}" \
+    "$(<"$scratch/image")" --trace-output /output/trace.json "${sandbox_args[@]}" \
     <"$scratch/requests.jsonl" >"$scratch/responses.jsonl" &
 target_pid=$!
 wait "$target_pid" || target_status=$?

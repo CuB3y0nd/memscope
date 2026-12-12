@@ -24,7 +24,38 @@ Use a separate compute boundary for model-generated Bash. The application expose
 
 Before enabling Bash, verify the exact runtime, filesystem and network boundaries with a harmless command. The command can access the declared runtime and bounded scratch space. Host and Target files, native memory, Benchmark inputs and labels, credentials, networking and host control interfaces must be unreachable. Exercise output, time, CPU, memory, process, space and concurrency limits, then verify teardown after success, failure and cancellation. Freeze the runtime, declared tool, call limit and deadline with the workload. Run the tool-free application when that qualification is unavailable.
 
-A local component probe ran trusted Bash through rootless gVisor with external networking disabled. It checked non-root execution, absent host files and control interfaces, a read-only root, and fresh 4 MiB scratch space. It also observed an ordinary nonzero exit, a deadline, and removal of each disposable instance. This probe covers the configured runtime only. Wiring the Target and Runner, bounding command output, measuring concurrent resource use, and verifying complete operation evidence and cancellation remain release work. [gVisor networking](https://gvisor.dev/docs/user_guide/networking/)
+The optional Reference Target uses direct rootless gVisor with a systemd user service per call. The Worker verifies the actual service limits before submitting the command. The service has one CPU of quota, 1 GiB of memory, no swap, and a 64-task cgroup limit. The guest receives a read-only approved root filesystem, fresh 4 MiB scratch, an unprivileged identity, a per-user process limit, and loopback only. Commands and the combined output each have an 8 KiB cap. The execution deadline is at most 30 seconds, followed by bounded teardown. Successful output is NUL-free UTF-8. Losing the caller cancels an active invocation. A nonzero Bash exit is an observed result. Incomplete cleanup disables further calls from that Worker. [gVisor rootless runtime](https://gvisor.dev/docs/user_guide/rootless/) · [gVisor networking](https://gvisor.dev/docs/user_guide/networking/)
+
+Use a checksum-verified absolute `RUNSC` path with its official companion files and an absolute `ROOTFS` built from an approved image. The preflight uses a root filesystem with Bash and Python. Use a Linux host with a running systemd user manager and delegated CPU, memory and process controllers on cgroup v2. [Install gVisor](https://gvisor.dev/docs/user_guide/install/)
+
+Export the pinned image's filesystem from a fresh container. The host owns the resulting directory and the Sandbox mounts it read-only.
+
+```sh
+ROOTFS=$(mktemp -d)
+(
+  set -euo pipefail
+  image=python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+  fixture=$(docker create "$image")
+  trap 'docker rm "$fixture" >/dev/null' EXIT
+  docker export "$fixture" | tar --no-same-owner --no-same-permissions -xf - -C "$ROOTFS"
+  chmod -R a+rX "$ROOTFS"
+)
+```
+
+```sh
+./scripts/check runner --sandbox "$RUNSC" "$ROOTFS"
+```
+
+Use an owner-only directory and start the trusted listener after the preflight. Associate it with one approved workload. Stop the listener when the workload ends.
+
+```sh
+SANDBOX_DIR=$(mktemp -d)
+PYTHONPATH="$PWD/python/runner/src" uv run --no-project --no-env-file \
+  python -m memscope_runner.sandbox.serve \
+  --runsc "$RUNSC" --rootfs "$ROOTFS" --socket "$SANDBOX_DIR/bash.sock"
+```
+
+The normal benchmark launcher can mount this specific capability read-only and pass it to the ordinary JSON Lines application entry. Compose continues to start the local native services. Use this optional launch path for development runs. Formal comparisons and release Runner admission require freezing the actual runtime and root filesystem with each approved baseline, distinct authority per attempt, and a complete test restoring that baseline. [Run the Reference Target](../examples/reference-agent/README.md#offer-bash-to-the-model)
 
 ## Check cold native storage
 

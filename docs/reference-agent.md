@@ -22,6 +22,6 @@ Preserve the original time of historical messages and the task reference date su
 
 ## Qualify the computation tool independently
 
-The application starts with no tools. The deployment can offer one Bash tool after the Sandbox passes its isolation checks. The application supplies the tool declaration and the model decides whether to call it. The tool receives the actual command and returns a bounded result. Verify the invocation, follow-up model request, and terminal task outcome independently. [Runtime qualification](runner-isolation.md#qualify-the-sandbox)
+The application starts with no tools. An approved private Unix socket grants one Bash tool after the Sandbox passes its isolation checks. The application supplies the tool declaration and the model decides whether to call it. The Worker receives only the command and its remaining execution budget. It runs each call in a disposable instance and returns the actual exit code, stdout, and stderr. Verify the operation, follow-up model request, and terminal task outcome independently. [Runtime qualification](runner-isolation.md#qualify-the-sandbox)
 
 Compare tool-free and tool-enabled profiles with the same eligible history, state, task, time, model, and independent expectation. Keep the tool declaration, actual calls, errors, and cost visible. Use separate no-memory and independently sufficient-context controls when they resolve a specific question. A calculation failure after correct context can be a non-memory failure. [Benchmark evidence policy](benchmark-evaluation.md#classify-the-recorded-result)

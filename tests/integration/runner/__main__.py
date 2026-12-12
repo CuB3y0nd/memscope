@@ -7,18 +7,25 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from runner.model import verify_model_gateway
+from runner.sandbox import verify_sandbox
 from runner.worker import run_fixture
 
 FIXTURE = Path(__file__).resolve().with_name("fixture")
 
 
 def main() -> None:
-    """Select the offline control or the pinned direct-answer gateway check."""
+    """Select an offline, model gateway, or Sandbox qualification."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", metavar="OLLAMA_PORT", type=int)
+    check = parser.add_mutually_exclusive_group()
+    check.add_argument("--model", metavar="OLLAMA_PORT", type=int)
+    check.add_argument("--sandbox", nargs=2, metavar=("RUNSC", "ROOTFS"))
     args = parser.parse_args()
     if args.model is not None:
         verify_model_gateway(args.model)
+        return
+    if args.sandbox is not None:
+        runsc, rootfs = map(Path, args.sandbox)
+        verify_sandbox(runsc, rootfs)
         return
     os.environ["MEMSCOPE_RUNNER_PROBE_CREDENTIAL"] = "host-only control"
     with TemporaryDirectory(prefix="memscope-runner-image-") as scratch:
