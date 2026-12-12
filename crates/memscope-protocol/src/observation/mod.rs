@@ -52,7 +52,10 @@ pub struct Observation {
     /// Actual task propagated from the Target entry, when observed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run_id: Option<String>,
-    /// Source-local identity of the observed native operation, when established.
+    /// Source-local identity of the observed operation.
+    ///
+    /// Required on operation and retrieval observations. A retrieval's operation
+    /// ID identifies the actual search. Its event ID identifies the captured evidence.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operation_id: Option<String>,
     /// Identity evidence from the authenticated task entry, when authorized and available.

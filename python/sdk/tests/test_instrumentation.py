@@ -6,6 +6,7 @@ from contextlib import closing
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
+from uuid import UUID
 
 import pytest
 from memscope import MemScope, Origin
@@ -289,9 +290,26 @@ def test_unqualified_distribution_keeps_backend_uninstrumented(
 def test_recall_preserves_the_native_order_without_inferred_versions(
     native_memory: "Memory",
     recorded: tuple[MemScope, list[dict[str, object]]],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Keep the recall and confirmed writes as separate observations."""
+    """Keep each native search's identity and original results in its own event."""
     sdk, events = recorded
+    native_search = native_memory.search
+    calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    returns: list[object] = []
+    failures: list[Exception] = []
+
+    def search(*args: object, **kwargs: object) -> object:
+        calls.append((args, kwargs))
+        try:
+            result = native_search(*args, **kwargs)
+        except Exception as error:
+            failures.append(error)
+            raise
+        returns.append(result)
+        return result
+
+    monkeypatch.setattr(native_memory, "search", search)
     sdk.instrument(native_memory)
     assert sdk.source_of(native_memory) == "backend", sdk.issues
 
@@ -304,15 +322,18 @@ def test_recall_preserves_the_native_order_without_inferred_versions(
     result = native_memory.search(
         "memory", filters={"user_id": "test-user"}, threshold=0
     )
-    native_hits = [
-        {
-            "native_id": hit["id"],
-            "text": hit["memory"],
-            "mutation_event_id": None,
-        }
-        for hit in result["results"]
+    repeated = native_memory.search(
+        "memory", filters={"user_id": "test-user"}, threshold=0
+    )
+    with pytest.raises(ValueError, match="filters must contain") as raised:
+        native_memory.search("memory", filters={})
+    assert raised.value is failures[0]
+    assert calls == [
+        (("memory",), {"filters": {"user_id": "test-user"}, "threshold": 0}),
+        (("memory",), {"filters": {"user_id": "test-user"}, "threshold": 0}),
+        (("memory",), {"filters": {}}),
     ]
-    assert {hit["native_id"] for hit in native_hits} == {first_id, second_id}
+    assert {hit["id"] for hit in result["results"]} == {first_id, second_id}
 
     sdk.finish()
     observations = [
@@ -324,10 +345,27 @@ def test_recall_preserves_the_native_order_without_inferred_versions(
         if payload["kind"] == "mutation"
     }
     assert writes == {first_id: "first memory", second_id: "second memory"}
-    [recall] = [
-        payload for payload in observations if payload["kind"] == "retrieval"
+    recalls = [
+        (event, payload)
+        for event, payload in zip(events, observations, strict=True)
+        if payload["kind"] == "retrieval"
     ]
-    assert recall["hits"] == native_hits
+    for (_, payload), returned in zip(recalls, (result, repeated), strict=True):
+        assert payload["hits"] == [
+            {
+                "native_id": hit["id"],
+                "text": hit["memory"],
+                "mutation_event_id": None,
+            }
+            for hit in returned["results"]
+        ]
+    operation_ids = {
+        str(UUID(cast("str", event["operation_id"]))) for event, _ in recalls
+    }
+    assert len(operation_ids) == 2
+    assert operation_ids.isdisjoint(event["event_id"] for event, _ in recalls)
+    assert result is returns[0]
+    assert repeated is returns[1]
 
 
 @pytest.mark.parametrize(

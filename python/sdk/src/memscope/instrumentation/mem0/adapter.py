@@ -196,6 +196,7 @@ def _observe_recall(
     event = collector.record_recall(
         query,
         captured,
+        operation_id=str(uuid.uuid4()),
         session_id=scope.session_id if scope is not None else None,
         run_id=scope.run_id if scope is not None else None,
     )

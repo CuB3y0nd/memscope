@@ -62,6 +62,7 @@ def _assert_snapshot_is_not_a_write(
         FIXTURE.with_name("run-observations.json").read_text()
     )["events"]
     recall["event_id"] = str(uuid.uuid4())
+    recall["operation_id"] = str(uuid.uuid4())
     context["event_id"] = str(uuid.uuid4())
     context["payload"]["invocation_id"] = str(uuid.uuid4())
     recall["run_id"] = context["run_id"] = str(uuid.uuid4())

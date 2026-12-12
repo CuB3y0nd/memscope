@@ -26,6 +26,7 @@ def cross_source_origin() -> None:
     context["event_id"] = str(uuid.uuid4())
     context["payload"]["invocation_id"] = str(uuid.uuid4())
     recall["event_id"] = context["event_id"]
+    recall["operation_id"] = str(uuid.uuid4())
     recall["payload"]["hits"][0]["mutation_event_id"] = None
     context["run_id"] = str(uuid.uuid4())
     recall["run_id"] = context["run_id"]
@@ -80,6 +81,7 @@ def cross_source_origin() -> None:
         claim["event_id"] = str(uuid.uuid4())
         claim["payload"]["invocation_id"] = str(uuid.uuid4())
         hit["event_id"] = str(uuid.uuid4())
+        hit["operation_id"] = str(uuid.uuid4())
         claim["payload"]["memories"][0]["sources"][0]["event_id"] = hit[
             "event_id"
         ]
@@ -141,6 +143,7 @@ def recall_search_limit() -> None:
     searches = [
         {
             "event_id": str(uuid.uuid4()),
+            "operation_id": str(uuid.uuid4()),
             "session_id": session,
             "run_id": run,
             "payload": {**template["payload"], "hits": []},
@@ -150,6 +153,7 @@ def recall_search_limit() -> None:
     different_session = {
         **searches[-1],
         "event_id": str(uuid.uuid4()),
+        "operation_id": str(uuid.uuid4()),
         "session_id": "different-session",
     }
     request(

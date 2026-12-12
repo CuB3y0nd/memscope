@@ -70,6 +70,11 @@ Use `date="/reference_date"` when the application uses a calendar date. Each JSO
 
 If a supported context builder knows the origins of the exact list submitted to the model, it may attach the mapping with `sdk.context(messages, origins=origins)`. Each origin gives a `message_index`, a half-open Python Unicode character `span`, and original retrieval objects and hit indices in `sources`. This maps evidence without altering the message. The SDK records an origin only when it can verify the actual object and slot. Requests without verified origins remain independently observable under the approved policy. A task result remains a separate observation from any individual model response. [Reference Target](../../docs/reference-agent.md)
 
+Each recorded search has a source-local operation ID assigned at its actual
+return. The Journal event ID identifies the immutable observation and its
+ordered recall slots. Retrying delivery preserves both IDs. Application
+integrations continue to use the actual recall object for context mapping.
+
 ## Qualify the attachment
 
 Test actual adapter behavior on the pinned supported version and with the approved configuration. Verify original calls, arguments, results, exceptions, cancellation, and effects under ordinary use and delivery failures. Record gaps for unsupported fields and unavailable boundaries. Keep Source and Run IDs, transport retry, and queue controls inside SDK and deployment code.

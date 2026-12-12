@@ -30,16 +30,26 @@ def smoke() -> None:
     request("events", 401, token=READ_TOKEN, events=[recall])
     request("events", 401, events=[recall])
 
-    assert (
-        request("events", token=INGEST_TOKEN, events=[recall])[0]["position"]
-        == "1"
-    )
+    receipts = request("events", token=INGEST_TOKEN, events=[recall])
+    assert receipts[0]["position"] == "1"
+    assert request("events", token=INGEST_TOKEN, events=[recall]) == receipts
     recall_path = f"events/{SOURCE_ID}/{recall['event_id']}"
-    assert request(recall_path, token=READ_TOKEN)["recall_versions"] == [
-        None,
-        None,
-    ]
+    recorded = request(recall_path, token=READ_TOKEN)
+    assert recorded["observation"] == recall
+    assert recorded["recall_versions"] == [None, None]
     request(f"events/wrong-source/{recall['event_id']}", 404, token=READ_TOKEN)
+
+    missing = recall.copy()
+    missing.pop("operation_id")
+    for rejected in (
+        missing,
+        {**recall, "operation_id": "not-a-uuid"},
+        {**recall, "operation_id": recall["event_id"]},
+    ):
+        request("events", 400, token=INGEST_TOKEN, events=[rejected])
+    different_operation = {**recall, "operation_id": str(uuid.uuid4())}
+    request("events", 409, token=INGEST_TOKEN, events=[different_operation])
+    assert request(recall_path, token=READ_TOKEN) == recorded
 
     write_receipts = request("events", token=INGEST_TOKEN, events=[write])
     assert [receipt["position"] for receipt in write_receipts] == ["2"]
@@ -196,6 +206,7 @@ def run_smoke() -> None:
         if result["outcome"] == "cancelled":
             empty_search = {
                 "event_id": str(uuid.uuid4()),
+                "operation_id": str(uuid.uuid4()),
                 "session_id": terminal["session_id"],
                 "run_id": terminal["run_id"],
                 "payload": {

@@ -42,6 +42,7 @@ def fixed_history() -> tuple[str, WireObject, WireObject, WireObject]:
     isolated_return = {
         **recall,
         "event_id": str(uuid.uuid4()),
+        "operation_id": str(uuid.uuid4()),
         "run_id": None,
         "payload": {**recall["payload"], "hits": []},
     }

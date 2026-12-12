@@ -373,6 +373,7 @@ class Collector:
         query: str,
         hits: list[RecallHit] | tuple[RecallHit, ...],
         *,
+        operation_id: str,
         session_id: str | None = None,
         run_id: str | None = None,
     ) -> str | None:
@@ -382,6 +383,7 @@ class Collector:
             query: Actual materialized search input, up to 4096 UTF-8 bytes.
             hits: Up to 20 returned hits in native order. Supply a write
                 reference only when the adapter observed the association.
+            operation_id: Source-local UUID assigned to this actual search.
             session_id: Session associated with the search, when known.
             run_id: Trusted task UUID when the search belonged to a run.
 
@@ -390,7 +392,8 @@ class Collector:
             evidence could not be admitted.
         """
         if (
-            not bounded_text(query, MAX_RECALL_QUERY_BYTES)
+            not event_id(operation_id)
+            or not bounded_text(query, MAX_RECALL_QUERY_BYTES)
             or (session_id is not None and not bounded_text(session_id, 128))
             or (run_id is not None and not event_id(run_id))
             or (type(hits) is not list and type(hits) is not tuple)
@@ -427,7 +430,9 @@ class Collector:
             "query": query,
             "hits": captured,
         }
-        return self.offer(payload, session_id, run_id=run_id)
+        return self.offer(
+            payload, session_id, operation_id=operation_id, run_id=run_id
+        )
 
     def record_gap(
         self, *, session_id: str | None = None, run_id: str | None = None

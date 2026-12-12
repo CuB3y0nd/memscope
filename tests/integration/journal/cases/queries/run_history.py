@@ -123,6 +123,7 @@ def verify_late_evidence() -> None:
             {
                 **identity,
                 "event_id": recall_id,
+                "operation_id": str(uuid.uuid4()),
                 "payload": {
                     "kind": "retrieval",
                     "query": "Where are the calibration weights?",

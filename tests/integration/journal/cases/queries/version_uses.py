@@ -24,6 +24,7 @@ def pages_match_snapshot() -> None:
     write, recall = json.loads(FIXTURE.read_text())["events"]
     write["event_id"] = str(uuid.uuid4())
     recall["event_id"] = str(uuid.uuid4())
+    recall["operation_id"] = str(uuid.uuid4())
     recall["payload"]["hits"][0]["mutation_event_id"] = write["event_id"]
     second = {**write, "event_id": str(uuid.uuid4())}
     submit([write, second, recall])

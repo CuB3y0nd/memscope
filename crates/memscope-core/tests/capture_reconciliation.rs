@@ -43,7 +43,7 @@ fn identity(index: u8) -> String {
     format!("00000000-0000-4000-8000-{index:012x}")
 }
 
-/// Capture a native search or a task result under the selected producer epoch.
+/// Capture one observation under the selected producer epoch.
 fn event(index: u8, epoch: &str, sequence: i64, payload: Value) -> Value {
     json!({
         "event_id": identity(index),
@@ -54,6 +54,18 @@ fn event(index: u8, epoch: &str, sequence: i64, payload: Value) -> Value {
         "run_id": identity(40),
         "payload": payload,
     })
+}
+
+/// Capture a native search with its own operation identity.
+fn retrieval(index: u8, epoch: &str, sequence: i64) -> Value {
+    let mut observation = event(
+        index,
+        epoch,
+        sequence,
+        json!({"kind": "retrieval", "query": "memory", "hits": []}),
+    );
+    observation["operation_id"] = json!(format!("00000000-0000-4000-9000-{index:012x}"));
+    observation
 }
 
 /// Capture one delivery report for the primary stream.
@@ -106,15 +118,10 @@ fn claim(last_sequence: Option<i64>) -> CaptureCompletion<'static> {
 #[ignore = "run scripts/check journal for isolated PostgreSQL"]
 async fn compares_only_the_claimed_stream_and_fixed_boundary(pool: PgPool) {
     let journal = open(&pool).await;
-    let search = json!({"kind": "retrieval", "query": "memory", "hits": []});
-
     append(
         &journal,
         WRITE,
-        vec![
-            event(0, EPOCH, 0, search.clone()),
-            event(2, LATER_EPOCH, 1, search.clone()),
-        ],
+        vec![retrieval(0, EPOCH, 0), retrieval(2, LATER_EPOCH, 1)],
         vec![gap(8, 1, CaptureGapReason::AcknowledgementUnconfirmed)],
     )
     .await;
@@ -146,13 +153,7 @@ async fn compares_only_the_claimed_stream_and_fixed_boundary(pool: PgPool) {
         expected_before,
     );
 
-    append(
-        &journal,
-        WRITE,
-        vec![event(1, EPOCH, 1, search.clone())],
-        vec![],
-    )
-    .await;
+    append(&journal, WRITE, vec![retrieval(1, EPOCH, 1)], vec![]).await;
     let reconciled = journal
         .reconcile_capture(READ, current(&journal).await, claim(Some(1)))
         .await
@@ -169,7 +170,7 @@ async fn compares_only_the_claimed_stream_and_fixed_boundary(pool: PgPool) {
     append(
         &journal,
         WRITE,
-        vec![event(3, EPOCH, 3, search)],
+        vec![retrieval(3, EPOCH, 3)],
         vec![gap(9, 2, CaptureGapReason::QueueFull)],
     )
     .await;
