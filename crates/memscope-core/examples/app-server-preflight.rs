@@ -157,7 +157,6 @@ async fn verify(
             "mcpServerStatus/list",
             &json!({
                 "threadId": thread_id,
-                "serverName": "memscope",
                 "detail": "toolsAndAuthOnly"
             }),
         )
