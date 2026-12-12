@@ -210,6 +210,7 @@ Connect to `/mcp` with Streamable HTTP and the local Journal read credential. Th
 | `inspect_evidence` with an `event` reference and its `source_id` and `event_id` | Actual event identity, observation kind, committed position, receipt time, run link and available attached-field metadata. |
 | `inspect_evidence` with a `memory` reference and a full MemoryRef | Original capture reference, exact version identity, retained byte count and observed native times. The local live storage supports opaque native IDs with no established generation. |
 | `inspect_evidence` with a `run` reference, `run_id`, and optional `through` | Observed entry, bounded recall and context references, recorded outcome, and the same task coverage and verified context links used by the HTTP run read at that position. Native recall metadata carries exact recall event references. Missing or truncated observations remain explicit. |
+| `inspect_evidence` with a `check` reference and exact `check_id` | `kind: check` and the same immutable public result as `GET /v1/checks/{check_id}` in `result`. The preview Analyst relay requires an exact Check grant in addition to any Run grant. |
 
 For a historical task inspection, pass `through` in the run reference, for example `{"reference":{"kind":"run","run_id":"…","through":"42"}}`. An explicitly supplied position must be a canonical string. Null and noncanonical values are invalid MCP tool parameters. A valid position beyond the current Journal boundary returns `invalid_evidence_request`.
 

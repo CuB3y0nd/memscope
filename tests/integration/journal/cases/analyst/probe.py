@@ -12,6 +12,10 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
+from fixtures.selected_checks import (
+    persist_termination_checks,
+    record_terminal_events,
+)
 from fixtures.task_capture import (
     RUN_REPORT_LIMIT,
     capture_report,
@@ -44,6 +48,7 @@ test ! -e "$1"
 test ! -e /var/run/docker.sock
 test -z "${MEMSCOPE_READ_TOKEN+x}"
 test -z "${OPENAI_API_KEY+x}"
+test -z "${DATABASE_URL+x}"
 test -z "$ALL_PROXY$HTTP_PROXY$HTTPS_PROXY$all_proxy$http_proxy$https_proxy"
 grep -qE '^CapEff:[[:space:]]+0+$' /proc/self/status
 grep -qE '^NoNewPrivs:[[:space:]]+1$' /proc/self/status
@@ -102,7 +107,7 @@ def verify_container(run: Sequence[str], canary: Path) -> None:
 
 
 @contextmanager
-def bridge_at(endpoint: Path, allowed: WireObject) -> Iterator[None]:
+def bridge_at(endpoint: Path, allowed: Sequence[WireObject]) -> Iterator[None]:
     """Serve the private test socket until the App Server exits."""
     with EvidenceBridge(str(endpoint), allowed) as bridge:
         # The scratch directory is private on the host. Mount only this socket
@@ -145,8 +150,9 @@ def verify_app_server(
     runs: tuple[str, str],
     through: str,
     approved_reports: tuple[list[WireObject], list[WireObject]],
+    checks: tuple[WireObject, WireObject],
 ) -> None:
-    """Compare App Server coverage with HTTP at the exact admitted position."""
+    """Compare the App Server reads with HTTP at the exact admitted position."""
     allowed, denied = runs
     path = f"runs/{EXECUTION_SOURCE}/{allowed}"
     actual = request(f"{path}?through={through}", token=READ_TOKEN)
@@ -156,6 +162,17 @@ def verify_app_server(
     assert int(newest["coverage"]["through"]) > int(through)
     assert newest["coverage"]["sources"][0]["status"] == "partial"
     request(f"runs/{EXECUTION_SOURCE}/{denied}", token=READ_TOKEN)
+    check, sibling = checks
+    terminal = actual["result"]
+    assert (
+        terminal is not None
+        and terminal["event_id"] == check["subject"]["event_id"]
+    )
+    for persisted in checks:
+        assert (
+            request(f"checks/{persisted['check_id']}", token=READ_TOKEN)
+            == persisted
+        )
     expected = {
         "kind": "run",
         "run_id": allowed,
@@ -167,7 +184,11 @@ def verify_app_server(
         "contexts_truncated": False,
         "tools": [],
         "tools_truncated": False,
-        "result": None,
+        "result": {
+            "reference": check["subject"],
+            "outcome": terminal["outcome"],
+            "contents": [],
+        },
         "recalls": [],
         "recalls_truncated": False,
         "coverage": actual["coverage"],
@@ -176,7 +197,7 @@ def verify_app_server(
     attempt = uuid.uuid4()
     name = f"memscope-analyst-{attempt.hex}"
     try:
-        result = subprocess.run(
+        process = subprocess.run(
             [
                 driver,
                 str(endpoint),
@@ -185,13 +206,17 @@ def verify_app_server(
                 allowed,
                 through,
                 denied,
+                check["check_id"],
+                sibling["check_id"],
             ],
             stdout=subprocess.PIPE,
             env={},
             check=True,
             timeout=APP_SERVER_TIMEOUT,
         )
-        read = json.loads(result.stdout)
+        evidence = json.loads(process.stdout)
+        assert evidence["check"] == {"kind": "check", "result": check}
+        read = evidence["run"]
         assert read == expected
         for source, source_id, status, reports in zip(
             read["coverage"]["sources"],
@@ -223,9 +248,9 @@ def verify_app_server(
             )
 
 
-def verify_bridge(endpoint: Path, allowed: WireObject) -> None:
-    """Check the socket rejects a substituted position, extra fields, and oversized frames."""
-    reference = allowed["reference"]
+def verify_bridge(endpoint: Path, run: WireObject, check: WireObject) -> None:
+    """Deny expanded grants, altered historical positions, and oversized frames."""
+    reference = run["reference"]
     different_position = str(int(reference["through"]) - 1)
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(5)
@@ -239,10 +264,14 @@ def verify_bridge(endpoint: Path, allowed: WireObject) -> None:
                     },
                     {
                         "name": "inspect_evidence",
-                        "arguments": {**allowed, "scope": "other"},
+                        "arguments": {**run, "scope": "other"},
                     },
                     inspect_request(
                         {**reference, "through": different_position}
+                    ),
+                    inspect_request(
+                        check["reference"],
+                        {"kind": "memory_text", "maximum_bytes": 1},
                     ),
                 ),
                 start=1,
@@ -306,6 +335,7 @@ def main() -> None:
         # The accepted maximum-width label expands sixfold during JSON encoding.
         session_id = "\x01" * 128
         record_task_starts(session_id=session_id, run_ids=(approved, denied))
+        event_ids = record_terminal_events((approved, denied), session_id)
         backend_reports = [
             capture_report(
                 producer,
@@ -353,8 +383,25 @@ def main() -> None:
         allowed = inspect_request(
             {"kind": "run", "run_id": approved, "through": through}
         )["arguments"]
-        with bridge_at(endpoint, allowed):
-            verify_bridge(endpoint, allowed)
+        checks = persist_termination_checks(event_ids, through)
+        check_ref = {"kind": "check", "check_id": checks[0]["check_id"]}
+        check_call = inspect_request(check_ref)
+        direct = rpc("tools/call", check_call)["result"]
+        assert direct["isError"] is False
+        assert direct["structuredContent"] == {
+            "kind": "check",
+            "result": checks[0],
+        }
+        rpc("tools/call", check_call, token=None, status=401)
+        invalid_section = rpc(
+            "tools/call",
+            inspect_request(
+                check_ref, {"kind": "memory_text", "maximum_bytes": 1}
+            ),
+        )["result"]
+        assert invalid_section["isError"] is True
+        with bridge_at(endpoint, [allowed, check_call["arguments"]]):
+            verify_bridge(endpoint, allowed, check_call["arguments"])
             verify_app_server(
                 endpoint,
                 Path(sys.argv[2]),
@@ -362,11 +409,13 @@ def main() -> None:
                 (approved, denied),
                 through,
                 (backend_reports, execution_reports),
+                checks,
             )
     finally:
         canary.unlink()
     print(
-        "App Server read one task at its approved Journal position and denied both an unpinned read and a recorded sibling task."
+        "App Server read the approved task and exact stored check at the admitted position. "
+        "Unpinned reads, implicit subject access, the sibling task and its existing check were denied."
     )
 
 

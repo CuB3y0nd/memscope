@@ -100,12 +100,52 @@ async fn verify_settings(
     )
 }
 
-/// Verify a logged-out ephemeral Thread and return only the permitted tool result.
+/// The positive and negative controls passed by the host. The relay enforces
+/// independently admitted arguments and keeps its read credential on the host.
+struct EvidenceFixtures {
+    /// The authorized Run and its recorded sibling.
+    runs: [String; 2],
+    /// The authorized Check and its recorded sibling.
+    checks: [String; 2],
+    /// Fixed inclusive position shared by the admitted task and check.
+    through: String,
+}
+
+/// Call only the existing evidence tool with one exact reference.
+async fn inspect(
+    client: &mut AppServer<ChildStdout, ChildStdin>,
+    thread_id: &str,
+    reference: Value,
+) -> Result<Value, AppServerError> {
+    client
+        .request(
+            "mcpServer/tool/call",
+            &json!({
+                "threadId": thread_id,
+                "server": "memscope",
+                "tool": "inspect_evidence",
+                "arguments": {"reference": reference}
+            }),
+        )
+        .await
+}
+
+/// Require a successful evidence reply with structured content.
+fn verified_evidence(mut reply: Value) -> Result<Value, PreflightError> {
+    require(
+        reply.get("isError") == Some(&Value::Bool(false)),
+        "App Server did not return a successful Journal tool result",
+    )?;
+    reply
+        .as_object_mut()
+        .and_then(|response| response.remove("structuredContent"))
+        .ok_or_else(|| io::Error::other("App Server omitted the Journal result").into())
+}
+
+/// Verify a logged-out ephemeral Thread and return the two permitted results.
 async fn verify(
     client: &mut AppServer<ChildStdout, ChildStdin>,
-    approved_run: String,
-    approved_through: String,
-    outside_grant_run: String,
+    fixtures: EvidenceFixtures,
 ) -> Result<Value, PreflightError> {
     // This check never starts a turn or uses an account. Stop if the peer
     // reports either kind of activity, even during the final stream drain.
@@ -174,55 +214,46 @@ async fn verify(
             }),
         "App Server did not expose exactly the permitted Journal tool",
     )?;
-    let Value::Object(mut evidence) = client
-        .request(
-            "mcpServer/tool/call",
-            &json!({
-                "threadId": thread_id,
-                "server": "memscope",
-                "tool": "inspect_evidence",
-                "arguments": {"reference": {
-                    "kind": "run", "run_id": approved_run, "through": approved_through
-                }}
-            }),
+    let [approved_run, outside_grant_run] = fixtures.runs;
+    let [approved_check, outside_grant_check] = fixtures.checks;
+    let through = fixtures.through;
+    let run = verified_evidence(
+        inspect(
+            client,
+            thread_id,
+            json!({"kind": "run", "run_id": approved_run, "through": through}),
         )
-        .await?
-    else {
-        return Err(io::Error::other("App Server returned an invalid Journal tool result").into());
-    };
-    require(
-        evidence.get("isError") == Some(&Value::Bool(false)),
-        "App Server did not return a successful Journal tool result",
+        .await?,
     )?;
+    let check = verified_evidence(
+        inspect(
+            client,
+            thread_id,
+            json!({"kind": "check", "check_id": approved_check}),
+        )
+        .await?,
+    )?;
+    let subject = check["result"]["subject"]
+        .as_object()
+        .ok_or_else(|| io::Error::other("App Server omitted the evaluated task reference"))?;
     for reference in [
+        json!({"kind": "event", "reference": subject}),
         json!({"kind": "run", "run_id": approved_run}),
-        json!({"kind": "run", "run_id": outside_grant_run, "through": approved_through}),
+        json!({"kind": "run", "run_id": outside_grant_run, "through": through}),
+        json!({"kind": "check", "check_id": outside_grant_check}),
     ] {
-        let denied = client
-            .request(
-                "mcpServer/tool/call",
-                &json!({
-                    "threadId": thread_id,
-                    "server": "memscope",
-                    "tool": "inspect_evidence",
-                    "arguments": {"reference": reference}
-                }),
-            )
-            .await;
-        match denied {
+        match inspect(client, thread_id, reference).await {
             Err(AppServerError::Rejected { code: -32601 }) => {}
             Err(error) => return Err(error.into()),
             Ok(_) => {
                 return Err(io::Error::other(
-                    "App Server read evidence outside the exact task and Journal position grant",
+                    "App Server read evidence outside the exact admitted grant",
                 )
                 .into());
             }
         }
     }
-    evidence
-        .remove("structuredContent")
-        .ok_or_else(|| io::Error::other("App Server omitted the Journal result").into())
+    Ok(json!({"run": run, "check": check}))
 }
 
 /// Run the bounded offline preflight through the product Analyst runtime.
@@ -248,22 +279,22 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, reason))
     };
     let approved_run = required("missing approved fixture run")?;
-    let approved_through = required("missing approved Journal position")?;
-    let outside_grant_run = required("missing outside-grant fixture run")?;
+    let through = required("missing approved Journal position")?;
+    let sibling_run = required("missing outside-grant fixture run")?;
+    let approved_check = required("missing approved check")?;
+    let sibling_check = required("missing outside-grant check")?;
     require(arguments.next().is_none(), "unexpected preflight argument")?;
     require(
-        approved_run != outside_grant_run,
-        "fixture runs must differ",
+        approved_run != sibling_run && approved_check != sibling_check,
+        "fixture runs and checks must differ",
     )?;
+    let fixtures = EvidenceFixtures {
+        runs: [approved_run, sibling_run],
+        checks: [approved_check, sibling_check],
+        through,
+    };
     let evidence = AnalystRuntime::new(&image, attempt)?
-        .run(&relay, move |client| {
-            Box::pin(verify(
-                client,
-                approved_run,
-                approved_through,
-                outside_grant_run,
-            ))
-        })
+        .run(&relay, move |client| Box::pin(verify(client, fixtures)))
         .await?;
     serde_json::to_writer(io::stdout().lock(), &evidence)?;
     Ok(())

@@ -153,7 +153,8 @@ start_server memscope
 if [[ ${1:-} == --analyst ]]; then
     cargo test --locked -p memscope-core --test analyst_stdio
     cargo build --locked -p memscope-core --example app-server-preflight
-    run_smoke analyst.probe "$repository/deploy/analyst/compose.yaml" \
+    DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" \
+        run_smoke analyst.probe "$repository/deploy/analyst/compose.yaml" \
         "$cargo_target/debug/examples/app-server-preflight"
     exit
 fi

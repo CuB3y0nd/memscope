@@ -146,7 +146,7 @@ impl JournalTools {
         )
     }
 
-    /// Inspect a scoped event, version, or run and expand only explicitly selected content.
+    /// Inspect scoped metadata or a specifically selected content field.
     #[tool(
         description = "Inspect an exact Journal reference. Returns metadata unless a supported content selection and byte budget are supplied.",
         annotations(

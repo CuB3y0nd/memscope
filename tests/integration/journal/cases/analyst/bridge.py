@@ -1,7 +1,8 @@
-"""Expose one recorded task over a private Journal relay socket."""
+"""Expose exact recorded evidence over a private Journal relay socket."""
 
 import json
 import socketserver
+from collections.abc import Sequence
 
 from transport.http import WireObject
 from transport.mcp import PROTOCOL_VERSION, rpc
@@ -9,8 +10,10 @@ from transport.mcp import PROTOCOL_VERSION, rpc
 MAX_FRAME = 16 * 1024
 
 
-def reply(message: WireObject, allowed: WireObject) -> WireObject | None:
-    """Forward MCP discovery and the one admitted evidence reference.
+def reply(
+    message: WireObject, allowed: Sequence[WireObject]
+) -> WireObject | None:
+    """Forward MCP discovery and exactly the admitted evidence references.
 
     The upstream endpoint and local read grant come from the test process. The
     Analyst cannot select a destination, supply headers, or read the grant.
@@ -44,13 +47,14 @@ def reply(message: WireObject, allowed: WireObject) -> WireObject | None:
         if (
             method == "tools/call"
             and params.get("name") == "inspect_evidence"
-            and params.get("arguments") == allowed
+            and params.get("arguments") in allowed
             and set(params) <= {"name", "arguments", "_meta"}
         ):
             # Forward only the authorized tool. App Server's client adds
             # per-Thread progress metadata that the Journal does not need.
             result = rpc(
-                method, {"name": "inspect_evidence", "arguments": allowed}
+                method,
+                {"name": "inspect_evidence", "arguments": params["arguments"]},
             )
             result["id"] = ident
             return result
@@ -87,9 +91,9 @@ class JournalBridge(socketserver.StreamRequestHandler):
 
 
 class EvidenceBridge(socketserver.UnixStreamServer):
-    """Serve one admitted task query on a disposable Unix socket."""
+    """Serve admitted evidence queries on a disposable Unix socket."""
 
-    def __init__(self, address: str, allowed: WireObject) -> None:
+    def __init__(self, address: str, allowed: Sequence[WireObject]) -> None:
         """Bind the exact tool arguments for the lifetime of this relay."""
-        self.allowed = allowed
+        self.allowed = tuple(allowed)
         super().__init__(address, JournalBridge)

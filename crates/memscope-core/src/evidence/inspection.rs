@@ -1,6 +1,6 @@
 //! Typed evidence views for callers that request metadata before content.
 
-use memscope_protocol::{BusinessTime, ContentField, EventRef, InspectEvidence};
+use memscope_protocol::{BusinessTime, CheckResult, ContentField, EventRef, InspectEvidence};
 use memscope_protocol::{InspectRef, InspectSection};
 use memscope_protocol::{MappingCoverage, ObservationEvent, RunCaptureCoverage, TaskOutcome};
 use memscope_protocol::{MemoryKey, MemoryRef, NativeKey, NativeRecordTimes};
@@ -40,6 +40,11 @@ pub enum EvidenceDetail {
         previous: Option<MemoryRef>,
         /// UTF-8 length as decimal text, unavailable when the body is absent.
         byte_length: Option<String>,
+    },
+    /// An immutable check returned through the same public projection as HTTP.
+    Check {
+        /// The selected result, including its fixed subject and knowledge cut.
+        result: CheckResult,
     },
     /// Observed task boundaries and recorded model and recall calls.
     Run {
@@ -180,6 +185,9 @@ impl Journal {
                     byte_length: version.text.as_ref().map(|text| text.len().to_string()),
                 })
             }
+            (InspectRef::Check { check_id }, None) => Ok(EvidenceDetail::Check {
+                result: self.check_result(token, &check_id).await?,
+            }),
             (InspectRef::Run { run_id, through }, None) => Ok(run_detail(
                 self.run_at(token, &self.sources.execution.id, &run_id, through)
                     .await?,

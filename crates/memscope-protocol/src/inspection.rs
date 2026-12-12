@@ -29,6 +29,11 @@ pub enum InspectRef {
         /// Native key and exact captured version.
         reference: MemoryRef,
     },
+    /// An immutable check from the authorized public results.
+    Check {
+        /// Exact previously committed result ID.
+        check_id: String,
+    },
     /// A task in the local registered Target.
     Run {
         /// Run ID associated with observed evidence.
