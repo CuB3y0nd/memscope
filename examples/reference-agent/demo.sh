@@ -6,9 +6,8 @@ umask 077
 input=$1
 provenance=$2
 budget=$3
-mode=$4
-trace_output=${5:-}
-journal_output=${6:-}
+trace_output=${4:-}
+journal_output=${5:-}
 cd "$(dirname "$0")/../.."
 repository=$PWD
 build_target_dir=${CARGO_TARGET_DIR:-"$repository/target"}
@@ -120,16 +119,16 @@ uv run --no-project --no-env-file python -m benchmarks.application prepare \
     "$input" >"$scratch/requests.jsonl"
 
 # Supply the image builder with repository code and lock files only.
-tar -cf - deploy/containers/reference-agent.Dockerfile \
-    examples/reference-agent/pyproject.toml examples/reference-agent/uv.lock \
-    examples/reference-agent/run.py examples/reference-agent/{model,memory}-profile.json \
-    examples/reference-agent/replay/*.py examples/reference-agent/replay/{memory,model,tools}/*.py \
-    python/sdk/pyproject.toml python/sdk/src/memscope/py.typed \
-    python/sdk/src/memscope/*.py python/sdk/src/memscope/capture/*.py \
-    python/sdk/src/memscope/capture/evidence/*.py \
-    python/sdk/src/memscope/instrumentation/*.py \
-    | docker build --iidfile "$scratch/image" --force-rm \
-        --file deploy/containers/reference-agent.Dockerfile -
+(
+    shopt -s globstar nullglob
+    tar -cf - deploy/containers/reference-agent.Dockerfile \
+        examples/reference-agent/pyproject.toml examples/reference-agent/uv.lock \
+        examples/reference-agent/run.py examples/reference-agent/{model,memory}-profile.json \
+        examples/reference-agent/replay/**/*.py \
+        python/sdk/pyproject.toml python/sdk/src/memscope/py.typed \
+        python/sdk/src/memscope/**/*.py
+) | docker build --iidfile "$scratch/image" --force-rm \
+    --file deploy/containers/reference-agent.Dockerfile -
 
 compose up --detach --wait --wait-timeout 45
 database_address=$(compose port postgres 5432)
@@ -166,15 +165,6 @@ if ! wait_http "$journal_url/v1/health" || ! kill -0 "$server_pid" 2>/dev/null; 
 fi
 
 mkdir "$scratch/output"
-target_args=()
-case "$mode" in
-    direct) ;;
-    calculator) target_args=(--calculator) ;;
-    *)
-        printf 'Unsupported Reference Target mode.\n' >&2
-        exit 2
-        ;;
-esac
 runtime_user="$(id -u):$(id -g)"
 if [[ $(docker info --format '{{json .SecurityOptions}}') == *name=rootless* ]]; then
     runtime_user=0:0
@@ -190,7 +180,7 @@ timeout --foreground --kill-after=5s "$budget" \
     --env MEMSCOPE_BACKEND_TOKEN --env MEMSCOPE_EXECUTION_TOKEN \
     --mount "type=bind,source=$sdk_file,target=/opt/target/memscope-sdk.toml,readonly" \
     --mount "type=bind,source=$scratch/output,target=/output" \
-    "$(<"$scratch/image")" --trace-output /output/trace.json "${target_args[@]}" \
+    "$(<"$scratch/image")" --trace-output /output/trace.json \
     <"$scratch/requests.jsonl" >"$scratch/responses.jsonl" &
 target_pid=$!
 wait "$target_pid" || target_status=$?

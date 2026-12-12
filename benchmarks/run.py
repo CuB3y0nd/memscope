@@ -56,13 +56,6 @@ def main() -> None:
         type=Path,
         default=ROOT / "benchmarks/manifests/dev-halumem.json",
     )
-    parser.add_argument("--backend", choices=("mem0",), default="mem0")
-    parser.add_argument(
-        "--mode",
-        choices=("direct", "calculator"),
-        default="direct",
-        help="Run the direct answer control or enable bounded calculation.",
-    )
     parser.add_argument(
         "--dataset", type=Path, help="Path to the pinned local dataset file."
     )
@@ -136,7 +129,6 @@ def main() -> None:
                 str(prepared.input),
                 str(prepared.provenance),
                 str(manifest.timeout_seconds),
-                args.mode,
             ]
             if args.trace_output or args.journal_output:
                 command.append(

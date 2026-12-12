@@ -120,9 +120,7 @@ def run_arm(
     ):
         sdk = MemScope()
         try:
-            target = ReferenceTarget(
-                store, model, sdk, calculator=False, historical_dates=True
-            )
+            target = ReferenceTarget(store, model, sdk, historical_dates=True)
             for index, session in enumerate(history.sessions):
                 target.handle(
                     IngestRequest(

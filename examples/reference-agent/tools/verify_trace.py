@@ -163,21 +163,39 @@ def main() -> None:
     print(
         f"Verified recall position {position} against its original write and model context."
     )
-    tool_results = trace.get("tool_results", [])
-    if tool_results:
-        _verify_tool_results(get, execution, run["contexts"], tool_results)
+    if run["tools"] or any(request["tool_results"] for request in requests):
+        _verify_tool_results(get, execution, run, requests)
     print(json.dumps(trace["output"]))
 
 
 def _verify_tool_results(
     get: ReadResource,
     execution: str,
-    contexts: list[dict[str, Any]],
-    results: list[dict[str, str]],
+    run: dict[str, Any],
+    requests: list[dict[str, Any]],
 ) -> None:
-    """Find materialized tool responses in captured submitted model requests."""
-    submitted: set[str] = set()
-    for context in contexts:
+    """Verify tool names and text in both native and submitted evidence."""
+    expected = requests[-1]["tool_results"] if requests else []
+    if run["tools_truncated"] or [
+        (operation["tool_name"], operation["status"], operation["output"])
+        for operation in run["tools"]
+    ] != [
+        (
+            result["name"],
+            "returned",
+            {"status": "available", "text": result["content"]},
+        )
+        for result in expected
+    ]:
+        raise SystemExit("Tool results differ from the recorded operations.")
+    contexts_by_id = {
+        context["event_id"]: context for context in run["contexts"]
+    }
+    for submission in requests:
+        event_id = submission["context_event_id"]
+        context = contexts_by_id.get(event_id)
+        if context is None:
+            raise SystemExit("A model request has no matching Journal event.")
         evidence = context["request"]
         if evidence["status"] == "available":
             request = json.loads(evidence["text"])
@@ -192,8 +210,7 @@ def _verify_tool_results(
                 None,
             )
             if attach is None:
-                continue
-            event_id = context["event_id"]
+                raise SystemExit("A submitted model request is unavailable.")
             path = f"events/{execution}/{event_id}/content/model_request"
             request = json.loads(
                 "".join(
@@ -201,16 +218,19 @@ def _verify_tool_results(
                     for index in range(attach["chunks"])
                 )
             )
-        for message in request["messages"]:
-            if message["role"] == "tool" and isinstance(
-                message.get("content"), str
-            ):
-                submitted.add(message["content"])
-    if any(result["content"] not in submitted for result in results):
-        raise SystemExit(
-            "A tool result could not be verified in the submitted model requests."
-        )
-    print(f"Verified {len(results)} tool results in submitted model requests.")
+        submitted = [
+            {
+                "name": message.get("tool_name"),
+                "content": message.get("content"),
+            }
+            for message in request["messages"]
+            if message["role"] == "tool"
+        ]
+        if submitted != submission["tool_results"]:
+            raise SystemExit("Tool results differ from the submitted request.")
+    print(
+        f"Verified {len(expected)} tool results in recorded operations and model requests."
+    )
 
 
 if __name__ == "__main__":

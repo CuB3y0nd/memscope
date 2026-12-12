@@ -28,6 +28,12 @@ def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         '{"answer": {"tag": "fixture", "digest": "fixture-digest"}}',
         encoding="utf-8",
     )
+    adapter = (
+        tmp_path / "python/sdk/src/memscope/instrumentation/mem0/adapter.py"
+    )
+    adapter.parent.mkdir(parents=True)
+    adapter.touch()
+    adapter.with_name("capture.json").touch()
     (launcher.parent / "tools/export_journal.py").write_text(
         """import os
 import sys
@@ -61,8 +67,18 @@ with output.open('x') as evidence:
         commands / "cargo",
         '[[ "$*" == "build --locked -p memscope-cli --bin memscope" ]]\n',
     )
-    for name in ("pnpm", "tar"):
-        executable(commands / name, "exit 0\n")
+    executable(commands / "pnpm", "exit 0\n")
+    executable(
+        commands / "tar",
+        """case " $* " in
+    *" python/sdk/src/memscope/instrumentation/mem0/adapter.py "*) ;;
+    *) exit 3 ;;
+esac
+case " $* " in
+    *" python/sdk/src/memscope/instrumentation/mem0/capture.json "*) exit 4 ;;
+esac
+""",
+    )
     executable(commands / "uv", 'exec "$TEST_PYTHON" "${@:5}"\n')
     executable(
         commands / "curl",
@@ -120,7 +136,6 @@ for argument in "$@"; do
             fi
             output_mounted=1
             ;;
-        --calculator) touch "$TEST_DIRECTORY/calculator-enabled" ;;
         type=bind,*) exit 10 ;;
     esac
 done
@@ -218,7 +233,6 @@ def test_journal_export_exits_without_waiting_for_preview(
             str(workload),
             str(provenance),
             "30",
-            "direct",
             "",
             str(destination),
         ],
@@ -267,7 +281,6 @@ def test_transport_failure_preserves_batch_evidence(
             str(workload),
             str(provenance),
             "30",
-            "calculator",
             str(trace),
             str(journal),
         ],
@@ -280,7 +293,6 @@ def test_transport_failure_preserves_batch_evidence(
     assert result.returncode == 1, result.stderr
     assert journal.read_text(encoding="utf-8") == "saved Journal"
     assert json.loads(trace.read_text(encoding="utf-8"))["workload"] == {}
-    assert (tmp_path / "calculator-enabled").exists()
     assert (tmp_path / "cleaned-up").exists()
     if remove_fails:
         assert "Target cleanup was not confirmed" in result.stderr
@@ -342,7 +354,6 @@ def test_trace_export_preserves_replay_outcome(
             str(workload),
             str(provenance),
             "30",
-            "direct",
             str(destination),
         ],
         capture_output=True,
@@ -459,7 +470,6 @@ def test_interrupted_launcher_waits_for_cleanup(
         str(workload),
         str(provenance),
         "5",
-        "direct",
     ]
     with subprocess.Popen(
         command,

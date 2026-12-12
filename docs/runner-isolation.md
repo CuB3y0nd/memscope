@@ -18,6 +18,14 @@ The Runner's release qualification starts the approved Reference Target through 
 
 The earlier gateway component evidence qualified one bounded, tool-free Ollama call through a private Unix socket. It verified effective denial, reservation, and cleanup for that isolated control. The complete same-application smoke also requires actual restored memory, scoped embedding and generation, and Journal evidence. [Runner architecture](architecture.md#validate-and-apply-a-repair)
 
+## Qualify the Sandbox
+
+Use a separate compute boundary for model-generated Bash. The application exposes the tool definition and records the actual invocation. A trusted executor runs the command in a disposable environment for that call. An experiment's container runs approved Target code and qualifies separately. [Inspect AI sandbox design](https://inspect.aisi.org.uk/sandboxing.html)
+
+Before enabling Bash, verify the exact runtime, filesystem and network boundaries with a harmless command. The command can access the declared runtime and bounded scratch space. Host and Target files, native memory, Benchmark inputs and labels, credentials, networking and host control interfaces must be unreachable. Exercise output, time, CPU, memory, process, space and concurrency limits, then verify teardown after success, failure and cancellation. Freeze the runtime, declared tool, call limit and deadline with the workload. Run the tool-free application when that qualification is unavailable.
+
+A local component probe ran trusted Bash through rootless gVisor with external networking disabled. It checked non-root execution, absent host files and control interfaces, a read-only root, and fresh 4 MiB scratch space. It also observed an ordinary nonzero exit, a deadline, and removal of each disposable instance. This probe covers the configured runtime only. Wiring the Target and Runner, bounding command output, measuring concurrent resource use, and verifying complete operation evidence and cancellation remain release work. [gVisor networking](https://gvisor.dev/docs/user_guide/networking/)
+
 ## Check cold native storage
 
 On a Linux Docker host, run the native cold-copy control from the repository root.

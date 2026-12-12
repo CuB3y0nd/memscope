@@ -244,7 +244,7 @@ def _replay() -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
         "session_id": "task-session",
         "retrieval_event_id": "recall",
         "journal_delivery_confirmed": True,
-        "runtime": {"mode": "direct"},
+        "runtime": {"tools": []},
         "backend_profile": {"observations": ["extract", "write", "recall"]},
         "model_requests": [
             {

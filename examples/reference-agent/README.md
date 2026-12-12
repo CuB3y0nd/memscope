@@ -28,7 +28,7 @@ From the repository root, run the pinned HaluMem development case.
 
 ```sh
 uv run --no-project --no-env-file python -m benchmarks.run \
-  --manifest benchmarks/manifests/dev-halumem.json --backend mem0
+  --manifest benchmarks/manifests/dev-halumem.json
 ```
 
 The launcher uses loopback ports 5700 for MemScope, 55432 for PostgreSQL, and 56333 for Qdrant. Copy `.env.example` to `.env` to change these ports or set `OLLAMA_URL` to another local HTTP origin. Each replay creates a separate database with its own pair of evidence sources.
@@ -63,19 +63,6 @@ MEMSCOPE_PORT=5701 MEMSCOPE_POSTGRES_PORT=0 MEMSCOPE_QDRANT_PORT=0 \
   --journal-output benchmarks/results/halumem-journal.json
 ```
 
-## Run with the calculator
-
-Use `--mode calculator` to make bounded arithmetic and explicit date differences available to the model. The model chooses whether to request a calculation. Adjust neither the input nor expected result to force a tool call. Choose a fresh output filename.
-
-```sh
-mkdir -p benchmarks/results
-uv run --no-project --no-env-file python -m benchmarks.run \
-  --manifest benchmarks/manifests/dev-halumem.json --mode calculator \
-  --trace-output benchmarks/results/calculator-replay.json
-```
-
-Run the same workload with `--mode direct` for a tool-free comparison. Inspect the actual submitted requests, any tool operation and its result, and the separate task outcome. Qualify a model's tool behavior independently from the accuracy of a memory inference. [Target tool design](../../docs/reference-agent.md#qualify-calculation-without-shell-access)
-
 ## Verify a saved trace
 
 While the example is running, use another terminal to verify the recorded recall slot and original capture. Enter the read token when prompted. Pass `--port PORT` for a different port.
@@ -85,7 +72,7 @@ uv run --project examples/reference-agent --locked --no-env-file \
   python examples/reference-agent/tools/verify_trace.py TRACE_JSON
 ```
 
-To review the Journal after stopping the replay, run this command while the replay is still running and add `--journal-output JOURNAL_JSON`. Create the output directory under `benchmarks/results/` and choose a new filename. The command saves the paginated source events and the available run record before it checks the selected recall. The actual model requests and tool operations provide separate evidence for checking whether an observed result reached a later invocation. If the context or result evidence is missing, use the saved events to review what was captured.
+To review the Journal after stopping the replay, run this command while the replay is still running and add `--journal-output JOURNAL_JSON`. Create the output directory under `benchmarks/results/` and choose a new filename. The command saves the paginated source events and the available run record before it checks the selected recall. If the context or result evidence is missing, use the saved events to review what was captured.
 
 ## Review the result
 

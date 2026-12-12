@@ -234,7 +234,7 @@ One intervention condition for a declared **Workload**, such as the native state
 
 An ordered sequence of approved task inputs and required check slots. A multi-task workload preserves the **Target** state produced by earlier tasks in its own **Experiment Arm**.
 
-**Tool Sandbox**
+**Sandbox**
 
 A separately qualified computing environment for untrusted tool programs, scoped to the particular call and isolated from application state.
 

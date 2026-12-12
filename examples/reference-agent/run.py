@@ -24,9 +24,6 @@ def main() -> int:
         "--trace-output", type=Path, help="Save the final task's private trace."
     )
     parser.add_argument(
-        "--calculator", action="store_true", help="Enable bounded calculations."
-    )
-    parser.add_argument(
         "--native-dates",
         action="store_true",
         help="Use unmodified Mem0 date behavior for a separate control.",
@@ -85,7 +82,6 @@ def main() -> int:
                 store,
                 model,
                 sdk,
-                calculator=args.calculator,
                 historical_dates=not args.native_dates,
             )
             return serve(sys.stdin.buffer, output, target.handle)

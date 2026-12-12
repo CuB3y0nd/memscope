@@ -32,7 +32,7 @@ To run the case, first start local Ollama with the pinned models. The launcher s
 
 ```sh
 uv run --no-project --no-env-file python -m benchmarks.run \
-  --manifest benchmarks/manifests/dev-halumem.json --backend mem0 \
+  --manifest benchmarks/manifests/dev-halumem.json \
   --trace-output benchmarks/results/halumem-trace.json \
   --evaluation-output benchmarks/results/halumem-evaluation
 ```
@@ -118,7 +118,7 @@ These review outcomes describe the selected historical versions. Equivalent cont
 
 ## Compare Target configurations
 
-Use the tool-free direct profile as the control for the same application's calculator profile. Freeze the eligible questions, original history prefixes, model, Mem0 configuration, reference dates, prompts, retrieval policy, and independent scoring before comparison. Declare tool availability and call limits, and record actual calls, results, and later model requests. Compare outcomes using the same authorization and evaluation logic. Keep adaptations separate from official benchmark results. [Reference Target design](../docs/reference-agent.md)
+The local replay is tool-free. For a controlled comparison with a separately qualified executor, use the same application and freeze the eligible questions, original history prefixes, model, Mem0 configuration, reference dates, prompts, retrieval policy, and independent scoring. Declare tool availability and call limits, and record actual calls, results, and later model requests. Compare outcomes using the same authorization and evaluation logic. Keep adaptations separate from official benchmark results. [Reference Target design](../docs/reference-agent.md)
 
 ## Measure model feasibility
 

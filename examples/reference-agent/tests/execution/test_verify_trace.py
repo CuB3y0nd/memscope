@@ -15,6 +15,67 @@ VERIFIER = Path(__file__).resolve().parents[2] / "tools" / "verify_trace.py"
 EXPORTER = VERIFIER.with_name("export_journal.py")
 
 
+@pytest.mark.parametrize("change", [None, "missing", "failed", "submitted"])
+def test_tool_verifier_checks_recorded_and_submitted_results(
+    monkeypatch: pytest.MonkeyPatch, change: str | None
+) -> None:
+    """Require complete tool evidence for every occurrence of repeated text."""
+    monkeypatch.syspath_prepend(str(VERIFIER.parent))
+    verify = runpy.run_path(str(VERIFIER))["_verify_tool_results"]
+    tool_result = {"name": "fixture", "content": "Actual output"}
+    operation: dict[str, object] = {
+        "tool_name": "fixture",
+        "status": "returned",
+        "output": {"status": "available", "text": "Actual output"},
+    }
+    message = {
+        "role": "tool",
+        "tool_name": "fixture",
+        "content": "Actual output",
+    }
+    messages = [message, message]
+    operations = [operation, operation]
+    if change == "missing":
+        operations.pop()
+    elif change == "failed":
+        operations[1] = {**operation, "status": "failed"}
+    elif change == "submitted":
+        messages[1] = {**message, "content": "Different text"}
+    run = {
+        "tools_truncated": False,
+        "tools": operations,
+        "contexts": [
+            {
+                "event_id": "context",
+                "request": {
+                    "status": "available",
+                    "text": json.dumps({"messages": messages}),
+                },
+            }
+        ],
+    }
+    requests = [
+        {
+            "context_event_id": "context",
+            "tool_results": [tool_result, tool_result],
+        }
+    ]
+
+    def get(path: str) -> dict[str, object]:
+        pytest.fail(f"Inline evidence required no extra read: {path}")
+
+    if change is None:
+        verify(get, "execution", run, requests)
+    else:
+        match = (
+            "submitted request"
+            if change == "submitted"
+            else "recorded operations"
+        )
+        with pytest.raises(SystemExit, match=match):
+            verify(get, "execution", run, requests)
+
+
 @pytest.mark.parametrize(
     ("command", "has_run", "trace_status"),
     [

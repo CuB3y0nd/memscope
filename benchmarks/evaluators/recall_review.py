@@ -151,12 +151,12 @@ def review_recall(
 
     profile = trace.get("backend_profile")
     if (
-        record(trace["runtime"]).get("mode") != "direct"
+        record(trace["runtime"]).get("tools") != []
         or profile is None
         or "recall" not in items(record(profile).get("observations", []))
         or record(journal["run"])["session_id"] != trace["session_id"]
     ):
-        return {**output, "reason": "A qualified direct replay is required."}
+        return {**output, "reason": "A qualified tool-free replay is required."}
     gap, recalls, contexts = _events(journal, trace)
     if gap or trace.get("journal_delivery_confirmed") is not True:
         return {

@@ -1,6 +1,6 @@
 # Reference Target design
 
-The Reference Target qualifies memory evidence on a pinned Mem0 OSS, Qdrant, SQLite, and Ollama stack. It is a small Python application with a native memory client, context builder, and bounded model and calculator loop. The replay guide covers the runnable development path. [Architecture](architecture.md#reference-target-and-benchmark-workloads) · [Replay guide](../examples/reference-agent/README.md)
+The Reference Target qualifies memory evidence on a pinned Mem0 OSS, Qdrant, SQLite, and Ollama stack. It is a small Python application with a native memory client, context builder, and bounded model loop. The replay guide covers the runnable development path. [Architecture](architecture.md#reference-target-and-benchmark-workloads) · [Replay guide](../examples/reference-agent/README.md)
 
 ## Run the same application
 
@@ -20,8 +20,8 @@ At all boundaries, capture and delivery stay off the business critical path. Ver
 
 Preserve the original time of historical messages and the task reference date supplied by the workload. Verify that the native extraction client actually used the expected time. Verify the answer request separately. Keep native record timestamps and physical observation and receipt clocks. A timestamp added to native metadata alone does not establish which reference date the extractor used. [Mem0 time qualification](mem0-feasibility.md#verify-source-session-time-separately-from-native-record-time)
 
-## Qualify calculation without shell access
+## Qualify the computation tool independently
 
-The calculator supports a fixed set of bounded numeric operations and explicit date differences. It uses only supplied operands, and its operation evidence records what the tool actually received and returned. A tool-enabled task can issue a follow-up model request carrying the result. Check the actual invocation and the final task outcome independently. Running arbitrary model-generated code requires its own approved strong isolation and cleanup evidence. [Runtime qualification](runner-isolation.md)
+The application starts with no tools. The deployment can offer one Bash tool after the Sandbox passes its isolation checks. The application supplies the tool declaration and the model decides whether to call it. The tool receives the actual command and returns a bounded result. Verify the invocation, follow-up model request, and terminal task outcome independently. [Runtime qualification](runner-isolation.md#qualify-the-sandbox)
 
-Compare direct and calculator profiles with the same eligible history, state, task, time, model, and independent expectation. Keep the tool declaration, actual calls, errors, and cost visible. Use separate no-memory and independently sufficient-context controls when they resolve a specific question. A calculation failure after correct context can be a non-memory failure. [Benchmark evidence policy](benchmark-evaluation.md#classify-the-recorded-result)
+Compare tool-free and tool-enabled profiles with the same eligible history, state, task, time, model, and independent expectation. Keep the tool declaration, actual calls, errors, and cost visible. Use separate no-memory and independently sufficient-context controls when they resolve a specific question. A calculation failure after correct context can be a non-memory failure. [Benchmark evidence policy](benchmark-evaluation.md#classify-the-recorded-result)
