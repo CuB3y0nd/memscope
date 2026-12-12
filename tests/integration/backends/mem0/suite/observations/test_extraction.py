@@ -7,6 +7,7 @@ import pytest
 from httpx import Client, MockTransport, Response
 
 from suite.observations import extraction
+from suite.observations.observer import Captured
 
 
 @pytest.mark.parametrize(
@@ -70,3 +71,36 @@ def test_observes_only_the_opted_in_request_body(
         assert reply.request == (body if include_request else None)
         assert reply.content == (native_content if status == 200 else None)
         assert not client.event_hooks["response"]
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_separates_writes_for_repeated_session_batches(missing: bool) -> None:
+    """A later write to the same ID cannot replace an earlier batch receipt."""
+    events: list[dict[str, object]] = []
+    batches: list[dict[str, object]] = []
+    for call in ("first", "second"):
+        batches.append({"session_id": "session"})
+        scope = {"session_id": "session", "operation_id": call}
+        if not missing or call == "second":
+            events.append(
+                {**scope, "payload": {"kind": "operation", "name": "extract"}}
+            )
+        events.append(
+            {
+                **scope,
+                "payload": {
+                    "kind": "mutation",
+                    "native_id": "record",
+                    "text": call,
+                },
+            }
+        )
+    captured = Captured(packets=[{"events": events}])
+    assert extraction._link_writes(batches, captured) is not missing
+    if missing:
+        assert all("confirmed_writes" not in batch for batch in batches)
+    else:
+        for batch, call in zip(batches, ("first", "second"), strict=True):
+            assert batch["confirmed_writes"] == [
+                {"native_id": "record", "text": call}
+            ]

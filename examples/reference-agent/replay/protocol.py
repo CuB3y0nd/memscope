@@ -91,7 +91,7 @@ def serve(
                 raise RequestError(
                     "Request count exceeded the application limit"
                 )
-            request = _request(frame, request_id)
+            request = parse_request(frame, request_id)
             seen.add(request_id)
         except RequestError as error:
             if request_id is None:
@@ -172,7 +172,7 @@ def _request_id(frame: dict[str, object]) -> str:
     return value
 
 
-def _request(frame: dict[str, object], request_id: str) -> Request:
+def parse_request(frame: dict[str, object], request_id: str) -> Request:
     """Validate the actual operation before handing it to native code."""
     operation = frame.get("operation")
     if operation == "ingest":
