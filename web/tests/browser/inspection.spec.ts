@@ -86,6 +86,33 @@ test("starts a tab without the previous evidence selection and preserves direct 
   expect(memoryReads).toHaveLength(1);
 });
 
+test("shows the exact business time and links to the recorded task input", async ({
+  page,
+}) => {
+  await page.goto(
+    url("run", "73cd9a25-9454-495f-a5c7-e500bb5f6807", execution),
+  );
+  await signIn(page);
+  const detail = inspector(page);
+  const instant = "2024-03-11T03:30:00.123456789Z";
+  await expect(
+    detail.locator("time").filter({ hasText: instant }),
+  ).toHaveAttribute("datetime", instant);
+  await expect(
+    detail.getByText("Business reference date 2024-03-10"),
+  ).toBeVisible();
+  await expect(
+    detail.getByText(`Business reference time ${instant} (America/New_York)`),
+  ).toBeVisible();
+  await detail.getByRole("link", { name: "Open task start event" }).click();
+  await expect(
+    detail.getByRole("heading", { name: "Task started" }),
+  ).toBeVisible();
+  await expect(
+    detail.locator("pre > code").filter({ hasText: instant }),
+  ).toBeVisible();
+});
+
 test("follows extraction through a confirmed write and back to the operation", async ({
   page,
 }) => {

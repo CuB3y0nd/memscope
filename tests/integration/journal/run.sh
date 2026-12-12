@@ -183,6 +183,7 @@ run_smoke ingest.observations
 run_smoke ingest.operations
 run_smoke ingest.deletions
 run_smoke ingest.task_starts
+run_smoke queries.business_time
 DATABASE_URL="$database_base/memscope" run_smoke ingest.snapshots
 run_smoke queries.mcp
 run_smoke queries.browser_session
