@@ -245,3 +245,77 @@ fn bounds_flat_expression_depth_before_recursive_evaluation() {
     let failure = compile_source(&formatted).expect_err("reject unsafe expression depth");
     assert!(failure.to_string().contains("depth limit"));
 }
+
+#[test]
+fn keeps_unknown_distinct_from_false_and_short_circuits_on_decisive_evidence() {
+    use CheckOutcome::{Inconclusive, Satisfied, Violated};
+    let mut event = task_result(TaskOutcome::Completed);
+    for (expression, expected) in [
+        ("t.sequence > 2 || true", Satisfied),
+        ("t.sequence > 2 && false", Violated),
+        ("t.sequence == t.sequence", Inconclusive),
+        ("t.sequence > 2 || !(t.sequence > 2)", Inconclusive),
+        ("t.sequence < 4; require false", Violated),
+        ("1 < 2 && 2 >= 2 && 3 > 1 && 3 <= 3", Satisfied),
+        ("2 > 2", Violated),
+        ("ActorRole.Initiator == ActorRole.Executor", Violated),
+        (
+            r#"content.text(t.payload.output) == "answer""#,
+            Inconclusive,
+        ),
+        (r#""a" == "\u0061""#, Satisfied),
+    ] {
+        let source = format!("rule example {{ on TaskResult as t; require {expression}; }}");
+        let rule = compile_source(&source).unwrap().remove(0);
+        let result = rule.evaluate(Some(("execution", &event))).unwrap();
+        assert_eq!(result.outcome, expected, "{expression}");
+    }
+    let rule =
+        compile_source("rule example { on TaskResult as t; when t.sequence > 2; require false; }")
+            .unwrap()
+            .remove(0);
+    let result = rule.evaluate(Some(("execution", &event))).unwrap();
+    assert_eq!(result.outcome, Inconclusive);
+    assert_eq!(result.evaluated_requirements, 0);
+    event.sequence = Some("3".to_owned().try_into().unwrap());
+    assert_eq!(
+        rule.evaluate(Some(("execution", &event))).unwrap().outcome,
+        Violated
+    );
+}
+
+#[test]
+fn quantifiers_preserve_unknown_slots_and_stop_at_a_decisive_witness() {
+    use CheckOutcome::{Inconclusive, Satisfied, Violated};
+    use memscope_spec::TextSlots;
+
+    let event = task_result(TaskOutcome::Completed);
+    for (operator, items, complete, expected) in [
+        ("all", vec![], true, Satisfied),
+        ("exists", vec![], true, Violated),
+        ("all", vec![], false, Inconclusive),
+        ("exists", vec![None, Some("yes")], false, Satisfied),
+        ("all", vec![Some("yes"), None, Some("no")], false, Violated),
+        ("all", vec![None, Some("yes")], true, Inconclusive),
+        ("exists", vec![Some("no"), None], true, Inconclusive),
+        ("exists", vec![Some("no")], false, Inconclusive),
+        ("all", vec![Some("yes"), Some("yes")], true, Satisfied),
+    ] {
+        let source = format!(
+            r#"rule check(items: Collection<String>) {{
+            on TaskResult as t;
+            let truths = map item in items {{ item == "yes" }};
+            require {operator} decision in truths {{ decision }};
+        }}"#
+        );
+        let rule = compile_source(&source).unwrap().remove(0);
+        let input = TextSlots {
+            items: &items,
+            complete,
+        };
+        let result = rule
+            .evaluate_with_input(Some(("execution", &event)), Some(input))
+            .unwrap();
+        assert_eq!(result.outcome, expected, "{operator} {items:?}");
+    }
+}

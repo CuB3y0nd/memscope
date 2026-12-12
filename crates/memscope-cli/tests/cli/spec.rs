@@ -38,6 +38,7 @@ rule answer(reference: Collection<String>) {
         "TaskResult",
         "reference",
         "semantic.satisfies",
+        "CAPABILITY_GAP",
         "content.text",
     ] {
         assert!(summary.contains(item), "{summary}");
@@ -92,7 +93,7 @@ fn check_and_format_enforce_the_same_utf8_byte_limit_without_truncating_files() 
         for (bytes, diagnostic) in [
             (oversized.as_bytes(), "MSPEC_LIMIT"),
             (split_character.as_bytes(), "MSPEC_LIMIT"),
-            (b"//\xff\n".as_slice(), "UTF-8"),
+            (b"//\xff\n".as_slice(), "1:3: MSPEC_ENCODING"),
         ] {
             fs::write(&file, bytes).expect("write invalid source");
             let rejected = invoke(&["spec", command, path]);

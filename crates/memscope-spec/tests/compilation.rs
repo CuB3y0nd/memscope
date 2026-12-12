@@ -212,3 +212,25 @@ fn follows_static_dependencies_through_event_queries_aliases_and_projections() {
         ]
     );
 }
+
+#[test]
+fn direct_inputs_require_a_mutation_after_slot_even_through_aliases() {
+    for (kind, slots) in [
+        ("Mutation", "e.payload.changes"),
+        ("Retrieval", "e.payload.hits"),
+    ] {
+        let body = if kind == "Mutation" {
+            "all m in c.before { exists s in obs.inputs(m) { true } }"
+        } else {
+            "exists s in obs.inputs(c.memory) { true }"
+        };
+        let source = format!(
+            "rule provenance {{ on {kind} as e; let slots = {slots};
+            require all c in slots {{ {body} }}; }}"
+        );
+        assert_eq!(compile_source(&source).unwrap_err().code, "MSPEC_TYPE");
+        if kind == "Mutation" {
+            compile_source(&source.replace("c.before", "c.after")).unwrap();
+        }
+    }
+}
