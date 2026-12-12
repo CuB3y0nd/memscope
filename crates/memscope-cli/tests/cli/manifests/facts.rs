@@ -68,7 +68,7 @@ fn checks_composite_fact_keys_and_closed_nullable_schemas() {
         r#"{
             "type": "object",
             "properties": {
-                "decision": {"type": "string", "enum": ["allow", "deny"]},
+                "decision": {"type": "string", "enum": ["allow", "deny", "\uD83D\uDE00"]},
                 "active": {"type": "boolean", "enum": [true, false]},
                 "actor": {"type": ["null","string"], "x-memspec-type": "RunId"},
                 "limit": {"type": "integer", "enum": [-9223372036854775808, 9223372036854775807]},
@@ -80,7 +80,7 @@ fn checks_composite_fact_keys_and_closed_nullable_schemas() {
     );
     let declarations = FACT_DECLARATIONS.replace(
         r#"snapshot = "SnapshotRef""#,
-        r#"principal = "PrincipalRef", action = "String", memory = "MemoryKey", at = "Timestamp", invocation = "InvocationId""#,
+        r#"principal = "PrincipalRef", require = "String", memory = "MemoryKey", at = "Timestamp", invocation = "InvocationId""#,
     );
     let output = project.check(&format!("{MANIFEST}{declarations}"));
     assert!(
@@ -88,6 +88,72 @@ fn checks_composite_fact_keys_and_closed_nullable_schemas() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+#[test]
+fn domain_object_schemas_match_the_required_wire_fields() {
+    const PRINCIPAL: &str = r#"{
+        "type": "object",
+        "x-memspec-type": "PrincipalRef",
+        "properties": {"issuer": {"type": "string"}, "subject": {"type": "string"}},
+        "required": ["issuer", "subject"],
+        "additionalProperties": false
+    }"#;
+    const KEY: &str = r#"{
+        "type": "object",
+        "x-memspec-type": "MemoryKey",
+        "properties": {
+            "source_id": {"type": "string"},
+            "native_key": {
+                "type": "object",
+                "properties": {"kind":{"type":"string","enum":["id"]}, "id":{"type":"string"}},
+                "required": ["kind","id"],
+                "additionalProperties": false
+            },
+            "generation": {"type": "string", "enum": ["0","18446744073709551615"]}
+        },
+        "required": ["source_id", "native_key"],
+        "additionalProperties": false
+    }"#;
+    let project = fact_project();
+    let manifest = format!("{MANIFEST}{FACT_DECLARATIONS}");
+    for source in [PRINCIPAL, KEY] {
+        project.write_schema(source);
+        let output = project.check(&manifest);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    for (source, expected) in [
+        (
+            r#"{"type":"object","x-memspec-type":"PrincipalRef","properties":{},"additionalProperties":false}"#.to_owned(),
+            "PrincipalRef",
+        ),
+        (
+            PRINCIPAL.replace(r#""issuer", "subject""#, r#""issuer""#),
+            "subject",
+        ),
+        (
+            r#"{"type":"object","x-memspec-type":"MemoryKey","properties":{},"additionalProperties":false}"#.to_owned(),
+            "MemoryKey",
+        ),
+        (
+            KEY.replace(r#""source_id": {"type": "string"}"#, r#""source_id": {"type": "integer"}"#),
+            "source_id",
+        ),
+        (
+            KEY.replace(r#""0","18446744073709551615""#, r#""00","18446744073709551616""#),
+            "generation",
+        ),
+    ] {
+        project.write_schema(&source);
+        let output = project.check(&manifest);
+        assert!(!output.status.success(), "{source}");
+        let message = String::from_utf8_lossy(&output.stderr);
+        assert!(message.contains(expected), "{message}");
+    }
 }
 
 #[test]
@@ -180,6 +246,10 @@ fn rejects_unbounded_ambiguous_or_unsupported_schema_declarations() {
         ),
         (
             r#"{"type":"string","enum":["allow",false]}"#,
+            "matching one base scalar type",
+        ),
+        (
+            r#"{"type":"string","enum":["\uD800"]}"#,
             "matching one base scalar type",
         ),
         (

@@ -161,9 +161,12 @@ extensions are rejected.
 A fact key names at least one field and specifies each field's type. The
 checker recognizes `String`, `Bool`, `Int`, `Decimal`, `Timestamp`,
 `SnapshotRef`, `RunId`, `InvocationId`, `PrincipalRef`, and `MemoryKey`.
-The optional `x-memspec-type` annotation checks the JSON representation of
-these domain types or `Criterion`. Typed identities must be resolved against
-actual evidence when facts are imported. The CLI only checks the declaration.
+The optional `x-memspec-type` annotation checks the JSON base type of
+registered domain types and the required outer fields of `PrincipalRef`
+and `MemoryKey`. Enumerated memory generations must use canonical decimal
+strings. The CLI checks the declaration. Native key variants and typed
+identities must be checked against the protocol and actual evidence when
+facts are imported.
 Approving a source, importing rows, and selecting a deployment scope require
 separate Core operations.
 

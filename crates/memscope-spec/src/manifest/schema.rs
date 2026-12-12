@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use memscope_protocol::Generation;
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
@@ -140,14 +141,70 @@ impl SchemaNode {
             if !properties.0.contains_key(field) {
                 return Err(format!("required property {field:?} is not declared"));
             }
-            if !required.insert(field) {
+            if !required.insert(field.as_str()) {
                 return Err(format!("duplicate required property {field:?}"));
             }
         }
+        self.validate_domain_fields(&properties.0, &required)?;
         for (field, schema) in &properties.0 {
             schema
                 .validate()
                 .map_err(|error| format!("property {field:?}: {error}"))?;
+        }
+        Ok(())
+    }
+
+    /// Match the outer field shape of protocol PrincipalRef and MemoryKey.
+    ///
+    /// This does not resolve identity or validate the backend-specific native
+    /// key variant. A constrained generation value uses the protocol decoder.
+    fn validate_domain_fields(
+        &self,
+        properties: &BTreeMap<String, Self>,
+        required: &BTreeSet<&str>,
+    ) -> Result<(), String> {
+        let Some(domain) = self.domain.as_deref() else {
+            return Ok(());
+        };
+        let fields: &[(&str, BaseType, bool)] = match domain {
+            "PrincipalRef" => &[
+                ("issuer", BaseType::String, true),
+                ("subject", BaseType::String, true),
+            ],
+            "MemoryKey" => &[
+                ("source_id", BaseType::String, true),
+                ("native_key", BaseType::Object, true),
+                ("generation", BaseType::String, false),
+            ],
+            _ => return Ok(()),
+        };
+        for &(name, base, mandatory) in fields {
+            let field = properties.get(name);
+            if field.is_none() && !mandatory {
+                continue;
+            }
+            if !field.is_some_and(|schema| schema.declared_type.base_type() == Some((base, false)))
+                || (mandatory && !required.contains(name))
+            {
+                return Err(format!(
+                    "x-memspec-type {domain} has an incompatible field {name:?}"
+                ));
+            }
+        }
+        if let Some(name) = properties
+            .keys()
+            .find(|key| !fields.iter().any(|(name, _, _)| *name == key.as_str()))
+        {
+            return Err(format!("x-memspec-type {domain} does not declare {name:?}"));
+        }
+        if let Some(values) = properties
+            .get("generation")
+            .and_then(|schema| schema.enum_values.as_ref())
+            && values
+                .iter()
+                .any(|value| serde_json::from_str::<Generation>(value.get()).is_err())
+        {
+            return Err("MemoryKey generation enum requires canonical decimal strings".into());
         }
         Ok(())
     }
@@ -211,7 +268,7 @@ impl BaseType {
             return nullable;
         }
         match self {
-            Self::String => value.starts_with('"'),
+            Self::String => serde_json::from_str::<String>(value).is_ok(),
             Self::Boolean => matches!(value, "true" | "false"),
             Self::Integer => value.parse::<i64>().is_ok(),
             Self::Number => decimal_literal(value),

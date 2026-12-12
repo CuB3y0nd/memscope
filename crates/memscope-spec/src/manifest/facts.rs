@@ -8,7 +8,7 @@ use toml::Spanned;
 
 use super::schema::{check_schema, fact_key_type};
 use super::{ManifestError, declared_path, read_text};
-use crate::syntax::{SyntaxError, identifier};
+use crate::syntax::{SyntaxError, identifier, word_name};
 
 /// Bound local JSON Schema reads independently of the size of fact snapshots.
 const MAX_SCHEMA_BYTES: usize = 256 * 1024;
@@ -78,7 +78,7 @@ pub(super) fn check_facts(
             ));
         }
         for (field, kind) in table.key.get_ref() {
-            if !identifier(field) {
+            if !word_name(field) {
                 return Err(at(kind.span().start, "invalid fact table key field name"));
             }
             if !fact_key_type(kind.get_ref()) {
