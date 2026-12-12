@@ -90,9 +90,8 @@ def evaluate_projection(
     }
     if not slots:
         if projection.complete:
-            result.update(
-                outcome="unsupported", reason="complete_empty_collection"
-            )
+            result["outcome"] = "unsupported"
+            result["reason"] = "complete_empty_collection"
         return result
 
     response = record(decide(claim, texts))
@@ -113,13 +112,12 @@ def evaluate_projection(
         raise ValueError("Invalid witness selection for the semantic verdict")
     result["method_verdict"] = verdict
     if verdict == "supported":
-        result.update(
-            outcome="supported",
-            reason="model_supported_with_witness",
-            witnesses=[references[position] for position in positions],
-        )
+        result["outcome"] = "supported"
+        result["reason"] = "model_supported_with_witness"
+        result["witnesses"] = [references[position] for position in positions]
     elif verdict == "inconclusive":
         result["reason"] = "model_uncertain"
     elif projection.complete:
-        result.update(outcome="unsupported", reason="model_found_no_support")
+        result["outcome"] = "unsupported"
+        result["reason"] = "model_found_no_support"
     return result
