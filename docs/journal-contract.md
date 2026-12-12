@@ -116,7 +116,7 @@ Extraction inputs and output each carry a `status`. `available` and `truncated` 
 
 ### Report capture coverage
 
-The SDK assigns a sequence before trying to capture an observation. It reports an affected range using `gap_id`, `producer_id`, `producer_epoch`, `first_sequence`, `last_sequence`, and `reason`. The three identifiers use canonical UUIDv4 strings. Both sequence endpoints are inclusive. When known, `session_id` and `run_id` describe the scope reported by the producer. The ingest grant supplies the source identity. Retries reuse the same report ID and fields. The Journal stores reports as metadata, separately from the observed events and their receipts.
+The SDK assigns a sequence before trying to capture an observation. It reports an affected range using `gap_id`, `producer_id`, `producer_epoch`, `first_sequence`, `last_sequence`, and `reason`. The three identifiers use canonical UUIDv4 strings. Both sequence endpoints are inclusive. When known, `session_id` and `run_id` describe the scope reported by the producer. The ingest grant supplies the source identity. Retries reuse the same report ID and fields. The Journal stores reports as metadata, separately from the observed events and their receipts. A batch conflicts when observations or overlapping reports assign different known tasks or sessions to the same sequence in one stream. Reports with omitted scope and consistent overlapping reports remain valid. A definite loss also conflicts with a committed observation in its range.
 
 | Reason | What the report establishes |
 | --- | --- |

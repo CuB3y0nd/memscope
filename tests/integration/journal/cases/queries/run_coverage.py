@@ -1,5 +1,6 @@
 """Verify bounded, run-scoped capture coverage through HTTP and MCP."""
 
+import json
 import uuid
 
 from fixtures.task_capture import (
@@ -11,6 +12,7 @@ from fixtures.task_capture import (
 from transport.http import (
     EXECUTION_SOURCE,
     EXECUTION_TOKEN,
+    FIXTURE,
     INGEST_TOKEN,
     READ_TOKEN,
     SOURCE_ID,
@@ -156,5 +158,76 @@ def verify_task_coverage() -> None:
     )
 
 
+def verify_sequence_scope_conflicts() -> None:
+    """Refuse competing positive scopes for one source-local capture slot."""
+    run_id, sibling_id, producer, epoch = (str(uuid.uuid4()) for _ in range(4))
+    session_id = "sequence-scope"
+    record_task_starts(session_id=session_id, run_ids=(run_id, sibling_id))
+    original = json.loads(FIXTURE.read_text())["events"][0]
+
+    def observation(sequence: int, run: str) -> WireObject:
+        """Reuse the original write shape with an independent stream slot."""
+        return {
+            **original,
+            "event_id": str(uuid.uuid4()),
+            "operation_id": str(uuid.uuid4()),
+            "producer_id": producer,
+            "producer_epoch": epoch,
+            "run_id": run,
+            "session_id": session_id,
+            "sequence": str(sequence),
+        }
+
+    def report(sequence: int, run: str, *, epoch_id: str = epoch) -> WireObject:
+        """Report an uncertain receipt with a definite task declaration."""
+        return capture_report(
+            producer,
+            epoch_id,
+            sequence,
+            "acknowledgement_unconfirmed",
+            session_id=session_id,
+            run_id=run,
+        )
+
+    request("events", token=INGEST_TOKEN, events=[observation(0, run_id)])
+    before = coverage(run_id)
+    sibling_before = coverage(sibling_id)
+    request("events", 409, token=INGEST_TOKEN, gaps=[report(0, sibling_id)])
+    wrong_session = {**report(0, run_id), "session_id": "different-session"}
+    request("events", 409, token=INGEST_TOKEN, gaps=[wrong_session])
+    assert coverage(run_id) == before
+    assert coverage(sibling_id) == sibling_before
+
+    compatible = report(0, run_id)
+    request("events", token=INGEST_TOKEN, gaps=[compatible])
+    assert [
+        item["report"] for item in coverage(run_id)["sources"][0]["gaps"]
+    ] == [run_report(compatible)]
+    assert coverage(run_id, before["through"]) == before
+
+    pending = {**report(1, run_id), "last_sequence": "2"}
+    request("events", token=INGEST_TOKEN, gaps=[pending])
+    through_pending = coverage(run_id)
+    request("events", 409, token=INGEST_TOKEN, gaps=[report(2, sibling_id)])
+    request(
+        "events", 409, token=INGEST_TOKEN, events=[observation(2, sibling_id)]
+    )
+    assert coverage(run_id) == through_pending
+    request("events", token=INGEST_TOKEN, events=[observation(2, run_id)])
+    unknown = report(2, run_id)
+    del unknown["run_id"]
+    request("events", token=INGEST_TOKEN, gaps=[unknown])
+
+    restarted = report(2, sibling_id, epoch_id=str(uuid.uuid4()))
+    request("events", token=INGEST_TOKEN, gaps=[restarted])
+    assert [
+        item["report"] for item in coverage(sibling_id)["sources"][0]["gaps"]
+    ] == [run_report(restarted)]
+    print(
+        "Sequence scope passed: known-scope conflicts, historical reads, and independent epochs."
+    )
+
+
 if __name__ == "__main__":
     verify_task_coverage()
+    verify_sequence_scope_conflicts()

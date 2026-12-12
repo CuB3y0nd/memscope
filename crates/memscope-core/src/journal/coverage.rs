@@ -37,7 +37,10 @@ pub(crate) fn valid_report(report: &CaptureGap) -> bool {
         && report.run_id.as_deref().is_none_or(valid_event_id)
 }
 
-/// Reject an observation that reuses a sequence already reported as lost.
+/// Reject an observation that contradicts a prior report for its stream slot.
+///
+/// An acknowledgement report can coexist with a committed observation.
+/// Two explicit task or session identities for the same slot conflict.
 pub(crate) async fn check_observation(
     connection: &mut PgConnection,
     source: &str,
@@ -46,24 +49,33 @@ pub(crate) async fn check_observation(
     let Some(sequence) = observation.sequence else {
         return Ok(());
     };
-    let lost: bool = sqlx::query_scalar(
+    let conflicts: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM journal_capture_gaps
           WHERE source_id = $1 AND producer_id = $2 AND producer_epoch = $3
-            AND definite AND first_sequence <= $4 AND last_sequence >= $4)",
+            AND first_sequence <= $4 AND last_sequence >= $4
+            AND (definite OR report ->> 'run_id' <> $5 OR report ->> 'session_id' <> $6))",
     )
     .bind(source)
     .bind(&observation.producer_id)
     .bind(&observation.producer_epoch)
     .bind(sequence.get())
+    .bind(&observation.run_id)
+    .bind(&observation.session_id)
     .fetch_one(connection)
     .await?;
-    if lost { Err(Error::Conflict) } else { Ok(()) }
+    if conflicts {
+        Err(Error::Conflict)
+    } else {
+        Ok(())
+    }
 }
 
 /// Store one report idempotently inside the locked observation transaction.
 ///
 /// Definite reports cannot contradict an observed sequence. An unconfirmed
 /// acknowledgement can coexist with a committed observation at that sequence.
+/// An overlapping report cannot contradict the known task or session of an
+/// observation or another report. Omitted scope asserts no competing identity.
 pub(crate) async fn append_report(
     connection: &mut PgConnection,
     source: &str,
@@ -83,22 +95,33 @@ pub(crate) async fn append_report(
         Some(false) => return Err(Error::Conflict),
         None => {}
     }
-    if report.reason != CaptureGapReason::AcknowledgementUnconfirmed {
-        let recorded: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM journal_events
-              WHERE source_id = $1 AND producer_id = $2 AND producer_epoch = $3
-                AND producer_sequence BETWEEN $4 AND $5)",
-        )
-        .bind(source)
-        .bind(&report.producer_id)
-        .bind(&report.producer_epoch)
-        .bind(report.first_sequence.get())
-        .bind(report.last_sequence.get())
-        .fetch_one(&mut *connection)
-        .await?;
-        if recorded {
-            return Err(Error::Conflict);
-        }
+    // Both scans use the same source-local identity and inclusive range.
+    // SQL inequality excludes unknown scope on either side.
+    let conflicts: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM journal_events
+             WHERE source_id = $1 AND producer_id = $2 AND producer_epoch = $3
+               AND producer_sequence BETWEEN $4 AND $5
+               AND ($6 OR run_id <> $7 OR session_id <> $8)
+         ) OR EXISTS(
+            SELECT 1 FROM journal_capture_gaps
+             WHERE source_id = $1 AND producer_id = $2 AND producer_epoch = $3
+               AND first_sequence <= $5 AND last_sequence >= $4
+               AND (report ->> 'run_id' <> $7 OR report ->> 'session_id' <> $8)
+         )",
+    )
+    .bind(source)
+    .bind(&report.producer_id)
+    .bind(&report.producer_epoch)
+    .bind(report.first_sequence.get())
+    .bind(report.last_sequence.get())
+    .bind(report.reason != CaptureGapReason::AcknowledgementUnconfirmed)
+    .bind(&report.run_id)
+    .bind(&report.session_id)
+    .fetch_one(&mut *connection)
+    .await?;
+    if conflicts {
+        return Err(Error::Conflict);
     }
     *position += 1;
     sqlx::query(
