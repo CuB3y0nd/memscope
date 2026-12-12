@@ -21,7 +21,7 @@ export function credentials() {
 
 /** Open the evidence workspace or a specific authorized reference. */
 export function url(
-  kind?: "memory" | "event" | "run",
+  kind?: "memory" | "event" | "run" | "check",
   id?: string,
   registeredSource?: string,
 ) {

@@ -21,7 +21,7 @@ const workspaceSearch = z.object({
     .enum(["overview", "evidence", "verification"])
     .catch("overview")
     .optional(),
-  kind: z.enum(["event", "memory", "run"]).optional(),
+  kind: z.enum(["event", "memory", "run", "check"]).optional(),
   source: opaqueReference.optional(),
   id: opaqueReference.optional(),
   // Preserve an invalid link separately from an omitted, live position.

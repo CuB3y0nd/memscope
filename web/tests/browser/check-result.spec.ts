@@ -1,0 +1,76 @@
+import { expect, test } from "@playwright/test";
+import observations from "../../../tests/contracts/run-observations.json" with { type: "json" };
+import { eventFixture, execution, inspector, signIn, url } from "./workbench";
+
+const checkId = "d0fe6e91-4479-46b9-899e-a4add34e0ac5";
+const ruleId = "4ff8a493-ae9a-4bad-a43f-d334f8af6509";
+const through = "9007199254740993";
+
+test("opens a stored check and follows the exact observed task result", async ({
+  page,
+}) => {
+  const subject = eventFixture.parse(
+    observations.events.find((event) => event.payload.kind === "task_result"),
+  );
+  let permitted = true;
+  await page.route(`**/v1/checks/${checkId}`, (route) =>
+    permitted
+      ? route.fulfill({
+          json: {
+            check_id: checkId,
+            rule_id: ruleId,
+            rule_name: "expected_task_outcome",
+            subject: { source_id: execution, event_id: subject.event_id },
+            through,
+            outcome: "violated",
+            requirements: [false],
+            observed_outcome: "completed",
+            observed_sequence: null,
+            checked_at: "2026-01-01T00:00:00Z",
+            approval_basis: "Private operator rationale",
+          },
+        })
+      : route.fulfill({ status: 403 }),
+  );
+
+  await page.goto(url());
+  await signIn(page);
+  await page.getByText("Open known reference", { exact: true }).click();
+  await page.getByLabel("Reference type").selectOption("check");
+  await expect(page.getByLabel("Source", { exact: true })).toHaveCount(0);
+  await page.getByLabel("Reference ID").fill(checkId);
+  await page.getByRole("button", { name: "Open reference" }).click();
+
+  const detail = inspector(page);
+  await expect(detail.getByRole("heading", { name: "Violated" })).toBeVisible();
+  await expect(detail.getByText("expected_task_outcome")).toBeVisible();
+  await expect(detail.getByText(through)).toBeVisible();
+  await expect(detail.getByText("Completed", { exact: true })).toBeVisible();
+  await expect(detail.getByText("Private operator rationale")).toHaveCount(0);
+  await expect(detail.getByText("Violated", { exact: true })).toHaveCount(2);
+  const openSubject = detail.getByRole("link", {
+    name: "Open task result event",
+  });
+  const target = new URL(
+    (await openSubject.getAttribute("href")) ?? "",
+    page.url(),
+  );
+  expect(target.searchParams.get("id")).toBe(subject.event_id);
+  expect(target.searchParams.get("source")).toBe(execution);
+  await openSubject.click();
+  await expect(
+    detail.getByRole("heading", { name: "Task result recorded" }),
+  ).toBeVisible();
+
+  await page.goBack();
+  await expect(detail.getByRole("heading", { name: "Violated" })).toBeVisible();
+  await page.reload();
+  await expect(detail.getByRole("heading", { name: "Violated" })).toBeVisible();
+
+  permitted = false;
+  await page.reload();
+  await expect(detail.getByRole("alert")).toHaveText(
+    "This evidence is outside your access.",
+  );
+  await expect(detail.getByText("expected_task_outcome")).toHaveCount(0);
+});
