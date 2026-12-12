@@ -17,6 +17,8 @@ pub(super) fn check(manifest: &Path) -> Result<(), Box<dyn Error>> {
     let result = check_manifest(manifest)?;
     println!("Modules checked: {}", result.modules);
     println!("Rule bindings checked: {}", result.bindings);
+    println!("Schemas checked: {}", result.schemas);
+    println!("Fact tables checked: {}", result.fact_tables);
     Ok(())
 }
 
