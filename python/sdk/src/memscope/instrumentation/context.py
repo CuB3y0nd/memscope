@@ -9,6 +9,7 @@ from memscope.capture.evidence.types import RecallSlot
 from memscope.capture.task import SubmittedMemory
 
 _LIMIT = 8
+_ROLE_BYTES = 64
 _FRAGMENT_BYTES = 4 * 1024
 
 
@@ -40,6 +41,8 @@ class RecallEvidence:
 class _Insertion:
     """Freeze a proposed text insertion for later provider-boundary matching."""
 
+    message: object
+    role: str
     index: int
     span: tuple[int, int]
     text: str
@@ -94,8 +97,15 @@ class ContextHint:
                     and candidates[0].at(position) is not None
                 ):
                     sources.append((candidates[0], position))
-            if fragment is not None and sources:
-                insertions.append(_Insertion(index, span, fragment, sources))
+            if fragment is not None and sources and type(messages) is list:
+                message = messages[index]
+                role = message.get("role")
+                if type(role) is str and bounded_text(role, _ROLE_BYTES):
+                    insertions.append(
+                        _Insertion(
+                            message, role, index, span, fragment, sources
+                        )
+                    )
         return cls(messages, tuple(insertions))
 
     def submitted(
@@ -107,8 +117,13 @@ class ContextHint:
         memories: list[SubmittedMemory] = []
         for item in self.insertions:
             if (
-                _text_at(original, item.index, item.span) != item.text
-                or _text_at(submitted, item.index, item.span) != item.text
+                type(original) is not list
+                or item.index >= len(original)
+                or original[item.index] is not item.message
+                or _text_at(original, item.index, item.span, item.role)
+                != item.text
+                or _text_at(submitted, item.index, item.span, item.role)
+                != item.text
             ):
                 continue
             sources = [
@@ -126,13 +141,20 @@ class ContextHint:
         return memories
 
 
-def _text_at(messages: object, index: int, span: tuple[int, int]) -> str | None:
+def _text_at(
+    messages: object, index: int, span: tuple[int, int], role: str | None = None
+) -> str | None:
     """Read a bounded Unicode slice from the supported materialized shape."""
     if (
         type(messages) is not list
         or type(index) is not int
         or not 0 <= index < len(messages)
         or type(messages[index]) is not dict
+    ):
+        return None
+    actual_role = messages[index].get("role")
+    if role is not None and (
+        type(actual_role) is not str or role != actual_role
     ):
         return None
     start, end = span

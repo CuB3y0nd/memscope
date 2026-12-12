@@ -30,6 +30,9 @@ pub struct JournalEvent {
     /// Operation associated with this confirmed write, when available on the event detail.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operation_event_id: Option<String>,
+    /// Failed enclosing memory call, matched independently of any extraction.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure_event_id: Option<String>,
     /// Confirmed writes available on an operation's detail.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operation_writes: Option<OperationWrites>,
@@ -69,8 +72,8 @@ pub struct DeletionHistory {
 pub struct VersionPreview {
     /// Immutable reference to the captured version.
     pub version_id: String,
-    /// Confirmed native text.
-    pub text: String,
+    /// Confirmed native text when still available.
+    pub text: Option<String>,
 }
 
 /// Events visible at a fixed Journal knowledge boundary.
@@ -153,19 +156,31 @@ impl Journal {
             DELETION_PREVIEW
         };
         let rows = sqlx::query(
-            r"SELECT e.source_id, e.position, e.observation, boundary.through, captured.version_id,
+            r"SELECT e.source_id, e.position,
+                     CASE WHEN captured.body IS NULL THEN e.observation
+                          ELSE jsonb_set(e.observation, '{payload,text}', to_jsonb(captured.body))
+                     END AS observation, boundary.through, captured.version_id,
                      EXISTS (SELECT 1 FROM content_refs content
                              WHERE content.source_id = e.source_id
-                               AND content.event_id = e.event_id) AS has_content,
+                               AND content.event_id = e.event_id AND content.field <> 'memory_body') AS has_content,
                      to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS received_at,
                      (SELECT operation.event_id FROM journal_events operation
                       WHERE $2::text IS NOT NULL AND e.observed_version_id IS NOT NULL
                         AND operation.source_id = e.source_id
                         AND operation.operation_id = e.operation_id
+                        AND operation.run_id IS NOT DISTINCT FROM e.run_id
                         AND operation.observation #>> '{payload,kind}' = 'operation'
                         AND operation.observation #>> '{payload,name}' = 'extract'
                         AND operation.observation ->> 'session_id' = e.observation ->> 'session_id'
                         AND operation.position <= boundary.through) AS operation_event_id,
+                     (SELECT failure.event_id FROM journal_events failure
+                      WHERE $2::text IS NOT NULL AND e.observation #>> '{payload,kind}' = 'mutation'
+                        AND failure.source_id = e.source_id AND failure.operation_id = e.operation_id
+                        AND failure.observation #>> '{payload,kind}' = 'operation'
+                        AND failure.observation #>> '{payload,name}' = 'memory'
+                        AND failure.run_id IS NOT DISTINCT FROM e.run_id
+                        AND failure.session_id IS NOT DISTINCT FROM e.session_id
+                        AND failure.position <= boundary.through) AS failure_event_id,
                      CASE WHEN $2::text IS NOT NULL
                             AND e.observation #>> '{payload,kind}' = 'operation'
                             AND e.observation #>> '{payload,name}' = 'extract'
@@ -175,10 +190,11 @@ impl Journal {
                              FROM (
                                SELECT v.version_id, v.body AS text, writes.position
                                FROM journal_events writes
-                               JOIN memory_versions v ON v.source_id = writes.source_id
+                               JOIN memory_version_content v ON v.source_id = writes.source_id
                                     AND v.position = writes.position
                                WHERE writes.source_id = e.source_id
                                  AND writes.operation_id = e.operation_id
+                                 AND writes.run_id IS NOT DISTINCT FROM e.run_id
                                  AND writes.observed_version_id IS NOT NULL
                                  AND writes.observation ->> 'session_id' = e.observation ->> 'session_id'
                                  AND writes.position <= boundary.through
@@ -191,7 +207,7 @@ impl Journal {
                                 ) ORDER BY history.position DESC)
                              FROM (
                                SELECT v.version_id, v.body, v.position
-                               FROM memory_versions v
+                               FROM memory_version_content v
                                JOIN journal_events captured ON captured.position = v.position
                                WHERE v.source_id = e.source_id
                                  AND v.native_id = e.observation #>> '{payload,native_id}'
@@ -201,7 +217,7 @@ impl Journal {
                              ) history), '[]') END AS deletion_history,
                      COALESCE((SELECT jsonb_agg(hit.version_id ORDER BY hit.ordinality)
                          FROM resolve_recall_slots(
-                             e.source_id, e.observation #> '{payload,hits}', boundary.through
+                             e.source_id, e.position, e.observation #> '{payload,hits}', 0, boundary.through
                          ) hit), '[]') AS recall_versions
                 FROM (SELECT COALESCE($4::bigint, position) AS through FROM journal_cursor) boundary
                 LEFT JOIN LATERAL (
@@ -214,7 +230,7 @@ impl Journal {
                        AND ($5::bigint IS NULL OR position < $5)
                      ORDER BY position DESC LIMIT $6
                 ) e ON true
-                LEFT JOIN memory_versions captured
+                LEFT JOIN memory_version_content captured
                   ON captured.source_id = e.source_id AND captured.position = e.position
                 ORDER BY e.position DESC",
         )
@@ -262,6 +278,7 @@ impl Journal {
                         observation: serde_json::from_value(row.try_get("observation")?)?,
                         observed_version_id: row.try_get("version_id")?,
                         operation_event_id: row.try_get("operation_event_id")?,
+                        failure_event_id: row.try_get("failure_event_id")?,
                         operation_writes,
                         deletion_history,
                         recall_versions: serde_json::from_value(row.try_get("recall_versions")?)?,

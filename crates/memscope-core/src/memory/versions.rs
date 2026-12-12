@@ -70,8 +70,8 @@ pub struct ObservedVersion {
     pub version_id: String,
     /// Native identity in the source.
     pub native_id: String,
-    /// Frozen text from the version's write or snapshot observation.
-    pub text: String,
+    /// Frozen text, or None if only the authorized structure remains.
+    pub text: Option<String>,
     /// Source event that captured this version.
     pub captured_by: String,
     /// Native creation and modification times reported in the original write.
@@ -97,7 +97,7 @@ impl Journal {
             "SELECT v.source_id, v.version_id, v.native_id, v.body AS text, e.event_id AS captured_by,
                     e.observation #> '{payload,native_times}' AS native_times,
                     transition.previous_version_id
-             FROM memory_versions v
+             FROM memory_version_content v
              JOIN journal_events e ON e.position = v.position AND e.source_id = v.source_id
              LEFT JOIN verified_version_transitions transition
                     ON transition.source_id = v.source_id AND transition.position = v.position

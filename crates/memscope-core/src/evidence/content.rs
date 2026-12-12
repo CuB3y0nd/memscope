@@ -233,7 +233,7 @@ pub(crate) async fn verify_manifest_retry(
     let stored: Vec<(String, i64, i64, String, bool)> = sqlx::query_as(
         "SELECT r.field, o.byte_length, o.chunk_count, o.sha256, o.source_complete
            FROM content_refs r JOIN content_objects o USING (content_id)
-          WHERE r.source_id = $1 AND r.event_id = $2",
+          WHERE r.source_id = $1 AND r.event_id = $2 AND r.field <> 'memory_body'",
     )
     .bind(source)
     .bind(event)
@@ -408,7 +408,7 @@ pub(crate) async fn content_summaries<'e, E: PgExecutor<'e>>(
         "SELECT to_jsonb(r.field), (o.verified AND o.source_complete),
                 o.byte_length, o.chunk_count, o.received_chunks
            FROM content_refs r JOIN content_objects o USING (content_id)
-          WHERE r.source_id = $1 AND r.event_id = $2 ORDER BY r.field",
+          WHERE r.source_id = $1 AND r.event_id = $2 AND r.field <> 'memory_body' ORDER BY r.field",
     )
     .bind(source)
     .bind(event)

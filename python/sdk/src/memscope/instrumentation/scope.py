@@ -7,7 +7,7 @@ from contextlib import suppress
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from functools import wraps
-from types import TracebackType
+from types import AsyncGeneratorType, GeneratorType, TracebackType
 from typing import cast, overload
 
 from memscope.capture.evidence.authentication import TaskAuthentication
@@ -301,17 +301,20 @@ class _Boundary:
 
     def _record_return(self, scope: TaskScope, result: object) -> None:
         """Use an approved result selector or the materialized native string."""
-        if (
-            inspect.isawaitable(result)
-            or inspect.isgenerator(result)
-            or inspect.isasyncgen(result)
-        ):
+        policy = scope._evidence
+        if policy is None:
+            return
+        lazy = (
+            type(result) is GeneratorType
+            or type(result) is AsyncGeneratorType
+            or _has_await_slot(type(result))
+        )
+        if lazy:
             # Returning a lazy object does not observe its terminal boundary.
             scope._gap()
             scope._active = False
             return
-        policy = scope._evidence
-        if policy is None or not policy.source.capture_output:
+        if not policy.source.capture_output:
             return
         try:
             if self._fields.output is not None:
@@ -391,3 +394,15 @@ class _Boundary:
             entry.scope._finish(outcome)
         finally:
             self._current.reset(entry.token)
+
+
+def _has_await_slot(cls: type[object]) -> bool:
+    """Inspect native class dictionaries without calling a proxy or metaclass.
+
+    ABC checks and inspect.getattr_static may run custom class attribute
+    handlers. The built-in descriptors bypass those handlers and leave the
+    object and its await protocol untouched.
+    """
+    hierarchy: tuple[type[object], ...] = type.__dict__["__mro__"].__get__(cls)
+    namespace = type.__dict__["__dict__"]
+    return any("__await__" in namespace.__get__(base) for base in hierarchy)

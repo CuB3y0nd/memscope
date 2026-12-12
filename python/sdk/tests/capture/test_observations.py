@@ -19,6 +19,24 @@ _EXECUTION = ExecutionSource(Source("execution", ""), True, True, True)
 class ObservationTests(unittest.TestCase):
     """Exercise observation capture and its input bounds."""
 
+    def test_sessionless_gaps_preserve_each_run(self) -> None:
+        """Adjacent missing observations from different tasks stay separate."""
+        packets: list[bytes] = []
+
+        def send(body: bytes) -> bool:
+            packets.append(body)
+            return True
+
+        collector = Collector(send)
+        runs = [str(uuid4()), str(uuid4())]
+        for run in runs:
+            collector.record_gap(run_id=run)
+        self.assertTrue(collector.close())
+        gaps = [
+            g for packet in packets for g in json.loads(packet).get("gaps", [])
+        ]
+        self.assertEqual([gap.get("run_id") for gap in gaps], runs)
+
     def test_task_start_marks_oversized_utf8_input_partial(self) -> None:
         """Keep complete bounded input distinct from omitted or unavailable text."""
         batches: list[bytes] = []
@@ -300,6 +318,7 @@ class ObservationTests(unittest.TestCase):
             event_id = collector.record_write(
                 "native-record",
                 "Observed text",
+                operation_id=str(uuid4()),
                 session_id="session",
                 created_at="2026-03-09T19:00:00.123456+00:00",
                 updated_at="2026-02-30T00:00:00Z",
@@ -314,6 +333,7 @@ class ObservationTests(unittest.TestCase):
             event["payload"],
             {
                 "kind": "mutation",
+                "change": "write",
                 "native_id": "native-record",
                 "text": "Observed text",
                 "native_times": {

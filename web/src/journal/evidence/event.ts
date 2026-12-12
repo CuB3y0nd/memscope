@@ -23,6 +23,14 @@ const operation = z.object({
   output: capturedText,
 });
 
+const memoryFailure = z.object({
+  kind: z.literal("operation"),
+  name: z.literal("memory"),
+  status: z.enum(["failed", "cancelled"]),
+  inputs: z.object({ action: z.enum(["add", "update", "delete"]) }),
+  output: z.object({ status: z.literal("not_captured") }),
+});
+
 const toolOperation = z.object({
   kind: z.literal("operation"),
   name: z.literal("tool"),
@@ -31,7 +39,10 @@ const toolOperation = z.object({
   output: capturedText,
 });
 
-const versionPreview = z.object({ version_id: z.string(), text: z.string() });
+const versionPreview = z.object({
+  version_id: z.string(),
+  text: z.string().nullable(),
+});
 
 const operationWrites = z.object({
   writes: z.array(versionPreview),
@@ -45,25 +56,24 @@ export type Operation = z.infer<typeof operation>;
 export type OperationWrites = z.infer<typeof operationWrites>;
 
 const payload = z.union([
-  z.discriminatedUnion("name", [operation, toolOperation]),
+  z.discriminatedUnion("name", [operation, toolOperation, memoryFailure]),
   z.discriminatedUnion("kind", [
     z
       .object({
         kind: z.literal("mutation"),
         native_id: z.string(),
-        change: z.enum(["write", "delete"]).default("write"),
-        text: z.string().optional(),
+        change: z.enum(["write", "delete"]),
+        text: z.string().nullable(),
         native_times: nativeRecordTimes.optional(),
       })
-      .refine(({ change, text, native_times }) =>
-        change === "write"
-          ? text !== undefined
-          : text === undefined && native_times === undefined,
+      .refine(
+        ({ change, text, native_times }) =>
+          change === "write" || (text === null && native_times === undefined),
       ),
     z.object({
       kind: z.literal("state_observed"),
       native_id: z.string(),
-      text: z.string(),
+      text: z.string().nullable(),
       snapshot: z.object({
         native_scope: z.string(),
         scope_lifecycle: z.uuid(),
@@ -133,6 +143,13 @@ export const journalEvent = z
         request_context: z.object({ business_time: businessTime }).optional(),
         payload,
       })
+      .refine(({ payload, operation_id, event_id }) =>
+        payload.kind === "mutation" ||
+        payload.kind === "operation" ||
+        payload.kind === "retrieval"
+          ? operation_id !== undefined && operation_id !== event_id
+          : operation_id === undefined,
+      )
       .refine(
         ({ producer_id, producer_epoch, sequence, payload }) =>
           (producer_id !== undefined && producer_epoch !== undefined) ||
@@ -143,6 +160,7 @@ export const journalEvent = z
       ),
     observed_version_id: z.string().optional(),
     contents: contentSummaries.optional(),
+    failure_event_id: z.string().optional(),
     operation_event_id: z.string().optional(),
     operation_writes: operationWrites.optional(),
     deletion_history: z

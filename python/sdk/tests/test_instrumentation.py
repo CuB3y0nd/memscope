@@ -375,6 +375,10 @@ def test_recall_preserves_the_native_order_without_inferred_versions(
         "reorder_before",
         "reorder_after",
         "edit_after",
+        "replace_message",
+        "change_role",
+        "role_at_limit",
+        "role_over_limit",
         "edit_in_transport",
     ],
 )
@@ -418,13 +422,21 @@ def test_context_origin_requires_the_original_native_slot(
             if change == "reorder_before":
                 hits.reverse()
             fragment = f"Summary of {hits[0]['memory']}"
-            messages = [{"role": "user", "content": fragment}]
+            role = {
+                "role_at_limit": "é" * 32,
+                "role_over_limit": "é" * 32 + "x",
+            }.get(change, "user")
+            messages = [{"role": role, "content": fragment}]
             origin: Origin = {
                 "message_index": 0,
                 "span": (0, len(fragment)),
                 "sources": [(result, 0)],
             }
             with sdk.context(messages, origins=[origin]):
+                if change == "replace_message":
+                    messages[0] = dict(messages[0])
+                if change == "change_role":
+                    messages[0]["role"] = "tool"
                 if change == "reorder_after":
                     hits.reverse()
                 if change == "edit_after":
@@ -451,7 +463,7 @@ def test_context_origin_requires_the_original_native_slot(
     assert len(requests) == 1
     actual = cast("dict[str, str]", context["request"])
     assert json.loads(actual["text"]) == requests[0]
-    if change in {"unchanged", "edit_in_transport"}:
+    if change in {"unchanged", "edit_in_transport", "role_at_limit"}:
         assert context["memories"] == [
             {
                 "injected": {"status": "available", "text": fragment},
@@ -529,3 +541,87 @@ def test_shared_provider_does_not_publish_native_extraction_as_model_context(
     ]
     actual = cast("dict[str, str]", context["request"])
     assert json.loads(actual["text"]) == requests[1]
+
+
+def test_lazy_proxy_is_never_introspected(
+    recorded: tuple[MemScope, list[dict[str, object]]],
+) -> None:
+    """Return the original object without evaluating application properties."""
+    import asyncio
+
+    sdk, events = recorded
+
+    accesses: list[str] = []
+
+    class LazyType(type):
+        def __getattribute__(self, name: str) -> object:
+            accesses.append(name)
+            raise asyncio.CancelledError(name)
+
+    class Proxy(metaclass=LazyType):
+        def __getattribute__(self, name: str) -> object:
+            raise RuntimeError(name)
+
+    value = Proxy()
+
+    @sdk.task
+    def handle() -> object:
+        return value
+
+    @sdk.task
+    async def query() -> object:
+        return value
+
+    assert handle() is value
+    assert asyncio.run(query()) is value
+    assert accesses == []
+    sdk.finish()
+    assert [
+        cast("dict[str, object]", e["payload"]).get("outcome")
+        for e in events
+        if cast("dict[str, object]", e["payload"])["kind"] == "task_result"
+    ] == ["completed", "completed"]
+
+
+def test_committed_delete_preserves_later_history_failure(
+    native_memory: "Memory",
+    recorded: tuple[MemScope, list[dict[str, object]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The native receipt and the failed enclosing call share one identity."""
+    sdk, events = recorded
+    memory = sdk.instrument(native_memory)
+    error = OSError("controlled failure")
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise error
+
+    with sdk.task():
+        identity = memory.add("note", user_id="person", infer=False)["results"][
+            0
+        ]["id"]
+        monkeypatch.setattr(memory.db, "add_history", fail)
+        with pytest.raises(OSError) as caught:
+            memory.delete(identity)
+        assert caught.value is error
+    sdk.finish()
+    write, deletion, failure = [
+        e
+        for e in events
+        if cast("dict[str, object]", e["payload"])["kind"]
+        in {"mutation", "operation"}
+    ]
+    assert (
+        write["operation_id"]
+        != deletion["operation_id"]
+        == failure["operation_id"]
+    )
+    assert deletion["run_id"] == failure["run_id"]
+    assert failure["payload"] == {
+        "kind": "operation",
+        "name": "memory",
+        "inputs": {"action": "delete"},
+        "status": "failed",
+        "output": {"status": "not_captured"},
+    }
+    assert memory.vector_store.get(identity) is None

@@ -59,9 +59,7 @@ def observe_receipts(
             run_id=call.run_id,
             created_at=payload.get("created_at"),
             updated_at=payload.get("updated_at"),
-            operation_id=call.operation_id
-            if call.session_id is not None
-            else None,
+            operation_id=call.operation_id,
         )
 
     def delete(call: MemoryCall, selection: object) -> None:
@@ -79,6 +77,7 @@ def observe_receipts(
                 continue
             collector.record_deletion(
                 native_id,
+                operation_id=call.operation_id,
                 session_id=call.session_id,
                 run_id=call.run_id,
             )

@@ -38,8 +38,8 @@ pub enum EvidenceDetail {
         native_times: Option<NativeRecordTimes>,
         /// Direct predecessor only when the original native evidence established it.
         previous: Option<MemoryRef>,
-        /// UTF-8 length of the captured version, encoded as a decimal string.
-        byte_length: String,
+        /// UTF-8 length as decimal text, unavailable when the body is absent.
+        byte_length: Option<String>,
     },
     /// Observed task boundaries and recorded model and recall calls.
     Run {
@@ -82,8 +82,8 @@ pub enum EvidenceDetail {
     MemoryText {
         /// Version that supplied the excerpt.
         reference: MemoryRef,
-        /// UTF-8 excerpt within the supplied byte budget.
-        text: String,
+        /// UTF-8 excerpt within the supplied byte budget, if retained.
+        text: Option<String>,
         /// The byte budget limited the displayed text.
         truncated: bool,
     },
@@ -177,7 +177,7 @@ impl Journal {
                     captured_by: event_ref(version.source_id, version.captured_by),
                     native_times: version.native_times,
                     previous,
-                    byte_length: version.text.len().to_string(),
+                    byte_length: version.text.as_ref().map(|text| text.len().to_string()),
                 })
             }
             (InspectRef::Run { run_id, through }, None) => Ok(run_detail(
@@ -218,10 +218,14 @@ impl Journal {
             ) => {
                 let budget = content_budget(maximum_bytes)?;
                 let version = self.exact_version(token, &reference).await?;
-                let end = version.text.floor_char_boundary(budget);
-                let truncated = end < version.text.len();
-                let mut text = version.text;
-                text.truncate(end);
+                let truncated = version
+                    .text
+                    .as_ref()
+                    .is_some_and(|text| text.len() > budget);
+                let text = version.text.map(|mut value| {
+                    value.truncate(value.floor_char_boundary(budget));
+                    value
+                });
                 Ok(EvidenceDetail::MemoryText {
                     reference,
                     text,

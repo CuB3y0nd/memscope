@@ -7,7 +7,7 @@ export const version = z.object({
   source_id: z.string(),
   version_id: z.string(),
   native_id: z.string(),
-  text: z.string(),
+  text: z.string().nullable(),
   captured_by: z.string(),
   native_times: nativeRecordTimes.optional(),
   previous_version_id: z.uuid().optional(),
@@ -15,12 +15,13 @@ export const version = z.object({
 /** A validated memory version and its capture reference. */
 export type Version = z.infer<typeof version>;
 
-const memorySearchHit = version.pick({
-  source_id: true,
-  version_id: true,
-  captured_by: true,
-  text: true,
-});
+const memorySearchHit = version
+  .pick({
+    source_id: true,
+    version_id: true,
+    captured_by: true,
+  })
+  .extend({ text: z.string() });
 
 /** One matched version and its original evidence references. */
 export type MemorySearchHit = z.infer<typeof memorySearchHit>;

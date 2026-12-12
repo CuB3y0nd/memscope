@@ -200,6 +200,20 @@ run_smoke ingest.transitions denied
 PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.delivery
 run_smoke ingest.producer_coverage
 run_smoke queries.run_history
+if [[ "${1:-}" == --browser ]]; then
+    # Simulate offline removal only in this disposable Journal. Retain the
+    # event and version for the ordinary write and imported snapshot.
+    "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U memscope -d memscope <<'SQL'
+WITH released AS (
+    DELETE FROM content_refs WHERE field = 'memory_body'
+     AND event_id IN ('00000000-0000-4000-8000-000000000071', '446aed3d-606d-4e8b-a0df-c1e45765f901')
+     RETURNING content_id
+)
+DELETE FROM content_objects USING released
+WHERE content_objects.content_id = released.content_id;
+SQL
+    MEMSCOPE_TEST_RELEASED=1 pnpm --dir web test:e2e --grep 'unavailable body'
+fi
 stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope search

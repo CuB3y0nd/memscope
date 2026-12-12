@@ -3,6 +3,7 @@
 import json
 from typing import Any
 from urllib.parse import urlencode
+from uuid import uuid4
 
 from memscope.capture.collector import Collector
 from memscope.delivery import http_delivery
@@ -36,13 +37,22 @@ def smoke() -> None:
         collector = Collector(http_delivery(url, INGEST_TOKEN))
         try:
             recovered = collector.record_write(
-                "recovered-delivery", "Observed text", session_id=SESSION
+                "recovered-delivery",
+                "Observed text",
+                operation_id=str(uuid4()),
+                session_id=SESSION,
             )
             exhausted = collector.record_write(
-                "exhausted-delivery", "Undelivered text", session_id=SESSION
+                "exhausted-delivery",
+                "Undelivered text",
+                operation_id=str(uuid4()),
+                session_id=SESSION,
             )
             subsequent = collector.record_write(
-                "subsequent-delivery", "Still observed", session_id=SESSION
+                "subsequent-delivery",
+                "Still observed",
+                operation_id=str(uuid4()),
+                session_id=SESSION,
             )
             assert recovered and exhausted and subsequent
         finally:

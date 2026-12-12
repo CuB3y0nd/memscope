@@ -142,9 +142,11 @@ def verify_late_evidence() -> None:
         [
             {
                 "event_id": write_id,
+                "operation_id": str(uuid.uuid4()),
                 "session_id": "calibration-write-session",
                 "payload": {
                     "kind": "mutation",
+                    "change": "write",
                     "native_id": native_id,
                     "text": text,
                 },

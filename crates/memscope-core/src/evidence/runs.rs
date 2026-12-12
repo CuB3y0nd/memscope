@@ -279,7 +279,7 @@ async fn read_run_recalls(
                                 'text', hit.body,
                                 'version_id', hit.version_id
                             ) ORDER BY hit.ordinality)
-                     FROM resolve_recall_slots($1, recall.observation #> '{payload,hits}', $4)
+                     FROM resolve_recall_slots($1, recall.position, recall.observation #> '{payload,hits}', 0, $4)
                           hit), '[]') AS hits
             FROM (
                 SELECT event_id, observation, position FROM journal_events

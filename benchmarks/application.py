@@ -8,7 +8,12 @@ from pathlib import Path
 from uuid import uuid4
 
 from benchmarks.inputs.prepared import read_workload
-from benchmarks.inputs.schema import Message, ingestion_batches, source_datetime
+from benchmarks.inputs.schema import (
+    History,
+    Message,
+    ingestion_batches,
+    source_datetime,
+)
 
 _MAX_FRAME = 1024 * 1024
 _MAX_REQUESTS = 1024
@@ -34,14 +39,8 @@ def _message(message: Message) -> dict[str, object]:
     return result
 
 
-def requests(path: Path) -> Iterator[dict[str, object]]:
-    """Build finite session input and one task at the frozen history cutoff.
-
-    Preserve one native add per source session unless consecutive messages
-    require distinct reference dates. Extend the same native session across
-    those batches so the original order remains visible to the application.
-    """
-    history, task = read_workload(path)
+def ingestion_requests(history: History) -> Iterator[dict[str, object]]:
+    """Supply identical ordered application frames to replay and native controls."""
     for session in history.sessions:
         for day, messages in ingestion_batches(session):
             frame: dict[str, object] = {
@@ -54,7 +53,18 @@ def requests(path: Path) -> Iterator[dict[str, object]]:
             if day is not None:
                 frame["reference_date"] = day
             yield frame
-    frame = {
+
+
+def requests(path: Path) -> Iterator[dict[str, object]]:
+    """Build finite session input and one task at the frozen history cutoff.
+
+    Preserve one native add per source session unless consecutive messages
+    require distinct reference dates. Extend the same native session across
+    those batches so the original order remains visible to the application.
+    """
+    history, task = read_workload(path)
+    yield from ingestion_requests(history)
+    frame: dict[str, object] = {
         "request_id": str(uuid4()),
         "operation": "task",
         "history_id": task.history_id,

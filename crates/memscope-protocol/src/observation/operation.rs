@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 pub enum OperationName {
     /// Extract candidate memories from the inputs submitted to a model.
     Extract,
+    /// Native memory call whose outcome is independent of its receipts.
+    Memory,
     /// Execute a tool at the Target's original call boundary.
     Tool,
 }
@@ -67,12 +69,29 @@ pub struct ExtractionInputs {
     pub existing_memories: CapturedText,
 }
 
+/// Native action attempted by the backend. The action alone proves no commit.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryAction {
+    /// Add one or more items, possibly following extraction.
+    Add,
+    /// Modify an existing item.
+    Update,
+    /// Request removal of an existing item.
+    Delete,
+}
+
 /// Input shapes for evidence captured at the original operation boundary.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum OperationInputs {
     /// Inputs sent by the memory backend to its extraction model.
     Extraction(ExtractionInputs),
+    /// Operation on the backend, without raw exception or argument data.
+    Memory {
+        /// Native action observed at the call boundary.
+        action: MemoryAction,
+    },
     /// Actual tool name and arguments selected at the call boundary.
     Tool {
         /// Name of the tool the application called.

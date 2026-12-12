@@ -42,7 +42,7 @@ CREATE TABLE journal_events (
     CHECK ((observed_version_id IS NOT NULL) = (
         observation #>> '{payload,kind}' = 'state_observed'
         OR (observation #>> '{payload,kind}' = 'mutation'
-            AND COALESCE(observation #>> '{payload,change}', 'write') = 'write')
+            AND observation #>> '{payload,change}' = 'write')
     )),
     UNIQUE (source_id, event_id),
     FOREIGN KEY (run_id, session_id) REFERENCES run_bindings (run_id, session_id),
@@ -73,7 +73,7 @@ CREATE INDEX journal_recall_searches_by_run
     WHERE observation #>> '{payload,kind}' = 'retrieval';
 
 CREATE UNIQUE INDEX journal_operation
-    ON journal_events (source_id, operation_id)
+    ON journal_events (source_id, operation_id, (observation #>> '{payload,name}'))
     WHERE observation #>> '{payload,kind}' = 'operation';
 
 CREATE INDEX journal_operation_writes
@@ -127,7 +127,6 @@ CREATE TABLE memory_versions (
     version_id text NOT NULL,
     position bigint NOT NULL UNIQUE REFERENCES journal_events (position),
     native_id text NOT NULL,
-    body text NOT NULL,
     PRIMARY KEY (source_id, version_id)
 );
 
@@ -143,6 +142,11 @@ CREATE TABLE content_objects (
     received_chunks bigint NOT NULL DEFAULT 0 CHECK (received_chunks >= 0),
     received_bytes bigint NOT NULL DEFAULT 0 CHECK (received_bytes >= 0),
     verified boolean NOT NULL DEFAULT false,
+    -- A version has one bounded, searchable body. Streamed attachments use chunks.
+    memory_body text,
+    CHECK (memory_body IS NULL OR (source_complete AND verified AND chunk_count = 1
+           AND byte_length = octet_length(memory_body)
+           AND sha256 = encode(sha256(convert_to(memory_body, 'UTF8')), 'hex'))),
     CHECK (byte_length BETWEEN chunk_count AND chunk_count * 8192),
     CHECK (received_chunks <= chunk_count AND received_bytes <= byte_length),
     CHECK (NOT verified OR (received_chunks = chunk_count AND received_bytes = byte_length))
@@ -152,7 +156,7 @@ CREATE TABLE content_refs (
     source_id text NOT NULL,
     event_id text NOT NULL,
     field text NOT NULL CHECK (field IN (
-        'task_output', 'tool_output', 'model_request', 'model_response', 'extraction_new_messages',
+        'memory_body', 'task_output', 'tool_output', 'model_request', 'model_response', 'extraction_new_messages',
         'extraction_recent_messages', 'extraction_existing_memories', 'extraction_response'
     )),
     content_id bigint NOT NULL UNIQUE REFERENCES content_objects (content_id),
@@ -167,8 +171,28 @@ CREATE TABLE content_chunks (
     PRIMARY KEY (content_id, chunk_index)
 );
 
+-- Rebuilding a projection never copies text or assigns a new content owner.
+CREATE VIEW memory_version_content AS
+SELECT v.*, o.memory_body AS body
+  FROM memory_versions v
+  JOIN journal_events e USING (source_id, position)
+  LEFT JOIN content_refs r ON r.source_id = e.source_id AND r.event_id = e.event_id
+                          AND r.field = 'memory_body'
+  LEFT JOIN content_objects o ON o.content_id = r.content_id;
+
+-- Keep only already verified slot identities when an offline maintenance
+-- operation releases a body but retains both authorized endpoints. Journal
+-- positions survive projection rebuilds. No copy or digest of the text remains.
+CREATE TABLE retained_version_links (
+    capture_position bigint NOT NULL REFERENCES journal_events (position) ON DELETE CASCADE,
+    consumer_position bigint NOT NULL REFERENCES journal_events (position) ON DELETE CASCADE,
+    slot bigint NOT NULL CHECK (slot >= 0),
+    PRIMARY KEY (capture_position, consumer_position, slot)
+);
+CREATE INDEX retained_version_links_by_consumer ON retained_version_links (consumer_position);
+
 -- Resolve original recall positions without filling unknowns from current state.
-CREATE FUNCTION resolve_recall_slots(recall_source text, hits jsonb, knowledge_boundary bigint)
+CREATE FUNCTION resolve_recall_slots(recall_source text, recall_position bigint, hits jsonb, first_slot bigint, knowledge_boundary bigint)
 RETURNS TABLE (ordinality bigint, native_id text, body text, version_id text)
 LANGUAGE sql STABLE
 AS $$
@@ -178,11 +202,16 @@ AS $$
         ON capture.source_id = recall_source
        AND capture.event_id = hit.value ->> 'mutation_event_id'
        AND capture.observation #>> '{payload,kind}' = 'mutation'
-      LEFT JOIN memory_versions version
+      LEFT JOIN memory_version_content version
         ON version.source_id = capture.source_id
        AND version.position = capture.position
        AND version.native_id = hit.value ->> 'native_id'
-       AND version.body = hit.value ->> 'text'
+       AND (version.body = hit.value ->> 'text' OR EXISTS (
+            SELECT 1 FROM retained_version_links link
+             WHERE link.capture_position = version.position
+               AND link.consumer_position = recall_position
+               AND link.slot = first_slot + hit.ordinality - 1
+       ))
        AND (knowledge_boundary IS NULL OR version.position <= knowledge_boundary)
 $$;
 
@@ -199,8 +228,11 @@ SELECT later.source_id, later.position, earlier.observed_version_id AS previous_
        = later.observation #>> '{payload,native_write,scope_lifecycle}'
    AND earlier.observation #>> '{payload,native_write,position}'
        = later.observation #>> '{payload,native_write,previous,position}'
-   AND earlier.observation #>> '{payload,text}'
-       = later.observation #>> '{payload,native_write,previous,text}'
+  JOIN memory_version_content prior ON prior.position = earlier.position
+   AND (prior.body = later.observation #>> '{payload,native_write,previous,text}'
+        OR EXISTS (SELECT 1 FROM retained_version_links link
+                    WHERE link.capture_position = earlier.position
+                      AND link.consumer_position = later.position AND link.slot = 0))
  WHERE later.observation #> '{payload,native_write,previous}' IS NOT NULL
    AND NOT EXISTS (
        SELECT 1
@@ -213,3 +245,37 @@ SELECT later.source_id, later.position, earlier.observed_version_id AS previous_
           AND (intervening.observation #>> '{payload,native_write,position}')::numeric
               < (later.observation #>> '{payload,native_write,position}')::numeric
    );
+
+-- This runs only when an owner is explicitly removed, never on ordinary
+-- native deletion. Preserve matches at that cut without resolving late claims
+-- against a missing body or keeping any extra bytes for future comparisons.
+CREATE FUNCTION retain_verified_links() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    capture journal_events%ROWTYPE;
+BEGIN
+    SELECT * INTO STRICT capture FROM journal_events
+     WHERE source_id = OLD.source_id AND event_id = OLD.event_id;
+    IF capture.observation #>> '{payload,kind}' = 'mutation' THEN
+        INSERT INTO retained_version_links (capture_position, consumer_position, slot)
+        SELECT capture.position, recall.position, hit.ordinality - 1
+          FROM journal_events recall
+         CROSS JOIN LATERAL resolve_recall_slots(recall.source_id, recall.position,
+             recall.observation #> '{payload,hits}', 0, NULL) hit
+         WHERE recall.source_id = capture.source_id
+           AND recall.observation #>> '{payload,kind}' = 'retrieval'
+           AND recall.observation #> '{payload,hits}' @> jsonb_build_array(
+               jsonb_build_object('mutation_event_id', capture.event_id))
+           AND hit.version_id = capture.observed_version_id
+        UNION ALL
+        SELECT capture.position, transition.position, 0
+          FROM verified_version_transitions transition
+         WHERE transition.source_id = capture.source_id
+           AND transition.previous_version_id = capture.observed_version_id;
+    END IF;
+    RETURN OLD;
+END
+$$;
+
+CREATE TRIGGER preserve_links_on_body_release
+BEFORE DELETE ON content_refs FOR EACH ROW
+WHEN (OLD.field = 'memory_body') EXECUTE FUNCTION retain_verified_links();

@@ -1,7 +1,9 @@
 """Observe Mem0 mutations and recall at existing native call boundaries."""
 
+import asyncio
 import uuid
 from collections.abc import Callable
+from contextlib import suppress
 from contextvars import ContextVar
 from functools import wraps
 from typing import cast
@@ -82,7 +84,9 @@ def instrument(
         "memscope_memory_operation", default=None
     )
     methods = {
-        name: _mutation_call(getattr(store, name), calls, current, collector)
+        name: _mutation_call(
+            name, getattr(store, name), calls, current, collector
+        )
         for name in ("add", "update", "delete")
     }
     search = cast("Callable[..., object]", getattr(store, "search", None))
@@ -125,6 +129,7 @@ def instrument(
 
 
 def _mutation_call(
+    action: str,
     native: Callable[..., object],
     calls: ContextVar[MemoryCall | None],
     current: ContextVar[TaskScope | None],
@@ -152,6 +157,25 @@ def _mutation_call(
         marker = native_memory_call.set(lambda: call.record_gap(collector))
         try:
             return native(*args, **kwargs)
+        except (Exception, asyncio.CancelledError) as error:
+            # A receipt may already have committed. Record the enclosing
+            # failure separately, without exception text or any retry.
+            with suppress(Exception):
+                collector.offer(
+                    {
+                        "kind": "operation",
+                        "name": "memory",
+                        "status": "cancelled"
+                        if issubclass(type(error), asyncio.CancelledError)
+                        else "failed",
+                        "inputs": {"action": action},
+                        "output": {"status": "not_captured"},
+                    },
+                    call.session_id,
+                    operation_id=call.operation_id,
+                    run_id=call.run_id,
+                )
+            raise
         finally:
             native_memory_call.reset(marker)
             calls.reset(token)

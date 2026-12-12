@@ -209,16 +209,24 @@ def review_extraction(
         "output": exported.get("extraction_response", operation["output"]),
     }
     operation_id = text(event["operation_id"])
+    linked = [
+        (row, observed, payload)
+        for row, observed, payload in observations
+        if payload["kind"] == "mutation"
+        and payload["change"] == "write"
+        and observed.get("operation_id") == operation_id
+        and observed.get("run_id") == event.get("run_id")
+        and row.get("observed_version_id") is not None
+    ]
+    if any(payload["text"] is None for _, _, payload in linked):
+        return {**result, "reason": "A confirmed write body is unavailable."}
     writes = [
         {
             "event_id": text(observed["event_id"]),
             "version_id": text(row["observed_version_id"]),
             "text": text(payload["text"]),
         }
-        for row, observed, payload in observations
-        if payload["kind"] == "mutation"
-        and observed.get("operation_id") == operation_id
-        and row.get("observed_version_id") is not None
+        for row, observed, payload in linked
     ]
     output = record(operation["output"])
     candidates = (

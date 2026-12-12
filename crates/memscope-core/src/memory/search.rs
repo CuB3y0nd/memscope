@@ -34,7 +34,7 @@ impl Journal {
             .await?;
         let rows: Vec<(String, String, String, String, String)> = sqlx::query_as(
             "SELECT v.source_id, v.version_id, v.native_id, e.event_id, v.body
-             FROM memory_versions v
+             FROM memory_version_content v
              JOIN journal_events e ON e.position = v.position AND e.source_id = v.source_id
              WHERE v.source_id = $1
                AND casefold(v.body COLLATE pg_catalog.pg_unicode_fast)

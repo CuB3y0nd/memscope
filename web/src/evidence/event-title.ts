@@ -4,6 +4,8 @@ import type { Event } from "../journal/evidence/event";
 export function eventTitle(payload: Event["observation"]["payload"]): string {
   switch (payload.kind) {
     case "operation":
+      if (payload.name === "memory")
+        return `Memory ${payload.inputs.action} ${payload.status}`;
       return payload.name === "extract" ? "Memory extraction" : "Tool called";
     case "mutation":
       return payload.change === "delete" ? "Deletion recorded" : "Memory write";

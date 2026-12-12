@@ -13,7 +13,7 @@ function VersionLinks({
   versions,
   truncated,
 }: {
-  versions: { text: string; version_id: string }[];
+  versions: { text: string | null; version_id: string }[];
   truncated: boolean;
 }) {
   return (
@@ -21,7 +21,9 @@ function VersionLinks({
       <ul className="reference-list">
         {versions.map((version) => (
           <li key={version.version_id}>
-            <p className="line-clamp-3 wrap-anywhere">{version.text}</p>
+            <p className="line-clamp-3 wrap-anywhere">
+              {version.text ?? "Content is unavailable."}
+            </p>
             <EvidenceLink reference={capturedMemory(version.version_id)}>
               Open observed version
             </EvidenceLink>
@@ -143,6 +145,12 @@ export function EventDetail({ event }: { event: Event }) {
             )}
           </section>
         </>
+      )}
+      {payload.kind === "operation" && payload.name === "memory" && (
+        <p>
+          The {payload.inputs.action} call {payload.status}. A change may have
+          committed before the call ended.
+        </p>
       )}
       {isTool && (
         <section>
@@ -280,6 +288,13 @@ export function EventDetail({ event }: { event: Event }) {
         {event.observed_version_id && (
           <EvidenceLink reference={capturedMemory(event.observed_version_id)}>
             Open observed version
+          </EvidenceLink>
+        )}
+        {event.failure_event_id && (
+          <EvidenceLink
+            reference={capturedEvent(source, event.failure_event_id)}
+          >
+            Open failed or cancelled memory call
           </EvidenceLink>
         )}
         {event.operation_event_id && (

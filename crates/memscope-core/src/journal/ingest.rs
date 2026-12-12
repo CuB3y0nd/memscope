@@ -99,7 +99,11 @@ pub(crate) async fn append_observations(
             validate_snapshot_boundary(&mut transaction, source_id, snapshot, position).await?;
         }
         let previous: Option<(i64, bool)> = sqlx::query_as(
-                "SELECT position, observation = $3 FROM journal_events WHERE source_id = $1 AND event_id = $2",
+                "SELECT e.position, CASE WHEN e.observed_version_id IS NULL THEN e.observation = $3
+                         ELSE e.observation = ($3::jsonb #- '{payload,text}')
+                          AND v.body IS NOT DISTINCT FROM ($3 #>> '{payload,text}') END
+                 FROM journal_events e LEFT JOIN memory_version_content v USING (source_id, position)
+                 WHERE e.source_id = $1 AND e.event_id = $2",
             ).bind(source_id).bind(&event.event_id).bind(Json(&value)).fetch_optional(&mut *transaction).await?;
         let declared = manifests
             .get(&event.event_id)
@@ -130,7 +134,7 @@ pub(crate) async fn append_observations(
                     }
                     | ObservationEvent::StateObserved {
                         native_id,
-                        text: body,
+                        text: Some(body),
                         ..
                     } => Some((native_id, body)),
                     _ => None,
@@ -138,7 +142,8 @@ pub(crate) async fn append_observations(
                 let version_id = sqlx::query_scalar::<_, Option<String>>(
                     "INSERT INTO journal_events
                             (position, source_id, event_id, observation, observed_version_id)
-                         VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN gen_random_uuid()::text END)
+                         VALUES ($1, $2, $3, CASE WHEN $5 THEN $4::jsonb #- '{payload,text}' ELSE $4 END,
+                                 CASE WHEN $5 THEN gen_random_uuid()::text END)
                          ON CONFLICT DO NOTHING
                          RETURNING observed_version_id",
                 )
@@ -151,9 +156,29 @@ pub(crate) async fn append_observations(
                 .await?
                 .ok_or(Error::Conflict)?;
                 if let (Some(version_id), Some((native_id, text))) = (version_id, memory) {
-                    sqlx::query("INSERT INTO memory_versions (source_id, version_id, position, native_id, body) VALUES ($1, $2, $3, $4, $5)")
-                            .bind(source_id).bind(version_id).bind(position).bind(native_id).bind(text)
-                            .execute(&mut *transaction).await?;
+                    sqlx::query(
+                        "WITH owned AS (
+                             INSERT INTO content_objects (byte_length, chunk_count, sha256,
+                                 source_complete, received_chunks, received_bytes, verified, memory_body)
+                             VALUES (octet_length($5::text), 1,
+                                     encode(sha256(convert_to($5, 'UTF8')), 'hex'),
+                                     true, 1, octet_length($5), true, $5)
+                             RETURNING content_id
+                         ), owner AS (
+                             INSERT INTO content_refs (source_id, event_id, field, content_id)
+                             SELECT $1, $6, 'memory_body', content_id FROM owned
+                         )
+                         INSERT INTO memory_versions (source_id, version_id, position, native_id)
+                         VALUES ($1, $2, $3, $4)",
+                    )
+                    .bind(source_id)
+                    .bind(version_id)
+                    .bind(position)
+                    .bind(native_id)
+                    .bind(text)
+                    .bind(&event.event_id)
+                    .execute(&mut *transaction)
+                    .await?;
                 }
                 content::insert_manifests(&mut transaction, source_id, &event.event_id, declared)
                     .await?;

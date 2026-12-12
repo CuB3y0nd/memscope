@@ -181,7 +181,7 @@ class Collector:
         run_id: str | None = None,
         created_at: object = None,
         updated_at: object = None,
-        operation_id: str | None = None,
+        operation_id: str,
         native_write: NativeWrite | None = None,
     ) -> str | None:
         """Capture one native write once its commit is confirmed.
@@ -196,7 +196,7 @@ class Collector:
             updated_at: Backend-reported modification time, with the same
                 requirements as created_at.
             operation_id: UUID of the observed operation that produced this
-                write, when known. Requires a session ID.
+                write, independent of session availability.
             native_write: Commit evidence within an authorized isolated scope.
                 Supply it with the observed operation ID and session.
 
@@ -207,16 +207,13 @@ class Collector:
             not bounded_text(native_id, MAX_NATIVE_ID_BYTES)
             or not bounded_text(text, MAX_MEMORY_TEXT_BYTES)
             or (session_id is not None and not bounded_text(session_id, 128))
-            or (native_write is not None and operation_id is None)
-            or (
-                operation_id is not None
-                and (session_id is None or not event_id(operation_id))
-            )
+            or not event_id(operation_id)
         ):
             self.record_gap(session_id=session_id, run_id=run_id)
             return None
         payload: dict[str, object] = {
             "kind": "mutation",
+            "change": "write",
             "native_id": native_id,
             "text": text,
         }
@@ -343,6 +340,7 @@ class Collector:
         self,
         native_id: str,
         *,
+        operation_id: str,
         session_id: str | None = None,
         run_id: str | None = None,
     ) -> str | None:
@@ -350,6 +348,7 @@ class Collector:
 
         Args:
             native_id: Identity of the record that the backend deleted.
+            operation_id: ID of the original native call.
             session_id: Session associated with the deletion, if available.
             run_id: Task propagated at the existing deletion boundary.
 
@@ -357,14 +356,22 @@ class Collector:
             The queued event ID, or None on validation or enqueueing failure.
             The Journal uses the native identity to find its retained history.
         """
-        if not bounded_text(native_id, MAX_NATIVE_ID_BYTES) or (
-            session_id is not None and not bounded_text(session_id, 128)
+        if (
+            not event_id(operation_id)
+            or not bounded_text(native_id, MAX_NATIVE_ID_BYTES)
+            or (session_id is not None and not bounded_text(session_id, 128))
         ):
             self.record_gap(session_id=session_id, run_id=run_id)
             return None
         return self.offer(
-            {"kind": "mutation", "change": "delete", "native_id": native_id},
+            {
+                "kind": "mutation",
+                "change": "delete",
+                "native_id": native_id,
+                "text": None,
+            },
             session_id,
+            operation_id=operation_id,
             run_id=run_id,
         )
 

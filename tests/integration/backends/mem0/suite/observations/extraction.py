@@ -5,16 +5,16 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Literal, cast
 
 from httpx import Client, Response
 from replay.ingestion import ingest
 from replay.memory.store import Memory
-from replay.protocol import IngestRequest, Message
+from replay.protocol import IngestRequest, parse_request
 
+from benchmarks.application import ingestion_requests
 from benchmarks.evaluators.extraction import extraction_count
 from benchmarks.inputs.json_fields import items, record, text
-from benchmarks.inputs.schema import History, TaskInput, source_datetime
+from benchmarks.inputs.schema import History, TaskInput
 from suite.observations.observer import Captured, observe_native
 
 
@@ -106,49 +106,28 @@ def probe_extraction(
     model_digests: dict[str, str],
     report: Path,
 ) -> None:
-    """Save each session's response and native writes in a private test report."""
-    sessions: list[dict[str, object]] = []
-    expected_sessions = [session.session_id for session in history.sessions]
-    writes: dict[str, dict[str, str]] = {}
+    """Check the native response and confirmed writes of each ordered batch."""
+    batches: list[dict[str, object]] = []
+    frames = list(ingestion_requests(history))
     dropped = 0
     captured = Captured()
     with report.open("x", encoding="utf-8") as output:
         try:
             with observe_native(store) as captured:
-                for index, session in enumerate(history.sessions):
+                for frame in frames:
+                    request = parse_request(frame, text(frame["request_id"]))
+                    if not isinstance(request, IngestRequest):
+                        raise ValueError("Expected a history batch")
                     evidence: dict[str, object] = {
-                        "session_id": session.session_id,
+                        "session_id": request.session_id,
+                        "reference_date": frame.get("reference_date"),
+                        "messages": frame["messages"],
                         "responses": [],
                     }
-                    sessions.append(evidence)
-                    reference_date = (
-                        source_datetime(session.original_time).date()
-                        if session.original_time
-                        else None
-                    )
-                    messages = []
-                    for message in session.messages:
-                        role = message.original_role
-                        if role != "user" and role != "assistant":
-                            raise ValueError(
-                                "Unsupported role in native extraction control"
-                            )
-                        messages.append(
-                            Message(
-                                cast("Literal['user', 'assistant']", role),
-                                message.content,
-                                message.original_time,
-                                message.speaker,
-                            )
-                        )
-                    request = IngestRequest(
-                        f"native-probe-{index}",
-                        history.history_id,
-                        session.session_id,
-                        reference_date,
-                        tuple(messages),
-                    )
-                    with observe_extraction_responses(store) as responses:
+                    batches.append(evidence)
+                    with observe_extraction_responses(
+                        store, include_request=True
+                    ) as responses:
                         try:
                             evidence["native_results"] = ingest(store, request)
                         finally:
@@ -156,34 +135,21 @@ def probe_extraction(
                                 {
                                     "content": response.content,
                                     **response.summary(),
+                                    **_compare_frame(frame, response),
                                 }
                                 for response in responses
                             ]
         finally:
             drained = captured.drained
-            for event in captured.observations:
-                payload = record(event["payload"])
-                if payload["kind"] == "mutation":
-                    session_writes = writes.setdefault(
-                        text(event["session_id"]), {}
-                    )
-                    session_writes[text(payload["native_id"])] = text(
-                        payload["text"]
-                    )
+            matched, unassigned = _link_writes(batches, captured)
             for gap in captured.gaps:
                 dropped += (
                     int(text(gap["last_sequence"]))
                     - int(text(gap["first_sequence"]))
                     + 1
                 )
-            for evidence in sessions:
-                evidence["confirmed_writes"] = dict(
-                    writes.get(text(evidence["session_id"]), {})
-                )
-            response_counts_match = len(sessions) == len(
-                expected_sessions
-            ) and all(
-                len(items(evidence["responses"])) == 1 for evidence in sessions
+            response_counts_match = len(batches) == len(frames) and all(
+                len(items(batch["responses"])) == 1 for batch in batches
             )
             json.dump(
                 {
@@ -193,16 +159,111 @@ def probe_extraction(
                     "capture_drained": drained,
                     "dropped_observations": dropped,
                     "response_counts_match": response_counts_match,
-                    "expected_session_ids": expected_sessions,
-                    "sessions": sessions,
+                    "expected_batches": len(frames),
+                    "operations_matched": matched,
+                    "unassigned_writes": unassigned,
+                    "prior_message_dates_qualified": False,
+                    "batches": batches,
                 },
                 output,
                 indent=2,
             )
             output.write("\n")
-    if not drained or dropped:
+    if not drained or dropped or not matched:
         raise ValueError("Native write observation coverage is incomplete")
+    for batch in batches:
+        for item in items(batch["responses"]):
+            response_details = record(item)
+            if response_details["messages_match"] is not True or (
+                batch["reference_date"] is not None
+                and response_details["dates_match"] is not True
+            ):
+                raise ValueError(
+                    "Native extraction input does not match the application batch"
+                )
     if not response_counts_match:
         raise ValueError(
-            "Expected one Mem0 extraction response per source session"
+            "Expected one Mem0 extraction response per application batch"
         )
+
+
+def _link_writes(
+    batches: list[dict[str, object]], captured: Captured
+) -> tuple[bool, list[dict[str, str]]]:
+    """Use one observed extraction per sequential add, never a session-wide join.
+
+    Multiple batches may reuse both session and native record. Preserve repeated
+    receipts in order and leave ambiguous observations unassigned.
+    """
+    calls: list[tuple[str, str]] = []
+    writes: dict[tuple[str, str], list[dict[str, str]]] = {}
+    for event in captured.observations:
+        payload = record(event["payload"])
+        if payload["kind"] not in ("mutation", "operation"):
+            continue
+        key = (text(event["session_id"]), text(event["operation_id"]))
+        if payload.get("name") == "extract":
+            calls.append(key)
+        elif payload["kind"] == "mutation":
+            writes.setdefault(key, []).append(
+                {
+                    "native_id": text(payload["native_id"]),
+                    "text": text(payload["text"]),
+                }
+            )
+    matched = (
+        len(calls) == len(batches)
+        and len(set(calls)) == len(calls)
+        and all(
+            batch["session_id"] == session
+            for batch, (session, _) in zip(batches, calls, strict=True)
+        )
+    )
+    if matched:
+        for batch, key in zip(batches, calls, strict=True):
+            batch["operation_id"] = key[1]
+            batch["confirmed_writes"] = writes.pop(key, [])
+    return matched and not writes, [
+        {"session_id": session, "operation_id": call, **entry}
+        for (session, call), entries in writes.items()
+        for entry in entries
+    ]
+
+
+def _compare_frame(
+    frame: dict[str, object], response: ExtractionResponse
+) -> dict[str, bool | None]:
+    """Check the actual provider prompt without inferring dates of older turns."""
+    result: dict[str, bool | None] = {
+        "messages_match": None,
+        "dates_match": None,
+    }
+    if response.request is None:
+        return result
+    try:
+        request = record(json.loads(response.request))
+        prompts = [
+            text(message["content"])
+            for raw in items(request["messages"])
+            if (message := record(raw))["role"] == "user"
+        ]
+        if len(prompts) != 1:
+            return result
+        prompt = prompts[0]
+        start, end = "## New Messages\n", "\n\n## Observation Date\n"
+        if prompt.count(start) != 1 or prompt.count(end) != 1:
+            return result
+        expected = "".join(
+            f"{record(turn)['role']}: {record(turn)['content']}\n"
+            for turn in items(frame["messages"])
+        )
+        observed, _, dates = prompt.partition(start)[2].partition(end)
+        result["messages_match"] = observed == expected
+        if day := frame.get("reference_date"):
+            result["dates_match"] = (
+                dates.partition("\n\n# Output:")[0]
+                == f"{day}\n\n## Current Date\n{day}"
+            )
+    except KeyError, ValueError, RecursionError:
+        return result
+    return result

@@ -3,11 +3,13 @@
   "events": [
     {
       "event_id": "453602f7-1d69-4ac9-9c7e-6e92fe80750e",
+      "operation_id": "dbe1fd5c-1bf8-4393-84e5-67df4158e0ba",
       "producer_id": "7c3adfa1-0ac3-438d-9e72-b196a1b41e34",
       "producer_epoch": "ed4b0fcf-f064-4cf7-a07d-8d727d617306",
       "session_id": "configuration-session",
       "payload": {
         "kind": "mutation",
+        "change": "write",
         "native_id": "deployment-region",
         "text": "The deployment uses the west region.",
         "native_times": {

@@ -68,7 +68,8 @@ async fn record_history(journal: &Journal) {
     append(journal, EXECUTION_TOKEN, vec![context.clone()]).await;
     let receipt = append(journal, INGEST, vec![recall.clone()]).await;
     assert_eq!(append(journal, INGEST, vec![recall.clone()]).await, receipt);
-    append(journal, INGEST, vec![write.clone()]).await;
+    let written = append(journal, INGEST, vec![write.clone()]).await;
+    assert_eq!(append(journal, INGEST, vec![write.clone()]).await, written);
     append(journal, EXECUTION_TOKEN, vec![run["events"][1].clone()]).await;
 
     let mut later = write.clone();
@@ -76,6 +77,7 @@ async fn record_history(journal: &Journal) {
     later["payload"]["text"] = json!("The deployment uses the east region.");
     let deletion = json!({
         "event_id": fixture_id(16),
+        "operation_id": fixture_id(116),
         "session_id": write["session_id"],
         "producer_id": write["producer_id"],
         "producer_epoch": write["producer_epoch"],
@@ -157,7 +159,7 @@ async fn captured_version_id(journal: &Journal, event_id: &str) -> String {
         .expect("the Journal resolved the capture's version")
 }
 
-async fn history(journal: &Journal, basic_id: &str) -> Value {
+async fn history(journal: &Journal, version_id: &str) -> Value {
     let events = journal
         .event_page(READ, true, Some(100), None)
         .await
@@ -189,7 +191,7 @@ async fn history(journal: &Journal, basic_id: &str) -> Value {
         .expect("older Timeline page");
     assert_eq!(first_events.through, older_events.through);
     let earlier = journal
-        .version(READ, basic_id)
+        .version(READ, version_id)
         .await
         .expect("read earlier version");
     let recall = journal
@@ -209,22 +211,22 @@ async fn history(journal: &Journal, basic_id: &str) -> Value {
         .await
         .expect("read pending version");
     let uses = journal
-        .memory_use_page(READ, basic_id, Some(100), None)
+        .memory_use_page(READ, version_id, Some(100), None)
         .await
         .expect("read earlier version uses")
         .uses;
     let observed_head = journal
-        .observed_head(READ, basic_id)
+        .observed_head(READ, version_id)
         .await
         .expect("read current-state evidence");
     let first = journal
-        .memory_use_page(READ, basic_id, Some(1), None)
+        .memory_use_page(READ, version_id, Some(1), None)
         .await
         .expect("first use page");
     let next = journal
         .memory_use_page(
             READ,
-            basic_id,
+            version_id,
             None,
             Some(first.next_cursor.as_deref().expect("another use")),
         )
@@ -305,6 +307,17 @@ async fn reconstructs_historical_versions_and_verified_uses(pool: PgPool) {
     );
 
     record_history(&journal).await;
+    let owned: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM journal_events e
+         JOIN content_refs r USING (source_id, event_id)
+         JOIN content_objects o USING (content_id)
+         WHERE e.observed_version_id IS NOT NULL AND r.field = 'memory_body'
+           AND o.verified AND e.observation #> '{payload,text}' IS NULL",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("inspect memory ownership");
+    assert_eq!(owned, 3, "each memory body belongs to its capture once");
 
     let earlier = captured_version_id(&journal, EARLIER_CAPTURE).await;
     assert_ne!(earlier, EARLIER_CAPTURE);
@@ -416,4 +429,61 @@ async fn reconstructs_historical_versions_and_verified_uses(pool: PgPool) {
         Err(Error::InvalidCursor)
     ));
     assert_eq!(history(&reopened, &earlier).await, expected);
+
+    // Simulate removing one authorized body offline. Neither rebuilding the
+    // projection nor retrying the capture may restore the removed content.
+    sqlx::query(
+        "WITH removed AS (
+             DELETE FROM content_refs WHERE source_id = $1 AND event_id = $2
+               AND field = 'memory_body' RETURNING content_id
+         ) DELETE FROM content_objects USING removed
+           WHERE content_objects.content_id = removed.content_id",
+    )
+    .bind(SOURCE)
+    .bind(EARLIER_CAPTURE)
+    .execute(&pool)
+    .await
+    .expect("remove one captured body");
+    discard_projection(&pool).await;
+    rebuild_projection(&pool).await;
+    let mut retry: EventBatch =
+        serde_json::from_str(include_str!("../../../tests/contracts/observations.json"))
+            .expect("original write");
+    retry
+        .events
+        .retain(|event| event.event_id == EARLIER_CAPTURE);
+    assert_eq!(retry.events.len(), 1);
+    assert!(matches!(
+        reopened.append(INGEST, retry).await,
+        Err(Error::Conflict)
+    ));
+    let version = reopened
+        .version(READ, &earlier)
+        .await
+        .expect("retained identity");
+    assert!(version.text.is_none());
+    let detail = reopened
+        .event(READ, SOURCE, EARLIER_CAPTURE)
+        .await
+        .expect("event");
+    assert_eq!(
+        detail.observed_version_id.as_deref(),
+        Some(earlier.as_str())
+    );
+    let after = history(&reopened, &earlier).await;
+    assert_eq!(after["uses"], expected["uses"]);
+    assert_eq!(after["recall"], expected["recall"]);
+    assert_eq!(after["earlier"]["text"], Value::Null);
+    assert_eq!(after["versions"].as_array().unwrap().len(), 3);
+    assert!(reopened.version(READ, &same_text).await.is_ok());
+
+    // A late claim about the same version cannot borrow an earlier slot's proof.
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../../tests/contracts/observations.json")).unwrap();
+    let mut late = fixture["events"][1].clone();
+    late["event_id"] = json!(fixture_id(90));
+    late["operation_id"] = json!(fixture_id(91));
+    append(&reopened, INGEST, vec![late]).await;
+    let recorded = reopened.event(READ, SOURCE, &fixture_id(90)).await.unwrap();
+    assert!(recorded.recall_versions.iter().all(Option::is_none));
 }
