@@ -91,6 +91,9 @@ test("reads a persisted check through the authorized browser session", async ({
   await expect(
     detail.getByRole("heading", { name: "Task result recorded" }),
   ).toBeVisible();
+  await expect(
+    detail.getByRole("link", { name: "Open latest run" }),
+  ).toBeVisible();
   await page.goBack();
   await expect(
     detail.getByRole("heading", { name: "Satisfied" }),
