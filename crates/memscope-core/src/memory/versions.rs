@@ -70,8 +70,8 @@ pub struct ObservedVersion {
     pub version_id: String,
     /// Native identity in the source.
     pub native_id: String,
-    /// Frozen text from the version's write or snapshot observation.
-    pub text: String,
+    /// Frozen text, or None if only the authorized structure remains.
+    pub text: Option<String>,
     /// Source event that captured this version.
     pub captured_by: String,
     /// Native creation and modification times reported in the original write.

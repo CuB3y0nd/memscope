@@ -213,6 +213,7 @@ class Collector:
             return None
         payload: dict[str, object] = {
             "kind": "mutation",
+            "change": "write",
             "native_id": native_id,
             "text": text,
         }
@@ -363,7 +364,12 @@ class Collector:
             self.record_gap(session_id=session_id, run_id=run_id)
             return None
         return self.offer(
-            {"kind": "mutation", "change": "delete", "native_id": native_id},
+            {
+                "kind": "mutation",
+                "change": "delete",
+                "native_id": native_id,
+                "text": None,
+            },
             session_id,
             operation_id=operation_id,
             run_id=run_id,

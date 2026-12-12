@@ -90,11 +90,9 @@ pub enum ObservationEvent {
     Mutation {
         /// Native memory identity in the reporting source.
         native_id: String,
-        /// The kind of confirmed change. Existing writes use the default.
-        #[serde(default, skip_serializing_if = "MutationKind::is_write")]
+        /// The explicit kind of confirmed change. Never inferred from missing text.
         change: MutationKind,
-        /// Frozen text when the operation confirmed a write.
-        #[serde(skip_serializing_if = "Option::is_none")]
+        /// Required on write admission. Null after body removal or on a deletion.
         text: Option<String>,
         /// Record timestamps reported by the backend at this write, when available.
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -107,8 +105,8 @@ pub enum ObservationEvent {
     StateObserved {
         /// Record identity within the snapshot's native scope lifecycle.
         native_id: String,
-        /// Exact state read from the authorized snapshot.
-        text: String,
+        /// Exact authorized snapshot body, unavailable if only structure remains.
+        text: Option<String>,
         /// Proof of the bounded snapshot scope and time.
         snapshot: SnapshotBasis,
     },
@@ -170,21 +168,13 @@ pub struct ContextMemory {
 }
 
 /// The observed effect of a native mutation.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MutationKind {
     /// The backend confirmed a write.
-    #[default]
     Write,
     /// The backend confirmed removal of the identified record.
     Delete,
-}
-
-impl MutationKind {
-    /// Omit the default mutation kind on the wire so existing write fixtures remain valid.
-    fn is_write(&self) -> bool {
-        *self == Self::Write
-    }
 }
 
 /// Observed termination of an application task.

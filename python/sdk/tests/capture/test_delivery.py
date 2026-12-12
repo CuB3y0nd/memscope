@@ -60,15 +60,24 @@ class DeliveryTests(unittest.TestCase):
         try:
             payload: dict[str, object] = {
                 "kind": "mutation",
+                "change": "write",
                 "native_id": "note",
                 "text": "Earlier text",
             }
-            first = collector.offer(payload, "first-session")
+            first = collector.offer(
+                payload, "first-session", operation_id=str(uuid4())
+            )
             self.assertTrue(entered.wait(2))
             payload["text"] = "Later text"
-            second = collector.offer(payload, "next-session")
+            second = collector.offer(
+                payload, "next-session", operation_id=str(uuid4())
+            )
             self.assertIsNotNone(second)
-            self.assertIsNone(collector.offer(payload, "next-session"))
+            self.assertIsNone(
+                collector.offer(
+                    payload, "next-session", operation_id=str(uuid4())
+                )
+            )
         finally:
             release.set()
             drained = collector.close()

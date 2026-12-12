@@ -142,6 +142,7 @@ def verify_capture(store: Memory, collection: str) -> dict[str, object]:
     )
     assert written["payload"] == {
         "kind": "mutation",
+        "change": "write",
         "native_id": native_id,
         "text": original,
         "native_times": {
@@ -152,6 +153,7 @@ def verify_capture(store: Memory, collection: str) -> dict[str, object]:
     assert deleted["payload"] == {
         "kind": "mutation",
         "change": "delete",
+        "text": None,
         "native_id": native_id,
     }
     recalls = [

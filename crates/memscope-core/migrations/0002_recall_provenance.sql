@@ -40,7 +40,7 @@ SELECT context.source_id,
  CROSS JOIN LATERAL (
      SELECT (recall.observation #> '{payload,hits}') -> slot.position AS value
  ) hit
- CROSS JOIN LATERAL resolve_recall_slots(recall.source_id, jsonb_build_array(hit.value), NULL)
+ CROSS JOIN LATERAL resolve_recall_slots(recall.source_id, recall.position, jsonb_build_array(hit.value), slot.position, NULL)
      resolved
  WHERE context.observation #>> '{payload,kind}' = 'context_use'
    AND hit.value ->> 'native_id' = origin.value ->> 'native_id';

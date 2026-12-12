@@ -34,6 +34,16 @@ def test_links_a_reviewed_candidate_to_its_confirmed_version() -> None:
     assert result["matching_versions"] == {0: ["version"]}
 
 
+def test_unavailable_body_cannot_prove_a_memory_fault() -> None:
+    """Keep evidence unavailable rather than scoring the missing write."""
+    trace, journal, source_fact = _evidence(candidate_text="The original value")
+    row = record(items(journal["events"])[-1])
+    record(record(row["observation"])["payload"])["text"] = None
+    result = review_extraction(trace, journal, source_fact, reviewed=(0,))
+    assert result["finding"] == "inconclusive"
+    assert "unavailable" in result["reason"]
+
+
 def test_every_candidate_supporting_one_fact_needs_its_own_write() -> None:
     """A fact can depend on separate records for the value and its qualifier."""
     trace, journal, source_fact = _evidence(
@@ -54,6 +64,7 @@ def test_every_candidate_supporting_one_fact_needs_its_own_write() -> None:
                 "operation_id": "native-operation",
                 "payload": {
                     "kind": "mutation",
+                    "change": "write",
                     "text": "Use the east locker only while the west locker is wet.",
                 },
             },
@@ -243,6 +254,7 @@ def _evidence(
                     "operation_id": write_operation,
                     "payload": {
                         "kind": "mutation",
+                        "change": "write",
                         "text": candidate_text
                         if written_text is None
                         else written_text,

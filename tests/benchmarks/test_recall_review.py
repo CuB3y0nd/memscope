@@ -294,7 +294,12 @@ def _replay() -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
             "backend",
             f"write-{index}",
             "history-session",
-            {"kind": "mutation", "native_id": f"native-{index}", "text": body},
+            {
+                "kind": "mutation",
+                "change": "write",
+                "native_id": f"native-{index}",
+                "text": body,
+            },
             operation_id="add",
             observed_version_id=f"version-{index}",
         )

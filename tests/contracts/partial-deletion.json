@@ -9,7 +9,8 @@
       "payload": {
         "kind": "mutation",
         "native_id": "partial-test",
-        "change": "delete"
+        "change": "delete",
+        "text": null
       }
     },
     {

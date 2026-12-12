@@ -13,7 +13,7 @@ function VersionLinks({
   versions,
   truncated,
 }: {
-  versions: { text: string; version_id: string }[];
+  versions: { text: string | null; version_id: string }[];
   truncated: boolean;
 }) {
   return (
@@ -21,7 +21,9 @@ function VersionLinks({
       <ul className="reference-list">
         {versions.map((version) => (
           <li key={version.version_id}>
-            <p className="line-clamp-3 wrap-anywhere">{version.text}</p>
+            <p className="line-clamp-3 wrap-anywhere">
+              {version.text ?? "Content is unavailable."}
+            </p>
             <EvidenceLink reference={capturedMemory(version.version_id)}>
               Open observed version
             </EvidenceLink>

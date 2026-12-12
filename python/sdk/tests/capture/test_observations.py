@@ -333,6 +333,7 @@ class ObservationTests(unittest.TestCase):
             event["payload"],
             {
                 "kind": "mutation",
+                "change": "write",
                 "native_id": "native-record",
                 "text": "Observed text",
                 "native_times": {

@@ -9,6 +9,7 @@
       "session_id": "deletion-session",
       "payload": {
         "kind": "mutation",
+        "change": "write",
         "native_id": "deleted-note",
         "text": "The earlier notebook location was the west locker."
       }
@@ -22,6 +23,7 @@
       "payload": {
         "kind": "mutation",
         "change": "delete",
+        "text": null,
         "native_id": "deleted-note"
       }
     }

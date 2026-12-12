@@ -176,7 +176,7 @@ pub async fn import_snapshot(
         request_context: None,
         payload: ObservationEvent::StateObserved {
             native_id: manifest.native_id,
-            text: manifest.text,
+            text: Some(manifest.text),
             snapshot: manifest.snapshot,
         },
     };

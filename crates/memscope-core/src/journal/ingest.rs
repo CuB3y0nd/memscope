@@ -134,7 +134,7 @@ pub(crate) async fn append_observations(
                     }
                     | ObservationEvent::StateObserved {
                         native_id,
-                        text: body,
+                        text: Some(body),
                         ..
                     } => Some((native_id, body)),
                     _ => None,

@@ -9,8 +9,8 @@ import { Loading, ReadError, Unknown } from "../../ui/status";
 
 /** Recorded evidence formatted as literal text, never evaluated as markup. */
 export function RecordedText({ text }: { text: string | undefined | null }) {
-  if (text === undefined || text === null)
-    return <Unknown>Content was not observed.</Unknown>;
+  if (text === null) return <Unknown>Content is unavailable.</Unknown>;
+  if (text === undefined) return <Unknown>Content was not observed.</Unknown>;
   if (!text) return <p className="text-muted">Empty.</p>;
   return (
     <pre className="recorded-text" aria-label="Recorded content" tabIndex={0}>

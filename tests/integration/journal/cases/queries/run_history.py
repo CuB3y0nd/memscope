@@ -146,6 +146,7 @@ def verify_late_evidence() -> None:
                 "session_id": "calibration-write-session",
                 "payload": {
                     "kind": "mutation",
+                    "change": "write",
                     "native_id": native_id,
                     "text": text,
                 },

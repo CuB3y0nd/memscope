@@ -159,7 +159,7 @@ async fn captured_version_id(journal: &Journal, event_id: &str) -> String {
         .expect("the Journal resolved the capture's version")
 }
 
-async fn history(journal: &Journal, basic_id: &str) -> Value {
+async fn history(journal: &Journal, version_id: &str) -> Value {
     let events = journal
         .event_page(READ, true, Some(100), None)
         .await
@@ -191,7 +191,7 @@ async fn history(journal: &Journal, basic_id: &str) -> Value {
         .expect("older Timeline page");
     assert_eq!(first_events.through, older_events.through);
     let earlier = journal
-        .version(READ, basic_id)
+        .version(READ, version_id)
         .await
         .expect("read earlier version");
     let recall = journal
@@ -211,22 +211,22 @@ async fn history(journal: &Journal, basic_id: &str) -> Value {
         .await
         .expect("read pending version");
     let uses = journal
-        .memory_use_page(READ, basic_id, Some(100), None)
+        .memory_use_page(READ, version_id, Some(100), None)
         .await
         .expect("read earlier version uses")
         .uses;
     let observed_head = journal
-        .observed_head(READ, basic_id)
+        .observed_head(READ, version_id)
         .await
         .expect("read current-state evidence");
     let first = journal
-        .memory_use_page(READ, basic_id, Some(1), None)
+        .memory_use_page(READ, version_id, Some(1), None)
         .await
         .expect("first use page");
     let next = journal
         .memory_use_page(
             READ,
-            basic_id,
+            version_id,
             None,
             Some(first.next_cursor.as_deref().expect("another use")),
         )
@@ -457,9 +457,33 @@ async fn reconstructs_historical_versions_and_verified_uses(pool: PgPool) {
         reopened.append(INGEST, retry).await,
         Err(Error::Conflict)
     ));
-    assert!(matches!(
-        reopened.version(READ, &earlier).await,
-        Err(Error::NotFound)
-    ));
+    let version = reopened
+        .version(READ, &earlier)
+        .await
+        .expect("retained identity");
+    assert!(version.text.is_none());
+    let detail = reopened
+        .event(READ, SOURCE, EARLIER_CAPTURE)
+        .await
+        .expect("event");
+    assert_eq!(
+        detail.observed_version_id.as_deref(),
+        Some(earlier.as_str())
+    );
+    let after = history(&reopened, &earlier).await;
+    assert_eq!(after["uses"], expected["uses"]);
+    assert_eq!(after["recall"], expected["recall"]);
+    assert_eq!(after["earlier"]["text"], Value::Null);
+    assert_eq!(after["versions"].as_array().unwrap().len(), 3);
     assert!(reopened.version(READ, &same_text).await.is_ok());
+
+    // A late claim about the same version cannot borrow an earlier slot's proof.
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../../tests/contracts/observations.json")).unwrap();
+    let mut late = fixture["events"][1].clone();
+    late["event_id"] = json!(fixture_id(90));
+    late["operation_id"] = json!(fixture_id(91));
+    append(&reopened, INGEST, vec![late]).await;
+    let recorded = reopened.event(READ, SOURCE, &fixture_id(90)).await.unwrap();
+    assert!(recorded.recall_versions.iter().all(Option::is_none));
 }

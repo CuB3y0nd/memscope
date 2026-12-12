@@ -87,6 +87,9 @@ def partial_commit() -> None:
         invalid = {**original, "event_id": str(uuid.uuid4())}
         del invalid["operation_id"]
         request("events", 400, token=INGEST_TOKEN, events=[invalid])
+    missing_kind = {**write, "payload": dict(write["payload"])}
+    del missing_kind["payload"]["change"]
+    request("events", 422, token=INGEST_TOKEN, events=[missing_kind])
     deletion, failure = json.loads(
         FIXTURE.with_name("partial-deletion.json").read_text()
     )["events"]

@@ -90,6 +90,7 @@ def test_separates_writes_for_repeated_session_batches(missing: bool) -> None:
                 **scope,
                 "payload": {
                     "kind": "mutation",
+                    "change": "write",
                     "native_id": "record",
                     "text": call,
                 },

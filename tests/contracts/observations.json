@@ -9,6 +9,7 @@
       "session_id": "configuration-session",
       "payload": {
         "kind": "mutation",
+        "change": "write",
         "native_id": "deployment-region",
         "text": "The deployment uses the west region.",
         "native_times": {

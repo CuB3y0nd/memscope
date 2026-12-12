@@ -182,6 +182,7 @@ def run(store: Memory, stage: str, identities: Path) -> dict[str, object]:
         assert deletion["payload"] == {
             "kind": "mutation",
             "change": "delete",
+            "text": None,
             "native_id": native_id,
         }
 

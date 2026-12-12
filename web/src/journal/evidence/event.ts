@@ -39,7 +39,10 @@ const toolOperation = z.object({
   output: capturedText,
 });
 
-const versionPreview = z.object({ version_id: z.string(), text: z.string() });
+const versionPreview = z.object({
+  version_id: z.string(),
+  text: z.string().nullable(),
+});
 
 const operationWrites = z.object({
   writes: z.array(versionPreview),
@@ -59,19 +62,18 @@ const payload = z.union([
       .object({
         kind: z.literal("mutation"),
         native_id: z.string(),
-        change: z.enum(["write", "delete"]).default("write"),
-        text: z.string().optional(),
+        change: z.enum(["write", "delete"]),
+        text: z.string().nullable(),
         native_times: nativeRecordTimes.optional(),
       })
-      .refine(({ change, text, native_times }) =>
-        change === "write"
-          ? text !== undefined
-          : text === undefined && native_times === undefined,
+      .refine(
+        ({ change, text, native_times }) =>
+          change === "write" || (text === null && native_times === undefined),
       ),
     z.object({
       kind: z.literal("state_observed"),
       native_id: z.string(),
-      text: z.string(),
+      text: z.string().nullable(),
       snapshot: z.object({
         native_scope: z.string(),
         scope_lifecycle: z.uuid(),

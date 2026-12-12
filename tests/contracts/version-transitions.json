@@ -9,6 +9,7 @@
       "operation_id": "001e5d52-09d4-4d85-9c67-757b288003af",
       "payload": {
         "kind": "mutation",
+        "change": "write",
         "native_id": "version-record",
         "text": "Original observed text.",
         "native_write": {
@@ -26,6 +27,7 @@
       "operation_id": "ee4d60e5-9b85-4a5c-b338-b3c2cc467a8a",
       "payload": {
         "kind": "mutation",
+        "change": "write",
         "native_id": "version-record",
         "text": "Updated observed text.",
         "native_write": {

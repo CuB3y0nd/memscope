@@ -72,8 +72,8 @@ pub struct DeletionHistory {
 pub struct VersionPreview {
     /// Immutable reference to the captured version.
     pub version_id: String,
-    /// Confirmed native text.
-    pub text: String,
+    /// Confirmed native text when still available.
+    pub text: Option<String>,
 }
 
 /// Events visible at a fixed Journal knowledge boundary.
@@ -217,7 +217,7 @@ impl Journal {
                              ) history), '[]') END AS deletion_history,
                      COALESCE((SELECT jsonb_agg(hit.version_id ORDER BY hit.ordinality)
                          FROM resolve_recall_slots(
-                             e.source_id, e.observation #> '{payload,hits}', boundary.through
+                             e.source_id, e.position, e.observation #> '{payload,hits}', 0, boundary.through
                          ) hit), '[]') AS recall_versions
                 FROM (SELECT COALESCE($4::bigint, position) AS through FROM journal_cursor) boundary
                 LEFT JOIN LATERAL (

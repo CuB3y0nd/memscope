@@ -5,6 +5,7 @@ import extractionObservations from "../../../tests/contracts/extraction-observat
 import partialDeletion from "../../../tests/contracts/partial-deletion.json" with { type: "json" };
 import runObservations from "../../../tests/contracts/run-observations.json" with { type: "json" };
 import authenticatedObservations from "../../../tests/contracts/task-authentication-observations.json" with { type: "json" };
+import snapshotObservations from "../../../tests/contracts/snapshot-observations.json" with { type: "json" };
 import taskStartObservations from "../../../tests/contracts/task-start-observations.json" with { type: "json" };
 import { journalPosition } from "../../src/journal/evidence/schema";
 import {
@@ -431,4 +432,25 @@ test("follows a committed deletion to the failed memory call", async ({
   await expect(
     detail.getByText("The delete call failed.", { exact: false }),
   ).toBeVisible();
+});
+
+test("keeps the event and version navigable with an unavailable body", async ({
+  page,
+}) => {
+  test.skip(process.env["MEMSCOPE_TEST_RELEASED"] !== "1");
+  const detail = inspector(page);
+  for (const [index, fixture] of [
+    deletionObservations,
+    snapshotObservations,
+  ].entries()) {
+    const event = eventFixture.parse(fixture.events[0]);
+    await page.goto(url("event", event.event_id, source));
+    if (index === 0) await signIn(page);
+    await expect(detail.getByText("Content is unavailable.")).toBeVisible();
+    await detail.getByRole("link", { name: "Open observed version" }).click();
+    await expect(
+      detail.getByRole("heading", { name: "Observed version" }),
+    ).toBeVisible();
+    await expect(detail.getByText("Content is unavailable.")).toBeVisible();
+  }
 });
