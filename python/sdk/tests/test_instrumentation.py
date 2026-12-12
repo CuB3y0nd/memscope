@@ -375,6 +375,8 @@ def test_recall_preserves_the_native_order_without_inferred_versions(
         "reorder_before",
         "reorder_after",
         "edit_after",
+        "replace_message",
+        "change_role",
         "edit_in_transport",
     ],
 )
@@ -425,6 +427,10 @@ def test_context_origin_requires_the_original_native_slot(
                 "sources": [(result, 0)],
             }
             with sdk.context(messages, origins=[origin]):
+                if change == "replace_message":
+                    messages[0] = dict(messages[0])
+                if change == "change_role":
+                    messages[0]["role"] = "tool"
                 if change == "reorder_after":
                     hits.reverse()
                 if change == "edit_after":
@@ -529,3 +535,35 @@ def test_shared_provider_does_not_publish_native_extraction_as_model_context(
     ]
     actual = cast("dict[str, str]", context["request"])
     assert json.loads(actual["text"]) == requests[1]
+
+
+def test_lazy_proxy_is_never_introspected(
+    recorded: tuple[MemScope, list[dict[str, object]]],
+) -> None:
+    """Return the original object without evaluating application properties."""
+    import asyncio
+
+    sdk, events = recorded
+
+    class Proxy:
+        def __getattribute__(self, name: str) -> object:
+            raise RuntimeError(name)
+
+    value = Proxy()
+
+    @sdk.task
+    def handle() -> object:
+        return value
+
+    @sdk.task
+    async def query() -> object:
+        return value
+
+    assert handle() is value
+    assert asyncio.run(query()) is value
+    sdk.finish()
+    assert [
+        cast("dict[str, object]", e["payload"]).get("outcome")
+        for e in events
+        if cast("dict[str, object]", e["payload"])["kind"] == "task_result"
+    ] == ["completed", "completed"]

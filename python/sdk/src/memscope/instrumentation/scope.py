@@ -7,7 +7,7 @@ from contextlib import suppress
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from functools import wraps
-from types import TracebackType
+from types import AsyncGeneratorType, GeneratorType, TracebackType
 from typing import cast, overload
 
 from memscope.capture.evidence.authentication import TaskAuthentication
@@ -301,17 +301,25 @@ class _Boundary:
 
     def _record_return(self, scope: TaskScope, result: object) -> None:
         """Use an approved result selector or the materialized native string."""
-        if (
-            inspect.isawaitable(result)
-            or inspect.isgenerator(result)
-            or inspect.isasyncgen(result)
-        ):
+        policy = scope._evidence
+        if policy is None:
+            return
+        # Instance checks may evaluate a proxy's __class__ property. Inspect
+        # the native type only, without touching the application's object.
+        try:
+            lazy = (
+                type(result) is GeneratorType
+                or type(result) is AsyncGeneratorType
+                or issubclass(type(result), Awaitable)
+            )
+        except Exception:
+            lazy = True
+        if lazy:
             # Returning a lazy object does not observe its terminal boundary.
             scope._gap()
             scope._active = False
             return
-        policy = scope._evidence
-        if policy is None or not policy.source.capture_output:
+        if not policy.source.capture_output:
             return
         try:
             if self._fields.output is not None:

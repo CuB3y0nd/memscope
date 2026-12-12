@@ -131,7 +131,7 @@ class ObservationStream:
             return False
         session = slot.session_id
         run = slot.run_id
-        if session is None or not bounded_text(session, 128):
+        if session is not None and not bounded_text(session, 128):
             slot = replace(slot, session_id=None, run_id=None)
         elif run is not None and not event_id(run):
             slot = replace(slot, run_id=None)
