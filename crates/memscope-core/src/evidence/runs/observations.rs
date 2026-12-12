@@ -1,6 +1,5 @@
 //! Projection of task observations within a previously authorized Journal read.
 
-use memscope_protocol::{BusinessTime, CapturedText};
 use memscope_protocol::{Observation, ObservationEvent, OperationInputs};
 use serde::Deserialize;
 use sqlx::{PgConnection, Row};
@@ -8,6 +7,7 @@ use sqlx::{PgConnection, Row};
 use super::{RunContext, RunContextMemory, VerifiedRecall};
 use super::{RunEvidence, RunResult, RunStart, RunToolCall};
 use crate::Error;
+use crate::evidence::business_time::matches_task_input;
 use crate::evidence::content::content_summaries;
 
 const MAX_CONTEXT_REQUESTS: u8 = 8;
@@ -96,7 +96,7 @@ impl RunEvidence {
                 ObservationEvent::TaskStarted { input, .. } => {
                     let business_time = request_context
                         .map(|context| context.business_time)
-                        .filter(|time| matches_time_basis(time, source, &event_id, &input));
+                        .filter(|time| matches_task_input(time, source, &event_id, &input));
                     self.start = Some(RunStart {
                         event_id,
                         input,
@@ -184,30 +184,4 @@ impl RunEvidence {
         self.tools.reverse();
         Ok(())
     }
-}
-
-/// Resolve a date supported by the same authorized structured task entry.
-///
-/// Additional evidence-basis kinds require explicit resolution at this cut.
-fn matches_time_basis(
-    time: &BusinessTime,
-    source: &str,
-    event_id: &str,
-    input: &CapturedText,
-) -> bool {
-    let CapturedText::Available { text } = input else {
-        return false;
-    };
-    time.basis.source_id == source
-        && time.basis.event_id == event_id
-        && time.instant.is_none()
-        && time.timezone.is_none()
-        && time.date.as_deref().is_some_and(|date| {
-            serde_json::from_str::<serde_json::Value>(text).is_ok_and(|request| {
-                request
-                    .get("reference_date")
-                    .and_then(serde_json::Value::as_str)
-                    == Some(date)
-            })
-        })
 }

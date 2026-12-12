@@ -52,6 +52,22 @@ def answer(question: str) -> str:
 
 Use the decorator around the existing authenticated task function. The Task Scope associates actual operations with that task and records its normal return, exception, or cancellation. Use explicit mappings for approved materialized fields such as the session and actual input when they are available. A manual Task Scope supports an existing non-function entry point and records termination once as the scope exits. Low-level context hooks belong at the actual model request boundary.
 
+When the application uses a supplied business reference time, point to the values in the same materialized JSON input it receives. For example, this mapping records an instant and its separately supplied time zone:
+
+```python
+from memscope import BusinessTime
+
+with sdk.task(
+    input=request,
+    business_time=BusinessTime.from_task_input(
+        instant="/clock/asOf", timezone="/clock/zone"
+    ),
+) as task:
+    task.record_result(application.handle(request))
+```
+
+Use `date="/reference_date"` when the application uses a calendar date. Each JSON Pointer names an actual input field. Pass a materialized JSON object or array and point to strings carrying the original date, instant, or time zone. Opaque text and numeric epoch values carry no reference time evidence in this interface. Missing values, disabled input capture, and partial input leave reference time unverified. The SDK leaves prompts, application clocks, and the backend's native timestamps alone.
+
 If a supported context builder knows the origins of the exact list submitted to the model, it may attach the mapping with `sdk.context(messages, origins=origins)`. Each origin gives a `message_index`, a half-open Python Unicode character `span`, and original retrieval objects and hit indices in `sources`. This maps evidence without altering the message. The SDK records an origin only when it can verify the actual object and slot. Requests without verified origins remain independently observable under the approved policy. A task result remains a separate observation from any individual model response. [Reference Target](../../docs/reference-agent.md)
 
 Each recorded search has a source-local operation ID assigned at its actual

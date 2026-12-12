@@ -106,7 +106,11 @@ def unbound_session_and_tool() -> None:
     """Preserve absent session, supported date, and a generic tool call."""
     run_id = str(uuid.uuid4())
     event_id = str(uuid.uuid4())
-    basis = {"source_id": EXECUTION_SOURCE, "event_id": event_id}
+    basis = {
+        "source_id": EXECUTION_SOURCE,
+        "event_id": event_id,
+        "fields": {"date": "/conditions/as~1of"},
+    }
     start: WireObject = {
         "run_id": run_id,
         "event_id": event_id,
@@ -121,7 +125,7 @@ def unbound_session_and_tool() -> None:
                 "text": json.dumps(
                     {
                         "request_id": "client-request",
-                        "reference_date": "2024-03-05",
+                        "conditions": {"as/of": "2024-03-05"},
                     }
                 ),
             },

@@ -1,5 +1,6 @@
 //! Recorded events, retained content and scoped evidence queries.
 
+pub(crate) mod business_time;
 pub(super) mod content;
 mod cursors;
 mod events;

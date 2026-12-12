@@ -1,10 +1,12 @@
 //! Captured evidence shared by the SDK and Journal.
 
 mod authentication;
+mod business_time;
 mod native_write;
 mod operation;
 
 pub use authentication::{PrincipalRef, TaskAuthentication};
+pub use business_time::{BusinessTime, BusinessTimeBasis, BusinessTimeFields, RequestContext};
 pub use native_write::{NativeWrite, PreviousWrite};
 pub use operation::{CapturedText, ExtractionInputs};
 pub use operation::{OperationInputs, OperationName, OperationStatus};
@@ -12,7 +14,7 @@ pub use operation::{OperationInputs, OperationName, OperationStatus};
 use serde::{Deserialize, Serialize};
 
 use crate::coverage::{CaptureGap, ProducerSequence};
-use crate::evidence::{ContentRecord, EventRef, SnapshotBasis};
+use crate::evidence::{ContentRecord, SnapshotBasis};
 
 /// A bounded batch from a registered observation source.
 #[derive(Debug, Deserialize, Serialize)]
@@ -142,31 +144,6 @@ pub enum ObservationEvent {
         /// JSON value captured at the actual business termination, when available.
         output: Option<TaskOutput>,
     },
-}
-
-/// Actual context associated with the task or operation that supplied it.
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RequestContext {
-    /// Reference time used by the application, if observed.
-    pub business_time: BusinessTime,
-}
-
-/// A date or precise timestamp used by the Target for business interpretation.
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct BusinessTime {
-    /// Precise timestamp with offset, if known.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub instant: Option<String>,
-    /// Calendar date without an invented time of day.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub date: Option<String>,
-    /// Timezone or offset from the actual input, if known.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub timezone: Option<String>,
-    /// The observed event that supplied the time or its configuration.
-    pub basis: EventRef,
 }
 
 /// Producer-side extent of a request's explicit origin mapping.

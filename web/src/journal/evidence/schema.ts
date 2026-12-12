@@ -39,12 +39,20 @@ export const capturedText = z.discriminatedUnion("status", [
 /** Text evidence validated against the Journal response. */
 export type CapturedText = z.infer<typeof capturedText>;
 
-/** Reference time used by the application and the event that supplied it. */
+/** Reference time, with the exact input field supplying each value. */
 export const businessTime = z.object({
   date: z.iso.date().optional(),
   instant: z.string().optional(),
   timezone: z.string().optional(),
-  basis: z.object({ source_id: z.string(), event_id: z.uuid() }),
+  basis: z.object({
+    source_id: z.string(),
+    event_id: z.uuid(),
+    fields: z.object({
+      date: z.string().optional(),
+      instant: z.string().optional(),
+      timezone: z.string().optional(),
+    }),
+  }),
 });
 
 /** Extent of the producer's mapping for one actual request. */

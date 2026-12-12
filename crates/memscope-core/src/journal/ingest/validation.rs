@@ -4,6 +4,7 @@ use memscope_protocol::Observation;
 use memscope_protocol::{CapturedText, MutationKind, ObservationEvent, OperationStatus};
 use memscope_protocol::{OperationInputs, OperationName};
 
+use crate::evidence::business_time::valid_declaration;
 use crate::evidence::{MAX_CAPTURED_CONTENT_BYTES, valid_event_id};
 use crate::journal::coverage;
 use crate::journal::sources::valid_source_id;
@@ -52,14 +53,7 @@ pub(super) fn valid(event: &Observation) -> bool {
         && event.request_context.as_ref().is_none_or(|context| {
             let time = &context.business_time;
             matches!(event.payload, ObservationEvent::TaskStarted { .. })
-                && (time.instant.is_some() || time.date.is_some())
-                && time.instant.as_deref().is_none_or(|value| {
-                    value.len() <= 35 && value.parse::<jiff::Timestamp>().is_ok()
-                })
-                && time.date.as_deref().is_none_or(|value| {
-                    value.len() == 10 && value.parse::<jiff::civil::Date>().is_ok()
-                })
-                && time.timezone.as_deref().is_none_or(|value| text(value, 64))
+                && valid_declaration(time)
                 && valid_source_id(&time.basis.source_id)
                 && valid_event_id(&time.basis.event_id)
         })

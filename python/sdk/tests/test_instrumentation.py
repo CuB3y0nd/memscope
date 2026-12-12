@@ -15,52 +15,6 @@ if TYPE_CHECKING:
     from replay.memory.store import Memory
 
 
-@pytest.fixture
-def recorded(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> Iterator[tuple[MemScope, list[dict[str, object]]]]:
-    """Install separate deployment credentials and a deterministic HTTP sink."""
-    configuration = tmp_path / "memscope-sdk.toml"
-    configuration.write_text(
-        "version = 1\n"
-        'journal_url = "http://127.0.0.1:5700"\n'
-        'target = "qualified-target"\n'
-        "[execution]\n"
-        'id = "execution"\n'
-        'token_env = "TEST_EXECUTION"\n'
-        "capture_input = true\n"
-        "capture_output = true\n"
-        "capture_request = true\n"
-        "[backends.memory]\n"
-        'id = "backend"\n'
-        'token_env = "TEST_BACKEND"\n'
-        'adapter = "mem0"\n'
-        'version = "2.2.1"\n',
-        encoding="utf-8",
-    )
-    monkeypatch.setenv("MEMSCOPE_CONFIG", str(configuration))
-    monkeypatch.setenv("TEST_EXECUTION", "e" * 30)
-    monkeypatch.setenv("TEST_BACKEND", "m" * 30)
-    events: list[dict[str, object]] = []
-
-    def sink(origin: str, token: str) -> object:
-        assert origin == "http://127.0.0.1:5700"
-        assert token in {"e" * 30, "m" * 30}
-
-        def send(body: bytes) -> bool:
-            events.extend(
-                cast("list[dict[str, object]]", json.loads(body)["events"])
-            )
-            return True
-
-        return send
-
-    monkeypatch.setattr("memscope.client.http_delivery", sink)
-    sdk = MemScope()
-    yield sdk, events
-    assert sdk.finish()["execution"] is not None
-
-
 def test_real_task_return_and_unknown_session(
     recorded: tuple[MemScope, list[dict[str, object]]],
 ) -> None:
@@ -191,33 +145,6 @@ def test_nested_async_task_propagates_cancellation(
         {"kind": "task_started", "input": {"status": "not_captured"}},
         {"kind": "task_result", "outcome": "cancelled", "output": None},
     ]
-
-
-def test_task_cites_only_the_business_date_actually_captured(
-    recorded: tuple[MemScope, list[dict[str, object]]],
-) -> None:
-    """Use the authorized actual request as basis and omit a different date."""
-    from memscope import BusinessTime
-
-    sdk, events = recorded
-    for actual in ("2024-02-29", "2024-03-01"):
-        with sdk.task(
-            input={"reference_date": actual, "question": "What is today?"},
-            session_id="application-session",
-            business_time=BusinessTime(basis="task_input", date="2024-02-29"),
-        ):
-            pass
-    sdk.finish()
-    assert events[0]["request_context"] == {
-        "business_time": {
-            "date": "2024-02-29",
-            "basis": {
-                "source_id": "execution",
-                "event_id": events[0]["event_id"],
-            },
-        }
-    }
-    assert "request_context" not in events[2]
 
 
 def test_one_explicit_boundary_can_be_reused_inside_and_across_tasks(
