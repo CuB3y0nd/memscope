@@ -1,5 +1,7 @@
 //! Compile and evaluate task termination rules against frozen protocol observations.
 
+use std::fmt::Write;
+
 use memscope_protocol::{CapturedText, Observation, ObservationEvent, TaskOutcome};
 use memscope_spec::{CheckOutcome, EvaluationError, compile_source};
 
@@ -133,55 +135,34 @@ fn derives_distinct_references_when_two_sources_report_the_same_local_event_id()
 }
 
 #[test]
-fn rejects_invalid_types_names_and_unimplemented_syntax_with_positions() {
-    for (line, rule, expected) in [
-        ("on Retrieval as e;", "require true;", "only the TaskResult"),
-        (
-            "on TaskResult as e;",
-            "require e.payload.output;",
-            "field is unavailable",
-        ),
-        (
-            "on TaskResult as e;",
-            "require missing.payload.outcome == TaskOutcome.Completed;",
-            "declared subject",
-        ),
-        (
-            "on TaskResult as e;",
-            "require true == TaskOutcome.Failed;",
-            "same type",
-        ),
-        (
-            "on TaskResult as e;",
-            "require TaskOutcome.Failed;",
-            "Boolean expression",
-        ),
-        (
-            "on TaskResult as e;",
-            "require TaskOutcome.Complete == e.payload.outcome;",
-            "unknown TaskOutcome",
-        ),
-        (
-            "on TaskResult as e;",
-            "require count(items: e.payload.hits) == 1;",
-            "not executable",
-        ),
-        (
-            "on TaskResult as e;",
-            "let x = true; require x;",
-            "local bindings",
-        ),
-    ] {
-        let source = format!("rule scope {{\n    {line}\n    {rule}\n}}");
-        let error = compile_source(&source).expect_err(rule).to_string();
-        let expected_line = if line.contains("Retrieval") {
-            "2:"
-        } else {
-            "3:"
-        };
-        assert!(error.starts_with(expected_line), "{error}");
-        assert!(error.contains(expected), "{error}");
-    }
+fn keeps_local_evaluation_separate_from_static_acceptance() {
+    let source = r#"criterion matches = "Match approved evidence";
+        rule answer(gold: Collection<String>) {
+            on TaskResult as t;
+            let cancelled = t.payload.outcome == TaskOutcome.Cancelled;
+            when !cancelled;
+            let done = t.payload.outcome == TaskOutcome.Completed;
+            require done && done;
+            require semantic.satisfies(criterion: matches, actual: content.text(t.payload.output), evidence: gold);
+        }"#;
+    let rules = compile_source(source).expect("valid static declaration");
+    let evaluate = |outcome| rules[0].evaluate(Some(("execution", &task_result(outcome))));
+    assert_eq!(
+        evaluate(TaskOutcome::Cancelled).unwrap().outcome,
+        CheckOutcome::NotApplicable
+    );
+    assert_eq!(
+        evaluate(TaskOutcome::Failed).unwrap().outcome,
+        CheckOutcome::Violated
+    );
+    assert!(matches!(
+        evaluate(TaskOutcome::Completed),
+        Err(EvaluationError::CapabilityGap)
+    ));
+    assert_eq!(
+        rules[0].evaluate(None).unwrap().outcome,
+        CheckOutcome::Inconclusive
+    );
 }
 
 #[test]
@@ -194,26 +175,64 @@ fn keeps_declaration_order_and_rejects_ambiguous_rule_names() {
         ["first", "second"]
     );
     let duplicate = compile_source(&format!("{first}\n{first}")).expect_err("duplicate names");
-    assert!(duplicate.to_string().contains("duplicate rule name"));
+    assert!(duplicate.to_string().contains("duplicate declaration"));
 }
 
 #[test]
-fn rules_and_variables_cannot_shadow_namespaces_or_enums() {
+fn rules_and_variables_cannot_shadow_namespaces_or_fixed_types() {
     for name in [
-        "schemas",
+        "Criterion",
         "facts",
         "content",
         "obs",
         "semantic",
-        "memory",
+        "Collection",
         "TaskOutcome",
+        "ContextFragmentRef",
+        "ObservationEvent",
+        "OperationInputRef",
+        "CheckResult",
+        "CheckOutcome",
     ] {
-        for (rule, alias) in [(name, "event"), ("rule_name", name)] {
-            let source = format!("rule {rule} {{ on TaskResult as {alias}; require true; }}");
-            let error = compile_source(&source).expect_err("reserved name");
-            assert!(error.to_string().contains("shadows"), "{error}");
+        for source in [
+            format!("rule {name} {{ on TaskResult as e; require true; }}"),
+            format!("rule check {{ on TaskResult as {name}; require true; }}"),
+            format!("rule check {{ on TaskResult as e; let {name} = true; require true; }}"),
+        ] {
+            let error = compile_source(&source).expect_err(&source);
+            assert_eq!(error.code, "MSPEC_NAME", "{source}");
+            assert_eq!(&source[error.span], name);
         }
     }
+}
+
+#[test]
+fn memory_is_a_valid_local_binding() {
+    compile_source(
+        r#"rule has_text {
+            on RecallState as e;
+            let memory = e.payload.memory;
+            require content.text(memory.content) != "";
+        }"#,
+    )
+    .expect("memory can name a local observation");
+}
+
+#[test]
+fn counts_expression_depth_across_shallow_let_bindings() {
+    let mut source = String::from("rule depth { on TaskResult as e; let v0 = false;\n");
+    for i in 1..=127 {
+        writeln!(source, "let v{i} = !v{};", i - 1).unwrap();
+    }
+    let rules = compile_source(&format!("{source}require v127; }}")).expect("depth 127");
+    let event = task_result(TaskOutcome::Completed);
+    let result = rules[0].evaluate(Some(("execution", &event))).unwrap();
+    assert_eq!(result.outcome, CheckOutcome::Satisfied);
+
+    source.push_str("let v128 = !v127; require v128; }");
+    let error = compile_source(&source).expect_err("depth 128 exceeds the limit");
+    assert_eq!(error.code, "MSPEC_LIMIT");
+    assert_eq!(error.span.start, source.rfind('!').unwrap());
 }
 
 #[test]

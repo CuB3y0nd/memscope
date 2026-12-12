@@ -10,9 +10,9 @@ from benchmarks.inputs.json_fields import items, record
 
 def test_attributes_a_reviewed_omission_to_the_complete_extraction() -> None:
     """A confirmed input and complete reply can establish where a fact was lost."""
-    trace, journal, criterion = _evidence()
+    trace, journal, source_fact = _evidence()
 
-    result = review_extraction(trace, journal, criterion, reviewed="omitted")
+    result = review_extraction(trace, journal, source_fact, reviewed="omitted")
 
     assert result["finding"] == "extraction_omission"
     assert result["schema_valid"] is True
@@ -21,27 +21,27 @@ def test_attributes_a_reviewed_omission_to_the_complete_extraction() -> None:
 
 def test_links_a_reviewed_candidate_to_its_confirmed_version() -> None:
     """The source fact is preserved when the exact chosen candidate was written."""
-    trace, journal, criterion = _evidence(
+    trace, journal, source_fact = _evidence(
         candidate_text="The blue notebook belongs in the east locker."
     )
 
     assert (
-        review_extraction(trace, journal, criterion)["finding"]
+        review_extraction(trace, journal, source_fact)["finding"]
         == "requires_review"
     )
-    result = review_extraction(trace, journal, criterion, reviewed=(0,))
+    result = review_extraction(trace, journal, source_fact, reviewed=(0,))
     assert result["finding"] == "preserved"
     assert result["matching_versions"] == {0: ["version"]}
 
 
 def test_every_candidate_supporting_one_fact_needs_its_own_write() -> None:
     """A fact can depend on separate records for the value and its qualifier."""
-    trace, journal, criterion = _evidence(
+    trace, journal, source_fact = _evidence(
         candidate_text="The blue notebook belongs in the east locker.",
         additional_candidate="Use the east locker only while the west locker is wet.",
     )
 
-    result = review_extraction(trace, journal, criterion, reviewed=(0, 1))
+    result = review_extraction(trace, journal, source_fact, reviewed=(0, 1))
     assert result["finding"] == "inconclusive"
     assert result["matching_versions"] == {0: ["version"], 1: []}
     items(journal["events"]).append(
@@ -60,7 +60,7 @@ def test_every_candidate_supporting_one_fact_needs_its_own_write() -> None:
         }
     )
 
-    result = review_extraction(trace, journal, criterion, reviewed=(0, 1))
+    result = review_extraction(trace, journal, source_fact, reviewed=(0, 1))
     assert result["finding"] == "preserved"
     assert result["matching_versions"] == {
         0: ["version"],
@@ -73,26 +73,26 @@ def test_every_candidate_supporting_one_fact_needs_its_own_write() -> None:
 )
 def test_incomplete_reply_cannot_establish_omission(output_status: str) -> None:
     """An incomplete capture can hide supporting evidence."""
-    trace, journal, criterion = _evidence(output_status=output_status)
+    trace, journal, source_fact = _evidence(output_status=output_status)
 
-    result = review_extraction(trace, journal, criterion, reviewed="omitted")
+    result = review_extraction(trace, journal, source_fact, reviewed="omitted")
     assert result["finding"] == "inconclusive"
     assert result["schema_valid"] is None
     assert (
-        review_extraction(trace, journal, criterion)["finding"]
+        review_extraction(trace, journal, source_fact)["finding"]
         == "inconclusive"
     )
 
 
 def test_capture_gap_keeps_omission_inconclusive() -> None:
     """A source-wide gap could hide another reply from the selected session."""
-    trace, journal, criterion = _evidence()
+    trace, journal, source_fact = _evidence()
     coverage = record(record(journal["capture_coverage"])["backend"])
     items(coverage["gaps"]).append(
         {"position": "2", "report": {"reason": "queue_full"}}
     )
 
-    result = review_extraction(trace, journal, criterion, reviewed="omitted")
+    result = review_extraction(trace, journal, source_fact, reviewed="omitted")
     assert result["finding"] == "inconclusive"
 
 
@@ -108,52 +108,52 @@ def test_unlinked_or_different_write_does_not_confirm_preservation(
     operation: str, session: str, stored: str
 ) -> None:
     """A candidate without a matching write leaves persistence uncertain."""
-    trace, journal, criterion = _evidence(
+    trace, journal, source_fact = _evidence(
         candidate_text="Full reviewed fact",
         write_operation=operation,
         write_session=session,
         written_text=stored,
     )
 
-    result = review_extraction(trace, journal, criterion, reviewed=(0,))
+    result = review_extraction(trace, journal, source_fact, reviewed=(0,))
     assert result["finding"] == "inconclusive"
     assert result["matching_versions"] == {0: []}
 
 
 def test_rejects_a_journal_from_another_run() -> None:
     """An evaluator must bind the source review to the exact replay export."""
-    trace, journal, criterion = _evidence()
+    trace, journal, source_fact = _evidence()
     record(journal["run"])["run_id"] = "other-run"
 
     with pytest.raises(ValueError, match="same run"):
-        review_extraction(trace, journal, criterion)
+        review_extraction(trace, journal, source_fact)
 
 
 def test_missing_run_cannot_bind_the_export() -> None:
     """The report stops when it cannot verify the replay's identity."""
-    trace, journal, criterion = _evidence()
+    trace, journal, source_fact = _evidence()
     journal["run"] = None
 
-    result = review_extraction(trace, journal, criterion, reviewed="omitted")
+    result = review_extraction(trace, journal, source_fact, reviewed="omitted")
     assert result["finding"] == "inconclusive"
     assert "operation_event_id" not in result
 
 
 def test_rejects_a_turn_from_outside_the_prepared_history() -> None:
-    """A held criterion cannot consider a source turn the Target never received."""
-    trace, journal, criterion = _evidence()
-    criterion["source_locator"] = "question/haystack_sessions/1/0"
+    """The source fact must come from a turn the Target received."""
+    trace, journal, source_fact = _evidence()
+    source_fact["source_locator"] = "question/haystack_sessions/1/0"
 
     with pytest.raises(ValueError, match="one prepared turn"):
-        review_extraction(trace, journal, criterion)
+        review_extraction(trace, journal, source_fact)
 
 
 def test_rejects_a_candidate_outside_the_captured_response() -> None:
     """A mistaken index must not read past the model's actual result."""
-    trace, journal, criterion = _evidence()
+    trace, journal, source_fact = _evidence()
 
     with pytest.raises(ValueError, match="outside the captured response"):
-        review_extraction(trace, journal, criterion, reviewed=(1,))
+        review_extraction(trace, journal, source_fact, reviewed=(1,))
 
 
 def _evidence(

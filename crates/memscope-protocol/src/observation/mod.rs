@@ -4,12 +4,15 @@ mod authentication;
 mod business_time;
 mod native_write;
 mod operation;
+mod types;
 
 pub use authentication::{PrincipalRef, TaskAuthentication};
 pub use business_time::{BusinessTime, BusinessTimeBasis, BusinessTimeFields, RequestContext};
 pub use native_write::{NativeWrite, PreviousWrite};
 pub use operation::{CapturedText, ExtractionInputs};
 pub use operation::{OperationInputs, OperationName, OperationStatus};
+pub use types::{OBSERVATION_EVENT_KINDS, OBSERVATION_TYPES_VERSION};
+pub use types::{ObservationField, ObservationType, observation_enum_members};
 
 use serde::{Deserialize, Serialize};
 

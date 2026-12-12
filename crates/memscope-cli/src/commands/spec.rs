@@ -7,26 +7,63 @@ use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use memscope_spec::{MAX_SOURCE_BYTES, check_manifest, format_source};
+use memscope_spec::{MAX_SOURCE_BYTES, compile_source, format_source};
 
-/// Print counts of the declarations checked in the local manifest.
+/// Check one regular source file and report only static declarations and dependencies.
 ///
 /// # Errors
-/// Reports file, manifest, compilation, and static binding diagnostics.
-pub(super) fn check(manifest: &Path) -> Result<(), Box<dyn Error>> {
-    let result = check_manifest(manifest)?;
-    println!("Modules checked: {}", result.modules);
-    println!("Rule bindings checked: {}", result.bindings);
-    println!("Schemas checked: {}", result.schemas);
-    println!("Fact tables checked: {}", result.fact_tables);
+///
+/// Rejects non-source paths, invalid UTF-8, oversized input and compile diagnostics.
+pub(super) fn check(file: &Path) -> Result<(), Box<dyn Error>> {
+    if !fs::symlink_metadata(file)?.is_file() || !has_source_extension(file) {
+        return Err(format!("{}: expected one regular .mspec file", file.display()).into());
+    }
+    let source = read_source(file)?;
+    let rules = compile_source(&source).map_err(|error| format!("{}:{error}", file.display()))?;
+    println!("Static check passed. No rules were activated or evaluated.");
+    for rule in rules {
+        println!("{} on {}", rule.name(), rule.subject());
+        if let Some(parameter) = rule.parameter() {
+            println!("  Input: {parameter}: Collection<String>");
+        }
+        for (run, kind) in rule.event_queries() {
+            println!("  Reads {kind} events for {run}");
+        }
+        for primitive in rule.primitives() {
+            println!("  Uses: {primitive}");
+        }
+    }
     Ok(())
+}
+
+/// Read at most one byte beyond the compiler budget so large files fail before parsing.
+fn read_source(path: &Path) -> Result<String, Box<dyn Error>> {
+    let mut bytes = Vec::new();
+    File::open(path)?
+        .take(MAX_SOURCE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_SOURCE_BYTES {
+        return Err(format!(
+            "{}: MSPEC_LIMIT: source exceeds {MAX_SOURCE_BYTES} bytes",
+            path.display()
+        )
+        .into());
+    }
+    String::from_utf8(bytes)
+        .map_err(|_| format!("{}: expected UTF-8 source", path.display()).into())
+}
+
+/// Restrict filesystem discovery and explicit inputs to the same suffix.
+fn has_source_extension(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension == "mspec")
 }
 
 /// Validate selected files or replace their contents with canonical formatting.
 ///
 /// # Errors
 ///
-/// Reports malformed modules, input or output failure, or differences in check mode.
+/// Reports invalid syntax, input or output failure, or differences in check mode.
 pub(super) fn format(paths: &[PathBuf], check: bool) -> Result<(), Box<dyn Error>> {
     let mut files = BTreeSet::new();
     for path in paths {
@@ -37,11 +74,7 @@ pub(super) fn format(paths: &[PathBuf], check: bool) -> Result<(), Box<dyn Error
     }
     let mut changes = Vec::new();
     for path in files {
-        let mut source = String::new();
-        File::open(&path)?
-            .take(MAX_SOURCE_BYTES as u64 + 1)
-            .read_to_string(&mut source)
-            .map_err(|error| format!("{}: {error}", path.display()))?;
+        let source = read_source(&path)?;
         let formatted =
             format_source(&source).map_err(|error| format!("{}:{error}", path.display()))?;
         if formatted != source {
@@ -64,23 +97,13 @@ pub(super) fn format(paths: &[PathBuf], check: bool) -> Result<(), Box<dyn Error
 /// Collect explicit source files and recursively selected directory contents.
 fn collect(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<(), Box<dyn Error>> {
     let metadata = fs::symlink_metadata(path)?;
-    if metadata.is_file()
-        && path
-            .extension()
-            .is_some_and(|extension| extension == "mspec")
-    {
+    if metadata.is_file() && has_source_extension(path) {
         files.insert(path.to_path_buf());
     } else if metadata.is_dir() {
         for entry in fs::read_dir(path)? {
             let entry = entry?;
             let kind = entry.file_type()?;
-            if kind.is_dir()
-                || (kind.is_file()
-                    && entry
-                        .path()
-                        .extension()
-                        .is_some_and(|extension| extension == "mspec"))
-            {
+            if kind.is_dir() || (kind.is_file() && has_source_extension(&entry.path())) {
                 collect(&entry.path(), files)?;
             }
         }
@@ -94,7 +117,7 @@ fn collect(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<(), Box<dyn Err
     Ok(())
 }
 
-/// Replace one formatted module atomically without creating a lasting second copy.
+/// Replace one formatted source file atomically without creating a lasting second copy.
 fn replace(path: &Path, formatted: &str) -> Result<(), Box<dyn Error>> {
     let temporary = path.with_file_name(format!(".memscope-{}.tmp", uuid::Uuid::new_v4()));
     let mut output = OpenOptions::new()

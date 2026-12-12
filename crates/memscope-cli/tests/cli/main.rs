@@ -2,7 +2,7 @@
 
 mod arguments;
 mod formatting;
-mod manifests;
+mod spec;
 
 use std::process::{Command, Output};
 

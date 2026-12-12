@@ -42,7 +42,7 @@ enum Command {
         #[command(subcommand)]
         action: SnapshotAction,
     },
-    /// Work with MemSpec source modules.
+    /// Check and format standalone MemSpec (MSL) source files.
     #[command(arg_required_else_help = true)]
     Spec {
         #[command(subcommand)]
@@ -58,11 +58,11 @@ enum Command {
 
 #[derive(Subcommand)]
 enum SpecAction {
-    /// Check declared modules, rule bindings, schemas and fact tables offline.
+    /// Check one .mspec file offline without saving or activating any rules.
     Check {
-        /// Project manifest containing the declarations to check.
-        #[arg(long, value_name = "FILE")]
-        manifest: PathBuf,
+        /// Standalone MemSpec source.
+        #[arg(value_name = "FILE")]
+        file: PathBuf,
     },
     /// Format canonical MemSpec source in place.
     Fmt {
@@ -133,8 +133,8 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                 },
         } => snapshot::import(&manifest, &artifact_dir),
         Command::Spec {
-            action: SpecAction::Check { manifest },
-        } => spec::check(&manifest),
+            action: SpecAction::Check { file },
+        } => spec::check(&file),
         Command::Spec {
             action: SpecAction::Fmt { check, paths },
         } => spec::format(&paths, check),

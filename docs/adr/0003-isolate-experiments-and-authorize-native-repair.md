@@ -4,6 +4,8 @@ An experiment exercises effects on actual memory, indexes, and business state. R
 
 Verify actual request correlation, startup effects, and before-task state. Freeze business time and tool conditions with the baseline and specific workload. Compare independently assessed behavior and confirmed native effects after each relevant task. The app isolation boundary qualifies trusted application code with untrusted inputs. The Target runs tool-free until a separate Sandbox is qualified to run model-generated Bash. [Sandbox qualification](../runner-isolation.md#qualify-the-sandbox)
 
+Freeze each verification slot's rule, checkpoint, selector, role, and required input data revision before admitting the plan. Use the same data revision across both arms and all repetitions. Bind it independently to each actual subject. Each execution needs its own evidence and result. Changing a rule's admission mode cannot waive a required check.
+
 A Candidate Patch is immutable data for exact native replacement or removal, with creation available only after scope, absence, obligation, exact semantics, and commit handling are qualified. Qualify each native operation and environment. Keep Analyst proposals, semantic evaluation, Runner execution, and approval in distinct authority scopes. System admission remains in Core. [MemSpec ADR](0006-adopt-memspec-for-independent-checks.md)
 
 Apply only the original validated plan to an independently authorized quiescent demo Target through its native entry point. Recheck live preconditions and approval at that boundary. Stop remaining writes on partial or unknown outcome and require reconciliation before retry. A Finding resolves after fresh state and, where required, independently checked actual behavior.

@@ -3,6 +3,11 @@ import { z } from "zod";
 import runObservations from "../../../tests/contracts/run-observations.json" with { type: "json" };
 import { eventFixture, execution, inspector, signIn, url } from "./workbench";
 
+test.afterEach(async ({ page }) => {
+  // A refresh can still be reading the event after the Inspector closes.
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 test("loads a captured attachment only on demand and never treats the text as markup", async ({
   page,
 }) => {

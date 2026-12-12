@@ -6,7 +6,7 @@ Install the local package with `uv add --editable PATH_TO_MEMSCOPE/python/sdk`. 
 
 ## Connect the SDK
 
-Save the deployment-provided configuration as `memscope-sdk.toml` in the application's working directory, or set `MEMSCOPE_CONFIG` to its location. Use the registered Target and source IDs. Set the separately issued ingest tokens in the named environment variables. Treat the file as connection and scope metadata. The rule manifest `memscope.toml` has a separate purpose. [Register capture sources](../../docs/journal-contract.md#register-capture-sources)
+Save the deployment-provided configuration as `memscope-sdk.toml` in the application's working directory, or set `MEMSCOPE_CONFIG` to its location. Use the registered Target and source IDs. Set the separately issued ingest tokens in the named environment variables. Treat the file as connection and scope metadata. Keep rule source, independent inputs and approvals outside the Target. Capture works without any installed rules. [Register capture sources](../../docs/journal-contract.md#register-capture-sources)
 
 If the application changes into a workspace it doesn't control, set `MEMSCOPE_CONFIG` to the absolute path supplied by the deployment before initializing the SDK.
 

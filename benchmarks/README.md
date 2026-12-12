@@ -74,18 +74,18 @@ Before the replay, record the selected task, original turns, required facts and 
 2. Check what native recall returned and what each actual model request included. Use a verified invocation for a decision-specific obligation. Keep uncertainty when the relevant call or input is unavailable.
 3. Assess the terminal task output against the independently held reference. Record the method, version, and uncertainty.
 
-Assign a scoped outcome from actual evidence and independently established expectations. Record answer assessment separately. Use reusable MemSpec bindings and independent facts for formal evaluation. A native recall result, the model's context, and the final answer establish different observations. File confirmed faults by category in the ignored local case index. Keep controlled CRUD, scope, retry, and deletion tests separate from natural workload statistics. [Case classification](../docs/benchmark-evaluation.md#classify-the-recorded-result) · [Case index and categories](../docs/benchmark-evaluation.md#record-a-reviewed-case)
+Assign a scoped outcome from actual evidence and independently established expectations. Record answer assessment separately. A native recall result, the model's context, and the final answer establish different observations. File confirmed faults by category in the ignored local case index. Keep controlled CRUD, scope, retry, and deletion tests separate from natural workload statistics. [Case classification](../docs/benchmark-evaluation.md#classify-the-recorded-result) · [Case index and categories](../docs/benchmark-evaluation.md#record-a-reviewed-case) · [Formal evaluation](#prepare-formal-evaluation)
 
 ### Review extraction evidence
 
-Before running a pinned task, use the original dataset to write one private criterion containing `source_locator` and `fact`. The locator identifies the original turn. Include any speaker, time, or condition needed for the fact to be correct. Keep the criterion with the evaluator's files.
+Before running a pinned task, save one source fact from the original dataset in a private JSON file. Set `source_locator` to the original turn's locator. In `fact`, include any speaker, time, or condition needed for the fact to be correct. Keep the file with the evaluator.
 
 Save the replay trace and the Journal export from the same run. Run the review on the evaluator side with a private output location. [Save the trace and Journal export](../examples/reference-agent/README.md#verify-a-saved-trace)
 
 ```sh
 umask 077
 uv run --no-project --no-env-file python -m benchmarks.evaluators.extraction_review \
-  TRACE_JSON JOURNAL_JSON CRITERION_JSON > REVIEW_JSON
+  TRACE_JSON JOURNAL_JSON SOURCE_FACT_JSON > REVIEW_JSON
 ```
 
 Read `new_messages`, `response`, and `confirmed_writes` in the report. If you can verify the entire fact in the new messages, submit the corresponding review decision by rerunning the command with one of these options.
@@ -97,12 +97,12 @@ Incomplete evidence or a candidate without a matching write leaves the finding i
 
 ### Follow a reviewed fact through recall
 
-Use the same private criterion, replay trace, Journal export, and candidate IDs as in the extraction review. Supply a direct Reference Target replay with qualified recall capture. The review reads saved evidence and adds no calls to the Target.
+Use the same private source fact, replay trace, Journal export, and candidate IDs as in the extraction review. Supply a direct Reference Target replay with qualified recall capture. The review reads saved evidence and adds no calls to the Target.
 
 ```sh
 umask 077
 uv run --no-project --no-env-file python -m benchmarks.evaluators.recall_review \
-  TRACE_JSON JOURNAL_JSON CRITERION_JSON --candidate 0 --candidate 1 > REVIEW_JSON
+  TRACE_JSON JOURNAL_JSON SOURCE_FACT_JSON --candidate 0 --candidate 1 > REVIEW_JSON
 ```
 
 The report maps each candidate to its confirmed versions and the zero-based positions that returned them. It records the submitted position after the serialized memory field, original context event, and verified recall reference agree. Repeated hits retain their distinct positions.
@@ -132,6 +132,6 @@ Freeze a separate development cohort before evaluating a model change. Keep inde
 
 ## Prepare formal evaluation
 
-Use tracked manifests or permitted source selectors to reproduce workloads. Keep frozen formal cases separate from development and demos. Formal evaluation uses the approved MemSpec rule binding and independent facts for each declared subject, along with evidence from the actual Journal, native snapshot or Runner execution. Reserve hidden gold labels and results for independent scoring after plans are frozen. [Evaluation plan and sample floors](../docs/benchmark-evaluation.md#freeze-and-evaluate-two-sets) · [MemSpec](../docs/memspec.md)
+Use tracked manifests or permitted source selectors to reproduce workloads. Keep frozen formal cases separate from development and demos. Reuse approved MemSpec rule bindings across cases. Select each actual subject from Journal observations, a qualified native snapshot or Runner evidence. Bind any required independent inputs to that subject using their approved versions. Reserve hidden gold labels and results for independent scoring after plans are frozen. [Evaluation plan and sample floors](../docs/benchmark-evaluation.md#freeze-and-evaluate-two-sets) · [MemSpec](../docs/memspec.md)
 
 Use the original MemTraceBench graph preflight for offline trace qualification. Those mappings describe its original execution only. Qualify the limited feedback protocol before formal execution. Each independent arm starts from the same immutable baseline and keeps its own evolving state across rounds. [Original graph preflight](../docs/benchmark-evaluation.md#verify-one-original-mem0-graph) · [Runner architecture](../docs/architecture.md#validate-and-apply-a-repair)

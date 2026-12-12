@@ -117,23 +117,23 @@ def _submitted_position(
 def review_recall(
     trace: dict[str, object],
     journal: dict[str, object],
-    criterion: dict[str, object],
+    source_fact: dict[str, object],
     *,
     candidates: tuple[int, ...],
 ) -> dict[str, object]:
     """Follow the exact candidate versions from extraction to a model request.
 
-    Supply the same replay export and held source criterion used for extraction
+    Supply the same replay export and held source fact used for extraction
     review. Candidate IDs identify the records that jointly support the fact.
     The result reports only the paths of these versions in a direct reference
     replay with one native retrieval and one submitted memory fragment.
 
     Raises:
-        KeyError: A required export or criterion field is missing.
+        KeyError: A required field is missing from the export or source fact.
         ValueError: The inputs disagree or a candidate ID is invalid.
     """
     extraction = review_extraction(
-        trace, journal, criterion, reviewed=candidates
+        trace, journal, source_fact, reviewed=candidates
     )
     output: dict[str, object] = {
         "fact": extraction["fact"],
@@ -242,7 +242,7 @@ def main() -> None:
         "journal", type=Path, help="Journal export for the replay."
     )
     parser.add_argument(
-        "criterion", type=Path, help="Held source locator and fact."
+        "source_fact", type=Path, help="Held source locator and fact."
     )
     parser.add_argument(
         "--candidate",
@@ -253,12 +253,12 @@ def main() -> None:
     )
     args = parser.parse_args()
     try:
-        trace, journal, criterion = (
+        trace, journal, source_fact = (
             record(json.loads(path.read_text(encoding="utf-8")))
-            for path in (args.trace, args.journal, args.criterion)
+            for path in (args.trace, args.journal, args.source_fact)
         )
         result = review_recall(
-            trace, journal, criterion, candidates=tuple(args.candidate)
+            trace, journal, source_fact, candidates=tuple(args.candidate)
         )
     except (KeyError, OSError, ValueError) as error:
         parser.exit(1, f"Recall review failed: {error}\n")
