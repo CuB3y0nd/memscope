@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import subprocess
 import time
 import uuid
 from collections.abc import Iterator
@@ -95,7 +96,13 @@ def _vector_store(
         container = created.stdout.decode().strip()
         if not CONTAINER_ID.fullmatch(container):
             raise RuntimeError("Docker did not return a Qdrant container ID")
-        _docker(["start", container], timeout=_NATIVE_TIMEOUT)
+        try:
+            _docker(["start", container], timeout=_NATIVE_TIMEOUT)
+        except subprocess.CalledProcessError as error:
+            diagnostic = error.stderr.decode(errors="replace").strip()
+            raise RuntimeError(
+                f"Unable to start the disposable Qdrant instance: {diagnostic}"
+            ) from error
         try:
             if confined:
                 yield container, None
