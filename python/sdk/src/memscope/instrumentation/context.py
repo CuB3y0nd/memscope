@@ -9,6 +9,7 @@ from memscope.capture.evidence.types import RecallSlot
 from memscope.capture.task import SubmittedMemory
 
 _LIMIT = 8
+_ROLE_BYTES = 64
 _FRAGMENT_BYTES = 4 * 1024
 
 
@@ -99,7 +100,7 @@ class ContextHint:
             if fragment is not None and sources and type(messages) is list:
                 message = messages[index]
                 role = message.get("role")
-                if type(role) is str and bounded_text(role, 64):
+                if type(role) is str and bounded_text(role, _ROLE_BYTES):
                     insertions.append(
                         _Insertion(
                             message, role, index, span, fragment, sources

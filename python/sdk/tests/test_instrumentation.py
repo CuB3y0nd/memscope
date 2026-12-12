@@ -377,6 +377,8 @@ def test_recall_preserves_the_native_order_without_inferred_versions(
         "edit_after",
         "replace_message",
         "change_role",
+        "role_at_limit",
+        "role_over_limit",
         "edit_in_transport",
     ],
 )
@@ -420,7 +422,11 @@ def test_context_origin_requires_the_original_native_slot(
             if change == "reorder_before":
                 hits.reverse()
             fragment = f"Summary of {hits[0]['memory']}"
-            messages = [{"role": "user", "content": fragment}]
+            role = {
+                "role_at_limit": "é" * 32,
+                "role_over_limit": "é" * 32 + "x",
+            }.get(change, "user")
+            messages = [{"role": role, "content": fragment}]
             origin: Origin = {
                 "message_index": 0,
                 "span": (0, len(fragment)),
@@ -457,7 +463,7 @@ def test_context_origin_requires_the_original_native_slot(
     assert len(requests) == 1
     actual = cast("dict[str, str]", context["request"])
     assert json.loads(actual["text"]) == requests[0]
-    if change in {"unchanged", "edit_in_transport"}:
+    if change in {"unchanged", "edit_in_transport", "role_at_limit"}:
         assert context["memories"] == [
             {
                 "injected": {"status": "available", "text": fragment},
@@ -545,7 +551,14 @@ def test_lazy_proxy_is_never_introspected(
 
     sdk, events = recorded
 
-    class Proxy:
+    accesses: list[str] = []
+
+    class LazyType(type):
+        def __getattribute__(self, name: str) -> object:
+            accesses.append(name)
+            raise asyncio.CancelledError(name)
+
+    class Proxy(metaclass=LazyType):
         def __getattribute__(self, name: str) -> object:
             raise RuntimeError(name)
 
@@ -561,6 +574,7 @@ def test_lazy_proxy_is_never_introspected(
 
     assert handle() is value
     assert asyncio.run(query()) is value
+    assert accesses == []
     sdk.finish()
     assert [
         cast("dict[str, object]", e["payload"]).get("outcome")

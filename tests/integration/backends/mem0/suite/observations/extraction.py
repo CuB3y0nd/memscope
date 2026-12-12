@@ -125,7 +125,9 @@ def probe_extraction(
                         "responses": [],
                     }
                     batches.append(evidence)
-                    with observe_extraction_responses(store) as responses:
+                    with observe_extraction_responses(
+                        store, include_request=True
+                    ) as responses:
                         try:
                             evidence["native_results"] = ingest(store, request)
                         finally:
@@ -133,12 +135,13 @@ def probe_extraction(
                                 {
                                     "content": response.content,
                                     **response.summary(),
+                                    **_compare_frame(frame, response),
                                 }
                                 for response in responses
                             ]
         finally:
             drained = captured.drained
-            matched = _link_writes(batches, captured)
+            matched, unassigned = _link_writes(batches, captured)
             for gap in captured.gaps:
                 dropped += (
                     int(text(gap["last_sequence"]))
@@ -158,6 +161,8 @@ def probe_extraction(
                     "response_counts_match": response_counts_match,
                     "expected_batches": len(frames),
                     "operations_matched": matched,
+                    "unassigned_writes": unassigned,
+                    "prior_message_dates_qualified": False,
                     "batches": batches,
                 },
                 output,
@@ -166,13 +171,25 @@ def probe_extraction(
             output.write("\n")
     if not drained or dropped or not matched:
         raise ValueError("Native write observation coverage is incomplete")
+    for batch in batches:
+        for item in items(batch["responses"]):
+            response_details = record(item)
+            if response_details["messages_match"] is not True or (
+                batch["reference_date"] is not None
+                and response_details["dates_match"] is not True
+            ):
+                raise ValueError(
+                    "Native extraction input does not match the application batch"
+                )
     if not response_counts_match:
         raise ValueError(
             "Expected one Mem0 extraction response per application batch"
         )
 
 
-def _link_writes(batches: list[dict[str, object]], captured: Captured) -> bool:
+def _link_writes(
+    batches: list[dict[str, object]], captured: Captured
+) -> tuple[bool, list[dict[str, str]]]:
     """Use one observed extraction per sequential add, never a session-wide join.
 
     Multiple batches may reuse both session and native record. Preserve repeated
@@ -194,16 +211,59 @@ def _link_writes(batches: list[dict[str, object]], captured: Captured) -> bool:
                     "text": text(payload["text"]),
                 }
             )
-    if (
-        len(calls) != len(batches)
-        or len(set(calls)) != len(calls)
-        or not all(
+    matched = (
+        len(calls) == len(batches)
+        and len(set(calls)) == len(calls)
+        and all(
             batch["session_id"] == session
             for batch, (session, _) in zip(batches, calls, strict=True)
         )
-    ):
-        return False
-    for batch, key in zip(batches, calls, strict=True):
-        batch["operation_id"] = key[1]
-        batch["confirmed_writes"] = writes.pop(key, [])
-    return not writes
+    )
+    if matched:
+        for batch, key in zip(batches, calls, strict=True):
+            batch["operation_id"] = key[1]
+            batch["confirmed_writes"] = writes.pop(key, [])
+    return matched and not writes, [
+        {"session_id": session, "operation_id": call, **entry}
+        for (session, call), entries in writes.items()
+        for entry in entries
+    ]
+
+
+def _compare_frame(
+    frame: dict[str, object], response: ExtractionResponse
+) -> dict[str, bool | None]:
+    """Check the actual provider prompt without inferring dates of older turns."""
+    result: dict[str, bool | None] = {
+        "messages_match": None,
+        "dates_match": None,
+    }
+    if response.request is None:
+        return result
+    try:
+        request = record(json.loads(response.request))
+        prompts = [
+            text(message["content"])
+            for raw in items(request["messages"])
+            if (message := record(raw))["role"] == "user"
+        ]
+        if len(prompts) != 1:
+            return result
+        prompt = prompts[0]
+        start, end = "## New Messages\n", "\n\n## Observation Date\n"
+        if prompt.count(start) != 1 or prompt.count(end) != 1:
+            return result
+        expected = "".join(
+            f"{record(turn)['role']}: {record(turn)['content']}\n"
+            for turn in items(frame["messages"])
+        )
+        observed, _, dates = prompt.partition(start)[2].partition(end)
+        result["messages_match"] = observed == expected
+        if day := frame.get("reference_date"):
+            result["dates_match"] = (
+                dates.partition("\n\n# Output:")[0]
+                == f"{day}\n\n## Current Date\n{day}"
+            )
+    except KeyError, ValueError, RecursionError:
+        return result
+    return result

@@ -304,16 +304,11 @@ class _Boundary:
         policy = scope._evidence
         if policy is None:
             return
-        # Instance checks may evaluate a proxy's __class__ property. Inspect
-        # the native type only, without touching the application's object.
-        try:
-            lazy = (
-                type(result) is GeneratorType
-                or type(result) is AsyncGeneratorType
-                or issubclass(type(result), Awaitable)
-            )
-        except Exception:
-            lazy = True
+        lazy = (
+            type(result) is GeneratorType
+            or type(result) is AsyncGeneratorType
+            or _has_await_slot(type(result))
+        )
         if lazy:
             # Returning a lazy object does not observe its terminal boundary.
             scope._gap()
@@ -399,3 +394,15 @@ class _Boundary:
             entry.scope._finish(outcome)
         finally:
             self._current.reset(entry.token)
+
+
+def _has_await_slot(cls: type[object]) -> bool:
+    """Inspect native class dictionaries without calling a proxy or metaclass.
+
+    ABC checks and inspect.getattr_static may run custom class attribute
+    handlers. The built-in descriptors bypass those handlers and leave the
+    object and its await protocol untouched.
+    """
+    hierarchy: tuple[type[object], ...] = type.__dict__["__mro__"].__get__(cls)
+    namespace = type.__dict__["__dict__"]
+    return any("__await__" in namespace.__get__(base) for base in hierarchy)

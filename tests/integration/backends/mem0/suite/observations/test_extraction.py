@@ -96,7 +96,11 @@ def test_separates_writes_for_repeated_session_batches(missing: bool) -> None:
             }
         )
     captured = Captured(packets=[{"events": events}])
-    assert extraction._link_writes(batches, captured) is not missing
+    matched, unassigned = extraction._link_writes(batches, captured)
+    assert matched is not missing
+    assert [entry["operation_id"] for entry in unassigned] == (
+        ["first", "second"] if missing else []
+    )
     if missing:
         assert all("confirmed_writes" not in batch for batch in batches)
     else:
@@ -104,3 +108,33 @@ def test_separates_writes_for_repeated_session_batches(missing: bool) -> None:
             assert batch["confirmed_writes"] == [
                 {"native_id": "record", "text": call}
             ]
+
+
+def test_compares_the_submitted_prompt_with_original_batch() -> None:
+    """Reject reordering and stale dates even with the right response count."""
+    messages = [
+        {"role": "user", "content": "a"},
+        {"role": "assistant", "content": "b"},
+    ]
+    prompt = (
+        "## New Messages\nuser: a\nassistant: b\n\n\n## Observation Date\n2025-04-20"
+        "\n\n## Current Date\n2025-04-20\n\n# Output:"
+    )
+    body = json.dumps(
+        {"messages": [{"role": "user", "content": prompt}]}
+    ).encode()
+    response = extraction.ExtractionResponse(200, request=body)
+    frame: dict[str, object] = {
+        "messages": messages,
+        "reference_date": "2025-04-20",
+    }
+    assert extraction._compare_frame(frame, response) == {
+        "messages_match": True,
+        "dates_match": True,
+    }
+    messages.reverse()
+    frame["reference_date"] = "2025-04-21"
+    assert extraction._compare_frame(frame, response) == {
+        "messages_match": False,
+        "dates_match": False,
+    }
