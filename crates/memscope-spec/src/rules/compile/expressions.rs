@@ -81,7 +81,12 @@ impl<'s> Compiler<'_, 's> {
                         ));
                     }
                 };
-                let value = Value::Collection(operation, source, slot, body);
+                let value = Value::Collection {
+                    kind: operation,
+                    source,
+                    slot,
+                    body,
+                };
                 self.node(
                     token,
                     ty,

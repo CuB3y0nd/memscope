@@ -201,7 +201,11 @@ impl<'s> Compiler<'_, 's> {
             Value::Subject => Some(self.compiled.subject.to_owned()),
             Value::Field(_, path) => Some(path.clone()),
             Value::Element(source) => nodes[*source].path.clone(),
-            Value::Collection(super::Collection::Map, _, _, body) => nodes[*body].path.clone(),
+            Value::Collection {
+                kind: super::Collection::Map,
+                body,
+                ..
+            } => nodes[*body].path.clone(),
             Value::Call(_, arguments) => match &ty {
                 Type::Collection(element) => match **element {
                     Type::Field(ObservationType::Event(kind)) => {

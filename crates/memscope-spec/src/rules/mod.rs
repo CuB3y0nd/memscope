@@ -6,11 +6,10 @@ mod signatures;
 mod types;
 
 use std::collections::BTreeSet;
-
 use std::sync::Arc;
 
 pub use compile::compile_source;
-pub use evaluate::{CheckOutcome, Evaluation, EvaluationError, TextSlots};
+pub use evaluate::{CheckOutcome, Evaluation, EvaluationError, EvaluationStep, TextSlots};
 use types::Type;
 
 /// Versions required to interpret a checked file. None grants access to evidence.
@@ -137,7 +136,16 @@ enum Value {
     /// Bound slot of a collection expression.
     Element(usize),
     /// Quantifier or projection with its lexical slot and checked body.
-    Collection(Collection, usize, usize, usize),
+    Collection {
+        /// Reduction or projection to perform.
+        kind: Collection,
+        /// Expression producing the ordered input.
+        source: usize,
+        /// Lexical binding receiving each input.
+        slot: usize,
+        /// Expression evaluated under that binding.
+        body: usize,
+    },
     /// Fixed primitive and argument nodes in signature order.
     Call(&'static str, Vec<usize>),
     /// Negated Boolean node.

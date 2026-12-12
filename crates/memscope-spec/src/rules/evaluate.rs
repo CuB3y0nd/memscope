@@ -5,6 +5,30 @@ use thiserror::Error;
 
 use super::{Binary, Collection, CompiledRule, Node, Value};
 
+/// Shared across one local evaluation, including nested projections.
+const MAX_EVALUATION_STEPS: usize = 10_000;
+
+/// A local decision that explains why evaluation stopped. Node numbers belong
+/// to this particular compiled rule and never grant read access.
+#[derive(Debug, PartialEq)]
+pub enum EvaluationStep {
+    /// Original zero-based input slot that decided an ordered quantifier.
+    Witness {
+        /// The quantifier's lexical binding.
+        binding: usize,
+        /// Original input position, including prior missing values.
+        position: usize,
+        /// Truth of the decisive predicate.
+        value: bool,
+        /// Remaining supplied slots skipped after reaching this decision.
+        skipped: usize,
+    },
+    /// Right operand skipped because the left already determined the result.
+    SkippedOperand(usize),
+    /// No steps remained to evaluate the demanded expression or next slot.
+    BudgetExhausted,
+}
+
 /// Result of applying one compiled rule to its selected observation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CheckOutcome {
@@ -30,6 +54,8 @@ pub struct Evaluation {
     pub evidence: Option<EventRef>,
     /// Number of requirement clauses evaluated in order, including the first false clause.
     pub evaluated_requirements: usize,
+    /// Decisions in evaluation order. A skipped expression has no result.
+    pub steps: Vec<EvaluationStep>,
 }
 
 /// A mismatch between the observation and the selected rule.
@@ -61,7 +87,7 @@ impl CompiledRule {
         self.subject != "TaskResult"
             || self.parameter.is_some()
             || self.nodes.iter().any(|node| match &node.value {
-                Value::Call(name, _) => *name != "content.text",
+                Value::Call(..) => true,
                 Value::Field(_, path) => !matches!(
                     path.as_str(),
                     "TaskResult.payload"
@@ -86,21 +112,9 @@ impl CompiledRule {
     ///
     /// Rejects incompatible subjects and reports a capability gap for checks
     /// that require a resolver. Static acceptance cannot supply missing evidence.
+    /// Supply only independently authorized text slots. Missing input is
+    /// unknown, including when a parameter was declared but not supplied.
     pub fn evaluate(
-        &self,
-        subject: Option<(&str, &Observation)>,
-    ) -> Result<Evaluation, EvaluationError> {
-        self.evaluate_with_input(subject, None)
-    }
-
-    /// Evaluate against already authorized, frozen text slots without resolving
-    /// facts or reading the Journal. The caller owns binding and coverage checks.
-    ///
-    /// # Errors
-    ///
-    /// Returns a capability gap for an unbound required parameter or a primitive
-    /// outside the local evaluator. Rejects incompatible observations.
-    pub fn evaluate_with_input(
         &self,
         subject: Option<(&str, &Observation)>,
         input: Option<TextSlots<'_>>,
@@ -110,6 +124,7 @@ impl CompiledRule {
                 outcome: CheckOutcome::Inconclusive,
                 evidence: None,
                 evaluated_requirements: 0,
+                steps: Vec::new(),
             });
         };
         if self.subject != "TaskResult" {
@@ -125,6 +140,7 @@ impl CompiledRule {
                 event_id: event.event_id.clone(),
             }),
             evaluated_requirements: 0,
+            steps: Vec::new(),
         };
         let mut evaluation = TaskEvaluation {
             outcome,
@@ -132,7 +148,8 @@ impl CompiledRule {
             input,
             nodes: &self.nodes,
             values: vec![None; self.nodes.len()],
-            remaining: 10_000,
+            remaining: MAX_EVALUATION_STEPS,
+            steps: &mut result.steps,
         };
         if let Some(when) = self.when {
             match evaluation.boolean(when)? {
@@ -175,7 +192,9 @@ enum Scalar<'a> {
 
 /// One bounded evaluation of an immutable subject. Memoized expressions belong
 /// to their lexical scope, so separate slots never reuse a previous decision.
-struct TaskEvaluation<'a> {
+struct TaskEvaluation<'a, 'trace> {
+    /// Trace of decisive witnesses and skipped work.
+    steps: &'trace mut Vec<EvaluationStep>,
     /// The actual task event at the selected boundary.
     event: &'a Observation,
     /// The selected subject's termination.
@@ -190,7 +209,20 @@ struct TaskEvaluation<'a> {
     remaining: usize,
 }
 
-impl<'a> TaskEvaluation<'a> {
+impl<'a> TaskEvaluation<'a, '_> {
+    /// Charge the same budget for each newly evaluated expression and each slot.
+    fn charge(&mut self) -> bool {
+        if self.remaining > 0 {
+            self.remaining -= 1;
+            true
+        } else {
+            if self.steps.last() != Some(&EvaluationStep::BudgetExhausted) {
+                self.steps.push(EvaluationStep::BudgetExhausted);
+            }
+            false
+        }
+    }
+
     /// Preserve the distinction between an unsupported operation and unknown evidence.
     fn boolean(&mut self, id: usize) -> Result<Option<bool>, EvaluationError> {
         match self.resolve(id)? {
@@ -206,10 +238,9 @@ impl<'a> TaskEvaluation<'a> {
         if let Some(value) = self.values[id] {
             return Ok(value);
         }
-        if self.remaining == 0 {
+        if !self.charge() {
             return Ok(Scalar::Unknown);
         }
-        self.remaining -= 1;
         let value = match &self.nodes[id].value {
             Value::Boolean(value) => Scalar::Boolean(*value),
             Value::Integer(number) => Scalar::Number(*number),
@@ -234,9 +265,12 @@ impl<'a> TaskEvaluation<'a> {
                 .boolean(*child)?
                 .map_or(Scalar::Unknown, |b| Scalar::Boolean(!b)),
             Value::Binary(operator, left, right) => self.binary(*operator, *left, *right)?,
-            Value::Collection(kind, source, slot, body) if *kind != Collection::Map => {
-                self.quantify(*kind, *source, *slot, *body)?
-            }
+            Value::Collection {
+                kind,
+                source,
+                slot,
+                body,
+            } if *kind != Collection::Map => self.quantify(*kind, *source, *slot, *body)?,
             _ => return Err(EvaluationError::CapabilityGap),
         };
         self.values[id] = Some(value);
@@ -254,6 +288,7 @@ impl<'a> TaskEvaluation<'a> {
             let decisive = op == Binary::Or;
             let first = self.boolean(left)?;
             if first == Some(decisive) {
+                self.steps.push(EvaluationStep::SkippedOperand(right));
                 return Ok(Scalar::Boolean(decisive));
             }
             let second = self.boolean(right)?;
@@ -289,25 +324,39 @@ impl<'a> TaskEvaluation<'a> {
         slot: usize,
         body: usize,
     ) -> Result<Scalar<'a>, EvaluationError> {
-        let input = self.input.ok_or(EvaluationError::CapabilityGap)?;
         let mut base = source;
-        while let Value::Collection(Collection::Map, inner, _, _) = self.nodes[base].value {
+        while let Value::Collection {
+            kind: Collection::Map,
+            source: inner,
+            ..
+        } = self.nodes[base].value
+        {
             base = inner;
         }
         if !matches!(self.nodes[base].value, Value::Parameter) {
             return Err(EvaluationError::CapabilityGap);
         }
+        let Some(input) = self.input else {
+            return Ok(Scalar::Unknown);
+        };
         let decisive = kind == Collection::Exists;
         let mut unknown = !input.complete;
-        for item in input.items {
-            if self.remaining == 0 {
+        for (position, item) in input.items.iter().enumerate() {
+            if !self.charge() {
                 return Ok(Scalar::Unknown);
             }
-            self.remaining -= 1;
             let value = self.project(source, item.map_or(Scalar::Unknown, Scalar::Text))?;
             self.bind(slot, body, value);
             match self.boolean(body)? {
-                Some(value) if value == decisive => return Ok(Scalar::Boolean(decisive)),
+                Some(value) if value == decisive => {
+                    self.steps.push(EvaluationStep::Witness {
+                        binding: slot,
+                        position,
+                        value,
+                        skipped: input.items.len() - position - 1,
+                    });
+                    return Ok(Scalar::Boolean(decisive));
+                }
                 None => unknown = true,
                 _ => {}
             }
@@ -321,7 +370,13 @@ impl<'a> TaskEvaluation<'a> {
 
     /// Materialize only the projected slot needed by the current quantifier.
     fn project(&mut self, source: usize, value: Scalar<'a>) -> Result<Scalar<'a>, EvaluationError> {
-        if let Value::Collection(Collection::Map, inner, slot, body) = self.nodes[source].value {
+        if let Value::Collection {
+            kind: Collection::Map,
+            source: inner,
+            slot,
+            body,
+        } = self.nodes[source].value
+        {
             let mapped = self.project(inner, value)?;
             self.bind(slot, body, mapped);
             self.resolve(body)
