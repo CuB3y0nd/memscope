@@ -6,4 +6,6 @@ Commit observations, verified state evidence, content ownership, and pending ref
 
 Keep the native head conservative. Verified native ordering or a qualified state observation establishes its scope, with gaps and conflicts represented explicitly. Journal positions order committed evidence for paging and background processing. Preserve original session time, observed creation and modification time, native occurrence time, capture and receipt time, and independently effective business time as different values. The analysis can use source session time as replay context when the Target supports it.
 
+Journal positions bound observations. Independent input and historical permission records can change at the same Journal position. Preserve their exact revisions with each check. Keep their approval and source evidence under the same ownership and retention contract as rule source, observations, and results.
+
 Tie content access to the authorized parent and actual field. Retention can end access to content while permitted reference structure remains. Reapply current revocation and deletion constraints during backup restoration and use a fresh restore generation for continuations. Keep executable native baselines separate from observed state snapshots. [Experiments and repair ADR](0003-isolate-experiments-and-authorize-native-repair.md)

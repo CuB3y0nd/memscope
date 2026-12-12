@@ -146,7 +146,7 @@ The availability of evidence for a declared source, run, time range, category, o
 
 **Knowledge Boundary**
 
-The committed **Memory Journal** position that bounds which records could be used to answer a query or evaluate a check.
+The committed **Memory Journal** position that bounds the observations available to a query or check. A reproducible check also fixes the independent input and permission revisions available at evaluation.
 
 **Projection Boundary**
 
@@ -162,7 +162,7 @@ The evidenced reference time actually used in an application operation. Preserve
 
 **Effective Time**
 
-The time or interval for which a fact, rule, or grant applies under an independent **Memory Specification**.
+The time or interval for which an independent fact, rule, or grant applies.
 
 **Source Session Time**
 
@@ -176,17 +176,45 @@ Whether a historical **Check Result** or **Experiment Result** still supports a 
 
 Whether the evidence supporting a result is still available for an authorized investigation.
 
-**Memory Specification** (MemSpec)
+**MemSpec** (Memory Specification Language, MSL)
 
-The approved, executable business correctness contract for actual observed subjects. It combines versioned **Rule Bindings** and authorized **Independent Facts** with their scopes and effective times.
+The declarative language for independent checks on actual observations. A [`.mspec` file](docs/memspec.md) defines rules and criteria. Each rule names one observation type and can declare one independent `Collection<String>` parameter.
+
+**Criterion**
+
+A named statement in the same MemSpec file that defines what an independent semantic evaluation must judge. Its wording belongs to the approved source.
 
 **Rule Binding**
 
-The approved application of a MemSpec rule to a real subject selection, independent inputs, and evaluation boundary in a specific scope.
+The application of one rule declaration to a Target, scope, and subject selector, with its authority, severity, evidence requirements, and admission mode. A `RuleRef` identifies an immutable approved binding revision.
+
+**Check Subject**
+
+The actual event identified by an `EventRef` for a check. A **State Snapshot** uses the anchor event of the registered manifest across all batches.
+
+**Selected**
+
+The default **Rule Binding** mode. Only explicitly authorized selections and planned verification slots register checks. An unselected event has no outcome.
+
+**Continuous**
+
+The **Rule Binding** mode that registers every matching event committed within the approved scope after activation and through the end of that revision. Registration can precede evaluation.
 
 **Independent Fact**
 
-A versioned fact with an approved source, scope, and validity period. It is established independently of the **Target** observations or **Analyst** claims under evaluation.
+A fact with verified provenance, scope, and applicable time, established independently of the **Target** behavior or **Analyst** claim under evaluation.
+
+**Rule Input Data**
+
+The approved, named string collection for a rule parameter, with its independent sources and approval. A `RuleInputDataRef` fixes the data revision before execution.
+
+**Rule Input**
+
+The verified association of one **Rule Input Data** revision with an approved `RuleRef` and actual `EventRef`. A `RuleInputRef` identifies this association and its revision. Missing input leaves the value unknown.
+
+**Historical Read Permission**
+
+An independently approved decision to allow or deny a business principal's read of a specific **Memory Key** during a stated validity interval. Current access to evidence in MemScope requires separate authorization.
 
 **State Snapshot**
 
@@ -198,7 +226,7 @@ An assessment using separately held criteria, fixed evidence, a recorded method 
 
 **Check Result**
 
-A fixed assessment of a real subject under a particular **Rule Binding** with its actual evidence and **Coverage**. Its outcome is Satisfied, Violated, Inconclusive, or Not Applicable.
+A revision of the assessment for one **Rule Binding** and **Check Subject**, with its actual inputs, evidence, and **Coverage**. Its outcome is `Satisfied`, `Violated`, `Inconclusive`, or `NotApplicable`. `Pending` describes unfinished work.
 
 **Memory Assessment**
 
@@ -240,7 +268,7 @@ A separately qualified computing environment for untrusted tool programs, scoped
 
 **Verification Slot**
 
-A predefined rule, subject, and checkpoint for assessing native state, task behavior, or safety within an **Experiment**.
+An approved rule revision, subject selector, checkpoint, role, and any required **Rule Input Data** revision for assessing native state, task behavior, or safety within an **Experiment**. Each execution must establish its own actual subjects.
 
 **Experiment Result**
 
@@ -270,7 +298,7 @@ The shared view that resolves an authorized exact reference and shows its suppor
 
 **Setup**
 
-The Workbench surface for actual connection evidence, approved rules, and runtime capabilities and limits.
+The Workbench surface for connection evidence, rule drafts and bindings, check selection and coverage, and runtime capabilities and limits.
 
 ## Benchmark evaluation
 

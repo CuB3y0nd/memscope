@@ -22,7 +22,7 @@ Follow Google Python Style. Use Google-style docstrings for public interfaces an
 
 Start with an unblocked GitHub issue. Use the roadmap to check which user action and evidence the issue must deliver. Use glossary terms in the change and its tests. [GitHub Issues](https://github.com/CuB3y0nd/memscope/issues) · [Roadmap](docs/roadmap.md) · [Glossary](GLOSSARY.md)
 
-Match new Rust crate names and directories using `memscope-<role>` and inherit the workspace lints. For changes to the Journal or its interfaces, consult the [architecture](docs/architecture.md) and [Journal contract](docs/journal-contract.md). For independent check behavior, use the [MemSpec contract](docs/memspec.md).
+Match new Rust crate names and directories using `memscope-<role>` and inherit the workspace lints. For changes to the Journal or its interfaces, consult the [architecture](docs/architecture.md) and [Journal contract](docs/journal-contract.md). For independent checks, follow the [MemSpec contract](docs/memspec.md). Run `memscope spec check FILE.mspec` and `memscope spec fmt --check FILE.mspec` for each specification. Share Rust analysis and formatting across clients. Keep source checks independent of Core approval and runtime evidence.
 
 Group source files by the responsibility they implement. Keep entry points focused on assembly and keep shared types at the boundary that owns their meaning. Use short, coherent Rust import groups and let `rustfmt` format them.
 
