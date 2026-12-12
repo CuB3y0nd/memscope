@@ -30,7 +30,7 @@ export function Workspace() {
   const navigate = useNavigate({ from: "/workspace" });
   const heading = useRef<HTMLHeadingElement>(null);
   const reference: EvidenceReference | undefined =
-    id && !source && kind === "check"
+    kind === "check" && id
       ? { kind, id }
       : kind === "memory" && id
         ? { kind, id }

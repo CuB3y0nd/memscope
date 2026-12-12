@@ -51,7 +51,11 @@ export function EvidenceLookup() {
     const source = opaqueReference.safeParse(fields.get("source"));
     const needsSource = kind === "event" || kind === "run";
     if (!id.success || (needsSource && !source.success)) {
-      setError("Enter an exact reference and its registered source.");
+      setError(
+        needsSource
+          ? "Enter an exact reference and its registered source."
+          : "Enter an exact reference.",
+      );
       return;
     }
     setError(undefined);
