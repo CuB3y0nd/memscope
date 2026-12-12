@@ -30,13 +30,15 @@ export function Workspace() {
   const navigate = useNavigate({ from: "/workspace" });
   const heading = useRef<HTMLHeadingElement>(null);
   const reference: EvidenceReference | undefined =
-    kind === "memory" && id
+    kind === "check" && id
       ? { kind, id }
-      : kind === "run" && id && source
-        ? { kind, id, source, ...(through === undefined ? {} : { through }) }
-        : kind === "event" && id && source
-          ? { kind, id, source }
-          : undefined;
+      : kind === "memory" && id
+        ? { kind, id }
+        : kind === "run" && id && source
+          ? { kind, id, source, ...(through === undefined ? {} : { through }) }
+          : kind === "event" && id && source
+            ? { kind, id, source }
+            : undefined;
   const { capabilities, deployment } = useSettings();
   const findings = deployment?.findings;
   const experiments = deployment?.experiments;

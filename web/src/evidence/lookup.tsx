@@ -12,7 +12,7 @@ import {
 import { Loading, ReadError, Unknown } from "../ui/status";
 import { EvidenceLink } from "./links";
 
-const referenceKinds = z.enum(["memory", "event", "run"]);
+const referenceKinds = z.enum(["memory", "event", "run", "check"]);
 
 /** Search retained literal text or open a known opaque evidence reference. */
 export function EvidenceLookup() {
@@ -49,8 +49,13 @@ export function EvidenceLookup() {
     const fields = new FormData(event.currentTarget);
     const id = opaqueReference.safeParse(fields.get("reference"));
     const source = opaqueReference.safeParse(fields.get("source"));
-    if (!id.success || (kind !== "memory" && !source.success)) {
-      setError("Enter an exact reference and its registered source.");
+    const needsSource = kind === "event" || kind === "run";
+    if (!id.success || (needsSource && !source.success)) {
+      setError(
+        needsSource
+          ? "Enter an exact reference and its registered source."
+          : "Enter an exact reference.",
+      );
       return;
     }
     setError(undefined);
@@ -60,7 +65,7 @@ export function EvidenceLookup() {
         view: "evidence",
         kind,
         id: id.data,
-        ...(kind !== "memory" && source.success ? { source: source.data } : {}),
+        ...(needsSource && source.success ? { source: source.data } : {}),
       },
     });
   }
@@ -141,9 +146,10 @@ export function EvidenceLookup() {
               <option value="memory">Memory version</option>
               <option value="event">Journal event</option>
               <option value="run">Recorded run</option>
+              <option value="check">Check result</option>
             </select>
           </label>
-          {kind !== "memory" && (
+          {(kind === "event" || kind === "run") && (
             <label className="field">
               <span>Source</span>
               <input

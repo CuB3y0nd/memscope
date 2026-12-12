@@ -96,7 +96,7 @@ export function EventDetail({ event }: { event: Event }) {
           isTool) &&
           run_id && (
             <EvidenceLink reference={capturedRun(source, run_id)}>
-              Open run
+              Open latest run
             </EvidenceLink>
           )}
       </section>

@@ -2,6 +2,7 @@ import { skipToken, useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { readJournal } from "../../journal/client";
+import { checkResult } from "../../journal/evidence/check";
 import { journalEvent } from "../../journal/evidence/event";
 import { version } from "../../journal/evidence/memory";
 import {
@@ -11,6 +12,7 @@ import {
 import { runEvidence } from "../../journal/evidence/run";
 import { captureRole, type CaptureSources } from "../../journal/settings";
 import { Loading, ReadError } from "../../ui/status";
+import { CheckDetail } from "./check-detail";
 import { EventDetail } from "./event-detail";
 import { MemoryDetail } from "./memory-detail";
 import { RunDetail } from "./run-detail";
@@ -19,6 +21,7 @@ const kinds = {
   event: "Journal event",
   memory: "Memory version",
   run: "Recorded run",
+  check: "Check result",
 } as const;
 
 /** Open one immutable reference in a route-backed, shared Inspector. */
@@ -46,6 +49,11 @@ export default function Inspector({
         ? skipToken
         : async ({ signal }) => {
             switch (reference.kind) {
+              case "check":
+                return {
+                  kind: reference.kind,
+                  value: await readJournal(path, checkResult, signal),
+                };
               case "memory":
                 return {
                   kind: reference.kind,
@@ -70,7 +78,10 @@ export default function Inspector({
     reference.kind === "run" ? reference.through : undefined;
   const livePosition =
     selected?.kind === "run" ? selected.value.coverage.through : undefined;
-  const source = selected?.value.source_id;
+  const source =
+    selected?.kind === "check"
+      ? selected.value.subject.source_id
+      : selected?.value.source_id;
   const session =
     selected?.kind === "run"
       ? selected.value.session_id
@@ -177,6 +188,9 @@ export default function Inspector({
                 )}
               </dl>
             </details>
+            {evidence.data.kind === "check" && (
+              <CheckDetail key={path} check={evidence.data.value} />
+            )}
             {evidence.data.kind === "event" && (
               <EventDetail key={path} event={evidence.data.value} />
             )}

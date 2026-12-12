@@ -15,6 +15,7 @@ export const opaqueReference = z
 /** One authorized object that the Workspace Inspector can select. */
 export type EvidenceReference =
   | { kind: "memory"; id: string }
+  | { kind: "check"; id: string }
   | { kind: "event"; source: string; id: string }
   | { kind: "run"; source: string; id: string; through?: string | null };
 
@@ -45,6 +46,7 @@ export function referencePath(
 ): string | undefined {
   const id = encodeURIComponent(reference.id);
   if (reference.kind === "memory") return `memory-versions/${id}`;
+  if (reference.kind === "check") return `checks/${id}`;
   const source = encodeURIComponent(reference.source);
   if (reference.kind === "event") return `events/${source}/${id}`;
   if (reference.through === null) return undefined;
