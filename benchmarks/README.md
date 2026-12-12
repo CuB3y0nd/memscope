@@ -138,11 +138,13 @@ Use the original MemTraceBench graph preflight for offline trace qualification. 
 
 ## Review the meaning of one recalled claim
 
-The private semantic review accepts one independently selected HaluMem answer-evidence proposition and one matching trace and Journal export. Choose the claim, source split, and expected observation boundary before replay. Keep the prepared labels and report in the independent evaluator directory. Do not mount either into the Target, Runner, or Analyst.
+The private semantic review accepts one independently selected HaluMem answer-evidence proposition and one matching trace and Journal export. Choose the claim, source split, and expected observation boundary before replay. The private evaluator reads the pinned original dataset independently and checks the actual history, split, task and cutoff. Keep the original dataset and report out of the Target, Runner, and Analyst.
 
 ```sh
 uv run --no-project --no-env-file python -m benchmarks.evaluators.semantic.recall \
-  "$trace_json" "$journal_json" "$held_labels_json" \
+  "$trace_json" "$journal_json" \
+  --manifest benchmarks/manifests/dev-halumem.json \
+  --dataset benchmarks/data/HaluMem-Medium.jsonl \
   --claim 0 --model gemma4:e4b-it-qat --digest "$installed_model_digest" \
   > "$private_report_json"
 ```

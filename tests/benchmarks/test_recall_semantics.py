@@ -8,6 +8,7 @@ from benchmarks.evaluators.semantic.review import (
     Projection,
     evaluate_projection,
 )
+from benchmarks.inputs.json_fields import items, record
 
 
 def test_semantic_support_accepts_a_positive_witness_on_partial_evidence() -> (
@@ -189,6 +190,7 @@ def _observed_run() -> tuple[dict[str, object], dict[str, object]]:
                 "context",
                 {
                     "kind": "context_use",
+                    "mapping_coverage": "partial",
                     "invocation_id": "provider",
                     "memories": [fragment],
                 },
@@ -212,4 +214,27 @@ def test_supplied_run_cannot_substitute_another_source() -> None:
     trace, journal = _observed_run()
     trace["execution_source_id"] = "another_source"
     with pytest.raises(ValueError, match="same run"):
+        project_recall(trace, journal)
+
+
+def test_incomplete_delivery_prevents_complete_context_claim() -> None:
+    """One fragment and an apparent complete mapping cannot replace delivery."""
+    trace, journal = _observed_run()
+    trace["journal_delivery_confirmed"] = False
+    run = record(journal["run"])
+    record(items(run["contexts"])[0])["mapping_coverage"] = "complete"
+    row = record(items(journal["events"])[-1])
+    record(record(row["observation"])["payload"])["mapping_coverage"] = (
+        "complete"
+    )
+    trace["model_requests"] = [{"context_event_id": "context"}]
+    assert not project_recall(trace, journal)[-1].complete
+
+
+def test_mapping_disagreement_denies_the_context_projection() -> None:
+    """A summary cannot upgrade the immutable event's coverage."""
+    trace, journal = _observed_run()
+    run = record(journal["run"])
+    record(items(run["contexts"])[0])["mapping_coverage"] = "complete"
+    with pytest.raises(ValueError, match="mapping differs"):
         project_recall(trace, journal)

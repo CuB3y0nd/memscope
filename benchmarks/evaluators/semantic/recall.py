@@ -1,12 +1,11 @@
 """Compare one approved public benchmark claim with independently observed recall."""
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
-from uuid import UUID
 
 from benchmarks.evaluators.coverage import has_capture_gap
+from benchmarks.evaluators.semantic.input import load_claim
 from benchmarks.evaluators.semantic.ollama import METHOD_VERSION, OllamaReview
 from benchmarks.evaluators.semantic.review import (
     EvidenceSlot,
@@ -14,6 +13,7 @@ from benchmarks.evaluators.semantic.review import (
     evaluate_projection,
 )
 from benchmarks.inputs.json_fields import items, record, text
+from benchmarks.preparation.manifest import load_manifest
 
 
 def _position(value: object) -> int:
@@ -139,35 +139,42 @@ def _backend_evidence(
 
 
 def _model_memory(
-    run: dict[str, object], rows: tuple[dict[str, object], ...]
+    trace: dict[str, object],
+    journal: dict[str, object],
+    run: dict[str, object],
+    rows: tuple[dict[str, object], ...],
 ) -> Projection:
     """Verify the recorded context and expose its actual memory fragments."""
     projected = tuple(map(record, items(run["contexts"])))
     if len(projected) != 1 or run["contexts_truncated"]:
         return Projection("model_memory", (), False)
     context = projected[0]
-    events = []
+    observed = []
     for row in rows:
         event = record(row["observation"])
+        payload = record(event["payload"])
         if (
             row["source_id"] == run["source_id"]
-            and event["event_id"] == context["event_id"]
             and event.get("run_id") == run["run_id"]
             and event.get("session_id") == run["session_id"]
-            and record(event["payload"])["kind"] == "context_use"
+            and payload["kind"] == "context_use"
         ):
-            events.append(record(event["payload"]))
-    if (
-        len(events) != 1
-        or events[0]["invocation_id"] != context["invocation_id"]
+            observed.append((event["event_id"], payload))
+    if len(observed) != 1:
+        return Projection("model_memory", (), False)
+    event_id, actual = observed[0]
+    if (event_id, actual["invocation_id"]) != (
+        context["event_id"],
+        context["invocation_id"],
     ):
         raise ValueError("Model invocation and Journal projection disagree")
+    if actual["mapping_coverage"] != context["mapping_coverage"]:
+        raise ValueError("Model memory mapping differs from the observed event")
     visible = [
         record(fragment)["injected"] for fragment in items(context["memories"])
     ]
     if visible != [
-        record(fragment)["injected"]
-        for fragment in items(events[0]["memories"])
+        record(fragment)["injected"] for fragment in items(actual["memories"])
     ]:
         raise ValueError(
             "Observed context fragments differ from the Journal projection"
@@ -183,8 +190,21 @@ def _model_memory(
                     text(fragment["text"]),
                 )
             )
-    complete = context["mapping_coverage"] == "complete" and len(slots) == len(
-        visible
+    recorded_requests = tuple(
+        map(record, items(trace.get("model_requests", [])))
+    )
+    complete = (
+        context["mapping_coverage"] == "complete"
+        and len(slots) == len(visible)
+        and len(recorded_requests) == 1
+        and recorded_requests[0].get("context_event_id") == context["event_id"]
+        and trace["journal_delivery_confirmed"] is True
+        and not has_capture_gap(
+            journal,
+            text(run["source_id"]),
+            text(run["session_id"]),
+            run=text(run["run_id"]),
+        )
     )
     return Projection("model_memory", tuple(slots), complete)
 
@@ -196,7 +216,7 @@ def project_recall(
     run, rows = _bound_events(trace, journal)
     return (
         *_backend_evidence(trace, journal, run, rows),
-        _model_memory(run, rows),
+        _model_memory(trace, journal, run, rows),
     )
 
 
@@ -205,11 +225,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
     parser.add_argument("journal", type=Path)
-    parser.add_argument(
-        "labels",
-        type=Path,
-        help="Independent evaluator's prepared labels file.",
-    )
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--dataset", type=Path, required=True)
     parser.add_argument(
         "--claim",
         type=int,
@@ -228,22 +245,13 @@ def main() -> None:
     args = parser.parse_args()
     try:
         trace, journal = (_read(path) for path in (args.trace, args.journal))
-        labels_bytes = args.labels.read_bytes()
-        labels = record(json.loads(labels_bytes))
-        if (
-            UUID(text(trace["task_id"])) != UUID(text(labels["task_id"]))
-            or record(trace["workload"])["source_task_id"]
-            != labels["source_task_id"]
-        ):
-            raise ValueError("Labels do not belong to the selected task")
-        answers = items(labels["answer_evidence"])
-        if not 0 <= args.claim < len(answers):
+        manifest = load_manifest(args.manifest)
+        workload = record(trace["workload"])
+        if trace["task_id"] != workload["task_id"]:
             raise ValueError(
-                "Approved claim is outside the independent evidence labels"
+                "Trusted provenance does not identify the replayed task"
             )
-        claim = text(record(answers[args.claim])["memory_content"])
-        if not claim.strip():
-            raise ValueError("The approved claim is empty")
+        claim = load_claim(manifest, args.dataset, workload, args.claim)
         profile = record(record(trace["runtime"])["profile"])
         target_models = (
             record(profile["answer"]),
@@ -259,11 +267,10 @@ def main() -> None:
         provider = OllamaReview(args.model, args.digest, args.port)
         provider.verify_model()
         results = [
-            evaluate_projection(claim, projection, provider.decide)
+            evaluate_projection(claim.text, projection, provider.decide)
             for projection in project_recall(trace, journal)
         ]
         provider.verify_model()
-        content_digest = hashlib.sha256(labels_bytes).hexdigest()
         print(
             json.dumps(
                 {
@@ -271,10 +278,12 @@ def main() -> None:
                     "method_version": METHOD_VERSION,
                     "model": args.model,
                     "model_digest": args.digest,
-                    "source_task": labels["source_task_id"],
+                    "source_task": claim.source_task,
                     "independent_input": {
-                        "sha256": content_digest,
-                        "path": f"/answer_evidence/{args.claim}/memory_content",
+                        "dataset_sha256": manifest.dataset.digest,
+                        "dataset_revision": manifest.dataset.revision,
+                        "split": manifest.split,
+                        "path": claim.source_pointer,
                     },
                     "through": journal["through"],
                     "reviews": results,

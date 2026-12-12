@@ -29,6 +29,8 @@ The ordinary Python application, unified SDK attachment, tool-free default, and 
 | Analyst | The isolated Codex transport is in Core. The offline preflight proves restricted Journal access and cleanup. A real authenticated model turn, provider egress, hard accounting and durable recovery remain in #9. [Offline runtime](analyst-runtime.md) |
 | External evaluation and release | The structural MemTraceBench graph preflight is evidence for that graph. Original-trace localization, formal cohorts, privacy recovery, non-interference, performance and release claims require their separate acceptance. [Release criteria](roadmap.md#release-criteria) |
 
+The private HaluMem semantic review verifies an independently selected claim against the pinned original data and evaluates actual Journal text with a separate local model. It preserves witness positions and distinguishes prior writes, native recall and observed model memory. Its scoped candidate decisions establish method feasibility. Core binding, persisted results and full before-state verification remain separate. [Reproduce the semantic review](../benchmarks/README.md#review-the-meaning-of-one-recalled-claim)
+
 Run inspection can verify dates, precise instants, and known timezones from exact fields of the current task's captured input. Verification works across application input shapes. Configuration, other operation inputs, and later resolution of an unavailable basis remain open in the observation contract. [Preview business time](journal-contract.md#observation-fields) · [Observation contract](https://github.com/CuB3y0nd/memscope/issues/41)
 
 ## Locked dependencies and roles
