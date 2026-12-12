@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = Path(__file__).resolve().with_name("fixture")
 
 
-def _build(scratch: Path) -> str:
+def build_reference_image(scratch: Path) -> str:
     """Build from the locked Reference Target and return a local image ID."""
     context = scratch / "reference"
     for directory in (
@@ -64,6 +64,13 @@ def _build(scratch: Path) -> str:
     )
     reference = identity.read_text(encoding="utf-8").strip()
     identity.unlink()
+    return reference
+
+
+def _build(scratch: Path) -> str:
+    """Build the direct-answer fixture on the pinned application image."""
+    reference = build_reference_image(scratch)
+    identity = scratch / "image-id"
     subprocess.run(
         [
             "docker",

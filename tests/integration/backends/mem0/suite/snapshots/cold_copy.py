@@ -1,6 +1,6 @@
 """Exercise sealed cold filesystem copies with native Mem0 stores."""
 
-import subprocess
+import argparse
 import time
 import uuid
 from collections.abc import Iterator
@@ -13,6 +13,9 @@ from urllib.request import urlopen
 from memscope_runner.storage import seal_baseline
 from replay.memory.store import Memory, connect_store
 from replay.profile import PROFILE
+from runner.model import build_reference_image
+from runner.restored.launch import run_restored
+from runner.worker import CONTAINER_ID, OWNER_LABEL, _docker, _remove
 
 from benchmarks.inputs.json_fields import text
 from suite.native.queries import search_hits
@@ -25,10 +28,13 @@ _IMAGE = (
 _COLLECTION = "cold_copy_control"
 _SCOPE = "cold-control"
 _MESSAGE_SCOPE = f"user_id={_SCOPE}"
+_HISTORY = "history"
 _SQLITE = "history.sqlite"
 _TEXT = "The office opens at nine."
 _TURN = "Preserve this scoped history."
 _BUDGET = 2 * 1024 * 1024 * 1024
+_QUESTIONS = ("When does the office open?", "What are its opening hours?")
+_NATIVE_TIMEOUT = 35
 
 
 class FixedEmbeddingClient:
@@ -51,64 +57,96 @@ class FixedEmbeddingClient:
         return {"models": [{"name": PROFILE["embedding"]["tag"]}]}
 
 
-def _docker(*args: str) -> str:
-    return subprocess.check_output(
-        ["docker", *args], text=True, timeout=35
-    ).strip()
-
-
 @contextmanager
-def _vector_store(state: Path) -> Iterator[int]:
+def _vector_store(
+    state: Path, *, confined: bool = False
+) -> Iterator[tuple[str, int | None]]:
     """Start and stop one Qdrant with an independent bind-mounted tree."""
     name = f"memscope-cold-check-{uuid.uuid4().hex[:12]}"
     storage = state / "qdrant"
     storage.mkdir(exist_ok=True)
-    _docker(
-        "run",
-        "--detach",
-        "--rm",
-        "--name",
-        name,
-        "--publish",
-        "127.0.0.1::6333",
-        "--env",
-        "QDRANT__TELEMETRY_DISABLED=true",
-        "--env",
-        "QDRANT__STORAGE__WAL__WAL_CAPACITY_MB=1",
-        "--mount",
-        f"type=bind,source={storage},target=/qdrant/storage",
-        _IMAGE,
+    network = (
+        ["--pull", "never", "--network", "none", "--log-driver", "none"]
+        if confined
+        else ["--publish", "127.0.0.1::6333"]
     )
+    owner = f"{OWNER_LABEL}={uuid.uuid4().hex}"
     try:
-        port = int(_docker("port", name, "6333/tcp").rsplit(":", 1)[-1])
-        deadline = time.monotonic() + 20
-        while time.monotonic() < deadline:
-            try:
-                with urlopen(
-                    f"http://127.0.0.1:{port}/readyz", timeout=0.6
-                ) as reply:
-                    if reply.status == 200:
-                        break
-            except OSError:
-                time.sleep(0.10)
-        else:
-            raise RuntimeError("Qdrant did not become ready")
-        yield port
+        created = _docker(
+            [
+                "create",
+                "--label",
+                owner,
+                "--name",
+                name,
+                *network,
+                "--env",
+                "QDRANT__TELEMETRY_DISABLED=true",
+                "--env",
+                "QDRANT__STORAGE__WAL__WAL_CAPACITY_MB=1",
+                "--mount",
+                f"type=bind,source={storage},target=/qdrant/storage",
+                _IMAGE,
+            ],
+            timeout=_NATIVE_TIMEOUT,
+        )
+        container = created.stdout.decode().strip()
+        if not CONTAINER_ID.fullmatch(container):
+            raise RuntimeError("Docker did not return a Qdrant container ID")
+        _docker(["start", container], timeout=_NATIVE_TIMEOUT)
+        try:
+            if confined:
+                yield container, None
+                return
+            port = int(
+                _docker(["port", container, "6333/tcp"])
+                .stdout.decode()
+                .strip()
+                .rsplit(":", 1)[-1]
+            )
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                try:
+                    with urlopen(
+                        f"http://127.0.0.1:{port}/readyz", timeout=0.6
+                    ) as reply:
+                        if reply.status == 200:
+                            break
+                except OSError:
+                    time.sleep(0.10)
+            else:
+                raise RuntimeError("Qdrant did not become ready")
+            yield container, port
+        finally:
+            # Complete writes before taking the cold cut.
+            _docker(["stop", "--time", "10", container])
     finally:
-        _docker("stop", "--time", "10", name)
+        # Create or start can time out after Docker has allocated the attempt.
+        _remove(owner)
 
 
 @contextmanager
 def _memory(state: Path) -> Iterator[Memory]:
+    history = state / _HISTORY
+    history.mkdir(exist_ok=True)
     with (
-        _vector_store(state) as port,
+        _vector_store(state) as (_, port),
         closing(
             connect_store(
-                state / _SQLITE, "http://127.0.0.1:1", port, _COLLECTION
+                history / _SQLITE,
+                "http://127.0.0.1:1",
+                _require_port(port),
+                _COLLECTION,
             )
         ) as store,
     ):
         yield store
+
+
+def _require_port(port: int | None) -> int:
+    if port is None:
+        raise RuntimeError("The native copy control requires a loopback port")
+    return port
 
 
 def _recall(store: Memory) -> list[tuple[str, str]]:
@@ -120,6 +158,9 @@ def _recall(store: Memory) -> list[tuple[str, str]]:
 
 def main() -> None:
     """Restore the same cold Mem0 state twice and compare independent writes."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--application", action="store_true")
+    args = parser.parse_args()
     build = Path("target").resolve()
     build.mkdir(exist_ok=True)
     with (
@@ -128,6 +169,7 @@ def main() -> None:
         patch("mem0.embeddings.ollama.Client", FixedEmbeddingClient),
     ):
         scratch = Path(volume)
+        image = build_reference_image(scratch) if args.application else None
         source = scratch / "source"
         source.mkdir()
         with _memory(source) as store:
@@ -149,6 +191,38 @@ def main() -> None:
             baseline.clone(scratch, byte_limit=_BUDGET) as first,
             baseline.clone(Path(second_volume), byte_limit=_BUDGET) as second,
         ):
+            if image is not None:
+                canary = scratch / "host-file-canary"
+                canary.touch()
+                for restore, questions in (
+                    (first, _QUESTIONS[:1]),
+                    (second, _QUESTIONS),
+                ):
+                    with _vector_store(restore.directory, confined=True) as (
+                        container,
+                        _,
+                    ):
+                        observed = run_restored(
+                            image,
+                            container,
+                            restore.directory / _HISTORY,
+                            _COLLECTION,
+                            _SCOPE,
+                            questions,
+                            canary,
+                        )
+                        assert observed == tuple(
+                            {
+                                "answer": f"{question}\nObserved restored memory: {_TEXT}"
+                            }
+                            for question in questions
+                        )
+                print(
+                    "Ordinary Target qualified on two independent copies "
+                    f"({first.mode}, {second.mode}). "
+                    "One and two ordered task responses matched the actual "
+                    "memory delivered to the controlled provider."
+                )
             arms = (
                 (first, "The office opens at ten."),
                 (second, "The office opens at eight."),

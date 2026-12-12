@@ -18,6 +18,16 @@ The Runner's release qualification starts the approved Reference Target through 
 
 The gateway component checks one bounded, tool-free Ollama call through a private Unix socket. It verifies effective denial, reservation, and cleanup for that isolated control. The complete same-application smoke also requires actual restored memory, scoped embedding and generation, and Journal evidence. [Runner architecture](architecture.md#validate-and-apply-a-repair)
 
+Run the restored application qualification on a Linux Docker host.
+
+```sh
+./scripts/check runner --restored-target
+```
+
+The control seals stopped native Qdrant and SQLite state once. The pinned Reference Target starts through its ordinary `run.py` entry in each of two independent copies. It receives one JSON Lines task in the first copy and two ordered tasks with different questions in the second. The application can reach only its own restored Qdrant and a controlled provider over loopback. Before startup the launch checks that a host-only file and the Docker socket are inaccessible. It also verifies guest identity, read-only root, network interfaces, and effective privileges. The provider returns fixed embeddings and reports the memory text it actually received. Each task must have one embedding call, one answer call, and one complete response with the expected request identity and the question actually sent to the provider. The native control then verifies different writes on both copies and an unchanged origin.
+
+This control qualifies the ordinary entry, native recall, response association, and cleanup in a disposable environment. It uses controlled generation and no Journal credential. The remaining release checks include an approved application and artifact binding, a restricted real model gateway, capture and execution identity in the Journal, ending evidence, and recovery after Worker failure.
+
 Check an execution deadline while the model request is in flight.
 
 ```sh
