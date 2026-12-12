@@ -12,6 +12,7 @@ from transport.http import (
     READ_TOKEN,
     SOURCE_ID,
     WireObject,
+    context_payload,
     request,
 )
 
@@ -28,7 +29,7 @@ def cross_source_origin() -> None:
     recall["payload"]["hits"][0]["mutation_event_id"] = None
     context["run_id"] = str(uuid.uuid4())
     recall["run_id"] = context["run_id"]
-    context["payload"]["retrieval"].update(
+    context["payload"]["memories"][0]["sources"][0].update(
         source_id=SOURCE_ID, event_id=recall["event_id"]
     )
     path = f"runs/{EXECUTION_SOURCE}/{context['run_id']}"
@@ -39,9 +40,16 @@ def cross_source_origin() -> None:
     request(path, 404, token=READ_TOKEN)
     request("events", token=EXECUTION_TOKEN, events=[context])
     request(path, 401, token=EXECUTION_TOKEN)
-    assert request(path, token=READ_TOKEN)["contexts"][0]["retrieval"] is None
+    assert (
+        request(path, token=READ_TOKEN)["contexts"][0]["memories"][0][
+            "sources"
+        ][0]
+        is None
+    )
     request("events", token=INGEST_TOKEN, events=[recall])
-    link = request(path, token=READ_TOKEN)["contexts"][0]["retrieval"]
+    link = request(path, token=READ_TOKEN)["contexts"][0]["memories"][0][
+        "sources"
+    ][0]
     assert link == {
         "source_id": SOURCE_ID,
         "event_id": recall["event_id"],
@@ -72,17 +80,25 @@ def cross_source_origin() -> None:
         claim["event_id"] = str(uuid.uuid4())
         claim["payload"]["invocation_id"] = str(uuid.uuid4())
         hit["event_id"] = str(uuid.uuid4())
-        claim["payload"]["retrieval"]["event_id"] = hit["event_id"]
+        claim["payload"]["memories"][0]["sources"][0]["event_id"] = hit[
+            "event_id"
+        ]
         claim["run_id"] = hit["run_id"] = str(uuid.uuid4())
         if case == "different-task":
             hit["run_id"] = recall["run_id"]
         elif case == "different-session":
             hit["session_id"] = "different-session"
         elif case == "unregistered-source":
-            claim["payload"]["retrieval"]["source_id"] = "other-target"
+            claim["payload"]["memories"][0]["sources"][0]["source_id"] = (
+                "other-target"
+            )
         else:
-            claim["payload"]["retrieval"]["source_id"] = EXECUTION_SOURCE
-            claim["payload"]["retrieval"]["event_id"] = context["event_id"]
+            claim["payload"]["memories"][0]["sources"][0]["source_id"] = (
+                EXECUTION_SOURCE
+            )
+            claim["payload"]["memories"][0]["sources"][0]["event_id"] = context[
+                "event_id"
+            ]
         request("events", token=INGEST_TOKEN, events=[hit])
         if case == "different-session":
             request("events", 409, token=EXECUTION_TOKEN, events=[claim])
@@ -92,7 +108,9 @@ def cross_source_origin() -> None:
             f"runs/{EXECUTION_SOURCE}/{claim['run_id']}",
             token=READ_TOKEN,
         )
-        assert observed["contexts"][0]["retrieval"] is None, case
+        assert observed["contexts"][0]["memories"][0]["sources"][0] is None, (
+            case
+        )
         searches = observed["recalls"]["searches"]
         if case == "different-task":
             assert searches == [], case
@@ -117,7 +135,6 @@ def recall_search_limit() -> None:
         "payload": {
             "kind": "task_result",
             "outcome": "completed",
-            "model": None,
             "output": None,
         },
     }
@@ -155,9 +172,6 @@ def recall_search_limit() -> None:
 
 def model_invocations() -> None:
     """Retain actual request identities, and bound reads without hiding overflow."""
-    template = json.loads(
-        FIXTURE.with_name("run-observations.json").read_text()
-    )["events"][0]
     run_id = str(uuid.uuid4())
     session_id = str(uuid.uuid4())
     events: list[WireObject] = [
@@ -165,12 +179,9 @@ def model_invocations() -> None:
             "event_id": str(uuid.uuid4()),
             "run_id": run_id,
             "session_id": session_id,
-            "payload": {
-                "kind": template["payload"]["kind"],
-                "invocation_id": str(uuid.uuid4()),
-                "fragment": "The submitted fragment is the same on retry.",
-                "retrieval": None,
-            },
+            "payload": context_payload(
+                "The submitted fragment is the same on retry."
+            ),
         }
         for _ in range(9)
     ]
@@ -182,12 +193,6 @@ def model_invocations() -> None:
         400,
         token=EXECUTION_TOKEN,
         events=[{**events[0], "run_id": None}],
-    )
-    request(
-        "events",
-        400,
-        token=EXECUTION_TOKEN,
-        events=[{**events[0], "session_id": None}],
     )
 
     receipts = request("events", token=EXECUTION_TOKEN, events=events)

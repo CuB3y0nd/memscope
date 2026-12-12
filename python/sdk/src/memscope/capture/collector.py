@@ -114,6 +114,8 @@ class Collector:
         run_id: str | None = None,
         authentication: AuthenticationFields | None = None,
         content: dict[str, FrozenContent] | None = None,
+        request_context: dict[str, object] | None = None,
+        event_id: str | None = None,
     ) -> str | None:
         """Queue the observation before any separately tracked content chunks."""
         if getpid() != self._process_id:
@@ -123,7 +125,7 @@ class Collector:
             if self._closing.is_set():
                 return None
             slot = self._stream.allocate(session, run_id)
-        identity = str(uuid.uuid4())
+        identity = event_id if event_id is not None else str(uuid.uuid4())
         try:
             batch = self._encode(
                 identity,
@@ -131,6 +133,7 @@ class Collector:
                 payload,
                 operation_id,
                 authentication,
+                request_context=request_context,
                 manifests=[
                     body.manifest(identity, field)
                     for field, body in content.items()
@@ -171,6 +174,7 @@ class Collector:
         text: str,
         *,
         session_id: str | None = None,
+        run_id: str | None = None,
         created_at: object = None,
         updated_at: object = None,
         operation_id: str | None = None,
@@ -182,6 +186,7 @@ class Collector:
             native_id: Identity assigned by the memory backend.
             text: Exact captured content, at most 8192 UTF-8 bytes.
             session_id: Session associated with the write, when known.
+            run_id: Task propagated at the existing mutation boundary.
             created_at: Backend-reported creation time. A missing or invalid
                 timestamp is omitted.
             updated_at: Backend-reported modification time, with the same
@@ -204,7 +209,7 @@ class Collector:
                 and (session_id is None or not event_id(operation_id))
             )
         ):
-            self.record_gap(session_id=session_id)
+            self.record_gap(session_id=session_id, run_id=run_id)
             return None
         payload: dict[str, object] = {
             "kind": "mutation",
@@ -222,13 +227,16 @@ class Collector:
             payload["native_times"] = times
         if native_write is not None:
             payload["native_write"] = native_write
-        return self.offer(payload, session_id, operation_id=operation_id)
+        return self.offer(
+            payload, session_id, operation_id=operation_id, run_id=run_id
+        )
 
     def record_extraction(
         self,
         *,
         operation_id: str,
         session_id: str,
+        run_id: str | None = None,
         status: OperationStatus,
         inputs: ExtractionInputs,
         output: CapturedText,
@@ -238,6 +246,7 @@ class Collector:
         Args:
             operation_id: UUID assigned to this native extraction.
             session_id: Session whose messages the backend processed.
+            run_id: Task propagated at the existing extraction boundary.
             status: Whether the call returned, failed, or was cancelled.
             inputs: Observed new messages, recent messages, and
                 existing memory passed to the extraction.
@@ -268,7 +277,7 @@ class Collector:
                 )
             )
         ):
-            self.record_gap(session_id=session_id)
+            self.record_gap(session_id=session_id, run_id=run_id)
             return None
         attachments: dict[str, FrozenContent] = {}
         remaining = self._content_budget
@@ -322,17 +331,23 @@ class Collector:
             },
             session_id,
             operation_id=operation_id,
+            run_id=run_id,
             content=attachments,
         )
 
     def record_deletion(
-        self, native_id: str, *, session_id: str | None = None
+        self,
+        native_id: str,
+        *,
+        session_id: str | None = None,
+        run_id: str | None = None,
     ) -> str | None:
         """Capture a confirmed deletion of one native record.
 
         Args:
             native_id: Identity of the record that the backend deleted.
             session_id: Session associated with the deletion, if available.
+            run_id: Task propagated at the existing deletion boundary.
 
         Returns:
             The queued event ID, or None on validation or enqueueing failure.
@@ -341,11 +356,12 @@ class Collector:
         if not bounded_text(native_id, 128) or (
             session_id is not None and not bounded_text(session_id, 128)
         ):
-            self.record_gap(session_id=session_id)
+            self.record_gap(session_id=session_id, run_id=run_id)
             return None
         return self.offer(
             {"kind": "mutation", "change": "delete", "native_id": native_id},
             session_id,
+            run_id=run_id,
         )
 
     def record_recall(
@@ -364,7 +380,6 @@ class Collector:
                 reference only when the adapter observed the association.
             session_id: Session associated with the search, when known.
             run_id: Trusted task UUID when the search belonged to a run.
-                Requires a session ID.
 
         Returns:
             The queued event ID for linking the actual context, or None if the
@@ -373,10 +388,7 @@ class Collector:
         if (
             not bounded_text(query, 4096)
             or (session_id is not None and not bounded_text(session_id, 128))
-            or (
-                run_id is not None
-                and (session_id is None or not event_id(run_id))
-            )
+            or (run_id is not None and not event_id(run_id))
             or (type(hits) is not list and type(hits) is not tuple)
             or len(hits) > 20
         ):
@@ -494,6 +506,7 @@ class Collector:
         authentication: AuthenticationFields | None = None,
         *,
         manifests: list[dict[str, object]] | None = None,
+        request_context: dict[str, object] | None = None,
     ) -> bytes:
         """Serialize a batch once so retries reuse the same evidence identity."""
         event: dict[str, object] = {
@@ -508,6 +521,8 @@ class Collector:
             event["run_id"] = slot.run_id
         if authentication is not None:
             event["authentication"] = authentication
+        if request_context is not None:
+            event["request_context"] = request_context
         batch: dict[str, object] = {"schema_version": 1, "events": [event]}
         if manifests:
             batch["contents"] = manifests

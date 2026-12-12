@@ -42,11 +42,19 @@ The integration that relates actual native memory operations to observed identit
 
 **Execution Hook**
 
-A capture boundary at an existing task, model request, authentication, or business-result operation.
+A capture boundary at an existing task, model request, tool, authentication, or business-result operation.
 
 **Run**
 
 One actual invocation of a **Target** task, linked to the native operations and model requests attributed to it.
+
+**Task Scope**
+
+An application's observed task entry and terminal boundary, with the context that associates its operations with one **Run**.
+
+**Invocation**
+
+An individual model call observed during a **Run**. A run can contain multiple invocations with independent request evidence.
 
 **Session**
 
@@ -112,7 +120,7 @@ The verified source of an injected fragment, expressed through a **Recall Hit**,
 
 **Task Result**
 
-The observed terminal **Target** outcome and captured output or business evidence. A terminal observation can leave asynchronous native changes and their capture pending. A **Check Result** records the independent assessment.
+The observed terminal **Target** outcome and captured output or business evidence from the application's own termination boundary. A terminal observation can leave asynchronous native changes and their capture pending. A **Check Result** records the independent assessment.
 
 ## Evidence and diagnosis
 
@@ -146,7 +154,11 @@ The processed Journal prefix and applicable reference resolution revision for a 
 
 **Native Record Time**
 
-A creation or modification time reported by the memory backend for the observed record.
+A creation, modification, or expiry time reported by the memory backend for the observed record.
+
+**Business Time**
+
+The evidenced reference time actually used in an application operation. Its precision can be a calendar date or a known instant.
 
 **Effective Time**
 
@@ -208,7 +220,7 @@ A revisioned investigation record that groups related **Diagnostic Claims** abou
 
 **Baseline Artifact**
 
-An approved immutable copy of the complete native state and dependencies needed to start the registered Target tasks independently.
+An approved immutable copy of the complete native state and dependencies, with the identity and qualified startup conditions of the existing application.
 
 **Experiment**
 
@@ -220,7 +232,11 @@ One intervention condition for a declared **Workload**, such as the native state
 
 **Workload**
 
-An ordered set of registered tasks and required check slots. A multi-task workload preserves the **Target** state produced by earlier tasks in its own **Experiment Arm**.
+An ordered sequence of approved task inputs and required check slots. A multi-task workload preserves the **Target** state produced by earlier tasks in its own **Experiment Arm**.
+
+**Tool Sandbox**
+
+A separately qualified computing environment for untrusted tool programs, scoped to the particular call and isolated from application state.
 
 **Verification Slot**
 

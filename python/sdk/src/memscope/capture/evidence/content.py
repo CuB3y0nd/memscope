@@ -74,10 +74,8 @@ class FrozenContent:
         return cls._freeze(_windows(value), budget)
 
     @classmethod
-    def structured(cls, value: dict[str, object], budget: int) -> FrozenContent:
+    def structured(cls, value: object, budget: int) -> FrozenContent:
         """Freeze materialized JSON without deferring access to mutable values."""
-        if type(value) is not dict:
-            raise TypeError("Expected a task output object")
         return cls._freeze(_json_tokens(value), budget)
 
     @classmethod

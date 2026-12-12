@@ -2,6 +2,7 @@
 
 use memscope_protocol::Observation;
 use memscope_protocol::{CapturedText, MutationKind, ObservationEvent, OperationStatus};
+use memscope_protocol::{OperationInputs, OperationName};
 
 use crate::evidence::{MAX_CAPTURED_CONTENT_BYTES, valid_event_id};
 use crate::journal::coverage;
@@ -34,13 +35,9 @@ pub(super) fn valid(event: &Observation) -> bool {
             .session_id
             .as_ref()
             .is_none_or(|session| text(session, 128))
-        && event
-            .run_id
-            .as_deref()
-            .is_none_or(|run| valid_event_id(run) && event.session_id.is_some())
+        && event.run_id.as_deref().is_none_or(valid_event_id)
         && event.operation_id.as_deref().is_none_or(|operation| {
             valid_event_id(operation)
-                && event.session_id.is_some()
                 && matches!(
                     event.payload,
                     ObservationEvent::Operation { .. } | ObservationEvent::Mutation { .. }
@@ -50,23 +47,54 @@ pub(super) fn valid(event: &Observation) -> bool {
             let subject = &evidence.principal.subject;
             (1..=128).contains(&subject.len()) && !subject.chars().any(char::is_control)
         })
+        && event.request_context.as_ref().is_none_or(|context| {
+            let time = &context.business_time;
+            matches!(event.payload, ObservationEvent::TaskStarted { .. })
+                && (time.instant.is_some() || time.date.is_some())
+                && time.instant.as_deref().is_none_or(|value| {
+                    value.len() <= 35 && value.parse::<jiff::Timestamp>().is_ok()
+                })
+                && time.date.as_deref().is_none_or(|value| {
+                    value.len() == 10 && value.parse::<jiff::civil::Date>().is_ok()
+                })
+                && time.timezone.as_deref().is_none_or(|value| text(value, 64))
+                && valid_source_id(&time.basis.source_id)
+                && valid_event_id(&time.basis.event_id)
+        })
         && match &event.payload {
             ObservationEvent::Operation {
+                name,
                 status,
                 inputs,
                 output,
-                ..
             } => {
                 event.operation_id.is_some()
                     && (matches!(status, OperationStatus::Returned) || output.text().is_none())
-                    && [
-                        &inputs.new_messages,
-                        &inputs.recent_messages,
-                        &inputs.existing_memories,
-                        output,
-                    ]
-                    .into_iter()
-                    .all(valid_fragment)
+                    && valid_fragment(output)
+                    && match (name, inputs) {
+                        (OperationName::Extract, OperationInputs::Extraction(inputs)) => {
+                            event.session_id.is_some()
+                                && [
+                                    &inputs.new_messages,
+                                    &inputs.recent_messages,
+                                    &inputs.existing_memories,
+                                ]
+                                .into_iter()
+                                .all(valid_fragment)
+                        }
+                        (
+                            OperationName::Tool,
+                            OperationInputs::Tool {
+                                tool_name,
+                                arguments,
+                            },
+                        ) => {
+                            event.run_id.is_some()
+                                && text(tool_name, 128)
+                                && valid_fragment(arguments)
+                        }
+                        _ => false,
+                    }
             }
             ObservationEvent::Mutation {
                 native_id,
@@ -120,25 +148,32 @@ pub(super) fn valid(event: &Observation) -> bool {
             }
             ObservationEvent::ContextUse {
                 invocation_id,
-                fragment,
-                retrieval,
+                model,
+                request,
+                response,
+                memories,
+                ..
             } => {
                 event.run_id.is_some()
                     && valid_event_id(invocation_id)
-                    && fragment
-                        .as_deref()
-                        .is_none_or(|value| text(value, MAX_CAPTURED_CONTENT_BYTES))
-                    && retrieval.as_ref().is_none_or(|reference| {
-                        fragment.is_some()
-                            && valid_source_id(&reference.source_id)
-                            && valid_event_id(&reference.event_id)
-                            && reference.position < 20
-                            && text(&reference.native_id, 128)
+                    && model.as_deref().is_none_or(|value| text(value, 128))
+                    && valid_fragment(request)
+                    && valid_fragment(response)
+                    && memories.len() <= 20
+                    && memories.iter().all(|memory| {
+                        memory.injected.text().is_some()
+                            && valid_fragment(&memory.injected)
+                            && memory.sources.len() <= 20
+                            && memory.sources.iter().all(|reference| {
+                                valid_source_id(&reference.source_id)
+                                    && valid_event_id(&reference.event_id)
+                                    && reference.position < 20
+                                    && text(&reference.native_id, 128)
+                            })
                     })
             }
-            ObservationEvent::TaskResult { model, output, .. } => {
+            ObservationEvent::TaskResult { output, .. } => {
                 event.run_id.is_some()
-                    && model.as_deref().is_none_or(|value| text(value, 128))
                     && output.as_ref().is_none_or(|value| {
                         serde_json::to_vec(value)
                             .is_ok_and(|bytes| bytes.len() <= MAX_CAPTURED_CONTENT_BYTES)

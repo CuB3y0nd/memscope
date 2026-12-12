@@ -21,7 +21,7 @@ test("loads a captured attachment only on demand and never treats the text as ma
         ...event,
         contents: [
           {
-            field: "model_context",
+            field: "model_request",
             status: "partial",
             chunks: 3,
             received: 2,
@@ -31,7 +31,7 @@ test("loads a captured attachment only on demand and never treats the text as ma
       },
     });
   });
-  await page.route(`${eventPath}/content/model_context/*`, (route) => {
+  await page.route(`${eventPath}/content/model_request/*`, (route) => {
     const path = new URL(route.request().url()).pathname;
     const index = Number(path.split("/").at(-1));
     seen.push(index);
@@ -53,7 +53,7 @@ test("loads a captured attachment only on demand and never treats the text as ma
   ).toBeVisible();
   expect(seen).toEqual([]);
   await detail
-    .getByText("Full recorded model context", { exact: true })
+    .getByText("Full recorded model request", { exact: true })
     .click();
   await expect(
     detail.getByText("<em>Observed 🌱</em>", { exact: true }),

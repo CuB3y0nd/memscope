@@ -38,7 +38,7 @@ def main() -> None:
 
     from httpx import Client, HTTPTransport
     from ollama import ResponseError
-    from replay.model.answer import Answer, answer_question
+    from replay.model.answer import answer_question, open_model
     from replay.profile import PROFILE
 
     with Client(
@@ -55,7 +55,6 @@ def main() -> None:
                 "tools": [],
                 "think": False,
                 "stream": False,
-                "format": Answer.model_json_schema(),
                 "options": PROFILE["answer"]["options"],
                 "messages": [
                     {"role": "system", "content": "Use the question."},
@@ -64,35 +63,26 @@ def main() -> None:
             },
         )
 
-    observed: list[str | None] = []
-    result = answer_question(
-        MODEL_URL,
-        QUESTION,
-        MEMORY,
-        on_context=observed.append,
-        model_socket=GATEWAY,
-    )
-    if observed != [MEMORY] or len(result.requests) != 1:
-        raise RuntimeError(
-            "The expected original request evidence is unavailable"
-        )
-    try:
-        answer_question(
-            MODEL_URL,
-            QUESTION,
-            MEMORY,
-            on_context=observed.append,
-            model_socket=GATEWAY,
-        )
-    except ResponseError as error:
-        exhausted = error.status_code
-    else:
-        raise RuntimeError("The Runner allowed an unreserved model request")
+    with open_model(MODEL_URL, model_socket=GATEWAY) as model:
+        result = answer_question(model, QUESTION, MEMORY)
+        if (
+            len(result.requests) != 1
+            or result.requests[0]["memory_context"] != MEMORY
+        ):
+            raise RuntimeError(
+                "The expected original request evidence is unavailable"
+            )
+        try:
+            answer_question(model, QUESTION, MEMORY)
+        except ResponseError as error:
+            exhausted = error.status_code
+        else:
+            raise RuntimeError("The Runner allowed an unreserved model request")
 
     print(
         json.dumps(
             {
-                "answer": result.output.answer,
+                "answer": result.output["answer"],
                 "observed_requests": len(result.requests),
                 "model_management_status": pull_denied.status_code,
                 "unregistered_model_status": wrong_model.status_code,

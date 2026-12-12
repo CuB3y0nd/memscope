@@ -173,6 +173,7 @@ pub async fn import_snapshot(
         run_id: None,
         operation_id: None,
         authentication: None,
+        request_context: None,
         payload: ObservationEvent::StateObserved {
             native_id: manifest.native_id,
             text: manifest.text,

@@ -6,12 +6,13 @@ mod operation;
 
 pub use authentication::{PrincipalRef, TaskAuthentication};
 pub use native_write::{NativeWrite, PreviousWrite};
-pub use operation::{CapturedText, ExtractionInputs, OperationName, OperationStatus};
+pub use operation::{CapturedText, ExtractionInputs};
+pub use operation::{OperationInputs, OperationName, OperationStatus};
 
 use serde::{Deserialize, Serialize};
 
 use crate::coverage::{CaptureGap, ProducerSequence};
-use crate::evidence::{ContentRecord, SnapshotBasis};
+use crate::evidence::{ContentRecord, EventRef, SnapshotBasis};
 
 /// A bounded batch from a registered observation source.
 #[derive(Debug, Deserialize, Serialize)]
@@ -55,6 +56,9 @@ pub struct Observation {
     /// Identity evidence from the authenticated task entry, when authorized and available.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub authentication: Option<TaskAuthentication>,
+    /// Actual business reference time, when supplied with a traceable basis.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_context: Option<RequestContext>,
     /// Evidence captured at the existing operation boundary.
     pub payload: ObservationEvent,
 }
@@ -69,8 +73,8 @@ pub enum ObservationEvent {
         name: OperationName,
         /// The outcome of the observed call.
         status: OperationStatus,
-        /// The actual inputs by their role in extraction.
-        inputs: ExtractionInputs,
+        /// The inputs captured at this operation's boundary.
+        inputs: OperationInputs,
         /// The returned candidate evidence, when captured.
         output: CapturedText,
     },
@@ -116,20 +120,70 @@ pub enum ObservationEvent {
     ContextUse {
         /// Identity assigned at this actual model request boundary.
         invocation_id: String,
-        /// Exact context observed at the model client, when captured.
-        fragment: Option<String>,
-        /// Recall slot reported by the producer, pending Journal verification.
-        retrieval: Option<RecallSlot>,
+        /// Actual model identifier at the request boundary, when visible.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        /// Authorized client-visible request.
+        request: CapturedText,
+        /// Authorized response visible at the client boundary.
+        response: CapturedText,
+        /// Mapped fragments in the actual submitted request.
+        memories: Vec<ContextMemory>,
+        /// Local capture coverage of the source mapping.
+        mapping_coverage: MappingCoverage,
     },
     /// Outcome and any output observed at the task termination boundary.
     TaskResult {
         /// How the application observed the task end.
         outcome: TaskOutcome,
-        /// Model identifier, when observed at the result boundary.
-        model: Option<String>,
-        /// Structured output captured at that boundary, if available.
+        /// JSON value captured at the actual business termination, when available.
         output: Option<TaskOutput>,
     },
+}
+
+/// Actual context associated with the task or operation that supplied it.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RequestContext {
+    /// Reference time used by the application, if observed.
+    pub business_time: BusinessTime,
+}
+
+/// A date or precise timestamp used by the Target for business interpretation.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BusinessTime {
+    /// Precise timestamp with offset, if known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instant: Option<String>,
+    /// Calendar date without an invented time of day.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
+    /// Timezone or offset from the actual input, if known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<String>,
+    /// The observed event that supplied the time or its configuration.
+    pub basis: EventRef,
+}
+
+/// Producer-side extent of a request's explicit origin mapping.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MappingCoverage {
+    /// Some actual submitted fragments have mapped sources.
+    Partial,
+    /// The client could not establish mapping coverage.
+    Unknown,
+}
+
+/// One actual injected fragment and its reported recall sources.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContextMemory {
+    /// Fragment captured from the submitted request.
+    pub injected: CapturedText,
+    /// Recall slots mapped by the application at context construction.
+    pub sources: Vec<RecallSlot>,
 }
 
 /// The observed effect of a native mutation.
@@ -188,8 +242,8 @@ pub struct RecallSlot {
     pub native_id: String,
 }
 
-/// Target-owned structured output captured at the task result boundary.
-pub type TaskOutput = serde_json::Map<String, serde_json::Value>;
+/// Target-owned JSON output captured at the task result boundary.
+pub type TaskOutput = serde_json::Value;
 
 /// One actual recall slot with optional exact provenance from the Target.
 #[derive(Debug, Deserialize, Serialize)]

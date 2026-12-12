@@ -1,9 +1,8 @@
 """The versioned local model configuration for the reference Target."""
 
+import json
 from pathlib import Path
-from typing import TypedDict
-
-from pydantic import TypeAdapter
+from typing import TypedDict, cast
 
 
 class Model(TypedDict):
@@ -56,7 +55,45 @@ class ModelProfile(TypedDict):
     answer: Answer
 
 
-PROFILE = TypeAdapter(ModelProfile).validate_json(
-    (Path(__file__).resolve().parents[1] / "model-profile.json").read_bytes(),
-    strict=True,
-)
+def _load_profile() -> ModelProfile:
+    """Read the immutable profile that the deployment pins to model digests."""
+    source = Path(__file__).resolve().parents[1] / "model-profile.json"
+    data: object = json.loads(source.read_bytes())
+    if not isinstance(data, dict) or set(data) != {
+        "extraction",
+        "embedding",
+        "answer",
+    }:
+        raise ValueError("Expected the three reference model boundaries")
+    for role, specific_field in (
+        ("extraction", "max_tokens"),
+        ("embedding", "dimensions"),
+        ("answer", "options"),
+    ):
+        entry = data[role]
+        if not isinstance(entry, dict) or set(entry) != {
+            "tag",
+            "digest",
+            specific_field,
+        }:
+            raise ValueError(f"Invalid reference model profile for {role}")
+        tag, digest = entry["tag"], entry["digest"]
+        if (
+            not isinstance(tag, str)
+            or not tag
+            or not isinstance(digest, str)
+            or len(digest) != 64
+        ):
+            raise ValueError(f"Invalid reference model identity for {role}")
+        value = entry[specific_field]
+        if specific_field == "options":
+            if not isinstance(value, dict) or not all(
+                type(option) is int for option in value.values()
+            ):
+                raise ValueError("Invalid answer options")
+        elif type(value) is not int or value <= 0:
+            raise ValueError(f"Invalid {specific_field}")
+    return cast(ModelProfile, data)
+
+
+PROFILE = _load_profile()

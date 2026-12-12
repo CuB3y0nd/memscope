@@ -1,1 +1,1 @@
-"""Native memory operations and observation boundaries."""
+"""Configure the reference Target's native memory and historical inputs."""

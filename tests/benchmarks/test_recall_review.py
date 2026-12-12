@@ -155,7 +155,10 @@ def test_equal_request_text_without_the_context_origin_is_inconclusive() -> (
 ):
     """Matching text without an explicit origin cannot determine the used version."""
     trace, journal, criterion = _replay()
-    _payload(_entry(journal, "context_use"))["retrieval"] = None
+    memory = record(
+        items(_payload(_entry(journal, "context_use"))["memories"])[0]
+    )
+    memory["sources"] = []
 
     result = review_recall(trace, journal, criterion, candidates=(0, 1))
 
@@ -319,8 +322,12 @@ def _replay() -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
         {
             "kind": "context_use",
             "invocation_id": "invocation",
-            "fragment": first,
-            "retrieval": {**slot, "native_id": "native-0"},
+            "memories": [
+                {
+                    "injected": {"status": "available", "text": first},
+                    "sources": [{**slot, "native_id": "native-0"}],
+                }
+            ],
         },
         run_id="run",
     )
@@ -344,8 +351,12 @@ def _replay() -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
                 {
                     "event_id": "context",
                     "invocation_id": "invocation",
-                    "fragment": first,
-                    "retrieval": {**slot, "version_id": "version-0"},
+                    "memories": [
+                        {
+                            "injected": {"status": "available", "text": first},
+                            "sources": [{**slot, "version_id": "version-0"}],
+                        }
+                    ],
                 }
             ],
             "contexts_truncated": False,

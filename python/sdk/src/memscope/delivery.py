@@ -2,6 +2,24 @@
 
 import urllib.request
 from collections.abc import Callable
+from http.client import HTTPMessage
+from typing import IO
+
+
+class _FixedOrigin(urllib.request.HTTPRedirectHandler):
+    """Keep a deployment-issued credential on its approved Journal origin."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> None:
+        """Decline redirection without attempting the alternative destination."""
+        return None
 
 
 def http_delivery(base_url: str, token: str) -> Callable[[bytes], bool]:
@@ -17,7 +35,9 @@ def http_delivery(base_url: str, token: str) -> Callable[[bytes], bool]:
         two-second request timeout. Network and HTTP failures propagate to the
         Collector's retry loop.
     """
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), _FixedOrigin()
+    )
 
     def send(body: bytes) -> bool:
         request = urllib.request.Request(

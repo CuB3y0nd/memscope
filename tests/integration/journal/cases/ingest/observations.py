@@ -132,13 +132,16 @@ def run_smoke() -> None:
     assert append([context]) == context_receipt
     partial = request(path, token=READ_TOKEN)
     assert (
-        partial["contexts"][0]["retrieval"] is None
+        partial["contexts"][0]["memories"][0]["sources"][0] is None
         and partial["result"] is None
     )
     assert [
         search["event_id"] for search in partial["recalls"]["searches"]
     ] == [original_recall]
-    assert partial["contexts"][0]["fragment"] == context["payload"]["fragment"]
+    assert (
+        partial["contexts"][0]["memories"][0]["injected"]["text"]
+        == context["payload"]["memories"][0]["injected"]["text"]
+    )
     assert request(uses_path, token=READ_TOKEN)["uses"] == []
 
     request("events", token=INGEST_TOKEN, events=[recall])
@@ -175,7 +178,7 @@ def run_smoke() -> None:
         ],
         "truncated": False,
     }
-    assert run["contexts"][0]["retrieval"] == {
+    assert run["contexts"][0]["memories"][0]["sources"][0] == {
         "source_id": SOURCE_ID,
         "event_id": recall["event_id"],
         "position": 0,
@@ -219,7 +222,6 @@ def run_smoke() -> None:
         assert observed["result"] == {
             "event_id": terminal["event_id"],
             "outcome": result["outcome"],
-            "model": None,
             "output": None,
         }
         conflicting = copy.deepcopy(terminal)
@@ -233,7 +235,7 @@ def run_smoke() -> None:
     request(path, 401, token=INGEST_TOKEN)
     request(f"runs/unknown-source/{run_id}", 404, token=READ_TOKEN)
 
-    for case in ("position", "text", "native_id", "session", "version_unknown"):
+    for case in ("position", "native_id", "session", "version_unknown"):
         claim = copy.deepcopy(context)
         claim["event_id"] = str(uuid.uuid4())
         payload = claim["payload"]
@@ -241,15 +243,15 @@ def run_smoke() -> None:
         payload["invocation_id"] = str(uuid.uuid4())
         task_recall = recall_for(claim, recall)
         if case == "position":
-            payload["retrieval"]["position"] = 19
-        elif case == "text":
-            payload["fragment"] = "A different region."
+            payload["memories"][0]["sources"][0]["position"] = 19
         elif case == "native_id":
-            payload["retrieval"]["native_id"] = "a-different-record"
+            payload["memories"][0]["sources"][0]["native_id"] = (
+                "a-different-record"
+            )
         elif case == "session":
             claim["session_id"] = "another-session"
         else:
-            payload["retrieval"]["position"] = 1
+            payload["memories"][0]["sources"][0]["position"] = 1
         request("events", token=INGEST_TOKEN, events=[task_recall])
         if case == "session":
             append([claim], 409)
@@ -259,14 +261,16 @@ def run_smoke() -> None:
             f"runs/{EXECUTION_SOURCE}/{claim['run_id']}", token=READ_TOKEN
         )
         if case == "version_unknown":
-            assert observed["contexts"][0]["retrieval"] == {
+            assert observed["contexts"][0]["memories"][0]["sources"][0] == {
                 "source_id": SOURCE_ID,
                 "event_id": task_recall["event_id"],
                 "position": 1,
                 "version_id": None,
             }
         else:
-            assert observed["contexts"][0]["retrieval"] is None, case
+            assert (
+                observed["contexts"][0]["memories"][0]["sources"][0] is None
+            ), case
 
     assert request(uses_path, token=READ_TOKEN)["uses"] == first_uses
     write = json.loads(FIXTURE.read_text())["events"][0]

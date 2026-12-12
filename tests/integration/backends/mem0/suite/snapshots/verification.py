@@ -13,11 +13,12 @@ from unittest.mock import patch
 import pytest
 from qdrant_client.http.exceptions import ResponseHandlingException
 from qdrant_client.models import Distance, VectorParams, VectorStructOutput
-from replay.memory.store import Memory, connect_store, open_store, recall
+from replay.memory.store import Memory, connect_store, open_store
 from replay.profile import PROFILE
 
 from benchmarks.inputs.json_fields import items, record
 from suite.native import lifecycle
+from suite.native.queries import search_hits
 from suite.native.vector_order import (
     completed_positions,
     observe_receipts,
@@ -105,8 +106,8 @@ class _FixtureEmbeddingClient:
 
 
 def _assert_recall(store: Memory, native_id: str, expected: str) -> None:
-    hits = recall(store, _SCOPE, lifecycle.QUESTION, {})
-    assert [(hit["native_id"], hit["text"]) for hit in hits] == [
+    hits = search_hits(store, _SCOPE, lifecycle.QUESTION)
+    assert [(hit["id"], hit["memory"]) for hit in hits] == [
         (native_id, expected)
     ]
 

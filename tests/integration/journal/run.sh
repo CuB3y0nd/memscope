@@ -5,19 +5,20 @@ umask 077
 
 cd "$(dirname "$0")/../../.."
 repository=$PWD
+cargo_target=${CARGO_TARGET_DIR:-"$repository/target"}
+if [[ "$cargo_target" != /* ]]; then
+    cargo_target="$repository/$cargo_target"
+fi
 python_version=$(<.python-version)
 usage() {
-    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication PREPARED_INPUT]\n' "$0" >&2
+    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication]\n' "$0" >&2
     exit 2
 }
 
 case "${1-}" in
     "") (( $# == 0 )) || usage ;;
-    --analyst|--browser|--continued-delivery)
+    --analyst|--browser|--continued-delivery|--task-authentication)
         (( $# == 1 )) || usage
-        ;;
-    --task-authentication)
-        [[ $# -eq 2 && -f $2 ]] || usage
         ;;
     *) usage ;;
 esac
@@ -112,7 +113,7 @@ start_server() {
     local attempt url
     : >"$scratch/server.log"
     DATABASE_URL="$database_base/$database" \
-        target/debug/memscope serve --listen 127.0.0.1:0 --capture-config "$capture_file" \
+        "$cargo_target/debug/memscope" serve --listen 127.0.0.1:0 --capture-config "$capture_file" \
         "$@" >"$scratch/server.log" 2>&1 &
     server_pid=$!
     for ((attempt = 0; attempt < 100; attempt++)); do
@@ -153,10 +154,14 @@ if [[ ${1:-} == --analyst ]]; then
     cargo test --locked -p memscope-core --test analyst_stdio
     cargo build --locked -p memscope-core --example app-server-preflight
     run_smoke analyst.probe "$repository/deploy/analyst/compose.yaml" \
-        "$repository/target/debug/examples/app-server-preflight"
+        "$cargo_target/debug/examples/app-server-preflight"
     exit
 fi
-if [[ "${1:-}" == --continued-delivery || "${1:-}" == --task-authentication ]]; then
+if [[ "${1:-}" == --task-authentication ]]; then
+    PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.authenticated_replay
+    exit
+fi
+if [[ "${1:-}" == --continued-delivery ]]; then
     export MEMSCOPE_QDRANT_PORT=0
     "${compose[@]}" up --detach qdrant
     qdrant_address=$("${compose[@]}" port qdrant 6333)
@@ -164,19 +169,13 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --task-authentication ]]; 
     curl --noproxy '*' --fail --silent --output /dev/null \
         --retry-all-errors --retry 20 --retry-delay 1 --max-time 2 \
         "http://127.0.0.1:$QDRANT_PORT/readyz"
-    module=continued_delivery
-    replay_args=()
-    if [[ "$1" == --task-authentication ]]; then
-        module=authenticated_replay
-        replay_args=("$(realpath -- "$2")")
-    fi
     (
         cd "$scratch"
         env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
             MEM0_TELEMETRY=false PYTHONOPTIMIZE=0 \
             PYTHONPATH="$repository/tests/integration/journal:$repository/examples/reference-agent:$repository" \
             uv run --project "$repository/examples/reference-agent" --locked --no-env-file \
-            python -m "cases.ingest.$module" "${replay_args[@]}"
+            python -m cases.ingest.continued_delivery
     )
     exit
 fi
@@ -214,8 +213,8 @@ stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope transitions
 registration="$scratch/memscope-native-write.json"
-target/debug/memscope native-write-scope prepare version-collection --output "$registration"
-if target/debug/memscope native-write-scope prepare version-collection --output "$registration" 2>/dev/null; then
+"$cargo_target/debug/memscope" native-write-scope prepare version-collection --output "$registration"
+if "$cargo_target/debug/memscope" native-write-scope prepare version-collection --output "$registration" 2>/dev/null; then
     printf '%s\n' 'An existing native write registration was overwritten.' >&2
     exit 1
 fi
@@ -230,7 +229,7 @@ start_server transitions --native-write-registration "$registration"
 stop_server
 
 recreated="$scratch/recreated-registration.json"
-target/debug/memscope native-write-scope prepare version-collection --output "$recreated"
+"$cargo_target/debug/memscope" native-write-scope prepare version-collection --output "$recreated"
 if start_server transitions --native-write-registration "$recreated" >/dev/null; then
     printf '%s\n' 'The Journal unexpectedly accepted a recreated native scope.' >&2
     exit 1

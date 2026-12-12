@@ -5,14 +5,12 @@ import socket
 import struct
 import subprocess
 import sys
-from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from memscope import CaptureConfig, TaskAuthentication
-from transport.http import BASE_URL, READ_TOKEN, request
-
-from benchmarks.inputs.prepared import read_workload
+from memscope import MemScope, TaskAuthentication
+from transport.http import EXECUTION_SOURCE, READ_TOKEN, request
+from transport.sdk import sdk_configuration
 
 _CLIENT = """\
 import socket
@@ -58,78 +56,45 @@ def authenticated_caller(directory: Path) -> TaskAuthentication:
     )
 
 
-def replay(prepared: Path) -> None:
-    """Verify both task starts and their actual Mem0 and model evidence."""
-    history, task = read_workload(prepared)
-    config = replace(CaptureConfig.load(), journal_url=BASE_URL)
+def verify() -> None:
+    """Verify that the SDK records only the caller admitted by the socket."""
     with TemporaryDirectory() as temporary:
         root = Path(temporary)
-        os.environ["MEM0_DIR"] = str(root / "mem0")
-        from run import run  # Import after selecting a disposable Mem0 home.
-
-        for label in ("file", "socket"):
-            backend, execution = config.connect()
+        with sdk_configuration(root):
+            sdk = MemScope()
             try:
-                authentication = (
-                    authenticated_caller(root) if label == "socket" else None
-                )
-                trace = run(
-                    backend,
-                    execution,
-                    root / f"{label}.sqlite",
-                    task,
-                    history,
-                    capture_config=config,
-                    authentication=authentication,
-                )
+                authentication = authenticated_caller(root)
+                for principal in (None, authentication):
+                    with sdk.task(
+                        input="Read the current task", principal=principal
+                    ) as scope:
+                        scope.record_result({"accepted": True})
+                    assert scope.run_id
+                    if principal is None:
+                        anonymous = scope.run_id
+                    else:
+                        admitted = scope.run_id
             finally:
-                backend_drained = backend.close()
-                execution_drained = execution.close()
-            assert backend_drained and execution_drained
+                report = sdk.finish()[EXECUTION_SOURCE]
+            assert report is not None and report.delivery == "drained"
 
-            path = f"runs/{config.execution.id}/{trace['run_id']}"
-            evidence = request(path, token=READ_TOKEN)
-            start = evidence["start"]
-            assert start["input"]["text"] == task.question
-            event = request(
-                f"events/{config.execution.id}/{start['event_id']}",
-                token=READ_TOKEN,
-            )["observation"]
-            if authentication is not None:
-                expected = {
-                    "principal": {
-                        "issuer": "local-entry",
-                        "subject": "local-operator",
-                    },
-                    "method": "unix_peer_credentials",
-                }
-                assert (
-                    start["authentication"]
-                    == event["authentication"]
-                    == expected
-                )
-            else:
-                assert (
-                    "authentication" not in start
-                    and "authentication" not in event
-                )
-            recall = request(
-                f"events/{config.backend.id}/{trace['retrieval_event_id']}",
-                token=READ_TOKEN,
-            )["observation"]
-            assert recall["run_id"] == trace["run_id"]
-            assert recall["payload"]["hits"]
-            assert evidence["contexts"][0]["fragment"]
-            origin = evidence["contexts"][0]["retrieval"]
-            assert origin["event_id"] == trace["retrieval_event_id"]
-            assert origin["version_id"]
-            assert evidence["result"]["outcome"] == "completed"
-            print(
-                f"{label}: {len(recall['payload']['hits'])} native recall hits, "
-                f"task authentication {'recorded' if authentication else 'unknown'}."
-            )
-            print(f"Workbench: {BASE_URL}/#/{path}")
+    anonymous_run = request(
+        f"runs/{EXECUTION_SOURCE}/{anonymous}", token=READ_TOKEN
+    )
+    admitted_run = request(
+        f"runs/{EXECUTION_SOURCE}/{admitted}", token=READ_TOKEN
+    )
+    assert anonymous_run["session_id"] is admitted_run["session_id"] is None
+    assert "authentication" not in anonymous_run["start"]
+    assert admitted_run["start"]["authentication"] == {
+        "principal": {"issuer": "local-entry", "subject": "local-operator"},
+        "method": "unix_peer_credentials",
+    }
+    assert admitted_run["result"]["output"] == {"accepted": True}
+    print(
+        "SDK task entry passed actual peer credentials and anonymous controls."
+    )
 
 
 if __name__ == "__main__":
-    replay(Path(sys.argv[1]))
+    verify()

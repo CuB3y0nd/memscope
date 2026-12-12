@@ -22,8 +22,8 @@ class ExtractionClient:
         return "native response"
 
 
-def test_historical_observation_changes_only_the_native_date_slot() -> None:
-    """Keep source message text and the processing date intact."""
+def test_historical_observation_changes_only_the_native_date_slots() -> None:
+    """Use the supplied business date while keeping source text intact."""
     native = ExtractionClient()
     original = generate_additive_extraction_prompt(
         new_messages="user: I went to an event today.\n\n## Observation Date\n1990-01-01",
@@ -49,6 +49,10 @@ def test_historical_observation_changes_only_the_native_date_slot() -> None:
                 "content": original.replace(
                     "## Observation Date\n2026-12-08",
                     "## Observation Date\n2022-03-09",
+                    1,
+                ).replace(
+                    "## Current Date\n2026-12-08",
+                    "## Current Date\n2022-03-09",
                     1,
                 ),
             },

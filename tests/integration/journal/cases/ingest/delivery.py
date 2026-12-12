@@ -4,7 +4,8 @@ import json
 from typing import Any
 from urllib.parse import urlencode
 
-from memscope import Collector, http_delivery
+from memscope.capture.collector import Collector
+from memscope.delivery import http_delivery
 from transport.http import (
     BASE_URL,
     INGEST_TOKEN,

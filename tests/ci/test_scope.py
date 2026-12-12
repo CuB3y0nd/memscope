@@ -66,7 +66,6 @@ def selected_checks(repo: Path, base: str) -> set[str]:
         (("benchmarks/manifests/dev-halumem.json",), {"python"}),
         (("examples/reference-agent/uv.lock",), {"python"}),
         (("python/runner/src/memscope_runner/storage.py",), {"python"}),
-        (("tests/integration/frameworks/uv.lock",), {"python"}),
         (("tests/integration/frameworks/README.md",), set()),
         (("tests/integration/backends/mem0/run.sh",), {"python"}),
         (("tests/integration/backends/mem0/README.md",), set()),

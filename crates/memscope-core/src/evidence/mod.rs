@@ -12,6 +12,7 @@ pub use events::{DeletionHistory, EventPage, JournalEvent, OperationWrites, Vers
 pub use inspection::{EvidenceDetail, EvidenceMatches};
 pub use runs::{RecordedRecall, RecordedRecallHit, RunRecalls};
 pub use runs::{RunContext, RunEvidence, RunResult, RunStart, VerifiedRecall};
+pub use runs::{RunContextMemory, RunToolCall};
 pub use uses::{MemoryUse, MemoryUsePage};
 
 /// Byte limit for captured memory text and encoded task output.

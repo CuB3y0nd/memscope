@@ -1,1 +1,1 @@
-"""Tools and the isolated Worker connection."""
+"""The reference application's bounded computation tools."""

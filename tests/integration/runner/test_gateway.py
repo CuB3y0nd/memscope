@@ -10,7 +10,6 @@ import httpx
 import pytest
 
 from runner.gateway import answer_gateway
-from runner.model import ANSWER_SCHEMA
 
 MODEL = "reference:test"
 DIGEST = "a" * 64
@@ -65,7 +64,6 @@ def _request() -> dict[str, object]:
         "tools": [],
         "stream": False,
         "think": False,
-        "format": ANSWER_SCHEMA,
         "options": OPTIONS,
     }
 
@@ -74,7 +72,7 @@ def test_only_sends_and_accounts_for_one_approved_request() -> None:
     """Deny out-of-profile requests before they count against the allowance."""
     with (
         provider() as (port, posted),
-        answer_gateway(port, MODEL, DIGEST, OPTIONS, ANSWER_SCHEMA) as (
+        answer_gateway(port, MODEL, DIGEST, OPTIONS) as (
             path,
             usage,
         ),
@@ -100,6 +98,18 @@ def test_only_sends_and_accounts_for_one_approved_request() -> None:
         assert (
             client.post(
                 "/api/chat", json={**body, "keep_alive": -1}
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                "/api/chat", json={**body, "format": {"type": "object"}}
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                "/api/chat", json={**body, "tools": [{"type": "function"}]}
             ).status_code
             == 403
         )
@@ -132,7 +142,7 @@ def test_provider_failure_consumes_the_reservation() -> None:
     """Keep the failed request in usage and reject unreserved retries."""
     with (
         provider(503) as (port, posted),
-        answer_gateway(port, MODEL, DIGEST, OPTIONS, ANSWER_SCHEMA) as (
+        answer_gateway(port, MODEL, DIGEST, OPTIONS) as (
             path,
             usage,
         ),
@@ -154,7 +164,7 @@ def test_rejects_a_changed_provider_model() -> None:
     with (
         provider() as (port, posted),
         pytest.raises(ValueError, match="digest"),
-        answer_gateway(port, MODEL, "b" * 64, OPTIONS, ANSWER_SCHEMA),
+        answer_gateway(port, MODEL, "b" * 64, OPTIONS),
     ):
         pytest.fail("Mismatched provider exposed an execution capability")
     assert not posted

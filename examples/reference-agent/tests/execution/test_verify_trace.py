@@ -68,7 +68,7 @@ def test_journal_output_keeps_all_pages_when_context_is_unverified(
         for source in ("memory", "execution")
     }
     responses = {
-        "/v1/runs/execution/task": run,
+        "/v1/runs/execution/task?through=8": run,
         **{
             f"/v1/sources/{source}/coverage?through=8": report
             for source, report in coverage.items()

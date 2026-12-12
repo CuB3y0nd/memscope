@@ -11,7 +11,7 @@ afterEach(() => {
 describe("recorded content", () => {
   it("distinguishes partial attachment summaries from inconsistent complete claims", () => {
     const summary = {
-      field: "model_context",
+      field: "model_request",
       status: "partial",
       byte_length: "29",
       chunks: 2,
@@ -32,10 +32,10 @@ describe("recorded content", () => {
     vi.stubGlobal("fetch", fetcher);
     const signal = new AbortController().signal;
     await expect(
-      readContentPart("source", "event", "model_context", 1, signal),
+      readContentPart("source", "event", "model_request", 1, signal),
     ).resolves.toBe(text);
     expect(fetcher).toHaveBeenCalledWith(
-      "/v1/events/source/event/content/model_context/1",
+      "/v1/events/source/event/content/model_request/1",
       { credentials: "same-origin", cache: "no-store", signal },
     );
   });
@@ -51,7 +51,7 @@ describe("recorded content", () => {
       readContentPart(
         "source",
         "event",
-        "model_context",
+        "model_request",
         1,
         new AbortController().signal,
       ),

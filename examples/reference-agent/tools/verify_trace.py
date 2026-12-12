@@ -10,7 +10,6 @@ from typing import Any
 from journal_evidence import (
     ReadResource,
     journal_reader,
-    optional_run,
     save_journal,
 )
 
@@ -50,9 +49,10 @@ def main() -> None:
     run_path = f"runs/{execution}/{trace['run_id']}"
     run = None
     if args.journal_output is not None:
-        run = optional_run(get, run_path)
         try:
-            save_journal(get, backend, execution, run, args.journal_output)
+            run = save_journal(
+                get, backend, execution, trace["run_id"], args.journal_output
+            )
         except FileExistsError:
             raise SystemExit(
                 "The Journal output file already exists. Choose a new path."
@@ -117,15 +117,25 @@ def main() -> None:
         raise SystemExit(
             "The initial model request has no matching Journal event."
         )
-    recorded_slot = recorded_context["retrieval"]
-    if recorded_slot is None or (
-        recorded_slot["source_id"] != backend
+    origin = {
+        "source_id": backend,
+        "event_id": retrieval_id,
+        "position": position,
+        "version_id": version_id,
+    }
+    fragments = [
+        memory["injected"]
+        for memory in recorded_context["memories"]
+        for source in memory["sources"]
+        if source is not None
+        and all(source.get(key) == value for key, value in origin.items())
+    ]
+    if (
+        len(fragments) != 1
+        or fragments[0]["status"] != "available"
         or recall["source_id"] != backend
         or write["source_id"] != backend
         or run["source_id"] != execution
-        or recorded_slot["event_id"] != retrieval_id
-        or recorded_slot["position"] != position
-        or recorded_slot["version_id"] != version_id
     ):
         raise SystemExit(
             "The Journal could not verify the recorded recall slot in context."
@@ -137,7 +147,7 @@ def main() -> None:
     if not (
         hit["text"]
         == context["text"]
-        == recorded_context["fragment"]
+        == fragments[0]["text"]
         == version["text"]
         == write["observation"]["payload"]["text"]
     ):
@@ -155,23 +165,52 @@ def main() -> None:
     )
     tool_results = trace.get("tool_results", [])
     if tool_results:
-        submitted = {
-            (result["call_id"], result["content"])
-            for request in trace.get("model_requests", [])
-            for result in request["tool_results"]
-            if result["call_id"] is not None
-        }
-        if any(
-            (result["call_id"], result["content"]) not in submitted
-            for result in tool_results
-        ):
-            raise SystemExit(
-                "A Worker receipt could not be verified in the model requests."
-            )
-        print(
-            f"Verified {len(tool_results)} Worker receipts in subsequent model requests."
-        )
+        _verify_tool_results(get, execution, run["contexts"], tool_results)
     print(json.dumps(trace["output"]))
+
+
+def _verify_tool_results(
+    get: ReadResource,
+    execution: str,
+    contexts: list[dict[str, Any]],
+    results: list[dict[str, str]],
+) -> None:
+    """Find materialized tool responses in captured submitted model requests."""
+    submitted: set[str] = set()
+    for context in contexts:
+        evidence = context["request"]
+        if evidence["status"] == "available":
+            request = json.loads(evidence["text"])
+        else:
+            attach = next(
+                (
+                    item
+                    for item in context.get("contents", [])
+                    if item["field"] == "model_request"
+                    and item["status"] == "available"
+                ),
+                None,
+            )
+            if attach is None:
+                continue
+            event_id = context["event_id"]
+            path = f"events/{execution}/{event_id}/content/model_request"
+            request = json.loads(
+                "".join(
+                    get(f"{path}/{index}")["text"]
+                    for index in range(attach["chunks"])
+                )
+            )
+        for message in request["messages"]:
+            if message["role"] == "tool" and isinstance(
+                message.get("content"), str
+            ):
+                submitted.add(message["content"])
+    if any(result["content"] not in submitted for result in results):
+        raise SystemExit(
+            "A tool result could not be verified in the submitted model requests."
+        )
+    print(f"Verified {len(results)} tool results in submitted model requests.")
 
 
 if __name__ == "__main__":

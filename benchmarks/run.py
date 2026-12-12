@@ -26,7 +26,10 @@ def _run_launcher(command: list[str]) -> int:
             if interruption is None:
                 interruption = signum
                 with suppress(ProcessLookupError):
-                    os.killpg(replay.pid, signum)
+                    # Bash can defer SIGINT according to the status of its
+                    # foreground command. Use the launcher's teardown signal
+                    # and retain the original signal as the public exit status.
+                    os.killpg(replay.pid, signal.SIGTERM)
 
         handlers = {
             signum: signal.signal(signum, forward)
@@ -56,9 +59,9 @@ def main() -> None:
     parser.add_argument("--backend", choices=("mem0",), default="mem0")
     parser.add_argument(
         "--mode",
-        choices=("direct", "tools"),
+        choices=("direct", "calculator"),
         default="direct",
-        help="Run the direct answer control or enable isolated Bash.",
+        help="Run the direct answer control or enable bounded calculation.",
     )
     parser.add_argument(
         "--dataset", type=Path, help="Path to the pinned local dataset file."

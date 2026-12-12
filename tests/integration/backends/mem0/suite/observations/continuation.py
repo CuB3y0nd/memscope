@@ -4,14 +4,14 @@ import json
 from contextlib import nullcontext
 from pathlib import Path
 
-from memscope import Collector
-from replay.memory.store import observe_add, open_store
+from replay.memory.store import open_store
 
 from benchmarks.inputs.json_fields import items, record
 from suite.observations.extraction import (
     ExtractionResponse,
     observe_extraction_responses,
 )
+from suite.observations.observer import Captured, observe_native
 
 CONVERSATION = "continued-conversation"
 PREVIOUS_LOCATION = "ZEBRA-731"
@@ -48,57 +48,28 @@ def _prompt(response: ExtractionResponse) -> str:
 def _append(
     history: Path, ollama_url: str, qdrant_port: int, *, capture: bool
 ) -> tuple[list[ExtractionResponse], list[list[str]]]:
-    batches: list[bytes] = []
-
-    def deliver(batch: bytes) -> bool:
-        batches.append(batch)
-        return True
-
     results: list[list[str]] = []
-    committed: dict[str, tuple[str, str]] = {}
-    collector = Collector(deliver)
-    try:
-        with open_store(history, ollama_url, qdrant_port) as (
-            store,
-            collection,
-        ):
-            with observe_extraction_responses(
+    with open_store(history, ollama_url, qdrant_port) as (store, _):
+        observation = (
+            observe_native(store) if capture else nullcontext(Captured())
+        )
+        with (
+            observe_extraction_responses(
                 store, include_request=True
-            ) as responses:
-                for messages in (INITIAL_BATCH, FOLLOW_UP):
-                    observation = (
-                        observe_add(
-                            store,
-                            collection,
-                            collector,
-                            committed,
-                            CONVERSATION,
-                        )
-                        if capture
-                        else nullcontext()
-                    )
-                    with observation:
-                        added = store.add(
-                            messages,
-                            user_id="retention-control",
-                            run_id=CONVERSATION,
-                            infer=True,
-                        )["results"]
-                    results.append([row["memory"] for row in added])
-                    if capture:
-                        assert all(
-                            committed[row["id"]][1] == row["memory"]
-                            for row in added
-                        )
-    finally:
-        drained = collector.close()
+            ) as responses,
+            observation as observed,
+        ):
+            for messages in (INITIAL_BATCH, FOLLOW_UP):
+                added = store.add(
+                    messages,
+                    user_id="retention-control",
+                    run_id=CONVERSATION,
+                    infer=True,
+                )["results"]
+                results.append([row["memory"] for row in added])
 
-    assert drained
-    events = [
-        record(event)
-        for batch in batches
-        for event in items(record(json.loads(batch))["events"])
-    ]
+    assert not capture or observed.drained
+    events = observed.observations
     if capture:
         assert all(event["session_id"] == CONVERSATION for event in events)
         operations = [

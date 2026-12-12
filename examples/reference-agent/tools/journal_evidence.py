@@ -84,9 +84,9 @@ def save_journal(
     get: ReadResource,
     backend: str,
     execution: str,
-    run: dict[str, Any] | None,
+    run_id: str | None,
     output: Path,
-) -> None:
+) -> dict[str, Any] | None:
     """Save one fixed boundary under the replay's registered sources.
 
     Raises:
@@ -103,6 +103,15 @@ def save_journal(
         if page["through"] != through:
             raise ValueError("Journal pages do not share a fixed boundary")
         events.extend(page["events"])
+    run = (
+        optional_run(
+            get,
+            f"runs/{quote(execution, safe='')}/{quote(run_id, safe='')}?"
+            + urlencode({"through": through}),
+        )
+        if run_id is not None
+        else None
+    )
     if any(
         event["source_id"] not in (backend, execution) for event in events
     ) or (run is not None and run["source_id"] != execution):
@@ -138,3 +147,4 @@ def save_journal(
         file.write("\n")
         file.flush()
         os.link(file.name, output)
+    return run

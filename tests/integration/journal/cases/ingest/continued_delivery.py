@@ -8,20 +8,19 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlencode, urlsplit
 
-from memscope import CaptureConfig, CaptureSource
+from memscope import MemScope
 from ollama import Client
 from replay.profile import PROFILE
 from transport.http import (
     BASE_URL,
     EXECUTION_SOURCE,
-    EXECUTION_TOKEN,
-    INGEST_TOKEN,
     READ_TOKEN,
     SOURCE_ID,
     WireObject,
     request,
 )
 from transport.relay import Fault, delivery_relay
+from transport.sdk import sdk_configuration
 
 from benchmarks.inputs.json_fields import items, record
 from benchmarks.inputs.schema import (
@@ -76,7 +75,11 @@ def run_arm(
     refuses every delivery attempt for the first write of the middle append
     in the failure arm. All native calls and other observations proceed.
     """
-    from run import run  # The caller sets the disposable Mem0 home first.
+    from replay.application import ReferenceTarget
+    from replay.memory.store import open_store
+    from replay.model.answer import open_model
+    from replay.protocol import IngestRequest, TaskRequest
+    from replay.protocol import Message as InputMessage
 
     # The two disposable stores share a Journal. Give their sessions distinct
     # identities so the fault arm does not mark the control session incomplete.
@@ -106,27 +109,62 @@ def run_arm(
             rejected = event["event_id"]
         return "unavailable" if event["event_id"] == rejected else "forward"
 
-    with delivery_relay(BASE_URL, choose) as (url, attempts):
-        config = CaptureConfig(
-            url,
-            CaptureSource(SOURCE_ID, INGEST_TOKEN),
-            CaptureSource(EXECUTION_SOURCE, EXECUTION_TOKEN),
-        )
-        backend, execution = config.connect()
+    ollama = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
+    qdrant_port = int(os.environ["QDRANT_PORT"])
+    with (
+        delivery_relay(BASE_URL, choose) as (url, attempts),
+        TemporaryDirectory() as connection,
+        sdk_configuration(Path(connection), url),
+        open_store(scratch, ollama, qdrant_port) as (store, _),
+        open_model(ollama) as model,
+    ):
+        sdk = MemScope()
         try:
-            trace = run(
-                backend,
-                execution,
-                scratch,
-                task,
-                history,
-                capture_config=config,
+            target = ReferenceTarget(
+                store, model, sdk, calculator=False, historical_dates=True
             )
+            for index, session in enumerate(history.sessions):
+                target.handle(
+                    IngestRequest(
+                        f"append-{index}",
+                        history.history_id,
+                        session.session_id,
+                        None,
+                        tuple(
+                            InputMessage("user", message.content, None, None)
+                            for message in session.messages
+                        ),
+                    )
+                )
+            question: dict[str, object] = {
+                "request_id": "question",
+                "operation": "task",
+                "history_id": history.history_id,
+                "session_id": session_id,
+                "task_id": task.task_id,
+                "question": task.question,
+            }
+            target.handle(
+                TaskRequest(
+                    "question",
+                    history.history_id,
+                    session_id,
+                    None,
+                    task.task_id,
+                    task.question,
+                    question,
+                )
+            )
+            trace = target.trace
+            assert trace is not None
         finally:
-            backend_drained = backend.close()
-            execution_drained = execution.close()
+            completion = sdk.finish()
 
-    assert backend_drained == (not reject_delivery) and execution_drained
+    backend = completion[SOURCE_ID]
+    execution = completion[EXECUTION_SOURCE]
+    assert backend is not None and execution is not None
+    assert (backend.delivery == "drained") == (not reject_delivery)
+    assert execution.delivery == "drained"
     assert len(operations) == len(set(operations)) == 3
     by_kind: dict[str, list[WireObject]] = {}
     reports: list[WireObject] = []
@@ -219,7 +257,11 @@ def run_arm(
         model_requests, by_kind["context_use"], strict=True
     ):
         assert invocation["context_event_id"] == context["event_id"]
-        assert invocation["memory_context"] == context["payload"]["fragment"]
+        assert invocation["memory_context"] == (
+            context["payload"]["memories"][0]["injected"]["text"]
+            if context["payload"]["memories"]
+            else None
+        )
     return {
         "writes": [event["payload"]["text"] for event in writes],
         "recall": [hit["text"] for hit in hits],

@@ -56,13 +56,24 @@ def _submitted_position(
     request = record(requests[0])
     payload = record(context_event["payload"])
     invocation = payload.get("invocation_id")
-    fragment = context["fragment"]
-    verified = context.get("retrieval")
-    claimed = payload.get("retrieval")
+    memories = items(context["memories"])
+    recorded_memories = items(payload["memories"])
+    if len(memories) != 1 or len(recorded_memories) != 1:
+        return None
+    memory = record(memories[0])
+    recorded_memory = record(recorded_memories[0])
+    injected = record(memory["injected"])
+    fragment = injected.get("text")
+    verified_sources = items(memory["sources"])
+    claims = items(recorded_memory["sources"])
+    if len(verified_sources) != 1 or len(claims) != 1:
+        return None
+    verified, claimed = verified_sources[0], claims[0]
     if (
-        not isinstance(fragment, str)
+        injected["status"] != "available"
+        or not isinstance(fragment, str)
         or not fragment
-        or fragment != payload["fragment"]
+        or injected != recorded_memory["injected"]
         or request.get("memory_context") != fragment
         or request.get("tool_results") != []
         or request.get("context_event_id") != context_event["event_id"]

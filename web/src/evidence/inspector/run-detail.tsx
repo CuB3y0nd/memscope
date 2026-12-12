@@ -41,6 +41,12 @@ export function RunDetail({ run }: { run: RunEvidence }) {
         ) : (
           <>
             <CapturedValue value={run.start.input} />
+            {run.start.business_time?.date && (
+              <p>
+                Business reference date{" "}
+                <time>{run.start.business_time.date}</time>
+              </p>
+            )}
             <EvidenceLink reference={capturedEvent(source, run.start.event_id)}>
               Open task start event
             </EvidenceLink>
@@ -100,49 +106,64 @@ export function RunDetail({ run }: { run: RunEvidence }) {
               <p className="text-muted" title={context.invocation_id}>
                 Recorded request {index + 1}
               </p>
-              <RecordedText text={context.fragment} />
-              {context.retrieval === null ? (
+              {context.model && <p className="text-muted">{context.model}</p>}
+              {context.memories.length === 0 && (
                 <Unknown>
                   No verified recall mapping is available for this request.
                 </Unknown>
-              ) : (
-                <div
-                  className="relation"
-                  role="group"
-                  aria-label="Verified recall-to-context relation"
-                >
-                  <EvidenceLink
-                    reference={capturedEvent(
-                      context.retrieval.source_id,
-                      context.retrieval.event_id,
-                    )}
-                  >
-                    Recall position {context.retrieval.position + 1}
-                  </EvidenceLink>
-                  <svg viewBox="0 0 39 14" aria-hidden="true">
-                    <path d="M1 7h35m-6-5 6 5-6 5" />
-                  </svg>
-                  <EvidenceLink
-                    reference={capturedEvent(source, context.event_id)}
-                  >
-                    Open submitted context
-                  </EvidenceLink>
+              )}
+              {context.memories.length > 0 && (
+                <p className="text-muted">
+                  {context.mapping_coverage === "partial"
+                    ? "Some memory sources were mapped."
+                    : "Mapping coverage is unknown."}
+                </p>
+              )}
+              {context.memories.map((memory, memoryIndex) => (
+                <div key={memoryIndex} className="detail-stack">
+                  <CapturedValue value={memory.injected} />
+                  {memory.sources.map((origin, originIndex) =>
+                    origin ? (
+                      <div
+                        key={originIndex}
+                        className="relation"
+                        role="group"
+                        aria-label="Verified recall-to-context relation"
+                      >
+                        <EvidenceLink
+                          reference={capturedEvent(
+                            origin.source_id,
+                            origin.event_id,
+                          )}
+                        >
+                          Recall position {origin.position + 1}
+                        </EvidenceLink>
+                        {origin.version_id && (
+                          <EvidenceLink
+                            reference={capturedMemory(origin.version_id)}
+                          >
+                            Open submitted version
+                          </EvidenceLink>
+                        )}
+                      </div>
+                    ) : (
+                      <Unknown key={originIndex}>
+                        A reported source is unresolved at this position.
+                      </Unknown>
+                    ),
+                  )}
                 </div>
-              )}
-              {context.retrieval === null && (
-                <EvidenceLink
-                  reference={capturedEvent(source, context.event_id)}
-                >
-                  Open submitted context
-                </EvidenceLink>
-              )}
-              {context.retrieval?.version_id && (
-                <EvidenceLink
-                  reference={capturedMemory(context.retrieval.version_id)}
-                >
-                  Open submitted version
-                </EvidenceLink>
-              )}
+              ))}
+              <EvidenceLink reference={capturedEvent(source, context.event_id)}>
+                Open submitted context
+              </EvidenceLink>
+              <details>
+                <summary>Model request and response</summary>
+                <h5>Request</h5>
+                <CapturedValue value={context.request} />
+                <h5>Response</h5>
+                <CapturedValue value={context.response} />
+              </details>
               <ContentFields
                 source={source}
                 event={context.event_id}
@@ -155,6 +176,25 @@ export function RunDetail({ run }: { run: RunEvidence }) {
           <Unknown>Older model requests are outside this view.</Unknown>
         )}
       </section>
+      {run.tools.length > 0 && (
+        <section>
+          <h4>Tool calls</h4>
+          <ul className="reference-list">
+            {run.tools.map((tool) => (
+              <li key={tool.event_id}>
+                <EvidenceLink reference={capturedEvent(source, tool.event_id)}>
+                  {tool.tool_name}
+                </EvidenceLink>
+                <span className="text-muted">{tool.status}</span>
+                <CapturedValue value={tool.output} />
+              </li>
+            ))}
+          </ul>
+          {run.tools_truncated && (
+            <Unknown>Older tool calls are outside this view.</Unknown>
+          )}
+        </section>
+      )}
       <section>
         <h4>Task result</h4>
         {run.result === null ? (
@@ -164,9 +204,6 @@ export function RunDetail({ run }: { run: RunEvidence }) {
             <p>
               Observed outcome <strong>{run.result.outcome}</strong>
             </p>
-            {run.result.model && (
-              <p className="text-muted">{run.result.model}</p>
-            )}
             <RecordedText
               text={
                 run.result.output === null

@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use memscope_protocol::{CapturedText, Observation, ObservationEvent, OperationStatus};
 use memscope_protocol::{ContentField, ContentManifest, ContentPart, ContentRecord};
+use memscope_protocol::{OperationInputs, OperationName};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::types::Json;
@@ -132,28 +133,53 @@ fn matches_slot(field: ContentField, payload: &ObservationEvent) -> bool {
     match (field, payload) {
         (ContentField::TaskOutput, ObservationEvent::TaskResult { output: None, .. })
         | (
-            ContentField::ModelContext,
+            ContentField::ModelRequest,
             ObservationEvent::ContextUse {
-                fragment: None,
-                retrieval: None,
+                request: CapturedText::NotCaptured,
+                ..
+            },
+        )
+        | (
+            ContentField::ModelResponse,
+            ObservationEvent::ContextUse {
+                response: CapturedText::NotCaptured,
                 ..
             },
         )
         | (
             ContentField::ExtractionResponse,
             ObservationEvent::Operation {
+                name: OperationName::Extract,
                 status: OperationStatus::Returned,
                 output: CapturedText::NotCaptured,
                 ..
             },
         ) => true,
-        (ContentField::ExtractionNewMessages, ObservationEvent::Operation { inputs, .. }) => {
+        (
+            ContentField::ExtractionNewMessages,
+            ObservationEvent::Operation {
+                inputs: OperationInputs::Extraction(inputs),
+                ..
+            },
+        ) => {
             matches!(inputs.new_messages, CapturedText::NotCaptured)
         }
-        (ContentField::ExtractionRecentMessages, ObservationEvent::Operation { inputs, .. }) => {
+        (
+            ContentField::ExtractionRecentMessages,
+            ObservationEvent::Operation {
+                inputs: OperationInputs::Extraction(inputs),
+                ..
+            },
+        ) => {
             matches!(inputs.recent_messages, CapturedText::NotCaptured)
         }
-        (ContentField::ExtractionExistingMemories, ObservationEvent::Operation { inputs, .. }) => {
+        (
+            ContentField::ExtractionExistingMemories,
+            ObservationEvent::Operation {
+                inputs: OperationInputs::Extraction(inputs),
+                ..
+            },
+        ) => {
             matches!(inputs.existing_memories, CapturedText::NotCaptured)
         }
         _ => false,
@@ -405,7 +431,8 @@ impl Journal {
     /// Reads a single captured chunk through its source-local event and field.
     ///
     /// The caller may read received bytes of partial content. Its summary
-    /// distinguishes those bytes from a complete captured field.
+    /// distinguishes those bytes from a complete captured field. A bounded
+    /// inline model request or response is available as chunk zero.
     ///
     /// # Errors
     /// Rejects unauthorized credentials. Unknown ownership or missing content
@@ -419,7 +446,7 @@ impl Journal {
         index: u32,
     ) -> Result<ContentChunk, Error> {
         self.authorize_read(token)?;
-        let body: Vec<u8> = sqlx::query_scalar(
+        let body: Option<Vec<u8>> = sqlx::query_scalar(
             "SELECT c.bytes FROM content_refs r JOIN content_chunks c USING (content_id)
               WHERE r.source_id = $1 AND r.event_id = $2 AND r.field = $3 AND c.chunk_index = $4",
         )
@@ -428,12 +455,29 @@ impl Journal {
         .bind(field.as_str())
         .bind(i64::from(index))
         .fetch_optional(&self.pool)
-        .await?
-        .ok_or(Error::NotFound)?;
-        Ok(ContentChunk {
-            index,
-            text: String::from_utf8(body).map_err(decode_error)?,
-        })
+        .await?;
+        let text = if let Some(body) = body {
+            String::from_utf8(body).map_err(decode_error)?
+        } else {
+            let member = match (field, index) {
+                (ContentField::ModelRequest, 0) => "request",
+                (ContentField::ModelResponse, 0) => "response",
+                _ => return Err(Error::NotFound),
+            };
+            sqlx::query_scalar::<_, Option<String>>(
+                "SELECT observation #>> ARRAY['payload', $3, 'text']
+                 FROM journal_events WHERE source_id = $1 AND event_id = $2
+                   AND observation #>> '{payload,kind}' = 'context_use'",
+            )
+            .bind(source)
+            .bind(event)
+            .bind(member)
+            .fetch_optional(&self.pool)
+            .await?
+            .flatten()
+            .ok_or(Error::NotFound)?
+        };
+        Ok(ContentChunk { index, text })
     }
 }
 

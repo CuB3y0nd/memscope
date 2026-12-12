@@ -163,10 +163,12 @@ impl Journal {
                         AND operation.source_id = e.source_id
                         AND operation.operation_id = e.operation_id
                         AND operation.observation #>> '{payload,kind}' = 'operation'
+                        AND operation.observation #>> '{payload,name}' = 'extract'
                         AND operation.observation ->> 'session_id' = e.observation ->> 'session_id'
                         AND operation.position <= boundary.through) AS operation_event_id,
                      CASE WHEN $2::text IS NOT NULL
                             AND e.observation #>> '{payload,kind}' = 'operation'
+                            AND e.observation #>> '{payload,name}' = 'extract'
                        THEN COALESCE((SELECT jsonb_agg(jsonb_build_object(
                                   'version_id', link.version_id, 'text', link.text
                                 ) ORDER BY link.position)
@@ -206,7 +208,8 @@ impl Journal {
                     SELECT * FROM journal_events
                      WHERE ($1::text IS NULL OR source_id = $1)
                        AND ($2::text IS NULL OR event_id = $2)
-                       AND ($3 OR observation #>> '{payload,kind}' NOT IN ('task_started', 'context_use', 'task_result'))
+                       AND ($3 OR (observation #>> '{payload,kind}' NOT IN ('task_started', 'context_use', 'task_result')
+                            AND (observation #>> '{payload,name}') IS DISTINCT FROM 'tool'))
                        AND position <= boundary.through
                        AND ($5::bigint IS NULL OR position < $5)
                      ORDER BY position DESC LIMIT $6

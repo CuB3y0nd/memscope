@@ -113,7 +113,7 @@ async fn record_history(journal: &Journal) {
     second_use["event_id"] = json!(fixture_id(3));
     second_use["run_id"] = json!(fixture_id(4));
     second_use["payload"]["invocation_id"] = json!(fixture_id(18));
-    second_use["payload"]["retrieval"]["event_id"] = json!(fixture_id(11));
+    second_use["payload"]["memories"][0]["sources"][0]["event_id"] = json!(fixture_id(11));
     let mut second_recall = recall.clone();
     second_recall["event_id"] = json!(fixture_id(11));
     second_recall["run_id"] = json!(fixture_id(4));
@@ -122,7 +122,7 @@ async fn record_history(journal: &Journal) {
     wrong_session["session_id"] = json!("another-session");
     wrong_session["run_id"] = json!(fixture_id(6));
     wrong_session["payload"]["invocation_id"] = json!(fixture_id(19));
-    wrong_session["payload"]["retrieval"]["event_id"] = json!(fixture_id(12));
+    wrong_session["payload"]["memories"][0]["sources"][0]["event_id"] = json!(fixture_id(12));
     let mut mismatched_recall = recall.clone();
     mismatched_recall["event_id"] = json!(fixture_id(12));
     mismatched_recall["run_id"] = json!(fixture_id(17));
@@ -130,7 +130,7 @@ async fn record_history(journal: &Journal) {
     pending["event_id"] = json!(fixture_id(7));
     pending["run_id"] = json!(fixture_id(8));
     pending["payload"]["invocation_id"] = json!(fixture_id(20));
-    pending["payload"]["retrieval"]["event_id"] = json!(fixture_id(9));
+    pending["payload"]["memories"][0]["sources"][0]["event_id"] = json!(fixture_id(9));
     recall["event_id"] = json!(fixture_id(9));
     recall["run_id"] = json!(fixture_id(8));
     recall["payload"]["hits"][0]["mutation_event_id"] = json!(fixture_id(10));
@@ -264,7 +264,7 @@ async fn discard_projection(pool: &PgPool) {
     sqlx::raw_sql(
         "TRUNCATE memory_versions;
          DROP VIEW verified_context_recalls;
-         DROP INDEX journal_recalled_versions, journal_context_retrieval;",
+         DROP INDEX journal_recalled_versions;",
     )
     .execute(pool)
     .await
@@ -337,7 +337,7 @@ async fn reconstructs_historical_versions_and_verified_uses(pool: PgPool) {
         json!([earlier, null, earlier])
     );
     assert_eq!(
-        expected["original"]["contexts"][0]["retrieval"]["version_id"],
+        expected["original"]["contexts"][0]["memories"][0]["sources"][0]["version_id"],
         earlier
     );
     assert_eq!(expected["original"]["result"]["output"]["region"], "west");
@@ -345,15 +345,15 @@ async fn reconstructs_historical_versions_and_verified_uses(pool: PgPool) {
     assert_eq!(expected["uses"][1]["run_id"], ORIGINAL_RUN);
     assert_eq!(expected["uses"].as_array().expect("uses").len(), 2);
     assert_eq!(
-        expected["rejected"]["contexts"][0]["retrieval"],
+        expected["rejected"]["contexts"][0]["memories"][0]["sources"][0],
         Value::Null
     );
     assert_eq!(
-        expected["pending"]["contexts"][0]["retrieval"]["event_id"],
+        expected["pending"]["contexts"][0]["memories"][0]["sources"][0]["event_id"],
         fixture_id(9)
     );
     assert_eq!(
-        expected["pending"]["contexts"][0]["retrieval"]["version_id"],
+        expected["pending"]["contexts"][0]["memories"][0]["sources"][0]["version_id"],
         Value::Null
     );
 

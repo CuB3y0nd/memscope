@@ -3,8 +3,13 @@
 import hashlib
 import json
 import uuid
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from memscope import Collector, TaskCapture, capture_text, http_delivery
+from memscope import MemScope
+from memscope.capture.collector import Collector
+from memscope.capture.evidence.types import capture_text
+from memscope.delivery import http_delivery
 from transport.http import (
     BASE_URL,
     EXECUTION_SOURCE,
@@ -13,9 +18,11 @@ from transport.http import (
     READ_TOKEN,
     SOURCE_ID,
     WireObject,
+    context_payload,
     request,
 )
 from transport.mcp import event_reference, inspect_request, rpc
+from transport.sdk import sdk_configuration
 
 
 def attachment(
@@ -76,26 +83,63 @@ def read_all(source: str, manifest: WireObject) -> str:
     return text
 
 
+def verify_inline_request() -> None:
+    """Read a small request through its exact owner in both transports."""
+    capture = context_payload()
+    raw = '{"model":"test","messages":[{"role":"user","content":"Count my items"}]}'
+    capture["request"] = {"status": "available", "text": raw}
+    observed = event(
+        capture, "inline-request-session", run_id=str(uuid.uuid4())
+    )
+    request("events", token=EXECUTION_TOKEN, events=[observed])
+    field = {"event_id": observed["event_id"], "field": "model_request"}
+    http = request(content_path(EXECUTION_SOURCE, field, 0), token=READ_TOKEN)
+    reference = event_reference(EXECUTION_SOURCE, observed["event_id"])
+    section = {
+        "kind": "event_content",
+        "field": "model_request",
+        "index": 0,
+        "maximum_bytes": 4096,
+    }
+    mcp = rpc("tools/call", inspect_request(reference, section))["result"][
+        "structuredContent"
+    ]
+    assert http == {"index": 0, "text": raw}
+    assert mcp == {
+        "kind": "event_content",
+        "reference": reference["reference"],
+        "field": "model_request",
+        **http,
+    }
+    request(content_path(EXECUTION_SOURCE, field, 1), 404, token=READ_TOKEN)
+    request(content_path(SOURCE_ID, field, 0), 404, token=READ_TOKEN)
+
+
 def verify_sdk() -> None:
     """Send large evidence through the actual SDK queue and Journal transport."""
     session = f"content-sdk-{uuid.uuid4()}"
     text = "同一事实 🌱\n" * 5100
     assert len(text.encode()) > 64 * 1024
-    execution = Collector(http_delivery(BASE_URL, EXECUTION_TOKEN))
-    capture = TaskCapture(execution, session)
-    try:
-        context_id = capture.record_context(text)
-        result_id = capture.record_result("completed", output={"answer": text})
-    finally:
-        assert execution.close()
+    with TemporaryDirectory() as directory, sdk_configuration(Path(directory)):
+        sdk = MemScope()
+        try:
+            with sdk.task(session_id=session) as capture:
+                capture.record_context(text)
+                capture.record_result({"answer": text})
+            assert capture.run_id and capture.context_events
+        finally:
+            completion = sdk.finish()
+        report = completion[EXECUTION_SOURCE]
+        assert report is not None and report.delivery == "drained"
     output = json.dumps(
         {"answer": text}, ensure_ascii=False, separators=(",", ":")
     )
-    assert context_id is not None and result_id is not None
     run = request(f"runs/{EXECUTION_SOURCE}/{capture.run_id}", token=READ_TOKEN)
     [context] = run["contexts"]
+    [context_id] = capture.context_events
+    result_id = run["result"]["event_id"]
     for section, event_id, field, expected in (
-        (context, context_id, "model_context", text),
+        (context, context_id, "model_request", text),
         (run["result"], result_id, "task_output", output),
     ):
         [summary] = section["contents"]
@@ -144,7 +188,6 @@ def main() -> None:
         {
             "kind": "task_result",
             "outcome": "completed",
-            "model": None,
             "output": None,
         },
         session,
@@ -156,18 +199,13 @@ def main() -> None:
         result["event_id"], "task_output", output
     )
     context = event(
-        {
-            "kind": "context_use",
-            "invocation_id": str(uuid.uuid4()),
-            "fragment": None,
-            "retrieval": None,
-        },
+        context_payload(),
         session,
         run_id=run_id,
     )
     context_text = "observed context 🌱\n" * 800
     context_manifest, context_chunks = attachment(
-        context["event_id"], "model_context", context_text
+        context["event_id"], "model_request", context_text
     )
     owners = [result, context]
     manifests = [result_manifest, context_manifest]
@@ -257,7 +295,7 @@ def main() -> None:
     request(content_path(SOURCE_ID, result_manifest, 0), 404, token=READ_TOKEN)
     request(
         content_path(
-            EXECUTION_SOURCE, {**result_manifest, "field": "model_context"}, 0
+            EXECUTION_SOURCE, {**result_manifest, "field": "model_request"}, 0
         ),
         404,
         token=READ_TOKEN,
@@ -313,6 +351,7 @@ def main() -> None:
         for field in fields
     }
     verify_sdk()
+    verify_inline_request()
     print("Journal verified chunked output, context, and extraction evidence.")
 
 

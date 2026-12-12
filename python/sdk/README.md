@@ -1,72 +1,61 @@
-# MemScope Python SDK preview
+# MemScope Python SDK
 
-Use these APIs to attach the development SDK to existing Target boundaries. At a write boundary, call the SDK after the native commit is confirmed. Use the record identity and text that the backend actually committed. Pass native creation and modification times when the same boundary exposes them and your capture policy permits them. The SDK accepts ISO 8601 timestamps with an offset and omits unavailable times.
+Instrument clients you already use and mark where your application handles a task. The SDK captures supported native activity, visible model requests, and actual terminal outcomes using bounded background delivery. [Observation design](../../docs/architecture.md#capture-evidence-during-existing-target-operations)
 
-Use the SDK in an Agent framework or a custom application. A Backend Adapter translates evidence at the native operation boundary, and an Execution Hook captures evidence at the existing task and model client boundaries. Keep your application lifecycle and memory client in place. [Capture architecture](../../docs/architecture.md#capture-evidence-during-existing-target-operations)
+Install the local package with `uv add --editable PATH_TO_MEMSCOPE/python/sdk`. Replace `PATH_TO_MEMSCOPE` with the repository path.
 
-Add the local SDK to your Python environment with `uv add --editable PATH_TO_MEMSCOPE/python/sdk`. Replace `PATH_TO_MEMSCOPE` with the path to this repository. The reference Target pins the SDK as a local package. [Reference Target](../../examples/reference-agent/README.md)
+## Connect the SDK
 
-```python
-from memscope import CaptureConfig
+Save the deployment-provided configuration as `memscope-sdk.toml` in the application's working directory, or set `MEMSCOPE_CONFIG` to its location. Use the registered Target and source IDs. Set the separately issued ingest tokens in the named environment variables. Treat the file as connection and scope metadata. The rule manifest `memscope.toml` has a separate purpose. [Register capture sources](../../docs/journal-contract.md#register-capture-sources)
 
-backend, execution = CaptureConfig.load().connect()
+If the application changes into a workspace it doesn't control, set `MEMSCOPE_CONFIG` to the absolute path supplied by the deployment before initializing the SDK.
+
+```toml
+version = 1
+journal_url = "http://127.0.0.1:5700"
+target = "reference-target"
+
+[execution]
+id = "reference-target-execution"
+token_env = "MEMSCOPE_EXECUTION_TOKEN"
+capture_input = true
+capture_output = true
+capture_request = true
+
+[backends.primary]
+id = "reference-target-backend"
+token_env = "MEMSCOPE_BACKEND_TOKEN"
+adapter = "mem0"
+version = "2.2.1"
 ```
 
-For local development, load the deployment's capture file once at application startup. The SDK uses `memscope-capture.json` from the working directory by default. A launcher can supply a different path, or the application can pass a path to `CaptureConfig.load()`. The file provides the Journal origin and the two separately scoped credentials. Use the backend collector at the existing native memory boundary and the execution collector at the existing task boundary. At the approved commit boundary, pass the values already available to your adapter. [Local source registration](../../docs/journal-contract.md#register-capture-sources)
+Keep tokens outside configuration files, application inputs, prompts, and source control. Enable capture flags only for approved fields. Omitted flags leave those fields uncaptured. `sdk.status` reports whether local configuration was resolved, and `sdk.issues` reports attachment or configuration problems. Verify actual delivery from the Journal.
+
+## Instrument an existing application
 
 ```python
-capture_id = backend.record_write(
-    native_id,
-    committed_text,
-    session_id=session_id,
-    created_at=native_created_at,
-    updated_at=native_updated_at,
-)
+from memscope import MemScope
+
+sdk = MemScope()
+memory = sdk.instrument(memory)
 ```
 
-Delivery runs on a bounded background worker. A returned capture ID identifies the queued observation. Close both collectors and check delivery at application shutdown after producers have stopped. Keep the native operation's arguments, return value, and exception path intact. The reference adapter calls `record_write()` with the Qdrant point already present in a confirmed write. [Reference adapter](../../examples/reference-agent/replay/memory/writes.py) · [LangChain and PydanticAI compatibility checks](../../tests/integration/frameworks/README.md)
+Here `memory` is the application's existing supported client. Pass the returned instance to the application that performs the calls. When attaching memory and model clients together, use `memory, model = sdk.instrument(memory, model)`. A uniquely matching backend source binds automatically. To resolve an ambiguous backend, attach that client individually with its configured alias, as in `sdk.instrument(memory, name="primary")`. Reattachment of the same observed instance reuses the original attachment.
 
-`record_write()` accepts textual memory records from any adapter that can confirm a native write. When you add an adapter, verify the backend's commit receipt, native identity, and available fields.
-
-For the registered isolated-writer preview, `record_write()` also accepts `NativeWrite` evidence. Pass the registered scope and lifecycle, the position from the completed native receipt, and the operation ID. Include `previous` only when the native update's original read identifies the exact captured predecessor in that writer's scope. The SDK queues the evidence, and the Journal decides whether the reference resolves. [Scope setup and evidence fields](../../docs/journal-contract.md#register-an-isolated-native-write-scope)
-
-## Record a recall and its use
-
-Create a `TaskCapture` at task entry with the Execution Hook collector. Call `record_start()` once with the authorized input text. Pass `None` when capture policy excludes the text. The SDK omits the full text if it exceeds 4 KiB in UTF-8. After the native search returns, pass the already materialized result to the Backend Adapter collector with the task's session and run ID. Supply a plain list or tuple of `RecallHit` entries with the native ID, captured text, and original mutation event ID when known. `record_recall()` preserves order, duplicate hits, and empty results. The SDK leaves lazy results unconsumed and records a capture gap for unsupported input.
+## Observe a task
 
 ```python
-from memscope import TaskCapture
-
-task = TaskCapture(execution, session_id)
-task.record_start(authorized_input)
-# After the existing search returns
-recall_id = backend.record_recall(
-    query, hits, session_id=task.session_id, run_id=task.run_id
-)
-# At the model client boundary
-task.record_context(submitted_fragment, origin=selected_slot)
-# After the task returns
-task.record_result("completed", model=model_name, output=task_output)
+@sdk.task(input=lambda question: question)
+def answer(question: str) -> str:
+    return application.answer(question)
 ```
 
-Call `record_result("failed")` or `record_result("cancelled")` when the task boundary observes that outcome. Preserve the original exception or cancellation, and pass model or output evidence only when already available and authorized. A missing terminal observation leaves the outcome unknown. [Journal contract](../../docs/journal-contract.md#observation-fields)
+Use the decorator around the existing authenticated task function. The Task Scope associates actual operations with that task and records its normal return, exception, or cancellation. Use explicit mappings for approved materialized fields such as the session and actual input when they are available. A manual Task Scope supports an existing non-function entry point and records termination once as the scope exits. Low-level context hooks belong at the actual model request boundary.
 
-The SDK attaches longer task outputs, model context, and extraction text to the existing observation. It freezes the captured bytes at the operation boundary and submits ordered chunks on the same bounded delivery queue. The Journal can verify complete content across batches. When the source or delivery budget leaves a field partial, the observation still identifies the recorded boundary and its available evidence.
+If a supported context builder knows the origins of the exact list submitted to the model, it may attach the mapping with `sdk.context(messages, origins=origins)`. Each origin gives a `message_index`, a half-open Python Unicode character `span`, and original retrieval objects and hit indices in `sources`. This maps evidence without altering the message. The SDK records an origin only when it can verify the actual object and slot. Requests without verified origins remain independently observable under the approved policy. A task result remains a separate observation from any individual model response. [Reference Target](../../docs/reference-agent.md)
 
-At each actual model request, pass the authorized submitted fragment and its explicitly mapped origin to `record_context()`. The SDK assigns a distinct invocation ID for each request on the same task. Delivery retries preserve that ID. Build `selected_slot` with the backend `source_id`, the `event_id` returned by `record_recall()`, the zero-based `position`, and the selected `native_id`. Pass `None` when the origin is unavailable. The SDK preserves the fragment if the origin is malformed. Record the actual output at the existing result boundary. The Journal verifies the link within the same registered Target, task, and session. [Reference task implementation](../../examples/reference-agent/run.py)
+## Qualify the attachment
 
-## Delivery coverage
+Test actual adapter behavior on the pinned supported version and with the approved configuration. Verify original calls, arguments, results, exceptions, cancellation, and effects under ordinary use and delivery failures. Record gaps for unsupported fields and unavailable boundaries. Keep Source and Run IDs, transport retry, and queue controls inside SDK and deployment code.
 
-Create each collector once inside the process that captures observations. If a launcher forks workers, call `connect()` inside each worker after the fork. Each collector assigns its producer identity and numbers observation attempts from zero within its current epoch. Concurrent calls share that sequence, which tracks capture attempts. When an adapter cannot capture an observation at an existing boundary, call `record_gap()` with the session and run IDs already available there. The background worker reports exact lost positions and separately reports positions whose acknowledgement could not be confirmed. Missing chunks are tracked through the owner's content manifest. Retries reuse the original bytes and identity, including during shutdown. Check the original event reference to establish whether a submission committed after its acknowledgement was lost. [Journal delivery checks](../../tests/integration/journal/cases/ingest/delivery.py)
-
-Call `close()` when the application stops submitting observations. A `False` result means the worker could not confirm a full drain within the wait, a batch exhausted its delivery attempts, or pending gap reports exceeded the collector's bound. Keep any original Target result or exception.
-
-For a finite workload, the process that owns a collector can use `finish()` after its producers stop. It closes the collector and returns a local report with the producer, its latest epoch, and the last allocated sequence in that epoch. A null sequence means the collector started but made no allocations. If the sequence rolled over, earlier epochs are flagged as omitted from the boundary. The counts cover all epochs of that collector and distinguish known losses, exhausted acknowledgement retries, and positions still unsettled at the deadline.
-
-The drain can be `drained`, `incomplete`, or `timed_out`. A drained collector can report known losses if it delivered the corresponding gap reports. An unconfirmed acknowledgement can correspond to a committed Journal event. The report is a producer claim. Verify actual receipt ranges, required references, and content coverage in the Journal.
-
-## Release integration requirements
-
-Qualify each integration at its existing Backend Adapter and Execution Hook boundaries. The deployment registers source identity and authority. The adapter and hook report supported evidence capabilities from the actual qualified boundaries. Preserve native call counts, arguments, results, errors and lazy consumption. Use independently bounded asynchronous delivery and allow the Target to finish during ingestion or analysis failure.
-
-The release contract requires source-local sequence coverage, stable original references, immutable resolution, actual repeated calls within one task, and explicit partial or unknown evidence. A native experiment requires separate authorization. A state check uses a registered observation manifest with an actual consistency boundary. The examples on this page use the working preview SDK API. [Capture architecture](../../docs/architecture.md#capture-evidence-during-existing-target-operations) · [Journal API preview](../../docs/journal-contract.md)
+Producer sequences track capture attempts within one source and epoch. A delivery receipt proves a Journal commit. A lost acknowledgement leaves the original commit uncertain until an independent Journal read can verify it. Finite shutdown reports describe producer drain and claimed final allocation. They can coexist with known gaps and missing content. Verify the exact stream and approved execution scope before concluding coverage. [Journal coverage](../../docs/journal-contract.md#report-capture-coverage)

@@ -89,14 +89,15 @@ export function EventDetail({ event }: { event: Event }) {
         )}
         {(payload.kind === "task_started" ||
           payload.kind === "context_use" ||
-          payload.kind === "task_result") &&
+          payload.kind === "task_result" ||
+          (payload.kind === "operation" && payload.name === "tool")) &&
           run_id && (
             <EvidenceLink reference={capturedRun(source, run_id)}>
               Open run
             </EvidenceLink>
           )}
       </section>
-      {payload.kind === "operation" && (
+      {payload.kind === "operation" && payload.name === "extract" && (
         <>
           <section>
             <h4>Extraction inputs</h4>
@@ -141,6 +142,16 @@ export function EventDetail({ event }: { event: Event }) {
             )}
           </section>
         </>
+      )}
+      {payload.kind === "operation" && payload.name === "tool" && (
+        <section>
+          <h4>{payload.inputs.tool_name}</h4>
+          <p className="text-muted">{payload.status}</p>
+          <h5>Arguments</h5>
+          <CapturedValue value={payload.inputs.arguments} />
+          <h5>Result</h5>
+          <CapturedValue value={payload.output} />
+        </section>
       )}
       {payload.kind === "mutation" && (
         <section>
@@ -231,7 +242,17 @@ export function EventDetail({ event }: { event: Event }) {
       {payload.kind === "context_use" && (
         <section>
           <h4>Submitted context</h4>
-          <RecordedText text={payload.fragment} />
+          {payload.model && <p className="text-muted">{payload.model}</p>}
+          {payload.memories.map((memory, index) => (
+            <CapturedValue key={index} value={memory.injected} />
+          ))}
+          <details>
+            <summary>Model request and response</summary>
+            <h5>Request</h5>
+            <CapturedValue value={payload.request} />
+            <h5>Response</h5>
+            <CapturedValue value={payload.response} />
+          </details>
         </section>
       )}
       {payload.kind === "task_result" && (

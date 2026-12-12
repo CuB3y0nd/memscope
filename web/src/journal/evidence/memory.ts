@@ -54,7 +54,7 @@ export const memoryHead = z.discriminatedUnion("status", [
 const use = z.object({
   source_id: z.string(),
   run_id: z.string(),
-  session_id: z.string(),
+  session_id: z.string().nullable(),
   context_event_id: z.string(),
   position: journalPosition,
   received_at: z.string(),

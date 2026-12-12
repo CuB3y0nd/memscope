@@ -15,7 +15,7 @@ pub struct MemoryUse {
     /// Stable task identifier within the source.
     pub run_id: String,
     /// Session associated with the request.
-    pub session_id: String,
+    pub session_id: Option<String>,
     /// Immutable context event that recorded this use.
     pub context_event_id: String,
     /// Journal position of the context event, encoded as a decimal string.
@@ -84,7 +84,7 @@ impl Journal {
                   ON capture.source_id = version.source_id AND capture.position = version.position
                 CROSS JOIN journal_cursor watermark
                 LEFT JOIN LATERAL (
-                    SELECT source_id, run_id, session_id, context_event_id, context_position, received_at
+                    SELECT DISTINCT source_id, run_id, session_id, context_event_id, context_position, received_at
                       FROM verified_context_recalls evidence
                      WHERE evidence.retrieval_source_id = version.source_id
                        AND evidence.recall_hits @> jsonb_build_array(

@@ -1,1 +1,1 @@
-"""Replay prepared benchmark history through a local Mem0 Target."""
+"""The reference application's native memory, task and model operations."""

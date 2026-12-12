@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 from uuid import UUID
 
-from memscope import Collector
+from memscope.capture.collector import Collector
 
 
 class DeliveryTests(unittest.TestCase):

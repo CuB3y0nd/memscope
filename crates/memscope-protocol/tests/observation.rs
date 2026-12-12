@@ -36,7 +36,7 @@ fn round_trip_observations() {
 }
 
 #[test]
-fn task_output_preserves_target_fields_and_requires_an_object() {
+fn task_output_preserves_json_values_independently_of_model_calls() {
     let source = include_str!("../../../tests/contracts/run-observations.json");
     let mut batch: Value = serde_json::from_str(source).expect("valid fixture");
     batch["events"][1]["payload"]["output"] = json!({
@@ -49,7 +49,21 @@ fn task_output_preserves_target_fields_and_requires_an_object() {
         batch
     );
 
-    batch["events"][1]["payload"]["output"] = json!(["unstructured"]);
+    for value in [
+        json!(["returned item"]),
+        json!("actual string result"),
+        json!(4),
+        json!(true),
+    ] {
+        batch["events"][1]["payload"]["output"] = value;
+        let parsed: EventBatch = serde_json::from_value(batch.clone()).expect("actual JSON output");
+        assert_eq!(
+            serde_json::to_value(parsed).expect("serialize output"),
+            batch
+        );
+    }
+
+    batch["events"][1]["payload"]["model"] = json!("a different invocation");
     assert!(serde_json::from_value::<EventBatch>(batch).is_err());
 }
 

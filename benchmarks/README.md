@@ -26,7 +26,7 @@ uv run --no-project --no-env-file python -m benchmarks.run \
   --prepare benchmarks/results/prepared-halumem
 ```
 
-The case directory contains executable `input.json` and a separate `provenance.json`. The preparation also writes the matching labels under `evaluation/`. Mount only `input.json` into a Target. Keep the full preparation directory private.
+The case directory contains prepared `input.json` and separate `provenance.json`. The preparation writes the matching labels under `evaluation/`. The launcher gives the Reference Target only the prepared task through its JSON Lines entry. Keep the full preparation directory private.
 
 To run the case, first start local Ollama with the pinned models. The launcher starts the reference Target and disposable storage. [Setup and Workbench inspection](../examples/reference-agent/README.md)
 
@@ -37,7 +37,7 @@ uv run --no-project --no-env-file python -m benchmarks.run \
   --evaluation-output benchmarks/results/halumem-evaluation
 ```
 
-For a shared reproduction, publish the manifest or permitted source selector, tested code and model configuration, and independent evaluation method. Keep the actual Journal export, source mapping, labels, and run identifiers with the local evidence under `benchmarks/results/`. Use fresh output paths for subsequent runs.
+For a shared reproduction, publish the manifest or permitted source selector, tested application and models, actual time mapping, prompt and tool profile, and independent evaluation method. Keep the Journal export, source mapping, labels, and execution identifiers with the local evidence under `benchmarks/results/`. Use fresh output paths for subsequent runs.
 
 The preview QA review command binds the independent label to the trace and reports a pending judgment. Record the assessment method, version, and uncertainty on the evaluator side.
 
@@ -62,7 +62,7 @@ uv run --no-project --no-env-file python -m benchmarks.run \
 
 The manifest pins one scenario and two original probes. The first asks about the current state. The second asks the model to act on an earlier premise. This reduced development variant keeps the first 31 of 50 sessions in publisher order, including the observations in zero-based sessions 5 and 30 and all intervening turns. The annotated fact positions informed the cutoff just after the newer observation. That choice favors access to the newer fact relative to the full history with its remaining 19 sessions. The publisher supplies no separate probe timestamp or single reference answer. Each prepared input contains one original probe and its permitted history. The source selectors, annotated observations, indices, and explanation are held in the private provenance and evaluation files. Evaluate the probe against its context and keep an uncertain conclusion when the observations do not settle the current state. This preparation qualifies the input boundary for development. Official full-history evaluation has a separate scope and procedure. [Publisher evaluation design](https://github.com/icedreamc/STALE/tree/main/STALE)
 
-For live qualification, admit 31 native session additions and one probe per independently writable attempt, with up to 2,100 seconds of Target runtime per probe. A 900-second trial covered 19 sessions when Ollama partly placed extraction on the CPU. The observed upper-tail interval between completed requests was about 65 seconds, which motivates a 35-minute cap for the same development profile. Keep the model, context window, and input fixed when checking this budget. Reuse a quiescent baseline once its restore and isolation are verified. Independent ingestion is suitable when both attempts fit the budget. Trace the relevant observations through writes, ordered recall, and actual model context. Stop on a failed restore, exhausted budget, or insufficient Coverage, and report the blocked boundary. [Delivery milestones](../docs/roadmap.md)
+The development manifest permits 31 native session additions and one probe per independently writable attempt, with up to 2,100 seconds of Target runtime per probe. The budget followed an earlier development trial in which some extraction ran on the CPU. Treat earlier timing and task outcomes as evidence for their exact application and model profile. Keep the model, context window, time mapping, tool profile, and input fixed when checking the revised execution. Reuse a quiescent baseline after verifying restore and isolation. Trace writes, ordered recall, and actual context. Stop on a failed restore, exhausted budget, or insufficient Coverage, and report the blocked boundary. [Delivery milestones](../docs/roadmap.md)
 
 Pass `--journal-output` with a new local file for a batch replay. The launcher uses a disposable Journal and exports its committed events before teardown, including when the Target times out. Use `--trace-output` and `--evaluation-output` to keep the Target trace and independently held labels in separate paths. A missing trace can leave the exported Run empty while committed events remain available. [Replay and evidence export](../examples/reference-agent/README.md#export-evidence-in-batch-mode)
 
@@ -71,8 +71,8 @@ Pass `--journal-output` with a new local file for a batch replay. The launcher u
 Before the replay, record the selected task, original turns, required facts and their time qualifiers, and the native recall limit. Save the Journal evidence while the replay is running and perform the review separately from the Target. [Export the Journal](../examples/reference-agent/README.md#verify-a-saved-trace)
 
 1. Compare the original turns with the confirmed writes from the corresponding source sessions.
-2. Check each required fact against the native recall slots and the fragment actually sent in the model request.
-3. Check the output contract and assess the answer against the independently held reference. Record the method, version, and uncertainty. Mark a judgment inconclusive when its required evidence is unavailable.
+2. Check what native recall returned and what each actual model request included. Use a verified invocation for a decision-specific obligation. Keep uncertainty when the relevant call or input is unavailable.
+3. Assess the terminal task output against the independently held reference. Record the method, version, and uncertainty.
 
 Assign a scoped outcome from actual evidence and independently established expectations. Record answer assessment separately. Use reusable MemSpec bindings and independent facts for formal evaluation. A native recall result, the model's context, and the final answer establish different observations. File confirmed faults by category in the ignored local case index. Keep controlled CRUD, scope, retry, and deletion tests separate from natural workload statistics. [Case classification](../docs/benchmark-evaluation.md#classify-the-recorded-result) · [Case index and categories](../docs/benchmark-evaluation.md#record-a-reviewed-case)
 
@@ -118,7 +118,7 @@ These review outcomes describe the selected historical versions. Equivalent cont
 
 ## Compare Target configurations
 
-Use direct question answering as the control for a tool-enabled run. Freeze the eligible questions, original history prefixes, model, Mem0 configuration, retrieval policy, and independent scoring before comparison. Declare tool availability, authorization, and call limits as part of the tool-enabled Target configuration. Keep Benchmark sessions and questions verbatim. Report answer correctness separately from evidence of what Mem0 stored and recalled, what reached the model, and what the Worker actually did. Keep the results from each configuration separate from the official benchmark baseline. [Reference Agent design](../docs/reference-agent.md)
+Use the tool-free direct profile as the control for the same application's calculator profile. Freeze the eligible questions, original history prefixes, model, Mem0 configuration, reference dates, prompts, retrieval policy, and independent scoring before comparison. Declare tool availability and call limits, and record actual calls, results, and later model requests. Compare outcomes using the same authorization and evaluation logic. Keep adaptations separate from official benchmark results. [Reference Target design](../docs/reference-agent.md)
 
 ## Measure model feasibility
 
