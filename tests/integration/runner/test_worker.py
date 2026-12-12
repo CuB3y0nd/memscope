@@ -1,6 +1,8 @@
 """Exercise the Runner isolation preflight at the Docker process boundary."""
 
 import subprocess
+from collections.abc import Callable
+from threading import Event
 from typing import Literal
 
 import pytest
@@ -22,11 +24,13 @@ class Docker:
         ] = "completed",
         fail_create: bool = False,
         fail_cleanup: bool = False,
+        before_removal: Callable[[], None] | None = None,
     ) -> None:
         """Select the native start and cleanup behavior for this test."""
         self.start = start
         self.fail_create = fail_create
         self.fail_cleanup = fail_cleanup
+        self.before_removal = before_removal
         self.exists = False
 
     def run(
@@ -68,6 +72,8 @@ class Docker:
             )
         if command[1:3] == ["rm", "--force"]:
             assert command[3] == CONTAINER
+            if self.before_removal is not None:
+                self.before_removal()
             self.exists = self.fail_cleanup
             return subprocess.CompletedProcess(
                 command, 0, stdout=b"", stderr=b""
@@ -135,4 +141,24 @@ def test_cleans_up_before_propagating_interrupt(
     with pytest.raises(KeyboardInterrupt):
         run_fixture(IMAGE, "complete")
 
+    assert not docker.exists
+
+
+def test_deadline_signal_reaches_local_io_before_waiting_for_removal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep slow Docker cleanup from extending the local capability lifetime."""
+    interrupted = Event()
+
+    def await_interrupt() -> None:
+        assert interrupted.wait(timeout=1), (
+            "Local I/O is still active during removal"
+        )
+
+    docker = Docker(start="timed_out", before_removal=await_interrupt)
+    monkeypatch.setattr(subprocess, "run", docker.run)
+
+    result = run_fixture(IMAGE, "hold", on_deadline=interrupted.set)
+
+    assert result.outcome == "timed_out"
     assert not docker.exists

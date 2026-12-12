@@ -1,13 +1,19 @@
 """Verify the enforced environment before running the fixed offline control."""
 
 import errno
+import json
 import os
+import socket
 import subprocess
 import sys
 from pathlib import Path
 
 MIB = 1024 * 1024
 CGROUP = Path("/sys/fs/cgroup")
+DEADLINE_MODEL = "reference:deadline"
+DEADLINE_DIGEST = "d" * 64
+DEADLINE_OPTIONS = {"num_ctx": 128, "num_predict": 8}
+DEADLINE_SOCKET = Path("/run/memscope-model.sock")
 
 
 def verify_policy(host_canary: Path) -> None:
@@ -72,11 +78,43 @@ def verify_policy(host_canary: Path) -> None:
         raise RuntimeError("The Runner workspace limit differs from 16 MiB")
 
 
+def wait_for_model() -> None:
+    """Issue one fixed model call whose HTTP response the fixture holds open."""
+    if not DEADLINE_SOCKET.is_socket() or not (
+        os.statvfs(DEADLINE_SOCKET).f_flag & os.ST_RDONLY
+    ):
+        raise RuntimeError("The required model capability is not read-only")
+    body = json.dumps(
+        {
+            "model": DEADLINE_MODEL,
+            "messages": [
+                {"role": "system", "content": "Answer the inventory question."},
+                {"role": "user", "content": "What is the label?"},
+            ],
+            "tools": [],
+            "stream": False,
+            "think": False,
+            "options": DEADLINE_OPTIONS,
+        }
+    ).encode()
+    headers = (
+        "POST /api/chat HTTP/1.1\r\nHost: localhost\r\n"
+        f"Content-Length: {len(body)}\r\n\r\n"
+    )
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as model:
+        model.connect(str(DEADLINE_SOCKET))
+        model.sendall(headers.encode("ascii") + body)
+        model.recv(1)
+    raise RuntimeError("The held model request returned before the deadline")
+
+
 def main() -> None:
-    """Run the same policy check before the completed or overdue fixture."""
+    """Check the environment before running the registered fixture."""
     _, mode, canary = sys.argv
     verify_policy(Path(canary))
     print("Runner restrictions verified.")
+    if mode == "gateway-deadline":
+        wait_for_model()
     Path("/work/probe").write_text(
         "disposable fixture state\n", encoding="utf-8"
     )

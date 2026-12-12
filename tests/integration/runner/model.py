@@ -9,6 +9,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import cast
 
+from runner.fixture.entry import (
+    DEADLINE_DIGEST,
+    DEADLINE_MODEL,
+    DEADLINE_OPTIONS,
+)
+from runner.fixture.provider import PendingResponse, provider
 from runner.gateway import answer_gateway
 from runner.worker import run_fixture
 
@@ -94,9 +100,15 @@ def verify_model_gateway(port: int) -> None:
             str(profile["tag"]),
             str(profile["digest"]),
             cast(dict[str, int], profile["options"]),
-        ) as (address, usage):
-            attempt = run_fixture(image, "gateway", model_socket=address)
-        if address.exists():
+        ) as capability:
+            attempt = run_fixture(
+                image,
+                "gateway",
+                model_socket=capability.address,
+                on_deadline=capability.interrupt,
+            )
+        usage = capability.usage
+        if capability.address.exists():
             raise RuntimeError("The Runner model socket was not removed")
     result = (
         json.loads(attempt.stdout) if attempt.outcome == "completed" else None
@@ -138,3 +150,44 @@ def verify_model_gateway(port: int) -> None:
         or usage[0].output_tokens is None
     ):
         raise RuntimeError(f"The Runner model check failed: {result}, {usage}")
+
+
+def verify_model_deadline(image: str) -> None:
+    """Interrupt one deliberately stalled HTTP reply from an offline client."""
+    pending = PendingResponse()
+    with (
+        provider(DEADLINE_MODEL, DEADLINE_DIGEST, pending=pending) as (
+            port,
+            posted,
+        ),
+        answer_gateway(
+            port, DEADLINE_MODEL, DEADLINE_DIGEST, DEADLINE_OPTIONS
+        ) as capability,
+    ):
+        attempt = run_fixture(
+            image,
+            "gateway-deadline",
+            model_socket=capability.address,
+            on_deadline=capability.interrupt,
+        )
+    usage = capability.usage
+    if (
+        attempt.outcome != "timed_out"
+        or attempt.exit_code is not None
+        or attempt.stdout != b"Runner restrictions verified.\n"
+        or not pending.received.is_set()
+        or not pending.disconnected.is_set()
+        or len(posted) != 1
+        or len(usage) != 1
+        or usage[0].provider_status is not None
+        or usage[0].input_tokens is not None
+        or usage[0].output_tokens is not None
+        or capability.address.exists()
+    ):
+        raise RuntimeError(
+            "The offline model deadline or cleanup was not verified"
+        )
+    print(
+        "Offline Runner interrupted one in-flight model request, "
+        "recorded unknown upstream status and tokens, and verified teardown."
+    )

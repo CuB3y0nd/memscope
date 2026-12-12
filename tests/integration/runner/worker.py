@@ -3,6 +3,7 @@
 import re
 import subprocess
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,10 +11,11 @@ from typing import Literal
 
 from runner.gateway import MODEL_SOCKET
 
-type Fixture = Literal["complete", "hold", "gateway"]
+type Fixture = Literal["complete", "hold", "gateway", "gateway-deadline"]
 type Outcome = Literal["completed", "failed", "timed_out"]
 
 DOCKER_TIMEOUT = 15
+EXECUTION_DEADLINE = 3
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
 CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
 OWNER_LABEL = "org.memscope.runner.preflight"
@@ -87,14 +89,20 @@ def _remove(owner: str) -> None:
 
 
 def run_fixture(
-    image: str, fixture: Fixture, *, model_socket: Path | None = None
+    image: str,
+    fixture: Fixture,
+    *,
+    model_socket: Path | None = None,
+    on_deadline: Callable[[], None] | None = None,
 ) -> Attempt:
     """Run the baked-in control with the offline policy and bounded lifetime.
 
     Args:
         image: Local immutable image ID of the approved control build.
-        fixture: Registered completed, overdue, or direct-answer fixture.
+        fixture: Registered offline or direct-answer fixture.
         model_socket: Host-owned model capability, required for the answer check.
+        on_deadline: Prompt local interruption signal sent before waiting for
+            Docker removal. The callback must not wait for resource teardown.
 
     Returns:
         The observed process outcome and captured diagnostics. A timeout
@@ -110,10 +118,13 @@ def run_fixture(
         "complete",
         "hold",
         "gateway",
+        "gateway-deadline",
     ):
         raise ValueError("Expected an immutable image and a registered fixture")
-    if (fixture == "gateway") != (model_socket is not None):
-        raise ValueError("Only the gateway fixture requires a model socket")
+    if (fixture in ("gateway", "gateway-deadline")) != (
+        model_socket is not None
+    ):
+        raise ValueError("Only model gateway fixtures require a model socket")
     mounts = []
     if model_socket is not None:
         if (
@@ -128,7 +139,12 @@ def run_fixture(
         ]
 
     owner = f"{OWNER_LABEL}={uuid.uuid4().hex}"
-    timeout = {"complete": DOCKER_TIMEOUT, "hold": 3, "gateway": 50}[fixture]
+    timeout = {
+        "complete": DOCKER_TIMEOUT,
+        "hold": EXECUTION_DEADLINE,
+        "gateway": 50,
+        "gateway-deadline": EXECUTION_DEADLINE,
+    }[fixture]
     with TemporaryDirectory(prefix="memscope-runner-preflight-") as scratch:
         canary = Path(scratch) / "host-only"
         canary.touch()
@@ -189,6 +205,8 @@ def run_fixture(
                     check=False,
                 )
             except subprocess.TimeoutExpired as error:
+                if on_deadline is not None:
+                    on_deadline()
                 return Attempt(
                     "timed_out", None, error.stdout or b"", error.stderr or b""
                 )

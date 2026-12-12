@@ -2,10 +2,10 @@
 
 import json
 import socket
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass
-from http.client import HTTPConnection, HTTPException
+from http.client import HTTPConnection, HTTPException, HTTPResponse
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from socketserver import UnixStreamServer
@@ -19,6 +19,7 @@ MODEL_SOCKET = "/run/memscope-model.sock"
 CHAT = "/api/chat"
 MAX_REQUEST = 64 * 1024
 MAX_REPLY = 1024 * 1024
+LOCAL_CONNECT_TIMEOUT = 2
 PROVIDER_TIMEOUT = 40
 
 
@@ -33,6 +34,15 @@ class Usage:
     elapsed_seconds: float
 
 
+@dataclass(frozen=True)
+class ModelCapability:
+    """Socket, usage, and local interruption for one gateway lifetime."""
+
+    address: Path
+    usage: list[Usage]
+    interrupt: Callable[[], None]
+
+
 def _unique_fields(items: list[tuple[str, object]]) -> dict[str, object]:
     fields = dict(items)
     if len(fields) != len(items):
@@ -43,6 +53,34 @@ def _unique_fields(items: list[tuple[str, object]]) -> dict[str, object]:
 def _tokens(reply: dict[str, object], field: str) -> int | None:
     value = reply.get(field)
     return value if type(value) is int and value >= 0 else None
+
+
+def _bounded_response(
+    response: HTTPResponse, *, interrupted: Event | None = None
+) -> bytes:
+    """Read only a complete transport frame within the provider reply limit."""
+    if response.length is not None:
+        if response.length > MAX_REPLY:
+            raise ValueError("Provider reply exceeds the body limit")
+        # With a checked Content-Length, read() raises on premature EOF.
+        return response.read()
+    if (
+        not response.chunked
+        and response.getheader("Content-Length") is not None
+    ):
+        raise ValueError("Provider reply has an invalid Content-Length")
+    body = response.read(MAX_REPLY + 1)
+    if len(body) > MAX_REPLY:
+        raise ValueError("Provider reply exceeds the body limit")
+    if (
+        not response.chunked
+        and interrupted is not None
+        and interrupted.is_set()
+    ):
+        raise ValueError(
+            "An interrupted connection cannot frame a reply by EOF"
+        )
+    return body
 
 
 class _Gateway(UnixStreamServer):
@@ -61,6 +99,7 @@ class _Gateway(UnixStreamServer):
         self.usage: list[Usage] = []
         self.reserved = False
         self._client: socket.socket | None = None
+        self._provider: socket.socket | None = None
         self._lock = Lock()
         self._closing = Event()
         super().__init__(str(address), _Request)
@@ -84,14 +123,14 @@ class _Gateway(UnixStreamServer):
             self._client = None
             super().close_request(request)
 
-    def stop(self) -> None:
-        """Interrupt a stuck client and wait for any in-flight provider call."""
+    def interrupt(self) -> None:
+        """Close local I/O on both sides without waiting for accounting."""
         with self._lock:
             self._closing.set()
-            if self._client is not None:
-                with suppress(OSError):
-                    self._client.shutdown(socket.SHUT_RDWR)
-        self.shutdown()
+            for connection in (self._client, self._provider):
+                if connection is not None:
+                    with suppress(OSError):
+                        connection.shutdown(socket.SHUT_RDWR)
 
     def handle_error(
         self,
@@ -148,29 +187,42 @@ class _Gateway(UnixStreamServer):
         output_tokens = None
         try:
             with closing(
-                HTTPConnection("127.0.0.1", self.port, timeout=PROVIDER_TIMEOUT)
+                HTTPConnection(
+                    "127.0.0.1", self.port, timeout=LOCAL_CONNECT_TIMEOUT
+                )
             ) as provider:
+                provider.connect()
+                with self._lock:
+                    if self._closing.is_set() or provider.sock is None:
+                        raise OSError("The gateway is shutting down")
+                    # HTTPConnection may transfer the live socket to a
+                    # response reader. Keep it available for local shutdown.
+                    self._provider = provider.sock
+                    self._provider.settimeout(PROVIDER_TIMEOUT)
                 provider.request(
                     "POST", CHAT, body, {"Content-Type": "application/json"}
                 )
                 with provider.getresponse() as response:
                     provider_status = response.status
                     if provider_status == 200:
-                        reply = response.read(MAX_REPLY + 1)
-                        if len(reply) <= MAX_REPLY:
-                            document = json.loads(reply)
-                            if (
-                                isinstance(document, dict)
-                                and document.get("model") == self.model
-                            ):
-                                input_tokens = _tokens(
-                                    document, "prompt_eval_count"
-                                )
-                                output_tokens = _tokens(document, "eval_count")
-                                return 200, reply
+                        reply = _bounded_response(
+                            response, interrupted=self._closing
+                        )
+                        document = json.loads(reply)
+                        if (
+                            isinstance(document, dict)
+                            and document.get("model") == self.model
+                        ):
+                            input_tokens = _tokens(
+                                document, "prompt_eval_count"
+                            )
+                            output_tokens = _tokens(document, "eval_count")
+                            return 200, reply
         except OSError, HTTPException, ValueError, RecursionError:
             pass
         finally:
+            with self._lock:
+                self._provider = None
             self.usage.append(
                 Usage(
                     request_id,
@@ -230,12 +282,14 @@ class _Request(BaseHTTPRequestHandler):
 
 def _verify_model(port: int, model: str, digest: str) -> None:
     """Require the local provider to advertise the one approved model digest."""
-    with closing(HTTPConnection("127.0.0.1", port, timeout=2)) as provider:
+    with closing(
+        HTTPConnection("127.0.0.1", port, timeout=LOCAL_CONNECT_TIMEOUT)
+    ) as provider:
         provider.request("GET", "/api/tags")
         with provider.getresponse() as response:
             if response.status != 200:
                 raise ValueError("Could not verify local Ollama model identity")
-            reply = json.loads(response.read(MAX_REPLY + 1))
+            reply = json.loads(_bounded_response(response))
     models = reply.get("models") if isinstance(reply, dict) else None
     if not isinstance(models, list) or [
         entry.get("digest")
@@ -253,12 +307,16 @@ def answer_gateway(
     model: str,
     digest: str,
     options: dict[str, int],
-) -> Iterator[tuple[Path, list[Usage]]]:
+) -> Iterator[ModelCapability]:
     """Bind one verified answer request to a disposable execution capability.
 
     The host creates a socket in a private directory. The container receives
     only that socket, mounted read-only. The gateway closes the capability
-    and drains any provider call before removing the directory on exit.
+    and interrupts local provider I/O before removing the directory on exit.
+    Missing HTTP status or token counts stay unknown. Closing the connection
+    supplies no proof that the upstream stopped processing the request.
+    Signal interruption at the execution deadline. The context waits for
+    usage accounting and socket removal on exit.
     """
     _verify_model(port, model, digest)
     with TemporaryDirectory(prefix="memscope-model-") as scratch:
@@ -270,7 +328,8 @@ def answer_gateway(
             thread = Thread(target=server.serve_forever)
             thread.start()
             try:
-                yield address, server.usage
+                yield ModelCapability(address, server.usage, server.interrupt)
             finally:
-                server.stop()
+                server.interrupt()
+                server.shutdown()
                 thread.join()
