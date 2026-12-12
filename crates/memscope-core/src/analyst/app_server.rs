@@ -122,6 +122,7 @@ where
     ///
     /// `timeout` applies separately to each request, notification write and
     /// final drain. `max_frame` includes the delimiter in each direction.
+    /// Until `on_notification` is set, any notification fails the exchange.
     pub fn new(input: R, output: W, timeout: Duration, max_frame: usize) -> Self {
         Self {
             input: BufReader::new(input),
@@ -207,7 +208,8 @@ where
     /// # Errors
     ///
     /// Returns an error if the connection was invalidated, if trailing frames
-    /// are invalid or contain a reply, or if the peer keeps its stream open.
+    /// are invalid, contain a reply or an unhandled notification, or if the
+    /// peer keeps its stream open.
     pub async fn finish(self) -> Result<(), AppServerError> {
         if !self.usable {
             return Err(AppServerError::Closed);
@@ -227,9 +229,7 @@ where
                 match message {
                     Incoming::Reply { .. } => return Err(AppServerError::UnsolicitedReply),
                     Incoming::Notification(method, params) => {
-                        if !handler(&method, params.as_ref()) {
-                            return Err(AppServerError::UnhandledNotification);
-                        }
+                        dispatch(&mut handler, &method, params.as_ref())?;
                     }
                 }
                 tokio::task::coop::consume_budget().await;
@@ -268,10 +268,8 @@ where
                     })
                 };
             }
-            if let Incoming::Notification(method, params) = message
-                && !(self.handler)(&method, params.as_ref())
-            {
-                return Err(AppServerError::UnhandledNotification);
+            if let Incoming::Notification(method, params) = message {
+                dispatch(&mut self.handler, &method, params.as_ref())?;
             }
             // A peer sending continuous notifications must not starve the timer.
             tokio::task::coop::consume_budget().await;
@@ -283,6 +281,17 @@ where
     async fn receive(&mut self) -> Result<Option<Incoming>, AppServerError> {
         receive(&mut self.input, self.max_frame).await
     }
+}
+
+/// A rejected state transition invalidates both live requests and final draining.
+fn dispatch(
+    handler: &mut NotificationHandler,
+    method: &str,
+    params: Option<&Value>,
+) -> Result<(), AppServerError> {
+    handler(method, params)
+        .then_some(())
+        .ok_or(AppServerError::UnhandledNotification)
 }
 
 /// Decode one bounded envelope from the shared connection reader.
