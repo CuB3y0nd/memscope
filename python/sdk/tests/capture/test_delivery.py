@@ -5,7 +5,7 @@ import threading
 import time
 import unittest
 from unittest.mock import patch
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from memscope.capture.collector import Collector
 
@@ -217,9 +217,13 @@ class DeliveryTests(unittest.TestCase):
             return not json.loads(body)["events"]
 
         collector = Collector(send)
+        operation_id = str(uuid4())
         self.assertIsNotNone(
-            collector.record_write(
-                "note", "Observed text", session_id="session"
+            collector.record_recall(
+                "original query",
+                [],
+                operation_id=operation_id,
+                session_id="session",
             )
         )
         completion = collector.finish()
@@ -234,6 +238,8 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(first, retry)
         self.assertEqual(first, last)
         [sent] = json.loads(first)["events"]
+        self.assertEqual(sent["operation_id"], operation_id)
+        self.assertNotEqual(sent["operation_id"], sent["event_id"])
         [gap] = json.loads(gap_body)["gaps"]
         self.assertEqual(gap["reason"], "acknowledgement_unconfirmed")
         self.assertEqual(gap["producer_id"], sent["producer_id"])
@@ -254,7 +260,11 @@ class DeliveryTests(unittest.TestCase):
         collector = Collector(send)
         try:
             first = collector.record_recall(
-                "before", [], session_id="task", run_id=run_id
+                "before",
+                [],
+                operation_id=str(uuid4()),
+                session_id="task",
+                run_id=run_id,
             )
             self.assertIsNone(
                 collector.offer(
@@ -264,7 +274,11 @@ class DeliveryTests(unittest.TestCase):
                 )
             )
             last = collector.record_recall(
-                "after", [], session_id="task", run_id=run_id
+                "after",
+                [],
+                operation_id=str(uuid4()),
+                session_id="task",
+                run_id=run_id,
             )
         finally:
             self.assertTrue(collector.close())

@@ -107,6 +107,7 @@ class ContractTests(unittest.TestCase):
                 backend.record_recall(
                     expected_recall["payload"]["query"],
                     hits,
+                    operation_id=expected_recall["operation_id"],
                     session_id=session,
                     run_id=task.run_id,
                 )

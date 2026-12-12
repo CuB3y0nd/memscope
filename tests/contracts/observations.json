@@ -17,6 +17,7 @@
     },
     {
       "event_id": "22af89b0-e40f-4f74-87e6-4799367482b7",
+      "operation_id": "96b5634d-2689-4381-b3d4-93273be488b8",
       "producer_id": "7c3adfa1-0ac3-438d-9e72-b196a1b41e34",
       "producer_epoch": "ed4b0fcf-f064-4cf7-a07d-8d727d617306",
       "session_id": "question-session",

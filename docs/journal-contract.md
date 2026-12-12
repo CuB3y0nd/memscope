@@ -76,6 +76,8 @@ In the native storage control, the bundle pairs a Qdrant collection snapshot wit
 
 ## Observation fields
 
+Replay disposable workloads to regenerate older captures that lack the required retrieval operation identity.
+
 An ingest receipt acknowledges a committed Journal record. The Target supplies the captured evidence, and the Journal verifies references against that evidence.
 
 | Fields | Source and use |
@@ -95,7 +97,7 @@ An ingest receipt acknowledges a committed Journal record. The Target supplies t
 | `operation` | Extraction records `extract` with `new_messages`, `recent_messages`, and `existing_memories`. Actual tool use records `tool` with the submitted tool name and approved arguments. Status and visible output belong to the observed call. A returned operation alone establishes no native commit. |
 | `mutation` | `native_id` identifies the affected record in its registered source. A write carries its captured `text` and optional `native_times`. Core assigns it an immutable version ID. A confirmed deletion carries `change: "delete"` and omits both text and timestamps. It creates an event for the native identity and leaves the authorized historical versions available. |
 | `state_observed` | A locally imported positive observation carries the actual `native_id`, `text`, and verified `snapshot` boundary. It establishes a historical state within the stated scope. |
-| `retrieval` | `query` records the native search input. Use the envelope for the actual task association when available. `hits` preserves up to 20 entries in native order, including duplicates. Every hit carries `native_id` and `text`. A qualified adapter can supply `mutation_event_id` when native evidence identifies the exact recorded write in that source. Core checks the reference, native ID, and text. The Mem0 adapter currently leaves this field empty. |
+| `retrieval` | The envelope requires a source-local `operation_id` for the actual native search, distinct from the observation's `event_id`. Read the original event for this identity. Use the event ID and result slot for a context origin. `query` records the search input. `hits` preserves up to 20 entries in native order, including duplicates. Every hit carries `native_id` and `text`. A qualified adapter can supply `mutation_event_id` when native evidence identifies the exact recorded write in that source. Core checks the reference, native ID, and text. The Mem0 adapter currently leaves this field empty. |
 | `task_started` | `input` carries authorized entry evidence with its capture status. Reference application requests can carry the real prepared question and request correlation in the permitted input. Use correlation to locate the associated task within an authorized execution, separately from business identity. |
 | `context_use` | `invocation_id` identifies one observed model request. A new request has a distinct identity. `request` and `response` describe visible client evidence, with the model when observed. `memories` carries actual injected fragments and reported recall sources. Core checks each source, task, session, retrieval event and slot before returning a verified link. `mapping_coverage` reports the observed mapping limits. |
 | `task_result` | `outcome` records normal return, failure, or cancellation at the actual terminal boundary. `output` carries the captured JSON value when available. Independent checks assess correctness. |

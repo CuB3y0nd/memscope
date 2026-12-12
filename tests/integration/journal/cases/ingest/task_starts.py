@@ -167,6 +167,7 @@ def unbound_session_and_tool() -> None:
 
     recall = {
         "event_id": str(uuid.uuid4()),
+        "operation_id": str(uuid.uuid4()),
         "run_id": run_id,
         "session_id": None,
         "payload": {

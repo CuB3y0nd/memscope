@@ -5,6 +5,7 @@ import unittest
 from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
+from uuid import uuid4
 
 from memscope.capture.collector import Collector
 from memscope.capture.evidence.authentication import TaskAuthentication
@@ -108,11 +109,15 @@ class ObservationTests(unittest.TestCase):
         collector = Collector(send)
         try:
             self.assertIsNotNone(
-                collector.record_recall("query", (late, early, late))
+                collector.record_recall(
+                    "query", (late, early, late), operation_id=str(uuid4())
+                )
             )
             self.assertIsNone(
                 collector.record_recall(
-                    "query", cast(list[RecallHit], native_stream())
+                    "query",
+                    cast(list[RecallHit], native_stream()),
+                    operation_id=str(uuid4()),
                 )
             )
         finally:
@@ -148,20 +153,42 @@ class ObservationTests(unittest.TestCase):
         }
         collector = Collector(send)
         try:
-            self.assertIsNotNone(collector.record_recall("query", []))
-            self.assertIsNotNone(collector.record_recall("query", [hit] * 20))
-            self.assertIsNone(collector.record_recall("query", [hit] * 21))
+            self.assertIsNotNone(
+                collector.record_recall("query", [], operation_id=str(uuid4()))
+            )
+            self.assertIsNotNone(
+                collector.record_recall(
+                    "query", [hit] * 20, operation_id=str(uuid4())
+                )
+            )
+            self.assertIsNone(
+                collector.record_recall(
+                    "query", [hit] * 21, operation_id=str(uuid4())
+                )
+            )
             self.assertIsNotNone(
                 collector.record_recall(
                     "query",
                     [hit],
+                    operation_id=str(uuid4()),
                     run_id="827871d8-0b24-4186-91a5-ade3266fa172",
                 )
             )
-            self.assertIsNone(collector.record_recall("é" * 2049, [hit]))
             self.assertIsNone(
                 collector.record_recall(
-                    "query", [{**hit, "mutation_event_id": "unverified-id"}]
+                    "é" * 2049, [hit], operation_id=str(uuid4())
+                )
+            )
+            self.assertIsNone(
+                collector.record_recall(
+                    "query",
+                    [{**hit, "mutation_event_id": "unverified-id"}],
+                    operation_id=str(uuid4()),
+                )
+            )
+            self.assertIsNone(
+                collector.record_recall(
+                    "query", [hit], operation_id="invalid-id"
                 )
             )
         finally:
@@ -181,7 +208,7 @@ class ObservationTests(unittest.TestCase):
             )
         }
         self.assertEqual(recalls, [[], [hit] * 20, [hit]])
-        self.assertEqual(missing, {2, 4, 5})
+        self.assertEqual(missing, {2, 4, 5, 6})
 
     def test_task_capture_binds_model_evidence_and_preserves_missing_origin(
         self,

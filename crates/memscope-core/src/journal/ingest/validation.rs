@@ -40,7 +40,9 @@ pub(super) fn valid(event: &Observation) -> bool {
             valid_event_id(operation)
                 && matches!(
                     event.payload,
-                    ObservationEvent::Operation { .. } | ObservationEvent::Mutation { .. }
+                    ObservationEvent::Operation { .. }
+                        | ObservationEvent::Mutation { .. }
+                        | ObservationEvent::Retrieval { .. }
                 )
         })
         && event.authentication.as_ref().is_none_or(|evidence| {
@@ -134,7 +136,11 @@ pub(super) fn valid(event: &Observation) -> bool {
                 }
             },
             ObservationEvent::Retrieval { query, hits } => {
-                text(query, 4096)
+                event
+                    .operation_id
+                    .as_deref()
+                    .is_some_and(|operation| operation != event.event_id)
+                    && text(query, 4096)
                     && hits.len() <= 20
                     && hits.iter().all(|hit| {
                         text(&hit.native_id, 128)

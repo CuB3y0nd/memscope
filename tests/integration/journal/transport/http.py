@@ -102,6 +102,7 @@ def recall_for(context: WireObject, template: WireObject) -> WireObject:
     """Create a distinct native return for the task in the context fixture."""
     recall = copy.deepcopy(template)
     recall["event_id"] = str(uuid.uuid4())
+    recall["operation_id"] = str(uuid.uuid4())
     recall["run_id"] = context["run_id"]
     context["payload"]["memories"][0]["sources"][0].update(
         source_id=SOURCE_ID, event_id=recall["event_id"]
