@@ -14,7 +14,7 @@ This page records what the development preview has verified and what remains for
 
 Earlier HaluMem and STALE runs verified memory and Journal boundaries under the implementation and effective prompts used for those runs. The HaluMem development case produced a native write containing a required fact. The three captured recall slots excluded that fact and the Target abstained. The omission was established; its cause remained open. The STALE development attempts retained evidence of successful and interrupted ingestion. When both probes completed, their reported recall slots came from the earlier session and the model received the first slot. Captured evidence did not establish enough of the later input to confirm the overall fault attribution. [HaluMem manifest](../benchmarks/manifests/dev-halumem.json) · [STALE manifest](../benchmarks/manifests/dev-stale.json)
 
-The ordinary Python application, unified SDK attachment, tool-free default, and updated time and invocation records define a different execution profile. Qualify the revised boundaries on new runs. Keep earlier measurements with their tested configuration and keep formal outcomes separate from development. [Benchmark evaluation](benchmark-evaluation.md)
+The ordinary Python application, unified SDK attachment, tool-free default, and updated time and invocation records define a different execution profile. Earlier Mem0 version links derived from matching text and timestamps have been superseded. A native revision can change while these fields stay equal. The verified HaluMem path now follows the submitted fragment to the original recall slot. Exact recall-to-write attribution remains unresolved. [Benchmark evaluation](benchmark-evaluation.md) · [Native capture](mem0-capture.md)
 
 ## Current implementation boundaries
 
@@ -28,6 +28,8 @@ The ordinary Python application, unified SDK attachment, tool-free default, and 
 | Sandbox and tool evidence | A real Qwen3.5 9B request invoked Bash through the optional direct gVisor path. The Journal recovered over 4 KiB from the original tool operation and verified that the same text went into the next request. The Workbench loads attached tool output by event and part. Freeze and admit the actual runtime and root filesystem with the restored application in #6. [Sandbox qualification](runner-isolation.md#qualify-the-sandbox) |
 | Analyst | The isolated Codex transport is in Core. The offline preflight proves restricted Journal access and cleanup. A real authenticated model turn, provider egress, hard accounting and durable recovery remain in #9. [Offline runtime](analyst-runtime.md) |
 | External evaluation and release | The structural MemTraceBench graph preflight is evidence for that graph. Original-trace localization, formal cohorts, privacy recovery, non-interference, performance and release claims require their separate acceptance. [Release criteria](roadmap.md#release-criteria) |
+
+Run inspection currently verifies a date from the Reference Target's structured task entry. More general business-time provenance, including precise instants and known timezones, is tracked in #41. [Preview business time](journal-contract.md#observation-fields) · [Observation contract](https://github.com/CuB3y0nd/memscope/issues/41)
 
 ## Locked dependencies and roles
 

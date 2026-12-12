@@ -107,6 +107,8 @@ uv run --no-project --no-env-file python -m benchmarks.evaluators.recall_review 
 
 The report maps each candidate to its confirmed versions and the zero-based positions that returned them. It records the submitted position after the serialized memory field, original context event, and verified recall reference agree. Repeated hits retain their distinct positions.
 
+The reference Mem0 adapter currently captures recall identities, text, and slots. Exact version-based findings stay inconclusive when those slots could contain the candidate and their version evidence is unavailable.
+
 | Finding | Evidence |
 | --- | --- |
 | `not_recalled` | A complete recorded recall has no matching version for at least one required candidate. |

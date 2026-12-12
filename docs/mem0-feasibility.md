@@ -36,9 +36,9 @@ Use a disposable Target and preserve the exact submitted evidence for each arm. 
 
 The probe records the response completion reason and Ollama's available input and generated token counts. Compare them to both the context window and generation limit. When increasing generation budget, rerun with fixed input and otherwise identical model and native storage settings. Compare the raw schema, required facts, and confirmed native effects. [Run the extraction probe](../tests/integration/backends/mem0/README.md#inspect-a-benchmark-extraction)
 
-### Compare calculation conditions
+### Compare Bash conditions
 
-Use the same qualified application with calculation disabled and enabled. Keep the case, reference date, baseline, model, and independent expectation fixed and record the effective tool declaration separately. Compare absence of memory, actual recall, and independently supplied sufficient context where each control resolves the hypothesis. Capture real tool calls, results and limits. Evaluate calculation and reasoning separately from extraction, retrieval, and injection.
+Use the same qualified application with Bash disabled and enabled. Keep the case, reference date, baseline, model, and independent expectation fixed and record the effective Bash declaration separately. Compare absence of memory, actual recall, and independently supplied sufficient context where each control resolves the hypothesis. Capture actual commands, results, and limits. Evaluate tool and model behavior separately from extraction, retrieval, and injection.
 
 ## Verify source session time separately from native record time
 

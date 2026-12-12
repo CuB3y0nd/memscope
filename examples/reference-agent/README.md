@@ -1,6 +1,6 @@
 # Replay an original benchmark conversation
 
-Run the local preview on an original HaluMem-Medium history prefix using Mem0, Qdrant, SQLite, and Ollama. The ordinary Python application receives bounded JSON Lines requests. It ingests the prepared history, retrieves native memory, assembles model context, and returns the actual application outcome. Use the Journal to trace observed memory fragments back to their original native recall slots and captured writes. [Workloads and evidence policy](../../docs/benchmark-evaluation.md)
+Run the local preview on an original HaluMem-Medium history prefix using Mem0, Qdrant, SQLite, and Ollama. The ordinary Python application receives bounded JSON Lines requests. It ingests the prepared history, retrieves native memory, assembles model context, and returns the actual application outcome. Use the Journal to trace submitted memory fragments back to their original native recall slots. Browse confirmed writes separately. [Workloads and evidence policy](../../docs/benchmark-evaluation.md)
 
 The launcher prepares a private SDK connection file with references to separately injected ingest tokens. The SDK observes supported existing memory and model clients and tracks the task at the application's entry. Keep the prepared history and task separate from hidden evaluator files. [SDK setup](../../python/sdk/README.md) · [Source registration](../../docs/journal-contract.md#register-capture-sources)
 
@@ -39,7 +39,7 @@ The replay supplies available original session dates to the pinned Mem0 extracti
 
 1. Open [Workspace](http://127.0.0.1:5700/workspace), enter the printed **Journal read token**, and select **Open Workspace**.
 2. Open **Evidence**, select **Task result recorded** under **Recorded activity**, and choose **Open run** in the Inspector. Inspect the recorded task input, native recall, submitted model context, and result.
-3. In **Submitted model context**, select **Open submitted version** when the Journal verified its exact reference. The pinned replay sends the first returned hit. **Evidence lookup** also searches recorded memory or opens a known reference.
+3. Compare **Submitted model context** with **Native recall** and select **Open recall event** for the original evidence. The pinned replay sends the first returned hit. Its exact native version remains unresolved. **Evidence lookup** can search recorded writes or open a known historical reference.
 4. Press Ctrl+C in the launcher terminal to remove the temporary services and data. Ollama keeps the downloaded models.
 
 In **Recorded activity**, open **Memory extraction** to inspect available extraction evidence for the original operation. [Extraction evidence](../../docs/mem0-capture.md#interpret-the-recent-message-window)
@@ -71,7 +71,7 @@ Open **Tool calls** in the Run detail to inspect the actual operation. For longe
 
 ## Verify a saved trace
 
-While the example is running, use another terminal to verify the recorded recall slot and original capture. Enter the read token when prompted. Pass `--port PORT` for a different port.
+While the example is running, use another terminal to verify the submitted fragment against the original recall slot. Enter the read token when prompted. Pass `--port PORT` for a different port.
 
 ```sh
 uv run --project examples/reference-agent --locked --no-env-file \

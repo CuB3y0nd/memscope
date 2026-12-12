@@ -45,6 +45,8 @@ For response-dependent feedback, freeze the approved generation and writeback po
 
 Freeze the source time fields and precision, actual reference-time mapping, native time-adapter identity, answer and extraction prompt digests, tool profile and version, and applicable call and timeout limits. Measure actual extraction and response requests before accepting a time-sensitive case. Keep source time, business reference time, physical clocks, native TTL and Journal ordering distinct. A model response produced with an incorrect runtime time mapping cannot establish a memory fault by itself.
 
+Bash can read physical time. For a time-sensitive case with Bash enabled, verify that any time-dependent command used the approved business reference date. Leave the affected judgment inconclusive when its time basis cannot be established. A tool-free comparison needs its own frozen profile. [Sandbox qualification](runner-isolation.md#qualify-the-sandbox)
+
 For development tool qualification, compare tools enabled and disabled on matched no-memory, real-recall, and independently sufficient-context inputs where those controls answer a specific question. Hold the business time, model, and workload fixed. Record actual invocation, tool failures, any follow-up requests, and cost. Freeze a single qualified tool profile before formal evaluation and disclose adaptations from the source protocol.
 
 ### Verify one original Mem0 graph
