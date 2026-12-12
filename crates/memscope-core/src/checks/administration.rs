@@ -209,9 +209,8 @@ impl RuleAdministration {
             through,
             checked_at: jiff::Timestamp::now().to_string(),
             observed_outcome: outcome,
-            observed_sequence: event
-                .sequence
-                .filter(|_| rule.fields().any(|field| field == "TaskResult.sequence")),
+            sequence_read: evaluation.sequence_read,
+            observed_sequence: event.sequence.filter(|_| evaluation.sequence_read),
             outcome: evaluation.outcome,
             requirements: evaluation.requirements,
         };

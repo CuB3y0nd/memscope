@@ -43,6 +43,8 @@ pub struct Evaluation {
     pub evaluated_requirements: usize,
     /// Truth of each evaluated requirement in declaration order.
     pub requirements: Vec<Option<bool>>,
+    /// Whether evaluation actually resolved the producer sequence field.
+    pub sequence_read: bool,
     /// Decisions in evaluation order. A skipped expression has no result.
     pub steps: Vec<EvaluationStep>,
 }
@@ -114,6 +116,7 @@ impl CompiledRule {
                 evidence: None,
                 evaluated_requirements: 0,
                 requirements: Vec::new(),
+                sequence_read: false,
                 steps: Vec::new(),
             });
         };
@@ -131,6 +134,7 @@ impl CompiledRule {
             }),
             evaluated_requirements: 0,
             requirements: Vec::new(),
+            sequence_read: false,
             steps: Vec::new(),
         };
         let mut evaluation = TaskEvaluation {
@@ -141,6 +145,7 @@ impl CompiledRule {
             values: vec![None; self.nodes.len()],
             remaining: MAX_EVALUATION_STEPS,
             steps: &mut result.steps,
+            sequence_read: &mut result.sequence_read,
         };
         if let Some(when) = self.when {
             match evaluation.boolean(when)? {
@@ -188,6 +193,8 @@ enum Scalar<'a> {
 struct TaskEvaluation<'a, 'trace> {
     /// Trace of decisive witnesses and skipped work.
     steps: &'trace mut Vec<EvaluationStep>,
+    /// Recording an actual field read distinguishes it from a skipped expression.
+    sequence_read: &'trace mut bool,
     /// The actual task event at the selected boundary.
     event: &'a Observation,
     /// The selected subject's termination.
@@ -242,11 +249,13 @@ impl<'a> TaskEvaluation<'a, '_> {
             Value::Field(_, path) if path == "TaskResult.payload.outcome" => {
                 Scalar::Text(self.outcome.member_name())
             }
-            Value::Field(_, path) if path == "TaskResult.sequence" => self
-                .event
-                .sequence
-                .and_then(|sequence| u64::try_from(sequence.get()).ok())
-                .map_or(Scalar::Unknown, Scalar::Number),
+            Value::Field(_, path) if path == "TaskResult.sequence" => {
+                *self.sequence_read = true;
+                self.event
+                    .sequence
+                    .and_then(|sequence| u64::try_from(sequence.get()).ok())
+                    .map_or(Scalar::Unknown, Scalar::Number)
+            }
             Value::Call("content.text", arguments)
                 if self.nodes[arguments[0]].path.as_deref()
                     == Some("TaskResult.payload.output") =>

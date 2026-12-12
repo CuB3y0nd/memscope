@@ -45,6 +45,7 @@ def check_outcomes() -> None:
         """rule finishes {
     on TaskResult as event;
     require event.payload.outcome == TaskOutcome.Completed;
+    require true || event.sequence > 0;
 }
 rule observed_sequence {
     on TaskResult as event;
@@ -90,7 +91,7 @@ rule observed_sequence {
     )
     file.unlink()
     for native_outcome, rule_id, expected, requirements in (
-        ("completed", rule, "satisfied", [True]),
+        ("completed", rule, "satisfied", [True, True]),
         ("failed", rule, "violated", [False]),
         ("completed", sequence_rule, "inconclusive", [None]),
     ):
@@ -130,6 +131,7 @@ rule observed_sequence {
         assert checked["through"] == through
         assert checked["observed_outcome"] == native_outcome
         assert checked["requirements"] == requirements
+        assert checked["sequence_read"] == (rule_id == sequence_rule)
         assert "approval_basis" not in checked
         assert spec(*selection, through) == checked
         path = f"checks/{checked['check_id']}"

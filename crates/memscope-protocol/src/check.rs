@@ -37,7 +37,9 @@ pub struct CheckResult {
     pub checked_at: String,
     /// Terminal outcome recorded at the referenced event.
     pub observed_outcome: TaskOutcome,
-    /// Recorded sequence at that event, present only if this rule reads it.
+    /// The evaluator reached the producer sequence field.
+    pub sequence_read: bool,
+    /// Recorded sequence when read and available.
     pub observed_sequence: Option<ProducerSequence>,
     /// Outcome of applying the approved rule.
     pub outcome: CheckOutcome,
