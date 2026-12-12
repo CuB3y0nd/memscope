@@ -42,8 +42,9 @@ export function Workspace() {
     queryKey: ["settings"],
     queryFn: ({ signal }) => readJournal("settings", settings, signal),
   });
-  const findings = capabilities.data?.findings;
-  const experiments = capabilities.data?.experiments;
+  const deployment = capabilities.isSuccess ? capabilities.data : undefined;
+  const findings = deployment?.findings;
+  const experiments = deployment?.experiments;
 
   return (
     <main className={`workspace${reference ? " with-inspector" : ""}`}>
@@ -57,14 +58,9 @@ export function Workspace() {
           </h2>
           {capabilities.isPending && <Loading>Checking availability…</Loading>}
           {capabilities.isError && <ReadError error={capabilities.error} />}
-          {findings === "unavailable" && (
+          {findings && (
             <p className="text-muted">
-              Independent Findings are unavailable in this deployment.
-            </p>
-          )}
-          {findings === "available" && (
-            <p className="text-muted">
-              Open Setup to check registered rule coverage.
+              Independent Findings are {findings} in this deployment.
             </p>
           )}
         </section>
@@ -115,7 +111,7 @@ export function Workspace() {
             </section>
           </Tabs.Content>
           <Tabs.Content className="tab-panel" value="evidence">
-            <Activity registration={capabilities.data?.capture_sources} />
+            <Activity registration={deployment?.capture_sources} />
           </Tabs.Content>
           <Tabs.Content className="tab-panel" value="verification">
             <section
@@ -155,7 +151,7 @@ export function Workspace() {
         >
           <Inspector
             reference={reference}
-            registration={capabilities.data?.capture_sources}
+            registration={deployment?.capture_sources}
             setRunPosition={(position) => {
               void navigate({
                 search: (current) =>

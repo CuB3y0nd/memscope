@@ -33,7 +33,8 @@ export function Setup() {
     queryFn: ({ signal }) => readJournal("settings", settings, signal),
   });
   const latest = recent.data?.events[0];
-  const registered = capabilities.data?.capture_sources;
+  const deployment = capabilities.isSuccess ? capabilities.data : undefined;
+  const registered = deployment?.capture_sources;
   const profile = registered?.backend_profile;
 
   return (
@@ -138,24 +139,32 @@ memory = sdk.instrument(memory)`}</code>
             )}
           </div>
         </section>
-        <section className="surface setup-section">
+        <section
+          className="surface setup-section"
+          aria-labelledby="rules-title"
+        >
           <div className="section-head">
-            <h2>
+            <h2 id="rules-title">
               <FileCheck2 aria-hidden="true" size={18} /> Rules
             </h2>
           </div>
-          <div className="section-body">
+          <div className="section-body detail-stack">
             {capabilities.isPending && (
               <Loading>Checking rule availability…</Loading>
             )}
             {capabilities.isError && <ReadError error={capabilities.error} />}
-            {capabilities.data?.rules === "unavailable" && (
+            {deployment?.rules === "unavailable" && (
               <Unknown>
                 MemSpec rules are unavailable in this deployment.
               </Unknown>
             )}
-            {capabilities.data?.rules === "available" && (
-              <p>MemSpec is available.</p>
+            {deployment?.rules === "available" && (
+              <>
+                <p>MemSpec rules are available in this deployment.</p>
+                <p className="text-muted">
+                  This view has no data on approved bindings or check coverage.
+                </p>
+              </>
             )}
           </div>
         </section>
@@ -170,19 +179,19 @@ memory = sdk.instrument(memory)`}</code>
               <Loading>Checking runtime availability…</Loading>
             )}
             {capabilities.isError && <ReadError error={capabilities.error} />}
-            {capabilities.data && (
+            {deployment && (
               <dl className="capabilities">
                 {runtimeCapabilities.map(([key, label]) => (
                   <div key={key}>
                     <dt>{label}</dt>
                     <dd
                       className={
-                        capabilities.data[key] === "available"
+                        deployment[key] === "available"
                           ? "text-accent"
                           : "text-muted"
                       }
                     >
-                      {capabilities.data[key] === "available"
+                      {deployment[key] === "available"
                         ? "Available"
                         : "Unavailable"}
                     </dd>
