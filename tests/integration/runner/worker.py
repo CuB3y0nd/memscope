@@ -10,10 +10,11 @@ from typing import Literal
 
 from runner.gateway import MODEL_SOCKET
 
-type Fixture = Literal["complete", "hold", "gateway"]
+type Fixture = Literal["complete", "hold", "gateway", "gateway-deadline"]
 type Outcome = Literal["completed", "failed", "timed_out"]
 
 DOCKER_TIMEOUT = 15
+EXECUTION_DEADLINE = 3
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
 CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
 OWNER_LABEL = "org.memscope.runner.preflight"
@@ -93,7 +94,7 @@ def run_fixture(
 
     Args:
         image: Local immutable image ID of the approved control build.
-        fixture: Registered completed, overdue, or direct-answer fixture.
+        fixture: Registered offline or direct-answer fixture.
         model_socket: Host-owned model capability, required for the answer check.
 
     Returns:
@@ -110,10 +111,13 @@ def run_fixture(
         "complete",
         "hold",
         "gateway",
+        "gateway-deadline",
     ):
         raise ValueError("Expected an immutable image and a registered fixture")
-    if (fixture == "gateway") != (model_socket is not None):
-        raise ValueError("Only the gateway fixture requires a model socket")
+    if (fixture in ("gateway", "gateway-deadline")) != (
+        model_socket is not None
+    ):
+        raise ValueError("Only model gateway fixtures require a model socket")
     mounts = []
     if model_socket is not None:
         if (
@@ -128,7 +132,12 @@ def run_fixture(
         ]
 
     owner = f"{OWNER_LABEL}={uuid.uuid4().hex}"
-    timeout = {"complete": DOCKER_TIMEOUT, "hold": 3, "gateway": 50}[fixture]
+    timeout = {
+        "complete": DOCKER_TIMEOUT,
+        "hold": EXECUTION_DEADLINE,
+        "gateway": 50,
+        "gateway-deadline": EXECUTION_DEADLINE,
+    }[fixture]
     with TemporaryDirectory(prefix="memscope-runner-preflight-") as scratch:
         canary = Path(scratch) / "host-only"
         canary.touch()

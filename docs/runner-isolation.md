@@ -16,7 +16,15 @@ The command builds a fixed control image from a pinned Python base and runs its 
 
 The Runner's release qualification starts the approved Reference Target through its JSON Lines entry once per writable arm. Keep the application and launch and call contracts in the approved artifact. Verify the restored native services, boundary before the first actual task, request correlation and result, independent post-task slots, ending source evidence, and teardown. An unknown or reused request correlation leaves the affected slot inconclusive. Treat process failure, timeout, and invalid response framing distinctly from an observed task result.
 
-The earlier gateway component evidence qualified one bounded, tool-free Ollama call through a private Unix socket. It verified effective denial, reservation, and cleanup for that isolated control. The complete same-application smoke also requires actual restored memory, scoped embedding and generation, and Journal evidence. [Runner architecture](architecture.md#validate-and-apply-a-repair)
+The gateway component checks one bounded, tool-free Ollama call through a private Unix socket. It verifies effective denial, reservation, and cleanup for that isolated control. The complete same-application smoke also requires actual restored memory, scoped embedding and generation, and Journal evidence. [Runner architecture](architecture.md#validate-and-apply-a-repair)
+
+Check an execution deadline while the model request is in flight.
+
+```sh
+./scripts/check runner --model-deadline
+```
+
+The offline container sends the admitted model request format. A loopback HTTP fixture receives the request and holds the connection open without responding. The Runner reaches its three-second execution deadline, verifies container removal, and closes both sides of the gateway. The HTTP fixture observes the connection close. The gateway records the attempt once with unknown HTTP status and token counts and removes its socket. With the pinned Python base already available locally, the check needs no external downloads or running Ollama service. A disconnected provider can still be processing a request. Formal acceptance still requires a restored native baseline, attempt-scoped Journal evidence, and the approved application entry.
 
 ## Qualify the Sandbox
 

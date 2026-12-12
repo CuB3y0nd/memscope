@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from runner.model import verify_model_gateway
+from runner.model import verify_model_deadline, verify_model_gateway
 from runner.sandbox import verify_sandbox
 from runner.worker import run_fixture
 
@@ -18,6 +18,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     check = parser.add_mutually_exclusive_group()
     check.add_argument("--model", metavar="OLLAMA_PORT", type=int)
+    check.add_argument("--model-deadline", action="store_true")
     check.add_argument(
         "--sandbox", nargs=3, metavar=("RUNSC", "ROOTFS", "CGROUP_ROOT")
     )
@@ -47,6 +48,9 @@ def main() -> None:
             timeout=180,
         )
         image = identity.read_text(encoding="utf-8").strip()
+        if args.model_deadline:
+            verify_model_deadline(image)
+            return
         complete = run_fixture(image, "complete")
         if complete.outcome != "completed" or complete.stdout != (
             b"Runner restrictions verified.\nRunner fixture completed.\n"

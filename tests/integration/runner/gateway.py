@@ -19,6 +19,7 @@ MODEL_SOCKET = "/run/memscope-model.sock"
 CHAT = "/api/chat"
 MAX_REQUEST = 64 * 1024
 MAX_REPLY = 1024 * 1024
+LOCAL_CONNECT_TIMEOUT = 2
 PROVIDER_TIMEOUT = 40
 
 
@@ -61,6 +62,7 @@ class _Gateway(UnixStreamServer):
         self.usage: list[Usage] = []
         self.reserved = False
         self._client: socket.socket | None = None
+        self._provider: socket.socket | None = None
         self._lock = Lock()
         self._closing = Event()
         super().__init__(str(address), _Request)
@@ -85,12 +87,13 @@ class _Gateway(UnixStreamServer):
             super().close_request(request)
 
     def stop(self) -> None:
-        """Interrupt a stuck client and wait for any in-flight provider call."""
+        """Interrupt local I/O on both sides before waiting for accounting."""
         with self._lock:
             self._closing.set()
-            if self._client is not None:
-                with suppress(OSError):
-                    self._client.shutdown(socket.SHUT_RDWR)
+            for connection in (self._client, self._provider):
+                if connection is not None:
+                    with suppress(OSError):
+                        connection.shutdown(socket.SHUT_RDWR)
         self.shutdown()
 
     def handle_error(
@@ -148,8 +151,18 @@ class _Gateway(UnixStreamServer):
         output_tokens = None
         try:
             with closing(
-                HTTPConnection("127.0.0.1", self.port, timeout=PROVIDER_TIMEOUT)
+                HTTPConnection(
+                    "127.0.0.1", self.port, timeout=LOCAL_CONNECT_TIMEOUT
+                )
             ) as provider:
+                provider.connect()
+                with self._lock:
+                    if self._closing.is_set() or provider.sock is None:
+                        raise OSError("The gateway is shutting down")
+                    # HTTPConnection may transfer the live socket to a
+                    # response reader. Keep it available for local shutdown.
+                    self._provider = provider.sock
+                    self._provider.settimeout(PROVIDER_TIMEOUT)
                 provider.request(
                     "POST", CHAT, body, {"Content-Type": "application/json"}
                 )
@@ -171,6 +184,8 @@ class _Gateway(UnixStreamServer):
         except OSError, HTTPException, ValueError, RecursionError:
             pass
         finally:
+            with self._lock:
+                self._provider = None
             self.usage.append(
                 Usage(
                     request_id,
@@ -230,7 +245,9 @@ class _Request(BaseHTTPRequestHandler):
 
 def _verify_model(port: int, model: str, digest: str) -> None:
     """Require the local provider to advertise the one approved model digest."""
-    with closing(HTTPConnection("127.0.0.1", port, timeout=2)) as provider:
+    with closing(
+        HTTPConnection("127.0.0.1", port, timeout=LOCAL_CONNECT_TIMEOUT)
+    ) as provider:
         provider.request("GET", "/api/tags")
         with provider.getresponse() as response:
             if response.status != 200:
@@ -258,7 +275,9 @@ def answer_gateway(
 
     The host creates a socket in a private directory. The container receives
     only that socket, mounted read-only. The gateway closes the capability
-    and drains any provider call before removing the directory on exit.
+    and interrupts local provider I/O before removing the directory on exit.
+    Missing HTTP status or token counts stay unknown. Closing the connection
+    supplies no proof that the upstream stopped processing the request.
     """
     _verify_model(port, model, digest)
     with TemporaryDirectory(prefix="memscope-model-") as scratch:
