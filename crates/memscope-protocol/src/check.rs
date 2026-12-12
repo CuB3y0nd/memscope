@@ -12,7 +12,7 @@ pub enum CheckOutcome {
     Satisfied,
     /// The rule applied and at least one requirement evaluated to false.
     Violated,
-    /// The rule was applicable but some required evidence could not be resolved.
+    /// Insufficient evidence to establish applicability or the requirement result.
     Inconclusive,
     /// The applicability condition evaluated to false.
     NotApplicable,
