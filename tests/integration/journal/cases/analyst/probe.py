@@ -151,6 +151,7 @@ def verify_app_server(
     path = f"runs/{EXECUTION_SOURCE}/{allowed}"
     actual = request(f"{path}?through={through}", token=READ_TOKEN)
     assert actual["coverage"]["through"] == through
+    assert not actual["tools"] and not actual["tools_truncated"]
     newest = request(path, token=READ_TOKEN)
     assert int(newest["coverage"]["through"]) > int(through)
     assert newest["coverage"]["sources"][0]["status"] == "partial"
@@ -164,6 +165,8 @@ def verify_app_server(
         },
         "contexts": [],
         "contexts_truncated": False,
+        "tools": [],
+        "tools_truncated": False,
         "result": None,
         "recalls": [],
         "recalls_truncated": False,
