@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 import deletionObservations from "../../../tests/contracts/deletion-observations.json" with { type: "json" };
 import extractionObservations from "../../../tests/contracts/extraction-observations.json" with { type: "json" };
+import partialDeletion from "../../../tests/contracts/partial-deletion.json" with { type: "json" };
 import runObservations from "../../../tests/contracts/run-observations.json" with { type: "json" };
 import authenticatedObservations from "../../../tests/contracts/task-authentication-observations.json" with { type: "json" };
 import taskStartObservations from "../../../tests/contracts/task-start-observations.json" with { type: "json" };
@@ -414,5 +415,20 @@ test("opens an observed snapshot and preserves uncertainty after later evidence"
   await expect(state.getByText("Unknown.", { exact: true })).toBeVisible();
   await expect(
     state.getByRole("link", { name: "Open verified snapshot" }),
+  ).toBeVisible();
+});
+
+test("follows a committed deletion to the failed memory call", async ({
+  page,
+}) => {
+  const deletion = eventFixture.parse(partialDeletion.events[0]);
+  await page.goto(url("event", deletion.event_id, source));
+  await signIn(page);
+  const detail = inspector(page);
+  await detail
+    .getByRole("link", { name: "Open failed or cancelled memory call" })
+    .click();
+  await expect(
+    detail.getByText("The delete call failed.", { exact: false }),
   ).toBeVisible();
 });

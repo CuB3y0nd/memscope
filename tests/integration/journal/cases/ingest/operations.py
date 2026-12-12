@@ -87,25 +87,9 @@ def partial_commit() -> None:
         invalid = {**original, "event_id": str(uuid.uuid4())}
         del invalid["operation_id"]
         request("events", 400, token=INGEST_TOKEN, events=[invalid])
-    deletion = {
-        **deletion,
-        "session_id": None,
-        "event_id": str(uuid.uuid4()),
-        "operation_id": str(uuid.uuid4()),
-        "run_id": str(uuid.uuid4()),
-    }
-    deletion["payload"]["native_id"] = "partial-test"
-    failure = {
-        **deletion,
-        "event_id": str(uuid.uuid4()),
-        "payload": {
-            "kind": "operation",
-            "name": "memory",
-            "inputs": {"action": "delete"},
-            "status": "failed",
-            "output": {"status": "not_captured"},
-        },
-    }
+    deletion, failure = json.loads(
+        FIXTURE.with_name("partial-deletion.json").read_text()
+    )["events"]
     submit([deletion])
     request("events", 401, token=EXECUTION_TOKEN, events=[failure])
     receipt = submit([failure])

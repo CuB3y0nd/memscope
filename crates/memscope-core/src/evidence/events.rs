@@ -168,6 +168,7 @@ impl Journal {
                       WHERE $2::text IS NOT NULL AND e.observed_version_id IS NOT NULL
                         AND operation.source_id = e.source_id
                         AND operation.operation_id = e.operation_id
+                        AND operation.run_id IS NOT DISTINCT FROM e.run_id
                         AND operation.observation #>> '{payload,kind}' = 'operation'
                         AND operation.observation #>> '{payload,name}' = 'extract'
                         AND operation.observation ->> 'session_id' = e.observation ->> 'session_id'
@@ -193,6 +194,7 @@ impl Journal {
                                     AND v.position = writes.position
                                WHERE writes.source_id = e.source_id
                                  AND writes.operation_id = e.operation_id
+                                 AND writes.run_id IS NOT DISTINCT FROM e.run_id
                                  AND writes.observed_version_id IS NOT NULL
                                  AND writes.observation ->> 'session_id' = e.observation ->> 'session_id'
                                  AND writes.position <= boundary.through

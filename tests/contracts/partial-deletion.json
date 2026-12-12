@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "events": [
+    {
+      "operation_id": "996e0b28-5d37-4da0-b177-58631b7b2664",
+      "run_id": "7a02e124-3691-4003-aab1-7f82d24a483d",
+      "session_id": null,
+      "event_id": "fdb8b34e-0aea-4756-a531-a38854a00e8b",
+      "payload": {
+        "kind": "mutation",
+        "native_id": "partial-test",
+        "change": "delete"
+      }
+    },
+    {
+      "operation_id": "996e0b28-5d37-4da0-b177-58631b7b2664",
+      "run_id": "7a02e124-3691-4003-aab1-7f82d24a483d",
+      "session_id": null,
+      "event_id": "71f2d661-131a-445e-baf8-7e4a1e1f031b",
+      "payload": {
+        "kind": "operation",
+        "name": "memory",
+        "inputs": {
+          "action": "delete"
+        },
+        "status": "failed",
+        "output": {
+          "status": "not_captured"
+        }
+      }
+    }
+  ]
+}
