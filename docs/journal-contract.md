@@ -12,6 +12,10 @@ The release contract defines `Operation`, `StateObserved`, `Mutation`, `Retrieva
 
 The release also requires exact content and evidence references within their own authorization scopes, recorded multiple calls per task, and shared authorized Core methods for HTTP, Web and the 13 MCP tools. The browser reloads durable resources after an update notification. The preview details in the rest of this page apply only to the current implementation. [Journal design](architecture.md#journal-and-historical-queries) · [Independent checks](memspec.md) · [Roadmap](roadmap.md)
 
+## Read an exact check result
+
+`GET /v1/checks/{check_id}` reads one immutable local Selected check using the preview Journal read grant or its same-origin session. An unknown identifier returns 404 after authorization. The result includes the approved rule identity, exact task-result event reference, inclusive Journal position, decision, recorded terminal outcome, and the evaluated requirement values in source order. A null requirement value indicates insufficient evidence. The evaluation does not expose arbitrary text or grant access to a different source. Use the independently authorized local entry point to approve, evaluate and revoke. [Run a local Selected check](memspec.md#run-a-local-selected-check)
+
 ## Register capture sources
 
 Each local Journal database serves one Target and one execution environment. Start the local server with the deployment-owned source registration using `memscope serve --capture-config FILE`. The Journal binds the approved identities on first start and checks them on reopening. Provide the application with `memscope-sdk.toml` or point `MEMSCOPE_CONFIG` to its SDK connection file. It contains the authorized server and Target, backend aliases and qualified adapter versions, execution source, capture settings, and environment-variable names for source tokens. The launcher prepares both files and gives the Target only the SDK configuration and scoped ingest grants. [SDK configuration](../python/sdk/README.md#connect-the-sdk) · [Reference launcher](../examples/reference-agent/demo.sh)

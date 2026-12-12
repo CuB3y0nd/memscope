@@ -1,4 +1,8 @@
-//! Local commands for checking and formatting MemSpec source.
+//! Local MemSpec source tools and rule administration.
+
+mod administration;
+
+pub(super) use administration::RuleAction;
 
 use std::collections::BTreeSet;
 use std::error::Error;

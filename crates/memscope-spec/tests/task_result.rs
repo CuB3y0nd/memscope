@@ -2,8 +2,9 @@
 
 use std::fmt::Write;
 
+use memscope_protocol::CheckOutcome;
 use memscope_protocol::{CapturedText, Observation, ObservationEvent, TaskOutcome};
-use memscope_spec::{CheckOutcome, EvaluationError, compile_source};
+use memscope_spec::{EvaluationError, compile_source};
 
 /// A source-local identity that the Journal could receive from independent producers.
 const EVENT_ID: &str = "13a669e7-69eb-42e3-be78-72696f7cf033";

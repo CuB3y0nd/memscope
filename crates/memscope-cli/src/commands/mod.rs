@@ -42,7 +42,7 @@ enum Command {
         #[command(subcommand)]
         action: SnapshotAction,
     },
-    /// Check and format standalone MemSpec (MSL) source files.
+    /// Check MemSpec source and manage local Selected rules.
     #[command(arg_required_else_help = true)]
     Spec {
         #[command(subcommand)]
@@ -58,6 +58,8 @@ enum Command {
 
 #[derive(Subcommand)]
 enum SpecAction {
+    #[command(flatten)]
+    Rule(spec::RuleAction),
     /// Check one .mspec file offline without saving or activating any rules.
     Check {
         /// Standalone MemSpec source.
@@ -132,6 +134,9 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                     artifact_dir,
                 },
         } => snapshot::import(&manifest, &artifact_dir),
+        Command::Spec {
+            action: SpecAction::Rule(action),
+        } => action.run(),
         Command::Spec {
             action: SpecAction::Check { file },
         } => spec::check(&file),

@@ -6,7 +6,7 @@ mod syntax;
 
 pub use format::format_source;
 pub use rules::{
-    CheckOutcome, CompileEnvironment, CompiledRule, Evaluation, EvaluationError, EvaluationStep,
-    TextSlots, compile_source,
+    CompileEnvironment, CompiledRule, Evaluation, EvaluationError, EvaluationStep, TextSlots,
+    compile_source,
 };
 pub use syntax::{MAX_SOURCE_BYTES, SourceError};

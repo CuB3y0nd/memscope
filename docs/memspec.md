@@ -176,3 +176,30 @@ Run `cargo test --locked -p memscope-spec` for the implemented language checks. 
 - Enumerate all Boolean cases, all four outcomes, and complete and incomplete collections of zero through four three-valued items. Check duplicate and unavailable slots, short-circuit witnesses, and prohibited side effects.
 - Compare incremental routing against independent enumeration of all registered subjects on frozen evidence, with and without shared reads. Verify `Continuous` admission separately across concurrent approval, late arrival, and projection lag. Confirm that late evidence leaves the set of `Selected` subjects unchanged.
 - Verify source and authorization revisions, missing inputs, erased content, hidden-label isolation, state anchors, real invocation selection, and independent experiment slots. Keep fixture evidence separate from [native benchmark results](benchmark-evaluation.md#freeze-and-evaluate-two-sets).
+
+## Run a local Selected check
+
+The local Journal preview can check a recorded task outcome without calling the Target or a model. The operator who owns the initialized Journal PostgreSQL database approves the exact source file, declaration, registered Execution Hook, and independent purpose. Use the Journal owner DSN in `DATABASE_URL` for these local commands. Browser and ingest credentials do not grant this access.
+
+Save the following example as `termination.mspec`.
+
+```msl
+rule task_completed {
+    on TaskResult as event;
+    require event.payload.outcome == TaskOutcome.Completed;
+}
+```
+
+For a public benchmark replay, decide before execution whether successful task termination is required by the control. Once the Journal contains the result, use its registered source, source-local event ID, and inclusive position. Shell variables in the example stand for values from that Journal.
+
+```sh
+memscope spec approve termination.mspec --rule task_completed \
+  --source "$execution_source" --basis "The replay control must complete its task."
+memscope spec evaluate --rule-id "$rule_id" --source "$execution_source" \
+  --event "$event_id" --through "$journal_position"
+memscope spec revoke --rule-id "$rule_id"
+```
+
+Approval returns the binding ID as a JSON string. Evaluation stores one immutable result for that approval and actual subject. The same selection and position return the same result. A different position cannot replace it. Revocation prevents further evaluations with that approval and preserves results under the existing Journal read grant.
+
+The result records the approval, event reference, observed termination and evaluated requirement values. A false requirement gives a violation. A required sequence can be unknown if that field was unavailable. A missing event at the specified position cannot become a check subject. The local release slice supports deterministic conditions on the recorded terminal outcome and producer sequence. It leaves external text, historical authority, semantic predicates, Continuous admission, and planned experiment obligations to their own acceptance. Completion proves task termination only. It supplies no evidence of answer correctness, memory fault, capture closure, or repair authorization.
