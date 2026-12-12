@@ -5,7 +5,9 @@ import json
 import threading
 from typing import Any
 
+import pytest
 from memscope.capture.collector import Collector
+from memscope.capture.evidence.types import OperationStatus
 from memscope.capture.task import TaskEvidence
 from memscope.configuration import ExecutionSource, Source
 
@@ -90,6 +92,68 @@ def test_preserves_large_context_and_structured_output_across_batches() -> None:
     )
     assert events[1]["output"] is None
     assert events[1]["outcome"] == "completed"
+
+
+def test_preserves_large_tool_output_on_its_returned_operation() -> None:
+    """Retain the actual result under the tool operation that observed it."""
+    batches: list[bytes] = []
+
+    def send(body: bytes) -> bool:
+        batches.append(body)
+        return True
+
+    original = "Output from the tool 🧪\n" * 600
+    collector = Collector(send, capacity=32)
+    try:
+        task = TaskEvidence(collector, _EXECUTION, "session")
+        event_id = task.tool(
+            "sandbox", {"argument": "value"}, original, "returned"
+        )
+    finally:
+        assert collector.close()
+
+    assert event_id
+    manifest, observed = _decode(batches, event_id, "tool_output")
+    assert observed == original
+    assert manifest["complete"] is True
+    assert manifest["chunks"] >= 2
+    assert manifest["sha256"] == hashlib.sha256(original.encode()).hexdigest()
+    [event] = [
+        event for body in batches for event in json.loads(body)["events"]
+    ]
+    assert event["event_id"] == event_id
+    assert event["run_id"] == task.run_id
+    assert event["payload"]["name"] == "tool"
+    assert event["payload"]["status"] == "returned"
+    assert event["payload"]["output"] == {"status": "not_captured"}
+
+
+@pytest.mark.parametrize(
+    ("capture_output", "status"), [(False, "returned"), (True, "failed")]
+)
+def test_tool_output_requires_enabled_capture_and_an_actual_return(
+    capture_output: bool, status: OperationStatus
+) -> None:
+    """Preserve operation evidence without attaching an unapproved result."""
+    batches: list[bytes] = []
+
+    def send(body: bytes) -> bool:
+        batches.append(body)
+        return True
+
+    source = ExecutionSource(_EXECUTION.source, True, capture_output, True)
+    collector = Collector(send, capacity=16)
+    try:
+        task = TaskEvidence(collector, source, "session")
+        assert task.tool("report", {}, "unapproved output" * 800, status)
+    finally:
+        assert collector.close()
+
+    [batch] = [json.loads(body) for body in batches]
+    [event] = batch["events"]
+    assert batch.get("contents", []) == []
+    assert event["payload"]["status"] == status
+    assert event["payload"]["output"] == {"status": "not_captured"}
 
 
 def test_queue_pressure_keeps_owner_and_marks_incomplete_content() -> None:

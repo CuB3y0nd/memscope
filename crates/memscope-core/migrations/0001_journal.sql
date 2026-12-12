@@ -152,7 +152,7 @@ CREATE TABLE content_refs (
     source_id text NOT NULL,
     event_id text NOT NULL,
     field text NOT NULL CHECK (field IN (
-        'task_output', 'model_request', 'model_response', 'extraction_new_messages',
+        'task_output', 'tool_output', 'model_request', 'model_response', 'extraction_new_messages',
         'extraction_recent_messages', 'extraction_existing_memories', 'extraction_response'
     )),
     content_id bigint NOT NULL UNIQUE REFERENCES content_objects (content_id),

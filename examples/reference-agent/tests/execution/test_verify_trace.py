@@ -15,27 +15,50 @@ VERIFIER = Path(__file__).resolve().parents[2] / "tools" / "verify_trace.py"
 EXPORTER = VERIFIER.with_name("export_journal.py")
 
 
-@pytest.mark.parametrize("change", [None, "missing", "failed", "submitted"])
+@pytest.mark.parametrize(
+    "change", [None, "attached", "partial", "missing", "failed", "submitted"]
+)
 def test_tool_verifier_checks_recorded_and_submitted_results(
     monkeypatch: pytest.MonkeyPatch, change: str | None
 ) -> None:
     """Require complete tool evidence for every occurrence of repeated text."""
     monkeypatch.syspath_prepend(str(VERIFIER.parent))
     verify = runpy.run_path(str(VERIFIER))["_verify_tool_results"]
-    tool_result = {"name": "fixture", "content": "Actual output"}
+    output = (
+        "Actual output" if change not in ("attached", "partial") else "é" * 2400
+    )
+    tool_result = {"name": "fixture", "content": output}
+    attachment_requests: list[str] = []
     operation: dict[str, object] = {
         "tool_name": "fixture",
         "status": "returned",
-        "output": {"status": "available", "text": "Actual output"},
+        "output": {"status": "available", "text": output},
     }
     message = {
         "role": "tool",
         "tool_name": "fixture",
-        "content": "Actual output",
+        "content": output,
     }
     messages = [message, message]
     operations = [operation, operation]
-    if change == "missing":
+    if change in ("attached", "partial"):
+        operations[1] = {
+            **operation,
+            "event_id": "actual-operation",
+            "output": {"status": "not_captured"},
+            "contents": [
+                {
+                    "field": "tool_output",
+                    "status": "available"
+                    if change == "attached"
+                    else "partial",
+                    "chunks": 2,
+                    "received": 2 if change == "attached" else 1,
+                    "byte_length": str(len(output.encode())),
+                }
+            ],
+        }
+    elif change == "missing":
         operations.pop()
     elif change == "failed":
         operations[1] = {**operation, "status": "failed"}
@@ -62,10 +85,19 @@ def test_tool_verifier_checks_recorded_and_submitted_results(
     ]
 
     def get(path: str) -> dict[str, object]:
-        pytest.fail(f"Inline evidence required no extra read: {path}")
+        assert change == "attached"
+        attachment_requests.append(path)
+        prefix = "events/execution/actual-operation/content/tool_output/"
+        assert path.startswith(prefix)
+        index = int(path.removeprefix(prefix))
+        return {
+            "text": output[index * 1200 : (index + 1) * 1200],
+            "index": index,
+        }
 
-    if change is None:
+    if change in (None, "attached"):
         verify(get, "execution", run, requests)
+        assert len(attachment_requests) == (2 if change == "attached" else 0)
     else:
         match = (
             "submitted request"

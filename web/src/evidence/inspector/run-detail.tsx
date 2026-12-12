@@ -186,7 +186,15 @@ export function RunDetail({ run }: { run: RunEvidence }) {
                   {tool.tool_name}
                 </EvidenceLink>
                 <span className="text-muted">{tool.status}</span>
-                <CapturedValue value={tool.output} />
+                {tool.contents?.length ? (
+                  <ContentFields
+                    source={source}
+                    event={tool.event_id}
+                    fields={tool.contents}
+                  />
+                ) : (
+                  <CapturedValue value={tool.output} />
+                )}
               </li>
             ))}
           </ul>

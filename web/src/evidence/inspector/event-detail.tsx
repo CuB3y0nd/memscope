@@ -49,6 +49,7 @@ export function EventDetail({ event }: { event: Event }) {
       sequence,
     },
   } = event;
+  const isTool = payload.kind === "operation" && payload.name === "tool";
 
   return (
     <div className="detail-stack">
@@ -90,7 +91,7 @@ export function EventDetail({ event }: { event: Event }) {
         {(payload.kind === "task_started" ||
           payload.kind === "context_use" ||
           payload.kind === "task_result" ||
-          (payload.kind === "operation" && payload.name === "tool")) &&
+          isTool) &&
           run_id && (
             <EvidenceLink reference={capturedRun(source, run_id)}>
               Open run
@@ -143,14 +144,18 @@ export function EventDetail({ event }: { event: Event }) {
           </section>
         </>
       )}
-      {payload.kind === "operation" && payload.name === "tool" && (
+      {isTool && (
         <section>
           <h4>{payload.inputs.tool_name}</h4>
           <p className="text-muted">{payload.status}</p>
           <h5>Arguments</h5>
           <CapturedValue value={payload.inputs.arguments} />
           <h5>Result</h5>
-          <CapturedValue value={payload.output} />
+          {event.contents?.length ? (
+            <ContentFields source={source} event={id} fields={event.contents} />
+          ) : (
+            <CapturedValue value={payload.output} />
+          )}
         </section>
       )}
       {payload.kind === "mutation" && (
@@ -268,7 +273,9 @@ export function EventDetail({ event }: { event: Event }) {
           />
         </section>
       )}
-      <ContentFields source={source} event={id} fields={event.contents} />
+      {!isTool && (
+        <ContentFields source={source} event={id} fields={event.contents} />
+      )}
       <div className="flex flex-wrap gap-3">
         {event.observed_version_id && (
           <EvidenceLink reference={capturedMemory(event.observed_version_id)}>

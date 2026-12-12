@@ -159,6 +159,7 @@ impl RunEvidence {
                         continue;
                     }
                     self.tools.push(RunToolCall {
+                        contents: content_summaries(&mut *snapshot, source, &event_id).await?,
                         event_id,
                         tool_name,
                         status,

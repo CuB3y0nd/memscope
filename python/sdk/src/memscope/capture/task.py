@@ -18,7 +18,7 @@ from memscope.capture.evidence.types import (
 from memscope.configuration import ExecutionSource
 
 _INPUT_BYTES = 4096
-_INLINE_MODEL_BYTES = 4096
+_INLINE_CONTENT_BYTES = 4096
 
 type TaskOutcome = Literal["completed", "failed", "cancelled"]
 
@@ -47,6 +47,33 @@ def capture_value(value: object, budget: int) -> CapturedText:
         return {"status": "available", "text": frozen.body.decode()}
     except TypeError, ValueError, RuntimeError:
         return {"status": "unavailable"}
+
+
+def _capture_content(
+    value: object,
+    field_name: str,
+    budget: int,
+    attachments: dict[str, FrozenContent],
+) -> CapturedText:
+    """Freeze authorized text or JSON in the inline slot or the same event's attachment."""
+    if value is None:
+        return {"status": "not_captured"}
+    try:
+        captured = (
+            FrozenContent.text(value, budget)
+            if type(value) is str
+            else FrozenContent.structured(value, budget)
+        )
+        if b"\0" in captured.body:
+            return {"status": "unavailable"}
+        if captured.complete and len(captured.body) <= _INLINE_CONTENT_BYTES:
+            return {"status": "available", "text": captured.body.decode()}
+        if captured.body:
+            attachments[field_name] = captured
+            return {"status": "not_captured"}
+    except TypeError, ValueError, RuntimeError:
+        pass
+    return {"status": "unavailable"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,14 +127,21 @@ class TaskEvidence:
     ) -> str | None:
         """Queue each actual client request and its submitted memory mapping."""
         attachments: dict[str, FrozenContent] = {}
+        budget = self.collector._content_budget // 2
         payload: dict[str, object] = {
             "kind": "context_use",
             "invocation_id": str(uuid.uuid4()),
-            "request": self._model_content(
-                request, "model_request", attachments
+            "request": _capture_content(
+                request if self.source.capture_request else None,
+                "model_request",
+                budget,
+                attachments,
             ),
-            "response": self._model_content(
-                response, "model_response", attachments
+            "response": _capture_content(
+                response if self.source.capture_request else None,
+                "model_response",
+                budget,
+                attachments,
             ),
             "memories": memories,
             "mapping_coverage": "partial" if memories else "unknown",
@@ -117,33 +151,6 @@ class TaskEvidence:
         return self.collector._offer(
             payload, self.session_id, run_id=self.run_id, content=attachments
         )
-
-    def _model_content(
-        self,
-        value: object,
-        field_name: str,
-        attachments: dict[str, FrozenContent],
-    ) -> CapturedText:
-        """Use transport chunks for output beyond the inline allowance."""
-        if not self.source.capture_request or value is None:
-            return {"status": "not_captured"}
-        try:
-            limit = self.collector._content_budget // 2
-            captured = (
-                FrozenContent.text(value, limit)
-                if type(value) is str
-                else FrozenContent.structured(value, limit)
-            )
-            if b"\0" in captured.body:
-                return {"status": "unavailable"}
-            if captured.complete and len(captured.body) <= _INLINE_MODEL_BYTES:
-                return {"status": "available", "text": captured.body.decode()}
-            if captured.body:
-                attachments[field_name] = captured
-                return {"status": "not_captured"}
-        except TypeError, ValueError, RuntimeError:
-            pass
-        return {"status": "unavailable"}
 
     def result(self, outcome: TaskOutcome, output: object) -> str | None:
         """Capture a plain, authorized result independently of model calls."""
@@ -178,8 +185,9 @@ class TaskEvidence:
         result: object,
         status: OperationStatus,
     ) -> str | None:
-        """Queue the observed application tool operation."""
-        return self.collector.offer(
+        """Queue the actual tool operation and its authorized returned output."""
+        attachments: dict[str, FrozenContent] = {}
+        return self.collector._offer(
             {
                 "kind": "operation",
                 "name": "tool",
@@ -188,19 +196,22 @@ class TaskEvidence:
                     "tool_name": name,
                     "arguments": capture_value(
                         arguments if self.source.capture_input else None,
-                        _INLINE_MODEL_BYTES,
+                        _INLINE_CONTENT_BYTES,
                     ),
                 },
-                "output": capture_value(
+                "output": _capture_content(
                     result
                     if self.source.capture_output and status == "returned"
                     else None,
-                    _INLINE_MODEL_BYTES,
+                    "tool_output",
+                    self.collector._content_budget,
+                    attachments,
                 ),
             },
             self.session_id,
             run_id=self.run_id,
             operation_id=str(uuid.uuid4()),
+            content=attachments,
         )
 
     def gap(self) -> None:

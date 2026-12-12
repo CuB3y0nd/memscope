@@ -10,6 +10,7 @@ from typing import Any
 from journal_evidence import (
     ReadResource,
     journal_reader,
+    read_content,
     save_journal,
 )
 
@@ -176,18 +177,20 @@ def _verify_tool_results(
 ) -> None:
     """Verify tool names and text in both native and submitted evidence."""
     expected = requests[-1]["tool_results"] if requests else []
-    if run["tools_truncated"] or [
-        (operation["tool_name"], operation["status"], operation["output"])
-        for operation in run["tools"]
-    ] != [
-        (
-            result["name"],
-            "returned",
-            {"status": "available", "text": result["content"]},
-        )
-        for result in expected
-    ]:
+    if run["tools_truncated"] or len(run["tools"]) != len(expected):
         raise SystemExit("Tool results differ from the recorded operations.")
+    for operation, result in zip(run["tools"], expected, strict=True):
+        if (
+            operation["tool_name"] != result["name"]
+            or operation["status"] != "returned"
+            or _observed_text(
+                get, execution, operation, "output", "tool_output"
+            )
+            != result["content"]
+        ):
+            raise SystemExit(
+                "Tool results differ from the recorded operations."
+            )
     contexts_by_id = {
         context["event_id"]: context for context in run["contexts"]
     }
@@ -196,28 +199,12 @@ def _verify_tool_results(
         context = contexts_by_id.get(event_id)
         if context is None:
             raise SystemExit("A model request has no matching Journal event.")
-        evidence = context["request"]
-        if evidence["status"] == "available":
-            request = json.loads(evidence["text"])
-        else:
-            attach = next(
-                (
-                    item
-                    for item in context.get("contents", [])
-                    if item["field"] == "model_request"
-                    and item["status"] == "available"
-                ),
-                None,
-            )
-            if attach is None:
-                raise SystemExit("A submitted model request is unavailable.")
-            path = f"events/{execution}/{event_id}/content/model_request"
-            request = json.loads(
-                "".join(
-                    get(f"{path}/{index}")["text"]
-                    for index in range(attach["chunks"])
-                )
-            )
+        text = _observed_text(
+            get, execution, context, "request", "model_request"
+        )
+        if text is None:
+            raise SystemExit("A submitted model request is unavailable.")
+        request = json.loads(text)
         submitted = [
             {
                 "name": message.get("tool_name"),
@@ -231,6 +218,31 @@ def _verify_tool_results(
     print(
         f"Verified {len(expected)} tool results in recorded operations and model requests."
     )
+
+
+def _observed_text(
+    get: ReadResource,
+    source: str,
+    record: dict[str, Any],
+    inline_field: str,
+    content_field: str,
+) -> str | None:
+    """Return only complete text belonging to the exact recorded observation."""
+    evidence = record[inline_field]
+    if evidence["status"] == "available" and isinstance(evidence["text"], str):
+        return evidence["text"]
+    summary = next(
+        (
+            item
+            for item in record.get("contents", [])
+            if item["field"] == content_field and item["status"] == "available"
+        ),
+        None,
+    )
+    if summary is None:
+        return None
+    evidence = read_content(get, source, record["event_id"], summary)
+    return evidence["text"] if evidence["status"] == "available" else None
 
 
 if __name__ == "__main__":

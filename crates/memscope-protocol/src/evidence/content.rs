@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 pub enum ContentField {
     /// JSON serialization of the structured task output.
     TaskOutput,
+    /// The observed result of a returned application tool operation.
+    ToolOutput,
     /// The captured request at the model client boundary.
     ModelRequest,
     /// The captured response at the model client boundary.
@@ -31,6 +33,7 @@ impl ContentField {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::TaskOutput => "task_output",
+            Self::ToolOutput => "tool_output",
             Self::ModelRequest => "model_request",
             Self::ModelResponse => "model_response",
             Self::ExtractionNewMessages => "extraction_new_messages",

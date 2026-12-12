@@ -119,11 +119,16 @@ def verify_sdk() -> None:
     """Send large evidence through the actual SDK queue and Journal transport."""
     session = f"content-sdk-{uuid.uuid4()}"
     text = "同一事实 🌱\n" * 5100
+    tool_output = "Actual result 🧪\n" * 650
     assert len(text.encode()) > 64 * 1024
+    assert 8192 < len(tool_output.encode()) <= 16 * 1024
     with TemporaryDirectory() as directory, sdk_configuration(Path(directory)):
         sdk = MemScope()
         try:
             with sdk.task(session_id=session) as capture:
+                capture.record_tool(
+                    "report", arguments={"input": "sample"}, result=tool_output
+                )
                 capture.record_context(text)
                 capture.record_result({"answer": text})
             assert capture.run_id and capture.context_events
@@ -152,6 +157,9 @@ def verify_sdk() -> None:
         }
         assert read_all(EXECUTION_SOURCE, manifest) == expected
 
+    [tool] = run["tools"]
+    verify_tool_output(tool, tool_output)
+
     backend = Collector(http_delivery(BASE_URL, INGEST_TOKEN))
     try:
         extraction_id = backend.record_extraction(
@@ -178,6 +186,104 @@ def verify_sdk() -> None:
         "sha256": hashlib.sha256(text.encode()).hexdigest(),
     }
     assert read_all(SOURCE_ID, manifest) == text
+
+
+def verify_tool_output(tool: WireObject, expected: str) -> None:
+    """Read long output from the exact returned operation over both transports."""
+    assert tool["status"] == "returned" and tool["tool_name"] == "report"
+    assert tool["output"] == {"status": "not_captured"}
+    [summary] = tool["contents"]
+    event_id = tool["event_id"]
+    event_url = f"events/{EXECUTION_SOURCE}/{event_id}"
+    detail = request(event_url, token=READ_TOKEN)
+    assert detail["contents"] == [summary]
+    assert detail["observation"]["payload"]["name"] == "tool"
+    assert summary == {
+        "field": "tool_output",
+        "status": "available",
+        "byte_length": str(len(expected.encode())),
+        "chunks": 2,
+        "received": 2,
+    }
+    reference = event_reference(EXECUTION_SOURCE, event_id)
+    section: WireObject = {
+        "kind": "event_content",
+        "field": "tool_output",
+        "maximum_bytes": 8192,
+    }
+    fragments: list[str] = []
+    for index in range(summary["chunks"]):
+        selector = {**section, "index": index}
+        observed = request(
+            f"{event_url}/content/tool_output/{index}", token=READ_TOKEN
+        )
+        inspected = rpc("tools/call", inspect_request(reference, selector))[
+            "result"
+        ]["structuredContent"]
+        assert observed["index"] == index
+        assert inspected == {
+            "kind": "event_content",
+            "reference": reference["reference"],
+            "field": "tool_output",
+            **observed,
+        }
+        fragments.append(observed["text"])
+    assert "".join(fragments).encode() == expected.encode()
+    selector = {**section, "index": 0}
+    sibling = event_reference(SOURCE_ID, event_id)
+    denied = rpc("tools/call", inspect_request(sibling, selector))["result"]
+    assert denied["structuredContent"] == {"error": "not_found"}
+    wrong_field = {**selector, "field": "model_request"}
+    denied = rpc("tools/call", inspect_request(reference, wrong_field))[
+        "result"
+    ]
+    assert denied["structuredContent"] == {"error": "not_found"}
+    request(
+        f"events/{SOURCE_ID}/{event_id}/content/tool_output/0",
+        404,
+        token=READ_TOKEN,
+    )
+    request(f"{event_url}/content/model_request/0", 404, token=READ_TOKEN)
+    request(f"{event_url}/content/tool_output/0", 401, token=EXECUTION_TOKEN)
+    rpc(
+        "tools/call",
+        inspect_request(reference, selector),
+        token=EXECUTION_TOKEN,
+        status=401,
+    )
+
+
+def verify_tool_output_owner() -> None:
+    """Require an empty returned Tool Operation slot at content admission."""
+    missing = {"status": "not_captured"}
+    for status, output in (
+        ("failed", missing),
+        ("cancelled", missing),
+        ("returned", {"status": "available", "text": "inline output"}),
+    ):
+        operation = event(
+            {
+                "kind": "operation",
+                "name": "tool",
+                "status": status,
+                "inputs": {"tool_name": "report", "arguments": missing},
+                "output": output,
+            },
+            "tool-output-owner",
+            run_id=str(uuid.uuid4()),
+        )
+        operation["operation_id"] = str(uuid.uuid4())
+        manifest, _ = attachment(operation["event_id"], "tool_output", "output")
+        request(
+            "events",
+            400,
+            token=EXECUTION_TOKEN,
+            events=[operation],
+            contents=[manifest],
+        )
+        request(
+            content_path(EXECUTION_SOURCE, manifest, 0), 404, token=READ_TOKEN
+        )
 
 
 def main() -> None:
@@ -352,7 +458,10 @@ def main() -> None:
     }
     verify_sdk()
     verify_inline_request()
-    print("Journal verified chunked output, context, and extraction evidence.")
+    verify_tool_output_owner()
+    print(
+        "Journal verified chunked task, model, extraction, and tool evidence."
+    )
 
 
 if __name__ == "__main__":

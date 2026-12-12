@@ -8,6 +8,7 @@ const contentSummary = z
   .object({
     field: z.enum([
       "task_output",
+      "tool_output",
       "model_request",
       "model_response",
       "extraction_new_messages",

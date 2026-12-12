@@ -62,6 +62,7 @@ export const runEvidence = z.object({
         status: z.enum(["returned", "failed", "cancelled"]),
         arguments: capturedText,
         output: capturedText,
+        contents: contentSummaries.optional(),
       }),
     )
     .max(8),

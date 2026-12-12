@@ -133,6 +133,15 @@ fn matches_slot(field: ContentField, payload: &ObservationEvent) -> bool {
     match (field, payload) {
         (ContentField::TaskOutput, ObservationEvent::TaskResult { output: None, .. })
         | (
+            ContentField::ToolOutput,
+            ObservationEvent::Operation {
+                name: OperationName::Tool,
+                status: OperationStatus::Returned,
+                output: CapturedText::NotCaptured,
+                ..
+            },
+        )
+        | (
             ContentField::ModelRequest,
             ObservationEvent::ContextUse {
                 request: CapturedText::NotCaptured,

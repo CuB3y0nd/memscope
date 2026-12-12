@@ -134,6 +134,9 @@ pub struct RunToolCall {
     pub arguments: CapturedText,
     /// Captured call result.
     pub output: CapturedText,
+    /// Separately stored result owned by this observation.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub contents: Vec<ContentSummary>,
 }
 
 /// A verified link to one slot in an observed retrieval.

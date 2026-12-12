@@ -43,39 +43,45 @@ def optional_run(get: ReadResource, path: str) -> dict[str, Any] | None:
         return None
 
 
+def read_content(
+    get: ReadResource, source: str, identity: str, summary: dict[str, Any]
+) -> dict[str, str]:
+    """Read authorized content at the exact source, event and field positions."""
+    path = f"events/{quote(source, safe='')}/{quote(identity, safe='')}"
+    field = quote(summary["field"], safe="")
+    parts: list[str] = []
+    for index in range(summary["chunks"]):
+        try:
+            part = get(f"{path}/content/{field}/{index}")
+        except HTTPError as error:
+            if error.code != HTTPStatus.NOT_FOUND:
+                raise
+            error.close()
+            break
+        if part["index"] != index or not isinstance(part["text"], str):
+            raise ValueError(
+                "Journal content chunk did not match its field and position"
+            )
+        parts.append(part["text"])
+    body = "".join(parts)
+    if summary["status"] == "available" and len(parts) == summary["chunks"]:
+        if len(body.encode()) != int(summary["byte_length"]):
+            raise ValueError("Journal content does not match its declared size")
+        return {"status": "available", "text": body}
+    if parts:
+        return {"status": "truncated", "text": body}
+    return {"status": "unavailable"}
+
+
 def _save_content(get: ReadResource, event: dict[str, Any]) -> None:
     """Export authorized evidence alongside its original unchanged observation."""
-    source = quote(event["source_id"], safe="")
-    identity = quote(event["observation"]["event_id"], safe="")
-    path = f"events/{source}/{identity}"
-    attachment: dict[str, dict[str, str]] = {}
-    for summary in get(path).get("contents", []):
-        field = summary["field"]
-        parts: list[str] = []
-        for index in range(summary["chunks"]):
-            try:
-                part = get(f"{path}/content/{quote(field, safe='')}/{index}")
-            except HTTPError as error:
-                if error.code != HTTPStatus.NOT_FOUND:
-                    raise
-                error.close()
-                break
-            if part["index"] != index or not isinstance(part["text"], str):
-                raise ValueError(
-                    "Journal content chunk did not match its field and position"
-                )
-            parts.append(part["text"])
-        body = "".join(parts)
-        if summary["status"] == "available" and len(parts) == summary["chunks"]:
-            if len(body.encode()) != int(summary["byte_length"]):
-                raise ValueError(
-                    "Journal content does not match its declared size"
-                )
-            attachment[field] = {"status": "available", "text": body}
-        elif parts:
-            attachment[field] = {"status": "truncated", "text": body}
-        else:
-            attachment[field] = {"status": "unavailable"}
+    source = event["source_id"]
+    identity = event["observation"]["event_id"]
+    path = f"events/{quote(source, safe='')}/{quote(identity, safe='')}"
+    attachment = {
+        summary["field"]: read_content(get, source, identity, summary)
+        for summary in get(path).get("contents", [])
+    }
     if attachment:
         event["content_evidence"] = attachment
 
