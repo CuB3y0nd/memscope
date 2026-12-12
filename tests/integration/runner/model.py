@@ -100,9 +100,15 @@ def verify_model_gateway(port: int) -> None:
             str(profile["tag"]),
             str(profile["digest"]),
             cast(dict[str, int], profile["options"]),
-        ) as (address, usage):
-            attempt = run_fixture(image, "gateway", model_socket=address)
-        if address.exists():
+        ) as capability:
+            attempt = run_fixture(
+                image,
+                "gateway",
+                model_socket=capability.address,
+                on_deadline=capability.interrupt,
+            )
+        usage = capability.usage
+        if capability.address.exists():
             raise RuntimeError("The Runner model socket was not removed")
     result = (
         json.loads(attempt.stdout) if attempt.outcome == "completed" else None
@@ -156,12 +162,15 @@ def verify_model_deadline(image: str) -> None:
         ),
         answer_gateway(
             port, DEADLINE_MODEL, DEADLINE_DIGEST, DEADLINE_OPTIONS
-        ) as (
-            address,
-            usage,
-        ),
+        ) as capability,
     ):
-        attempt = run_fixture(image, "gateway-deadline", model_socket=address)
+        attempt = run_fixture(
+            image,
+            "gateway-deadline",
+            model_socket=capability.address,
+            on_deadline=capability.interrupt,
+        )
+    usage = capability.usage
     if (
         attempt.outcome != "timed_out"
         or attempt.exit_code is not None
@@ -173,7 +182,7 @@ def verify_model_deadline(image: str) -> None:
         or usage[0].provider_status is not None
         or usage[0].input_tokens is not None
         or usage[0].output_tokens is not None
-        or address.exists()
+        or capability.address.exists()
     ):
         raise RuntimeError(
             "The offline model deadline or cleanup was not verified"

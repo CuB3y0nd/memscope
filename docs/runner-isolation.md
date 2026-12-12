@@ -24,7 +24,7 @@ Check an execution deadline while the model request is in flight.
 ./scripts/check runner --model-deadline
 ```
 
-The offline container sends the admitted model request format. A loopback HTTP fixture receives the request and holds the connection open without responding. The Runner reaches its three-second execution deadline, verifies container removal, and closes both sides of the gateway. The HTTP fixture observes the connection close. The gateway records the attempt once with unknown HTTP status and token counts and removes its socket. With the pinned Python base already available locally, the check needs no external downloads or running Ollama service. A disconnected provider can still be processing a request. Formal acceptance still requires a restored native baseline, attempt-scoped Journal evidence, and the approved application entry.
+The offline container sends the admitted model request format. A loopback HTTP fixture receives the request and holds the connection open without responding. At its three-second execution deadline, the Runner closes both sides of the gateway before waiting for container removal. The HTTP fixture observes the connection close. The gateway records the attempt once and removes its socket. If headers arrived, the record preserves the HTTP status. Token counts require a complete response. With the pinned Python base already available locally, the check needs no external downloads or running Ollama service. A disconnected provider can still be processing a request. Formal acceptance still requires a restored native baseline, attempt-scoped Journal evidence, and the approved application entry.
 
 ## Qualify the Sandbox
 

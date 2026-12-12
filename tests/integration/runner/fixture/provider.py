@@ -23,6 +23,7 @@ def provider(
     status: int = 200,
     *,
     pending: PendingResponse | None = None,
+    truncate_reply: bool = False,
 ) -> Iterator[tuple[int, list[bytes]]]:
     """Expose one loopback provider and retain each actual POST body.
 
@@ -31,6 +32,7 @@ def provider(
         digest: The expected digest for the model identity check.
         status: The HTTP status to return in the immediate response mode.
         pending: Observe one connection held open without an HTTP response.
+        truncate_reply: Advertise one byte more than the actual chat response.
 
     Yields:
         The bound loopback port and the actual chat requests seen. The server
@@ -40,10 +42,18 @@ def provider(
     posted: list[bytes] = []
 
     class Handler(BaseHTTPRequestHandler):
-        def _json(self, code: int, document: dict[str, object]) -> None:
+        def _json(
+            self,
+            code: int,
+            document: dict[str, object],
+            *,
+            truncate: bool = False,
+        ) -> None:
             content = json.dumps(document).encode()
             self.send_response(code)
-            self.send_header("Content-Length", str(len(content)))
+            self.send_header(
+                "Content-Length", str(len(content) + int(truncate))
+            )
             self.end_headers()
             self.wfile.write(content)
 
@@ -61,6 +71,7 @@ def provider(
                 self._json(
                     status,
                     {"model": model, "prompt_eval_count": 10, "eval_count": 3},
+                    truncate=truncate_reply,
                 )
                 return
             pending.received.set()

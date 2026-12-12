@@ -3,6 +3,7 @@
 import re
 import subprocess
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -88,7 +89,11 @@ def _remove(owner: str) -> None:
 
 
 def run_fixture(
-    image: str, fixture: Fixture, *, model_socket: Path | None = None
+    image: str,
+    fixture: Fixture,
+    *,
+    model_socket: Path | None = None,
+    on_deadline: Callable[[], None] | None = None,
 ) -> Attempt:
     """Run the baked-in control with the offline policy and bounded lifetime.
 
@@ -96,6 +101,8 @@ def run_fixture(
         image: Local immutable image ID of the approved control build.
         fixture: Registered offline or direct-answer fixture.
         model_socket: Host-owned model capability, required for the answer check.
+        on_deadline: Prompt local interruption signal sent before waiting for
+            Docker removal. The callback must not wait for resource teardown.
 
     Returns:
         The observed process outcome and captured diagnostics. A timeout
@@ -198,6 +205,8 @@ def run_fixture(
                     check=False,
                 )
             except subprocess.TimeoutExpired as error:
+                if on_deadline is not None:
+                    on_deadline()
                 return Attempt(
                     "timed_out", None, error.stdout or b"", error.stderr or b""
                 )

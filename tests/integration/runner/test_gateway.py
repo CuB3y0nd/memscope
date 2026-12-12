@@ -33,13 +33,10 @@ def test_only_sends_and_accounts_for_one_approved_request() -> None:
     """Deny out-of-profile requests before they count against the allowance."""
     with (
         provider(MODEL, DIGEST) as (port, posted),
-        answer_gateway(port, MODEL, DIGEST, OPTIONS) as (
-            path,
-            usage,
-        ),
+        answer_gateway(port, MODEL, DIGEST, OPTIONS) as capability,
         httpx.Client(
             base_url="http://runner",
-            transport=httpx.HTTPTransport(uds=str(path)),
+            transport=httpx.HTTPTransport(uds=str(capability.address)),
         ) as client,
     ):
         body = _request()
@@ -81,7 +78,7 @@ def test_only_sends_and_accounts_for_one_approved_request() -> None:
             == 400
         )
         assert not posted
-        assert not usage
+        assert not capability.usage
         assert (
             client.post(
                 "/api/chat",
@@ -91,33 +88,34 @@ def test_only_sends_and_accounts_for_one_approved_request() -> None:
             == 200
         )
         assert client.post("/api/chat", json=body).status_code == 429
-    assert not path.exists()
+    assert not capability.address.exists()
     assert [json.loads(item) for item in posted] == [body]
-    assert len(usage) == 1
-    assert usage[0].provider_status == 200
-    assert usage[0].input_tokens == 10
-    assert usage[0].output_tokens == 3
+    assert len(capability.usage) == 1
+    assert capability.usage[0].provider_status == 200
+    assert capability.usage[0].input_tokens == 10
+    assert capability.usage[0].output_tokens == 3
 
 
 def test_provider_failure_consumes_the_reservation() -> None:
     """Keep the failed request in usage and reject unreserved retries."""
     with (
         provider(MODEL, DIGEST, 503) as (port, posted),
-        answer_gateway(port, MODEL, DIGEST, OPTIONS) as (
-            path,
-            usage,
-        ),
+        answer_gateway(port, MODEL, DIGEST, OPTIONS) as capability,
         httpx.Client(
             base_url="http://runner",
-            transport=httpx.HTTPTransport(uds=str(path)),
+            transport=httpx.HTTPTransport(uds=str(capability.address)),
         ) as client,
     ):
         assert client.post("/api/chat", json=_request()).status_code == 502
         assert client.post("/api/chat", json=_request()).status_code == 429
-    assert not path.exists()
-    assert len(posted) == len(usage) == 1
-    assert usage[0].provider_status == 503
-    assert usage[0].input_tokens is usage[0].output_tokens is None
+    assert not capability.address.exists()
+    assert len(posted) == len(capability.usage) == 1
+    assert capability.usage[0].provider_status == 503
+    assert (
+        capability.usage[0].input_tokens
+        is capability.usage[0].output_tokens
+        is None
+    )
 
 
 def test_rejects_a_changed_provider_model() -> None:
@@ -131,18 +129,25 @@ def test_rejects_a_changed_provider_model() -> None:
     assert not posted
 
 
-def test_teardown_interrupts_a_provider_call_already_in_flight() -> None:
+@pytest.mark.parametrize(
+    "signal_deadline", [False, True], ids=["context exit", "deadline signal"]
+)
+def test_teardown_interrupts_a_provider_call_already_in_flight(
+    signal_deadline: bool,
+) -> None:
     """Close the host capability and leave counts unknown after a local stop."""
     pending = PendingResponse()
     stopped = Event()
     with provider(MODEL, DIGEST, pending=pending) as (port, posted):
-        with answer_gateway(port, MODEL, DIGEST, OPTIONS) as (path, usage):
+        with answer_gateway(port, MODEL, DIGEST, OPTIONS) as capability:
 
             def call() -> None:
                 with (
                     httpx.Client(
                         base_url="http://runner",
-                        transport=httpx.HTTPTransport(uds=str(path)),
+                        transport=httpx.HTTPTransport(
+                            uds=str(capability.address)
+                        ),
                         timeout=6,
                     ) as client,
                     suppress(httpx.TransportError),
@@ -153,11 +158,37 @@ def test_teardown_interrupts_a_provider_call_already_in_flight() -> None:
             client = Thread(target=call)
             client.start()
             assert pending.received.wait(timeout=2)
+            if signal_deadline:
+                capability.interrupt()
+                assert pending.disconnected.wait(timeout=1)
+                assert capability.address.is_socket()
         assert stopped.wait(timeout=1)
         assert pending.disconnected.wait(timeout=1)
-        assert not path.exists()
-        assert len(posted) == len(usage) == 1
-        assert usage[0].provider_status is None
-        assert usage[0].input_tokens is usage[0].output_tokens is None
+        assert not capability.address.exists()
+        assert len(posted) == len(capability.usage) == 1
+        assert capability.usage[0].provider_status is None
+        assert (
+            capability.usage[0].input_tokens
+            is capability.usage[0].output_tokens
+            is None
+        )
         client.join(timeout=1)
         assert not client.is_alive()
+
+
+def test_truncated_provider_reply_retains_status_without_token_counts() -> None:
+    """Require the framed reply even when the received prefix parses as JSON."""
+    with (
+        provider(MODEL, DIGEST, truncate_reply=True) as (port, posted),
+        answer_gateway(port, MODEL, DIGEST, OPTIONS) as capability,
+        httpx.Client(
+            base_url="http://runner",
+            transport=httpx.HTTPTransport(uds=str(capability.address)),
+        ) as client,
+    ):
+        assert client.post("/api/chat", json=_request()).status_code == 502
+        assert client.post("/api/chat", json=_request()).status_code == 429
+    assert len(posted) == len(capability.usage) == 1
+    (usage,) = capability.usage
+    assert usage.provider_status == 200
+    assert usage.input_tokens is usage.output_tokens is None
