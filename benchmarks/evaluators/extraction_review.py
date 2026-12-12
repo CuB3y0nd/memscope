@@ -121,7 +121,7 @@ def _assess(
 def review_extraction(
     trace: dict[str, object],
     journal: dict[str, object],
-    criterion: dict[str, object],
+    source_fact: dict[str, object],
     *,
     reviewed: Review = None,
 ) -> ExtractionReview:
@@ -139,8 +139,8 @@ def review_extraction(
         ValueError: The inputs disagree, have an invalid shape, or select a
             candidate outside the captured response.
     """
-    locator = text(criterion["source_locator"])
-    fact = text(criterion["fact"])
+    locator = text(source_fact["source_locator"])
+    fact = text(source_fact["fact"])
     if not fact.strip():
         raise ValueError("A reviewed source fact is required")
     workload = record(trace["workload"])
@@ -256,7 +256,7 @@ def main() -> None:
         "journal", type=Path, help="Journal export for the replay."
     )
     parser.add_argument(
-        "criterion", type=Path, help="Held source locator and fact."
+        "source_fact", type=Path, help="Held source locator and fact."
     )
     review = parser.add_mutually_exclusive_group()
     review.add_argument(
@@ -272,14 +272,16 @@ def main() -> None:
     )
     args = parser.parse_args()
     try:
-        trace, journal, criterion = (
+        trace, journal, source_fact = (
             record(json.loads(path.read_text(encoding="utf-8")))
-            for path in (args.trace, args.journal, args.criterion)
+            for path in (args.trace, args.journal, args.source_fact)
         )
         reviewed: Review = tuple(args.candidate) if args.candidate else None
         if args.omitted:
             reviewed = "omitted"
-        result = review_extraction(trace, journal, criterion, reviewed=reviewed)
+        result = review_extraction(
+            trace, journal, source_fact, reviewed=reviewed
+        )
     except (KeyError, OSError, ValueError) as error:
         parser.exit(1, f"Extraction review failed: {error}\n")
     print(json.dumps(result, ensure_ascii=False, indent=2))

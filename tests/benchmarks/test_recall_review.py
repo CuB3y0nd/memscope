@@ -12,9 +12,9 @@ def test_locates_a_recalled_qualifier_absent_from_the_submitted_context() -> (
     None
 ):
     """The two required versions reach recall, and only the first is sent."""
-    trace, journal, criterion = _replay()
+    trace, journal, source_fact = _replay()
 
-    result = review_recall(trace, journal, criterion, candidates=(0, 1))
+    result = review_recall(trace, journal, source_fact, candidates=(0, 1))
 
     assert result["finding"] == "not_submitted"
     assert result["candidate_recall_positions"] == {0: [0], 1: [1]}
@@ -23,9 +23,9 @@ def test_locates_a_recalled_qualifier_absent_from_the_submitted_context() -> (
 
 def test_verified_slot_carries_the_required_version() -> None:
     """The selected version reaches the serialized request with its provenance."""
-    trace, journal, criterion = _replay()
+    trace, journal, source_fact = _replay()
 
-    result = review_recall(trace, journal, criterion, candidates=(0,))
+    result = review_recall(trace, journal, source_fact, candidates=(0,))
 
     assert result["finding"] == "submitted"
     assert result["submitted_recall_position"] == 0
@@ -34,7 +34,7 @@ def test_verified_slot_carries_the_required_version() -> None:
 @pytest.mark.parametrize("kept", [0, 1])
 def test_complete_recall_can_establish_a_version_miss(kept: int) -> None:
     """A fully captured return can exclude a reviewed version, even if empty."""
-    trace, journal, criterion = _replay()
+    trace, journal, source_fact = _replay()
     recall = _entry(journal, "retrieval")
     payload = _payload(recall)
     payload["hits"] = items(payload["hits"])[:kept]
@@ -42,7 +42,7 @@ def test_complete_recall_can_establish_a_version_miss(kept: int) -> None:
     items(journal["events"]).remove(_entry(journal, "context_use"))
     record(journal["run"])["contexts"] = []
 
-    result = review_recall(trace, journal, criterion, candidates=(1,))
+    result = review_recall(trace, journal, source_fact, candidates=(1,))
 
     assert result["finding"] == "not_recalled"
     assert result["candidate_recall_positions"] == {1: []}
@@ -51,10 +51,10 @@ def test_complete_recall_can_establish_a_version_miss(kept: int) -> None:
 
 def test_unresolved_slot_keeps_a_possible_version_miss_inconclusive() -> None:
     """Even identical text cannot stand in for the absent version reference."""
-    trace, journal, criterion = _replay()
+    trace, journal, source_fact = _replay()
     _entry(journal, "retrieval")["recall_versions"] = ["version-0", None]
 
-    result = review_recall(trace, journal, criterion, candidates=(1,))
+    result = review_recall(trace, journal, source_fact, candidates=(1,))
 
     assert result["finding"] == "inconclusive"
     assert result["candidate_recall_positions"] == {1: []}
@@ -62,13 +62,13 @@ def test_unresolved_slot_keeps_a_possible_version_miss_inconclusive() -> None:
 
 def test_preserves_duplicate_slots_in_their_original_positions() -> None:
     """Repeated native return slots identify the same version independently."""
-    trace, journal, criterion = _replay()
+    trace, journal, source_fact = _replay()
     recall = _entry(journal, "retrieval")
     hits = items(_payload(recall)["hits"])
     hits.append(hits[1])
     items(recall["recall_versions"]).append("version-1")
 
-    result = review_recall(trace, journal, criterion, candidates=(1,))
+    result = review_recall(trace, journal, source_fact, candidates=(1,))
 
     assert result["finding"] == "not_submitted"
     assert result["candidate_recall_positions"] == {1: [1, 2]}
@@ -79,7 +79,7 @@ def test_a_relevant_capture_gap_keeps_the_finding_inconclusive(
     session: str | None,
 ) -> None:
     """A source-wide or run-session gap can hide a consequential observation."""
-    trace, journal, criterion = _replay()
+    trace, journal, source_fact = _replay()
     coverage = record(record(journal["capture_coverage"])["execution"])
     items(coverage["gaps"]).append(
         {
@@ -88,7 +88,7 @@ def test_a_relevant_capture_gap_keeps_the_finding_inconclusive(
         }
     )
 
-    result = review_recall(trace, journal, criterion, candidates=(0, 1))
+    result = review_recall(trace, journal, source_fact, candidates=(0, 1))
 
     assert result["finding"] == "inconclusive"
     assert "candidate_recall_positions" not in result
@@ -96,7 +96,7 @@ def test_a_relevant_capture_gap_keeps_the_finding_inconclusive(
 
 def test_delivery_uncertainty_reconciles_with_the_exact_captured_slot() -> None:
     """Only a retained observation in the reported producer stream resolves uncertainty."""
-    trace, journal, criterion = _replay()
+    trace, journal, source_fact = _replay()
     coverage = record(record(journal["capture_coverage"])["execution"])
     stream = {"producer_id": "producer", "producer_epoch": "epoch"}
     items(coverage["gaps"]).append(
@@ -111,29 +111,29 @@ def test_delivery_uncertainty_reconciles_with_the_exact_captured_slot() -> None:
         }
     )
     assert (
-        review_recall(trace, journal, criterion, candidates=(0,))["finding"]
+        review_recall(trace, journal, source_fact, candidates=(0,))["finding"]
         == "inconclusive"
     )
 
     context = record(_entry(journal, "context_use")["observation"])
     context.update(stream, sequence="4")
     assert (
-        review_recall(trace, journal, criterion, candidates=(0,))["finding"]
+        review_recall(trace, journal, source_fact, candidates=(0,))["finding"]
         == "submitted"
     )
     coverage["truncated"] = True
     assert (
-        review_recall(trace, journal, criterion, candidates=(0,))["finding"]
+        review_recall(trace, journal, source_fact, candidates=(0,))["finding"]
         == "inconclusive"
     )
 
 
 def test_does_not_use_a_recall_from_another_run() -> None:
     """A recall and its hits must belong to the current run and session."""
-    trace, journal, criterion = _replay()
+    trace, journal, source_fact = _replay()
     record(_entry(journal, "retrieval")["observation"])["run_id"] = "other-run"
 
-    result = review_recall(trace, journal, criterion, candidates=(0, 1))
+    result = review_recall(trace, journal, source_fact, candidates=(0, 1))
 
     assert result["finding"] == "inconclusive"
     assert "candidate_recall_positions" not in result
@@ -141,10 +141,10 @@ def test_does_not_use_a_recall_from_another_run() -> None:
 
 def test_incomplete_slot_list_does_not_establish_a_recall_miss() -> None:
     """The stored references must account for every returned slot."""
-    trace, journal, criterion = _replay()
+    trace, journal, source_fact = _replay()
     _entry(journal, "retrieval")["recall_versions"] = ["version-0"]
 
-    result = review_recall(trace, journal, criterion, candidates=(1,))
+    result = review_recall(trace, journal, source_fact, candidates=(1,))
 
     assert result["finding"] == "inconclusive"
     assert "candidate_recall_positions" not in result
@@ -154,13 +154,13 @@ def test_equal_request_text_without_the_context_origin_is_inconclusive() -> (
     None
 ):
     """Matching text without an explicit origin cannot determine the used version."""
-    trace, journal, criterion = _replay()
+    trace, journal, source_fact = _replay()
     memory = record(
         items(_payload(_entry(journal, "context_use"))["memories"])[0]
     )
     memory["sources"] = []
 
-    result = review_recall(trace, journal, criterion, candidates=(0, 1))
+    result = review_recall(trace, journal, source_fact, candidates=(0, 1))
 
     assert result["finding"] == "inconclusive"
     assert result["candidate_recall_positions"] == {0: [0], 1: [1]}
@@ -171,10 +171,10 @@ def test_fragment_different_from_the_serialized_request_is_inconclusive() -> (
     None
 ):
     """An SDK observation alone cannot establish what was sent."""
-    trace, journal, criterion = _replay()
+    trace, journal, source_fact = _replay()
     record(items(trace["model_requests"])[0])["memory_context"] = "Different"
 
-    result = review_recall(trace, journal, criterion, candidates=(0,))
+    result = review_recall(trace, journal, source_fact, candidates=(0,))
 
     assert result["finding"] == "inconclusive"
     assert "submitted_recall_position" not in result
@@ -182,12 +182,12 @@ def test_fragment_different_from_the_serialized_request_is_inconclusive() -> (
 
 def test_no_negative_context_finding_when_a_second_request_exists() -> None:
     """The first captured request cannot establish absence from later calls."""
-    trace, journal, criterion = _replay()
+    trace, journal, source_fact = _replay()
     items(trace["model_requests"]).append(
         {"memory_context": "Another fragment"}
     )
 
-    result = review_recall(trace, journal, criterion, candidates=(0, 1))
+    result = review_recall(trace, journal, source_fact, candidates=(0, 1))
 
     assert result["finding"] == "inconclusive"
     assert "submitted_recall_position" not in result
