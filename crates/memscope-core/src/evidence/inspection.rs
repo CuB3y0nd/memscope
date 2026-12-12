@@ -49,7 +49,7 @@ pub enum EvidenceDetail {
         start: Option<EventRef>,
         /// Business time verified from the associated task entry.
         #[serde(skip_serializing_if = "Option::is_none")]
-        business_time: Option<BusinessTime>,
+        business_time: Option<Box<BusinessTime>>,
         /// Actual model request records in Journal receipt order.
         contexts: Vec<ContextEvidence>,
         /// Earlier observed model request records were outside the result limit.
@@ -320,7 +320,7 @@ fn run_detail(run: RunEvidence) -> EvidenceDetail {
     EvidenceDetail::Run {
         run_id: run.run_id,
         start,
-        business_time,
+        business_time: business_time.map(Box::new),
         contexts: run
             .contexts
             .into_iter()

@@ -1,0 +1,7 @@
+# Verify business time against the original captured input
+
+Business time is the reference that an application actually used. Targets can represent it in different input shapes, and a capture producer's claim alone cannot establish the value. The producer identifies the immutable source event and the exact JSON location for each observed date, instant, or timezone. Core checks the original value within the event's authorization and the selected Journal position before exposing it as input-confirmed. The registered hook supplies the application-use claim. Field verification establishes the recorded input value, while fact validity and runtime identity require their own evidence.
+
+Start with the current TaskStarted event and its complete captured input. JSON Pointers give different application formats the same verification rule without a domain-specific parser. Preserve the calendar, instant, and zone precision evidenced by the input. Inconsistent values or unavailable evidence leave business time unknown. Authorizing capture of task input also governs access to any verified time derived from it.
+
+Configuration, other operation inputs, and references that resolve later need their own proof of which value the operation used and when the Journal could know it. Resolving business time requires no extra Target or memory backend operations. [Architecture](../architecture.md#journal-and-historical-queries) · [Journal contract](../journal-contract.md#observation-fields)

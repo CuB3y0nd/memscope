@@ -15,6 +15,7 @@ export function RunDetail({ run }: { run: RunEvidence }) {
     { label: "Execution capture", coverage: execution },
   ];
   const source = run.source_id;
+  const { date, instant, timezone } = run.start?.business_time ?? {};
   return (
     <div className="detail-stack">
       <section>
@@ -41,10 +42,17 @@ export function RunDetail({ run }: { run: RunEvidence }) {
         ) : (
           <>
             <CapturedValue value={run.start.input} />
-            {run.start.business_time?.date && (
+            {date && (
               <p>
-                Business reference date{" "}
-                <time>{run.start.business_time.date}</time>
+                Business reference date <time dateTime={date}>{date}</time>
+                {!instant && timezone && ` (${timezone})`}
+              </p>
+            )}
+            {instant && (
+              <p>
+                Business reference time{" "}
+                <time dateTime={instant}>{instant}</time>
+                {timezone && ` (${timezone})`}
               </p>
             )}
             <EvidenceLink reference={capturedEvent(source, run.start.event_id)}>

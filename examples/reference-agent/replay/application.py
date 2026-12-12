@@ -60,9 +60,7 @@ class ReferenceTarget:
     def _answer(self, request: TaskRequest) -> dict[str, object]:
         """Recall once, submit actual model requests, and record the real result."""
         business_time = (
-            BusinessTime(
-                date=request.reference_date.isoformat(), basis="task_input"
-            )
+            BusinessTime.from_task_input(date="/reference_date")
             if request.reference_date is not None
             else None
         )

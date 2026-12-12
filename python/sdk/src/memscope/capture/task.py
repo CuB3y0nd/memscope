@@ -99,12 +99,12 @@ class TaskEvidence:
         )
         event_id = str(uuid.uuid4())
         time = (
-            business_time.fields(
-                input_value if capture["status"] == "available" else None,
-                self.source.source.id,
-                event_id,
+            business_time._evidence(
+                capture["text"], self.source.source.id, event_id
             )
             if business_time is not None
+            and capture["status"] == "available"
+            and type(input_value) in (dict, list, tuple)
             else None
         )
         return self.collector._offer(

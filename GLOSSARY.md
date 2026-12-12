@@ -158,7 +158,7 @@ A creation, modification, or expiry time reported by the memory backend for the 
 
 **Business Time**
 
-The evidenced reference time actually used in an application operation. Its precision can be a calendar date or a known instant.
+The evidenced reference time actually used in an application operation. Preserve the original precision of a calendar date or an instant, along with any explicitly known timezone.
 
 **Effective Time**
 

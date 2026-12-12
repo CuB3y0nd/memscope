@@ -2,11 +2,33 @@ import { describe, expect, it } from "vitest";
 import { sourceCoverage } from "../../../src/journal/evidence/coverage";
 import { runEvidence } from "../../../src/journal/evidence/run";
 import {
+  businessTime,
   journalPosition,
   producerSequence,
 } from "../../../src/journal/evidence/schema";
 
 describe("recorded evidence wire", () => {
+  it("keeps the observed time precision and input field provenance", () => {
+    const basis = {
+      source_id: "execution",
+      event_id: "836de1cf-662c-45d3-9cad-8f333a04d1a9",
+    };
+    const calendar = {
+      date: "2025-01-04",
+      basis: { ...basis, fields: { date: "/reference_date" } },
+    };
+    const precise = {
+      instant: "2025-01-04T23:59:59.123456789+08:00",
+      timezone: "Asia/Shanghai",
+      basis: {
+        ...basis,
+        fields: { instant: "/clock/asOf", timezone: "/clock/zone" },
+      },
+    };
+    expect(businessTime.parse(calendar)).toEqual(calendar);
+    expect(businessTime.parse(precise)).toEqual(precise);
+  });
+
   it("preserves wide decimal positions and rejects noncanonical and overflowing values", () => {
     expect(journalPosition.parse("9223372036854775807")).toBe(
       "9223372036854775807",

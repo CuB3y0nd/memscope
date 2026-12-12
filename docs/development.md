@@ -29,7 +29,7 @@ The ordinary Python application, unified SDK attachment, tool-free default, and 
 | Analyst | The isolated Codex transport is in Core. The offline preflight proves restricted Journal access and cleanup. A real authenticated model turn, provider egress, hard accounting and durable recovery remain in #9. [Offline runtime](analyst-runtime.md) |
 | External evaluation and release | The structural MemTraceBench graph preflight is evidence for that graph. Original-trace localization, formal cohorts, privacy recovery, non-interference, performance and release claims require their separate acceptance. [Release criteria](roadmap.md#release-criteria) |
 
-Run inspection currently verifies a date from the Reference Target's structured task entry. More general business-time provenance, including precise instants and known timezones, is tracked in #41. [Preview business time](journal-contract.md#observation-fields) · [Observation contract](https://github.com/CuB3y0nd/memscope/issues/41)
+Run inspection can verify dates, precise instants, and known timezones from exact fields of the current task's captured input. Verification works across application input shapes. Configuration, other operation inputs, and later resolution of an unavailable basis remain open in the observation contract. [Preview business time](journal-contract.md#observation-fields) · [Observation contract](https://github.com/CuB3y0nd/memscope/issues/41)
 
 ## Locked dependencies and roles
 
