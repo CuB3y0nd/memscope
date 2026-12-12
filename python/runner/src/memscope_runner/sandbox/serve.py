@@ -187,10 +187,11 @@ def main() -> None:
     parser.add_argument("--socket", required=True, type=Path)
     parser.add_argument("--runsc", required=True, type=Path)
     parser.add_argument("--rootfs", required=True, type=Path)
+    parser.add_argument("--cgroup-root", required=True, type=Path)
     args = parser.parse_args()
     signal.signal(signal.SIGTERM, _terminate)
     try:
-        serve(args.socket, Sandbox(args.runsc, args.rootfs))
+        serve(args.socket, Sandbox(args.runsc, args.rootfs, args.cgroup_root))
     except KeyboardInterrupt:
         pass
     except (OSError, SandboxError, ValueError) as error:

@@ -1,11 +1,14 @@
 """Exercise actual Sandbox isolation with harmless computation controls."""
 
 import shlex
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
-from time import sleep
+from time import monotonic, sleep
 
 from memscope_runner.sandbox import Sandbox, SandboxError, SandboxResult
 
@@ -48,9 +51,57 @@ def _expect_failure(
     raise RuntimeError(f"Expected Sandbox failure {code}")
 
 
-def verify_sandbox(runsc: Path, rootfs: Path) -> None:
+def _verify_worker_exit(runsc: Path, rootfs: Path, cgroup_root: Path) -> None:
+    """Kill only the test Worker and verify removal of its active cgroup."""
+    existing = set(cgroup_root.iterdir())
+    command = [
+        sys.executable,
+        "-c",
+        "from pathlib import Path; from sys import argv; "
+        "from memscope_runner.sandbox import Sandbox; "
+        "Sandbox(*map(Path, argv[1:])).run('sleep 20 & wait', 20)",
+        str(runsc),
+        str(rootfs),
+        str(cgroup_root),
+    ]
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL) as worker:
+        try:
+            deadline = monotonic() + 5
+            leaf = None
+            while monotonic() < deadline and worker.poll() is None:
+                allocated = {
+                    path
+                    for path in set(cgroup_root.iterdir()) - existing
+                    if path.name.startswith("memscope-sandbox-")
+                }
+                if len(allocated) > 1:
+                    raise RuntimeError("Use a private cgroup for the check")
+                if allocated:
+                    candidate = allocated.pop()
+                    tasks = candidate / "pids.current"
+                    # The bootstrap has one task. Wait for the runtime to start.
+                    with suppress(FileNotFoundError):
+                        if int(tasks.read_text()) > 4:
+                            leaf = candidate
+                            break
+                sleep(0.025)
+            if leaf is None:
+                raise RuntimeError("The control Worker never started gVisor")
+            worker.kill()
+            worker.wait(timeout=2)
+            deadline = monotonic() + 5
+            while leaf.exists():
+                if monotonic() >= deadline:
+                    raise RuntimeError("Sandbox survived abrupt Worker exit")
+                sleep(0.025)
+        finally:
+            if worker.poll() is None:
+                worker.kill()
+
+
+def verify_sandbox(runsc: Path, rootfs: Path, cgroup_root: Path) -> None:
     """Verify effective guest boundaries and cleanup on the approved runtime."""
-    sandbox = Sandbox(runsc, rootfs)
+    sandbox = Sandbox(runsc, rootfs, cgroup_root)
     sandbox.check_available()
     with TemporaryDirectory(prefix="memscope-sandbox-check-") as directory:
         marker = Path(directory) / "host-only"
@@ -87,6 +138,7 @@ def verify_sandbox(runsc: Path, rootfs: Path) -> None:
 
     if sandbox.run("printf ready", 5) != SandboxResult(0, "ready", ""):
         raise RuntimeError("The Sandbox did not recover after cleanup")
+    _verify_worker_exit(runsc, rootfs, cgroup_root)
     print(
-        "Sandbox verified isolation, output, deadline, cancellation and cleanup."
+        "Sandbox verified isolation, output, deadline, cancellation and Worker exit."
     )

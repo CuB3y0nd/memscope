@@ -18,14 +18,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     check = parser.add_mutually_exclusive_group()
     check.add_argument("--model", metavar="OLLAMA_PORT", type=int)
-    check.add_argument("--sandbox", nargs=2, metavar=("RUNSC", "ROOTFS"))
+    check.add_argument(
+        "--sandbox", nargs=3, metavar=("RUNSC", "ROOTFS", "CGROUP_ROOT")
+    )
     args = parser.parse_args()
     if args.model is not None:
         verify_model_gateway(args.model)
         return
     if args.sandbox is not None:
-        runsc, rootfs = map(Path, args.sandbox)
-        verify_sandbox(runsc, rootfs)
+        runsc, rootfs, cgroup_root = map(Path, args.sandbox)
+        verify_sandbox(runsc, rootfs, cgroup_root)
         return
     os.environ["MEMSCOPE_RUNNER_PROBE_CREDENTIAL"] = "host-only control"
     with TemporaryDirectory(prefix="memscope-runner-image-") as scratch:

@@ -20,13 +20,17 @@ The earlier gateway component evidence qualified one bounded, tool-free Ollama c
 
 ## Qualify the Sandbox
 
-Use a separate compute boundary for model-generated Bash. The application exposes the tool definition and records the actual invocation. A trusted executor runs the command in a disposable environment for that call. An experiment's container runs approved Target code and qualifies separately. [Inspect AI sandbox design](https://inspect.aisi.org.uk/sandboxing.html)
+Use a separate execution boundary for model-generated Bash. The model can use scripts, pipelines, installed programs, and temporary files when they help with the task. A trusted executor runs the command in a disposable environment and the application records the actual invocation. An experiment's container runs approved Target code and qualifies separately. [Inspect AI sandbox design](https://inspect.aisi.org.uk/sandboxing.html)
 
 Before enabling Bash, verify the exact runtime, filesystem and network boundaries with a harmless command. The command can access the declared runtime and bounded scratch space. Host and Target files, native memory, Benchmark inputs and labels, credentials, networking and host control interfaces must be unreachable. Exercise output, time, CPU, memory, process, space and concurrency limits, then verify teardown after success, failure and cancellation. Freeze the runtime, declared tool, call limit and deadline with the workload. Run the tool-free application when that qualification is unavailable.
 
-The optional Reference Target uses direct rootless gVisor with a systemd user service per call. The Worker verifies the actual service limits before submitting the command. The service has one CPU of quota, 1 GiB of memory, no swap, and a 64-task cgroup limit. The guest receives a read-only approved root filesystem, fresh 4 MiB scratch, an unprivileged identity, a per-user process limit, and loopback only. Commands and the combined output each have an 8 KiB cap. The execution deadline is at most 30 seconds, followed by bounded teardown. Successful output is NUL-free UTF-8. Losing the caller cancels an active invocation. A nonzero Bash exit is an observed result. Incomplete cleanup disables further calls from that Worker. [gVisor rootless runtime](https://gvisor.dev/docs/user_guide/rootless/) · [gVisor networking](https://gvisor.dev/docs/user_guide/networking/)
+The optional Reference Target uses direct rootless gVisor. Each call gets a fresh Linux cgroup v2 with one CPU of quota, 1 GiB of memory, no swap, and a 64-task limit. The Worker checks the real limits and runtime placement before releasing the command. A separate supervisor enforces the deadline and cleans up the entire cgroup even if the Worker exits abruptly. The guest receives a read-only approved root filesystem, fresh 4 MiB scratch, an unprivileged identity, a per-user process limit, and loopback only. Commands and combined output each have an 8 KiB cap. The execution deadline is at most 30 seconds, followed by bounded teardown. Successful output is NUL-free UTF-8. A nonzero Bash exit is an observed result. Incomplete cleanup disables further calls from that Worker. [gVisor rootless runtime](https://gvisor.dev/docs/user_guide/rootless/) · [Linux cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)
 
-Use a checksum-verified absolute `RUNSC` path with its official companion files and an absolute `ROOTFS` built from an approved image. The preflight uses a root filesystem with Bash and Python. Use a Linux host with a running systemd user manager and delegated CPU, memory and process controllers on cgroup v2. [Install gVisor](https://gvisor.dev/docs/user_guide/install/)
+Use a checksum-verified absolute `RUNSC` path with its official companion files and an absolute `ROOTFS` built from an approved image. The preflight uses a root filesystem with Bash and Python. [Install gVisor](https://gvisor.dev/docs/user_guide/install/)
+
+Set `CGROUP_ROOT` to the dedicated absolute cgroup v2 directory assigned by the deployment. The deployment enables `cpu`, `memory`, and `pids` for its children and gives the non-root Worker permission to create, populate, and remove child groups. Launch the Worker from a cgroup that can move its own descendants into those children. The host can delegate through its service manager or provision the subtree directly. The Sandbox uses the kernel's cgroup files for execution and cleanup. [cgroup v2 delegation](https://docs.kernel.org/admin-guide/cgroup-v2.html#delegation)
+
+For deployment, put the Worker, its cleanup supervisor, and the per-call cgroups within one externally managed subtree. When stopping the entire deployment, stop that subtree so the same shutdown reaches any active Sandbox. The preflight checks cleanup after killing the Worker process itself.
 
 Export the pinned image's filesystem from a fresh container. The host owns the resulting directory and the Sandbox mounts it read-only.
 
@@ -43,7 +47,7 @@ ROOTFS=$(mktemp -d)
 ```
 
 ```sh
-./scripts/check runner --sandbox "$RUNSC" "$ROOTFS"
+./scripts/check runner --sandbox "$RUNSC" "$ROOTFS" "$CGROUP_ROOT"
 ```
 
 Use an owner-only directory and start the trusted listener after the preflight. Associate it with one approved workload. Stop the listener when the workload ends.
@@ -52,7 +56,8 @@ Use an owner-only directory and start the trusted listener after the preflight. 
 SANDBOX_DIR=$(mktemp -d)
 PYTHONPATH="$PWD/python/runner/src" uv run --no-project --no-env-file \
   python -m memscope_runner.sandbox.serve \
-  --runsc "$RUNSC" --rootfs "$ROOTFS" --socket "$SANDBOX_DIR/bash.sock"
+  --runsc "$RUNSC" --rootfs "$ROOTFS" --cgroup-root "$CGROUP_ROOT" \
+  --socket "$SANDBOX_DIR/bash.sock"
 ```
 
 The normal benchmark launcher can mount this specific capability read-only and pass it to the ordinary JSON Lines application entry. Compose continues to start the local native services. Use this optional launch path for development runs. Formal comparisons and release Runner admission require freezing the actual runtime and root filesystem with each approved baseline, distinct authority per attempt, and a complete test restoring that baseline. [Run the Reference Target](../examples/reference-agent/README.md#offer-bash-to-the-model)

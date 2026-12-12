@@ -6,6 +6,7 @@ import os
 import selectors
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import mkdtemp
@@ -18,11 +19,10 @@ MAX_SCRIPT_BYTES = 8 * 1024
 MAX_OUTPUT_BYTES = 8 * 1024
 MAX_TIMEOUT_SECONDS = 30.0
 
-_ADMIN_TIMEOUT = 3.0
+_CLEANUP_SECONDS = 10.0
 _POLL_SECONDS = 0.05
-_CGROUP_ROOT = Path("/sys/fs/cgroup")
-_MEMORY_BYTES = 1024 * 1024 * 1024
-_TASKS = 64
+_GUARDIAN = Path(__file__).with_name("_guardian.py")
+_GUARDIAN_ENV = {"LC_ALL": "C", "PATH": "/usr/local/bin:/usr/bin:/bin"}
 _READY = "compute-ready\n"
 
 
@@ -35,6 +35,14 @@ type ErrorCode = Literal[
     "output_limit",
     "cleanup_failed",
 ]
+
+
+_GUARDIAN_ERRORS: dict[str, ErrorCode] = {
+    "unavailable": "unavailable",
+    "timed_out": "timed_out",
+    "cancelled": "cancelled",
+    "cleanup_failed": "cleanup_failed",
+}
 
 
 class SandboxError(RuntimeError):
@@ -59,22 +67,25 @@ class Sandbox:
     """A trusted local executor for one concurrent compute call.
 
     The operator supplies the approved gVisor binary and trusted Bash root
-    filesystem. A local systemd user manager owns each attempt's cgroup.
-    Tool callers can supply only script text and their remaining budget.
+    filesystem, and an already delegated cgroup v2 subtree with its CPU,
+    memory, and PID controllers enabled. A trusted child owns each attempt's
+    cgroup and cleans it even if the Worker exits abruptly. Tool callers can
+    supply only script text and their remaining budget.
     """
 
-    def __init__(self, runsc: Path, rootfs: Path) -> None:
+    def __init__(self, runsc: Path, rootfs: Path, cgroup_root: Path) -> None:
         """Bind a tool executor to its approved runtime and root filesystem."""
         if (
             not runsc.is_absolute()
             or not rootfs.is_absolute()
-            or rootfs == Path("/")
+            or not cgroup_root.is_absolute()
         ):
             raise ValueError(
-                "Sandbox requires absolute runtime and rootfs paths"
+                "Sandbox requires absolute runtime, rootfs and cgroup paths"
             )
         self._runsc = runsc.resolve()
         self._rootfs = rootfs.resolve()
+        self._cgroup_root = cgroup_root.resolve()
         if self._rootfs == Path("/"):
             raise ValueError("Sandbox rootfs cannot be the host root")
         self._slot = BoundedSemaphore()
@@ -123,15 +134,16 @@ class Sandbox:
                 )
             deadline = monotonic() + min(timeout, MAX_TIMEOUT_SECONDS)
             _remaining(deadline, cancel)
-            manager = _UserManager.connect()
             if not self._rootfs.is_dir() or not os.access(self._runsc, os.X_OK):
                 raise SandboxError(
                     "unavailable",
                     "Approved Sandbox runtime or rootfs is unavailable",
                 )
-            local = Path(mkdtemp(prefix="ms-", dir=manager.directory))
+            local = Path(mkdtemp(prefix="memscope-sandbox-"))
             try:
-                run = _Execution(local, self._runsc, self._rootfs, manager)
+                run = _Execution(
+                    local, self._runsc, self._rootfs, self._cgroup_root
+                )
                 return run.execute(source, deadline, cancel)
             except SandboxError as error:
                 if error.code == "cleanup_failed":
@@ -202,122 +214,24 @@ def _specification(rootfs: Path) -> dict[str, object]:
     }
 
 
-@dataclass(frozen=True, slots=True)
-class _UserManager:
-    """The Worker account's own local systemd manager and client binaries."""
-
-    directory: Path
-    env: dict[str, str]
-    start: str
-    control: str
-
-    @classmethod
-    def connect(cls) -> _UserManager:
-        """Bind the explicit local user bus without inherited proxy or bus settings."""
-        directory = Path(os.environ.get("XDG_RUNTIME_DIR", ""))
-        bus = directory / "bus"
-        start, control = shutil.which("systemd-run"), shutil.which("systemctl")
-        if (
-            not directory.is_absolute()
-            or not bus.is_socket()
-            or start is None
-            or control is None
-        ):
-            raise SandboxError(
-                "unavailable", "Local systemd user manager is unavailable"
-            )
-        return cls(
-            directory,
-            {
-                "XDG_RUNTIME_DIR": str(directory),
-                "DBUS_SESSION_BUS_ADDRESS": f"unix:path={bus}",
-                "LC_ALL": "C",
-            },
-            str(Path(start).resolve()),
-            str(Path(control).resolve()),
-        )
-
-    def verify_limits(self, unit: str, deadline: float) -> None:
-        """Read the service's actual controls before releasing the script."""
-        group = _admin(
-            [
-                self.control,
-                "--user",
-                "show",
-                "--value",
-                "--property=ControlGroup",
-                unit,
-            ],
-            self.env,
-            deadline,
-        )
-        if group.returncode != 0 or not group.stdout.strip().startswith(b"/"):
-            raise SandboxError("unavailable", "Sandbox cgroup is unavailable")
-        try:
-            cgroup = (
-                _CGROUP_ROOT / group.stdout.decode().strip().lstrip("/")
-            ).resolve()
-            if not cgroup.is_relative_to(_CGROUP_ROOT) or cgroup.name != unit:
-                raise ValueError(
-                    "Sandbox cgroup does not belong to its service"
-                )
-            quota, period = (cgroup / "cpu.max").read_text().split()
-            if int(quota) != int(period) or any(
-                (cgroup / resource).read_text().strip() != limit
-                for resource, limit in (
-                    ("memory.max", str(_MEMORY_BYTES)),
-                    ("memory.swap.max", "0"),
-                    ("pids.max", str(_TASKS)),
-                )
-            ):
-                raise ValueError("Unexpected controls")
-        except (OSError, ValueError) as error:
-            raise SandboxError(
-                "unavailable", "Sandbox bounds were not enforced"
-            ) from error
-
-    def stop(self, unit: str, deadline: float) -> None:
-        """Stop the service cgroup and require verified inactivity."""
-        _admin(
-            [self.control, "--user", "--no-ask-password", "stop", unit],
-            self.env,
-            deadline,
-        )
-        state = _admin(
-            [
-                self.control,
-                "--user",
-                "show",
-                "--property=ActiveState",
-                "--value",
-                unit,
-            ],
-            self.env,
-            deadline,
-        )
-        if state.stdout.strip() != b"inactive":
-            raise SandboxError(
-                "cleanup_failed", "Sandbox service remained after cleanup"
-            )
-
-
 class _Execution:
-    """Own one transient unit, OCI bundle and gVisor state directory."""
+    """Own the Worker side of the Sandbox launch and lifetime pipe."""
 
     def __init__(
-        self, directory: Path, runsc: Path, rootfs: Path, manager: _UserManager
+        self, directory: Path, runsc: Path, rootfs: Path, cgroup_root: Path
     ) -> None:
-        """Allocate private state with no script value in on-disk command metadata."""
-        self._manager = manager
-        self._name = f"memscope-sandbox-{uuid4().hex[:16]}"
-        self._unit = f"{self._name}.service"
-        self._pid_file = directory / "pid"
         self._directory = directory
-        self._runtime = [
+        self._name = f"memscope-sandbox-{uuid4().hex}"
+        self._group = cgroup_root / self._name
+        self._command = [
+            sys.executable,
+            "-IS",
+            str(_GUARDIAN),
+            "supervise",
+            str(cgroup_root),
+            str(directory),
             str(runsc),
-            f"--root={directory / 'state'}",
-            "--rootless=true",
-            "--network=none",
+            self._name,
         ]
         (directory / "config.json").write_text(
             json.dumps(_specification(rootfs)), encoding="utf-8"
@@ -326,48 +240,32 @@ class _Execution:
     def execute(
         self, script: bytes, deadline: float, cancel: Event | None
     ) -> SandboxResult:
-        """Launch the bounded attempt and return evidence only after cleanup."""
-        seconds = _remaining(deadline, cancel)
-        command = [
-            self._manager.start,
-            "--user",
-            "--quiet",
-            "--wait",
-            "--pipe",
-            "--collect",
-            "--no-ask-password",
-            "--service-type=exec",
-            f"--unit={self._unit}",
-            "--property=CPUQuota=100%",
-            f"--property=MemoryMax={_MEMORY_BYTES}",
-            "--property=MemorySwapMax=0",
-            f"--property=TasksMax={_TASKS}",
-            "--property=KillMode=control-group",
-            "--property=TimeoutStopSec=1s",
-            f"--property=RuntimeMaxSec={seconds + _POLL_SECONDS:.3f}s",
-            "--",
-            *self._runtime,
-            "run",
-            f"--bundle={self._directory}",
-            f"--pid-file={self._pid_file}",
-            self._name,
-        ]
+        """Supervise one lifetime and collect exact output after teardown."""
+        _remaining(deadline, cancel)
+        reader, writer = os.pipe()
         try:
-            process = subprocess.Popen(
-                command,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                env=self._manager.env,
-            )
-        except OSError as error:
-            raise SandboxError(
-                "unavailable", "Sandbox service could not launch"
-            ) from error
-        try:
-            return self._collect(process, script, deadline, cancel)
+            try:
+                process = subprocess.Popen(
+                    [*self._command, str(deadline), str(reader)],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    pass_fds=(reader,),
+                    start_new_session=True,
+                    env=_GUARDIAN_ENV,
+                )
+            except OSError as error:
+                raise SandboxError(
+                    "unavailable", "Sandbox guardian could not launch"
+                ) from error
+            finally:
+                os.close(reader)
+            try:
+                return self._collect(process, script, deadline, cancel)
+            finally:
+                self._check_cleanup(process, writer)
         finally:
-            self._cleanup(process)
+            os.close(writer)
 
     def _collect(
         self,
@@ -391,8 +289,7 @@ class _Execution:
             ready = False
             while io.get_map() or process.poll() is None:
                 wait = min(_POLL_SECONDS, _remaining(deadline, cancel))
-                if not ready and self._pid_file.is_file():
-                    self._manager.verify_limits(self._unit, deadline)
+                if not ready and (self._directory / "ready").is_file():
                     io.register(process.stdin, selectors.EVENT_WRITE)
                     ready = True
                 for key, action in io.select(wait):
@@ -423,12 +320,11 @@ class _Execution:
                                 "output_limit", "Sandbox output limit exceeded"
                             )
             _remaining(deadline, cancel)
-        if (
-            not ready
-            or pending
-            or process.returncode is None
-            or process.returncode < 0
-        ):
+        status = self._outcome(process)
+        if isinstance(status, str):
+            code = _GUARDIAN_ERRORS[status]
+            raise SandboxError(code, f"Sandbox execution reported {code}")
+        if not ready or pending:
             raise SandboxError(
                 "unavailable", "Sandbox did not complete execution"
             )
@@ -437,51 +333,56 @@ class _Execution:
                 "rejected", "Sandbox output must be NUL-free text"
             )
         try:
-            return SandboxResult(
-                process.returncode, output.decode(), errors.decode()
-            )
+            return SandboxResult(status, output.decode(), errors.decode())
         except UnicodeDecodeError as error:
             raise SandboxError(
                 "rejected", "Sandbox output must be UTF-8"
             ) from error
 
-    def _cleanup(self, process: subprocess.Popen[bytes]) -> None:
-        """Close script input, stop the cgroup and require an absent runsc state."""
-        for stream in (process.stdin, process.stdout, process.stderr):
-            if stream is not None:
-                stream.close()
-        try:
+    def _outcome(self, process: subprocess.Popen[bytes]) -> int | str:
+        """Read the guardian verdict, separate from untrusted guest streams."""
+        if process.returncode == 0:
             try:
-                if process.poll() is None:
-                    process.kill()
-                process.wait(timeout=_ADMIN_TIMEOUT)
-            finally:
-                try:
-                    self._manager.stop(self._unit, monotonic() + _ADMIN_TIMEOUT)
-                finally:
-                    self._verify_removed()
-        except (OSError, subprocess.TimeoutExpired, SandboxError) as error:
-            raise SandboxError(
-                "cleanup_failed",
-                f"Sandbox cleanup could not be confirmed for {self._unit}. "
-                f"Runtime state is retained at {self._directory}",
-            ) from error
+                outcome = json.loads((self._directory / "outcome").read_text())
+                if type(outcome) is dict:
+                    status = outcome.get("exit_code")
+                    if outcome.keys() == {"exit_code"} and type(status) is int:
+                        if 0 <= status <= 255:
+                            return status
+                    code = outcome.get("code")
+                    if outcome.keys() == {"code"} and type(code) is str:
+                        if code in _GUARDIAN_ERRORS:
+                            return code
+            except OSError, ValueError:
+                pass
+        raise self._cleanup_failure()
 
-    def _verify_removed(self) -> None:
-        """Remove the container and verify the private runsc root is empty."""
-        deadline = monotonic() + _ADMIN_TIMEOUT
-        _admin(
-            [*self._runtime, "delete", "--force", self._name],
-            self._manager.env,
-            deadline,
+    def _cleanup_failure(self) -> SandboxError:
+        """Identify potentially retained runtime state for the operator."""
+        return SandboxError(
+            "cleanup_failed",
+            f"Sandbox cleanup could not be confirmed for {self._group}. "
+            f"Runtime state is retained at {self._directory}",
         )
-        remaining = _admin(
-            [*self._runtime, "list", "--quiet"], self._manager.env, deadline
-        )
-        if remaining.returncode != 0 or remaining.stdout.strip():
-            raise SandboxError(
-                "cleanup_failed", "gVisor state remained after cleanup"
-            )
+
+    def _check_cleanup(
+        self, process: subprocess.Popen[bytes], writer: int
+    ) -> None:
+        """Cancel pending work and wait for positive teardown evidence."""
+        try:
+            if process.poll() is None:
+                try:
+                    os.write(writer, b"\1")
+                except BrokenPipeError:
+                    pass
+            for stream in (process.stdin, process.stdout, process.stderr):
+                if stream is not None:
+                    stream.close()
+            process.wait(timeout=_CLEANUP_SECONDS)
+            if self._outcome(process) == "cleanup_failed":
+                raise self._cleanup_failure()
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise self._cleanup_failure() from error
 
 
 def _remaining(deadline: float, cancel: Event | None = None) -> float:
@@ -492,27 +393,3 @@ def _remaining(deadline: float, cancel: Event | None = None) -> float:
     if remaining <= 0:
         raise SandboxError("timed_out", "Sandbox deadline elapsed")
     return remaining
-
-
-def _admin(
-    command: list[str], env: dict[str, str], deadline: float
-) -> subprocess.CompletedProcess[bytes]:
-    """Perform bounded reads and cleanup against trusted local tooling."""
-    try:
-        return subprocess.run(
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            env=env,
-            timeout=min(_ADMIN_TIMEOUT, _remaining(deadline)),
-            check=False,
-        )
-    except subprocess.TimeoutExpired as error:
-        raise SandboxError(
-            "timed_out", "Sandbox control operation timed out"
-        ) from error
-    except OSError as error:
-        raise SandboxError(
-            "unavailable", "Sandbox control operation could not start"
-        ) from error
