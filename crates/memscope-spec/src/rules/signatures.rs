@@ -1,7 +1,8 @@
 //! Closed MSL primitive signatures and return-type narrowing.
 
+use memscope_protocol::ObservationType;
 use memscope_protocol::ObservationType::{
-    Bool, Captured, ContentRef, Enum, Event, Object, Reference, Text, Timestamp,
+    Bool, Captured, ContentRef, Enum, Event, Text, Timestamp,
 };
 
 use super::types::Type::{Criterion, Field};
@@ -28,8 +29,8 @@ pub(super) const PRIMITIVES: &[Signature] = &[
         name: "facts.read_allowed",
         labels: &["principal", "memory", "time"],
         result: |args| {
-            (args[0].ty == Field(Reference("PrincipalRef"))
-                && args[1].ty == Field(Reference("MemoryKey"))
+            (args[0].ty == Field(ObservationType::PRINCIPAL_REF)
+                && args[1].ty == Field(ObservationType::MEMORY_KEY)
                 && args[2].ty == Field(Timestamp))
             .then_some(Field(Bool))
         },
@@ -38,8 +39,8 @@ pub(super) const PRIMITIVES: &[Signature] = &[
         name: "obs.events",
         labels: &["run", "kind"],
         result: |args| match args[1].value {
-            Value::EventKind(kind)
-                if args[0].ty == Field(Reference("RunId"))
+            Value::Member(kind)
+                if args[0].ty == Field(ObservationType::RUN_ID)
                     && args[1].ty == Field(Enum("EventKind")) =>
             {
                 Some(Field(Event(kind)).collection())
@@ -51,15 +52,17 @@ pub(super) const PRIMITIVES: &[Signature] = &[
         name: "obs.inputs",
         labels: &[],
         result: |args| {
-            (args[0].ty == Field(Object("MemoryObservation"))).then(|| Field(Text).collection())
+            (args[0].ty == Field(ObservationType::MEMORY_OBSERVATION)
+                && args[0].path.as_deref() == Some("Mutation.payload.changes[].after[]"))
+            .then(|| Field(Text).collection())
         },
     },
     Signature {
         name: "obs.memories",
         labels: &[],
         result: |args| {
-            (args[0].ty == Field(Reference("SnapshotRef")))
-                .then(|| Field(Object("MemoryObservation")).collection())
+            (args[0].ty == Field(ObservationType::SNAPSHOT_REF))
+                .then(|| Field(ObservationType::MEMORY_OBSERVATION).collection())
         },
     },
     Signature {

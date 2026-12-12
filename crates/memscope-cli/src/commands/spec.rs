@@ -23,6 +23,11 @@ pub(super) fn check(file: &Path) -> Result<(), Box<dyn Error>> {
     println!("Static check passed. No rules were activated or evaluated.");
     for rule in rules {
         println!("{} on {}", rule.name(), rule.subject());
+        if rule.requires_resolver() {
+            println!(
+                "  CAPABILITY_GAP: requires inputs or resolution beyond a standalone task result."
+            );
+        }
         if let Some(parameter) = rule.parameter() {
             println!("  Input: {parameter}: Collection<String>");
         }
@@ -49,8 +54,15 @@ fn read_source(path: &Path) -> Result<String, Box<dyn Error>> {
         )
         .into());
     }
-    String::from_utf8(bytes)
-        .map_err(|_| format!("{}: expected UTF-8 source", path.display()).into())
+    String::from_utf8(bytes).map_err(|error| {
+        let diagnostic = memscope_spec::SourceError::encoding(&error);
+        format!(
+            "{}:{diagnostic} at byte {}",
+            path.display(),
+            diagnostic.span.start
+        )
+        .into()
+    })
 }
 
 /// Restrict filesystem discovery and explicit inputs to the same suffix.

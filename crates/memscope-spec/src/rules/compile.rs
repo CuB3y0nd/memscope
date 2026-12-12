@@ -45,12 +45,14 @@ pub fn compile_source(source: &str) -> Result<Vec<CompiledRule>, SourceError> {
             return Err(error(source, name, "MSPEC_NAME", "duplicate declaration"));
         }
     }
-    let mut criteria = HashSet::new();
+    let mut criteria = HashMap::new();
     let mut rules = Vec::new();
     for declaration in &parsed.tree.declarations {
         match declaration {
-            Declaration::Criterion { name, .. } => {
-                criteria.insert(name.text);
+            Declaration::Criterion { name, text } => {
+                let decoded: String = serde_json::from_str(text.text)
+                    .map_err(|_| error(source, *text, "MSPEC_LEXICAL", "invalid criterion"))?;
+                criteria.insert(name.text, std::sync::Arc::from(decoded));
             }
             Declaration::Rule(rule) => {
                 let Some(&subject) = SUBJECTS.iter().find(|&&kind| kind == rule.subject.text)
@@ -105,7 +107,7 @@ struct Compiler<'file, 's> {
     /// All declaration names, including later declarations that cannot be shadowed.
     names: &'file HashSet<&'s str>,
     /// Criteria visible at this declaration.
-    criteria: &'file HashSet<&'s str>,
+    criteria: &'file HashMap<&'s str, std::sync::Arc<str>>,
     /// Current lexical bindings to typed nodes.
     locals: HashMap<&'s str, usize>,
     /// Result under construction, never returned on an error.
@@ -119,13 +121,13 @@ impl<'s> Compiler<'_, 's> {
             self.bind_input(
                 name,
                 Type::Field(ObservationType::Text).collection(),
-                Value::Unavailable,
+                Value::Parameter,
             )?;
         }
         self.bind_input(
             rule.alias,
             Type::Field(ObservationType::Event(self.compiled.subject)),
-            Value::Path(self.compiled.subject.to_owned()),
+            Value::Subject,
         )?;
         self.bindings(&rule.before_when)?;
         self.compiled.when = rule.when.map(|id| self.boolean(id, 0)).transpose()?;
@@ -194,7 +196,41 @@ impl<'s> Compiler<'_, 's> {
             return Err(self.error(token, "MSPEC_LIMIT", "expression exceeds its depth limit"));
         }
         let index = self.compiled.nodes.len();
-        self.compiled.nodes.push(Node { ty, value, depth });
+        let nodes = &self.compiled.nodes;
+        let path = match &value {
+            Value::Subject => Some(self.compiled.subject.to_owned()),
+            Value::Field(_, path) => Some(path.clone()),
+            Value::Element(source) => nodes[*source].path.clone(),
+            Value::Collection {
+                kind: super::Collection::Map,
+                body,
+                ..
+            } => nodes[*body].path.clone(),
+            Value::Call(_, arguments) => match &ty {
+                Type::Collection(element) => match **element {
+                    Type::Field(ObservationType::Event(kind)) => {
+                        let run = nodes[arguments[0]].path.as_ref().ok_or_else(|| {
+                            self.error(token, "MSPEC_TYPE", "expected a resolved run path")
+                        })?;
+                        self.compiled.event_queries.insert((run.clone(), kind));
+                        Some(kind.to_owned())
+                    }
+                    Type::Field(ObservationType::MEMORY_OBSERVATION) => nodes[arguments[0]]
+                        .path
+                        .as_ref()
+                        .map(|p| format!("obs.memories({p})[]")),
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        };
+        self.compiled.nodes.push(Node {
+            ty,
+            value,
+            depth,
+            path,
+        });
         Ok(index)
     }
 

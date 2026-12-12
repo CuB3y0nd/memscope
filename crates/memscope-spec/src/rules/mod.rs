@@ -6,11 +6,10 @@ mod signatures;
 mod types;
 
 use std::collections::BTreeSet;
-
-use memscope_protocol::TaskOutcome;
+use std::sync::Arc;
 
 pub use compile::compile_source;
-pub use evaluate::{CheckOutcome, Evaluation, EvaluationError};
+pub use evaluate::{CheckOutcome, Evaluation, EvaluationError, EvaluationStep, TextSlots};
 use types::Type;
 
 /// Versions required to interpret a checked file. None grants access to evidence.
@@ -110,32 +109,64 @@ struct Node {
     depth: usize,
     /// Local computation or a required resolver capability.
     value: Value,
+    /// Static origin for dependency and slot checks. Runtime identity stays in the operands.
+    path: Option<String>,
 }
 
-/// Operations supported by the pure task-outcome evaluator. All other valid
-/// expressions require a resolver and must never be treated as a passing rule.
-#[derive(Debug)]
+/// Checked operands in a rule-local arena. A reference to a node preserves
+/// identity even if another expression has the same static field path.
+#[derive(Debug, PartialEq)]
 enum Value {
+    /// The single selected event.
+    Subject,
+    /// Independent text slots, supplied separately by the evaluator.
+    Parameter,
     /// Literal Boolean.
     Boolean(bool),
-    /// Closed observation variant used for event query narrowing.
-    EventKind(&'static str),
-    /// Fixed outcome comparison value.
-    Outcome(TaskOutcome),
-    /// Outcome on the selected task result.
-    ObservedOutcome,
+    /// Decoded JSON string.
+    Text(String),
+    /// Magnitude. The node type determines signedness.
+    Integer(u64),
+    /// A fixed enum member. The node type identifies its family.
+    Member(&'static str),
+    /// Name and original criterion text shared across all references.
+    Criterion(String, Arc<str>),
+    /// Select a field from this particular parent, including a bound slot.
+    Field(usize, String),
+    /// Bound slot of a collection expression.
+    Element(usize),
+    /// Quantifier or projection with its lexical slot and checked body.
+    Collection {
+        /// Reduction or projection to perform.
+        kind: Collection,
+        /// Expression producing the ordered input.
+        source: usize,
+        /// Lexical binding receiving each input.
+        slot: usize,
+        /// Expression evaluated under that binding.
+        body: usize,
+    },
+    /// Fixed primitive and argument nodes in signature order.
+    Call(&'static str, Vec<usize>),
     /// Negated Boolean node.
     Not(usize),
     /// Two same-typed operands and their checked operator.
     Binary(Binary, usize, usize),
-    /// A rooted field dependency, retaining collection slots across projections.
-    Path(String),
-    /// Requires a capability outside the local task-outcome evaluator.
-    Unavailable,
 }
 
-/// Statically checked Boolean and equality operations.
-#[derive(Debug)]
+/// Collection operations preserve the order and identity of the original slots.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Collection {
+    /// A false witness is decisive.
+    All,
+    /// A true witness is decisive.
+    Exists,
+    /// One output slot per input slot, including unavailable values.
+    Map,
+}
+
+/// Checked binary operations. Ordering is limited to compatible ordered types.
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Binary {
     /// Left-to-right conjunction.
     And,
@@ -145,14 +176,12 @@ enum Binary {
     Equal,
     /// Same-type inequality.
     Different,
-}
-
-impl Value {
-    /// Propagate a known field origin through a local alias, map or quantifier.
-    fn projected(&self) -> Self {
-        match self {
-            Self::Path(path) => Self::Path(path.clone()),
-            _ => Self::Unavailable,
-        }
-    }
+    /// Strict lower comparison.
+    Less,
+    /// Inclusive lower comparison.
+    LessEqual,
+    /// Strict upper comparison.
+    Greater,
+    /// Inclusive upper comparison.
+    GreaterEqual,
 }

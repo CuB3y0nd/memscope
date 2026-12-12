@@ -34,6 +34,19 @@ pub struct SourceError {
 }
 
 impl SourceError {
+    /// Locate the first undecodable byte using only the valid source prefix.
+    #[must_use]
+    pub fn encoding(error: &std::string::FromUtf8Error) -> Self {
+        let offset = error.utf8_error().valid_up_to();
+        let prefix = std::str::from_utf8(&error.as_bytes()[..offset]).unwrap_or_default();
+        Self::new(
+            prefix,
+            offset..offset,
+            "MSPEC_ENCODING",
+            "expected UTF-8 source",
+        )
+    }
+
     /// Locate an unexpected character at a UTF-8 boundary or at EOF.
     pub(crate) fn at(source: &str, offset: usize, message: &'static str) -> Self {
         let width = source[offset..].chars().next().map_or(0, char::len_utf8);

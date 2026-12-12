@@ -81,7 +81,7 @@ pub fn observation_enum_members(
 
 impl TaskOutcome {
     /// Exact domain spelling, distinct from the serialized event value.
-    const fn member_name(self) -> &'static str {
+    pub const fn member_name(self) -> &'static str {
         match self {
             Self::Completed => "Completed",
             Self::Failed => "Failed",
@@ -139,11 +139,59 @@ pub enum ObservationType {
     Payload(&'static str),
 }
 
+/// Declare each structured field type once for both lookup and reserved names.
+macro_rules! named_fields {
+    ($($constant:ident => $kind:ident($name:literal)),+ $(,)?) => {
+        impl ObservationType {
+            /// Names reserved by the fixed field registry.
+            const NAMED_FIELDS: &'static [&'static str] = &[$($name),+];
+            $(
+                #[doc = concat!("The registered `", $name, "` field type.")]
+                pub const $constant: Self = Self::$kind($name);
+            )+
+        }
+    };
+}
+
+named_fields! {
+    ACTOR_ATTRIBUTION => Object("ActorAttribution"),
+    BACKEND_CURSOR => Object("BackendCursor"),
+    BUSINESS_TIME => Object("BusinessTime"),
+    CONTEXT_MEMORY => Object("ContextMemory"),
+    CONTEXT_ORIGIN => Object("ContextOrigin"),
+    DERIVATION_SOURCE => Object("DerivationSource"),
+    MEMORY_CHANGE => Object("MemoryChange"),
+    MEMORY_DERIVATION => Object("MemoryDerivation"),
+    MEMORY_OBSERVATION => Object("MemoryObservation"),
+    NATIVE_KEY => Object("NativeKey"),
+    RECALL_HIT => Object("RecallHit"),
+    REQUEST_CONTEXT => Object("RequestContext"),
+    VERSION_TRANSITION => Object("VersionTransition"),
+    CONFIG_REF => Reference("ConfigRef"),
+    EVENT_ID => Reference("EventId"),
+    EVENT_REF => Reference("EventRef"),
+    EVIDENCE_REF => Reference("EvidenceRef"),
+    INVOCATION_ID => Reference("InvocationId"),
+    MEMORY_KEY => Reference("MemoryKey"),
+    MEMORY_REF => Reference("MemoryRef"),
+    OPERATION_ID => Reference("OperationId"),
+    PRINCIPAL_REF => Reference("PrincipalRef"),
+    PRODUCER_EPOCH => Reference("ProducerEpoch"),
+    PRODUCER_ID => Reference("ProducerId"),
+    RECALL_REF => Reference("RecallRef"),
+    RUN_ID => Reference("RunId"),
+    SESSION_ID => Reference("SessionId"),
+    SNAPSHOT_REF => Reference("SnapshotRef"),
+    SOURCE_ID => Reference("SourceId"),
+    VERSION_ID => Reference("VersionId"),
+}
+
 impl ObservationType {
     /// Return whether a name already denotes a fixed domain type.
     #[must_use]
     pub fn is_name(name: &str) -> bool {
-        OBSERVATION_EVENT_KINDS.contains(&name)
+        Self::NAMED_FIELDS.contains(&name)
+            || OBSERVATION_EVENT_KINDS.contains(&name)
             || observation_enum_members(name).is_some()
             || matches!(
                 name,
@@ -157,37 +205,7 @@ impl ObservationType {
                     | "CapturedContent"
                     | "ContentRef"
                     | "EventEnvelope"
-                    | "RequestContext"
-                    | "BusinessTime"
-                    | "MemoryObservation"
-                    | "MemoryKey"
-                    | "NativeKey"
-                    | "MemoryChange"
                     | "MemoryVersion"
-                    | "MemoryRef"
-                    | "PrincipalRef"
-                    | "EventRef"
-                    | "RecallRef"
-                    | "EvidenceRef"
-                    | "SnapshotRef"
-                    | "ConfigRef"
-                    | "RecallHit"
-                    | "ContextMemory"
-                    | "ContextOrigin"
-                    | "VersionTransition"
-                    | "MemoryDerivation"
-                    | "ActorAttribution"
-                    | "SourceId"
-                    | "EventId"
-                    | "OperationId"
-                    | "SessionId"
-                    | "RunId"
-                    | "InvocationId"
-                    | "VersionId"
-                    | "ProducerId"
-                    | "ProducerEpoch"
-                    | "BackendCursor"
-                    | "DerivationSource"
                     | "ObservationEvent"
                     | "ContextFragmentRef"
                     | "OperationInputRef"
@@ -206,8 +224,7 @@ impl ObservationType {
     #[must_use]
     pub fn field(self, name: &str) -> Option<ObservationField> {
         use ObservationType::{
-            Bool, Captured, ContentRef, Enum, Event, Float, Object, Payload, Reference, Text,
-            Timestamp, UInt,
+            Bool, Captured, ContentRef, Enum, Event, Float, Payload, Text, Timestamp, UInt,
         };
 
         if let Event(kind) = self
@@ -218,87 +235,81 @@ impl ObservationType {
         Some(match (self, name) {
             (Event(kind), "payload") => Value(Payload(kind)),
             (Event(_), "schema_version" | "sequence")
-            | (Reference("MemoryKey"), "generation")
-            | (Object("ContextMemory"), "message_index")
-            | (Reference("RecallRef"), "hit_index") => Value(UInt),
-            (Event(_), "occurred_at" | "observed_at") | (Object("BusinessTime"), "instant") => {
+            | (Self::MEMORY_KEY, "generation")
+            | (Self::CONTEXT_MEMORY, "message_index")
+            | (Self::RECALL_REF, "hit_index") => Value(UInt),
+            (Event(_), "occurred_at" | "observed_at") | (Self::BUSINESS_TIME, "instant") => {
                 Value(Timestamp)
             }
-            (Event(_), "event_id") | (Reference("EventRef"), "event_id") => {
-                Value(Reference("EventId"))
+            (Event(_), "event_id") | (Self::EVENT_REF, "event_id") => Value(Self::EVENT_ID),
+            (Event(_), "source_id") | (Self::EVENT_REF | Self::MEMORY_KEY, "source_id") => {
+                Value(Self::SOURCE_ID)
             }
-            (Event(_), "source_id") | (Reference("EventRef" | "MemoryKey"), "source_id") => {
-                Value(Reference("SourceId"))
+            (Event(_), "producer_id") => Value(Self::PRODUCER_ID),
+            (Event(_), "producer_epoch") => Value(Self::PRODUCER_EPOCH),
+            (Event(_), "operation_id") => Value(Self::OPERATION_ID),
+            (Event(_), "run_id") => Value(Self::RUN_ID),
+            (Event(_), "session_id") => Value(Self::SESSION_ID),
+            (Event(_), "backend_position") => Value(Self::BACKEND_CURSOR),
+            (Event(_), "request_context") => Value(Self::REQUEST_CONTEXT),
+            (Self::REQUEST_CONTEXT, "principal") | (Self::ACTOR_ATTRIBUTION, "actor") => {
+                Value(Self::PRINCIPAL_REF)
             }
-            (Event(_), "producer_id") => Value(Reference("ProducerId")),
-            (Event(_), "producer_epoch") => Value(Reference("ProducerEpoch")),
-            (Event(_), "operation_id") => Value(Reference("OperationId")),
-            (Event(_), "run_id") => Value(Reference("RunId")),
-            (Event(_), "session_id") => Value(Reference("SessionId")),
-            (Event(_), "backend_position") => Value(Object("BackendCursor")),
-            (Event(_), "request_context") => Value(Object("RequestContext")),
-            (Object("RequestContext"), "principal") | (Object("ActorAttribution"), "actor") => {
-                Value(Reference("PrincipalRef"))
+            (Self::REQUEST_CONTEXT, "business_time") => Value(Self::BUSINESS_TIME),
+            (Self::REQUEST_CONTEXT, "authentication_evidence") | (Self::BUSINESS_TIME, "basis") => {
+                Value(Self::EVIDENCE_REF)
             }
-            (Object("RequestContext"), "business_time") => Value(Object("BusinessTime")),
-            (Object("RequestContext"), "authentication_evidence")
-            | (Object("BusinessTime"), "basis") => Value(Reference("EvidenceRef")),
-            (Object("RequestContext"), "attribution") => Collection(Object("ActorAttribution")),
-            (Object("ActorAttribution"), "role") => Value(Enum("ActorRole")),
-            (Object("ActorAttribution"), "basis") => Value(Enum("IdentityBasis")),
-            (Object("ActorAttribution"), "evidence")
+            (Self::REQUEST_CONTEXT, "attribution") => Collection(Self::ACTOR_ATTRIBUTION),
+            (Self::ACTOR_ATTRIBUTION, "role") => Value(Enum("ActorRole")),
+            (Self::ACTOR_ATTRIBUTION, "basis") => Value(Enum("IdentityBasis")),
+            (Self::ACTOR_ATTRIBUTION, "evidence")
             | (Payload("Operation"), "inputs" | "outputs")
-            | (Payload("TaskResult"), "business_evidence") => Collection(Reference("EvidenceRef")),
-            (Object("BusinessTime"), "date" | "timezone")
-            | (Reference("PrincipalRef"), "issuer" | "subject")
+            | (Payload("TaskResult"), "business_evidence") => Collection(Self::EVIDENCE_REF),
+            (Self::BUSINESS_TIME, "date" | "timezone")
+            | (Self::PRINCIPAL_REF, "issuer" | "subject")
             | (Payload("Operation"), "name") => Value(Text),
             (Payload("Operation"), "status") => Value(Enum("OperationStatus")),
-            (Payload("Retrieval"), "hits") => Collection(Object("RecallHit")),
+            (Payload("Retrieval"), "hits") => Collection(Self::RECALL_HIT),
             (Payload("Retrieval"), "ranked") => Value(Bool),
             (Payload("Retrieval"), "filter")
             | (Payload("RecallState"), "state")
-            | (Object("MemoryObservation"), "native_metadata") => Value(ContentRef),
-            (Object("RecallHit"), "score") => Value(Float),
-            (Object("RecallHit") | Payload("RecallState"), "memory") => {
-                Value(Object("MemoryObservation"))
+            | (Self::MEMORY_OBSERVATION, "native_metadata") => Value(ContentRef),
+            (Self::RECALL_HIT, "score") => Value(Float),
+            (Self::RECALL_HIT | Payload("RecallState"), "memory") => {
+                Value(Self::MEMORY_OBSERVATION)
             }
-            (Payload("StateObserved"), "snapshot") => Value(Reference("SnapshotRef")),
-            (Payload("StateObserved"), "memories")
-            | (Object("MemoryChange"), "before" | "after") => {
-                Collection(Object("MemoryObservation"))
+            (Payload("StateObserved"), "snapshot") => Value(Self::SNAPSHOT_REF),
+            (Payload("StateObserved"), "memories") | (Self::MEMORY_CHANGE, "before" | "after") => {
+                Collection(Self::MEMORY_OBSERVATION)
             }
-            (Payload("Mutation"), "changes") => Collection(Object("MemoryChange")),
-            (Object("MemoryChange"), "affected_keys") => Collection(Reference("MemoryKey")),
-            (Object("MemoryChange"), "transitions") => Collection(Object("VersionTransition")),
-            (Object("MemoryChange"), "derivations") => Collection(Object("MemoryDerivation")),
-            (Object("VersionTransition"), "from" | "to")
-            | (Object("MemoryDerivation"), "result")
-            | (Object("ContextOrigin"), "memory") => Value(Reference("MemoryRef")),
-            (Object("MemoryDerivation"), "source") => Value(Object("DerivationSource")),
-            (Object("MemoryObservation") | Reference("MemoryRef"), "key") => {
-                Value(Reference("MemoryKey"))
+            (Payload("Mutation"), "changes") => Collection(Self::MEMORY_CHANGE),
+            (Self::MEMORY_CHANGE, "affected_keys") => Collection(Self::MEMORY_KEY),
+            (Self::MEMORY_CHANGE, "transitions") => Collection(Self::VERSION_TRANSITION),
+            (Self::MEMORY_CHANGE, "derivations") => Collection(Self::MEMORY_DERIVATION),
+            (Self::VERSION_TRANSITION, "from" | "to")
+            | (Self::MEMORY_DERIVATION, "result")
+            | (Self::CONTEXT_ORIGIN, "memory") => Value(Self::MEMORY_REF),
+            (Self::MEMORY_DERIVATION, "source") => Value(Self::DERIVATION_SOURCE),
+            (Self::MEMORY_OBSERVATION | Self::MEMORY_REF, "key") => Value(Self::MEMORY_KEY),
+            (Self::MEMORY_OBSERVATION, "version") | (Self::MEMORY_REF, "version_id") => {
+                Value(Self::VERSION_ID)
             }
-            (Object("MemoryObservation"), "version") | (Reference("MemoryRef"), "version_id") => {
-                Value(Reference("VersionId"))
-            }
-            (Reference("MemoryKey"), "native_key") => Value(Object("NativeKey")),
-            (Payload("ContextUse"), "invocation_id") => Value(Reference("InvocationId")),
+            (Self::MEMORY_KEY, "native_key") => Value(Self::NATIVE_KEY),
+            (Payload("ContextUse"), "invocation_id") => Value(Self::INVOCATION_ID),
             (Payload("ContextUse"), "mapping_coverage") => Value(Enum("CoverageStatus")),
-            (Payload("ContextUse"), "memories") => Collection(Object("ContextMemory")),
-            (Object("ContextMemory"), "origins") => Collection(Object("ContextOrigin")),
-            (Object("ContextOrigin"), "retrieval") => Value(Reference("RecallRef")),
-            (Reference("RecallRef"), "event") => Value(Reference("EventRef")),
+            (Payload("ContextUse"), "memories") => Collection(Self::CONTEXT_MEMORY),
+            (Self::CONTEXT_MEMORY, "origins") => Collection(Self::CONTEXT_ORIGIN),
+            (Self::CONTEXT_ORIGIN, "retrieval") => Value(Self::RECALL_REF),
+            (Self::RECALL_REF, "event") => Value(Self::EVENT_REF),
             (Payload("TaskStarted"), "config")
-            | (Payload("ConfigurationChanged"), "before" | "after") => {
-                Value(Reference("ConfigRef"))
-            }
+            | (Payload("ConfigurationChanged"), "before" | "after") => Value(Self::CONFIG_REF),
             (Payload("TaskResult"), "outcome") => Value(Enum("TaskOutcome")),
             (Payload("TaskStarted"), "input")
             | (Payload("TaskResult"), "output")
             | (Payload("Retrieval"), "query")
             | (Payload("ContextUse"), "request")
-            | (Object("ContextMemory"), "injected")
-            | (Object("MemoryObservation"), "content") => Value(Captured),
+            | (Self::CONTEXT_MEMORY, "injected")
+            | (Self::MEMORY_OBSERVATION, "content") => Value(Captured),
             _ => return None,
         })
     }

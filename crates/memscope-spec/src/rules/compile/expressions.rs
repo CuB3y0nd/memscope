@@ -2,12 +2,11 @@
 //! that a particular task result can short-circuit at evaluation time.
 
 use memscope_protocol::ObservationType::{Bool, Enum, Int, Text, UInt};
-use memscope_protocol::TaskOutcome;
 
 use super::{Compiler, MAX_DEPTH, SourceError};
 use crate::rules::signatures::PRIMITIVES;
 use crate::rules::types::{self, Type};
-use crate::rules::{Binary, Value};
+use crate::rules::{Binary, Collection, Value};
 use crate::syntax::{Arguments, Expression, ExpressionId, Token};
 
 impl<'s> Compiler<'_, 's> {
@@ -59,11 +58,7 @@ impl<'s> Compiler<'_, 's> {
                 let Type::Collection(element) = &self.compiled.nodes[source].ty else {
                     return Err(self.error(operator, "MSPEC_TYPE", "expected a collection"));
                 };
-                self.bind_input(
-                    binding,
-                    *element.clone(),
-                    self.compiled.nodes[source].value.projected(),
-                )?;
+                self.bind_input(binding, *element.clone(), Value::Element(source))?;
                 let body = if operator.text == "map" {
                     let value = self.expression(body, next)?;
                     self.default_integer(value, operator)?;
@@ -71,15 +66,26 @@ impl<'s> Compiler<'_, 's> {
                 } else {
                     self.boolean(body, next)?
                 };
+                let slot = self.locals[binding.text];
                 self.locals.remove(binding.text);
                 let nodes = &self.compiled.nodes;
-                let (ty, value) = if operator.text == "map" {
-                    (
-                        nodes[body].ty.clone().collection(),
-                        nodes[body].value.projected(),
-                    )
-                } else {
-                    (Type::Field(Bool), Value::Unavailable)
+                let (ty, operation) = match operator.text {
+                    "map" => (nodes[body].ty.clone().collection(), Collection::Map),
+                    "all" => (Type::Field(Bool), Collection::All),
+                    "exists" => (Type::Field(Bool), Collection::Exists),
+                    _ => {
+                        return Err(self.error(
+                            operator,
+                            "MSPEC_TYPE",
+                            "unknown collection operator",
+                        ));
+                    }
+                };
+                let value = Value::Collection {
+                    kind: operation,
+                    source,
+                    slot,
+                    body,
                 };
                 self.node(
                     token,
@@ -95,14 +101,23 @@ impl<'s> Compiler<'_, 's> {
     fn primary(&mut self, token: Token<'s>) -> Result<usize, SourceError> {
         let (ty, value) = match token.text {
             "true" | "false" => (Type::Field(Bool), Value::Boolean(token.text == "true")),
-            text if text.starts_with('"') => (Type::Field(Text), Value::Unavailable),
+            text if text.starts_with('"') => (
+                Type::Field(Text),
+                Value::Text(
+                    serde_json::from_str(text)
+                        .map_err(|_| self.error(token, "MSPEC_LEXICAL", "invalid string"))?,
+                ),
+            ),
             text if text.starts_with(|ch: char| ch.is_ascii_digit()) => {
                 let number = text.parse().map_err(|_| {
                     self.error(token, "MSPEC_INTEGER", "integer exceeds UInt range")
                 })?;
-                (Type::Literal(number), Value::Unavailable)
+                (Type::Literal(number), Value::Integer(number))
             }
-            name if self.criteria.contains(name) => (Type::Criterion, Value::Unavailable),
+            name if self.criteria.contains_key(name) => (
+                Type::Criterion,
+                Value::Criterion(name.to_owned(), self.criteria[name].clone()),
+            ),
             name => {
                 return self
                     .locals
@@ -127,14 +142,7 @@ impl<'s> Compiler<'_, 's> {
             let Some(&member) = members.iter().find(|&&member| member == name.text) else {
                 return Err(self.error(name, "MSPEC_ENUM", "unknown enum member"));
             };
-            let value = match (family, member) {
-                ("TaskOutcome", member) => Value::Outcome(
-                    TaskOutcome::from_member(member)
-                        .ok_or_else(|| self.error(name, "MSPEC_ENUM", "unknown task outcome"))?,
-                ),
-                ("EventKind", kind) => Value::EventKind(kind),
-                _ => Value::Unavailable,
-            };
+            let value = Value::Member(member);
             return self.node(name, Type::Field(Enum(family)), value, 0);
         }
         let parent = self.expression(parent, depth)?;
@@ -143,7 +151,7 @@ impl<'s> Compiler<'_, 's> {
             .ty
             .field(name.text)
             .ok_or_else(|| self.error(name, "MSPEC_FIELD", "unknown field for this type"))?;
-        let Value::Path(base) = &node.value else {
+        let Some(base) = &node.path else {
             return Err(self.error(name, "MSPEC_FIELD", "field has no resolvable origin"));
         };
         let slots = if matches!(ty, Type::Collection(_)) {
@@ -153,11 +161,7 @@ impl<'s> Compiler<'_, 's> {
         };
         let path = format!("{base}.{}{slots}", name.text);
         self.compiled.fields.insert(path.clone());
-        let value = if ty == Type::Field(Enum("TaskOutcome")) {
-            Value::ObservedOutcome
-        } else {
-            Value::Path(path)
-        };
+        let value = Value::Field(parent, path);
         self.node(name, ty, value, node.depth + 1)
     }
 
@@ -214,7 +218,10 @@ impl<'s> Compiler<'_, 's> {
                 };
                 Value::Binary(op, left, right)
             }
-            "<" | ">" | "<=" | ">=" if a.ty.supports_ordering() => Value::Unavailable,
+            "<" if a.ty.supports_ordering() => Value::Binary(Binary::Less, left, right),
+            "<=" if a.ty.supports_ordering() => Value::Binary(Binary::LessEqual, left, right),
+            ">" if a.ty.supports_ordering() => Value::Binary(Binary::Greater, left, right),
+            ">=" if a.ty.supports_ordering() => Value::Binary(Binary::GreaterEqual, left, right),
             _ => {
                 return Err(self.error(
                     operator,
@@ -270,19 +277,7 @@ impl<'s> Compiler<'_, 's> {
             .ok_or_else(|| self.error(name, "MSPEC_TYPE", "primitive argument type mismatch"))?;
         let depth = args.iter().map(|node| node.depth).max().unwrap_or(0);
         self.compiled.primitives.insert(signature.name);
-        let value = match (signature.name, &args[0].value) {
-            ("obs.events", Value::Path(run)) => {
-                let Value::EventKind(kind) = args[1].value else {
-                    return Err(self.error(name, "MSPEC_TYPE", "expected a fixed event kind"));
-                };
-                self.compiled.event_queries.insert((run.clone(), kind));
-                Value::Path(kind.to_owned())
-            }
-            ("obs.memories", Value::Path(snapshot)) => {
-                Value::Path(format!("obs.memories({snapshot})[]"))
-            }
-            _ => Value::Unavailable,
-        };
+        let value = Value::Call(signature.name, checked);
         self.node(name, ty, value, depth + 1)
     }
 }
