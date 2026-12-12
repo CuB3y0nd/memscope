@@ -1,5 +1,9 @@
 //! Source-local delivery reports and coverage at a fixed Journal cut.
 
+mod reconciliation;
+
+pub use reconciliation::{CaptureCompletion, CaptureReconciliation};
+
 use memscope_protocol::{CaptureCoverage, CaptureCoverageQuery, CaptureCoverageStatus};
 use memscope_protocol::{CaptureGap, CaptureGapReason, RecordedCaptureGap};
 use memscope_protocol::{JournalPosition, Observation, RecordedRunGap};
@@ -110,6 +114,18 @@ pub(crate) async fn append_report(
 }
 
 impl Journal {
+    /// Read the current cut only if this capture source is registered.
+    async fn capture_source_position(&self, source: &str) -> Result<i64, Error> {
+        sqlx::query_scalar(
+            "SELECT position FROM journal_cursor
+              WHERE EXISTS(SELECT 1 FROM journal_sources WHERE source_id = $1)",
+        )
+        .bind(source)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(Error::NotFound)
+    }
+
     /// Read a bounded coverage summary at one committed cut of the Journal.
     ///
     /// This proof is limited to producer reports for the selected source and
@@ -145,14 +161,7 @@ impl Journal {
             }
             _ => return Err(Error::InvalidPageQuery),
         };
-        let current: Option<i64> = sqlx::query_scalar(
-            "SELECT position FROM journal_cursor
-              WHERE EXISTS(SELECT 1 FROM journal_sources WHERE source_id = $1)",
-        )
-        .bind(source)
-        .fetch_optional(&self.pool)
-        .await?;
-        let current = current.ok_or(Error::NotFound)?;
+        let current = self.capture_source_position(source).await?;
         let through = match query.through {
             Some(value) => JournalPosition::try_from(value)
                 .map(JournalPosition::get)

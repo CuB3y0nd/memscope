@@ -7,6 +7,7 @@ pub(super) mod ingest;
 pub(super) mod sources;
 
 pub use capabilities::{BackendObservation, BackendProfile, RegisteredSources};
+pub use coverage::{CaptureCompletion, CaptureReconciliation};
 pub use error::Error;
 pub use ingest::Receipt;
 pub use sources::{AuthenticationAuthority, CaptureSource, CaptureSources};
