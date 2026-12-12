@@ -318,6 +318,7 @@ class ObservationTests(unittest.TestCase):
             event_id = collector.record_write(
                 "native-record",
                 "Observed text",
+                operation_id=str(uuid4()),
                 session_id="session",
                 created_at="2026-03-09T19:00:00.123456+00:00",
                 updated_at="2026-02-30T00:00:00Z",

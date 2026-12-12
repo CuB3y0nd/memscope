@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 pub enum OperationName {
     /// Extract candidate memories from the inputs submitted to a model.
     Extract,
+    /// Native memory call whose outcome is independent of its receipts.
+    Memory,
     /// Execute a tool at the Target's original call boundary.
     Tool,
 }
@@ -73,6 +75,11 @@ pub struct ExtractionInputs {
 pub enum OperationInputs {
     /// Inputs sent by the memory backend to its extraction model.
     Extraction(ExtractionInputs),
+    /// Operation on the backend, without raw exception or argument data.
+    Memory {
+        /// Native action observed at the call boundary.
+        action: String,
+    },
     /// Actual tool name and arguments selected at the call boundary.
     Tool {
         /// Name of the tool the application called.

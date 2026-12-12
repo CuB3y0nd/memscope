@@ -3,6 +3,7 @@
   "events": [
     {
       "event_id": "00000000-0000-4000-8000-000000000071",
+      "operation_id": "0fbebc07-4a10-4f90-8669-9afd645271aa",
       "producer_id": "7c3adfa1-0ac3-438d-9e72-b196a1b41e34",
       "producer_epoch": "ed4b0fcf-f064-4cf7-a07d-8d727d617306",
       "session_id": "deletion-session",
@@ -14,6 +15,7 @@
     },
     {
       "event_id": "00000000-0000-4000-8000-000000000072",
+      "operation_id": "d277d15b-0a1e-40bf-be9d-212a34954e55",
       "producer_id": "7c3adfa1-0ac3-438d-9e72-b196a1b41e34",
       "producer_epoch": "ed4b0fcf-f064-4cf7-a07d-8d727d617306",
       "session_id": "deletion-session",

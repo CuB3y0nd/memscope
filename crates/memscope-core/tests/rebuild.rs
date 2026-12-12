@@ -76,6 +76,7 @@ async fn record_history(journal: &Journal) {
     later["payload"]["text"] = json!("The deployment uses the east region.");
     let deletion = json!({
         "event_id": fixture_id(16),
+        "operation_id": fixture_id(116),
         "session_id": write["session_id"],
         "producer_id": write["producer_id"],
         "producer_epoch": write["producer_epoch"],

@@ -78,5 +78,45 @@ def extraction_links() -> None:
     request("events", 400, token=INGEST_TOKEN, events=[oversized])
 
 
+def partial_commit() -> None:
+    """Require real call identity even when a committed delete precedes failure."""
+    write, deletion = json.loads(
+        FIXTURE.with_name("deletion-observations.json").read_text()
+    )["events"]
+    for original in (write, deletion):
+        invalid = {**original, "event_id": str(uuid.uuid4())}
+        del invalid["operation_id"]
+        request("events", 400, token=INGEST_TOKEN, events=[invalid])
+    deletion = {
+        **deletion,
+        "session_id": None,
+        "event_id": str(uuid.uuid4()),
+        "operation_id": str(uuid.uuid4()),
+        "run_id": str(uuid.uuid4()),
+    }
+    deletion["payload"]["native_id"] = "partial-test"
+    failure = {
+        **deletion,
+        "event_id": str(uuid.uuid4()),
+        "payload": {
+            "kind": "operation",
+            "name": "memory",
+            "inputs": {"action": "delete"},
+            "status": "failed",
+            "output": {"status": "not_captured"},
+        },
+    }
+    submit([deletion])
+    request("events", 401, token=EXECUTION_TOKEN, events=[failure])
+    receipt = submit([failure])
+    assert submit([failure]) == receipt
+    path = f"events/{SOURCE_ID}/{deletion['event_id']}"
+    assert (
+        request(path, token=READ_TOKEN)["failure_event_id"]
+        == failure["event_id"]
+    )
+
+
 if __name__ == "__main__":
+    partial_commit()
     extraction_links()

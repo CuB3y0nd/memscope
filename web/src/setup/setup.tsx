@@ -1,9 +1,10 @@
+import { useSettings } from "../journal/use-settings";
 import { useQuery } from "@tanstack/react-query";
 import { Cable, FileCheck2, Gauge } from "lucide-react";
 import { readJournal } from "../journal/client";
 import { eventPage } from "../journal/evidence/event";
 import { capturedEvent } from "../journal/evidence/references";
-import { health, settings } from "../journal/settings";
+import { health } from "../journal/settings";
 import { EvidenceLink } from "../evidence/links";
 import { eventTitle } from "../evidence/event-title";
 import { Loading, ReadError, Unknown } from "../ui/status";
@@ -28,12 +29,8 @@ export function Setup() {
     queryFn: ({ signal }) =>
       readJournal("events?include_runs=true&limit=1", eventPage, signal),
   });
-  const capabilities = useQuery({
-    queryKey: ["settings"],
-    queryFn: ({ signal }) => readJournal("settings", settings, signal),
-  });
+  const { capabilities, deployment } = useSettings();
   const latest = recent.data?.events[0];
-  const deployment = capabilities.isSuccess ? capabilities.data : undefined;
   const registered = deployment?.capture_sources;
   const profile = registered?.backend_profile;
 

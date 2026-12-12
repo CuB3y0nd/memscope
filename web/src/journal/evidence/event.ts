@@ -23,6 +23,14 @@ const operation = z.object({
   output: capturedText,
 });
 
+const memoryFailure = z.object({
+  kind: z.literal("operation"),
+  name: z.literal("memory"),
+  status: z.enum(["failed", "cancelled"]),
+  inputs: z.object({ action: z.enum(["add", "update", "delete"]) }),
+  output: z.object({ status: z.literal("not_captured") }),
+});
+
 const toolOperation = z.object({
   kind: z.literal("operation"),
   name: z.literal("tool"),
@@ -45,7 +53,7 @@ export type Operation = z.infer<typeof operation>;
 export type OperationWrites = z.infer<typeof operationWrites>;
 
 const payload = z.union([
-  z.discriminatedUnion("name", [operation, toolOperation]),
+  z.discriminatedUnion("name", [operation, toolOperation, memoryFailure]),
   z.discriminatedUnion("kind", [
     z
       .object({
@@ -133,6 +141,13 @@ export const journalEvent = z
         request_context: z.object({ business_time: businessTime }).optional(),
         payload,
       })
+      .refine(({ payload, operation_id, event_id }) =>
+        payload.kind === "mutation" ||
+        payload.kind === "operation" ||
+        payload.kind === "retrieval"
+          ? operation_id !== undefined && operation_id !== event_id
+          : operation_id === undefined,
+      )
       .refine(
         ({ producer_id, producer_epoch, sequence, payload }) =>
           (producer_id !== undefined && producer_epoch !== undefined) ||
@@ -143,6 +158,7 @@ export const journalEvent = z
       ),
     observed_version_id: z.string().optional(),
     contents: contentSummaries.optional(),
+    failure_event_id: z.string().optional(),
     operation_event_id: z.string().optional(),
     operation_writes: operationWrites.optional(),
     deletion_history: z

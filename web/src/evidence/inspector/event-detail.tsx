@@ -144,6 +144,12 @@ export function EventDetail({ event }: { event: Event }) {
           </section>
         </>
       )}
+      {payload.kind === "operation" && payload.name === "memory" && (
+        <p>
+          The {payload.inputs.action} call {payload.status}. A change may have
+          committed before the call ended.
+        </p>
+      )}
       {isTool && (
         <section>
           <h4>{payload.inputs.tool_name}</h4>
@@ -280,6 +286,13 @@ export function EventDetail({ event }: { event: Event }) {
         {event.observed_version_id && (
           <EvidenceLink reference={capturedMemory(event.observed_version_id)}>
             Open observed version
+          </EvidenceLink>
+        )}
+        {event.failure_event_id && (
+          <EvidenceLink
+            reference={capturedEvent(source, event.failure_event_id)}
+          >
+            Open failed or cancelled memory call
           </EvidenceLink>
         )}
         {event.operation_event_id && (

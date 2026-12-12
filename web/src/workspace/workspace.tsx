@@ -1,5 +1,5 @@
+import { useSettings } from "../journal/use-settings";
 import * as Tabs from "@radix-ui/react-tabs";
-import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -11,9 +11,8 @@ import { lazy, Suspense, useRef } from "react";
 import { z } from "zod";
 import { Activity } from "../evidence/activity";
 import { EvidenceLookup } from "../evidence/lookup";
-import { readJournal } from "../journal/client";
 import type { EvidenceReference } from "../journal/evidence/references";
-import { settings } from "../journal/settings";
+
 import { Loading, ReadError, Unknown } from "../ui/status";
 
 const viewNames = z.enum(["overview", "evidence", "verification"]);
@@ -38,11 +37,7 @@ export function Workspace() {
         : kind === "event" && id && source
           ? { kind, id, source }
           : undefined;
-  const capabilities = useQuery({
-    queryKey: ["settings"],
-    queryFn: ({ signal }) => readJournal("settings", settings, signal),
-  });
-  const deployment = capabilities.isSuccess ? capabilities.data : undefined;
+  const { capabilities, deployment } = useSettings();
   const findings = deployment?.findings;
   const experiments = deployment?.experiments;
 

@@ -567,3 +567,47 @@ def test_lazy_proxy_is_never_introspected(
         for e in events
         if cast("dict[str, object]", e["payload"])["kind"] == "task_result"
     ] == ["completed", "completed"]
+
+
+def test_committed_delete_preserves_later_history_failure(
+    native_memory: "Memory",
+    recorded: tuple[MemScope, list[dict[str, object]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The native receipt and the failed enclosing call share one identity."""
+    sdk, events = recorded
+    memory = sdk.instrument(native_memory)
+    error = OSError("controlled failure")
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise error
+
+    with sdk.task():
+        identity = memory.add("note", user_id="person", infer=False)["results"][
+            0
+        ]["id"]
+        monkeypatch.setattr(memory.db, "add_history", fail)
+        with pytest.raises(OSError) as caught:
+            memory.delete(identity)
+        assert caught.value is error
+    sdk.finish()
+    write, deletion, failure = [
+        e
+        for e in events
+        if cast("dict[str, object]", e["payload"])["kind"]
+        in {"mutation", "operation"}
+    ]
+    assert (
+        write["operation_id"]
+        != deletion["operation_id"]
+        == failure["operation_id"]
+    )
+    assert deletion["run_id"] == failure["run_id"]
+    assert failure["payload"] == {
+        "kind": "operation",
+        "name": "memory",
+        "inputs": {"action": "delete"},
+        "status": "failed",
+        "output": {"status": "not_captured"},
+    }
+    assert memory.vector_store.get(identity) is None

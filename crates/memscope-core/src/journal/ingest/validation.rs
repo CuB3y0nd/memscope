@@ -37,15 +37,16 @@ pub(super) fn valid(event: &Observation) -> bool {
             .as_ref()
             .is_none_or(|session| text(session, 128))
         && event.run_id.as_deref().is_none_or(valid_event_id)
-        && event.operation_id.as_deref().is_none_or(|operation| {
-            valid_event_id(operation)
-                && matches!(
-                    event.payload,
-                    ObservationEvent::Operation { .. }
-                        | ObservationEvent::Mutation { .. }
-                        | ObservationEvent::Retrieval { .. }
-                )
-        })
+        && matches!(
+            event.payload,
+            ObservationEvent::Operation { .. }
+                | ObservationEvent::Mutation { .. }
+                | ObservationEvent::Retrieval { .. }
+        ) == event.operation_id.is_some()
+        && event
+            .operation_id
+            .as_deref()
+            .is_none_or(|operation| valid_event_id(operation) && operation != event.event_id)
         && event.authentication.as_ref().is_none_or(|evidence| {
             let subject = &evidence.principal.subject;
             (1..=128).contains(&subject.len()) && !subject.chars().any(char::is_control)
@@ -64,10 +65,17 @@ pub(super) fn valid(event: &Observation) -> bool {
                 inputs,
                 output,
             } => {
-                event.operation_id.is_some()
-                    && (matches!(status, OperationStatus::Returned) || output.text().is_none())
+                (matches!(status, OperationStatus::Returned) || output.text().is_none())
                     && valid_fragment(output)
                     && match (name, inputs) {
+                        (OperationName::Memory, OperationInputs::Memory { action }) => {
+                            matches!(action.as_str(), "add" | "update" | "delete")
+                                && matches!(
+                                    status,
+                                    OperationStatus::Failed | OperationStatus::Cancelled
+                                )
+                                && matches!(output, CapturedText::NotCaptured)
+                        }
                         (OperationName::Extract, OperationInputs::Extraction(inputs)) => {
                             event.session_id.is_some()
                                 && [
@@ -130,11 +138,7 @@ pub(super) fn valid(event: &Observation) -> bool {
                 }
             },
             ObservationEvent::Retrieval { query, hits } => {
-                event
-                    .operation_id
-                    .as_deref()
-                    .is_some_and(|operation| operation != event.event_id)
-                    && text(query, 4096)
+                text(query, 4096)
                     && hits.len() <= 20
                     && hits.iter().all(|hit| {
                         text(&hit.native_id, 128)

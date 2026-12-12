@@ -130,6 +130,16 @@ def verify_capture(store: Memory, collection: str) -> dict[str, object]:
         if record(event["payload"])["kind"] == "mutation"
     ]
     written, deleted = effects
+    failures = [
+        event
+        for event in capture.observations
+        if record(event["payload"]).get("name") == "memory"
+    ]
+    assert any(
+        failure["operation_id"] == deleted["operation_id"]
+        and record(failure["payload"])["status"] == "failed"
+        for failure in failures
+    )
     assert written["payload"] == {
         "kind": "mutation",
         "native_id": native_id,

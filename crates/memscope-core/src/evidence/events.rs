@@ -30,6 +30,9 @@ pub struct JournalEvent {
     /// Operation associated with this confirmed write, when available on the event detail.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operation_event_id: Option<String>,
+    /// Failed enclosing memory call, matched independently of any extraction.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure_event_id: Option<String>,
     /// Confirmed writes available on an operation's detail.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operation_writes: Option<OperationWrites>,
@@ -166,6 +169,14 @@ impl Journal {
                         AND operation.observation #>> '{payload,name}' = 'extract'
                         AND operation.observation ->> 'session_id' = e.observation ->> 'session_id'
                         AND operation.position <= boundary.through) AS operation_event_id,
+                     (SELECT failure.event_id FROM journal_events failure
+                      WHERE $2::text IS NOT NULL AND e.observation #>> '{payload,kind}' = 'mutation'
+                        AND failure.source_id = e.source_id AND failure.operation_id = e.operation_id
+                        AND failure.observation #>> '{payload,kind}' = 'operation'
+                        AND failure.observation #>> '{payload,name}' = 'memory'
+                        AND failure.run_id IS NOT DISTINCT FROM e.run_id
+                        AND failure.session_id IS NOT DISTINCT FROM e.session_id
+                        AND failure.position <= boundary.through) AS failure_event_id,
                      CASE WHEN $2::text IS NOT NULL
                             AND e.observation #>> '{payload,kind}' = 'operation'
                             AND e.observation #>> '{payload,name}' = 'extract'
@@ -262,6 +273,7 @@ impl Journal {
                         observation: serde_json::from_value(row.try_get("observation")?)?,
                         observed_version_id: row.try_get("version_id")?,
                         operation_event_id: row.try_get("operation_event_id")?,
+                        failure_event_id: row.try_get("failure_event_id")?,
                         operation_writes,
                         deletion_history,
                         recall_versions: serde_json::from_value(row.try_get("recall_versions")?)?,

@@ -73,7 +73,7 @@ CREATE INDEX journal_recall_searches_by_run
     WHERE observation #>> '{payload,kind}' = 'retrieval';
 
 CREATE UNIQUE INDEX journal_operation
-    ON journal_events (source_id, operation_id)
+    ON journal_events (source_id, operation_id, (observation #>> '{payload,name}'))
     WHERE observation #>> '{payload,kind}' = 'operation';
 
 CREATE INDEX journal_operation_writes

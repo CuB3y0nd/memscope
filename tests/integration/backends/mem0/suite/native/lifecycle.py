@@ -176,7 +176,9 @@ def run(store: Memory, stage: str, identities: Path) -> dict[str, object]:
             "qdrant_delete_operation_id": delete_operation,
         }
         assert captured.drained
-        [deletion] = captured.observations
+        [deletion, failure] = captured.observations
+        assert record(failure["payload"])["status"] == "failed"
+        assert failure["operation_id"] != deletion["operation_id"]
         assert deletion["payload"] == {
             "kind": "mutation",
             "change": "delete",

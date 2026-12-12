@@ -25,11 +25,19 @@ class DeliveryTests(unittest.TestCase):
         collector = Collector(lambda _: True)
         try:
             with patch("memscope.capture.collector.getpid", return_value=-1):
-                self.assertIsNone(collector.record_write("note", "child write"))
+                self.assertIsNone(
+                    collector.record_write(
+                        "note", "child write", operation_id=str(uuid4())
+                    )
+                )
                 collector.record_gap()
                 self.assertFalse(collector.close(timeout=0))
                 self.assertIsNone(collector.finish(timeout=0))
-            self.assertIsNotNone(collector.record_write("note", "parent write"))
+            self.assertIsNotNone(
+                collector.record_write(
+                    "note", "parent write", operation_id=str(uuid4())
+                )
+            )
         finally:
             self.assertTrue(collector.close())
 
@@ -120,7 +128,9 @@ class DeliveryTests(unittest.TestCase):
         collector = Collector(send)
         try:
             self.assertIsNotNone(
-                collector.record_write("note", "Observed text")
+                collector.record_write(
+                    "note", "Observed text", operation_id=str(uuid4())
+                )
             )
             self.assertTrue(entered.wait(2))
             self.assertFalse(collector.close(timeout=0))
@@ -147,7 +157,11 @@ class DeliveryTests(unittest.TestCase):
 
         collector = Collector(send, capacity=1)
         try:
-            self.assertTrue(collector.record_write("note", "Observed text"))
+            self.assertTrue(
+                collector.record_write(
+                    "note", "Observed text", operation_id=str(uuid4())
+                )
+            )
             self.assertTrue(entered.wait(2))
             collector.record_gap(session_id="tracked")
             collector.record_gap(session_id="tracked")
@@ -311,7 +325,9 @@ class DeliveryTests(unittest.TestCase):
             with patch("memscope.capture.stream._MAX_SEQUENCE", 1):
                 for native_id in ("first", "last", "next"):
                     self.assertIsNotNone(
-                        collector.record_write(native_id, "text")
+                        collector.record_write(
+                            native_id, "text", operation_id=str(uuid4())
+                        )
                     )
         finally:
             completion = collector.finish()

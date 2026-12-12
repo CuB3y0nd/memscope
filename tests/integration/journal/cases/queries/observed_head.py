@@ -19,6 +19,7 @@ def mutation(native_id: str, text: str) -> WireObject:
     """Build a write with confirmed content and no trusted native order."""
     return {
         "event_id": str(uuid.uuid4()),
+        "operation_id": str(uuid.uuid4()),
         "session_id": "question-session",
         "payload": {"kind": "mutation", "native_id": native_id, "text": text},
     }
