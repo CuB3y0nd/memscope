@@ -162,7 +162,7 @@ impl RuleAdministration {
     ) -> Result<CheckResult, RuleError> {
         let mut tx = self.pool.begin().await?;
         let binding = sqlx::query(
-            "SELECT rule_name, rule_source, source_digest, compiler_environment, approval_basis
+            "SELECT rule_name, rule_source, source_digest, compiler_environment
                FROM rule_bindings
               WHERE rule_id = $1 AND source_id = $2 AND revoked_at IS NULL FOR SHARE",
         )
@@ -205,7 +205,6 @@ impl RuleAdministration {
             check_id: Uuid::new_v4().to_string(),
             rule_id: rule_id.to_owned(),
             rule_name,
-            approval_basis: binding.try_get("approval_basis")?,
             subject,
             through,
             checked_at: jiff::Timestamp::now().to_string(),

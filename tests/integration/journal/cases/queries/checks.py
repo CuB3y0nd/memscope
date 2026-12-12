@@ -130,11 +130,13 @@ rule observed_sequence {
         assert checked["through"] == through
         assert checked["observed_outcome"] == native_outcome
         assert checked["requirements"] == requirements
+        assert "approval_basis" not in checked
         assert spec(*selection, through) == checked
         path = f"checks/{checked['check_id']}"
         request(path, 401)
         request(path, 401, token=EXECUTION_TOKEN)
         assert request(path, token=READ_TOKEN) == checked
+    assert isinstance(checked, dict)
     result = checked
     assert spec("revoke", "--rule-id", sequence_rule) is None
     assert spec(*selection, through, success=False)

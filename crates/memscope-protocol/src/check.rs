@@ -29,8 +29,6 @@ pub struct CheckResult {
     pub rule_id: String,
     /// Name of the selected declaration in the approved source.
     pub rule_name: String,
-    /// Operator's recorded reason for approving this obligation.
-    pub approval_basis: String,
     /// Exact source-local task result evaluated by this check.
     pub subject: EventRef,
     /// Inclusive knowledge boundary chosen for the check.
