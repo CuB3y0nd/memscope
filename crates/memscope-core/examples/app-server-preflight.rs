@@ -34,6 +34,11 @@ async fn verify(
     approved_through: String,
     outside_grant_run: String,
 ) -> Result<Value, PreflightError> {
+    // This check never starts a turn or uses an account. Stop if the peer
+    // reports either kind of activity, even during the final stream drain.
+    client.on_notification(|method, _| {
+        !method.starts_with("turn/") && !method.starts_with("account/") && method != "error"
+    });
     let info = client
         .request(
             "initialize",

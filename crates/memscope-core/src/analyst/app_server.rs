@@ -37,6 +37,9 @@ pub enum AppServerError {
     /// The incoming message did not have the shape of a notification or reply.
     #[error("Invalid App Server message")]
     InvalidMessage,
+    /// No consumer accepted a notification. Continuing could use stale state.
+    #[error("App Server notification was not handled")]
+    UnhandledNotification,
     /// A request from the peer would require client-side approval or execution.
     #[error("App Server sent an unsupported server request")]
     ServerRequest,
@@ -59,10 +62,13 @@ pub enum AppServerError {
     RequestIdsExhausted,
 }
 
+/// The consumer must process one bounded frame synchronously or decline it.
+type NotificationHandler = Box<dyn FnMut(&str, Option<&Value>) -> bool + Send>;
+
 /// Connection to one Codex App Server stdio session.
 ///
 /// A caller normally sends `initialize` and `initialized` first. Calls execute in
-/// order and discard notifications. Server-initiated requests fail the exchange.
+/// order and deliver notifications to the registered consumer. Server-initiated requests fail the exchange.
 /// Use a new connection after a timeout, transport or protocol failure, or if
 /// the caller cancels a request after it starts.
 pub struct AppServer<R, W> {
@@ -78,6 +84,8 @@ pub struct AppServer<R, W> {
     request_id: u64,
     /// Cleared before writing so detaching an in-flight future invalidates the connection.
     usable: bool,
+    /// Same notification policy during requests and final stream draining.
+    handler: NotificationHandler,
 }
 
 /// Borrow the parameters while encoding the outbound frame.
@@ -94,8 +102,8 @@ struct Request<'a> {
 
 /// Peer messages the sequential client can process.
 enum Incoming {
-    /// A notification requires no response and changes no local state.
-    Notification,
+    /// A peer notification in wire order, with omitted parameters distinct from null.
+    Notification(String, Option<Value>),
     /// A request reply includes the echoed ID and its outcome.
     Reply {
         /// The request ID supplied by the peer.
@@ -114,6 +122,7 @@ where
     ///
     /// `timeout` applies separately to each request, notification write and
     /// final drain. `max_frame` includes the delimiter in each direction.
+    /// Until `on_notification` is set, any notification fails the exchange.
     pub fn new(input: R, output: W, timeout: Duration, max_frame: usize) -> Self {
         Self {
             input: BufReader::new(input),
@@ -122,7 +131,20 @@ where
             max_frame,
             request_id: 0,
             usable: true,
+            handler: Box::new(|_, _| false),
         }
+    }
+
+    /// Install a nonblocking notification consumer before sending a request.
+    ///
+    /// Return false on an unhandled state change or a full downstream queue.
+    /// The current exchange fails and no further requests can be dispatched.
+    /// The transport retains no unbounded notification history.
+    pub fn on_notification(
+        &mut self,
+        handler: impl FnMut(&str, Option<&Value>) -> bool + Send + 'static,
+    ) {
+        self.handler = Box::new(handler);
     }
 
     /// Send a request and return the result of the matching reply.
@@ -186,7 +208,8 @@ where
     /// # Errors
     ///
     /// Returns an error if the connection was invalidated, if trailing frames
-    /// are invalid or contain a reply, or if the peer keeps its stream open.
+    /// are invalid, contain a reply or an unhandled notification, or if the
+    /// peer keeps its stream open.
     pub async fn finish(self) -> Result<(), AppServerError> {
         if !self.usable {
             return Err(AppServerError::Closed);
@@ -194,6 +217,7 @@ where
         let Self {
             mut input,
             mut output,
+            mut handler,
             timeout,
             max_frame,
             ..
@@ -202,8 +226,11 @@ where
             output.shutdown().await?;
             drop(output);
             while let Some(message) = receive(&mut input, max_frame).await? {
-                if let Incoming::Reply { .. } = message {
-                    return Err(AppServerError::UnsolicitedReply);
+                match message {
+                    Incoming::Reply { .. } => return Err(AppServerError::UnsolicitedReply),
+                    Incoming::Notification(method, params) => {
+                        dispatch(&mut handler, &method, params.as_ref())?;
+                    }
                 }
                 tokio::task::coop::consume_budget().await;
             }
@@ -241,6 +268,9 @@ where
                     })
                 };
             }
+            if let Incoming::Notification(method, params) = message {
+                dispatch(&mut self.handler, &method, params.as_ref())?;
+            }
             // A peer sending continuous notifications must not starve the timer.
             tokio::task::coop::consume_budget().await;
         }
@@ -251,6 +281,17 @@ where
     async fn receive(&mut self) -> Result<Option<Incoming>, AppServerError> {
         receive(&mut self.input, self.max_frame).await
     }
+}
+
+/// A rejected state transition invalidates both live requests and final draining.
+fn dispatch(
+    handler: &mut NotificationHandler,
+    method: &str,
+    params: Option<&Value>,
+) -> Result<(), AppServerError> {
+    handler(method, params)
+        .then_some(())
+        .ok_or(AppServerError::UnhandledNotification)
 }
 
 /// Decode one bounded envelope from the shared connection reader.
@@ -299,11 +340,12 @@ fn parse_message(value: Value) -> Result<Incoming, AppServerError> {
         if message.contains_key("id") {
             return Err(AppServerError::ServerRequest);
         }
-        return if method.is_string()
+        return if let Value::String(method) = method
+            && !method.is_empty()
             && !message.contains_key("result")
             && !message.contains_key("error")
         {
-            Ok(Incoming::Notification)
+            Ok(Incoming::Notification(method, message.remove("params")))
         } else {
             Err(AppServerError::InvalidMessage)
         };
