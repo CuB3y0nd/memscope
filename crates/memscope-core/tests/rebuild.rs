@@ -68,7 +68,8 @@ async fn record_history(journal: &Journal) {
     append(journal, EXECUTION_TOKEN, vec![context.clone()]).await;
     let receipt = append(journal, INGEST, vec![recall.clone()]).await;
     assert_eq!(append(journal, INGEST, vec![recall.clone()]).await, receipt);
-    append(journal, INGEST, vec![write.clone()]).await;
+    let written = append(journal, INGEST, vec![write.clone()]).await;
+    assert_eq!(append(journal, INGEST, vec![write.clone()]).await, written);
     append(journal, EXECUTION_TOKEN, vec![run["events"][1].clone()]).await;
 
     let mut later = write.clone();
@@ -306,6 +307,17 @@ async fn reconstructs_historical_versions_and_verified_uses(pool: PgPool) {
     );
 
     record_history(&journal).await;
+    let owned: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM journal_events e
+         JOIN content_refs r USING (source_id, event_id)
+         JOIN content_objects o USING (content_id)
+         WHERE e.observed_version_id IS NOT NULL AND r.field = 'memory_body'
+           AND o.verified AND e.observation #> '{payload,text}' IS NULL",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("inspect memory ownership");
+    assert_eq!(owned, 3, "each memory body belongs to its capture once");
 
     let earlier = captured_version_id(&journal, EARLIER_CAPTURE).await;
     assert_ne!(earlier, EARLIER_CAPTURE);
@@ -417,4 +429,37 @@ async fn reconstructs_historical_versions_and_verified_uses(pool: PgPool) {
         Err(Error::InvalidCursor)
     ));
     assert_eq!(history(&reopened, &earlier).await, expected);
+
+    // Simulate removing one authorized body offline. Neither rebuilding the
+    // projection nor retrying the capture may restore the removed content.
+    sqlx::query(
+        "WITH removed AS (
+             DELETE FROM content_refs WHERE source_id = $1 AND event_id = $2
+               AND field = 'memory_body' RETURNING content_id
+         ) DELETE FROM content_objects USING removed
+           WHERE content_objects.content_id = removed.content_id",
+    )
+    .bind(SOURCE)
+    .bind(EARLIER_CAPTURE)
+    .execute(&pool)
+    .await
+    .expect("remove one captured body");
+    discard_projection(&pool).await;
+    rebuild_projection(&pool).await;
+    let mut retry: EventBatch =
+        serde_json::from_str(include_str!("../../../tests/contracts/observations.json"))
+            .expect("original write");
+    retry
+        .events
+        .retain(|event| event.event_id == EARLIER_CAPTURE);
+    assert_eq!(retry.events.len(), 1);
+    assert!(matches!(
+        reopened.append(INGEST, retry).await,
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        reopened.version(READ, &earlier).await,
+        Err(Error::NotFound)
+    ));
+    assert!(reopened.version(READ, &same_text).await.is_ok());
 }

@@ -156,10 +156,13 @@ impl Journal {
             DELETION_PREVIEW
         };
         let rows = sqlx::query(
-            r"SELECT e.source_id, e.position, e.observation, boundary.through, captured.version_id,
+            r"SELECT e.source_id, e.position,
+                     CASE WHEN captured.body IS NULL THEN e.observation
+                          ELSE jsonb_set(e.observation, '{payload,text}', to_jsonb(captured.body))
+                     END AS observation, boundary.through, captured.version_id,
                      EXISTS (SELECT 1 FROM content_refs content
                              WHERE content.source_id = e.source_id
-                               AND content.event_id = e.event_id) AS has_content,
+                               AND content.event_id = e.event_id AND content.field <> 'memory_body') AS has_content,
                      to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS received_at,
                      (SELECT operation.event_id FROM journal_events operation
                       WHERE $2::text IS NOT NULL AND e.observed_version_id IS NOT NULL
@@ -186,7 +189,7 @@ impl Journal {
                              FROM (
                                SELECT v.version_id, v.body AS text, writes.position
                                FROM journal_events writes
-                               JOIN memory_versions v ON v.source_id = writes.source_id
+                               JOIN memory_version_content v ON v.source_id = writes.source_id
                                     AND v.position = writes.position
                                WHERE writes.source_id = e.source_id
                                  AND writes.operation_id = e.operation_id
@@ -202,7 +205,7 @@ impl Journal {
                                 ) ORDER BY history.position DESC)
                              FROM (
                                SELECT v.version_id, v.body, v.position
-                               FROM memory_versions v
+                               FROM memory_version_content v
                                JOIN journal_events captured ON captured.position = v.position
                                WHERE v.source_id = e.source_id
                                  AND v.native_id = e.observation #>> '{payload,native_id}'
@@ -225,7 +228,7 @@ impl Journal {
                        AND ($5::bigint IS NULL OR position < $5)
                      ORDER BY position DESC LIMIT $6
                 ) e ON true
-                LEFT JOIN memory_versions captured
+                LEFT JOIN memory_version_content captured
                   ON captured.source_id = e.source_id AND captured.position = e.position
                 ORDER BY e.position DESC",
         )

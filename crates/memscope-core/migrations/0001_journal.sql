@@ -127,7 +127,6 @@ CREATE TABLE memory_versions (
     version_id text NOT NULL,
     position bigint NOT NULL UNIQUE REFERENCES journal_events (position),
     native_id text NOT NULL,
-    body text NOT NULL,
     PRIMARY KEY (source_id, version_id)
 );
 
@@ -143,6 +142,11 @@ CREATE TABLE content_objects (
     received_chunks bigint NOT NULL DEFAULT 0 CHECK (received_chunks >= 0),
     received_bytes bigint NOT NULL DEFAULT 0 CHECK (received_bytes >= 0),
     verified boolean NOT NULL DEFAULT false,
+    -- A version has one bounded, searchable body. Streamed attachments use chunks.
+    memory_body text,
+    CHECK (memory_body IS NULL OR (source_complete AND verified AND chunk_count = 1
+           AND byte_length = octet_length(memory_body)
+           AND sha256 = encode(sha256(convert_to(memory_body, 'UTF8')), 'hex'))),
     CHECK (byte_length BETWEEN chunk_count AND chunk_count * 8192),
     CHECK (received_chunks <= chunk_count AND received_bytes <= byte_length),
     CHECK (NOT verified OR (received_chunks = chunk_count AND received_bytes = byte_length))
@@ -152,7 +156,7 @@ CREATE TABLE content_refs (
     source_id text NOT NULL,
     event_id text NOT NULL,
     field text NOT NULL CHECK (field IN (
-        'task_output', 'tool_output', 'model_request', 'model_response', 'extraction_new_messages',
+        'memory_body', 'task_output', 'tool_output', 'model_request', 'model_response', 'extraction_new_messages',
         'extraction_recent_messages', 'extraction_existing_memories', 'extraction_response'
     )),
     content_id bigint NOT NULL UNIQUE REFERENCES content_objects (content_id),
@@ -167,6 +171,15 @@ CREATE TABLE content_chunks (
     PRIMARY KEY (content_id, chunk_index)
 );
 
+-- Rebuilding a projection never copies text or assigns a new content owner.
+CREATE VIEW memory_version_content AS
+SELECT v.*, o.memory_body AS body
+  FROM memory_versions v
+  JOIN journal_events e USING (source_id, position)
+  JOIN content_refs r USING (source_id, event_id)
+  JOIN content_objects o USING (content_id)
+ WHERE r.field = 'memory_body' AND o.memory_body IS NOT NULL;
+
 -- Resolve original recall positions without filling unknowns from current state.
 CREATE FUNCTION resolve_recall_slots(recall_source text, hits jsonb, knowledge_boundary bigint)
 RETURNS TABLE (ordinality bigint, native_id text, body text, version_id text)
@@ -178,7 +191,7 @@ AS $$
         ON capture.source_id = recall_source
        AND capture.event_id = hit.value ->> 'mutation_event_id'
        AND capture.observation #>> '{payload,kind}' = 'mutation'
-      LEFT JOIN memory_versions version
+      LEFT JOIN memory_version_content version
         ON version.source_id = capture.source_id
        AND version.position = capture.position
        AND version.native_id = hit.value ->> 'native_id'
@@ -199,7 +212,8 @@ SELECT later.source_id, later.position, earlier.observed_version_id AS previous_
        = later.observation #>> '{payload,native_write,scope_lifecycle}'
    AND earlier.observation #>> '{payload,native_write,position}'
        = later.observation #>> '{payload,native_write,previous,position}'
-   AND earlier.observation #>> '{payload,text}'
+  JOIN memory_version_content prior ON prior.position = earlier.position
+   AND prior.body
        = later.observation #>> '{payload,native_write,previous,text}'
  WHERE later.observation #> '{payload,native_write,previous}' IS NOT NULL
    AND NOT EXISTS (
