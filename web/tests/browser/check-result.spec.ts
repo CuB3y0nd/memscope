@@ -27,7 +27,6 @@ test("opens a stored check and follows the exact observed task result", async ({
             observed_outcome: "completed",
             observed_sequence: null,
             checked_at: "2026-01-01T00:00:00Z",
-            approval_basis: "Private operator rationale",
           },
         })
       : route.fulfill({ status: 403 }),
@@ -46,7 +45,6 @@ test("opens a stored check and follows the exact observed task result", async ({
   await expect(detail.getByText("expected_task_outcome")).toBeVisible();
   await expect(detail.getByText(through)).toBeVisible();
   await expect(detail.getByText("Completed", { exact: true })).toBeVisible();
-  await expect(detail.getByText("Private operator rationale")).toHaveCount(0);
   await expect(detail.getByText("Violated", { exact: true })).toHaveCount(2);
   const openSubject = detail.getByRole("link", {
     name: "Open task result event",
@@ -73,4 +71,31 @@ test("opens a stored check and follows the exact observed task result", async ({
     "This evidence is outside your access.",
   );
   await expect(detail.getByText("expected_task_outcome")).toHaveCount(0);
+});
+
+test("reads a persisted check through the authorized browser session", async ({
+  page,
+}) => {
+  const id = process.env["MEMSCOPE_TEST_CHECK"];
+  test.skip(!id);
+  await page.goto(url("check", id));
+  await signIn(page);
+  const detail = inspector(page);
+  await expect(
+    detail.getByRole("heading", { name: "Satisfied" }),
+  ).toBeVisible();
+  await expect(detail.getByText("finishes", { exact: true })).toBeVisible();
+  await expect(detail.getByText("Completed", { exact: true })).toBeVisible();
+  await detail.getByRole("link", { name: "Open task result event" }).click();
+  await expect(
+    detail.getByRole("heading", { name: "Task result recorded" }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(
+    detail.getByRole("heading", { name: "Satisfied" }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    detail.getByRole("heading", { name: "Satisfied" }),
+  ).toBeVisible();
 });

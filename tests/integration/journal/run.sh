@@ -45,7 +45,7 @@ cleanup() {
     rm -f -- "$MEMSCOPE_POSTGRES_PASSWORD_FILE" "$scratch/server.log" \
         "$scratch/memscope-capture.json" \
         "$scratch/memscope-native-write.json" "$scratch/recreated-registration.json" \
-        "$scratch/compose.log" "$scratch/analyst-host-canary" "$scratch/analyst-journal.sock"
+        "$scratch/check-id" "$scratch/compose.log" "$scratch/analyst-host-canary" "$scratch/analyst-journal.sock"
     rmdir -- "$scratch"
 }
 trap cleanup EXIT
@@ -200,7 +200,14 @@ run_smoke ingest.transitions denied
 PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.delivery
 run_smoke ingest.producer_coverage
 run_smoke queries.run_history
+if [[ "${1:-}" == --browser ]]; then
+    export MEMSCOPE_TEST_CHECK_FILE="$scratch/check-id"
+fi
 DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" run_smoke queries.checks
+if [[ "${1:-}" == --browser ]]; then
+    MEMSCOPE_TEST_CHECK=$(<"$MEMSCOPE_TEST_CHECK_FILE") pnpm --dir web test:e2e --grep 'persisted check'
+    rm -f -- "$MEMSCOPE_TEST_CHECK_FILE"
+fi
 if [[ "${1:-}" == --browser ]]; then
     # Simulate offline removal only in this disposable Journal. Retain the
     # event and version for the ordinary write and imported snapshot.

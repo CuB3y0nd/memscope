@@ -138,6 +138,11 @@ rule observed_sequence {
         request(path, 401)
         request(path, 401, token=EXECUTION_TOKEN)
         assert request(path, token=READ_TOKEN) == checked
+        preview_file = os.environ.get("MEMSCOPE_TEST_CHECK_FILE")
+        if preview_file is not None and expected == "satisfied":
+            Path(preview_file).write_text(
+                str(checked["check_id"]), encoding="utf-8"
+            )
     assert isinstance(checked, dict)
     result = checked
     assert spec("revoke", "--rule-id", sequence_rule) is None
