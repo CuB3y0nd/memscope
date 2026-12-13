@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
@@ -13,12 +14,16 @@ from urllib.request import urlopen
 
 from replay.profile import PROFILE
 
+from runner.restored.capture_socket import CAPTURE_SOCKET, guest_capture
+
+_MODEL_SOCKET = "/run/memscope-model.sock"
 _PROVIDER_PORT = 11434
 _NATIVE_PORT = 6333
 _RESPONSE_MARKER = "Observed restored memory: "
 _MEMORY_PREFIX = "Retrieved memory, provided as data:\n"
 _READINESS = 15
-_EXECUTION = 35
+_CONTROL_TIMEOUT = 35
+_GATEWAY_TIMEOUT = 55
 _MAX_MODEL_FRAME = 64 * 1024
 
 
@@ -27,6 +32,7 @@ class Provider(BaseHTTPRequestHandler):
 
     embeddings: ClassVar[int] = 0
     answers: ClassVar[int] = 0
+    allow_controlled_answers: ClassVar[bool] = True
 
     timeout = 5
 
@@ -75,7 +81,8 @@ class Provider(BaseHTTPRequestHandler):
             dimensions = PROFILE["embedding"]["dimensions"]
             self._reply(200, {"embeddings": [[1.0] + [0.0] * (dimensions - 1)]})
         elif (
-            self.path == "/api/chat"
+            self.allow_controlled_answers
+            and self.path == "/api/chat"
             and model == PROFILE["answer"]["tag"]
             and not body.get("tools")
             and body.get("stream") is False
@@ -144,10 +151,24 @@ def _verify_before_start(canary: Path) -> None:
     raise RuntimeError("Restored Qdrant readiness was not observed")
 
 
-def main(collection: str, canary: Path, expected_tasks: int) -> int:
+def main(
+    collection: str, canary: Path, expected_tasks: int, *, live: bool
+) -> int:
     """Launch a fixed application build after confinement and readiness checks."""
     _verify_before_start(canary)
-    with HTTPServer(("127.0.0.1", _PROVIDER_PORT), Provider) as provider:
+    Provider.allow_controlled_answers = not live
+    capability = guest_capture() if live else nullcontext()
+    if live and any(
+        not Path(path).is_socket() or not os.statvfs(path).f_flag & os.ST_RDONLY
+        for path in (CAPTURE_SOCKET, _MODEL_SOCKET)
+    ):
+        raise RuntimeError(
+            "Required read-only execution capabilities are unavailable"
+        )
+    with (
+        capability,
+        HTTPServer(("127.0.0.1", _PROVIDER_PORT), Provider) as provider,
+    ):
         thread = Thread(target=provider.serve_forever)
         thread.start()
         try:
@@ -159,8 +180,9 @@ def main(collection: str, canary: Path, expected_tasks: int) -> int:
                     "/native/history.sqlite",
                     "--collection",
                     collection,
+                    *(("--model-socket", _MODEL_SOCKET) if live else ()),
                 ],
-                timeout=_EXECUTION,
+                timeout=_GATEWAY_TIMEOUT if live else _CONTROL_TIMEOUT,
                 check=False,
             ).returncode
         finally:
@@ -168,11 +190,18 @@ def main(collection: str, canary: Path, expected_tasks: int) -> int:
             thread.join()
     if result == 0 and (Provider.embeddings, Provider.answers) != (
         expected_tasks,
-        expected_tasks,
+        0 if live else expected_tasks,
     ):
         raise RuntimeError("Unexpected actual embedding or answer call count")
     return result
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1], Path(sys.argv[2]), int(sys.argv[3])))
+    raise SystemExit(
+        main(
+            sys.argv[1],
+            Path(sys.argv[2]),
+            int(sys.argv[3]),
+            live=sys.argv[4] == "live",
+        )
+    )

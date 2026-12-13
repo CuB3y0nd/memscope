@@ -11,7 +11,7 @@ if [[ "$cargo_target" != /* ]]; then
 fi
 python_version=$(<.python-version)
 usage() {
-    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication]\n' "$0" >&2
+    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication|--restored-gateway OLLAMA_PORT]\n' "$0" >&2
     exit 2
 }
 
@@ -19,6 +19,9 @@ case "${1-}" in
     "") (( $# == 0 )) || usage ;;
     --analyst|--browser|--continued-delivery|--task-authentication)
         (( $# == 1 )) || usage
+        ;;
+    --restored-gateway)
+        [[ $# -eq 2 && $2 =~ ^[0-9]{1,5}$ ]] || usage
         ;;
     *) usage ;;
 esac
@@ -45,7 +48,8 @@ cleanup() {
     rm -f -- "$MEMSCOPE_POSTGRES_PASSWORD_FILE" "$scratch/server.log" \
         "$scratch/memscope-capture.json" \
         "$scratch/memscope-native-write.json" "$scratch/recreated-registration.json" \
-        "$scratch/check-id" "$scratch/compose.log" "$scratch/analyst-host-canary" "$scratch/analyst-journal.sock"
+        "$scratch/check-id" "$scratch/compose.log" "$scratch/config.json" \
+        "$scratch/analyst-host-canary" "$scratch/analyst-journal.sock"
     rmdir -- "$scratch"
 }
 trap cleanup EXIT
@@ -160,6 +164,18 @@ if [[ ${1:-} == --analyst ]]; then
 fi
 if [[ "${1:-}" == --task-authentication ]]; then
     PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.authenticated_replay
+    exit
+fi
+if [[ "${1:-}" == --restored-gateway ]]; then
+    (
+        cd "$scratch"
+        env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
+            MEMSCOPE_CHECK_TARGET_DIR="$repository/target" \
+            MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
+            PYTHONPATH="$repository/tests/integration/journal:$repository/examples/reference-agent:$repository/tests/integration:$repository/tests/integration/backends/mem0:$repository/python/runner/src:$repository" \
+            uv run --project "$repository/examples/reference-agent" --locked --no-env-file \
+            python -m suite.snapshots.cold_copy --live-answer "$2"
+    )
     exit
 fi
 if [[ "${1:-}" == --continued-delivery ]]; then
