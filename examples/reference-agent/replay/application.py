@@ -144,7 +144,7 @@ class ReferenceTarget:
                 observe_context=observe_context,
                 observe_tool=observe_tool,
             )
-            scope.record_result(reply.output)
+            scope.record_result(reply.answer)
             trace["context_use"] = (
                 {"text": memory, "recall_position": 0, "native_id": native_id}
                 if recall_event is not None
@@ -158,9 +158,9 @@ class ReferenceTarget:
                     reply.requests, context_events, strict=True
                 )
             ]
-            trace["output"] = reply.output
+            trace["output"] = reply.answer
             runtime["answer_model"] = reply.model
-            return reply.output
+            return {"answer": reply.answer}
 
     def _runtime(self) -> dict[str, object]:
         """Record the actual application profile in the private replay trace."""

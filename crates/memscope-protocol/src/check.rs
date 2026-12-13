@@ -325,6 +325,10 @@ pub enum ReferencePlacement {
     Planned {
         /// Actual plan slot or study locator.
         slot: String,
+        /// Exact task-entry object fixed by a qualified, independently authorized launcher.
+        /// A slot without an actual entry stays frozen until a qualified attempt is available.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        task_input: Option<serde_json::Map<String, serde_json::Value>>,
     },
     /// Bind independently approved data to an already captured subject.
     Subject {

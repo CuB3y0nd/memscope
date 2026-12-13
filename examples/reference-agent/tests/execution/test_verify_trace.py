@@ -20,7 +20,7 @@ def test_verifier_resolves_the_exact_recall_slot_without_a_write(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, journal_slot: int
 ) -> None:
     """Verify the submitted fragment without inferring a native version."""
-    output = {"answer": "Known response"}
+    output = "Known response"
     text = "One native hit"
     trace = tmp_path / "trace.json"
     trace.write_text(

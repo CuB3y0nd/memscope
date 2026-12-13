@@ -1,8 +1,8 @@
 //! Independent reference ownership and immutable subject binding revisions.
 
 use memscope_protocol::{
-    ApprovedReference, BoundReference, EventRef, ReferenceInput, ReferenceProvenance,
-    ReferenceSource, RuleInputDataRef, RuleInputRef, RuleRef,
+    ApprovedReference, BoundReference, EventRef, ReferenceProvenance, ReferenceSource,
+    RuleInputDataRef, RuleInputRef, RuleRef,
 };
 use serde::Serialize;
 use sqlx::types::Json;
@@ -77,6 +77,7 @@ pub(super) async fn current(
             id: row.data_id,
             revision: "1".to_owned(),
         },
+        true,
     )
     .await?;
     Ok(Some(BoundReference {
@@ -105,15 +106,17 @@ pub(super) async fn bound(
             id: data_id,
             revision: "1".to_owned(),
         },
+        true,
     )
     .await
 }
 
 /// Keep scope matching and content verification identical for all reference reads.
-async fn approved(
+pub(super) async fn approved(
     tx: &mut PgConnection,
     rule: &RuleRef,
     data: &RuleInputDataRef,
+    allow_planned: bool,
 ) -> Result<ApprovedReference, RuleError> {
     if data.revision != "1" {
         return Err(RuleError::NotFound);
@@ -126,8 +129,8 @@ async fn approved(
              FROM content_chunks c WHERE c.content_id = o.content_id
          ) body ON octet_length(body.bytes) = o.byte_length
             AND encode(sha256(body.bytes), 'hex') = o.sha256
-         WHERE d.rule_id = $1 AND d.data_id = $2 AND d.planned_slot IS NULL",
-    ).bind(&rule.id).bind(&data.id).fetch_optional(tx).await?.ok_or(RuleError::NotFound)?;
+         WHERE d.rule_id = $1 AND d.data_id = $2 AND (d.planned_slot IS NULL OR $3)",
+    ).bind(&rule.id).bind(&data.id).bind(allow_planned).fetch_optional(tx).await?.ok_or(RuleError::NotFound)?;
     row.into_reference()
 }
 
@@ -152,6 +155,7 @@ pub(super) async fn reusable(
                 id,
                 revision: "1".to_owned(),
             },
+            false,
         )
         .await
         {
@@ -169,12 +173,9 @@ pub(super) async fn approve(
     actor: &CheckActor,
     rule: &RuleRef,
     binding: &Binding,
-    reference: ReferenceInput,
+    texts: Vec<String>,
+    source: ReferenceSource,
 ) -> Result<ApprovedReference, RuleError> {
-    let (texts, source) = match reference {
-        ReferenceInput::Reuse { data } => return approved(tx, rule, &data).await,
-        ReferenceInput::New { texts, source } => (texts, source),
-    };
     let bytes = reference_bytes(binding, &texts)?;
     let (provenance, original, source_owner) = match source {
         ReferenceSource::Attestation { note } => {
@@ -187,7 +188,7 @@ pub(super) async fn approve(
             (ReferenceProvenance::Attestation { note }, None, None)
         }
         ReferenceSource::ExistingContent { owner, slot } => {
-            let old = approved(tx, rule, &owner).await?;
+            let old = approved(tx, rule, &owner, false).await?;
             if old.texts.get(slot).is_none() {
                 return Err(RuleError::NotFound);
             }
@@ -312,6 +313,7 @@ pub(super) async fn bind(
     subject: &EventRef,
     existing: Option<&RuleInputRef>,
     data: &RuleInputDataRef,
+    task_start: Option<&str>,
 ) -> Result<RuleInputRef, RuleError> {
     let (id, revision) = match existing {
         Some(input) => (
@@ -329,7 +331,9 @@ pub(super) async fn bind(
         "INSERT INTO rule_inputs
             (input_id, revision, rule_id, source_id, event_id, data_id, confirmed_by, applicability)
          SELECT $1, $2, $3, source_id, event_id, $6, $7,
-             jsonb_build_object('position', position::text, 'run_id', run_id, 'session_id', session_id)
+             jsonb_strip_nulls(jsonb_build_object(
+                 'position', position::text, 'run_id', run_id, 'session_id', session_id,
+                 'task_start_event_id', $8::text))
          FROM journal_events WHERE source_id = $4 AND event_id = $5",
     )
     .bind(id)
@@ -339,6 +343,7 @@ pub(super) async fn bind(
     .bind(&subject.event_id)
     .bind(&data.id)
     .bind(&actor.principal)
+    .bind(task_start)
     .execute(tx)
     .await?;
     Ok(RuleInputRef {

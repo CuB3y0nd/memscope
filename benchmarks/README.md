@@ -141,17 +141,20 @@ Use the original MemTraceBench graph preflight for offline trace qualification. 
 Use the same standalone rule across a study. Freeze the source answer and task requirements before a HaluMem replay. The conversion preserves the pinned original artifact, cutoff and annotation paths. Supporting annotations remain leads for diagnosis. An explicit independently verified obligation is required before using the separate recall coverage rule.
 
 ```sh
-uv run --no-project --no-env-file python -m benchmarks.evaluators.prepare_reference \
+umask 077
+uv run --no-project --no-env-file python -m benchmarks.run \
   --manifest benchmarks/manifests/dev-halumem.json \
-  --dataset benchmarks/data/HaluMem-Medium.jsonl --output "$private_reference_json"
+  --trace-output benchmarks/results/task-behavior-trace.json \
+  --journal-output benchmarks/results/task-behavior-journal.json \
+  --check-output benchmarks/results/task-behavior-check.json
 
 memscope spec check benchmarks/rules/task-behavior.mspec
 memscope spec check benchmarks/rules/recall-coverage.mspec
 ```
 
-Supply the approved `rule`, actual source `scope` and a new `request_id` when importing the planned reference using `memscope spec import-reference FILE`. The fixed `texts` array and typed source are shared with the management operation. Keep original data, references, planned slot mappings and reports in the independent evaluator. Benchmark reference data requires an independently verified mapping to the actual event before it is eligible for binding. The current application records a structured task output, so the plain-text task behavior check leaves a gap on that replay.
+This local control approves a held rule and freezes the independent reference and exact task entry before starting the disposable Target. Core matches the reference to the complete recorded input from the same run, session and producer as the terminal event. Different attempts and unverified inputs leave the planned reference unbound. The launcher checks the captured answer against the text returned by the application. The check file retains the local registration and its pending predicate or stored result. Keep all three artifacts private. A replay that ends during ingestion or answering can still retain its Journal and trace for investigation.
 
-For a qualified pending job, provision an independent evaluator key in `OPENAI_API_KEY` and explicitly approve egress of its selected public evidence. The default is GPT-6.1 Terra with low reasoning and standard service. The launcher refreshes the job through Core, checks text and token limits, and records the actual model and usage for each predicate.
+For a qualified pending job on a live owner Journal, provision an independent evaluator key in `OPENAI_API_KEY` and explicitly approve egress of its selected public evidence. GPT-6.1 Terra uses low reasoning and standard service. The evaluator refreshes the job through Core, checks text and token limits, and records the actual model and usage for each predicate. The batch control above exports the pending work and then disposes of its Journal. Subscription-based hard-budget dispatch has its own qualification requirements. [Subscription request limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
 
 ```sh
 umask 077

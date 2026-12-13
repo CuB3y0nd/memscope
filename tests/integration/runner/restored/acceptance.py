@@ -124,7 +124,7 @@ def _verify_evidence(
     )
     assert run["start"]["event_id"] == start_event["event_id"]
     assert run["result"]["outcome"] == "completed"
-    assert run["result"]["output"] == reply.result
+    assert run["result"]["output"] == reply.result["answer"]
     (recall,) = run["recalls"]["searches"]
     assert recall["source_id"] == SOURCE_ID and recall["query"] == question
     (hit,) = recall["hits"]

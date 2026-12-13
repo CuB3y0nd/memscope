@@ -9,6 +9,8 @@ budget=$3
 trace_output=${4:-}
 journal_output=${5:-}
 sandbox_socket=${6:-}
+reference=${7:-}
+check_output=${8:-}
 sandbox_mount=()
 sandbox_args=()
 cd "$(dirname "$0")/../.."
@@ -167,6 +169,11 @@ if ! wait_http "$journal_url/v1/health" || ! kill -0 "$server_pid" 2>/dev/null; 
     cat "$scratch/server.log" >&2
     exit 1
 fi
+if [[ -n "$check_output" ]]; then
+    uv run --no-project --no-env-file python -m benchmarks.evaluators.planned_task \
+        --memscope "$build_target_dir/debug/memscope" freeze \
+        "$capture_file" "$reference" "$scratch/requests.jsonl" "$scratch/check-plan.json"
+fi
 
 mkdir "$scratch/output"
 runtime_user="$(id -u):$(id -g)"
@@ -251,6 +258,11 @@ if (( trace_status != 0 )); then
 fi
 if (( journal_status != 0 )); then
     exit "$journal_status"
+fi
+if [[ -n "$check_output" ]]; then
+    uv run --no-project --no-env-file python -m benchmarks.evaluators.planned_task \
+        --memscope "$build_target_dir/debug/memscope" register \
+        "$scratch/check-plan.json" "$journal_output" "$scratch/responses.jsonl" "$check_output"
 fi
 if [[ -n "$journal_output" ]]; then
     exit 0

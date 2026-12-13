@@ -1,11 +1,13 @@
 //! Read-only preparation and atomic registration of authorized checks.
 
-use memscope_protocol::{CheckPreparation, CheckRegistration, CheckRule, PrepareCheck, RunCheck};
+use memscope_protocol::{
+    CheckPreparation, CheckRegistration, CheckRule, PrepareCheck, ReferenceInput, RunCheck,
+};
 use sqlx::PgPool;
 
 use super::access::CheckActor;
 use super::administration::{Binding, RuleAdministration, RuleError, binding, committed, subject};
-use super::{evaluation, reference};
+use super::{evaluation, planned, reference};
 use crate::{Error, Journal};
 
 impl Journal {
@@ -155,8 +157,27 @@ async fn run(
         {
             return Err(RuleError::Invalid);
         }
-        let reference =
-            reference::approve(&mut tx, actor, &request.rule, &approved, proposed).await?;
+        let (reference, start) = match proposed {
+            ReferenceInput::New { texts, source } => (
+                reference::approve(&mut tx, actor, &request.rule, &approved, texts, source).await?,
+                None,
+            ),
+            ReferenceInput::Reuse { data } => {
+                let start = planned::matching_start(
+                    &mut tx,
+                    actor,
+                    &request.rule,
+                    &request.subject,
+                    through,
+                    &data,
+                )
+                .await?;
+                (
+                    reference::approved(&mut tx, &request.rule, &data, start.is_some()).await?,
+                    start,
+                )
+            }
+        };
         let input = reference::bind(
             &mut tx,
             actor,
@@ -164,6 +185,7 @@ async fn run(
             &request.subject,
             current_input,
             &reference.data,
+            start.as_deref(),
         )
         .await?;
         (Some(input), Some(reference))

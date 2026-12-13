@@ -1,5 +1,6 @@
 """Verify shared Selected checks, independent references and exact read authority."""
 
+import json
 import os
 import uuid
 from pathlib import Path
@@ -208,6 +209,123 @@ def check_import(rule: WireObject) -> None:
     assert prepared["current"]["input"] == data["input"]
 
 
+def observed_attempt(input_: WireObject | None, output: object) -> WireObject:
+    """Observe the actual start and result for one isolated task attempt."""
+    scope = {"run_id": identity(), "session_id": identity()}
+    if input_ is not None:
+        submit(
+            [
+                {
+                    **scope,
+                    "event_id": identity(),
+                    "payload": {
+                        "kind": "task_started",
+                        "input": {
+                            "status": "available",
+                            "text": json.dumps(input_, ensure_ascii=False),
+                        },
+                    },
+                }
+            ],
+            EXECUTION_TOKEN,
+        )
+    event = identity()
+    submit(
+        [
+            {
+                **scope,
+                "event_id": event,
+                "payload": {
+                    "kind": "task_result",
+                    "outcome": "completed",
+                    "output": output,
+                },
+            }
+        ],
+        EXECUTION_TOKEN,
+    )
+    return {"source_id": EXECUTION_SOURCE, "event_id": event}
+
+
+def check_planned_task(rule: WireObject) -> None:
+    """Bind the frozen reference only to the matching post-approval entry."""
+    planned = {"request_id": identity(), "question": "Où est la gare ?"}
+    expected = "La gare est au centre-ville."
+    earlier = observed_attempt(planned, expected)
+    body = {
+        "rule": rule,
+        "scope": EXECUTION_SOURCE,
+        "texts": [expected],
+        "source": {
+            "kind": "Benchmark",
+            "dataset_revision": "fixture-revision",
+            "file_digest": "a" * 64,
+            "sample_locator": "fixture-task",
+            "annotation_locator": "/answer",
+            "cutoff": {"session_count": 1, "original_time": None},
+            "conversion_version": "fixture-1",
+        },
+        "placement": {
+            "kind": "Planned",
+            "slot": "fixture-task",
+            "task_input": planned,
+        },
+        "request_id": identity(),
+    }
+    request("specifications/inputs", 403, body=body, token=APPROVER)
+    approved = spec_json("import-reference", body)
+    assert approved == spec_json("import-reference", body)
+    assert approved["input"] is None
+    reused = {"kind": "Reuse", "data": approved["data"]}
+
+    def submission(event: WireObject) -> WireObject:
+        return run_body(
+            rule, event, reference=reused, confirm_applicability=True
+        )
+
+    for rejected in (
+        earlier,
+        observed_attempt(None, expected),
+        observed_attempt({**planned, "request_id": identity()}, expected),
+        observed_attempt({**planned, "question": "A different task"}, expected),
+    ):
+        error = spec("run", "-", data=submission(rejected), success=False)
+        assert "unavailable" in error["error"]
+
+    actual = observed_attempt(planned, "Au centre-ville.")
+    submitted = submission(actual)
+    receipt = spec_json("run", submitted)
+    assert receipt["status"] == "pending" and receipt["input"] is not None
+    assert receipt == spec_json("run", submitted)
+    request(
+        "checks/prepare",
+        404,
+        body={"rule": rule, "subject": actual},
+        token=APPROVER,
+    )
+    pending = spec("pending", "--job-id", receipt["job_id"])
+    assert pending["requests"][0]["actual"] == "Au centre-ville."
+    assert pending["requests"][0]["evidence"] == [expected]
+    result = spec_json(
+        "verify",
+        {
+            "request_sha256": pending["request_sha256"],
+            "decisions": [
+                {"holds": True, "witnesses": [0], "basis": "Equivalent place."}
+            ],
+        },
+        "--job-id",
+        receipt["job_id"],
+    )
+    assert result["subject"] == actual and result["outcome"] == "satisfied"
+    request(f"checks/{result['check_id']}", 404, token=READ_TOKEN)
+    duplicate = observed_attempt(planned, expected)
+    assert (
+        "unavailable"
+        in spec("run", "-", data=submission(duplicate), success=False)["error"]
+    )
+
+
 def main() -> None:
     """Drive selected tasks through real HTTP and the owner CLI on one Journal."""
     with TemporaryDirectory() as directory:
@@ -251,6 +369,7 @@ rule task_behavior(reference: Collection<String>) {
     check_termination(rule)
     check_reference(behavior)
     check_import(behavior)
+    check_planned_task(hidden)
     subject = task()
     assert all(
         row["rule"] != hidden

@@ -82,7 +82,7 @@ def main() -> None:
     print(
         json.dumps(
             {
-                "answer": result.output["answer"],
+                "answer": result.answer,
                 "observed_requests": len(result.requests),
                 "model_management_status": pull_denied.status_code,
                 "unregistered_model_status": wrong_model.status_code,

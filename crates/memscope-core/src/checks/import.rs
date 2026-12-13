@@ -2,14 +2,14 @@
 
 use memscope_protocol::{
     ApprovedReference, ImportReference, ImportSource, ImportedReference, LoaderSource,
-    ReferenceInput, ReferencePlacement, ReferenceProvenance, RuleInputDataRef, RuleInputRef,
+    ReferencePlacement, ReferenceProvenance, RuleInputDataRef, RuleInputRef,
 };
 use sqlx::PgPool;
 use sqlx::types::Json;
 
 use super::access::CheckActor;
 use super::administration::{
-    RuleAdministration, RuleError, binding, committed, subject, valid_text,
+    RuleAdministration, RuleError, binding, committed, cursor, subject, valid_text,
 };
 use super::{evaluation, reference};
 use crate::Journal;
@@ -54,7 +54,17 @@ async fn commit(
     let fingerprint = evaluation::fingerprint(&request)?;
     let mut tx = pool.begin().await?;
     evaluation::lock_submission(&mut tx, actor, request.request_id).await?;
-    let through = committed(&mut tx).await?;
+    let through = if matches!(
+        request.placement,
+        ReferencePlacement::Planned {
+            task_input: Some(_),
+            ..
+        }
+    ) {
+        cursor(&mut tx).await?
+    } else {
+        committed(&mut tx).await?
+    };
     let approved = binding(&mut tx, actor, &request.rule, true).await?;
     if approved.source_id != request.scope {
         return Err(RuleError::NotFound);
@@ -65,8 +75,17 @@ async fn commit(
         return Err(RuleError::Unsupported);
     }
     let offered_subject = match &request.placement {
-        ReferencePlacement::Planned { slot } if valid_text(slot, 1024) => None,
-        ReferencePlacement::Planned { .. } => return Err(RuleError::Invalid),
+        ReferencePlacement::Planned { slot, task_input } => {
+            if !valid_text(slot, 1024)
+                || (task_input.is_some()
+                    && (!matches!(&request.source, ImportSource::Loader(_))
+                        || !approved.private
+                        || approved.subject_kind != "task_result"))
+            {
+                return Err(RuleError::Invalid);
+            }
+            None
+        }
         ReferencePlacement::Subject { subject: event, .. } => {
             Some(subject(&mut tx, &approved, event, through).await?)
         }
@@ -94,10 +113,8 @@ async fn commit(
                 actor,
                 &request.rule,
                 &approved,
-                ReferenceInput::New {
-                    texts: request.texts,
-                    source,
-                },
+                request.texts,
+                source,
             )
             .await?
         }
@@ -133,7 +150,7 @@ async fn commit(
             let provenance = ReferenceProvenance::Benchmark {
                 sample_locator: sample_locator.clone(),
             };
-            let origin = serde_json::to_string(&(source, &request.placement))?;
+            let origin = serde_json::to_string(&source)?;
             let data = reference::insert(
                 &mut tx,
                 actor,
@@ -151,12 +168,21 @@ async fn commit(
             }
         }
     };
-    if let ReferencePlacement::Planned { slot } = &request.placement {
-        sqlx::query("UPDATE rule_input_data SET planned_slot = $2 WHERE data_id = $1")
-            .bind(&data.data.id)
-            .bind(slot)
-            .execute(&mut *tx)
-            .await?;
+    if let ReferencePlacement::Planned { slot, task_input } = &request.placement {
+        let digest = task_input
+            .as_ref()
+            .map(super::planned::input_digest)
+            .transpose()?;
+        sqlx::query(
+            "UPDATE rule_input_data SET planned_slot = $2, task_input_digest = $3,
+             planned_through = $4 WHERE data_id = $1",
+        )
+        .bind(&data.data.id)
+        .bind(slot)
+        .bind(digest.as_ref().map(<[u8; 32]>::as_slice))
+        .bind(digest.map(|_| through))
+        .execute(&mut *tx)
+        .await?;
     }
     let mut input = None;
     if let ReferencePlacement::Subject {
@@ -183,6 +209,7 @@ async fn commit(
                 &subject,
                 existing,
                 &data.data,
+                None,
             )
             .await?,
         );

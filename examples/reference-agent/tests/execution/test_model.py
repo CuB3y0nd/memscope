@@ -131,7 +131,7 @@ def test_direct_call_uses_actual_question_memory_and_supplied_date(
     assert request["authorization_header"] is None
     assert trace.requests[0]["memory_context"] == memory
     assert trace.model == "local-model"
-    assert trace.output == {"answer": "Eight meals."}
+    assert trace.answer == "Eight meals."
 
 
 def test_granted_bash_result_reaches_the_next_real_request_once() -> None:
@@ -189,7 +189,7 @@ def test_granted_bash_result_reaches_the_next_real_request_once() -> None:
         "tool_name": "bash",
         "content": tool_text,
     }
-    assert trace.output == {"answer": "Done."}
+    assert trace.answer == "Done."
     assert trace.requests[0]["tool_results"] == []
     assert trace.requests[1]["tool_results"] == [
         {"name": "bash", "content": tool_text}
@@ -299,7 +299,7 @@ def test_model_can_answer_without_the_granted_tool() -> None:
         open_model(url) as model,
     ):
         trace = answer_question(model, "Question", None, bash=Bash(invoke))
-    assert trace.output == {"answer": "Done."}
+    assert trace.answer == "Done."
     assert len(requests) == 1
     assert trace.requests[0]["tool_results"] == []
 

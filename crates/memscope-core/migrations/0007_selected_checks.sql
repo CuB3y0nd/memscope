@@ -32,6 +32,10 @@ CREATE TABLE rule_input_data (
     source_content bigint UNIQUE REFERENCES content_objects (content_id),
     provenance jsonb NOT NULL,
     planned_slot text,
+    task_input_digest bytea CHECK (octet_length(task_input_digest) = 32),
+    planned_through bigint CHECK (planned_through >= 0),
+    CHECK ((task_input_digest IS NULL) = (planned_through IS NULL)),
+    CHECK (task_input_digest IS NULL OR planned_slot IS NOT NULL),
     original_data_id text REFERENCES rule_input_data (data_id) ON DELETE CASCADE,
     approver text NOT NULL,
     approved_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -55,6 +59,7 @@ CREATE TABLE rule_inputs (
     FOREIGN KEY (source_id, event_id) REFERENCES journal_events (source_id, event_id) ON DELETE CASCADE,
     FOREIGN KEY (data_id, rule_id) REFERENCES rule_input_data (data_id, rule_id) ON DELETE CASCADE
 );
+CREATE INDEX rule_inputs_by_data ON rule_inputs (data_id);
 
 CREATE TABLE check_registrations (
     registration_id text PRIMARY KEY,
