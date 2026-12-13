@@ -1,11 +1,13 @@
 """Verify state rules at the exact approved snapshot anchor."""
 
+import json
 import os
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from fixtures.selected_checks import spec, spec_json
+from fixtures.selected_checks import spec
 from fixtures.snapshots import import_snapshot
 from transport.http import (
     EXECUTION_SOURCE,
@@ -17,6 +19,7 @@ from transport.http import (
     submit,
 )
 
+from benchmarks.evaluators.review import persist_review
 from cases.queries.checks import (
     APPROVER,
     INVESTIGATOR,
@@ -140,21 +143,27 @@ def verify_check(
     assert (
         predicate["actual"] == expected and predicate["evidence"] == reference
     )
-    verdict = spec_json(
-        "verify",
-        {
-            "request_sha256": pending["request_sha256"],
-            "decisions": [
-                {
-                    "holds": holds,
-                    "witnesses": [0] if expected and holds else [],
-                    "basis": "Compare the retained state, current fact and historical qualifier at the approved cutoff.",
-                }
-            ],
-        },
-        "--job-id",
-        receipt["job_id"],
-    )
+    decision = {
+        "request_sha256": pending["request_sha256"],
+        "decisions": [
+            {
+                "holds": holds,
+                "witnesses": [0] if expected and holds else [],
+                "basis": "Compare the retained state, current fact and historical qualifier at the approved cutoff.",
+            }
+        ],
+    }
+    with TemporaryDirectory() as directory:
+        path = Path(directory, "review.json")
+        persist_review(
+            Path(os.environ["MEMSCOPE_CLI"]),
+            receipt,
+            pending,
+            path,
+            BytesIO(json.dumps(decision).encode()),
+        )
+        report: WireObject = json.loads(path.read_text(encoding="utf-8"))
+    verdict: WireObject = report["result"]
     return verdict
 
 

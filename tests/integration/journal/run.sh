@@ -11,7 +11,7 @@ if [[ "$cargo_target" != /* ]]; then
 fi
 python_version=$(<.python-version)
 usage() {
-    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication|--restored-gateway OLLAMA_PORT|--snapshot-benchmark INPUT REFERENCE REPORT]\n' "$0" >&2
+    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication|--restored-gateway OLLAMA_PORT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
     exit 2
 }
 
@@ -24,7 +24,7 @@ case "${1-}" in
         [[ $# -eq 2 && $2 =~ ^[0-9]{1,5}$ ]] || usage
         ;;
     --snapshot-benchmark)
-        [[ $# -eq 4 && $2 == /* && $3 == /* && $4 == /* ]] || usage
+        [[ $# -ge 4 && $2 == /* && $3 == /* && $4 == /* ]] || usage
         ;;
     *) usage ;;
 esac
@@ -156,7 +156,7 @@ run_smoke() (
     shift
     cd "$scratch"
     PYTHONOPTIMIZE=0 \
-    PYTHONPATH="$repository/tests/integration/journal${PYTHONPATH:+:$PYTHONPATH}" \
+    PYTHONPATH="$repository/tests/integration/journal:$repository${PYTHONPATH:+:$PYTHONPATH}" \
         uv run --no-project --no-env-file --python "$python_version" python -m "cases.$module" "$@"
 )
 
@@ -218,9 +218,9 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark ]]; t
             env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
                 DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" \
                 MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
-                PYTHONPATH="$repository/tests/integration/journal:$repository/examples/reference-agent:$repository/tests/integration:$repository/tests/integration/backends/mem0:$repository" \
+                PYTHONPATH="$repository/tests/integration/journal:$repository/examples/reference-agent:$repository/examples/reference-agent/tools:$repository/tests/integration:$repository/tests/integration/backends/mem0:$repository" \
                 uv run --project "$repository/examples/reference-agent" --locked --no-env-file \
-                python -m cases.queries.snapshot_replay "$2" "$3" "$4"
+                python -m cases.queries.snapshot_replay "${@:2}"
         )
         exit
     fi
