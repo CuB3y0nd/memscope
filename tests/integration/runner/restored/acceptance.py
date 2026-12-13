@@ -2,6 +2,7 @@
 
 import json
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -114,7 +115,7 @@ def verify_restored_capture(
     *,
     live_embeddings: bool = False,
     expected_records: int | None = None,
-    capture_before_tasks: bool = False,
+    before_tasks: Callable[[bytes], None] | None = None,
 ) -> CapturedRun:
     """Launch one actual request and verify its exact durable evidence.
 
@@ -136,7 +137,7 @@ def verify_restored_capture(
         journal: The attempt's disposable Journal and scoped grants.
         live_embeddings: Use the pinned real embedder for this exact question.
         expected_records: Number of points verified in the restored checkpoint.
-        capture_before_tasks: Read back the new native instance before task dispatch.
+        before_tasks: Verify and retain the supervisor readback before actual dispatch.
 
     Returns:
         Correlated request, Run and observed model input for this attempt.
@@ -188,7 +189,7 @@ def verify_restored_capture(
                     configuration,
                     live_embeddings=live_embeddings,
                     expected_records=expected_records,
-                    capture_before_tasks=capture_before_tasks,
+                    before_tasks=before_tasks,
                 ),
             )
         expected_calls = [EMBED, CHAT] if live_embeddings else [CHAT]

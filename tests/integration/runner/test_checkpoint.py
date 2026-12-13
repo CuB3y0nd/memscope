@@ -33,9 +33,27 @@ def test_only_dispatches_after_the_state_capture(
             raise ValueError("No verified inventory")
 
     if qualified:
-        assert run_after_checkpoint(command, b"task\n", capture, timeout=5) == 0
+        assert (
+            run_after_checkpoint(command, lambda: b"task\n", capture, timeout=5)
+            == 0
+        )
         assert delivered.read_bytes() == b"task\n"
     else:
         with pytest.raises(ValueError, match="No verified inventory"):
-            run_after_checkpoint(command, b"task\n", capture, timeout=5)
+            run_after_checkpoint(command, lambda: b"task\n", capture, timeout=5)
         assert not delivered.exists()
+
+
+def test_rejects_unexpected_reply_during_checkpoint_admission(
+    tmp_path: Path,
+) -> None:
+    """The owning launcher accepts only one supervisor frame before release."""
+    from runner.restored.checkpoint import read_checkpoint
+
+    frames = tmp_path / "frames"
+    frames.write_bytes(b'{"points":[]}\n{"unexpected":"task reply"}\n')
+    with (
+        frames.open("rb") as stream,
+        pytest.raises(ValueError, match="response bytes"),
+    ):
+        read_checkpoint(stream, timeout=1)

@@ -28,7 +28,11 @@ from runner.restored.acceptance import (
 from benchmarks.evaluators.journal import save_private, spec
 from benchmarks.evaluators.review import persist_review
 from benchmarks.inputs.json_fields import items, record, text
-from suite.snapshots.checkpoint_evidence import register_checkpoint
+from suite.snapshots.checkpoint_evidence import (
+    ObservedCheckpoint,
+    register_checkpoint,
+    retain_checkpoint,
+)
 from suite.snapshots.cold_copy import _COLLECTION, _vector_store
 from suite.snapshots.experiment_outcomes import EXPECTED, verify_outcomes
 from suite.snapshots.regression_plan import (
@@ -88,6 +92,7 @@ def _execute(
     journal: AttemptJournal,
     port: int,
     output: Path,
+    approved: dict[str, object],
 ) -> tuple[CapturedRun, dict[str, object], list[str]]:
     artifact = checkpoint(plan, arm)
     manifest = artifact.verified_manifest()
@@ -124,6 +129,18 @@ def _execute(
         journal.capture["backend"]["id"],
         journal.capture["execution"]["id"],
     )
+    observed: ObservedCheckpoint | None = None
+
+    def before_tasks(raw: bytes) -> None:
+        nonlocal observed
+        observed = retain_checkpoint(
+            raw,
+            output.parent,
+            _COLLECTION,
+            manifest["workload"].scope,
+            approved,
+        )
+
     try:
         with _vector_store(
             attempt,
@@ -143,7 +160,7 @@ def _execute(
                 journal,
                 live_embeddings=True,
                 expected_records=count,
-                capture_before_tasks=True,
+                before_tasks=before_tasks,
             )
     except (
         RuntimeError,
@@ -170,20 +187,9 @@ def _execute(
             save_journal(reader, *sources, None, output)
         raise
     artifact.verified_manifest()
-    approved = record(
-        json.loads(
-            (artifact.directory.parent / "state-check.json").read_bytes()
-        )
-    )
-    subject, contents = register_checkpoint(
-        native,
-        output.parent,
-        _COLLECTION,
-        manifest["workload"].scope,
-        approved,
-        journal,
-        captured,
-    )
+    if observed is None:
+        raise ValueError("The owner did not receive the before-task checkpoint")
+    subject, contents = register_checkpoint(observed, journal, captured)
     exported = save_journal(
         journal_reader(journal.port, journal.read_token),
         journal.capture["backend"]["id"],
@@ -206,8 +212,7 @@ class ApprovedCheck:
     """One approved rule and immutable input bound before Target dispatch."""
 
     rule: dict[str, object]
-    data: object
-    reference: list[str]
+    reference: tuple[str, ...]
 
     def pending(
         self, binary: Path, subject: dict[str, object], actual: str | list[str]
@@ -220,7 +225,11 @@ class ApprovedCheck:
             data={
                 "rule": self.rule,
                 "subject": subject,
-                "reference": {"kind": "Reuse", "data": self.data},
+                "reference": {
+                    "kind": "New",
+                    "texts": list(self.reference),
+                    "source": {"kind": "Attestation"},
+                },
                 "expected_input": None,
                 "confirm_applicability": True,
                 "request_id": str(uuid4()),
@@ -233,9 +242,8 @@ class ApprovedCheck:
         if (
             pending["subject"] != subject
             or pending["rule"] != self.rule
-            or pending["data"] != self.data
             or predicate["actual"] != actual
-            or predicate["evidence"] != self.reference
+            or predicate["evidence"] != list(self.reference)
         ):
             raise ValueError(
                 "The check did not select the approved, observed operands"
@@ -249,7 +257,6 @@ def _approve(
     file: str,
     source: str,
     reference: list[str],
-    slot: str,
 ) -> ApprovedCheck:
     """Freeze the scope, rule revision and independent text before any task."""
     rule = spec(
@@ -265,20 +272,7 @@ def _approve(
         "--private",
         "--allow-attestation",
     )
-    prepared = spec(
-        binary,
-        "import-reference",
-        "-",
-        data={
-            "rule": rule,
-            "scope": source,
-            "texts": reference,
-            "source": {"kind": "Attestation"},
-            "placement": {"kind": "Planned", "slot": slot},
-            "request_id": str(uuid4()),
-        },
-    )
-    return ApprovedCheck(rule, prepared["data"], reference)
+    return ApprovedCheck(rule, tuple(reference))
 
 
 @dataclass(frozen=True)
@@ -322,6 +316,7 @@ def _execute_arms(
     plan_digest: str,
     normal_reference: list[str],
     current_state: list[str],
+    reports: dict[str, dict[str, object]],
     outcomes: dict[str, dict[str, str | None]],
     checks: dict[str, dict[str, object]],
 ) -> None:
@@ -335,7 +330,6 @@ def _execute_arms(
                     "effective-state.mspec",
                     arm.journal.capture["backend"]["id"],
                     current_state,
-                    "before_tasks",
                 ),
                 "behavior": _approve(
                     binary,
@@ -343,7 +337,6 @@ def _execute_arms(
                     "task-behavior.mspec",
                     arm.journal.capture["execution"]["id"],
                     normal_reference,
-                    "task_result",
                 ),
             }
     attempts = []
@@ -362,6 +355,7 @@ def _execute_arms(
                     arm.journal,
                     port,
                     arm.directory / "journal.json",
+                    reports[arm.name],
                 )
                 subjects: dict[
                     str, tuple[dict[str, object], str | list[str]]
@@ -411,7 +405,7 @@ def _execute_arms(
             checks[review.arm.name][review.slot] = result["check_id"]
 
 
-def main() -> None:
+def main() -> int:
     """Keep outcome verification outside the confined application process."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port", type=int)
@@ -424,7 +418,7 @@ def main() -> None:
     if not reference or not all(ref.strip() for ref in reference):
         parser.error("A frozen independent reference is required")
     verify_task(plan)
-    verify_checkpoints(plan)
+    reports = verify_checkpoints(plan)
     if (
         checkpoint(plan, "control").sha256
         == checkpoint(plan, "treatment").sha256
@@ -434,9 +428,9 @@ def main() -> None:
         )
     if not args.output.is_absolute():
         parser.error("The output must be a new absolute directory")
-    args.output.mkdir(mode=0o700)
-    current_state = state_reference(plan)
+    current_state = state_reference(plan, reports)
     journals = comparison_journals()
+    args.output.mkdir(mode=0o700)
     arms = (
         Arm(
             "control",
@@ -466,6 +460,7 @@ def main() -> None:
             digest,
             reference,
             current_state,
+            reports,
             outcomes,
             checks,
         )
@@ -486,8 +481,10 @@ def main() -> None:
                 else verify_outcomes(outcomes),
             },
         )
-    print(f"Development verification: {verify_outcomes(outcomes)}.", flush=True)
+    verdict = verify_outcomes(outcomes)
+    print(f"Development verification: {verdict}.", flush=True)
+    return 0 if verdict == "passed" else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

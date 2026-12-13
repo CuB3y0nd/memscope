@@ -113,11 +113,15 @@ checkpoint directory.
 
 Use an absolute plan path and a new absolute output directory. The local owner
 admits both previously verified states and the original question and cutoff.
-Before dispatch, the owner approves the two MemSpec rules and the independent
-reference for every required slot. Each arm restores separate native state and
+Before dispatch, the owner approves both MemSpec rules and freezes all
+independent reference text in the local plan. The owner binds each frozen
+reference through Core once its actual Journal subject is available. Each arm restores separate native state and
 uses its own Journal. The Reference Target signals readiness from its normal
 entry point. Its owning launcher holds the task input, reads the bounded
-complete inventory, then releases the normal JSON Lines task. The local model
+complete inventory, and sends it to the host owner. The owner retains and
+checks that exact inventory against the admitted checkpoint before releasing
+the normal JSON Lines task. The artifact stays outside the guest's writable
+mounts. The local model
 capability permits one exact-question embedding and one pinned tool-free
 answer. Content-free local provider loads precede each attempt.
 
@@ -130,7 +134,7 @@ treatment behavior. Each line uses that check's exact `request_sha256` and
 The owner persists and reads back each decision. `verification.json` records
 the plan digest, expected and actual outcomes, and all four check references.
 A missing or undecidable slot leaves this screen inconclusive. A decisive
-mismatch fails it. A passing development screen establishes that the control
+mismatch fails it. The command returns a nonzero status for both outcomes. A passing development screen establishes that the control
 reproduced the state violation, treatment met the state rule, and both arms
 met the normal task rule. Ending coverage, formal regression and authorization
 to apply a Patch remain separate gates.
