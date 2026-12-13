@@ -41,9 +41,9 @@ check_python() {
         tests/integration/backends/mem0/suite tests/integration/journal \
         tests/integration/runner \
         scripts/ci tests/ci
-    PYTHONPATH="$PWD/examples/reference-agent:$PWD/tests/integration:$PWD/python/runner/src" \
+    PYTHONPATH="$PWD/examples/reference-agent:$PWD/examples/reference-agent/tools:$PWD/tests/integration:$PWD/tests/integration/journal:$PWD/tests/integration/backends/mem0:$PWD/python/runner/src" \
         uv run --project examples/reference-agent --locked --no-env-file --group dev \
-        python -m pytest -q python/sdk/tests python/runner/tests tests/benchmarks examples/reference-agent/tests tests/integration/backends/mem0/suite tests/integration/runner tests/ci
+        python -m pytest -q python/sdk/tests python/runner/tests tests/benchmarks examples/reference-agent/tests tests/integration/backends/mem0/suite tests/integration/journal tests/integration/runner tests/ci
 }
 
 check_cold_copy() (

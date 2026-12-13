@@ -2,7 +2,8 @@
 
 import json
 from dataclasses import dataclass
-from hashlib import sha256
+from hashlib import md5, sha256
+from typing import cast
 
 from qdrant_client.models import ExtendedPointId, Record
 from replay.memory.native_collections import entity_collection_name
@@ -96,6 +97,41 @@ def points_digest(points: dict[str, Record]) -> str:
     return sha256(encoded).hexdigest()
 
 
+def require_fresh_dense_index(
+    before: Record, after: Record, content: str
+) -> None:
+    """Check the updated Mem0 text metadata and dense-vector refresh.
+
+    A sparse index needs independent encoder verification and is outside this
+    native qualification. The changed dense vector is a storage check, not
+    evidence that ranking or semantic retrieval improved.
+    """
+    payload = record(after.payload)
+    if (
+        payload.get("hash")
+        != md5(content.encode(), usedforsecurity=False).hexdigest()
+        or payload.get("text_lemmatized") != content
+        or len(_dense_vector(before)) != len(_dense_vector(after))
+        or before.vector == after.vector
+    ):
+        raise ValueError(
+            "The native replacement did not refresh its content index"
+        )
+
+
+def _dense_vector(point: Record) -> list[float]:
+    value: object = point.vector
+    if isinstance(value, dict) and set(value) == {""}:
+        value = value[""]
+    if (
+        not isinstance(value, list)
+        or not value
+        or not all(isinstance(component, float) for component in value)
+    ):
+        raise ValueError("The comparison requires a dense-only native point")
+    return cast("list[float]", value)
+
+
 def replace_content(
     store: Memory,
     scope: str,
@@ -120,22 +156,27 @@ def replace_content(
         record(row)["id"]: record(row)
         for row in items(store.history(native_id))
     }
+    _dense_vector(before[native_id])
     store.update(native_id, text=replacement.content)
     after = read_points(store, scope, with_vectors=True)
     if bodies(after) != expected or any(
         point != after[key] for key, point in before.items() if key != native_id
     ):
         raise ValueError("The native replacement changed an unapproved record")
-    for key in set(record(before[native_id].payload)) | set(
-        record(after[native_id].payload)
-    ):
-        if key not in _CONTENT_FIELDS and record(before[native_id].payload).get(
-            key
-        ) != record(after[native_id].payload).get(key):
-            raise ValueError(
-                "The native replacement changed a protected attribute"
-            )
-    if not after[native_id].vector or native.client.collection_exists(entities):
+
+    def protected(point: Record) -> dict[str, object]:
+        return {
+            key: value
+            for key, value in record(point.payload).items()
+            if key not in _CONTENT_FIELDS
+        }
+
+    if protected(before[native_id]) != protected(after[native_id]):
+        raise ValueError("The native replacement changed a protected attribute")
+    require_fresh_dense_index(
+        before[native_id], after[native_id], replacement.content
+    )
+    if native.client.collection_exists(entities):
         raise ValueError(
             "The native replacement has an unqualified index effect"
         )
