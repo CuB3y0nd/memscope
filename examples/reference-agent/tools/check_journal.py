@@ -8,7 +8,7 @@ from journal_evidence import journal_reader, replay_sources
 
 
 def main() -> None:
-    """Require both provisioned sources via the replay's authenticated reader."""
+    """Require the provisioned sources and a healthy Journal data store."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "registration", type=Path, help="Private replay registration."
@@ -36,6 +36,12 @@ def main() -> None:
         != expected
     ):
         parser.exit(1, "Replay Journal source registration does not match.\n")
+    try:
+        healthy = get("health").get("status") == "ok"
+    except OSError, ValueError:
+        healthy = False
+    if not healthy:
+        parser.exit(1, "Replay Journal storage is unavailable.\n")
 
 
 if __name__ == "__main__":

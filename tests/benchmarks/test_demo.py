@@ -274,6 +274,14 @@ failure = os.environ.get("TEST_JOURNAL_FAILURE")
 
 class ReplayJournal(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/v1/health":
+            if failure == "storage":
+                self.send_error(503)
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"status":"ok"}')
+            return
         if self.path != "/v1/settings":
             self.send_error(404)
             return
@@ -395,6 +403,7 @@ def test_replay_does_not_start_target_when_journal_port_is_taken(
             "unauthorized",
             "Could not verify the replay Journal with its read token.",
         ),
+        ("storage", "Replay Journal storage is unavailable."),
     ],
 )
 def test_replay_requires_both_registered_sources_and_read_access(
@@ -404,7 +413,7 @@ def test_replay_requires_both_registered_sources_and_read_access(
     failure: str,
     error: str,
 ) -> None:
-    """Stop before ingestion when the listening Journal cannot prove its identity."""
+    """Stop before ingestion when Journal identity or storage checks fail."""
     monkeypatch.setenv("TEST_JOURNAL_FAILURE", failure)
     monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", "0")
     monkeypatch.setenv("TEST_TARGET_STATUS", "0")
