@@ -92,6 +92,40 @@ PYTHONPATH="$PWD/python/runner/src" uv run --no-project --no-env-file \
 
 The normal benchmark launcher can mount this specific capability read-only and pass it to the ordinary JSON Lines application entry. Compose continues to start the local native services. Use this optional launch path for development runs. Formal comparisons and release Runner admission require freezing the actual runtime and root filesystem with each approved baseline, distinct authority per attempt, and a complete test restoring that baseline. [Run the Reference Target](../examples/reference-agent/README.md#offer-bash-to-the-model)
 
+## Check a normal task after a native edit
+
+Use the two previously verified, sealed task-entry checkpoints from the
+[native state comparison](../tests/integration/backends/mem0/README.md#compare-one-native-content-replacement).
+Freeze the original task question, upstream source locator, independent answer
+reference, admitted history digest and point count before dispatch. The private
+JSON plan uses `question`, `reference` (an array of strings),
+`workload_sha256`, `records`, and `checkpoints`. Each of `control` and
+`treatment` in `checkpoints` provides its verified absolute `directory` and
+manifest `sha256`. Retain the upstream task identity and approval with the plan.
+Keep the plan and all results in the ignored benchmark results directory.
+
+```sh
+./scripts/check journal --restored-regression 11434 PLAN OUTPUT
+```
+
+Use an absolute plan path and a new absolute output directory. The procedure
+starts separate native copies and Journals and runs the normal JSON Lines
+application entry on each. The confined application receives a capability to
+embed only the exact approved question once and to make one pinned tool-free
+answer call. Evaluation references stay outside the application. At startup
+the application qualification checks the restored point count, and before
+assessment the owner verifies the exact request, recall, model context, and
+terminal answer in the correct Journal.
+
+Read each arm's private `check.json` and `journal.json` before submitting
+the independent decisions. Send the control and treatment reviews as two JSON
+lines on stdin, each with its own pending `request_sha256` and explicit
+`decisions` as described in the
+[snapshot procedure](../tests/integration/backends/mem0/README.md).
+The output keeps the exact evidence and both check receipts. A development pair
+checks one approved normal behavior. Recorded answer success does not
+establish ending source coverage or authorize repair application.
+
 ## Check cold native storage
 
 On a Linux Docker host, run the native cold-copy control from the repository root.
