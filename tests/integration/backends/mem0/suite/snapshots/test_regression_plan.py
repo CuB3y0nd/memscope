@@ -42,7 +42,7 @@ def test_requires_same_published_history_and_cutoff(tmp_path: Path) -> None:
             }
         )
     )
-    plan = {
+    plan: dict[str, object] = {
         "admitted_input": str(workload),
         "dataset_file": str(dataset),
         "dataset_sha256": raw_digest,
