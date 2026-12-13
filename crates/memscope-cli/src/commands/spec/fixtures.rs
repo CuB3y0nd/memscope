@@ -1,8 +1,7 @@
 //! Exercise compiled rule behavior on frozen, local evidence fixtures.
 
 use std::error::Error;
-use std::fs::{self, File};
-use std::io::{self, Read};
+use std::fs;
 use std::path::Path;
 
 use memscope_protocol::{CheckOutcome, Observation};
@@ -10,10 +9,7 @@ use memscope_spec::{SatisfactionJudgment, TextSlots, compile_source};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{has_source_extension, read_source};
-
-/// Maximum JSON size of this local fixture reader, including observations and decisions.
-const MAX_FIXTURE_BYTES: u64 = 256 * 1024;
+use super::{has_source_extension, read_json, read_source};
 
 /// One selected declaration and the independent data supplied by the operator.
 #[derive(Deserialize)]
@@ -71,7 +67,7 @@ pub(in crate::commands) fn run(file: &Path, fixtures: &Path) -> Result<(), Box<d
         return Err("expected one regular .mspec file".into());
     }
     let source = read_source(file)?;
-    let fixture = read_fixture(fixtures)?;
+    let fixture: Fixture = read_json(fixtures)?;
     let rule = compile_source(&source)?
         .into_iter()
         .find(|rule| rule.name() == fixture.rule)
@@ -132,26 +128,4 @@ pub(in crate::commands) fn run(file: &Path, fixtures: &Path) -> Result<(), Box<d
         return Err("rule outcome differs from the independent fixture expectation".into());
     }
     Ok(())
-}
-
-/// Read a single bounded fixture. A dash consumes the isolated caller's stdin.
-fn read_fixture(path: &Path) -> Result<Fixture, Box<dyn Error>> {
-    let mut data = Vec::new();
-    if path == Path::new("-") {
-        io::stdin()
-            .lock()
-            .take(MAX_FIXTURE_BYTES + 1)
-            .read_to_end(&mut data)?;
-    } else {
-        if !fs::symlink_metadata(path)?.is_file() {
-            return Err("expected one regular fixture file".into());
-        }
-        File::open(path)?
-            .take(MAX_FIXTURE_BYTES + 1)
-            .read_to_end(&mut data)?;
-    }
-    if data.len() as u64 > MAX_FIXTURE_BYTES {
-        return Err("fixture exceeds 256 KiB".into());
-    }
-    Ok(serde_json::from_slice(&data)?)
 }

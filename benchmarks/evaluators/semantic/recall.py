@@ -2,43 +2,25 @@
 
 import argparse
 import json
+import os
+import re
 import subprocess
-from dataclasses import dataclass
 from pathlib import Path
 
-from benchmarks.evaluators.coverage import has_capture_gap
 from benchmarks.evaluators.semantic.input import load_claim
 from benchmarks.evaluators.semantic.mspec import (
-    RetrievalSubject,
     candidate_result,
     prepare_check,
 )
-from benchmarks.evaluators.semantic.ollama import METHOD_VERSION, OllamaReview
+from benchmarks.evaluators.semantic.ollama import OllamaReview
+from benchmarks.evaluators.semantic.projection import project_recall
+from benchmarks.evaluators.semantic.prompt import METHOD_VERSION
 from benchmarks.evaluators.semantic.review import (
-    EvidenceSlot,
-    Projection,
+    check_witnesses,
 )
+from benchmarks.evaluators.semantic.terra import TerraReview
 from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.preparation.manifest import load_manifest
-
-
-@dataclass(frozen=True)
-class ReplayEvidence:
-    """One checked recall and surrounding observed evidence at its Journal cut."""
-
-    retrieval: RetrievalSubject | None
-    writes: Projection
-    recall: Projection
-    model_memory: Projection
-
-
-def _position(value: object) -> int:
-    """Validate a decimal Journal position without floating-point conversion."""
-    raw = text(value)
-    position = int(raw)
-    if not 0 <= position < 2**63 or str(position) != raw:
-        raise ValueError("Invalid Journal position")
-    return position
 
 
 def _read(path: Path) -> dict[str, object]:
@@ -46,205 +28,149 @@ def _read(path: Path) -> dict[str, object]:
     return record(json.loads(path.read_text(encoding="utf-8")))
 
 
-def _bound_events(
-    trace: dict[str, object], journal: dict[str, object]
-) -> tuple[dict[str, object], tuple[dict[str, object], ...]]:
-    """Check the actual run, source registration and fixed collection boundary."""
-    run = record(journal["run"])
-    if (run["run_id"], run["source_id"], run["session_id"]) != (
-        trace["run_id"],
-        trace["execution_source_id"],
-        trace["session_id"],
-    ) or record(run["coverage"])["through"] != journal["through"]:
-        raise ValueError(
-            "Replay and Journal do not identify the same run and position"
+def _review(
+    args: argparse.Namespace,
+    criterion: str,
+    actual: tuple[str, ...],
+    evidence: tuple[str, ...],
+) -> tuple[object, dict[str, object]]:
+    """Use Terra by default, or a deliberately selected verified local model."""
+    if args.local_model is None:
+        return TerraReview.approved(args.approve_egress).decide(
+            criterion, actual, evidence
         )
-    through = _position(journal["through"])
-    rows = tuple(map(record, items(journal["events"])))
-    positions = [_position(row["position"]) for row in rows]
-    if len(set(positions)) != len(positions) or any(
-        p > through for p in positions
-    ):
-        raise ValueError(
-            "Journal evidence is duplicated or beyond the selected position"
-        )
-    return run, rows
+    local = OllamaReview(args.local_model, args.local_digest, args.port)
+    local.verify_model()
+    response = local.decide(criterion, actual, evidence)
+    local.verify_model()
+    return response, {
+        "method": "ollama_entailment",
+        "model": args.local_model,
+        "model_digest": args.local_digest,
+    }
 
 
-def _backend_evidence(
-    trace: dict[str, object],
-    journal: dict[str, object],
-    run: dict[str, object],
-    rows: tuple[dict[str, object], ...],
-) -> tuple[RetrievalSubject | None, Projection, Projection]:
-    """Project prior observed writes and exactly one captured native search."""
-    backend = text(trace["backend_source_id"])
-    searches = record(run["recalls"])
-    projected = tuple(map(record, items(searches["searches"])))
-    recall_rows = []
-    for row in rows:
-        event = record(row["observation"])
-        if (
-            row["source_id"] == backend
-            and event.get("run_id") == run["run_id"]
-            and event.get("session_id") == run["session_id"]
-            and record(event["payload"])["kind"] == "retrieval"
-        ):
-            recall_rows.append((row, event))
-    if len(recall_rows) != 1 or len(projected) != 1 or searches["truncated"]:
-        return (
-            None,
-            Projection("writes", (), False),
-            Projection("recall", (), False),
-        )
-    raw, event = recall_rows[0]
-    summary = projected[0]
-    if (
-        summary["source_id"] != backend
-        or summary["event_id"] != event["event_id"]
-        or summary["event_id"] != trace["retrieval_event_id"]
-        or not event.get("operation_id")
-    ):
-        raise ValueError("Native search and Journal projection disagree")
-    raw_hits = tuple(map(record, items(record(event["payload"])["hits"])))
-    view_hits = tuple(map(record, items(summary["hits"])))
-    raw_slots = [(hit["native_id"], hit["text"]) for hit in raw_hits]
-    if raw_slots != [(hit["native_id"], hit["text"]) for hit in view_hits]:
+def _review_prepared(args: argparse.Namespace) -> dict[str, object]:
+    """Produce a candidate for the Core-selected request and its exact slots."""
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
         raise ValueError(
-            "Native search slots differ from the Journal projection"
+            "Set DATABASE_URL to the owning Journal for the selected check"
         )
-    recall_slots = tuple(
-        EvidenceSlot(backend, text(event["event_id"]), index, text(hit["text"]))
-        for index, hit in enumerate(raw_hits)
+    prepared = subprocess.run(
+        [
+            str(args.memscope.resolve()),
+            "spec",
+            "prepare-check",
+            "--check-id",
+            args.check_id,
+        ],
+        env={"DATABASE_URL": database_url},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=15,
     )
-    profile = record(trace["backend_profile"])
-    # This adapter records the whole returned list or a gap. Open-source
-    # coverage is not interpreted as a complete backend or task history.
-    complete = (
-        profile["adapter"] == "mem0"
-        and "recall" in items(profile["observations"])
-        and trace["journal_delivery_confirmed"] is True
-        and not has_capture_gap(
-            journal, backend, text(run["session_id"]), run=text(run["run_id"])
+    if prepared.returncode != 0:
+        raise ValueError(
+            "Core could not refresh the selected check and its approval"
         )
-    )
+    pending = record(json.loads(prepared.stdout))
+    check_id = text(pending["check_id"])
+    if check_id != args.check_id:
+        raise ValueError("Core returned a different selected check")
+    result: dict[str, object] = {"check_id": check_id, "candidate": None}
+    if pending["request"] is None:
+        return result
+    digest = text(pending["request_sha256"])
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("Invalid prepared request fingerprint")
+    query = record(pending["request"])
+    actual = tuple(map(text, items(query["actual"])))
+    evidence = tuple(map(text, items(query["evidence"])))
+    response, method = _review(args, text(query["criterion"]), actual, evidence)
+    verdict, positions = check_witnesses(response, len(actual))
+    return {
+        **result,
+        "method_version": METHOD_VERSION,
+        **method,
+        "request_sha256": digest,
+        "candidate": {"verdict": verdict, "witness_slots": positions},
+    }
 
-    recall_at = _position(raw["position"])
-    sessions = record(record(trace["workload"])["sessions"])
-    writes = []
-    for row in sorted(rows, key=lambda row: _position(row["position"])):
-        if (
-            row["source_id"] != backend
-            or _position(row["position"]) >= recall_at
+
+def _review_replay(args: argparse.Namespace) -> dict[str, object]:
+    """Evaluate one held, approved HaluMem claim against the archived replay."""
+    trace, journal = (_read(path) for path in (args.trace, args.journal))
+    manifest = load_manifest(args.manifest)
+    workload = record(trace["workload"])
+    if trace["task_id"] != workload["task_id"]:
+        raise ValueError(
+            "Trusted provenance does not identify the replayed task"
+        )
+    claim = load_claim(manifest, args.dataset, workload, args.claim)
+    if args.local_model is not None:
+        profile = record(record(trace["runtime"])["profile"])
+        target_models = (
+            record(profile["answer"]),
+            record(profile["extraction"]),
+        )
+        if any(
+            args.local_model == model["tag"]
+            or args.local_digest == model["digest"]
+            for model in target_models
         ):
-            continue
-        observation = record(row["observation"])
-        if observation.get("session_id") not in sessions:
-            continue
-        payload = record(observation["payload"])
-        if (
-            payload["kind"] == "mutation"
-            and payload["change"] == "write"
-            and isinstance(body := payload.get("text"), str)
-            and row.get("observed_version_id")
-        ):
-            writes.append(
-                EvidenceSlot(backend, text(observation["event_id"]), 0, body)
+            raise ValueError("Select an independent local evaluator model")
+    observed = project_recall(trace, journal)
+    check = prepare_check(
+        args.memscope,
+        args.spec,
+        args.rule,
+        observed.retrieval,
+        claim.text,
+        tuple(slot.text for slot in observed.recall.slots),
+    )
+    candidate = None
+    if (request := check.request) is not None:
+        response, method = _review(
+            args, request.criterion, request.actual, request.evidence
+        )
+        candidate = {
+            **method,
+            "method_version": METHOD_VERSION,
+            **candidate_result(
+                request,
+                response,
+                tuple(slot.reference() for slot in observed.recall.slots),
+            ),
+        }
+    return {
+        "source_task": claim.source_task,
+        "independent_input": {
+            "dataset_sha256": manifest.dataset.digest,
+            "dataset_revision": manifest.dataset.revision,
+            "split": manifest.split,
+            "path": claim.source_pointer,
+        },
+        "through": journal["through"],
+        "check": check.result,
+        "candidate": candidate,
+        "observed_evidence": {
+            projection.kind: {
+                "complete": projection.complete,
+                "slots": [slot.reference() for slot in projection.slots],
+            }
+            for projection in (
+                observed.writes,
+                observed.recall,
+                observed.model_memory,
             )
-    # Prior observed writes are useful witnesses, but do not establish a
-    # complete before-state or current native liveness.
-    return (
-        RetrievalSubject(backend, event, complete),
-        Projection("writes", tuple(writes), False),
-        Projection("recall", recall_slots, complete),
-    )
+        },
+    }
 
 
-def _model_memory(
-    trace: dict[str, object],
-    journal: dict[str, object],
-    run: dict[str, object],
-    rows: tuple[dict[str, object], ...],
-) -> Projection:
-    """Verify the recorded context and expose its actual memory fragments."""
-    projected = tuple(map(record, items(run["contexts"])))
-    if len(projected) != 1 or run["contexts_truncated"]:
-        return Projection("model_memory", (), False)
-    context = projected[0]
-    observed = []
-    for row in rows:
-        event = record(row["observation"])
-        payload = record(event["payload"])
-        if (
-            row["source_id"] == run["source_id"]
-            and event.get("run_id") == run["run_id"]
-            and event.get("session_id") == run["session_id"]
-            and payload["kind"] == "context_use"
-        ):
-            observed.append((event["event_id"], payload))
-    if len(observed) != 1:
-        return Projection("model_memory", (), False)
-    event_id, actual = observed[0]
-    if (event_id, actual["invocation_id"]) != (
-        context["event_id"],
-        context["invocation_id"],
-    ):
-        raise ValueError("Model invocation and Journal projection disagree")
-    if actual["mapping_coverage"] != context["mapping_coverage"]:
-        raise ValueError("Model memory mapping differs from the observed event")
-    visible = [
-        record(fragment)["injected"] for fragment in items(context["memories"])
-    ]
-    if visible != [
-        record(fragment)["injected"] for fragment in items(actual["memories"])
-    ]:
-        raise ValueError(
-            "Observed context fragments differ from the Journal projection"
-        )
-    slots = []
-    for index, fragment in enumerate(map(record, visible)):
-        if fragment["status"] == "available":
-            slots.append(
-                EvidenceSlot(
-                    text(run["source_id"]),
-                    text(context["event_id"]),
-                    index,
-                    text(fragment["text"]),
-                )
-            )
-    recorded_requests = tuple(
-        map(record, items(trace.get("model_requests", [])))
-    )
-    complete = (
-        context["mapping_coverage"] == "complete"
-        and len(slots) == len(visible)
-        and len(recorded_requests) == 1
-        and recorded_requests[0].get("context_event_id") == context["event_id"]
-        and trace["journal_delivery_confirmed"] is True
-        and not has_capture_gap(
-            journal,
-            text(run["source_id"]),
-            text(run["session_id"]),
-            run=text(run["run_id"]),
-        )
-    )
-    return Projection("model_memory", tuple(slots), complete)
-
-
-def project_recall(
-    trace: dict[str, object], journal: dict[str, object]
-) -> ReplayEvidence:
-    """Resolve the actual Retrieval subject and its surrounding evidence."""
-    run, rows = _bound_events(trace, journal)
-    subject, writes, recall = _backend_evidence(trace, journal, run, rows)
-    return ReplayEvidence(
-        subject, writes, recall, _model_memory(trace, journal, run, rows)
-    )
-
-
-def main() -> None:
-    """Evaluate one held, approved HaluMem answer-evidence claim locally."""
-    parser = argparse.ArgumentParser(description=__doc__)
+def _replay_arguments(parser: argparse.ArgumentParser) -> None:
+    """Declare the offline archive and original independent material."""
     parser.add_argument("trace", type=Path)
     parser.add_argument("journal", type=Path)
     parser.add_argument(
@@ -264,94 +190,51 @@ def main() -> None:
         required=True,
         help="Approved zero-based answer-evidence position.",
     )
-    parser.add_argument(
-        "--model", required=True, help="Installed local Ollama model tag."
+
+
+def main() -> None:
+    """Review one approved recall obligation without publishing a result."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    subcommands = parser.add_subparsers(dest="mode", required=True)
+    prepared = subcommands.add_parser(
+        "prepared", help="Review a Core selection."
     )
-    parser.add_argument(
-        "--digest",
-        required=True,
-        help="Exact digest reported by the local Ollama model list.",
+    prepared.add_argument("check_id")
+    prepared.add_argument(
+        "--memscope", type=Path, default=Path("target/debug/memscope")
     )
-    parser.add_argument("--port", type=int, default=11434)
+    replay = subcommands.add_parser(
+        "replay", help="Review an archived HaluMem replay."
+    )
+    _replay_arguments(replay)
+    for command in (prepared, replay):
+        provider = command.add_mutually_exclusive_group()
+        provider.add_argument(
+            "--approve-egress",
+            action="store_true",
+            help="Authorize sending the selected text to Terra.",
+        )
+        provider.add_argument(
+            "--local-model", help="Select a local Ollama comparison explicitly."
+        )
+        command.add_argument(
+            "--local-digest", help="Digest of the selected local model."
+        )
+        command.add_argument("--port", type=int, default=11434)
     args = parser.parse_args()
+    if (args.local_model is None) != (args.local_digest is None):
+        parser.error(
+            "A local review requires both --local-model and --local-digest"
+        )
+    if not 1 <= args.port <= 65535:
+        parser.error("Invalid local evaluator port")
     try:
-        trace, journal = (_read(path) for path in (args.trace, args.journal))
-        manifest = load_manifest(args.manifest)
-        workload = record(trace["workload"])
-        if trace["task_id"] != workload["task_id"]:
-            raise ValueError(
-                "Trusted provenance does not identify the replayed task"
-            )
-        claim = load_claim(manifest, args.dataset, workload, args.claim)
-        profile = record(record(trace["runtime"])["profile"])
-        target_models = (
-            record(profile["answer"]),
-            record(profile["extraction"]),
+        result = (
+            _review_prepared(args)
+            if args.mode == "prepared"
+            else _review_replay(args)
         )
-        if any(
-            args.model == model["tag"] or args.digest == model["digest"]
-            for model in target_models
-        ):
-            raise ValueError("Select an independent local evaluator model")
-        if not 1 <= args.port <= 65535:
-            raise ValueError("Invalid local evaluator port")
-        observed = project_recall(trace, journal)
-        check = prepare_check(
-            args.memscope,
-            args.spec,
-            args.rule,
-            observed.retrieval,
-            claim.text,
-            tuple(slot.text for slot in observed.recall.slots),
-        )
-        candidate = None
-        if (request := check.request) is not None:
-            provider = OllamaReview(args.model, args.digest, args.port)
-            provider.verify_model()
-            response = provider.decide(
-                request.criterion, request.actual, request.evidence
-            )
-            provider.verify_model()
-            candidate = candidate_result(
-                request,
-                response,
-                tuple(slot.reference() for slot in observed.recall.slots),
-            )
-        print(
-            json.dumps(
-                {
-                    "method": "ollama_entailment",
-                    "method_version": METHOD_VERSION,
-                    "model": args.model,
-                    "model_digest": args.digest,
-                    "source_task": claim.source_task,
-                    "independent_input": {
-                        "dataset_sha256": manifest.dataset.digest,
-                        "dataset_revision": manifest.dataset.revision,
-                        "split": manifest.split,
-                        "path": claim.source_pointer,
-                    },
-                    "through": journal["through"],
-                    "check": check.result,
-                    "candidate": candidate,
-                    "observed_evidence": {
-                        projection.kind: {
-                            "complete": projection.complete,
-                            "slots": [
-                                slot.reference() for slot in projection.slots
-                            ],
-                        }
-                        for projection in (
-                            observed.writes,
-                            observed.recall,
-                            observed.model_memory,
-                        )
-                    },
-                },
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     except (KeyError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"Private semantic review failed: {error}\n")
 

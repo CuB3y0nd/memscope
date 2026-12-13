@@ -208,4 +208,34 @@ memscope spec revoke --rule-id "$rule_id"
 
 Approval returns the binding ID as a JSON string. Evaluation stores one immutable result for that approval and actual subject. The same selection and position return the same result. A different position cannot replace it. Revocation prevents further evaluations with that approval and preserves results under the existing Journal read grant.
 
-The result records the approval, event reference, observed termination and evaluated requirement values. A false requirement gives a violation. A required sequence can be unknown if that field was unavailable. A missing event at the specified position cannot become a check subject. The local release slice supports deterministic conditions on the recorded terminal outcome and producer sequence. It leaves external text, historical authority, semantic predicates, Continuous admission, and planned experiment obligations to their own acceptance. Completion proves task termination only. It supplies no evidence of answer correctness, memory fault, capture closure, or repair authorization.
+The result records the approval, event reference, observed termination and evaluated requirement values. A false requirement gives a violation. A required sequence can be unknown if that field was unavailable. A missing event at the specified position cannot become a check subject. This path supports deterministic conditions on the recorded terminal outcome and producer sequence. Completion proves task termination only. It supplies no evidence of answer correctness, memory fault, capture closure, or repair authorization.
+
+## Run a private Selected recall check
+
+Use the owner DSN to approve a Retrieval rule for the registered Backend Adapter. Approve the independent input separately. The input JSON has `parameter`, the exact `texts` array, and `provenance` with `source`, `location`, and the source artifact's lowercase `sha256`. The owner verifies the original text and where it came from before approval. An empty array is an explicit approval of an empty collection.
+
+```sh
+memscope spec approve benchmarks/rules/recall-sufficiency.mspec \
+  --rule recall_sufficiency --source "$backend_source" --basis "$approval_basis"
+memscope spec approve-input "$independent_input_json" --rule-id "$rule_id"
+umask 077
+memscope spec select-recall --rule-id "$rule_id" --source "$backend_source" \
+  --event "$recall_event" --through "$journal_position" --input-id "$input_id" \
+  --basis "$applicability_basis" --coverage-basis "$coverage_basis" \
+  > "$private_request_json"
+```
+
+Use the returned JSON IDs in subsequent commands. The selection pins the actual event, Journal position, and any approved input and reviewed applicability. Omit `--input-id` and `--basis` together when independent input is unavailable. Supply `--coverage-basis` only when independent evidence establishes that the complete native response was captured. The MSL evaluator can store an inconclusive result without sending text to a reviewer. This preview admits one semantic predicate over the original recall slots per Selected check.
+
+Keep the prepared file and its text within the evaluator environment. For the pinned public study, the evaluator can request a candidate after explicit egress approval and with its own API key. It refreshes the request through `memscope spec prepare-check` using the owner's Journal connection. Only the freshly resolved predicate and its text arguments are sent to the provider.
+
+```sh
+uv run --no-project --no-env-file python -m benchmarks.evaluators.semantic.recall prepared \
+  "$check_id" --approve-egress > "$private_candidate_json"
+memscope spec verify-check "$verified_judgment_json" --check-id "$check_id"
+memscope spec read-check --check-id "$check_id"
+```
+
+Have the owner review the exact criterion, approved fact, and recall slots independently. The owner writes the verified judgment JSON with `request_sha256` from the prepared request, `holds` as true, false, or null, `witnesses` as zero-based actual slot indices, and `basis` explaining the decision. Positive judgments over a nonempty response require actual witness slots. Use an empty witness array for a negative or unresolved judgment, or a complete empty response. Core rechecks active approval, retained evidence, the request fingerprint, and the witness indices before evaluating and storing the result. Retrying the same review returns its original result. Keep the request, candidate, and verified files in the private evaluator directory.
+
+The private result uses the same check identity and outcome types as a task check. Its input and reviewed judgment stay within the owner's database access. Ordinary Workspace and MCP reads have no access to this result. Historical permission evidence, registered semantic methods and automatic investigation budgets have their own acceptance.

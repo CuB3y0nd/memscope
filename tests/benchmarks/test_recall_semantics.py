@@ -2,7 +2,7 @@
 
 import pytest
 
-from benchmarks.evaluators.semantic.recall import project_recall
+from benchmarks.evaluators.semantic.projection import project_recall
 from benchmarks.evaluators.semantic.review import check_witnesses
 from benchmarks.inputs.json_fields import items, record
 

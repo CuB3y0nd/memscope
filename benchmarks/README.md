@@ -148,14 +148,19 @@ target/debug/memscope spec check benchmarks/rules/recall-sufficiency.mspec
 target/debug/memscope spec fmt --check benchmarks/rules/recall-sufficiency.mspec
 ```
 
-Run the check after collecting the trusted trace and Journal export.
+Run the check after collecting the trusted trace and Journal export. Use a separate evaluator API key in `OPENAI_API_KEY` and approve sending the selected public benchmark evidence to OpenAI for this invocation. Store the report privately.
 
 ```sh
-uv run --no-project --no-env-file python -m benchmarks.evaluators.semantic.recall   "$trace_json" "$journal_json"   --manifest benchmarks/manifests/dev-halumem.json   --dataset benchmarks/data/HaluMem-Medium.jsonl   --claim 0 --model gemma4:e4b-it-qat --digest "$installed_model_digest"   > "$private_report_json"
+umask 077
+uv run --no-project --no-env-file python -m benchmarks.evaluators.semantic.recall replay \
+  "$trace_json" "$journal_json" \
+  --manifest benchmarks/manifests/dev-halumem.json \
+  --dataset benchmarks/data/HaluMem-Medium.jsonl \
+  --claim 0 --approve-egress > "$private_report_json"
 ```
 
-The launcher invokes `memscope spec test` in a private subprocess. The compiled rule selects the predicate, its exact criterion, and the authorized actual and independent text arguments. The launcher uses a single model call if that complete predicate still needs evaluation. Missing input, incomplete recall, or a decisive rule branch can leave no request to dispatch.
+The replay launcher invokes `memscope spec test` in a private subprocess. The compiled rule selects the predicate, its criterion, and its actual and independent text arguments. Missing input, incomplete recall, or a decisive rule branch can leave no request. Use `memscope spec select-recall` for a stored check on an initialized Journal, then pass the check ID to `prepared` to review the request resolved by Core. [Run a private Selected recall check](../docs/memspec.md#run-a-private-selected-recall-check)
 
-Use a trusted local Ollama listener with cloud disabled. The evaluator verifies the installed digest and rejects the Target's model identity. The worker receives the criterion and its text arguments. The report preserves the rule digest, exact subject and Journal cut, original independent input provenance, surrounding observation scopes, and candidate witness slots. Keep this report out of Git.
+The default semantic model is GPT-6.1 Terra with low reasoning and standard service. A complete request sends the criterion and selected text to the fixed OpenAI API host. It checks input tokens before one generation, allows up to 4,096 input and 512 output tokens including reasoning, and records returned model and token usage with the candidate. It has a per-request socket timeout and no automatic retries. Use `--local-model` and `--local-digest` for an explicit local comparison on an Ollama listener with cloud disabled. For a `replay`, the local model must differ from the Target's models. For a `prepared` request, confirm the same independence when approving the comparison.
 
-A model candidate remains separate from the language outcome. The evaluator can consume a verified judgment in an offline fixture. Live candidates need the Core method registration, approval, and evidence checks before they can determine a stored Check Result. Prior recorded writes can support investigation without proving native liveness or complete before-state. [MemSpec fixtures](../docs/memspec.md#evaluate-a-frozen-retrieval) · [Benchmark evidence policy](../docs/benchmark-evaluation.md)
+The replay report keeps the rule digest, exact subject and Journal cut, original independent input provenance, surrounding evidence scopes, and candidate witness slots. A model candidate needs an independent decision before it can determine a stored Check Result. Keep both files inside the evaluator environment. Prior recorded writes can support investigation within the scope of their capture. [MemSpec fixtures](../docs/memspec.md#evaluate-a-frozen-retrieval) · [Benchmark evidence policy](../docs/benchmark-evaluation.md)

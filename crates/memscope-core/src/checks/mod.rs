@@ -1,8 +1,14 @@
 //! Independently approved local rules and immutable Selected check results.
 
 mod administration;
+mod recall;
+mod records;
 
 pub use administration::{RuleAdministration, RuleError};
+pub use records::{
+    InputApproval, InputProvenance, PreparedRecall, PrivateCheckResult, RecallCheckDetails,
+    RecallInputBinding, RecallSelection, VerifiedJudgment,
+};
 
 use memscope_protocol::CheckResult;
 use sqlx::types::Json;
@@ -24,7 +30,7 @@ impl Journal {
         let Json(result) = sqlx::query_scalar::<_, Json<CheckResult>>(
             "SELECT sc.result FROM selected_checks sc
               JOIN journal_sources source USING (source_id)
-             WHERE sc.check_id = $1 AND source.kind = 'execution'",
+             WHERE sc.check_id = $1 AND sc.private_selection IS NULL AND source.kind = 'execution'",
         )
         .bind(check_id)
         .fetch_optional(&self.pool)

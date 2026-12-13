@@ -6,7 +6,7 @@ mod evidence;
 mod inspection;
 mod observation;
 
-pub use check::{CheckOutcome, CheckResult};
+pub use check::{CheckOutcome, CheckResult, TaskResultDetails};
 pub use coverage::{CaptureCoverage, CaptureCoverageQuery, CaptureCoverageStatus};
 pub use coverage::{CaptureGap, CaptureGapReason, ProducerSequence, RecordedCaptureGap};
 pub use coverage::{RecordedRunGap, RunCaptureCoverage, RunGapReport, RunSourceCoverage};
