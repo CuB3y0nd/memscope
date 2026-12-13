@@ -1,4 +1,4 @@
-# MemSpec v0.5
+# MemSpec v0.1
 
 Use MemSpec (Memory Specification Language, or MSL) to express what an observed memory operation, state, or task must satisfy. This reference covers local checks on a single `.mspec` file and the evidence required to use its rules in Core.
 

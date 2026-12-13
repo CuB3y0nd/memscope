@@ -7,7 +7,8 @@ from benchmarks.inputs.json_fields import items, record, text
 MAX_INPUT_BYTES = 6 * 1024
 MAX_RESPONSE_BYTES = 64 * 1024
 MAX_EVIDENCE_SLOTS = 40
-METHOD_VERSION = 4
+# Keep the initial method version through the first release.
+METHOD_VERSION = 1
 SCHEMA = {
     "type": "object",
     "properties": {

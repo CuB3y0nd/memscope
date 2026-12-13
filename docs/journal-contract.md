@@ -1,6 +1,6 @@
 # Local Journal API preview
 
-Use this reference to run and inspect the development build. Its HTTP API uses `/v1` and each ingest batch declares `schema_version: 1`. If the stored event shape changes, recreate disposable development data and capture it again or explicitly reimport compatible evidence. PostgreSQL migration numbers track storage independently. The first release freezes the public contract. For the current MemSpec layout, start a fresh disposable preview database and replay its trusted observations. Preserve retained evidence separately before any storage upgrade. [Shared contract ADR](adr/0004-share-core-across-transports.md)
+Use this reference to run and inspect the development build. Its HTTP API uses `/v1` and each ingest batch declares `schema_version: 1`. After an incompatible development change, start a fresh disposable database and replay its trusted observations. Preserve retained evidence separately with its matching code revision. [Shared contract ADR](adr/0004-share-core-across-transports.md)
 
 Replay disposable datasets captured with a business-time `basis` that has no
 `fields` mapping. The original events need exact input field positions under

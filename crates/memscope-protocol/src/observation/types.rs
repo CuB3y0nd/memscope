@@ -8,7 +8,8 @@ use super::TaskOutcome;
 use ObservationField::{Collection, Value};
 
 /// Revision of the static domain types, independent of the event wire schema.
-/// Increment for changes to event names, field types, or enum members.
+/// Keep the initial revision through the first release. After release,
+/// increment for changes to event names, field types, or enum members.
 pub const OBSERVATION_TYPES_VERSION: u32 = 1;
 
 /// Event kinds that narrow an envelope to a particular payload.

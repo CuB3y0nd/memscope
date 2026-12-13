@@ -25,6 +25,16 @@ pub struct CompileEnvironment {
     pub primitives: u32,
 }
 
+impl CompileEnvironment {
+    /// The single compiler contract supported by this build. Keep its initial
+    /// versions until the first release and update the definitions in place.
+    const CURRENT: Self = Self {
+        language: "0.1",
+        observation_types: memscope_protocol::OBSERVATION_TYPES_VERSION,
+        primitives: 1,
+    };
+}
+
 /// One statically checked declaration. Its identity within the file is a name,
 /// not an approved binding. Core must authorize the actual subject separately.
 #[derive(Debug)]

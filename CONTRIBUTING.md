@@ -28,6 +28,8 @@ Group source files by the responsibility they implement. Keep entry points focus
 
 Keep integration-specific knowledge in the integration that verifies it. Dependency locks pin a reproducible build. The adapter owns the versions and capabilities backed by its tests. An upgrade rechecks those capabilities at the native boundary. Name limits for what they measure and test what happens when they are reached. Use a shared abstraction when its callers rely on the same behavior.
 
+Keep MemScope-owned package and contract identifiers at their initial versions until the first release. Change the current schema and its consumers together and recreate disposable development databases when needed. Add compatibility handling only for published contracts. [Development version policy](docs/adr/0004-share-core-across-transports.md)
+
 Review a change by tracing one real request from its entry to its result and evidence. Check that authorization, side effects, and failure behavior are visible at their owning boundaries. Adding a backend should primarily change its adapter and qualification tests. Extend shared contracts when the new behavior has meaning beyond one integration.
 
 Place tests of public Rust behavior in the owning crate's `tests/` directory. Keep tests of private invariants beside their implementation. In Python and Web suites, group cases by the behavior they exercise. Share fixture and environment setup when multiple suites use it and keep each case's expected behavior visible in its assertions.
