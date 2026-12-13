@@ -4,9 +4,9 @@ use memscope_protocol::{CheckOutcome, EventRef, Observation, ObservationEvent, T
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use super::semantic::recall_texts;
+use super::semantic::maps_recall_text;
 use super::{
-    Binary, Collection, CompiledRule, Node, SatisfactionJudgment, SatisfactionRequest, Value,
+    Binary, Collection, CompiledRule, Node, SemanticJudgment, SemanticRequest, SemanticText, Value,
 };
 
 /// Shared across one local evaluation, including nested projections.
@@ -35,6 +35,8 @@ pub enum EvaluationStep {
     SkippedOperand(usize),
     /// No steps remained to evaluate the demanded expression or next slot.
     BudgetExhausted,
+    /// This predicate was outside the admitted independent review batch.
+    UnreviewedPredicate,
 }
 
 /// The outcome and subject reference for this pure evaluation.
@@ -56,7 +58,7 @@ pub struct Evaluation {
     /// Decisions in evaluation order. A skipped expression has no result.
     pub steps: Vec<EvaluationStep>,
     /// Complete semantic requests for which no independent judgment was supplied.
-    pub semantic_requests: Vec<SatisfactionRequest>,
+    pub semantic_requests: Vec<SemanticRequest>,
 }
 
 /// A mismatch between the observation and the selected rule.
@@ -80,6 +82,24 @@ pub struct TextSlots<'a> {
     pub complete: bool,
 }
 
+/// Authorized inputs for one pure evaluation over the original observation.
+#[derive(Default)]
+pub struct EvaluationContext<'a> {
+    /// Registered source and its actual subject. An unavailable subject is unknown.
+    pub subject: Option<(&'a str, &'a Observation)>,
+    /// Independently approved reference bound to this exact subject.
+    pub reference: Option<TextSlots<'a>>,
+    /// Independently established coverage of the entire native recall response.
+    pub recall_complete: bool,
+    /// The host verified a nontrivial fact supply obligation for the reference.
+    /// Only then can a complete empty actual premise decide absence locally.
+    pub fact_supply_verified: bool,
+    /// End a fixed review batch with unknown for any unadmitted predicate.
+    pub frozen_requests: bool,
+    /// Independently verified judgments for this rule, subject and reference.
+    pub judgments: &'a [SemanticJudgment],
+}
+
 impl CompiledRule {
     /// Conservative static warning about the standalone evaluator. This never
     /// implies that Core has granted access or can satisfy the dependency.
@@ -100,67 +120,16 @@ impl CompiledRule {
             })
     }
 
-    /// Evaluate the rule against one selected, authorized task result.
+    /// Apply the same rule evaluator to a frozen, authorized observation.
     ///
-    /// Supply the registered source ID and observation from the same authorized
-    /// Journal row, at the binding's knowledge boundary. The evidence reference
-    /// uses that source and the observation's own source-local event ID. Pass
-    /// `None` when the selected event is unavailable to obtain an inconclusive
-    /// evaluation.
-    /// This method does not read the Journal or interact with the Target.
+    /// A complete semantic predicate without a verified judgment becomes a
+    /// pending request. Incomplete evidence remains unknown. The evaluator
+    /// never reads the Journal, Target, or a model.
     ///
     /// # Errors
-    ///
-    /// Rejects incompatible subjects and reports a capability gap for checks
-    /// that require a resolver. Static acceptance cannot supply missing evidence.
-    /// Supply only independently authorized text slots. Missing input is
-    /// unknown, including when a parameter was declared but not supplied.
-    pub fn evaluate(
-        &self,
-        subject: Option<(&str, &Observation)>,
-        input: Option<TextSlots<'_>>,
-    ) -> Result<Evaluation, EvaluationError> {
-        self.evaluate_observation(subject, input, Profile::TaskResult)
-    }
-
-    /// Run one Retrieval rule against an authorized, frozen observation.
-    ///
-    /// The caller proves the recall collection's coverage separately. Provide
-    /// only judgments admitted for this subject, rule, and independent input.
-    /// A missing subject or incomplete input yields unknown where needed.
-    /// Complete requests without a judgment are returned for independent
-    /// evaluation. This method performs no I/O.
-    ///
-    /// # Errors
-    ///
-    /// Rejects a wrong observation kind and expressions outside the supported
-    /// direct recall projection and semantic predicate.
-    pub fn evaluate_retrieval(
-        &self,
-        subject: Option<(&str, &Observation)>,
-        complete: bool,
-        input: Option<TextSlots<'_>>,
-        judgments: &[SatisfactionJudgment],
-    ) -> Result<Evaluation, EvaluationError> {
-        self.evaluate_observation(
-            subject,
-            input,
-            Profile::Retrieval {
-                complete,
-                judgments,
-            },
-        )
-    }
-
-    /// Evaluate both observation profiles with the same Boolean and clause
-    /// semantics. Missing observations cannot enter an applicability guard.
-    fn evaluate_observation(
-        &self,
-        subject: Option<(&str, &Observation)>,
-        input: Option<TextSlots<'_>>,
-        profile: Profile<'_>,
-    ) -> Result<Evaluation, EvaluationError> {
-        let Some((source_id, event)) = subject else {
+    /// Rejects mismatching subjects and expressions without a local resolver.
+    pub fn evaluate(&self, context: EvaluationContext<'_>) -> Result<Evaluation, EvaluationError> {
+        let Some((source_id, event)) = context.subject else {
             return Ok(Evaluation {
                 outcome: CheckOutcome::Inconclusive,
                 evidence: None,
@@ -171,15 +140,10 @@ impl CompiledRule {
                 semantic_requests: Vec::new(),
             });
         };
-        let outcome = match (self.subject, &event.payload, profile) {
-            ("TaskResult", ObservationEvent::TaskResult { outcome, .. }, Profile::TaskResult) => {
-                Some(*outcome)
-            }
-            ("Retrieval", ObservationEvent::Retrieval { .. }, Profile::Retrieval { .. }) => None,
-            ("TaskResult", _, Profile::TaskResult)
-            | ("Retrieval", _, Profile::Retrieval { .. }) => {
-                return Err(EvaluationError::SubjectMismatch);
-            }
+        let outcome = match (self.subject, &event.payload) {
+            ("TaskResult", ObservationEvent::TaskResult { outcome, .. }) => Some(*outcome),
+            ("Retrieval", ObservationEvent::Retrieval { .. }) => None,
+            ("TaskResult" | "Retrieval", _) => return Err(EvaluationError::SubjectMismatch),
             _ => return Err(EvaluationError::CapabilityGap),
         };
         let mut result = Evaluation {
@@ -197,13 +161,16 @@ impl CompiledRule {
         let mut evaluation = RuleEvaluation {
             outcome,
             event,
-            input,
+            input: context.reference,
             nodes: &self.nodes,
             values: vec![None; self.nodes.len()],
             remaining: MAX_EVALUATION_STEPS,
             steps: &mut result.steps,
             sequence_read: &mut result.sequence_read,
-            profile,
+            recall_complete: context.recall_complete,
+            fact_supply_verified: context.fact_supply_verified,
+            judgments: context.judgments,
+            frozen_requests: context.frozen_requests,
             semantic_requests: &mut result.semantic_requests,
             semantic_bytes: MAX_SEMANTIC_BYTES,
         };
@@ -254,20 +221,6 @@ enum Scalar<'a> {
     Text(&'a str),
 }
 
-/// Evidence and externally verified decisions available to this evaluation.
-#[derive(Clone, Copy)]
-enum Profile<'a> {
-    /// Recorded task termination without a semantic resolver.
-    TaskResult,
-    /// One recorded native recall at its authorized boundary.
-    Retrieval {
-        /// Whether the admitted observation contains all returned slots.
-        complete: bool,
-        /// Decisions frozen for this subject and rule revision.
-        judgments: &'a [SatisfactionJudgment],
-    },
-}
-
 /// One bounded evaluation of an immutable subject. Memoized expressions belong
 /// to their lexical scope, so separate slots never reuse a previous decision.
 struct RuleEvaluation<'a, 'trace> {
@@ -279,10 +232,16 @@ struct RuleEvaluation<'a, 'trace> {
     event: &'a Observation,
     /// The selected subject's termination.
     outcome: Option<TaskOutcome>,
-    /// Scope of available data and independent rulings.
-    profile: Profile<'a>,
+    /// Coverage established independently of the returned hit count.
+    recall_complete: bool,
+    /// Verified applicability needed for deterministic empty-premise failure.
+    fact_supply_verified: bool,
+    /// Independently authorized decisions for this exact evaluation.
+    judgments: &'a [SemanticJudgment],
+    /// Whether review is finalized for the admitted batch.
+    frozen_requests: bool,
     /// Requests for external evaluation, emitted only when demanded.
-    semantic_requests: &'trace mut Vec<SatisfactionRequest>,
+    semantic_requests: &'trace mut Vec<SemanticRequest>,
     /// Remaining cumulative budget for materializing private request text.
     semantic_bytes: usize,
     /// Supplied independent collection, if bound.
@@ -349,10 +308,16 @@ impl<'a> RuleEvaluation<'a, '_> {
                 if self.nodes[arguments[0]].path.as_deref()
                     == Some("TaskResult.payload.output") =>
             {
-                // The task wire carries JSON, not a verified UTF-8 text object.
-                Scalar::Unknown
+                match &self.event.payload {
+                    ObservationEvent::TaskResult {
+                        output: Some(output),
+                        ..
+                    } => output.as_str().map_or(Scalar::Unknown, Scalar::Text),
+                    _ => Scalar::Unknown,
+                }
             }
-            Value::Call("semantic.satisfies", arguments) => self.satisfaction(arguments)?,
+            Value::Call("semantic.entails", args) => self.entailment(args)?,
+            Value::Call("semantic.satisfies", args) => self.satisfaction(args)?,
             Value::Not(child) => self
                 .boolean(*child)?
                 .map_or(Scalar::Unknown, |b| Scalar::Boolean(!b)),
@@ -374,72 +339,110 @@ impl<'a> RuleEvaluation<'a, '_> {
         Ok(value)
     }
 
-    /// Bind the actual recall text, independent collection and criterion.
-    /// Expose no further request until all three inputs are available.
-    fn satisfaction(&mut self, arguments: &[usize]) -> Result<Scalar<'a>, EvaluationError> {
-        let Profile::Retrieval {
-            complete,
-            judgments,
-        } = self.profile
+    /// Resolve the fixed fact-support predicate without a criterion lookup.
+    fn entailment(&mut self, args: &[usize]) -> Result<Scalar<'a>, EvaluationError> {
+        let (Some(premises), Scalar::Text(claim)) =
+            (self.semantic_text(args[0])?, self.resolve(args[1])?)
         else {
-            return Err(EvaluationError::CapabilityGap);
-        };
-        let ObservationEvent::Retrieval { hits, .. } = &self.event.payload else {
-            return Err(EvaluationError::SubjectMismatch);
-        };
-        let [actual, evidence, criterion] = *arguments else {
-            return Err(EvaluationError::CapabilityGap);
-        };
-        let hits = recall_texts(self.nodes, actual, hits)?;
-        let (Value::Parameter, Value::Criterion(name, criterion)) =
-            (&self.nodes[evidence].value, &self.nodes[criterion].value)
-        else {
-            return Err(EvaluationError::CapabilityGap);
-        };
-        let Some(input) = self.input.filter(|input| complete && input.complete) else {
             return Ok(Scalar::Unknown);
         };
-        let positions = hits.len().saturating_add(input.items.len());
-        let Some(steps) = self.remaining.checked_sub(positions) else {
-            self.steps.push(EvaluationStep::BudgetExhausted);
+        if claim.trim().is_empty() {
             return Ok(Scalar::Unknown);
-        };
-        self.remaining = steps;
-        let Some(evidence) = input.items.iter().copied().collect::<Option<Vec<_>>>() else {
-            return Ok(Scalar::Unknown);
-        };
-        let bytes = hits
-            .iter()
-            .map(|hit| hit.text.len())
-            .chain(evidence.iter().map(|value| value.len()))
-            .chain([name.len(), criterion.len()])
-            .try_fold(0usize, |sum, size| sum.checked_add(size));
-        let Some(remaining) = bytes.and_then(|bytes| self.semantic_bytes.checked_sub(bytes)) else {
-            self.steps.push(EvaluationStep::BudgetExhausted);
-            return Ok(Scalar::Unknown);
-        };
-        self.semantic_bytes = remaining;
-        let request = SatisfactionRequest {
-            criterion_name: name.clone(),
-            criterion: criterion.to_string(),
-            actual: hits.iter().map(|hit| hit.text.clone()).collect(),
-            evidence: evidence.into_iter().map(str::to_owned).collect(),
-        };
-        let mut matching = judgments
-            .iter()
-            .filter(|judgment| judgment.request == request);
-        if let Some(judgment) = matching.next() {
-            let holds = judgment.holds;
-            return Ok(if matching.all(|other| other.holds == holds) {
-                holds.map_or(Scalar::Unknown, Scalar::Boolean)
+        }
+        if premises.is_empty() {
+            return Ok(if self.fact_supply_verified {
+                Scalar::Boolean(false)
             } else {
                 Scalar::Unknown
             });
         }
+        Ok(self.semantic(SemanticRequest::Entails {
+            premises,
+            claim: claim.to_owned(),
+        }))
+    }
+
+    /// Bind a fixed criterion to its actual and independently approved operands.
+    fn satisfaction(&mut self, args: &[usize]) -> Result<Scalar<'a>, EvaluationError> {
+        let (Value::Parameter, Value::Criterion(name, criterion)) =
+            (&self.nodes[args[1]].value, &self.nodes[args[2]].value)
+        else {
+            return Err(EvaluationError::CapabilityGap);
+        };
+        let Some(input) = self.input.filter(|input| input.complete) else {
+            return Ok(Scalar::Unknown);
+        };
+        let Some(evidence) = input.items.iter().copied().collect::<Option<Vec<_>>>() else {
+            return Ok(Scalar::Unknown);
+        };
+        let Some(actual) = self.semantic_text(args[0])? else {
+            return Ok(Scalar::Unknown);
+        };
+        Ok(self.semantic(SemanticRequest::Satisfies {
+            actual,
+            evidence: evidence.into_iter().map(str::to_owned).collect(),
+            criterion_name: name.clone(),
+            criterion: criterion.to_string(),
+        }))
+    }
+
+    /// Preserve original text and recall slots. Partial recall never forms
+    /// a complete premise, even when every currently visible hit has text.
+    fn semantic_text(&mut self, id: usize) -> Result<Option<SemanticText>, EvaluationError> {
+        if !self.nodes[id].ty.is_text_collection() {
+            return Ok(match self.resolve(id)? {
+                Scalar::Text(text) => Some(SemanticText::Text(text.to_owned())),
+                _ => None,
+            });
+        }
+        if !maps_recall_text(self.nodes, id) {
+            return Err(EvaluationError::CapabilityGap);
+        }
+        let ObservationEvent::Retrieval { hits, .. } = &self.event.payload else {
+            return Err(EvaluationError::CapabilityGap);
+        };
+        if !self.recall_complete {
+            return Ok(None);
+        }
+        let Some(steps) = self.remaining.checked_sub(hits.len()) else {
+            self.steps.push(EvaluationStep::BudgetExhausted);
+            return Ok(None);
+        };
+        self.remaining = steps;
+        Ok(Some(SemanticText::Collection(
+            hits.iter().map(|hit| hit.text.clone()).collect(),
+        )))
+    }
+
+    /// Consume only authorized exact matches or expose a bounded independent demand.
+    fn semantic(&mut self, request: SemanticRequest) -> Scalar<'a> {
+        let mut matching = self
+            .judgments
+            .iter()
+            .filter(|judgment| judgment.request == request);
+        if let Some(judgment) = matching.next() {
+            let holds = judgment.holds;
+            return if matching.all(|other| other.holds == holds) {
+                holds.map_or(Scalar::Unknown, Scalar::Boolean)
+            } else {
+                Scalar::Unknown
+            };
+        }
+        if self.frozen_requests {
+            if !self.steps.contains(&EvaluationStep::UnreviewedPredicate) {
+                self.steps.push(EvaluationStep::UnreviewedPredicate);
+            }
+            return Scalar::Unknown;
+        }
         if !self.semantic_requests.contains(&request) {
+            let Some(remaining) = self.semantic_bytes.checked_sub(request.text_bytes()) else {
+                self.steps.push(EvaluationStep::BudgetExhausted);
+                return Scalar::Unknown;
+            };
+            self.semantic_bytes = remaining;
             self.semantic_requests.push(request);
         }
-        Ok(Scalar::Unknown)
+        Scalar::Unknown
     }
 
     /// Stop at a decisive operand, even if the earlier operand was unknown.

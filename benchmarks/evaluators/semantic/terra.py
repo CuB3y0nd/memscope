@@ -38,14 +38,12 @@ class TerraReview:
             raise ValueError("Set OPENAI_API_KEY for the independent evaluator")
         return cls(api_key)
 
-    def decide(
-        self, criterion: str, actual: tuple[str, ...], evidence: tuple[str, ...]
-    ) -> tuple[object, dict[str, object]]:
+    def decide(self, predicate: object) -> tuple[object, dict[str, object]]:
         """Request a candidate after token counting and retain its usage and model."""
         request: dict[str, object] = {
             "model": MODEL,
             "instructions": SYSTEM,
-            "input": predicate_text(criterion, actual, evidence),
+            "input": predicate_text(predicate)[0],
             "text": {
                 "format": {
                     "type": "json_schema",

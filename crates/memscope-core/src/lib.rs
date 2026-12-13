@@ -8,8 +8,8 @@ mod journal;
 mod memory;
 
 pub use checks::{
-    InputApproval, InputProvenance, PreparedRecall, PrivateCheckResult, RecallCheckDetails,
-    RecallInputBinding, RecallSelection, RuleAdministration, RuleError, VerifiedJudgment,
+    CheckAccess, CheckActor, CheckCredential, PendingCheck, RuleAdministration, RuleApproval,
+    RuleError, VerifiedCheck, VerifiedDecision,
 };
 
 pub use evidence::{ContentChunk, ContentStatus, ContentSummary};
@@ -38,6 +38,8 @@ pub struct Journal {
     sources: Arc<CaptureSources>,
     /// Credential required by the read interface.
     read_token: String,
+    /// Independent local roles for check operations. Capture has separate grants.
+    check_access: CheckAccess,
     /// Per-instance key that authenticates continuation tokens.
     cursor_key: [u8; 32],
 }

@@ -1,158 +1,273 @@
-"""Verify explicit rule approval and checks of recorded task outcomes."""
+"""Verify shared Selected checks, independent references and exact read authority."""
 
-import json
 import os
-import subprocess
 import uuid
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
+from fixtures.selected_checks import spec, spec_json
 from transport.http import (
     EXECUTION_SOURCE,
     EXECUTION_TOKEN,
     READ_TOKEN,
-    SOURCE_ID,
+    WireObject,
     request,
     submit,
 )
 
+APPROVER = os.environ["MEMSCOPE_TEST_APPROVER"]
+INVESTIGATOR = os.environ["MEMSCOPE_TEST_INVESTIGATOR"]
 
-def spec(*args: str, success: bool = True) -> object:
-    """Run the privileged local CLI without the browser read credential."""
-    environment = {
-        key: value
-        for key, value in os.environ.items()
-        if key != "MEMSCOPE_READ_TOKEN"
-    }
-    result = subprocess.run(
-        [os.environ["MEMSCOPE_CLI"], "spec", *args],
-        env=environment,
-        capture_output=True,
-        check=False,
-        text=True,
-        timeout=15,
+
+def identity() -> str:
+    """Generate a new distinct request, event, or task identity."""
+    return str(uuid.uuid4())
+
+
+def task(outcome: str = "completed", output: object = None) -> WireObject:
+    """Ingest an exact task terminal event under the disposable Execution Hook."""
+    event = identity()
+    submit(
+        [
+            {
+                "event_id": event,
+                "run_id": identity(),
+                "payload": {
+                    "kind": "task_result",
+                    "outcome": outcome,
+                    "output": output,
+                },
+            }
+        ],
+        EXECUTION_TOKEN,
     )
-    if success:
-        assert result.returncode == 0, result.stderr
-        return json.loads(result.stdout)
-    assert result.returncode != 0
-    return result.stderr
+    return {"source_id": EXECUTION_SOURCE, "event_id": event}
 
 
-def check_outcomes() -> None:
-    """Persist fixed-cut results and deny both missing sources and unauthorized readers."""
-    file = Path("termination.mspec")
-    file.write_text(
-        """rule finishes {
+def run_body(
+    rule: WireObject, subject: WireObject, **fields: object
+) -> WireObject:
+    """Use one actual subject and explicit observed input precondition."""
+    return {
+        "rule": rule,
+        "subject": subject,
+        "request_id": identity(),
+        "expected_input": None,
+        **fields,
+    }
+
+
+def read_result(registration: WireObject) -> WireObject:
+    """Read the exact result assigned by Core through ordinary HTTP."""
+    result: object = request(
+        f"checks/{registration['check_id']}", token=READ_TOKEN
+    )
+    assert isinstance(result, dict)
+    return result
+
+
+def check_termination(rule: WireObject) -> None:
+    """Static outcomes retain their exact observed subject and current grants."""
+    for native, expectation in [
+        ("completed", "satisfied"),
+        ("failed", "violated"),
+    ]:
+        event = task(native)
+        body = run_body(rule, event)
+        prepared = request(
+            "checks/prepare",
+            body={"rule": rule, "subject": event},
+            token=READ_TOKEN,
+        )
+        assert (
+            prepared["registration"] is None
+            and prepared["rule"]["parameter"] is None
+        )
+        assert prepared["can_run"] is False
+        request("checks", 403, body=body, token=READ_TOKEN)
+        registered = request("checks", 202, body=body, token=INVESTIGATOR)
+        checked = read_result(registered)
+        assert checked["outcome"] == expectation and checked["subject"] == event
+        assert registered == request(
+            "checks", 202, body=body, token=INVESTIGATOR
+        )
+        request(f"checks/{checked['check_id']}", 401, token=EXECUTION_TOKEN)
+        preview = os.environ.get("MEMSCOPE_TEST_CHECK_FILE")
+        if preview and expectation == "satisfied":
+            Path(preview).write_text(checked["check_id"], encoding="utf-8")
+
+
+def check_reference(rule: WireObject) -> None:
+    """An approval is explicit, atomic, deduplicated and corrected by revision."""
+    event = task(output="Located in Everton.")
+    key = {"rule": rule, "subject": event}
+    first = request("checks/prepare", body=key, token=APPROVER)
+    assert first["registration"] is None and first["current"] is None
+    assert first["can_approve"] and first["rule"]["parameter"] == "reference"
+    proposed = {
+        "kind": "New",
+        "texts": ["Everton.\nUse the current location.", "Everton."],
+        "source": {"kind": "Attestation"},
+    }
+    body = run_body(rule, event, reference=proposed)
+    request("checks", 403, body=body, token=INVESTIGATOR)
+    request("checks", 400, body=body, token=APPROVER)
+    assert request("checks/prepare", body=key, token=APPROVER) == first
+    body["confirm_applicability"] = True
+    reg = request("checks", 202, body=body, token=APPROVER)
+    assert reg["status"] == "pending" and reg["check_id"] is None
+    assert request("checks", 202, body=body, token=APPROVER) == reg
+    request(
+        "checks",
+        409,
+        body={**body, "reference": {**proposed, "texts": ["different"]}},
+        token=APPROVER,
+    )
+    assert (
+        request("checks/prepare", body=key, token=INVESTIGATOR)["current"][
+            "reference"
+        ]["texts"]
+        == proposed["texts"]
+    )
+    pending = spec("pending", "--job-id", reg["job_id"])
+    assert pending["requests"][0]["kind"] == "satisfies"
+    assert pending["requests"][0]["actual"] == "Located in Everton."
+    assert pending["requests"][0]["evidence"] == proposed["texts"]
+    decision = {
+        "request_sha256": pending["request_sha256"],
+        "decisions": [
+            {
+                "holds": True,
+                "witnesses": [0],
+                "basis": "The observed output agrees with the reference.",
+            }
+        ],
+    }
+    result = spec_json("verify", decision, "--job-id", reg["job_id"])
+    assert result["outcome"] == "satisfied"
+    assert request(f"checks/{result['check_id']}", token=READ_TOKEN) == result
+    edited = run_body(
+        rule,
+        event,
+        reference={**proposed, "texts": ["A corrected fact."]},
+        confirm_applicability=True,
+    )
+    request("checks", 409, body=edited, token=APPROVER)
+    edited["expected_input"] = reg["input"]
+    request("checks", 400, body=edited, token=APPROVER)
+    edited["replace_existing"] = True
+    replaced = request("checks", 202, body=edited, token=APPROVER)
+    assert replaced["id"] == reg["id"] and replaced["input"]["revision"] == "2"
+    assert request(f"checks/{result['check_id']}", token=READ_TOKEN) == result
+
+    missing = task(output={"answer": "Structured value"})
+    unknown = request(
+        "checks", 202, body=run_body(rule, missing), token=INVESTIGATOR
+    )
+    assert read_result(unknown)["outcome"] == "inconclusive"
+    assert read_result(unknown)["input"] is None
+    browser = os.environ.get("MEMSCOPE_TEST_RUN_CHECK_FILE")
+    if browser:
+        Path(browser).write_text(
+            task(output="Original text answer.")["event_id"], encoding="utf-8"
+        )
+
+
+def check_import(rule: WireObject) -> None:
+    """Freeze data independently without selecting a planned or real subject."""
+    event = task(output="Everton.")
+    payload = {
+        "rule": rule,
+        "scope": EXECUTION_SOURCE,
+        "texts": ["Everton."],
+        "source": {
+            "kind": "Excerpt",
+            "origin": "Independent control / answer",
+            "excerpt": "Everton.",
+        },
+        "placement": {
+            "kind": "Subject",
+            "subject": event,
+            "expected_input": None,
+            "confirm_applicability": True,
+        },
+        "request_id": identity(),
+    }
+    request("specifications/inputs", 403, body=payload, token=INVESTIGATOR)
+    data = request("specifications/inputs", 202, body=payload, token=APPROVER)
+    assert (
+        request("specifications/inputs", 202, body=payload, token=APPROVER)
+        == data
+    )
+    prepared = request(
+        "checks/prepare",
+        body={"rule": rule, "subject": event},
+        token=INVESTIGATOR,
+    )
+    assert prepared["registration"] is None
+    assert prepared["current"]["input"] == data["input"]
+
+
+def main() -> None:
+    """Drive selected tasks through real HTTP and the owner CLI on one Journal."""
+    with TemporaryDirectory() as directory:
+        source = Path(directory, "checks.mspec")
+        source.write_text(
+            """criterion correct = "The answer must agree with the independent references.";
+rule finishes {
     on TaskResult as event;
     require event.payload.outcome == TaskOutcome.Completed;
-    require true || event.sequence > 0;
 }
-rule observed_sequence {
+rule task_behavior(reference: Collection<String>) {
     on TaskResult as event;
-    require event.sequence > 0;
+    require semantic.satisfies(actual: content.text(event.payload.output), evidence: reference, criterion: correct);
 }
 """,
-        encoding="utf-8",
-    )
-    rule = str(
-        spec(
-            "approve",
-            str(file),
-            "--rule",
-            "finishes",
+            encoding="utf-8",
+        )
+        approval = (
             "--source",
             EXECUTION_SOURCE,
             "--basis",
-            "The control tasks must reach a completed terminal state.",
+            "Independent integration obligation.",
         )
-    )
-    sequence_rule = str(
-        spec(
+        rule = spec("approve", str(source), "--rule", "finishes", *approval)
+        behavior = spec(
             "approve",
-            str(file),
+            str(source),
             "--rule",
-            "observed_sequence",
-            "--source",
-            EXECUTION_SOURCE,
-            "--basis",
-            "The control requires a recorded producer sequence.",
+            "task_behavior",
+            *approval,
+            "--allow-attestation",
         )
-    )
-    assert spec(
-        "approve",
-        str(file),
-        "--rule",
-        "finishes",
-        "--source",
-        SOURCE_ID,
-        "--basis",
-        "Wrong role.",
-        success=False,
-    )
-    file.unlink()
-    for native_outcome, rule_id, expected, requirements in (
-        ("completed", rule, "satisfied", [True, True]),
-        ("failed", rule, "violated", [False]),
-        ("completed", sequence_rule, "inconclusive", [None]),
-    ):
-        event_id = str(uuid.uuid4())
-        receipt = submit(
-            [
-                {
-                    "event_id": event_id,
-                    "run_id": str(uuid.uuid4()),
-                    "payload": {
-                        "kind": "task_result",
-                        "outcome": native_outcome,
-                    },
-                }
-            ],
-            EXECUTION_TOKEN,
-        )[0]
-        selection = (
-            "evaluate",
-            "--rule-id",
-            rule_id,
-            "--source",
-            EXECUTION_SOURCE,
-            "--event",
-            event_id,
-            "--through",
+        hidden = spec(
+            "approve",
+            str(source),
+            "--rule",
+            "task_behavior",
+            *approval,
+            "--private",
         )
-        through = receipt["position"]
-        assert spec(*selection, str(int(through) - 1), success=False)
-        checked = spec(*selection, through)
-        assert isinstance(checked, dict)
-        assert checked["subject"] == {
-            "event_id": event_id,
-            "source_id": EXECUTION_SOURCE,
-        }
-        assert checked["outcome"] == expected
-        assert checked["through"] == through
-        assert checked["observed_outcome"] == native_outcome
-        assert checked["requirements"] == requirements
-        assert checked["sequence_read"] == (rule_id == sequence_rule)
-        assert "approval_basis" not in checked
-        assert spec(*selection, through) == checked
-        path = f"checks/{checked['check_id']}"
-        request(path, 401)
-        request(path, 401, token=EXECUTION_TOKEN)
-        assert request(path, token=READ_TOKEN) == checked
-        preview_file = os.environ.get("MEMSCOPE_TEST_CHECK_FILE")
-        if preview_file is not None and expected == "satisfied":
-            Path(preview_file).write_text(
-                str(checked["check_id"]), encoding="utf-8"
-            )
-    assert isinstance(checked, dict)
-    result = checked
-    assert spec("revoke", "--rule-id", sequence_rule) is None
-    assert spec(*selection, through, success=False)
-    assert request(f"checks/{result['check_id']}", token=READ_TOKEN) == result
-    request(f"checks/{uuid.uuid4()}", 404, token=READ_TOKEN)
+    check_termination(rule)
+    check_reference(behavior)
+    check_import(behavior)
+    subject = task()
+    assert all(
+        row["rule"] != hidden
+        for row in request("specifications", token=READ_TOKEN)
+    )
+    request(
+        "checks/prepare",
+        404,
+        body={"rule": hidden, "subject": subject},
+        token=APPROVER,
+    )
+    hidden_result = spec_json("run", run_body(hidden, subject))
+    request(f"checks/{hidden_result['check_id']}", 404, token=READ_TOKEN)
     print(
-        "Selected checks passed: immutable binding, fixed cut, three outcomes, retry and read authority."
+        "Selected check admission passed: explicit approval, exact retry, corrections, private results and scoped ownership."
     )
 
 
 if __name__ == "__main__":
-    check_outcomes()
+    main()

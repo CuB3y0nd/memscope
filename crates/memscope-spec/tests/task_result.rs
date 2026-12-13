@@ -4,7 +4,7 @@ use std::fmt::Write;
 
 use memscope_protocol::CheckOutcome;
 use memscope_protocol::{CapturedText, Observation, ObservationEvent, TaskOutcome};
-use memscope_spec::{EvaluationError, compile_source};
+use memscope_spec::{EvaluationContext, EvaluationError, compile_source};
 
 /// A source-local identity that the Journal could receive from independent producers.
 const EVENT_ID: &str = "13a669e7-69eb-42e3-be78-72696f7cf033";
@@ -40,7 +40,11 @@ fn checks_observed_task_termination_and_keeps_the_source_bound_reference() {
 
     let event = task_result(TaskOutcome::Failed);
     let result = rules[0]
-        .evaluate(Some(("example-execution", &event)), None)
+        .evaluate(EvaluationContext {
+            subject: Some(("example-execution", &event)),
+            reference: None,
+            ..Default::default()
+        })
         .expect("evaluate an observed task result");
 
     assert_eq!(rules[0].name(), "observe_completion");
@@ -69,7 +73,11 @@ fn applies_a_guard_and_conjoins_requirements_in_source_order() {
     ] {
         let event = task_result(outcome);
         let result = rules[0]
-            .evaluate(Some(("example-execution", &event)), None)
+            .evaluate(EvaluationContext {
+                subject: Some(("example-execution", &event)),
+                reference: None,
+                ..Default::default()
+            })
             .expect("evaluate the selected event");
         assert_eq!(result.outcome, expected);
         assert_eq!(result.evaluated_requirements, evaluated);
@@ -88,7 +96,11 @@ fn a_missing_task_result_cannot_pass_or_make_the_rule_inapplicable() {
     .expect("compile the rule");
 
     let result = rules[0]
-        .evaluate(None, None)
+        .evaluate(EvaluationContext {
+            subject: None,
+            reference: None,
+            ..Default::default()
+        })
         .expect("evaluate a missing subject");
     assert_eq!(result.outcome, CheckOutcome::Inconclusive);
     assert!(result.evidence.is_none());
@@ -105,7 +117,11 @@ fn refuses_a_nonterminal_observation_as_a_task_result() {
         input: CapturedText::NotCaptured,
     };
     assert!(matches!(
-        rules[0].evaluate(Some(("example-execution", &event)), None),
+        rules[0].evaluate(EvaluationContext {
+            subject: Some(("example-execution", &event)),
+            reference: None,
+            ..Default::default()
+        }),
         Err(EvaluationError::SubjectMismatch),
     ));
 }
@@ -130,7 +146,11 @@ fn derives_distinct_references_when_two_sources_report_the_same_local_event_id()
     ] {
         let event = task_result(task_outcome);
         let evaluation = rules[0]
-            .evaluate(Some((source, &event)), None)
+            .evaluate(EvaluationContext {
+                subject: Some((source, &event)),
+                reference: None,
+                ..Default::default()
+            })
             .expect("evaluate");
         assert_eq!(evaluation.outcome, expected);
         let reference = evaluation.evidence.expect("observed evidence");
@@ -140,7 +160,7 @@ fn derives_distinct_references_when_two_sources_report_the_same_local_event_id()
 }
 
 #[test]
-fn keeps_local_evaluation_separate_from_static_acceptance() {
+fn keeps_missing_semantic_evidence_distinct_from_static_acceptance() {
     let source = r#"criterion matches = "Match approved evidence";
         rule answer(gold: Collection<String>) {
             on TaskResult as t;
@@ -151,7 +171,13 @@ fn keeps_local_evaluation_separate_from_static_acceptance() {
             require semantic.satisfies(criterion: matches, actual: content.text(t.payload.output), evidence: gold);
         }"#;
     let rules = compile_source(source).expect("valid static declaration");
-    let evaluate = |outcome| rules[0].evaluate(Some(("execution", &task_result(outcome))), None);
+    let evaluate = |outcome| {
+        rules[0].evaluate(EvaluationContext {
+            subject: Some(("execution", &task_result(outcome))),
+            reference: None,
+            ..Default::default()
+        })
+    };
     assert_eq!(
         evaluate(TaskOutcome::Cancelled).unwrap().outcome,
         CheckOutcome::NotApplicable
@@ -160,12 +186,19 @@ fn keeps_local_evaluation_separate_from_static_acceptance() {
         evaluate(TaskOutcome::Failed).unwrap().outcome,
         CheckOutcome::Violated
     );
-    assert!(matches!(
-        evaluate(TaskOutcome::Completed),
-        Err(EvaluationError::CapabilityGap)
-    ));
     assert_eq!(
-        rules[0].evaluate(None, None).unwrap().outcome,
+        evaluate(TaskOutcome::Completed).unwrap().outcome,
+        CheckOutcome::Inconclusive
+    );
+    assert_eq!(
+        rules[0]
+            .evaluate(EvaluationContext {
+                subject: None,
+                reference: None,
+                ..Default::default()
+            })
+            .unwrap()
+            .outcome,
         CheckOutcome::Inconclusive
     );
 }
@@ -232,7 +265,11 @@ fn counts_expression_depth_across_shallow_let_bindings() {
     let rules = compile_source(&format!("{source}require v127; }}")).expect("depth 127");
     let event = task_result(TaskOutcome::Completed);
     let result = rules[0]
-        .evaluate(Some(("execution", &event)), None)
+        .evaluate(EvaluationContext {
+            subject: Some(("execution", &event)),
+            reference: None,
+            ..Default::default()
+        })
         .unwrap();
     assert_eq!(result.outcome, CheckOutcome::Satisfied);
 
@@ -274,21 +311,37 @@ fn keeps_unknown_distinct_from_false_and_short_circuits_on_decisive_evidence() {
     ] {
         let source = format!("rule example {{ on TaskResult as t; require {expression}; }}");
         let rule = compile_source(&source).unwrap().remove(0);
-        let result = rule.evaluate(Some(("execution", &event)), None).unwrap();
+        let result = rule
+            .evaluate(EvaluationContext {
+                subject: Some(("execution", &event)),
+                reference: None,
+                ..Default::default()
+            })
+            .unwrap();
         assert_eq!(result.outcome, expected, "{expression}");
     }
     let rule =
         compile_source("rule example { on TaskResult as t; when t.sequence > 2; require false; }")
             .unwrap()
             .remove(0);
-    let result = rule.evaluate(Some(("execution", &event)), None).unwrap();
+    let result = rule
+        .evaluate(EvaluationContext {
+            subject: Some(("execution", &event)),
+            reference: None,
+            ..Default::default()
+        })
+        .unwrap();
     assert_eq!(result.outcome, Inconclusive);
     assert_eq!(result.evaluated_requirements, 0);
     event.sequence = Some("3".to_owned().try_into().unwrap());
     assert_eq!(
-        rule.evaluate(Some(("execution", &event)), None)
-            .unwrap()
-            .outcome,
+        rule.evaluate(EvaluationContext {
+            subject: Some(("execution", &event)),
+            reference: None,
+            ..Default::default()
+        })
+        .unwrap()
+        .outcome,
         Violated
     );
 }
@@ -323,7 +376,11 @@ fn quantifiers_preserve_unknown_slots_and_stop_at_a_decisive_witness() {
             complete,
         };
         let result = rule
-            .evaluate(Some(("execution", &event)), Some(input))
+            .evaluate(EvaluationContext {
+                subject: Some(("execution", &event)),
+                reference: Some(input),
+                ..Default::default()
+            })
             .unwrap();
         assert_eq!(result.outcome, expected, "{operator} {items:?}");
     }
@@ -342,14 +399,26 @@ fn keeps_witness_positions_and_skipped_operands_without_guessing_missing_inputs(
     )
     .unwrap()
     .remove(0);
-    let missing = rule.evaluate(subject, None).unwrap();
+    let missing = rule
+        .evaluate(EvaluationContext {
+            subject,
+            reference: None,
+            ..Default::default()
+        })
+        .unwrap();
     assert_eq!(missing.outcome, CheckOutcome::Satisfied);
     assert!(missing.steps.is_empty());
     let input = TextSlots {
         items: &[None, Some("known"), Some("known")],
         complete: false,
     };
-    let result = rule.evaluate(subject, Some(input)).unwrap();
+    let result = rule
+        .evaluate(EvaluationContext {
+            subject,
+            reference: Some(input),
+            ..Default::default()
+        })
+        .unwrap();
     assert!(matches!(
         result.steps.as_slice(),
         [
@@ -383,13 +452,14 @@ fn shares_one_budget_across_clauses_and_never_reports_exhaustion_as_false() {
         (5_000, CheckOutcome::Inconclusive),
     ] {
         let result = rule
-            .evaluate(
-                Some(("execution", &event)),
-                Some(TextSlots {
+            .evaluate(EvaluationContext {
+                subject: Some(("execution", &event)),
+                reference: Some(TextSlots {
                     items: &items[..length],
                     complete: true,
                 }),
-            )
+                ..Default::default()
+            })
             .unwrap();
         assert_eq!(result.outcome, expected);
         assert_eq!(

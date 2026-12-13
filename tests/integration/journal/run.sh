@@ -48,7 +48,7 @@ cleanup() {
     rm -f -- "$MEMSCOPE_POSTGRES_PASSWORD_FILE" "$scratch/server.log" \
         "$scratch/memscope-capture.json" \
         "$scratch/memscope-native-write.json" "$scratch/recreated-registration.json" \
-        "$scratch/check-id" "$scratch/compose.log" "$scratch/config.json" \
+        "$scratch/check-id" "$scratch/run-check-event" "$scratch/check-access.json" "$scratch/compose.log" "$scratch/config.json" \
         "$scratch/analyst-host-canary" "$scratch/analyst-journal.sock"
     rmdir -- "$scratch"
 }
@@ -57,6 +57,11 @@ trap 'exit 143' TERM
 trap 'exit 130' INT
 
 export MEMSCOPE_READ_TOKEN="$(openssl rand -hex 18)"
+export MEMSCOPE_TEST_APPROVER="$(openssl rand -hex 18)"
+export MEMSCOPE_TEST_INVESTIGATOR="$(openssl rand -hex 18)"
+check_access="$scratch/check-access.json"
+printf '{"approver":{"principal":"test-reviewer","token":"%s"},"investigator":{"principal":"test-investigator","token":"%s"}}\n' \
+    "$MEMSCOPE_TEST_APPROVER" "$MEMSCOPE_TEST_INVESTIGATOR" >"$check_access"
 capture_file="$scratch/memscope-capture.json"
 uv run --no-project --no-env-file python - "$capture_file" <<'PY'
 import json
@@ -117,7 +122,7 @@ start_server() {
     local attempt url
     : >"$scratch/server.log"
     DATABASE_URL="$database_base/$database" \
-        "$cargo_target/debug/memscope" serve --listen 127.0.0.1:0 --capture-config "$capture_file" \
+        "$cargo_target/debug/memscope" serve --listen 127.0.0.1:0 --capture-config "$capture_file" --check-access "$check_access" \
         "$@" >"$scratch/server.log" 2>&1 &
     server_pid=$!
     for ((attempt = 0; attempt < 100; attempt++)); do
@@ -219,11 +224,11 @@ run_smoke ingest.producer_coverage
 run_smoke queries.run_history
 if [[ "${1:-}" == --browser ]]; then
     export MEMSCOPE_TEST_CHECK_FILE="$scratch/check-id"
+    export MEMSCOPE_TEST_RUN_CHECK_FILE="$scratch/run-check-event"
 fi
 DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" run_smoke queries.checks
-DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" run_smoke queries.private_checks
 if [[ "${1:-}" == --browser ]]; then
-    MEMSCOPE_TEST_CHECK=$(<"$MEMSCOPE_TEST_CHECK_FILE") pnpm --dir web test:e2e --grep 'persisted check'
+    MEMSCOPE_TEST_CHECK=$(<"$MEMSCOPE_TEST_CHECK_FILE") MEMSCOPE_TEST_RUN_CHECK=$(<"$MEMSCOPE_TEST_RUN_CHECK_FILE") pnpm --dir web test:e2e --grep 'persisted check|approved reference from an observed task'
     rm -f -- "$MEMSCOPE_TEST_CHECK_FILE"
 fi
 if [[ "${1:-}" == --browser ]]; then

@@ -69,7 +69,9 @@ pub(super) const PRIMITIVES: &[Signature] = &[
         name: "semantic.entails",
         labels: &["premises", "claim"],
         result: |args| {
-            (args[0].ty.is_text_collection() && args[1].ty == Field(Text)).then_some(Field(Bool))
+            ((args[0].ty == Field(Text) || args[0].ty.is_text_collection())
+                && args[1].ty == Field(Text))
+            .then_some(Field(Bool))
         },
     },
     Signature {

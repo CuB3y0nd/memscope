@@ -64,7 +64,11 @@ def test_sends_only_the_required_text_with_explicit_limits(
     sent = dispatch(320, _complete_response())
 
     response, method = TerraReview.approved(True).decide(
-        "Entail the required fact.", ("The parcel arrived.",), ("It arrived.",)
+        {
+            "kind": "entails",
+            "premises": ["The parcel arrived."],
+            "claim": "It arrived.",
+        }
     )
 
     (count_path, count), (generation_path, generation) = sent
@@ -81,9 +85,9 @@ def test_sends_only_the_required_text_with_explicit_limits(
     payload = count["input"]
     assert isinstance(payload, str)
     assert json.loads(payload) == {
-        "criterion": "Entail the required fact.",
-        "actual": ["The parcel arrived."],
-        "evidence": ["It arrived."],
+        "kind": "entails",
+        "premises": ["The parcel arrived."],
+        "claim": "It arrived.",
     }
     assert response == {"verdict": "supported", "witnesses": [0]}
     assert method == {
@@ -115,10 +119,14 @@ def test_over_budget_never_generates(
     sent = dispatch(4097, _complete_response())
     review = TerraReview.approved(True)
     with pytest.raises(ValueError, match="byte limit"):
-        review.decide("criterion", ("x" * 6145,), ())
+        review.decide(
+            {"kind": "entails", "premises": "x" * 6145, "claim": "expected"}
+        )
     assert not sent
     with pytest.raises(ValueError, match="token limit"):
-        review.decide("criterion", ("actual",), ("expected",))
+        review.decide(
+            {"kind": "entails", "premises": "actual", "claim": "expected"}
+        )
     assert [path for path, _ in sent] == ["/v1/responses/input_tokens"]
 
 
@@ -145,6 +153,6 @@ def test_incomplete_or_unexpected_replies_never_become_candidates(
     sent = dispatch(320, {**_complete_response(), **changes})
     with pytest.raises(ValueError, match=error):
         TerraReview.approved(True).decide(
-            "criterion", ("actual",), ("expected",)
+            {"kind": "entails", "premises": "actual", "claim": "expected"}
         )
     assert len(sent) == 2

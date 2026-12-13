@@ -57,21 +57,18 @@ test("finds literal text without putting it in a URL and shows live setup state"
     2,
   );
   const rules = page.getByRole("region", { name: "Rules" });
-  await expect(rules).toContainText(
-    "MemSpec rules are unavailable in this deployment.",
-  );
+  await expect(rules).toContainText("No approved rules yet.");
   await expect(rules.getByRole("button")).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "Runtime & Limits" }),
   ).toBeVisible();
 });
 
-test("distinguishes deployment availability from rule coverage and clears stale status on denial", async ({
+test("shows only authorized rules and clears stale status on denial", async ({
   page,
 }) => {
   let denied = false;
   await page.route("**/v1/settings", async (route) => {
-    if (denied) return route.fulfill({ status: 403 });
     const response = await route.fetch();
     const deployment = settings.parse(await response.json());
     await route.fulfill({
@@ -79,6 +76,9 @@ test("distinguishes deployment availability from rule coverage and clears stale 
       json: { ...deployment, findings: "available", rules: "available" },
     });
   });
+  await page.route("**/v1/specifications", (route) =>
+    denied ? route.fulfill({ status: 403 }) : route.fulfill({ json: [] }),
+  );
   await page.goto(credentials().baseUrl);
   await signIn(page);
   await expect(
@@ -87,20 +87,15 @@ test("distinguishes deployment availability from rule coverage and clears stale 
   await expect(page.getByText(/registered rule coverage/)).toHaveCount(0);
   await page.getByRole("link", { name: "Setup" }).click();
   const rules = page.getByRole("region", { name: "Rules" });
-  await expect(rules).toContainText("MemSpec rules are available");
-  await expect(rules).toContainText(
-    "This view has no data on approved bindings or check coverage.",
-  );
+  await expect(rules).toContainText("No approved rules yet.");
   await expect(rules.getByRole("button")).toHaveCount(0);
 
   denied = true;
-  await page.evaluate(() =>
-    window.dispatchEvent(new Event("visibilitychange")),
-  );
+  await page.reload();
   await expect(rules.getByRole("alert")).toHaveText(
     "This evidence is outside your access.",
   );
-  await expect(rules).not.toContainText("MemSpec rules");
+  await expect(rules).not.toContainText("No approved rules yet.");
 });
 
 test("shows one Inspector at desktop and narrow widths and supports keyboard tabs", async ({

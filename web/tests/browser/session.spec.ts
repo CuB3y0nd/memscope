@@ -16,7 +16,7 @@ test("denies bad access, retains an HttpOnly session after reload, and signs out
   await page.goto(url("event", first.event_id, source));
   await signIn(page, "incorrect-local-token");
   await expect(page.getByRole("alert")).toHaveText(
-    "The Journal rejected this read token.",
+    "The Journal rejected this access token.",
   );
   await expect(inspector(page)).toHaveCount(0);
   await signIn(page);
@@ -42,7 +42,7 @@ test("denies bad access, retains an HttpOnly session after reload, and signs out
   await expect(inspector(page)).toHaveCount(0);
   expect(new URL(page.url()).searchParams.has("id")).toBe(false);
   await page.reload();
-  await expect(page.getByLabel("Journal read token")).toBeVisible();
+  await expect(page.getByLabel("Workbench access token")).toBeVisible();
 });
 
 test("fails closed for a foreign reference and locks on revoked access", async ({
@@ -63,7 +63,7 @@ test("fails closed for a foreign reference and locks on revoked access", async (
   ).toBeVisible();
   await page.context().clearCookies();
   await page.getByRole("button", { name: "Refresh" }).click();
-  await expect(page.getByLabel("Journal read token")).toBeVisible();
+  await expect(page.getByLabel("Workbench access token")).toBeVisible();
   await expect(inspector(page)).toHaveCount(0);
   expect(new URL(page.url()).searchParams.has("id")).toBe(false);
 });

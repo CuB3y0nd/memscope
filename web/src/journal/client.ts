@@ -5,7 +5,10 @@ export class JournalError extends Error {
   /** The server's HTTP status without exposing its response body. */
   readonly status: number;
 
-  constructor(status: number) {
+  /** Stable error code for recovery actions such as a stale check submission. */
+  readonly code: string | undefined;
+
+  constructor(status: number, code?: string) {
     super(
       status === 401
         ? "Your session has ended."
@@ -16,6 +19,7 @@ export class JournalError extends Error {
             : "The Journal could not complete this request.",
     );
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -25,6 +29,7 @@ export async function readJournal<T>(
   schema: z.ZodType<T>,
   signal: AbortSignal,
   body?: object,
+  csrf?: string,
 ): Promise<T> {
   const response = await fetch(`/v1/${path}`, {
     credentials: "same-origin",
@@ -34,11 +39,19 @@ export async function readJournal<T>(
       ? {}
       : {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(csrf === undefined ? {} : { "X-CSRF-Token": csrf }),
+          },
           body: JSON.stringify(body),
         }),
   });
-  if (!response.ok) throw new JournalError(response.status);
+  if (!response.ok) {
+    const detail = z
+      .object({ error: z.string() })
+      .safeParse(await response.json().catch(() => null));
+    throw new JournalError(response.status, detail.data?.error);
+  }
   const data: unknown = await response.json();
   return schema.parse(data);
 }

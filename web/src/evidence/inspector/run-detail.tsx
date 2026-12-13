@@ -6,6 +6,7 @@ import {
 import { Unknown } from "../../ui/status";
 import { CapturedValue, ContentFields, RecordedText } from "./content";
 import { EvidenceLink } from "../links";
+import { RunCheckButton } from "../../rules/run-check";
 
 /** Inspect the recorded task phases without implying cause or completeness. */
 export function RunDetail({ run }: { run: RunEvidence }) {
@@ -232,6 +233,13 @@ export function RunDetail({ run }: { run: RunEvidence }) {
             >
               Open task result event
             </EvidenceLink>
+            <RunCheckButton
+              entry={{
+                subject: { source_id: source, event_id: run.result.event_id },
+                kind: "task_result",
+                label: "Observed task result",
+              }}
+            />
             <ContentFields
               source={source}
               event={run.result.event_id}

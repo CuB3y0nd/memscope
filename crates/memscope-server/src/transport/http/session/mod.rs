@@ -56,6 +56,9 @@ struct Session {
     /// Monotonic cutoff on this listener.
     #[serde(skip)]
     expires: Instant,
+    /// Original scoped credential for opt-in check operations.
+    #[serde(skip)]
+    check_credential: HeaderValue,
 }
 
 /// Journal authorization and session state required by the session API.
@@ -138,7 +141,12 @@ impl BrowserAccess {
     }
 
     /// Issue a new session and replace a previous browser session on success.
-    fn issue(&self, previous: Option<Uuid>, now: Instant) -> Option<(Uuid, Session)> {
+    fn issue(
+        &self,
+        previous: Option<Uuid>,
+        now: Instant,
+        check_credential: HeaderValue,
+    ) -> Option<(Uuid, Session)> {
         let mut sessions = self.sessions.lock().ok()?;
         sessions.retain(|_, session| session.expires > now);
         if let Some(previous) = previous {
@@ -151,6 +159,7 @@ impl BrowserAccess {
             id: Uuid::new_v4(),
             csrf_token: Uuid::new_v4(),
             expires: now + LIFETIME,
+            check_credential,
         };
         let cookie = Uuid::new_v4();
         sessions.insert(cookie, session.clone());
@@ -176,6 +185,42 @@ impl BrowserAccess {
             }
             _ => false,
         }
+    }
+}
+
+impl BrowserAccess {
+    /// Resolve the original scoped credential. Browser POSTs require both the
+    /// allowed Origin and current session's CSRF secret. Explicit bearer
+    /// requests use the same Core credentials without a browser session.
+    pub(super) fn check_credential(
+        &self,
+        headers: &HeaderMap,
+        post: bool,
+    ) -> Result<HeaderValue, StatusCode> {
+        if let Some(bearer) = headers.get(header::AUTHORIZATION) {
+            return self
+                .same_origin(headers, false)
+                .then(|| bearer.clone())
+                .ok_or(StatusCode::FORBIDDEN);
+        }
+        if !self.same_origin(headers, post) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let session = session_cookie(headers)
+            .and_then(|id| self.current(id, Instant::now()))
+            .ok_or(StatusCode::UNAUTHORIZED)?;
+        if post
+            && !headers
+                .get("x-csrf-token")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| Uuid::parse_str(value).ok())
+                .is_some_and(|token| {
+                    bool::from(token.as_bytes().ct_eq(session.csrf_token.as_bytes()))
+                })
+        {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        Ok(session.check_credential)
     }
 }
 
@@ -250,10 +295,17 @@ async fn login(
     if !api.access.same_origin(&headers, true) {
         return rejected(StatusCode::FORBIDDEN, "invalid_origin");
     }
-    if api.journal.authorize_read(&request.token).is_err() {
+    if api.journal.check_actor(&request.token).is_err() {
         return rejected(StatusCode::UNAUTHORIZED, "unauthorized");
     }
-    let Some((cookie, session)) = api.access.issue(session_cookie(&headers), Instant::now()) else {
+    let Ok(mut credential) = HeaderValue::from_str(&format!("Bearer {}", request.token)) else {
+        return rejected(StatusCode::UNAUTHORIZED, "unauthorized");
+    };
+    credential.set_sensitive(true);
+    let Some((cookie, session)) =
+        api.access
+            .issue(session_cookie(&headers), Instant::now(), credential)
+    else {
         return rejected(StatusCode::SERVICE_UNAVAILABLE, "session_capacity");
     };
     let cookie = format!(

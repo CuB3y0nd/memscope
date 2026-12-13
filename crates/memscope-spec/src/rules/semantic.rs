@@ -1,111 +1,197 @@
-//! Requests and frozen judgments for the supported recall predicate.
+//! Typed semantic predicates and static admission for local observation resolvers.
 
-use memscope_protocol::RecallHit;
 use serde::{Deserialize, Serialize};
 
-use super::{Collection, CompiledRule, EvaluationError, Node, Value};
+use super::{Collection, CompiledRule, Node, Value};
 
-/// Arguments of a demanded semantic predicate, in checked source order.
-///
-/// The caller owns the surrounding subject, rule revision, authorization,
-/// and evaluation method. A request does not imply a passing check.
-#[derive(Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SatisfactionRequest {
-    /// Local declaration selected by the checked expression.
-    pub criterion_name: String,
-    /// Exact criterion text from the compiled MemSpec source.
-    pub criterion: String,
-    /// Text from the complete recall response, in original slot order.
-    pub actual: Vec<String>,
-    /// Independently supplied complete input, in original slot order.
-    pub evidence: Vec<String>,
+/// Complete authorized text, with collection positions preserved.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum SemanticText {
+    /// One complete UTF-8 text.
+    Text(String),
+    /// Ordered text slots from one complete collection.
+    Collection(Vec<String>),
 }
 
-/// A matching judgment whose authority was established by the caller.
-///
-/// An offline fixture can supply a worked expectation. The production host
-/// must establish approval and proof strength before providing a judgment.
+impl SemanticText {
+    /// Number of positions that a reviewer can cite.
+    #[must_use]
+    pub fn slots(&self) -> usize {
+        match self {
+            Self::Text(text) => usize::from(!text.is_empty()),
+            Self::Collection(texts) => texts.len(),
+        }
+    }
+
+    /// Whether a complete premise contains no information.
+    pub(super) fn is_empty(&self) -> bool {
+        match self {
+            Self::Text(text) => text.is_empty(),
+            Self::Collection(texts) => texts.is_empty(),
+        }
+    }
+
+    /// Retained text bytes for this predicate's materialization budget.
+    fn bytes(&self) -> usize {
+        match self {
+            Self::Text(text) => text.len(),
+            Self::Collection(texts) => texts.iter().map(String::len).sum(),
+        }
+    }
+}
+
+/// Exact predicate awaiting independent evidence. The language performs no I/O.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SemanticRequest {
+    /// Fixed fact support, including the claim's qualifications.
+    Entails {
+        /// Actual complete premises in their original representation.
+        premises: SemanticText,
+        /// One concrete fact to check.
+        claim: String,
+    },
+    /// An approved criterion and its independently bound reference.
+    Satisfies {
+        /// Actual complete response being assessed.
+        actual: SemanticText,
+        /// The approved independent text slots.
+        evidence: Vec<String>,
+        /// Name of the criterion within the fixed declaration.
+        criterion_name: String,
+        /// Exact text of the declared criterion.
+        criterion: String,
+    },
+}
+
+impl SemanticRequest {
+    /// Return the actual evidence whose positions a judgment can reference.
+    #[must_use]
+    pub fn actual(&self) -> &SemanticText {
+        match self {
+            Self::Entails { premises, .. } => premises,
+            Self::Satisfies { actual, .. } => actual,
+        }
+    }
+
+    /// Count predicate text, excluding the fixed dispatch envelope.
+    pub(super) fn text_bytes(&self) -> usize {
+        self.actual().bytes()
+            + match self {
+                Self::Entails { claim, .. } => claim.len(),
+                Self::Satisfies {
+                    evidence,
+                    criterion_name,
+                    criterion,
+                    ..
+                } => {
+                    evidence.iter().map(String::len).sum::<usize>()
+                        + criterion_name.len()
+                        + criterion.len()
+                }
+            }
+    }
+}
+
+/// A decision the host has independently verified for the exact predicate.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SatisfactionJudgment {
-    /// Exact criterion and frozen argument values that were assessed.
-    pub request: SatisfactionRequest,
-    /// Independently decided truth, or unknown.
+pub struct SemanticJudgment {
+    /// Exact operand types, values, and applicable criterion.
+    pub request: SemanticRequest,
+    /// Verified support or violation. Null records unresolved evidence.
     pub holds: Option<bool>,
 }
 
 impl CompiledRule {
-    /// Check the static shape supported by one independent recall review.
+    /// Check that every potentially reached expression has a local resolver.
     ///
-    /// The compiled declaration must request exactly one semantic predicate
-    /// using original recall text, its parameter, and a local criterion.
-    /// Guards and clauses may combine this predicate with literal scalars.
-    /// This checks resolver capability only. It establishes no authority.
+    /// Local task and retrieval rules share scalar evaluation. Retrieval may
+    /// map original hit text, then check one or more facts in its approved
+    /// reference. Static admission conveys no scope or evidence authority.
     #[must_use]
-    pub fn supports_recall_satisfaction(&self) -> bool {
-        if self.subject != "Retrieval"
-            || !self
-                .primitives()
-                .all(|name| matches!(name, "content.text" | "semantic.satisfies"))
-        {
+    pub fn supports_local_check(&self) -> bool {
+        if !matches!(self.subject, "TaskResult" | "Retrieval") {
             return false;
         }
-        let mut predicates =
-            self.nodes
-                .iter()
-                .enumerate()
-                .filter_map(|(id, node)| match &node.value {
-                    Value::Call("semantic.satisfies", args) => Some((id, args.as_slice())),
-                    _ => None,
-                });
-        let Some((id, &[actual, evidence, criterion])) = predicates.next() else {
-            return false;
-        };
-        predicates.next().is_none()
-            && maps_recall_text(&self.nodes, actual)
-            && matches!(self.nodes[evidence].value, Value::Parameter)
-            && matches!(self.nodes[criterion].value, Value::Criterion(..))
-            && self.supports_recall_clauses(id)
-    }
-
-    /// Check all clause paths without expanding shared or short-circuited nodes.
-    fn supports_recall_clauses(&self, predicate: usize) -> bool {
-        // Compilation appends parent expressions after their operands.
-        let mut supported = Vec::with_capacity(self.nodes.len());
-        for (id, node) in self.nodes.iter().enumerate() {
-            supported.push(match &node.value {
-                Value::Boolean(_) | Value::Integer(_) | Value::Text(_) | Value::Member(_) => true,
-                Value::Not(child) => supported[*child],
-                Value::Binary(_, left, right) => supported[*left] && supported[*right],
-                _ => id == predicate,
+        let mut scalars = Vec::with_capacity(self.nodes.len());
+        let mut input_collections = Vec::with_capacity(self.nodes.len());
+        let mut needs_review = Vec::with_capacity(self.nodes.len());
+        for node in &self.nodes {
+            let scalar = match &node.value {
+                Value::Boolean(_)
+                | Value::Integer(_)
+                | Value::Text(_)
+                | Value::Member(_)
+                | Value::Element(_) => true,
+                Value::Field(_, path) => matches!(
+                    path.as_str(),
+                    "TaskResult.payload.outcome" | "TaskResult.sequence"
+                ),
+                Value::Call("content.text", args) => {
+                    self.nodes[args[0]].path.as_deref() == Some("TaskResult.payload.output")
+                }
+                Value::Call("semantic.entails", args) => {
+                    actual_text(&self.nodes, args[0])
+                        && matches!(self.nodes[args[1]].value, Value::Element(_))
+                }
+                Value::Call("semantic.satisfies", args) => {
+                    self.subject == "TaskResult"
+                        && actual_text(&self.nodes, args[0])
+                        && matches!(self.nodes[args[1]].value, Value::Parameter)
+                        && matches!(self.nodes[args[2]].value, Value::Criterion(..))
+                }
+                Value::Not(child) => scalars[*child],
+                Value::Binary(_, left, right) => scalars[*left] && scalars[*right],
+                Value::Collection {
+                    kind, source, body, ..
+                } if *kind != Collection::Map => input_collections[*source] && scalars[*body],
+                _ => false,
+            };
+            input_collections.push(match node.value {
+                Value::Parameter => true,
+                Value::Collection {
+                    kind: Collection::Map,
+                    source,
+                    body,
+                    ..
+                } => input_collections[source] && scalars[body],
+                _ => false,
             });
+            scalars.push(scalar);
+            needs_review.push(match &node.value {
+                Value::Call("semantic.entails" | "semantic.satisfies", _) => true,
+                Value::Not(child) => needs_review[*child],
+                Value::Binary(_, left, right) => needs_review[*left] || needs_review[*right],
+                Value::Collection { source, body, .. } => {
+                    needs_review[*source] || needs_review[*body]
+                }
+                _ => false,
+            });
+        }
+        if self.when.is_some_and(|guard| needs_review[guard]) {
+            return false;
         }
         self.when
             .into_iter()
             .chain(self.requirements.iter().copied())
-            .all(|id| supported[id])
+            .all(|id| scalars[id])
     }
 }
 
-/// Resolve the direct recall projection supported by this evaluator.
-///
-/// Follow the checked operand and its lexical binding. A string literal or
-/// another collection is not evidence of what this retrieval returned.
-pub(super) fn recall_texts<'a>(
-    nodes: &[Node],
-    expression: usize,
-    hits: &'a [RecallHit],
-) -> Result<&'a [RecallHit], EvaluationError> {
-    if maps_recall_text(nodes, expression) {
-        Ok(hits)
+/// Determine whether the local evaluator can obtain this exact operand.
+fn actual_text(nodes: &[Node], id: usize) -> bool {
+    if nodes[id].ty.is_text_collection() {
+        maps_recall_text(nodes, id)
     } else {
-        Err(EvaluationError::CapabilityGap)
+        matches!(&nodes[id].value, Value::Call("content.text", args)
+            if nodes[args[0]].path.as_deref() == Some("TaskResult.payload.output"))
     }
 }
 
 /// Recognize a projection over the original retrieval's exact text fields.
-fn maps_recall_text(nodes: &[Node], expression: usize) -> bool {
+pub(super) fn maps_recall_text(nodes: &[Node], expression: usize) -> bool {
     let Value::Collection {
         kind: Collection::Map,
         source,
@@ -121,12 +207,8 @@ fn maps_recall_text(nodes: &[Node], expression: usize) -> bool {
     let Value::Field(memory, content) = &nodes[arguments[0]].value else {
         return false;
     };
-    let path_matches = matches!(
-        &nodes[*memory].value,
-        Value::Field(origin, path)
-            if *origin == slot && path == "Retrieval.payload.hits[].memory"
-    );
     content == "Retrieval.payload.hits[].memory.content"
         && nodes[source].path.as_deref() == Some("Retrieval.payload.hits[]")
-        && path_matches
+        && matches!(&nodes[*memory].value, Value::Field(origin, path)
+                   if *origin == slot && path == "Retrieval.payload.hits[].memory")
 }

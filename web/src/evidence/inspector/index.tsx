@@ -12,6 +12,8 @@ import {
 import { runEvidence } from "../../journal/evidence/run";
 import { captureRole, type CaptureSources } from "../../journal/settings";
 import { Loading, ReadError } from "../../ui/status";
+import { RunCheckButton } from "../../rules/run-check";
+import { eventTitle } from "../event-title";
 import { CheckDetail } from "./check-detail";
 import { EventDetail } from "./event-detail";
 import { MemoryDetail } from "./memory-detail";
@@ -192,7 +194,27 @@ export default function Inspector({
               <CheckDetail key={path} check={evidence.data.value} />
             )}
             {evidence.data.kind === "event" && (
-              <EventDetail key={path} event={evidence.data.value} />
+              <>
+                {(evidence.data.value.observation.payload.kind ===
+                  "task_result" ||
+                  evidence.data.value.observation.payload.kind ===
+                    "retrieval") && (
+                  <RunCheckButton
+                    key={evidence.data.value.observation.event_id}
+                    entry={{
+                      subject: {
+                        source_id: evidence.data.value.source_id,
+                        event_id: evidence.data.value.observation.event_id,
+                      },
+                      kind: evidence.data.value.observation.payload.kind,
+                      label: eventTitle(
+                        evidence.data.value.observation.payload,
+                      ),
+                    }}
+                  />
+                )}
+                <EventDetail key={path} event={evidence.data.value} />
+              </>
             )}
             {evidence.data.kind === "memory" && (
               <MemoryDetail key={path} version={evidence.data.value} />

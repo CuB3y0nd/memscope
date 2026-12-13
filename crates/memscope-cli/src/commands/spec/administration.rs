@@ -1,192 +1,154 @@
-//! Local rule operations through the Journal owner connection.
+//! Local rule administration and evaluation through the shared Core workflow.
 
 use std::env;
 use std::error::Error;
 use std::path::PathBuf;
 
 use clap::Subcommand;
-use memscope_core::{RecallInputBinding, RecallSelection, RuleAdministration};
-use memscope_protocol::{EventRef, JournalPosition};
+use memscope_core::{RuleAdministration, RuleApproval};
+use memscope_protocol::RuleRef;
 
 use super::{has_source_extension, read_json, read_source};
 
-/// Privileged operations. Each command uses the initialized local Journal.
+/// Privileged operations on the initialized Journal using the owner's DSN.
 #[derive(Subcommand)]
 pub(in crate::commands) enum RuleAction {
-    /// Approve a local Selected rule without running it.
+    /// Approve one compiled declaration for the registered source.
     Approve {
-        /// Standalone MemSpec source file.
+        /// Standalone .mspec file.
         file: PathBuf,
         /// Name of the declaration to approve.
         #[arg(long)]
         rule: String,
-        /// Registered source identity for the declared observation kind.
+        /// Actual registered source.
         #[arg(long)]
         source: String,
-        /// Independent justification for the approved obligation.
+        /// Independently approved rule purpose and scope.
         #[arg(long)]
         basis: String,
+        /// Restrict all results and references to the owner.
+        #[arg(long)]
+        private: bool,
+        /// The obligation may use an authenticated independent statement.
+        #[arg(long)]
+        allow_attestation: bool,
+        /// The independent protocol permits explicit absence of obligations.
+        #[arg(long)]
+        allow_empty_reference: bool,
+        /// The approved scope genuinely requires the referenced facts.
+        #[arg(long)]
+        fact_supply: bool,
     },
-    /// Evaluate an approved rule on an exact recorded task result.
-    Evaluate {
-        /// Previously approved binding identity.
-        #[arg(long)]
-        rule_id: String,
-        /// Registered Execution Hook identity.
-        #[arg(long)]
-        source: String,
-        /// Source-local event ID of the recorded task result.
-        #[arg(long)]
-        event: String,
-        /// Inclusive Journal position, as a canonical decimal string.
-        #[arg(long)]
-        through: String,
-    },
-    /// Approve a private independent input for a frozen rule.
-    ApproveInput {
-        /// Private JSON containing the named collection and verified provenance.
+    /// Inspect the current authorized inputs for a Selected check.
+    Prepare {
+        /// Request with actual rule and event references.
         file: PathBuf,
-        /// Previously approved retrieval binding.
-        #[arg(long)]
-        rule_id: String,
     },
-    /// Bind an approved input to one actual recall before semantic review.
-    SelectRecall {
-        /// Previously approved retrieval binding.
-        #[arg(long)]
-        rule_id: String,
-        /// Registered Backend Adapter identity.
-        #[arg(long)]
-        source: String,
-        /// Source-local event ID of the recorded retrieval.
-        #[arg(long)]
-        event: String,
-        /// Inclusive committed position for the selected evidence.
-        #[arg(long)]
-        through: String,
-        /// Previously approved independent input. Omit when unavailable.
-        #[arg(long, requires = "basis")]
-        input_id: Option<String>,
-        /// Why the independent input applies to this actual search.
-        #[arg(long, requires = "input_id")]
-        basis: Option<String>,
-        /// Verified evidence of the full native response. Omit to leave coverage unknown.
-        #[arg(long)]
-        coverage_basis: Option<String>,
-    },
-    /// Resolve a pending request again using current approval and evidence.
-    PrepareCheck {
-        /// Exact identity returned when the observation was selected.
-        #[arg(long)]
-        check_id: String,
-    },
-    /// Record the independent review of an exact pending check.
-    VerifyCheck {
-        /// Privately reviewed judgment with the exact request digest.
+    /// Register an authorized check and any explicit reference approval.
+    Run {
+        /// The same JSON request as the Workspace submission.
         file: PathBuf,
-        /// Selected check to finalize.
-        #[arg(long)]
-        check_id: String,
     },
-    /// Read a stored private check with the Journal owner connection.
+    /// Freeze independent material and optionally bind it to an observed subject.
+    ImportReference {
+        /// The same independent input request as the specifications resource.
+        file: PathBuf,
+    },
+    /// Refresh a pending job before independently reviewing its predicates.
+    Pending {
+        /// Durable job ID.
+        #[arg(long)]
+        job_id: String,
+    },
+    /// Store independently verified decisions for the exact frozen batch.
+    Verify {
+        /// Reviewer's verified judgments.
+        file: PathBuf,
+        /// Durable job ID.
+        #[arg(long)]
+        job_id: String,
+    },
+    /// Read a retained result with the owner's Journal connection.
     ReadCheck {
-        /// Exact stored check identifier.
+        /// Immutable result identity.
         #[arg(long)]
         check_id: String,
     },
-    /// Stop new selections for an approval while keeping existing results.
+    /// Stop new work under one exact approved revision.
     Revoke {
-        /// Previously approved binding identity.
+        /// Binding identity.
         #[arg(long)]
         rule_id: String,
+        /// Exact revision shown at approval.
+        #[arg(long)]
+        revision: String,
     },
 }
 
 impl RuleAction {
-    /// Run the local administrative command using DATABASE_URL and print JSON.
+    /// Run the authorized command and print its JSON result.
     ///
     /// # Errors
-    /// Reports missing configuration, validation and storage failures.
+    /// Reports invalid input, owner configuration or a failed check operation.
     pub(in crate::commands) fn run(self) -> Result<(), Box<dyn Error>> {
-        let database_url = env::var("DATABASE_URL")?;
+        let url = env::var("DATABASE_URL")?;
         tokio::runtime::Runtime::new()?.block_on(async {
-            let admin = RuleAdministration::connect(&database_url).await?;
-            match self {
+            let admin = RuleAdministration::connect(&url).await?;
+            let value = match self {
                 Self::Approve {
                     file,
                     rule,
                     source,
                     basis,
+                    private,
+                    allow_attestation,
+                    allow_empty_reference,
+                    fact_supply,
                 } => {
                     if !has_source_extension(&file) || !std::fs::symlink_metadata(&file)?.is_file()
                     {
                         return Err("expected one regular .mspec file".into());
                     }
-                    let original = read_source(&file)?;
-                    let rule_id = admin.approve(&original, &rule, &source, &basis).await?;
-                    println!("{}", serde_json::to_string(&rule_id)?);
+                    serde_json::to_value(
+                        admin
+                            .approve(
+                                &read_source(&file)?,
+                                &rule,
+                                &source,
+                                &basis,
+                                RuleApproval {
+                                    private,
+                                    attestation_allowed: allow_attestation,
+                                    empty_reference_allowed: allow_empty_reference,
+                                    fact_supply_verified: fact_supply,
+                                },
+                            )
+                            .await?,
+                    )?
                 }
-                Self::Evaluate {
-                    rule_id,
-                    source,
-                    event,
-                    through,
-                } => {
-                    let through = JournalPosition::try_from(through)?;
-                    let subject = EventRef {
-                        source_id: source,
-                        event_id: event,
-                    };
-                    let result = admin.evaluate(&rule_id, subject, through).await?;
-                    println!("{}", serde_json::to_string(&result)?);
+                Self::Prepare { file } => {
+                    serde_json::to_value(admin.prepare(read_json(&file)?).await?)?
                 }
-                Self::ApproveInput { file, rule_id } => {
-                    let input = read_json(&file)?;
-                    let input_id = admin.approve_input(&rule_id, input).await?;
-                    println!("{}", serde_json::to_string(&input_id)?);
+                Self::Run { file } => serde_json::to_value(admin.run(read_json(&file)?).await?)?,
+                Self::ImportReference { file } => {
+                    serde_json::to_value(admin.import_reference(read_json(&file)?).await?)?
                 }
-                Self::SelectRecall {
-                    rule_id,
-                    source,
-                    event,
-                    through,
-                    input_id,
-                    basis,
-                    coverage_basis,
-                } => {
-                    let prepared = admin
-                        .select_recall(RecallSelection {
-                            rule_id,
-                            subject: EventRef {
-                                source_id: source,
-                                event_id: event,
-                            },
-                            through: JournalPosition::try_from(through)?,
-                            input: input_id
-                                .zip(basis)
-                                .map(|(input_id, basis)| RecallInputBinding { input_id, basis }),
-                            coverage_basis,
+                Self::Pending { job_id } => serde_json::to_value(admin.pending(&job_id).await?)?,
+                Self::Verify { file, job_id } => {
+                    serde_json::to_value(admin.verify(&job_id, read_json(&file)?).await?)?
+                }
+                Self::ReadCheck { check_id } => serde_json::to_value(admin.read(&check_id).await?)?,
+                Self::Revoke { rule_id, revision } => {
+                    admin
+                        .revoke(&RuleRef {
+                            id: rule_id,
+                            revision,
                         })
                         .await?;
-                    println!("{}", serde_json::to_string(&prepared)?);
+                    serde_json::Value::Null
                 }
-                Self::VerifyCheck { file, check_id } => {
-                    let result = admin.verify_check(&check_id, read_json(&file)?).await?;
-                    println!("{}", serde_json::to_string(&result)?);
-                }
-                Self::PrepareCheck { check_id } => {
-                    let prepared = admin.prepare_check(&check_id).await?;
-                    println!("{}", serde_json::to_string(&prepared)?);
-                }
-                Self::ReadCheck { check_id } => {
-                    let result = admin.read_private_check(&check_id).await?;
-                    println!("{}", serde_json::to_string(&result)?);
-                }
-                Self::Revoke { rule_id } => {
-                    admin.revoke(&rule_id).await?;
-                    println!("null");
-                }
-            }
+            };
+            println!("{}", serde_json::to_string(&value)?);
             Ok(())
         })
     }
