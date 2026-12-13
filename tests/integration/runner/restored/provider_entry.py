@@ -14,8 +14,10 @@ from urllib.request import Request, urlopen
 
 from httpx import Client, HTTPTransport, TransportError
 from replay.profile import PROFILE
+from replay.protocol import MAX_FRAME_BYTES
 
 from runner.restored.capture_socket import CAPTURE_SOCKET, guest_capture
+from runner.restored.checkpoint import capture_checkpoint, run_after_checkpoint
 
 _MODEL_SOCKET = "/run/memscope-model.sock"
 _PROVIDER_PORT = 11434
@@ -179,6 +181,7 @@ def main(
     *,
     live: bool,
     live_embeddings: bool,
+    checkpoint_scope: str,
 ) -> int:
     """Launch a fixed application build after confinement and readiness checks."""
     _verify_before_start(canary)
@@ -210,19 +213,41 @@ def main(
         thread = Thread(target=provider.serve_forever)
         thread.start()
         try:
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    "/opt/target/run.py",
-                    "--history-db",
-                    "/native/history.sqlite",
-                    "--collection",
-                    collection,
-                    *(("--model-socket", _MODEL_SOCKET) if live else ()),
-                ],
-                timeout=_GATEWAY_TIMEOUT if live else _CONTROL_TIMEOUT,
-                check=False,
-            ).returncode
+            command = [
+                sys.executable,
+                "/opt/target/run.py",
+                "--history-db",
+                "/native/history.sqlite",
+                "--collection",
+                collection,
+                *(("--model-socket", _MODEL_SOCKET) if live else ()),
+            ]
+            timeout = _GATEWAY_TIMEOUT if live else _CONTROL_TIMEOUT
+            if checkpoint_scope:
+                task = sys.stdin.buffer.read(MAX_FRAME_BYTES + 1)
+                if (
+                    not task
+                    or len(task) > MAX_FRAME_BYTES
+                    or expected_tasks != 1
+                ):
+                    raise ValueError(
+                        "The checkpoint runner expects one bounded task"
+                    )
+                result = run_after_checkpoint(
+                    command,
+                    task,
+                    lambda: capture_checkpoint(
+                        collection,
+                        checkpoint_scope,
+                        expected_records,
+                        Path("/native"),
+                    ),
+                    timeout,
+                )
+            else:
+                result = subprocess.run(
+                    command, timeout=timeout, check=False
+                ).returncode
         finally:
             provider.shutdown()
             thread.join()
@@ -243,5 +268,6 @@ if __name__ == "__main__":
             int(sys.argv[4]),
             live=sys.argv[5] in ("live", "live-embedding"),
             live_embeddings=sys.argv[5] == "live-embedding",
+            checkpoint_scope=sys.argv[6],
         )
     )
