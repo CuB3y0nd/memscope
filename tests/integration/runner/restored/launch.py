@@ -33,6 +33,8 @@ class RestoredCapabilities:
     model: ModelCapability
     capture: Path
     configuration: Path
+    live_embeddings: bool = False
+    expected_records: int | None = None
 
 
 @dataclass(frozen=True)
@@ -184,7 +186,16 @@ def run_restored(
                 collection,
                 str(canary),
                 str(len(questions)),
-                "live" if capabilities is not None else "control",
+                str(capabilities.expected_records or 0)
+                if capabilities
+                else "0",
+                (
+                    "control"
+                    if capabilities is None
+                    else "live-embedding"
+                    if capabilities.live_embeddings
+                    else "live"
+                ),
             ],
             timeout=DOCKER_TIMEOUT,
         )

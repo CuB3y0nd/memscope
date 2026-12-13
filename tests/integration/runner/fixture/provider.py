@@ -24,6 +24,7 @@ def provider(
     *,
     pending: PendingResponse | None = None,
     truncate_reply: bool = False,
+    embedding_model: str | None = None,
 ) -> Iterator[tuple[int, list[bytes]]]:
     """Expose one loopback provider and retain each actual POST body.
 
@@ -33,6 +34,7 @@ def provider(
         status: The HTTP status to return in the immediate response mode.
         pending: Observe one connection held open without an HTTP response.
         truncate_reply: Advertise one byte more than the actual chat response.
+        embedding_model: Optional approved model for the embedding fixture.
 
     Yields:
         The bound loopback port and the actual chat requests seen. The server
@@ -60,13 +62,23 @@ def provider(
         def do_GET(self) -> None:
             """Answer only the host model identity check."""
             assert self.path == "/api/tags"
-            self._json(200, {"models": [{"name": model, "digest": digest}]})
+            models = [{"name": model, "digest": digest}]
+            if embedding_model is not None:
+                models.append({"name": embedding_model, "digest": digest})
+            self._json(200, {"models": models})
 
         def do_POST(self) -> None:
             """Record a request and return the selected provider outcome."""
-            assert self.path == "/api/chat"
+            assert self.path in ("/api/chat", "/api/embed")
             assert "Authorization" not in self.headers
             posted.append(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path == "/api/embed":
+                assert embedding_model is not None
+                self._json(
+                    status,
+                    {"model": embedding_model, "embeddings": [[0.1, 0.2, 0.3]]},
+                )
+                return
             if pending is None:
                 self._json(
                     status,
