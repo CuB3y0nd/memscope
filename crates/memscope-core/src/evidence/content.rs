@@ -431,6 +431,49 @@ pub(crate) async fn content_summaries<'e, E: PgExecutor<'e>>(
         .collect()
 }
 
+/// Describe inline extraction fields using the same boundaries as attached content.
+///
+/// A captured empty field still has a readable slot. A captured prefix remains
+/// partial, and a field without inline text has no inline summary.
+pub(super) fn inline_extraction_summaries(payload: &ObservationEvent) -> Vec<ContentSummary> {
+    let ObservationEvent::Operation {
+        name: OperationName::Extract,
+        inputs: OperationInputs::Extraction(inputs),
+        output,
+        ..
+    } = payload
+    else {
+        return Vec::new();
+    };
+    [
+        (ContentField::ExtractionNewMessages, &inputs.new_messages),
+        (
+            ContentField::ExtractionRecentMessages,
+            &inputs.recent_messages,
+        ),
+        (
+            ContentField::ExtractionExistingMemories,
+            &inputs.existing_memories,
+        ),
+        (ContentField::ExtractionResponse, output),
+    ]
+    .into_iter()
+    .filter_map(|(field, captured)| {
+        Some(ContentSummary {
+            field,
+            status: if matches!(captured, CapturedText::Available { .. }) {
+                ContentStatus::Available
+            } else {
+                ContentStatus::Partial
+            },
+            byte_length: captured.text()?.len().to_string(),
+            chunks: 1,
+            received: 1,
+        })
+    })
+    .collect()
+}
+
 /// Report invalid stored content as a generic storage failure.
 fn decode_error(error: impl std::error::Error + Send + Sync + 'static) -> sqlx::Error {
     sqlx::Error::Decode(Box::new(error))
@@ -441,7 +484,7 @@ impl Journal {
     ///
     /// The caller may read received bytes of partial content. Its summary
     /// distinguishes those bytes from a complete captured field. A bounded
-    /// inline model request or response is available as chunk zero.
+    /// inline model or extraction field is available as chunk zero.
     ///
     /// # Errors
     /// Rejects unauthorized credentials. Unknown ownership or missing content
@@ -468,19 +511,40 @@ impl Journal {
         let text = if let Some(body) = body {
             String::from_utf8(body).map_err(decode_error)?
         } else {
-            let member = match (field, index) {
-                (ContentField::ModelRequest, 0) => "request",
-                (ContentField::ModelResponse, 0) => "response",
+            let (kind, name, path): (&str, Option<&str>, &[&str]) = match (field, index) {
+                (ContentField::ModelRequest, 0) => ("context_use", None, &["request", "text"]),
+                (ContentField::ModelResponse, 0) => ("context_use", None, &["response", "text"]),
+                (ContentField::ExtractionNewMessages, 0) => (
+                    "operation",
+                    Some("extract"),
+                    &["inputs", "new_messages", "text"],
+                ),
+                (ContentField::ExtractionRecentMessages, 0) => (
+                    "operation",
+                    Some("extract"),
+                    &["inputs", "recent_messages", "text"],
+                ),
+                (ContentField::ExtractionExistingMemories, 0) => (
+                    "operation",
+                    Some("extract"),
+                    &["inputs", "existing_memories", "text"],
+                ),
+                (ContentField::ExtractionResponse, 0) => {
+                    ("operation", Some("extract"), &["output", "text"])
+                }
                 _ => return Err(Error::NotFound),
             };
             sqlx::query_scalar::<_, Option<String>>(
-                "SELECT observation #>> ARRAY['payload', $3, 'text']
+                "SELECT observation -> 'payload' #>> $3::text[]
                  FROM journal_events WHERE source_id = $1 AND event_id = $2
-                   AND observation #>> '{payload,kind}' = 'context_use'",
+                   AND observation #>> '{payload,kind}' = $4
+                   AND ($5::text IS NULL OR observation #>> '{payload,name}' = $5)",
             )
             .bind(source)
             .bind(event)
-            .bind(member)
+            .bind(path)
+            .bind(kind)
+            .bind(name)
             .fetch_optional(&self.pool)
             .await?
             .flatten()

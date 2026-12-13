@@ -6,6 +6,7 @@ use memscope_protocol::{MappingCoverage, ObservationEvent, RunCaptureCoverage, T
 use memscope_protocol::{MemoryKey, MemoryRef, NativeKey, NativeRecordTimes};
 use serde::Serialize;
 
+use super::content::inline_extraction_summaries;
 use super::{ContentSummary, MAX_CAPTURED_CONTENT_BYTES, RunEvidence, VerifiedRecall};
 use crate::{Error, Journal, ObservedVersion};
 
@@ -25,7 +26,12 @@ pub enum EvidenceDetail {
         received_at: String,
         /// Related actual run, when recorded.
         run_id: Option<String>,
-        /// Exact separately owned fields and their availability.
+        /// Captured extraction matched by source, operation, session, and run.
+        /// This identifies the enclosing operation for a write. It makes no
+        /// claim about which individual input caused that write.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        related_extraction: Option<EventRef>,
+        /// Owned content fields and the availability of their captured bytes.
         contents: Vec<ContentSummary>,
     },
     /// Immutable memory version metadata.
@@ -162,13 +168,19 @@ impl Journal {
                 let event = self
                     .event(token, &reference.source_id, &reference.event_id)
                     .await?;
+                let mut contents = event.contents;
+                contents.extend(inline_extraction_summaries(&event.observation.payload));
+                let related_extraction = event
+                    .operation_event_id
+                    .map(|id| event_ref(event.source_id, id));
                 Ok(EvidenceDetail::Event {
                     reference,
                     event_kind: observation_kind(&event.observation.payload),
                     position: event.position,
                     received_at: event.received_at,
                     run_id: event.observation.run_id,
-                    contents: event.contents,
+                    related_extraction,
+                    contents,
                 })
             }
             (InspectRef::Memory { reference }, None) => {
