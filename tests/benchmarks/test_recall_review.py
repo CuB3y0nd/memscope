@@ -132,10 +132,12 @@ def test_preserves_duplicate_slots_in_their_original_positions() -> None:
 
 
 @pytest.mark.parametrize("session", [None, "task-session"])
+@pytest.mark.parametrize("matched_fragment", [True, False])
 def test_a_relevant_capture_gap_keeps_the_finding_inconclusive(
     session: str | None,
+    matched_fragment: bool,
 ) -> None:
-    """A source-wide or run-session gap can hide a consequential observation."""
+    """A gap leaves only the independently verified submitted slot usable."""
     trace, journal, source_fact = _replay()
     coverage = record(record(journal["capture_coverage"])["execution"])
     items(coverage["gaps"]).append(
@@ -144,11 +146,21 @@ def test_a_relevant_capture_gap_keeps_the_finding_inconclusive(
             "report": {"reason": "capture_failed", "session_id": session},
         }
     )
+    if not matched_fragment:
+        record(items(trace["model_requests"])[0])["memory_context"] = (
+            "Different"
+        )
 
     result = review_recall(trace, journal, source_fact, candidates=(0, 1))
 
     assert result["finding"] == "inconclusive"
+    assert result["reason"] == "An applicable capture gap limits this run."
     assert "candidate_recall_positions" not in result
+    if matched_fragment:
+        assert result["submitted_recall_position"] == 0
+        assert result["submitted_version_id"] == "version-0"
+    else:
+        assert "submitted_recall_position" not in result
 
 
 def test_delivery_uncertainty_reconciles_with_the_exact_captured_slot() -> None:

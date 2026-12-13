@@ -131,7 +131,9 @@ def review_recall(
     The report keeps the observed slot and any historical version distinct,
     even when extraction review cannot identify the candidate versions. It
     applies to a direct reference replay with one native retrieval and one
-    submitted memory fragment. Pre-task eligibility requires separate evidence.
+    submitted memory fragment. Report delivery gaps with any verified slot
+    and leave the run-level finding inconclusive. Pre-task eligibility
+    requires separate evidence.
 
     Raises:
         KeyError: A required field is missing from the export or source fact.
@@ -160,11 +162,6 @@ def review_recall(
     ):
         return {**output, "reason": "A qualified tool-free replay is required."}
     gap, recalls, contexts = _events(journal, trace)
-    if gap or trace.get("journal_delivery_confirmed") is not True:
-        return {
-            **output,
-            "reason": "Capture delivery for this run is unverified.",
-        }
     if len(recalls) != 1:
         return {
             **output,
@@ -212,6 +209,16 @@ def review_recall(
             submitted_recall_position=submitted,
             submitted_version_id=versions[submitted],
         )
+    if gap:
+        return {
+            **output,
+            "reason": "An applicable capture gap limits this run.",
+        }
+    if trace.get("journal_delivery_confirmed") is not True:
+        return {
+            **output,
+            "reason": "Capture delivery for this run is unverified.",
+        }
     if extraction["finding"] != "preserved":
         return {**output, "reason": extraction["reason"]}
 
