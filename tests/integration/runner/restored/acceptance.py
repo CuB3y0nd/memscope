@@ -41,7 +41,14 @@ class AttemptJournal:
 
 @dataclass(frozen=True)
 class CapturedRun:
-    """The exact request, Run and provider input observed in one attempt."""
+    """Evidence for comparing independently restored attempts.
+
+    Attributes:
+        request_id: Request identity assigned by the Worker.
+        run_id: Run identity recorded by the Execution Hook.
+        producer_ids: Producers that reported this attempt's observations.
+        model_request: Captured structured request supplied to the provider.
+    """
 
     request_id: str
     run_id: str
@@ -107,6 +114,21 @@ def verify_restored_capture(
     attempt. SDK delivery remains on its background threads. The adapter's
     current qualification uses provider usage and actual Journal reads. It
     does not turn an ordinary completed task into an ending manifest.
+
+    Args:
+        image: Local immutable Target image ID.
+        vector_container: The restored Qdrant container and network namespace.
+        history: The restored SQLite state directory.
+        collection: The restored Qdrant collection used by the application.
+        native_scope: The business history identity within the restored state.
+        question: Exact task text sent through the ordinary application entry.
+        expected_recall: The native ID and text read from the approved seed.
+        canary: Host-only file whose absence the confined Target checks.
+        ollama_port: Loopback port for the pinned local answer model.
+        journal: The attempt's disposable Journal and scoped grants.
+
+    Returns:
+        Correlated request, Run and observed model input for this attempt.
     """
     from transport.sdk import sdk_configuration
 

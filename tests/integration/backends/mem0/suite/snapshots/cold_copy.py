@@ -299,10 +299,18 @@ def main() -> None:
                 with _memory(attempt.directory) as store:
                     assert _recall(store) == [(original[0], replacement)]
             modes = f"{first.mode}, {second.mode}"
-        with _memory(source) as store:
-            assert _recall(store) == [original]
+        # Keep both original stores closed while remeasuring their whole tree.
+        final_source = seal_baseline(
+            source, scratch / "source-final", byte_limit=_BUDGET
+        )
+        assert final_source.manifest_sha256 == baseline.manifest_sha256, (
+            "The original cold native state changed during the comparison"
+        )
         baseline.verify(byte_limit=_BUDGET)
-    print(f"Verified cold Mem0 restoration and independent writes ({modes}).")
+    print(
+        f"Verified cold Mem0 restoration, independent writes ({modes}), "
+        "and unchanged source and baseline manifests."
+    )
 
 
 if __name__ == "__main__":
