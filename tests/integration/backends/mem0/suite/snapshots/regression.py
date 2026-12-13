@@ -4,15 +4,18 @@ import argparse
 import json
 import os
 import shutil
+import subprocess
 import sys
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
+from httpx import Client
 from journal_evidence import journal_reader, save_journal
+from replay.profile import PROFILE
 from runner.model import ROOT, build_reference_image
 from runner.restored.acceptance import (
     AttemptJournal,
@@ -25,7 +28,11 @@ from benchmarks.evaluators.journal import save_private, spec
 from benchmarks.evaluators.review import persist_review
 from benchmarks.inputs.json_fields import items, record, text
 from suite.snapshots.cold_copy import _COLLECTION, _vector_store
-from suite.snapshots.paired import PairedSnapshot
+from suite.snapshots.regression_plan import (
+    checkpoint,
+    verify_checkpoints,
+    verify_task,
+)
 
 
 @contextmanager
@@ -42,15 +49,31 @@ def _owner_connection(variable: str) -> Iterator[None]:
             os.environ["DATABASE_URL"] = previous
 
 
-def _checkpoint(plan: dict[str, object], arm: str) -> PairedSnapshot:
-    """Admit only the exact retained native artifact for the selected arm."""
-    entry = record(record(plan["checkpoints"])[arm])
-    directory = Path(text(entry["directory"]))
-    if not directory.is_absolute():
-        raise ValueError(
-            "Expected an absolute directory for the verified checkpoint"
+def _warm_models(port: int) -> None:
+    """Load both local models without submitting any workload content."""
+    with Client(
+        base_url=f"http://127.0.0.1:{port}", timeout=45, trust_env=False
+    ) as client:
+        answer = PROFILE["answer"]
+        client.post(
+            "/api/embed",
+            json={"model": PROFILE["embedding"]["tag"], "input": ""},
+        ).raise_for_status()
+        response = client.post(
+            "/api/chat",
+            json={
+                "model": answer["tag"],
+                "messages": [],
+                "stream": False,
+                "think": False,
+                "options": dict(answer["options"]),
+            },
         )
-    return PairedSnapshot(directory, text(entry["sha256"]))
+        response.raise_for_status()
+        if response.json().get("done_reason") != "load":
+            raise ValueError(
+                "The provider did not acknowledge a content-free model load"
+            )
 
 
 def _execute(
@@ -62,7 +85,7 @@ def _execute(
     port: int,
     output: Path,
 ) -> CapturedRun:
-    artifact = _checkpoint(plan, arm)
+    artifact = checkpoint(plan, arm)
     manifest = artifact.verified_manifest()
     if (
         manifest["workload"].history_sha256 != plan["workload_sha256"]
@@ -79,30 +102,68 @@ def _execute(
     attempt = directory / arm
     native = attempt / "native"
     native.mkdir(parents=True)
-    shutil.copyfile(
+    history = shutil.copyfile(
         artifact.directory / "history.sqlite", native / "history.sqlite"
     )
+    if (
+        sha256(history.read_bytes()).hexdigest()
+        != manifest["files"]["sqlite"]["sha256"]
+    ):
+        raise ValueError(
+            "The staged SQLite file differs from the approved checkpoint"
+        )
     canary = attempt / "host-only"
     canary.touch()
-    with _vector_store(
-        attempt,
-        confined=True,
-        snapshot=artifact.directory / "collection.snapshot",
-    ) as (vector_container, _):
-        captured = verify_restored_capture(
-            image,
-            vector_container,
-            native,
-            _COLLECTION,
-            manifest["workload"].scope,
-            text(plan["question"]),
-            None,
-            canary,
-            port,
-            journal,
-            live_embeddings=True,
-            expected_records=count,
-        )
+    _warm_models(port)
+    reader = journal_reader(journal.port, journal.read_token)
+    sources = (
+        journal.capture["backend"]["id"],
+        journal.capture["execution"]["id"],
+    )
+    try:
+        with _vector_store(
+            attempt,
+            confined=True,
+            snapshot=artifact.directory / "collection.snapshot",
+        ) as (vector_container, _):
+            captured = verify_restored_capture(
+                image,
+                vector_container,
+                native,
+                _COLLECTION,
+                manifest["workload"].scope,
+                text(plan["question"]),
+                None,
+                canary,
+                port,
+                journal,
+                live_embeddings=True,
+                expected_records=count,
+            )
+    except (
+        RuntimeError,
+        OSError,
+        AssertionError,
+        LookupError,
+        ValueError,
+        subprocess.SubprocessError,
+    ) as error:
+        failure: dict[str, object] = {
+            "error_type": type(error).__name__,
+            "detail": str(error),
+        }
+        if isinstance(error, subprocess.CalledProcessError) and isinstance(
+            error.stderr, bytes
+        ):
+            failure["stderr"] = error.stderr[-8192:].decode(errors="replace")
+        if isinstance(error, subprocess.CalledProcessError) and isinstance(
+            error.stdout, bytes
+        ):
+            failure["stdout"] = error.stdout[-8192:].decode(errors="replace")
+        save_private(output.with_name("failure.json"), failure)
+        with suppress(Exception):
+            save_journal(reader, *sources, None, output)
+        raise
     artifact.verified_manifest()
     exported = save_journal(
         journal_reader(journal.port, journal.read_token),
@@ -151,7 +212,7 @@ def _pending_check(
     (predicate,) = map(record, items(pending["requests"]))
     if (
         pending["subject"] != subject
-        or predicate["actual"] != [captured.answer]
+        or predicate["actual"] != captured.answer
         or predicate["evidence"] != reference
     ):
         raise ValueError(
@@ -172,9 +233,11 @@ def main() -> None:
     reference = list(map(text, items(plan["reference"])))
     if not reference or not all(ref.strip() for ref in reference):
         parser.error("A frozen independent reference is required")
+    verify_task(plan)
+    verify_checkpoints(plan)
     if (
-        _checkpoint(plan, "control").sha256
-        == _checkpoint(plan, "treatment").sha256
+        checkpoint(plan, "control").sha256
+        == checkpoint(plan, "treatment").sha256
     ):
         parser.error(
             "Supply both independently verified task-entry checkpoints"

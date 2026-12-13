@@ -101,7 +101,13 @@ reference, admitted history digest and point count before dispatch. The private
 JSON plan uses `question`, `reference` (an array of strings),
 `workload_sha256`, `records`, and `checkpoints`. Each of `control` and
 `treatment` in `checkpoints` provides its verified absolute `directory` and
-manifest `sha256`. Retain the upstream task identity and approval with the plan.
+manifest `sha256` plus the SHA-256 of its prior `state-check.json` and
+`review.json` as `state_check_sha256` and `review_sha256`. Keep those report
+files next to the native snapshot directory. Set `admitted_input` to the
+original prepared input with its companion provenance, `dataset_file` and
+`dataset_sha256` to the approved HaluMem file and digest, and `source_task`
+to the normal question's upstream locator. The procedure verifies the task,
+reference and cutoff against the published data before launching either arm.
 Keep the plan and all results in the ignored benchmark results directory.
 
 ```sh
@@ -112,7 +118,9 @@ Use an absolute plan path and a new absolute output directory. The procedure
 starts separate native copies and Journals and runs the normal JSON Lines
 application entry on each. The confined application receives a capability to
 embed only the exact approved question once and to make one pinned tool-free
-answer call. Evaluation references stay outside the application. At startup
+answer call. Load both model profiles through content-free host calls before
+each attempt to avoid charging application latency for a cold start.
+Evaluation references stay outside the application. At startup
 the application qualification checks the restored point count, and before
 assessment the owner verifies the exact request, recall, model context, and
 terminal answer in the correct Journal.
