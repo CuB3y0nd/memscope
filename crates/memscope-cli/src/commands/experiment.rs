@@ -6,7 +6,7 @@ use clap::Subcommand;
 use memscope_core::experiments::ExperimentAdministration;
 use uuid::Uuid;
 
-use super::spec::read_json;
+use super::input::read_json;
 
 /// Require owner access to each appropriate initialized Journal.
 #[derive(Subcommand)]

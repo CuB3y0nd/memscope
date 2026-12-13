@@ -1,6 +1,7 @@
 //! Command-line arguments and dispatch for the local Workspace.
 
 mod experiment;
+mod input;
 mod snapshot;
 mod spec;
 mod write_registration;

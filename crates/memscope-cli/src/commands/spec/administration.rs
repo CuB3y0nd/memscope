@@ -9,7 +9,9 @@ use memscope_core::{RuleAdministration, RuleApproval};
 use memscope_protocol::{ReferenceSource, RuleRef};
 use serde::Deserialize;
 
-use super::{has_source_extension, read_json, read_source};
+use crate::commands::input::read_json;
+
+use super::{has_source_extension, read_source};
 
 /// Privileged operations on the initialized Journal using the owner's DSN.
 #[derive(Subcommand)]
