@@ -24,6 +24,11 @@ CREATE TABLE rule_bindings (
 CREATE INDEX rule_bindings_by_subject ON rule_bindings (source_id, subject_kind)
     WHERE revoked_at IS NULL AND NOT private;
 
+-- The local planned check requires one observed task start in its prepared session.
+CREATE INDEX journal_task_starts_by_session
+    ON journal_events (source_id, session_id, position)
+    WHERE observation #>> '{payload,kind}' = 'task_started';
+
 -- Independent data owns complete text and source material in Journal content.
 CREATE TABLE rule_input_data (
     data_id text PRIMARY KEY,

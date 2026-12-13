@@ -317,6 +317,16 @@ pub enum ImportSource {
     Loader(LoaderSource),
 }
 
+/// Expected task entry for one prepared session in the selected scope.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlannedTaskInput {
+    /// Session assigned to this prepared attempt by its qualified launcher.
+    pub session_id: String,
+    /// Complete entry object expected at the application's task boundary.
+    pub input: serde_json::Map<String, serde_json::Value>,
+}
+
 /// Planned input preparation or explicit binding to an actual observation.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", deny_unknown_fields)]
@@ -328,7 +338,7 @@ pub enum ReferencePlacement {
         /// Exact task-entry object fixed by a qualified, independently authorized launcher.
         /// A slot without an actual entry stays frozen until a qualified attempt is available.
         #[serde(skip_serializing_if = "Option::is_none")]
-        task_input: Option<serde_json::Map<String, serde_json::Value>>,
+        task_input: Option<PlannedTaskInput>,
     },
     /// Bind independently approved data to an already captured subject.
     Subject {

@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from uuid import uuid4
 
+from benchmarks.inputs.json_fields import record
 from benchmarks.inputs.prepared import read_workload
 from benchmarks.inputs.schema import (
     History,
@@ -116,6 +117,24 @@ def verify_responses(request_path: Path, response_path: Path) -> None:
                 raise ValueError("Target response does not match the request")
         if incoming.read(1):
             raise ValueError("Target sent an unexpected extra response")
+
+
+def last_frame(path: Path) -> dict[str, object]:
+    """Read the last complete object within the application's frame limits."""
+    final = None
+    with path.open("rb") as source:
+        for _ in range(_MAX_REQUESTS):
+            line = source.readline(_MAX_FRAME + 1)
+            if not line:
+                break
+            if len(line) > _MAX_FRAME or not line.endswith(b"\n"):
+                raise ValueError(
+                    "Expected a complete bounded application frame"
+                )
+            final = record(json.loads(line, object_pairs_hook=_unique))
+        if final is None or source.read(1):
+            raise ValueError("Expected a finite application exchange")
+    return final
 
 
 def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:

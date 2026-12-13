@@ -172,7 +172,8 @@ fi
 if [[ -n "$check_output" ]]; then
     uv run --no-project --no-env-file python -m benchmarks.evaluators.planned_task \
         --memscope "$build_target_dir/debug/memscope" freeze \
-        "$capture_file" "$reference" "$scratch/requests.jsonl" "$scratch/check-plan.json"
+        "$capture_file" "$reference" "$provenance" "$input" \
+        "$scratch/requests.jsonl" "$scratch/check-plan.json"
 fi
 
 mkdir "$scratch/output"

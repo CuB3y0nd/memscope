@@ -28,7 +28,7 @@ Rules and input references carry `id` and the exact decimal `revision`. Send a n
 
 Keep the same request ID and body to recover an uncertain submission. Current permissions are checked first. A changed binding or reuse of a request ID with different data returns a conflict. An earlier completed check retains its old input. The local preview supports one Target, Selected checks and a manually verified semantic job. [CLI and evaluation](memspec.md#run-a-selected-check)
 
-The independent owner can explicitly reuse one prepared task reference after Core matches the complete recorded structured input from the same registered source, run, session and producer as the terminal event. The plan fixes the exact input before execution. Core remembers the verified start and keeps the reference attached to that attempt. A slot awaiting a qualified input, a mismatched or unavailable start, and an earlier or already consumed attempt are unavailable. [Benchmark task check](../benchmarks/README.md#prepare-independent-reference-and-review-a-check)
+The independent owner can explicitly reuse one prepared task reference after Core matches the exact session and complete structured input fixed in the plan. The start and terminal event must come from the same registered source, run, session and producer epoch. The producer sequence must place the start before termination. An ambiguous session, malformed input or earlier evidence cannot qualify. This development replay provisions a fresh source and one new session before sending the prepared task. Core remembers the verified start and keeps the reference attached to that attempt. [Benchmark task check](../benchmarks/README.md#prepare-independent-reference-and-review-a-check)
 
 ## Register capture sources
 

@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgConnection};
 
 use super::access::CheckActor;
-use super::administration::RuleError;
+use super::administration::{RuleError, valid_text};
 
 /// Use the bounded inline task input that the preview can verify in full.
 const MAX_TASK_INPUT_BYTES: usize = 4096;
@@ -22,13 +22,19 @@ struct Plan {
     planned_through: Option<i64>,
 }
 
-/// Fingerprint one complete structured input object without choosing application fields.
-pub(super) fn input_digest(input: &Map<String, Value>) -> Result<[u8; 32], RuleError> {
+/// Fingerprint the prepared session and complete input without selecting application fields.
+pub(super) fn input_digest(
+    session_id: &str,
+    input: &Map<String, Value>,
+) -> Result<[u8; 32], RuleError> {
     let bytes = serde_json::to_vec(input)?;
-    if input.is_empty() || bytes.len() > MAX_TASK_INPUT_BYTES {
+    if !valid_text(session_id, 128) || input.is_empty() || bytes.len() > MAX_TASK_INPUT_BYTES {
         return Err(RuleError::Invalid);
     }
-    Ok(Sha256::digest(bytes).into())
+    let mut digest = Sha256::new();
+    digest.update(serde_json::to_vec(session_id)?);
+    digest.update(bytes);
+    Ok(digest.finalize().into())
 }
 
 /// Resolve the exact start from the same observed run, session and producer.
@@ -63,17 +69,25 @@ pub(super) async fn matching_start(
     if !actor.owner {
         return Err(RuleError::Forbidden);
     }
-    let observed = sqlx::query_as::<_, (String, String)>(
-        "SELECT start.event_id, start.observation #>> '{payload,input,text}'
+    let (start, session, input) = sqlx::query_as::<_, (String, String, String)>(
+        "SELECT start.event_id, start.session_id, start.observation #>> '{payload,input,text}'
          FROM journal_events terminal
          JOIN journal_events start ON start.source_id = terminal.source_id
              AND start.run_id = terminal.run_id AND start.session_id = terminal.session_id
              AND start.producer_id = terminal.producer_id
              AND start.producer_epoch = terminal.producer_epoch
+             AND start.producer_sequence < terminal.producer_sequence
          WHERE terminal.source_id = $1 AND terminal.event_id = $2
              AND terminal.position > $3 AND start.position > $3 AND start.position <= $4
              AND start.observation #>> '{payload,kind}' = 'task_started'
              AND start.observation #>> '{payload,input,status}' = 'available'
+             AND (start.observation #>> '{payload,input,text}') IS JSON OBJECT WITH UNIQUE KEYS
+             AND NOT EXISTS (
+                 SELECT 1 FROM journal_events sibling WHERE sibling.source_id = start.source_id
+                   AND sibling.session_id = start.session_id AND sibling.run_id <> start.run_id
+                   AND sibling.position <= $4
+                   AND sibling.observation #>> '{payload,kind}' = 'task_started'
+             )
              AND NOT EXISTS (
                  SELECT 1 FROM rule_inputs i WHERE i.data_id = $5
                    AND (i.source_id, i.event_id) <> (terminal.source_id, terminal.event_id)
@@ -88,13 +102,13 @@ pub(super) async fn matching_start(
     .await?
     .ok_or(RuleError::NotFound)?;
     let input: Map<String, Value> =
-        serde_json::from_str(&observed.1).map_err(|_| RuleError::NotFound)?;
-    if input_digest(&input)
+        serde_json::from_str(&input).map_err(|_| RuleError::NotFound)?;
+    if input_digest(&session, &input)
         .map_err(|_| RuleError::NotFound)?
         .as_slice()
         != digest
     {
         return Err(RuleError::NotFound);
     }
-    Ok(Some(observed.0))
+    Ok(Some(start))
 }

@@ -209,20 +209,36 @@ def check_import(rule: WireObject) -> None:
     assert prepared["current"]["input"] == data["input"]
 
 
-def observed_attempt(input_: WireObject | None, output: object) -> WireObject:
+def observed_attempt(
+    input_: WireObject | str | None,
+    output: object,
+    *,
+    session_id: str,
+    start_sequence: int = 1,
+) -> WireObject:
     """Observe the actual start and result for one isolated task attempt."""
-    scope = {"run_id": identity(), "session_id": identity()}
+    scope = {
+        "run_id": identity(),
+        "session_id": session_id,
+        "producer_id": identity(),
+        "producer_epoch": identity(),
+    }
     if input_ is not None:
         submit(
             [
                 {
                     **scope,
                     "event_id": identity(),
+                    "sequence": str(start_sequence),
                     "payload": {
                         "kind": "task_started",
                         "input": {
                             "status": "available",
-                            "text": json.dumps(input_, ensure_ascii=False),
+                            "text": (
+                                input_
+                                if isinstance(input_, str)
+                                else json.dumps(input_, ensure_ascii=False)
+                            ),
                         },
                     },
                 }
@@ -235,6 +251,7 @@ def observed_attempt(input_: WireObject | None, output: object) -> WireObject:
             {
                 **scope,
                 "event_id": event,
+                "sequence": "2",
                 "payload": {
                     "kind": "task_result",
                     "outcome": "completed",
@@ -251,7 +268,6 @@ def check_planned_task(rule: WireObject) -> None:
     """Bind the frozen reference only to the matching post-approval entry."""
     planned = {"request_id": identity(), "question": "Où est la gare ?"}
     expected = "La gare est au centre-ville."
-    earlier = observed_attempt(planned, expected)
     body = {
         "rule": rule,
         "scope": EXECUTION_SOURCE,
@@ -265,35 +281,86 @@ def check_planned_task(rule: WireObject) -> None:
             "cutoff": {"session_count": 1, "original_time": None},
             "conversion_version": "fixture-1",
         },
-        "placement": {
-            "kind": "Planned",
-            "slot": "fixture-task",
-            "task_input": planned,
-        },
-        "request_id": identity(),
     }
-    request("specifications/inputs", 403, body=body, token=APPROVER)
-    approved = spec_json("import-reference", body)
-    assert approved == spec_json("import-reference", body)
-    assert approved["input"] is None
-    reused = {"kind": "Reuse", "data": approved["data"]}
 
-    def submission(event: WireObject) -> WireObject:
+    def preparation(session: str) -> WireObject:
+        return {
+            **body,
+            "placement": {
+                "kind": "Planned",
+                "slot": "fixture-task",
+                "task_input": {"session_id": session, "input": planned},
+            },
+            "request_id": identity(),
+        }
+
+    def submission(event: WireObject, approved: WireObject) -> WireObject:
         return run_body(
-            rule, event, reference=reused, confirm_applicability=True
+            rule,
+            event,
+            reference={"kind": "Reuse", "data": approved["data"]},
+            confirm_applicability=True,
         )
 
-    for rejected in (
-        earlier,
-        observed_attempt(None, expected),
-        observed_attempt({**planned, "request_id": identity()}, expected),
-        observed_attempt({**planned, "question": "A different task"}, expected),
+    earlier_session = identity()
+    earlier = observed_attempt(planned, expected, session_id=earlier_session)
+    assert (
+        "unavailable"
+        in spec(
+            "run",
+            "-",
+            success=False,
+            data=submission(
+                earlier,
+                spec_json("import-reference", preparation(earlier_session)),
+            ),
+        )["error"]
+    )
+    repeated_key = '{"question": "Different value", ' + json.dumps(planned)[1:]
+    for observed, sequence in (
+        (None, 1),
+        ({**planned, "request_id": identity()}, 1),
+        ({**planned, "question": "A different task"}, 1),
+        (repeated_key, 1),
+        (planned, 3),
     ):
-        error = spec("run", "-", data=submission(rejected), success=False)
+        session = identity()
+        approved = spec_json("import-reference", preparation(session))
+        rejected = observed_attempt(
+            observed, expected, session_id=session, start_sequence=sequence
+        )
+        error = spec(
+            "run", "-", data=submission(rejected, approved), success=False
+        )
         assert "unavailable" in error["error"]
 
-    actual = observed_attempt(planned, "Au centre-ville.")
-    submitted = submission(actual)
+    reused_session = identity()
+    reserved = spec_json("import-reference", preparation(reused_session))
+    first = observed_attempt(planned, expected, session_id=reused_session)
+    observed_attempt(planned, expected, session_id=reused_session)
+    assert (
+        "unavailable"
+        in spec("run", "-", data=submission(first, reserved), success=False)[
+            "error"
+        ]
+    )
+
+    session = identity()
+    prepared = preparation(session)
+    request("specifications/inputs", 403, body=prepared, token=APPROVER)
+    approved = spec_json("import-reference", prepared)
+    assert approved == spec_json("import-reference", prepared)
+    assert approved["input"] is None
+    foreign = observed_attempt(planned, expected, session_id=identity())
+    assert (
+        "unavailable"
+        in spec("run", "-", data=submission(foreign, approved), success=False)[
+            "error"
+        ]
+    )
+
+    actual = observed_attempt(planned, "Au centre-ville.", session_id=session)
+    submitted = submission(actual, approved)
     receipt = spec_json("run", submitted)
     assert receipt["status"] == "pending" and receipt["input"] is not None
     assert receipt == spec_json("run", submitted)
@@ -304,6 +371,8 @@ def check_planned_task(rule: WireObject) -> None:
         token=APPROVER,
     )
     pending = spec("pending", "--job-id", receipt["job_id"])
+    assert pending["subject"] == actual and pending["data"] == approved["data"]
+    assert pending["rule"] == rule
     assert pending["requests"][0]["actual"] == "Au centre-ville."
     assert pending["requests"][0]["evidence"] == [expected]
     result = spec_json(
@@ -319,10 +388,12 @@ def check_planned_task(rule: WireObject) -> None:
     )
     assert result["subject"] == actual and result["outcome"] == "satisfied"
     request(f"checks/{result['check_id']}", 404, token=READ_TOKEN)
-    duplicate = observed_attempt(planned, expected)
+    duplicate = observed_attempt(planned, expected, session_id=session)
     assert (
         "unavailable"
-        in spec("run", "-", data=submission(duplicate), success=False)["error"]
+        in spec(
+            "run", "-", data=submission(duplicate, approved), success=False
+        )["error"]
     )
 
 

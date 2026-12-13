@@ -171,7 +171,7 @@ async fn commit(
     if let ReferencePlacement::Planned { slot, task_input } = &request.placement {
         let digest = task_input
             .as_ref()
-            .map(super::planned::input_digest)
+            .map(|task| super::planned::input_digest(&task.session_id, &task.input))
             .transpose()?;
         sqlx::query(
             "UPDATE rule_input_data SET planned_slot = $2, task_input_digest = $3,
