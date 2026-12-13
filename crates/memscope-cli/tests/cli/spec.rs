@@ -117,16 +117,16 @@ fn a_recall_rule_selects_its_semantic_request_from_the_observed_slots() {
     let fixture = directory.join("observed.json");
     fs::write(
         &rule,
-        include_str!("../../../../benchmarks/rules/recall-sufficiency.mspec"),
+        include_str!("../../../../benchmarks/rules/recall-coverage.mspec"),
     )
     .expect("write rule source");
     fs::write(
         &fixture,
         serde_json::json!({
-            "rule": "recall_sufficiency",
+            "rule": "recall_coverage",
             "subject": {
                 "source_id": "observed-backend",
-                "complete": true,
+                "recall_complete": true,
                 "observation": {
                     "event_id": "3f827d70-cb2d-4edb-a1c0-48054256b1c1",
                     "payload": {
@@ -140,8 +140,7 @@ fn a_recall_rule_selects_its_semantic_request_from_the_observed_slots() {
                     }
                 }
             },
-            "input": {
-                "parameter": "required",
+            "reference": {
                 "complete": true,
                 "texts": ["The asset is on the east side."]
             },
@@ -166,15 +165,12 @@ fn a_recall_rule_selects_its_semantic_request_from_the_observed_slots() {
     let result: serde_json::Value = serde_json::from_slice(&output.stdout).expect("evaluation");
     assert_eq!(result["outcome"], "inconclusive");
     assert_eq!(
-        result["semantic_requests"][0]["actual"][0],
+        result["semantic_requests"][0]["premises"][0],
         "The asset is behind the east door."
     );
     assert_eq!(
-        result["semantic_requests"][0]["evidence"][0],
+        result["semantic_requests"][0]["claim"],
         "The asset is on the east side."
     );
-    assert_eq!(
-        result["semantic_requests"][0]["criterion_name"],
-        "recalled_requirement"
-    );
+    assert_eq!(result["semantic_requests"][0]["kind"], "entails");
 }

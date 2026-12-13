@@ -53,6 +53,7 @@ impl Journal {
             pool,
             sources: Arc::new(sources),
             read_token,
+            check_access: crate::CheckAccess::default(),
             cursor_key: rand::random(),
         })
     }

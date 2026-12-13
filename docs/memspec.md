@@ -1,4 +1,4 @@
-# MemSpec v0.4
+# MemSpec v0.1
 
 Use MemSpec (Memory Specification Language, or MSL) to express what an observed memory operation, state, or task must satisfy. This reference covers local checks on a single `.mspec` file and the evidence required to use its rules in Core.
 
@@ -91,8 +91,14 @@ The closed registry defines the names, parameter types, result types, and eviden
 | `obs.events(run: r, kind: k)` | `RunId`, fixed `EventKind` constant | `Collection<EventEnvelope<k>>` from verified task associations in the authorized Journal. The constant narrows the payload. |
 | `obs.inputs(memory)` | `MemoryObservation` | `Collection<String>` of verified direct inputs for that specific result of a mutation. |
 | `obs.memories(snapshot)` | `SnapshotRef` | `Collection<MemoryObservation>` from the registered state manifest, with its scope and coverage. |
-| `semantic.entails(premises: p, claim: c)` | `Collection<String>`, `String` | `Bool` indicating whether complete, nonempty, nonconflicting direct sources support the claim and its qualifiers. |
+| `semantic.entails(premises: p, claim: c)` | `String` or `Collection<String>`, `String` | `Bool` indicating whether complete, applicable, nonconflicting information supports one concrete fact and its qualifiers. |
 | `semantic.satisfies(actual: a, evidence: e, criterion: c)` | `String` or `Collection<String>`, `Collection<String>`, `Criterion` | `Bool` under a fixed criterion and approved evaluation method. A collection requires complete coverage and available text in every slot. |
+
+Fixed entailment needs no Criterion. Require one fact at a time for required state, actual memory injection, or qualified complete decision text. For a specific recall, require support only when independent evidence establishes that this retrieval must supply the facts.
+
+A verified empty premise yields false for an independently established, nontrivial fact-supply obligation. Partial or unknown premises, missing or ambiguous claims, and conflicting evidence stay unknown. A complete empty reference satisfies a universal quantifier when the protocol explicitly establishes that there are no required facts. This result covers that obligation alone. A lack of any direct-source mapping does not establish an empty input.
+
+Use the fixed three-argument `semantic.satisfies` for a criterion such as effective state or task behavior with independent reference material. Text and ordered collection arguments remain distinct. Both semantic primitives output an unresolved predicate when they need approved independent evaluation. Freeze the predicate kind, primitive version, actual arguments, and method. A `satisfies` judgment also fixes its Criterion.
 
 ### Historical read permission
 
@@ -108,7 +114,7 @@ A confirmed unsupported claim can violate this rule even when it does not contra
 
 ### Required information in a snapshot
 
-For a rule on `StateObserved`, project `map memory in obs.memories(e.payload.snapshot) { content.text(memory.content) }`. Use `semantic.satisfies` to compare those texts against the independent parameter under a fixed criterion. A registered `StateObserved` manifest has one anchor event, including when batches arrive separately. Check its authorized scope, consistent native boundary, and completion. A complete empty snapshot can establish an omission given a verified obligation. A partial snapshot cannot. Late batches can revise the check for that anchor. A claim about the present requires fresh evidence.
+For a rule on `StateObserved`, project `map memory in obs.memories(e.payload.snapshot) { content.text(memory.content) }`. Use `all fact in reference { semantic.entails(premises: texts, claim: fact) }` for independently required facts. A registered `StateObserved` manifest has one anchor event, including when batches arrive separately. Check its authorized scope, consistent native boundary, and completion. A complete empty snapshot can establish an omission given a verified obligation. A partial snapshot cannot. Late batches can revise the check for that anchor. A claim about the present requires fresh evidence.
 
 ### Tasks and invocations
 
@@ -127,7 +133,7 @@ An administrator submits one source file and selects a compiled declaration. Cor
 | `Selected` (default) | Authorized selections of actual events, including explicit historical selections, and required slots in approved plans. |
 | `Continuous` | Every matching candidate committed after approval in the approved scope and effective interval. The queue records backlog and gaps. |
 
-Core records the committed project Journal boundary atomically with approval, replacement, or revocation. Consumers use the binding's effective interval and durable progress even if projections lag. A late event enters by commit position and retains its actual business time. Mode changes leave prior coverage intact and never backfill earlier events automatically. Existing Jobs retain their original `RuleRef` and require continued authority. Revocation stops new admissions and blocks work that has lost authorization. Neither mode waives required experiment or safety checks.
+Core records the committed project Journal boundary atomically with approval, replacement, or revocation. Consumers use the binding's effective interval and durable progress even if projections lag. A late event enters by commit position and retains its actual business time. Enable a parameterized Continuous rule only after verifying a future independent input supply path for the approved scope. Supply outages leave registered gaps. Mode changes leave prior coverage intact and never backfill earlier events automatically. Existing Jobs retain their original `RuleRef` and require continued authority. Revocation stops new admissions and blocks work that has lost authorization. Neither mode waives required experiment or safety checks.
 
 One `RuleRef` and actual `EventRef` identify a logical check. Repeated selection, late evidence, and input corrections do not multiply the subject count. An unselected candidate has no outcome. `Pending` means work is registered and unfinished. If an expected event never arrives, report the missing subject in its verification slot. See [coverage in Setup](architecture.md#rules-in-setup).
 
@@ -138,7 +144,7 @@ The evaluation side supplies independent evidence through two distinct records.
 1. Before execution, freeze the named string array as a `RuleInputDataRef`. Verify its source material and exact location, version or digest, transformation, scope, completeness, and approval. Check every element's type and the exact parameter name.
 2. After observing the subject, verify its mapping and time basis. Bind that same data revision to the actual `RuleRef` and `EventRef` as a `RuleInputRef`. A rule without a parameter needs no binding to input data.
 
-A data revision can serve several authorized subjects. Each needs its own binding and result. Use at most one effective input revision per logical check at a given knowledge boundary. Corrections require explicit approved replacement. Reject malformed or unauthorized submissions. A missing, conflicting, or unmappable input on a registered subject is unknown. Only an explicitly approved complete empty array establishes an empty collection.
+An authorized investigator can select a subject with its current binding or with no reference. An authorized independent approver can add or reuse a reference during the same check request. Core verifies and records applicability for that subject, then registers the work atomically. Describe personal statements, approved material, and original excerpts with their actual provenance. Planned loader references require a qualified mapping before binding. A usable data revision can serve several authorized subjects. Each needs its own binding and result. Use at most one effective input revision per logical check at a given knowledge boundary. Corrections require explicit approved replacement. Reject malformed or unauthorized submissions. A missing, conflicting, or unmappable input on a registered subject is unknown. Only an explicitly approved complete empty array establishes an empty collection.
 
 Select subjects independently of input availability. Never infer an independent requirement from the Target's output, its stored memories, or the Analyst's proposal. Keep hidden sources, rules, decisions, evaluation Jobs, and results isolated from the Target and Analyst. [Benchmark evaluation](benchmark-evaluation.md)
 
@@ -168,7 +174,7 @@ Compile once per source digest, language, IR type environment, and primitive sig
 
 ## Tooling and conformance
 
-The preview supports `spec test FILE --fixtures PATH` for one offline Retrieval fixture. The release tooling contract also calls for `spec lint FILE` to flag static risks and `spec explain --check-id ID` to show authorized witnesses, gaps, and skipped predicates.
+Use `spec test FILE --fixtures PATH` for one offline TaskResult or Retrieval fixture. The release tooling contract also calls for `spec lint FILE` to flag static risks and `spec explain --check-id ID` to show authorized witnesses, gaps, and skipped predicates.
 
 Run `cargo test --locked -p memscope-spec` for the implemented language checks. Release acceptance also requires independent expectations for each of these areas.
 
@@ -177,65 +183,24 @@ Run `cargo test --locked -p memscope-spec` for the implemented language checks. 
 - Compare incremental routing against independent enumeration of all registered subjects on frozen evidence, with and without shared reads. Verify `Continuous` admission separately across concurrent approval, late arrival, and projection lag. Confirm that late evidence leaves the set of `Selected` subjects unchanged.
 - Verify source and authorization revisions, missing inputs, erased content, hidden-label isolation, state anchors, real invocation selection, and independent experiment slots. Keep fixture evidence separate from [native benchmark results](benchmark-evaluation.md#freeze-and-evaluate-two-sets).
 
-## Evaluate a frozen retrieval
+## Evaluate frozen evidence
 
-Use `memscope spec test FILE --fixtures PATH` with a JSON file or a dash for stdin. Choose the exact declaration within the standalone file. The fixture supplies the actual archived Retrieval under its registered source, coverage of that response, and its already approved independent parameter. Use null for an unavailable subject, input, or text slot as appropriate. The supported semantic expression maps actual recall slots through `content.text(hit.memory.content)` and passes the resulting collection, the declared independent parameter, and a same-file criterion to `semantic.satisfies`.
+Use `memscope spec test FILE --fixtures PATH` with a JSON file or a dash for stdin. The fixture provides `rule`, `subject` with registered source and original observation, and `reference` with ordered `texts` and `complete` when applicable. For a verified full native response, set `subject.recall_complete`. For a verified fact-supply obligation, set `fact_supply_verified`. Supply null for missing observations, references, or slots. A fixture can include verified judgments matching the full typed predicate and an independently expected outcome. The command reads the fixture without touching the Journal or calling a model.
 
-A fixture can include a previously verified judgment for the exact text arguments and criterion, and can assert an expected language outcome. The CLI reports the rule and its source digest, actual subject, outcome, evaluated requirements, and complete requests still needed for an independent decision. Requests contain private text. Keep them within the evaluator environment. Complete subject and input coverage are prerequisites for a semantic request. Skipped clauses and inconclusive coverage can produce no request. The CLI runs without a model, writes no Journal result, and grants no authority. [Run the same rule against a public replay](../benchmarks/README.md#run-a-semantic-recall-obligation-from-memspec)
+## Run a Selected check
 
-## Run a local Selected check
+In Workspace, open an actual task result or recall and select **Run check**. You can also start from an approved declaration in Setup and choose an observed event. The sheet shows the precise rule revision, any current reference, and available actions. Read-only observers can inspect the preparation. Investigators can submit a check using the current input or explicitly run without reference. Reference approvers can approve an ordered text array and its source in the same operation, after confirming that it applies to the displayed observation. Use one multi-line field per reference. Choose **No reference facts** only when the rule and approved source establish that condition. Corrections require the displayed current revision and explicit replacement.
 
-The local Journal preview can check a recorded task outcome without calling the Target or a model. The operator who owns the initialized Journal PostgreSQL database approves the exact source file, declaration, registered Execution Hook, and independent purpose. Use the Journal owner DSN in `DATABASE_URL` for these local commands. Browser and ingest credentials do not grant this access.
-
-Save the following example as `termination.mspec`.
-
-```msl
-rule task_completed {
-    on TaskResult as event;
-    require event.payload.outcome == TaskOutcome.Completed;
-}
-```
-
-For a public benchmark replay, decide before execution whether successful task termination is required by the control. Once the Journal contains the result, use its registered source, source-local event ID, and inclusive position. Shell variables in the example stand for values from that Journal.
+The local preview supports Selected checks over TaskResult and qualified Retrieval. The owner approves a rule through the Journal PostgreSQL connection in `DATABASE_URL`. Use `--allow-attestation` for obligations that accept authenticated personal statements and `--allow-empty-reference` if the underlying protocol permits an explicit empty reference. A fixed recall coverage obligation requires `--fact-supply` and independently established scope. Use `--private` for held evaluation. Each approval returns a Core-issued rule reference.
 
 ```sh
-memscope spec approve termination.mspec --rule task_completed \
-  --source "$execution_source" --basis "The replay control must complete its task."
-memscope spec evaluate --rule-id "$rule_id" --source "$execution_source" \
-  --event "$event_id" --through "$journal_position"
-memscope spec revoke --rule-id "$rule_id"
-```
-
-Approval returns the binding ID as a JSON string. Evaluation stores one immutable result for that approval and actual subject. The same selection and position return the same result. A different position cannot replace it. Revocation prevents further evaluations with that approval and preserves results under the existing Journal read grant.
-
-The result records the approval, event reference, observed termination and evaluated requirement values. A false requirement gives a violation. A required sequence can be unknown if that field was unavailable. A missing event at the specified position cannot become a check subject. This path supports deterministic conditions on the recorded terminal outcome and producer sequence. Completion proves task termination only. It supplies no evidence of answer correctness, memory fault, capture closure, or repair authorization.
-
-## Run a private Selected recall check
-
-Use the owner DSN to approve a Retrieval rule for the registered Backend Adapter. Approve the independent input separately. The input JSON has `parameter`, the exact `texts` array, and `provenance` with `source`, `location`, and the source artifact's lowercase `sha256`. The owner verifies the original text and where it came from before approval. An empty array is an explicit approval of an empty collection.
-
-```sh
-memscope spec approve benchmarks/rules/recall-sufficiency.mspec \
-  --rule recall_sufficiency --source "$backend_source" --basis "$approval_basis"
-memscope spec approve-input "$independent_input_json" --rule-id "$rule_id"
-umask 077
-memscope spec select-recall --rule-id "$rule_id" --source "$backend_source" \
-  --event "$recall_event" --through "$journal_position" --input-id "$input_id" \
-  --basis "$applicability_basis" --coverage-basis "$coverage_basis" \
-  > "$private_request_json"
-```
-
-Use the returned JSON IDs in subsequent commands. The selection pins the actual event, Journal position, and any approved input and reviewed applicability. Omit `--input-id` and `--basis` together when independent input is unavailable. Supply `--coverage-basis` only when independent evidence establishes that the complete native response was captured. The MSL evaluator can store an inconclusive result without sending text to a reviewer. This preview admits one semantic predicate over the original recall slots per Selected check.
-
-Keep the prepared file and its text within the evaluator environment. For the pinned public study, the evaluator can request a candidate after explicit egress approval and with its own API key. It refreshes the request through `memscope spec prepare-check` using the owner's Journal connection. Only the freshly resolved predicate and its text arguments are sent to the provider.
-
-```sh
-uv run --no-project --no-env-file python -m benchmarks.evaluators.semantic.recall prepared \
-  "$check_id" --approve-egress > "$private_candidate_json"
-memscope spec verify-check "$verified_judgment_json" --check-id "$check_id"
+memscope spec approve benchmarks/rules/task-behavior.mspec --rule task_behavior \
+  --source "$execution_source" --basis "$approval_basis" --allow-attestation
+memscope spec prepare "$prepared_subject_json"
+memscope spec run "$check_request_json"
 memscope spec read-check --check-id "$check_id"
 ```
 
-Have the owner review the exact criterion, approved fact, and recall slots independently. The owner writes the verified judgment JSON with `request_sha256` from the prepared request, `holds` as true, false, or null, `witnesses` as zero-based actual slot indices, and `basis` explaining the decision. Positive judgments over a nonempty response require actual witness slots. Use an empty witness array for a negative or unresolved judgment, or a complete empty response. Core rechecks active approval, retained evidence, the request fingerprint, and the witness indices before evaluating and storing the result. Retrying the same review returns its original result. Keep the request, candidate, and verified files in the private evaluator directory.
+The CLI uses the same requests and registration as [the Workbench API](journal-contract.md#prepare-and-run-a-check). The checked cut comes from Core. Save the exact request ID and body for a retry. A semantic check can return a pending job. In an independently provisioned evaluator, use `memscope spec pending --job-id ID` to refresh the authorized request. Review the resulting typed predicates, then pass `memscope spec verify FILE --job-id ID` the exact `request_sha256` and ordered `decisions`. Each decision contains `holds` (true, false, or null), actual zero-based `witnesses`, and the verifier's `basis`. An evidence slot can support a predicate without marking the original task or its whole memory state as correct.
 
-The private result uses the same check identity and outcome types as a task check. Its input and reviewed judgment stay within the owner's database access. Ordinary Workspace and MCP reads have no access to this result. Historical permission evidence, registered semantic methods and automatic investigation budgets have their own acceptance.
+Record the judge's model candidate separately. The preview processes an explicitly approved, bounded manual batch. Failure to qualify complete text or decide all the required predicates can yield Inconclusive. The preview supports deterministic guards and per-fact requirements. Automated evaluation admission, stronger assurance, and additional subject resolvers remain release work. [Benchmark reference preparation](../benchmarks/README.md#prepare-independent-reference-and-review-a-check)

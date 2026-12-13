@@ -18,15 +18,14 @@ test("opens a stored check and follows the exact observed task result", async ({
       ? route.fulfill({
           json: {
             check_id: checkId,
-            rule_id: ruleId,
+            rule: { id: ruleId, revision: "1" },
             rule_name: "expected_task_outcome",
             subject: { source_id: execution, event_id: subject.event_id },
             through,
             outcome: "violated",
             requirements: [false],
-            observed_outcome: "completed",
-            sequence_read: false,
-            observed_sequence: null,
+            input: null,
+            gaps: [],
             checked_at: "2026-01-01T00:00:00Z",
           },
         })
@@ -45,10 +44,9 @@ test("opens a stored check and follows the exact observed task result", async ({
   await expect(detail.getByRole("heading", { name: "Violated" })).toBeVisible();
   await expect(detail.getByText("expected_task_outcome")).toBeVisible();
   await expect(detail.getByText(through)).toBeVisible();
-  await expect(detail.getByText("Completed", { exact: true })).toBeVisible();
   await expect(detail.getByText("Violated", { exact: true })).toHaveCount(2);
   const openSubject = detail.getByRole("link", {
-    name: "Open task result event",
+    name: "Open observed event",
   });
   const target = new URL(
     (await openSubject.getAttribute("href")) ?? "",
@@ -86,8 +84,7 @@ test("reads a persisted check through the authorized browser session", async ({
     detail.getByRole("heading", { name: "Satisfied" }),
   ).toBeVisible();
   await expect(detail.getByText("finishes", { exact: true })).toBeVisible();
-  await expect(detail.getByText("Completed", { exact: true })).toBeVisible();
-  await detail.getByRole("link", { name: "Open task result event" }).click();
+  await detail.getByRole("link", { name: "Open observed event" }).click();
   await expect(
     detail.getByRole("heading", { name: "Task result recorded" }),
   ).toBeVisible();
@@ -101,5 +98,44 @@ test("reads a persisted check through the authorized browser session", async ({
   await page.reload();
   await expect(
     detail.getByRole("heading", { name: "Satisfied" }),
+  ).toBeVisible();
+});
+
+test("runs an approved reference from an observed task", async ({ page }) => {
+  const event = process.env["MEMSCOPE_TEST_RUN_CHECK"];
+  const approver = process.env["MEMSCOPE_TEST_APPROVER"];
+  test.skip(!event || !approver);
+  await page.goto(url("event", event, execution));
+  await signIn(page, approver);
+  await inspector(page)
+    .getByRole("button", { name: "Run check", exact: true })
+    .click();
+  const sheet = page.getByRole("dialog", { name: "Run check" });
+  await sheet
+    .getByLabel("Rule")
+    .selectOption({ label: "task_behavior · revision 1" });
+  await sheet
+    .getByLabel("Reference", { exact: true })
+    .fill("First line.\nSecond line.");
+  await sheet.getByRole("button", { name: "Add another reference" }).click();
+  await sheet.getByLabel("Reference 2", { exact: true }).fill("Another fact.");
+  await sheet.getByRole("button", { name: "Approve reference & run" }).click();
+  await expect(
+    sheet.getByText("Registered. Awaiting independent review."),
+  ).toBeVisible();
+  await expect(sheet.getByText("First line. Second line.")).toBeVisible();
+  await expect(sheet.getByText("Another fact.", { exact: true })).toBeVisible();
+  await sheet.getByRole("button", { name: "Close Run check" }).click();
+  await inspector(page)
+    .getByRole("button", { name: "Run check", exact: true })
+    .click();
+  await sheet
+    .getByLabel("Rule")
+    .selectOption({ label: "task_behavior · revision 1" });
+  await expect(
+    sheet.getByText("Approved reference", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    sheet.getByText("Registered. Awaiting independent review."),
   ).toBeVisible();
 });

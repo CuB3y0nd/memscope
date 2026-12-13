@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use memscope_protocol::{CheckOutcome, Observation};
-use memscope_spec::{SatisfactionJudgment, TextSlots, compile_source};
+use memscope_spec::{EvaluationContext, SemanticJudgment, TextSlots, compile_source};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -18,12 +18,15 @@ struct Fixture {
     /// Exact rule name within the selected source file.
     rule: String,
     /// Original event and collection coverage, if the actual recall was recorded.
-    subject: Option<RecordedRetrieval>,
+    subject: Option<RecordedSubject>,
     /// Named collection already bound to the selected rule by the fixture author.
-    input: Option<IndependentInput>,
+    reference: Option<IndependentInput>,
+    /// The underlying obligation was independently verified for empty actual evidence.
+    #[serde(default)]
+    fact_supply_verified: bool,
     /// Already verified semantic values available for this one fixture.
     #[serde(default)]
-    judgments: Vec<SatisfactionJudgment>,
+    judgments: Vec<SemanticJudgment>,
     /// Independently expected language outcome for a conformance fixture.
     expected: Option<CheckOutcome>,
 }
@@ -31,21 +34,20 @@ struct Fixture {
 /// An actual retrieval under its registered source and known recall coverage.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RecordedRetrieval {
+struct RecordedSubject {
     /// Registered Backend Adapter that recorded the native result.
     source_id: String,
     /// Original observation from the authorized frozen evidence.
     observation: Observation,
     /// Whether the observation accounts for the whole native response.
-    complete: bool,
+    #[serde(default)]
+    recall_complete: bool,
 }
 
 /// An ordered, independently bound input in the authorized evidence fixture.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct IndependentInput {
-    /// Declared parameter name.
-    parameter: String,
     /// Text at each known position, retaining null for unavailable positions.
     texts: Vec<Option<String>>,
     /// Whether there are any unobserved positions beyond these.
@@ -72,20 +74,15 @@ pub(in crate::commands) fn run(file: &Path, fixtures: &Path) -> Result<(), Box<d
         .into_iter()
         .find(|rule| rule.name() == fixture.rule)
         .ok_or("fixture rule was not declared in the source")?;
-    if rule.subject() != "Retrieval" {
-        return Err("offline fixtures currently support Retrieval rules".into());
-    }
-    if let Some(input) = fixture.input.as_ref()
-        && rule.parameter() != Some(input.parameter.as_str())
-    {
-        return Err("fixture input does not match the declared parameter".into());
+    if fixture.reference.is_some() && rule.parameter().is_none() {
+        return Err("fixture provides a reference for a rule without a parameter".into());
     }
     let texts = fixture
-        .input
+        .reference
         .as_ref()
         .map(|input| input.texts.iter().map(Option::as_deref).collect::<Vec<_>>());
     let slots = fixture
-        .input
+        .reference
         .as_ref()
         .zip(texts.as_deref())
         .map(|(input, items)| TextSlots {
@@ -96,8 +93,17 @@ pub(in crate::commands) fn run(file: &Path, fixtures: &Path) -> Result<(), Box<d
         .subject
         .as_ref()
         .map(|subject| (subject.source_id.as_str(), &subject.observation));
-    let complete = fixture.subject.as_ref().is_some_and(|event| event.complete);
-    let result = rule.evaluate_retrieval(subject, complete, slots, &fixture.judgments)?;
+    let result = rule.evaluate(EvaluationContext {
+        subject,
+        reference: slots,
+        recall_complete: fixture
+            .subject
+            .as_ref()
+            .is_some_and(|event| event.recall_complete),
+        fact_supply_verified: fixture.fact_supply_verified,
+        frozen_requests: false,
+        judgments: &fixture.judgments,
+    })?;
     let environment = rule.environment();
     let source_digest = rule
         .source_digest()

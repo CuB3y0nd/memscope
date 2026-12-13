@@ -181,8 +181,8 @@ impl CaptureSources {
         let method = authority.map(|authority| authority.method.as_str());
         sqlx::query(
             "INSERT INTO journal_sources (kind, source_id, native_write_scope, native_write_lifecycle,
-                                          authentication_issuer, authentication_method)
-             VALUES ('backend', $1, $3, $4, NULL, NULL), ('execution', $2, NULL, NULL, $5, $6)
+                                          authentication_issuer, authentication_method, backend_profile)
+             VALUES ('backend', $1, $3, $4, NULL, NULL, $7), ('execution', $2, NULL, NULL, $5, $6, NULL)
              ON CONFLICT DO NOTHING",
         )
         .bind(&self.backend.id)
@@ -191,13 +191,15 @@ impl CaptureSources {
         .bind(scope_lifecycle)
         .bind(issuer)
         .bind(method)
+        .bind(self.backend_profile.as_ref().map(sqlx::types::Json))
         .execute(&mut *transaction)
         .await?;
         let matches: bool = sqlx::query_scalar(
             "SELECT count(*) = 2 FROM journal_sources
               WHERE (kind = 'backend' AND source_id = $1
                      AND native_write_scope IS NOT DISTINCT FROM $3
-                     AND native_write_lifecycle IS NOT DISTINCT FROM $4)
+                     AND native_write_lifecycle IS NOT DISTINCT FROM $4
+                     AND backend_profile IS NOT DISTINCT FROM $7)
                  OR (kind = 'execution' AND source_id = $2
                      AND authentication_issuer IS NOT DISTINCT FROM $5
                      AND authentication_method IS NOT DISTINCT FROM $6)",
@@ -208,6 +210,7 @@ impl CaptureSources {
         .bind(scope_lifecycle)
         .bind(issuer)
         .bind(method)
+        .bind(self.backend_profile.as_ref().map(sqlx::types::Json))
         .fetch_one(&mut *transaction)
         .await?;
         if !matches {

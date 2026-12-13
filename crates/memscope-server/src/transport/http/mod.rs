@@ -2,6 +2,7 @@
 //!
 //! Core owns source grants, query boundaries, and verification of evidence links.
 
+mod checks;
 mod ingest;
 mod reads;
 mod session;
@@ -37,6 +38,7 @@ pub(super) fn router(
         .with_state(journal.clone())
         .merge(ingest::router(journal.clone(), access.updates.clone()))
         .merge(reads::router(journal.clone(), access.clone()))
+        .merge(checks::router(journal.clone(), access.clone()))
         .merge(session::router(journal, access))
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(DefaultBodyLimit::max(64 * 1024)))

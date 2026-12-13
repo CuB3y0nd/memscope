@@ -136,31 +136,27 @@ Use tracked manifests or permitted source selectors to reproduce workloads. Keep
 
 Use the original MemTraceBench graph preflight for offline trace qualification. Those mappings describe its original execution only. Qualify the limited feedback protocol before formal execution. Each independent arm starts from the same immutable baseline and keeps its own evolving state across rounds. [Original graph preflight](../docs/benchmark-evaluation.md#verify-one-original-mem0-graph) · [Runner architecture](../docs/architecture.md#validate-and-apply-a-repair)
 
-## Run a semantic recall obligation from MemSpec
+## Prepare independent reference and review a check
 
-Choose a pinned development case and its independent evidence position before replay. The private evaluator verifies that claim against the original HaluMem data and the recorded history, split, task and cutoff. Keep the original dataset and report out of the Target, Runner, and Analyst.
-
-Build the CLI and verify the standalone obligation.
+Use the same standalone rule across a study. Freeze the source answer and task requirements before a HaluMem replay. The conversion preserves the pinned original artifact, cutoff and annotation paths. Supporting annotations remain leads for diagnosis. An explicit independently verified obligation is required before using the separate recall coverage rule.
 
 ```sh
-cargo build --locked -p memscope-cli
-target/debug/memscope spec check benchmarks/rules/recall-sufficiency.mspec
-target/debug/memscope spec fmt --check benchmarks/rules/recall-sufficiency.mspec
+uv run --no-project --no-env-file python -m benchmarks.evaluators.prepare_reference \
+  --manifest benchmarks/manifests/dev-halumem.json \
+  --dataset benchmarks/data/HaluMem-Medium.jsonl --output "$private_reference_json"
+
+memscope spec check benchmarks/rules/task-behavior.mspec
+memscope spec check benchmarks/rules/recall-coverage.mspec
 ```
 
-Run the check after collecting the trusted trace and Journal export. Use a separate evaluator API key in `OPENAI_API_KEY` and approve sending the selected public benchmark evidence to OpenAI for this invocation. Store the report privately.
+Supply the approved `rule`, actual source `scope` and a new `request_id` when importing the planned reference using `memscope spec import-reference FILE`. The fixed `texts` array and typed source are shared with the management operation. Keep original data, references, planned slot mappings and reports in the independent evaluator. Benchmark reference data requires an independently verified mapping to the actual event before it is eligible for binding. The current application records a structured task output, so the plain-text task behavior check leaves a gap on that replay.
+
+For a qualified pending job, provision an independent evaluator key in `OPENAI_API_KEY` and explicitly approve egress of its selected public evidence. The default is GPT-6.1 Terra with low reasoning and standard service. The launcher refreshes the job through Core, checks text and token limits, and records the actual model and usage for each predicate.
 
 ```sh
 umask 077
-uv run --no-project --no-env-file python -m benchmarks.evaluators.semantic.recall replay \
-  "$trace_json" "$journal_json" \
-  --manifest benchmarks/manifests/dev-halumem.json \
-  --dataset benchmarks/data/HaluMem-Medium.jsonl \
-  --claim 0 --approve-egress > "$private_report_json"
+uv run --no-project --no-env-file python -m benchmarks.evaluators.semantic \
+  --job-id "$job_id" --max-requests 4 --approve-egress >"$private_candidate_json"
 ```
 
-The replay launcher invokes `memscope spec test` in a private subprocess. The compiled rule selects the predicate, its criterion, and its actual and independent text arguments. Missing input, incomplete recall, or a decisive rule branch can leave no request. Use `memscope spec select-recall` for a stored check on an initialized Journal, then pass the check ID to `prepared` to review the request resolved by Core. [Run a private Selected recall check](../docs/memspec.md#run-a-private-selected-recall-check)
-
-The default semantic model is GPT-6.1 Terra with low reasoning and standard service. A complete request sends the criterion and selected text to the fixed OpenAI API host. It checks input tokens before one generation, allows up to 4,096 input and 512 output tokens including reasoning, and records returned model and token usage with the candidate. It has a per-request socket timeout and no automatic retries. Use `--local-model` and `--local-digest` for an explicit local comparison on an Ollama listener with cloud disabled. For a `replay`, the local model must differ from the Target's models. For a `prepared` request, confirm the same independence when approving the comparison.
-
-The replay report keeps the rule digest, exact subject and Journal cut, original independent input provenance, surrounding evidence scopes, and candidate witness slots. A model candidate needs an independent decision before it can determine a stored Check Result. Keep both files inside the evaluator environment. Prior recorded writes can support investigation within the scope of their capture. [MemSpec fixtures](../docs/memspec.md#evaluate-a-frozen-retrieval) · [Benchmark evidence policy](../docs/benchmark-evaluation.md)
+Select a local comparison explicitly with `--local-model` and `--local-digest`. An independently approved review provides the decisions Core can consume. Retain input and output reports with the local evidence, outside Git. [Selected checks](../docs/memspec.md#run-a-selected-check) · [Benchmark evidence policy](../docs/benchmark-evaluation.md)

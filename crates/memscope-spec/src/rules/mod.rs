@@ -10,8 +10,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 pub use compile::compile_source;
-pub use evaluate::{Evaluation, EvaluationError, EvaluationStep, TextSlots};
-pub use semantic::{SatisfactionJudgment, SatisfactionRequest};
+pub use evaluate::{Evaluation, EvaluationContext, EvaluationError, EvaluationStep, TextSlots};
+pub use semantic::{SemanticJudgment, SemanticRequest, SemanticText};
 use types::Type;
 
 /// Versions required to interpret a checked file. None grants access to evidence.
@@ -23,6 +23,16 @@ pub struct CompileEnvironment {
     pub observation_types: u32,
     /// Closed primitive signatures and semantics.
     pub primitives: u32,
+}
+
+impl CompileEnvironment {
+    /// The single compiler contract supported by this build. Keep its initial
+    /// versions until the first release and update the definitions in place.
+    const CURRENT: Self = Self {
+        language: "0.1",
+        observation_types: memscope_protocol::OBSERVATION_TYPES_VERSION,
+        primitives: 1,
+    };
 }
 
 /// One statically checked declaration. Its identity within the file is a name,

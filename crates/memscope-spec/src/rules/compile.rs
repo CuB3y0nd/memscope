@@ -69,11 +69,7 @@ pub fn compile_source(source: &str) -> Result<Vec<CompiledRule>, SourceError> {
                     subject,
                     parameter: rule.parameter.map(|name| name.text.to_owned()),
                     source_digest: digest,
-                    environment: CompileEnvironment {
-                        language: "0.4",
-                        observation_types: memscope_protocol::OBSERVATION_TYPES_VERSION,
-                        primitives: 1,
-                    },
+                    environment: CompileEnvironment::CURRENT,
                     event_queries: BTreeSet::new(),
                     primitives: BTreeSet::new(),
                     fields: BTreeSet::new(),

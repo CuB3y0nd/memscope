@@ -1,14 +1,15 @@
-//! Independently approved local rules and immutable Selected check results.
+//! Approved bindings, independently owned references, and checks on actual evidence.
 
+mod access;
 mod administration;
-mod recall;
-mod records;
+mod evaluation;
+mod import;
+mod reference;
+mod workflow;
 
-pub use administration::{RuleAdministration, RuleError};
-pub use records::{
-    InputApproval, InputProvenance, PreparedRecall, PrivateCheckResult, RecallCheckDetails,
-    RecallInputBinding, RecallSelection, VerifiedJudgment,
-};
+pub use access::{CheckAccess, CheckActor, CheckCredential};
+pub use administration::{RuleAdministration, RuleApproval, RuleError};
+pub use evaluation::{PendingCheck, VerifiedCheck, VerifiedDecision};
 
 use memscope_protocol::CheckResult;
 use sqlx::types::Json;
@@ -16,26 +17,40 @@ use sqlx::types::Json;
 use crate::{Error, Journal};
 
 impl Journal {
-    /// Return an immutable check under this Journal's read grant.
-    ///
-    /// The check is scoped to the registered Execution Hook and cascades with
-    /// its evidence. Revocation stops new checks and preserves existing history.
+    /// Read the immutable public result used by HTTP and MCP.
     ///
     /// # Errors
-    ///
-    /// Returns Unauthorized before looking up the identifier. An unknown
-    /// result or one without current retained evidence returns NotFound.
+    /// Requires a Journal read grant. Unknown, pending, and private results
+    /// have the same not-found response.
     pub async fn check_result(&self, token: &str, check_id: &str) -> Result<CheckResult, Error> {
         self.authorize_read(token)?;
         let Json(result) = sqlx::query_scalar::<_, Json<CheckResult>>(
-            "SELECT sc.result FROM selected_checks sc
-              JOIN journal_sources source USING (source_id)
-             WHERE sc.check_id = $1 AND sc.private_selection IS NULL AND source.kind = 'execution'",
+            "SELECT a.result FROM check_attempts a
+             JOIN check_registrations r USING (registration_id)
+             JOIN rule_bindings b USING (rule_id)
+             WHERE a.attempt_id = $1 AND NOT b.private AND a.result IS NOT NULL",
         )
         .bind(check_id)
         .fetch_optional(&self.pool)
         .await?
         .ok_or(Error::NotFound)?;
+        Ok(result)
+    }
+}
+
+impl RuleAdministration {
+    /// Read any retained exact result through the authenticated owner connection.
+    ///
+    /// # Errors
+    /// Reports an unavailable result or storage failure.
+    pub async fn read(&self, check_id: &str) -> Result<CheckResult, RuleError> {
+        let Json(result) = sqlx::query_scalar::<_, Json<CheckResult>>(
+            "SELECT result FROM check_attempts WHERE attempt_id = $1 AND result IS NOT NULL",
+        )
+        .bind(check_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(RuleError::NotFound)?;
         Ok(result)
     }
 }

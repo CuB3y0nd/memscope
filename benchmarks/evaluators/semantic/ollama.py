@@ -61,9 +61,7 @@ class OllamaReview:
         if matches != [self.digest]:
             raise ValueError("The local evaluator model digest does not match")
 
-    def decide(
-        self, criterion: str, actual: tuple[str, ...], evidence: tuple[str, ...]
-    ) -> object:
+    def decide(self, predicate: object) -> object:
         """Send only the compiled criterion, approved input and actual text slots.
 
         The model has no tools, Journal connection, labels directory, or
@@ -80,7 +78,7 @@ class OllamaReview:
                 {"role": "system", "content": SYSTEM},
                 {
                     "role": "user",
-                    "content": predicate_text(criterion, actual, evidence),
+                    "content": predicate_text(predicate)[0],
                 },
             ],
         }

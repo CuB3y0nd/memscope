@@ -15,6 +15,13 @@ Before running a case, state the memory behavior at issue, its scope and cutoff,
 
 Use HaluMem memory-point and update annotations, STALE probe definitions, and LongMemEval category tags for trusted candidate selection. Independently verify each case on the actual run before recording a confirmed fault. Keep uncertainty when required evidence is missing. Use minimal independent fixtures for exact native lifecycle, authorization, partial failures, and other states that require precise preconditions. Keep fixture results separate from natural fault and reproduction rates. [Independent checks](architecture.md#diagnose-with-independent-evidence)
 
+## Independent reference preparation
+
+Freeze ordered text slots and the original source and cutoff before executing the task. Each dataset adapter keeps its own format and provenance. The HaluMem task-behavior conversion uses the original task and answer. Its memory and QA evidence can support an investigation. Treat specific facts as recall or state obligations only after independently verifying necessity, acceptable alternatives, applicable scope, and the actual subject. A STALE conversion needs separate current and historical applicability checks. Keep ambiguous or unsupported inputs as visible gaps.
+
+Use the same approved scope and input revision for matched experiment arms and bind each generated subject separately. Keep hidden rules, input material, evaluation status and labels outside the Target and ordinary investigation. [Prepare a reference](../benchmarks/README.md#prepare-independent-reference-and-review-a-check)
+
+
 ## Prepare a real workload
 
 | Source | Role and entry criteria |

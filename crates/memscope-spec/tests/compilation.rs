@@ -31,7 +31,7 @@ fn narrows_real_event_queries_and_collects_every_call_including_lazy_ones() {
         }"#;
     let rules = compile_source(source).unwrap();
     assert_eq!(rules.len(), 3);
-    assert_eq!(rules[0].environment().language, "0.4");
+    assert_eq!(rules[0].environment().language, "0.1");
     assert_eq!(
         rules[0].environment().observation_types,
         memscope_protocol::OBSERVATION_TYPES_VERSION

@@ -14,7 +14,7 @@ use crate::transport;
 ///
 /// The runtime reads `DATABASE_URL` and `MEMSCOPE_READ_TOKEN` from the deployment
 /// environment. The caller supplies the loopback listen address, built Web files,
-/// capture configuration, and optional isolated writer registration.
+/// capture configuration, and optional isolated writer and check credentials.
 ///
 /// # Errors
 ///
@@ -25,6 +25,7 @@ pub async fn serve(
     web_dir: &Path,
     capture_config: &Path,
     native_write_registration: Option<&Path>,
+    check_access: Option<&Path>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if !address.ip().is_loopback() {
         return Err("the local workbench requires a loopback listen address".into());
@@ -36,6 +37,13 @@ pub async fn serve(
         read_token.clone(),
     )
     .await?;
+    let journal = if let Some(path) = check_access {
+        let access = serde_json::from_slice(&std::fs::read(path)?)
+            .map_err(|_| "invalid check access configuration")?;
+        journal.with_check_access(access)?
+    } else {
+        journal
+    };
     let listener = tokio::net::TcpListener::bind(address).await?;
     let local_address = listener.local_addr()?;
     let app = transport::router(journal, local_address, web_dir, &read_token)?;

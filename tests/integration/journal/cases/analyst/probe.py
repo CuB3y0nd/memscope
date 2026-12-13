@@ -371,6 +371,7 @@ def main() -> None:
         through: str = request(
             f"runs/{EXECUTION_SOURCE}/{approved}", token=READ_TOKEN
         )["coverage"]["through"]
+        checks = persist_termination_checks(event_ids, through)
         late_loss = capture_report(
             producer,
             epoch,
@@ -383,7 +384,6 @@ def main() -> None:
         allowed = inspect_request(
             {"kind": "run", "run_id": approved, "through": through}
         )["arguments"]
-        checks = persist_termination_checks(event_ids, through)
         check_ref = {"kind": "check", "check_id": checks[0]["check_id"]}
         check_call = inspect_request(check_ref)
         direct = rpc("tools/call", check_call)["result"]

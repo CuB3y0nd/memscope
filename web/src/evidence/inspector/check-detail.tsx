@@ -9,13 +9,7 @@ const verdicts = {
   not_applicable: "Not applicable",
 } as const;
 
-const taskOutcomes = {
-  completed: "Completed",
-  failed: "Failed",
-  cancelled: "Cancelled",
-} as const;
-
-/** Show the rule verdict and the observed task outcome as separate evidence. */
+/** Inspect an immutable result and open its actual subject. */
 export function CheckDetail({ check }: { check: CheckResult }) {
   return (
     <section className="detail-stack">
@@ -27,22 +21,18 @@ export function CheckDetail({ check }: { check: CheckResult }) {
         </div>
         <div>
           <dt>Rule revision</dt>
-          <dd className="wrap-anywhere">{check.rule_id}</dd>
+          <dd>{check.rule.revision}</dd>
         </div>
-        <div>
-          <dt>Observed task outcome</dt>
-          <dd>{taskOutcomes[check.observed_outcome]}</dd>
-        </div>
+        {check.input && (
+          <div>
+            <dt>Reference revision</dt>
+            <dd>{check.input.revision}</dd>
+          </div>
+        )}
         <div>
           <dt>Journal position</dt>
           <dd>{check.through}</dd>
         </div>
-        {check.sequence_read && (
-          <div>
-            <dt>Capture sequence</dt>
-            <dd>{check.observed_sequence ?? "Evidence unavailable"}</dd>
-          </div>
-        )}
         <div>
           <dt>Checked at</dt>
           <dd>
@@ -56,12 +46,17 @@ export function CheckDetail({ check }: { check: CheckResult }) {
           check.subject.event_id,
         )}
       >
-        Open task result event
+        Open observed event
       </EvidenceLink>
-      {check.outcome === "inconclusive" && check.requirements.length === 0 && (
-        <p>
-          The available evidence could not establish whether the rule applies.
-        </p>
+      {check.gaps.length > 0 && (
+        <section className="detail-stack">
+          <h4>Evidence gaps</h4>
+          <ul className="reference-list">
+            {check.gaps.map((gap) => (
+              <li key={gap}>{gap}</li>
+            ))}
+          </ul>
+        </section>
       )}
       {check.requirements.length > 0 && (
         <section className="detail-stack" aria-label="Evaluated requirements">

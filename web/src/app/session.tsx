@@ -20,6 +20,7 @@ import {
   openSession,
   type Session,
 } from "../journal/client";
+import { SessionContext } from "./session-context";
 
 type Access =
   | { state: "checking" }
@@ -125,7 +126,7 @@ function AccessForm({
     event.preventDefault();
     if (opening) return;
     const form = event.currentTarget;
-    const input = new FormData(form).get("read-token");
+    const input = new FormData(form).get("token");
     if (typeof input !== "string" || !input.trim()) return;
     setOpening(true);
     setError(undefined);
@@ -139,7 +140,7 @@ function AccessForm({
         setOpening(false);
         setError(
           failure instanceof JournalError && failure.status === 401
-            ? "The Journal rejected this read token."
+            ? "The Journal rejected this access token."
             : "Could not open a Journal session.",
         );
       });
@@ -152,18 +153,10 @@ function AccessForm({
           <LockKeyhole size={22} aria-hidden="true" />
         </span>
         <h1>Open the Workspace</h1>
-        <p className="text-muted">
-          Enter the read token from your local MemScope launcher.
-        </p>
         <form className="flex flex-col gap-3" onSubmit={submit}>
           <label className="field">
-            <span>Journal read token</span>
-            <input
-              required
-              type="password"
-              name="read-token"
-              autoComplete="off"
-            />
+            <span>Workbench access token</span>
+            <input required type="password" name="token" autoComplete="off" />
           </label>
           {error && (
             <p role="alert" className="text-danger">
@@ -276,32 +269,34 @@ function SessionScope({
   }
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <div className="app-session">
-        {children}
-        {updatesDisconnected && (
-          <p className="updates-status" role="status">
-            Live updates disconnected. Reads remain available when the Journal
-            responds.
-          </p>
-        )}
-        <div className="session-actions">
-          {error && (
-            <span role="alert" className="text-danger">
-              {error}
-            </span>
+    <SessionContext.Provider value={session}>
+      <QueryClientProvider client={queryClient}>
+        <div className="app-session">
+          {children}
+          {updatesDisconnected && (
+            <p className="updates-status" role="status">
+              Live updates disconnected. Reads remain available when the Journal
+              responds.
+            </p>
           )}
-          <button
-            className="button quiet"
-            disabled={busy}
-            onClick={() => {
-              void signOut();
-            }}
-          >
-            <LogOut aria-hidden="true" size={15} /> Sign out
-          </button>
+          <div className="session-actions">
+            {error && (
+              <span role="alert" className="text-danger">
+                {error}
+              </span>
+            )}
+            <button
+              className="button quiet"
+              disabled={busy}
+              onClick={() => {
+                void signOut();
+              }}
+            >
+              <LogOut aria-hidden="true" size={15} /> Sign out
+            </button>
+          </div>
         </div>
-      </div>
-    </QueryClientProvider>
+      </QueryClientProvider>
+    </SessionContext.Provider>
   );
 }

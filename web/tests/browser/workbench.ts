@@ -36,7 +36,7 @@ export function url(
 
 /** Open an authenticated browser session using the Journal access form. */
 export async function signIn(page: Page, token = credentials().token) {
-  await page.getByLabel("Journal read token").fill(token);
+  await page.getByLabel("Workbench access token").fill(token);
   await page.getByRole("button", { name: "Open Workspace" }).click();
 }
 

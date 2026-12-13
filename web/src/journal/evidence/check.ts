@@ -1,21 +1,130 @@
 import { z } from "zod";
-import { eventReference } from "./references";
-import { journalPosition, producerSequence, taskResult } from "./schema";
+import { eventReference, opaqueReference } from "./references";
+import { journalPosition } from "./schema";
 
-/** An immutable independent check of one observed task result. */
-export const checkResult = z.object({
-  check_id: z.uuid(),
-  rule_id: z.uuid(),
-  rule_name: z.string().min(1),
-  subject: eventReference,
-  through: journalPosition,
-  outcome: z.enum(["satisfied", "violated", "inconclusive", "not_applicable"]),
-  requirements: z.array(z.boolean().nullable()),
-  observed_outcome: taskResult.shape.outcome,
-  sequence_read: z.boolean(),
-  observed_sequence: producerSequence.nullable(),
-  checked_at: z.iso.datetime({ offset: true }),
+const revision = z.string().regex(/^[1-9][0-9]*$/);
+const versionedRef = z.strictObject({ id: opaqueReference, revision });
+
+/** Exact approved declaration available to the Workspace. */
+export const checkRule = z.strictObject({
+  rule: versionedRef,
+  name: z.string(),
+  source_id: opaqueReference,
+  subject_kind: z.enum(["task_result", "retrieval"]),
+  parameter: z.string().nullable(),
 });
 
-/** Authorized assessment and its recorded basis. */
+/** Approved revisions returned by the specifications resource. */
+export const checkRules = z.array(checkRule);
+/**
+ *
+ */
+export type CheckRule = z.infer<typeof checkRule>;
+/**
+ *
+ */
+export type EventRef = z.infer<typeof eventReference>;
+
+const source = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("Attestation"),
+    note: z.string().nullable(),
+  }),
+  z.strictObject({
+    kind: z.literal("ExistingContent"),
+    owner: versionedRef,
+    slot: z.number().int().nonnegative(),
+  }),
+  z.strictObject({ kind: z.literal("Excerpt"), origin: z.string() }),
+  z.strictObject({ kind: z.literal("Benchmark"), sample_locator: z.string() }),
+]);
+
+const approvedReference = z.strictObject({
+  data: versionedRef,
+  texts: z.array(z.string()),
+  source,
+});
+/**
+ *
+ */
+export type ApprovedReference = z.infer<typeof approvedReference>;
+
+/**
+ *
+ */
+export const checkRegistration = z.strictObject({
+  id: opaqueReference,
+  input: versionedRef.nullable(),
+  check_id: opaqueReference.nullable(),
+  job_id: opaqueReference.nullable(),
+  status: z.enum(["pending", "evaluated"]),
+});
+/**
+ *
+ */
+export type CheckRegistration = z.infer<typeof checkRegistration>;
+
+/** Current authorized reference and action capabilities for one subject. */
+export const checkPreparation = z.strictObject({
+  rule: checkRule,
+  subject: eventReference,
+  current: z
+    .strictObject({ input: versionedRef, reference: approvedReference })
+    .nullable(),
+  reusable: z.array(approvedReference),
+  can_run: z.boolean(),
+  can_approve: z.boolean(),
+  attestation_allowed: z.boolean(),
+  empty_reference_allowed: z.boolean(),
+  gaps: z.array(z.string()),
+  registration: checkRegistration.nullable(),
+});
+/**
+ *
+ */
+export type CheckPreparation = z.infer<typeof checkPreparation>;
+
+/** Explicit reference approval payload. The declaration supplies the parameter name. */
+export type ReferenceApproval =
+  | { kind: "Reuse"; data: ApprovedReference["data"] }
+  | {
+      kind: "New";
+      texts: string[];
+      source:
+        | { kind: "Attestation"; note: string | null }
+        | { kind: "Excerpt"; origin: string; excerpt: string }
+        | {
+            kind: "ExistingContent";
+            owner: ApprovedReference["data"];
+            slot: number;
+          };
+    };
+
+/** Body retained in session memory for exact submission retries. */
+export type CheckSubmission = {
+  rule: CheckRule["rule"];
+  subject: EventRef;
+  expected_input: z.infer<typeof versionedRef> | null;
+  request_id: string;
+  reference?: ReferenceApproval;
+  confirm_applicability?: true;
+  replace_existing?: true;
+};
+
+/** Immutable read result shared by all supported check subjects. */
+export const checkResult = z.strictObject({
+  check_id: opaqueReference,
+  rule: versionedRef,
+  rule_name: z.string(),
+  subject: eventReference,
+  through: journalPosition,
+  checked_at: z.string(),
+  input: versionedRef.nullable(),
+  outcome: z.enum(["satisfied", "violated", "inconclusive", "not_applicable"]),
+  requirements: z.array(z.boolean().nullable()),
+  gaps: z.array(z.string()),
+});
+/**
+ *
+ */
 export type CheckResult = z.infer<typeof checkResult>;

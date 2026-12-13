@@ -9,6 +9,7 @@ import { EvidenceLink } from "../evidence/links";
 import { eventTitle } from "../evidence/event-title";
 import { Loading, ReadError, Unknown } from "../ui/status";
 import { CaptureCoverage } from "./capture-coverage";
+import { Rules } from "../rules/rules";
 
 const runtimeCapabilities = [
   ["observations", "Observation"],
@@ -145,25 +146,7 @@ memory = sdk.instrument(memory)`}</code>
               <FileCheck2 aria-hidden="true" size={18} /> Rules
             </h2>
           </div>
-          <div className="section-body detail-stack">
-            {capabilities.isPending && (
-              <Loading>Checking rule availability…</Loading>
-            )}
-            {capabilities.isError && <ReadError error={capabilities.error} />}
-            {deployment?.rules === "unavailable" && (
-              <Unknown>
-                MemSpec rules are unavailable in this deployment.
-              </Unknown>
-            )}
-            {deployment?.rules === "available" && (
-              <>
-                <p>MemSpec rules are available in this deployment.</p>
-                <p className="text-muted">
-                  This view has no data on approved bindings or check coverage.
-                </p>
-              </>
-            )}
-          </div>
+          <Rules />
         </section>
         <section className="surface setup-section">
           <div className="section-head">

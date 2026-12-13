@@ -182,7 +182,7 @@ The declarative language for independent checks on actual observations. A [`.msp
 
 **Criterion**
 
-A named statement in the same MemSpec file that defines what an independent semantic evaluation must judge. Its wording belongs to the approved source.
+A named statement in the same MemSpec file that defines a criterion-based check. Its wording belongs to the approved source. Fixed entailment checks one concrete claim using complete evidence and has its own semantics.
 
 **Rule Binding**
 
@@ -198,7 +198,7 @@ The default **Rule Binding** mode. Only explicitly authorized selections and pla
 
 **Continuous**
 
-The **Rule Binding** mode that registers every matching event committed within the approved scope after activation and through the end of that revision. Registration can precede evaluation.
+The **Rule Binding** mode that registers every matching event committed within the approved scope after activation and through the end of that revision. Registration can precede evaluation. A parameterized rule needs a qualified path for supplying independent input to future subjects.
 
 **Independent Fact**
 
@@ -206,11 +206,11 @@ A fact with verified provenance, scope, and applicable time, established indepen
 
 **Rule Input Data**
 
-The approved, named string collection for a rule parameter, with its independent sources and approval. A `RuleInputDataRef` fixes the data revision before execution.
+The approved, named string collection for a rule parameter, with its independent sources and approval. A `RuleInputDataRef` identifies immutable data. Planned work freezes it before execution. A manual historical check can approve it immediately before registration.
 
 **Rule Input**
 
-The verified association of one **Rule Input Data** revision with an approved `RuleRef` and actual `EventRef`. A `RuleInputRef` identifies this association and its revision. Missing input leaves the value unknown.
+The verified association of one **Rule Input Data** revision with an approved `RuleRef` and actual `EventRef`. A `RuleInputRef` identifies this association and its revision. Missing input leaves the value unknown. An explicitly approved empty reference has a separate meaning.
 
 **Historical Read Permission**
 

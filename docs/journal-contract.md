@@ -1,6 +1,6 @@
 # Local Journal API preview
 
-Use this reference to run and inspect the development build. Its HTTP API uses `/v1` and each ingest batch declares `schema_version: 1`. If the stored event shape changes, recreate disposable development data and capture it again or explicitly reimport compatible evidence. PostgreSQL migration numbers track storage independently. The first release freezes the public contract. [Shared contract ADR](adr/0004-share-core-across-transports.md)
+Use this reference to run and inspect the development build. Its HTTP API uses `/v1` and each ingest batch declares `schema_version: 1`. After an incompatible development change, start a fresh disposable database and replay its trusted observations. Preserve retained evidence separately with its matching code revision. [Shared contract ADR](adr/0004-share-core-across-transports.md)
 
 Replay disposable datasets captured with a business-time `basis` that has no
 `fields` mapping. The original events need exact input field positions under
@@ -12,9 +12,21 @@ The release contract defines `Operation`, `StateObserved`, `Mutation`, `Retrieva
 
 The release also requires exact content and evidence references within their own authorization scopes, recorded multiple calls per task, and shared authorized Core methods for HTTP, Web and the 13 MCP tools. The browser reloads durable resources after an update notification. The preview details in the rest of this page apply only to the current implementation. [Journal design](architecture.md#journal-and-historical-queries) · [Independent checks](memspec.md) · [Roadmap](roadmap.md)
 
-## Read an exact check result
+## Prepare and run a check
 
-`GET /v1/checks/{check_id}` reads one immutable local Selected check using the preview Journal read grant or its same-origin session. An unknown identifier returns 404 after authorization. The result includes the approved rule identity, exact task-result event reference, inclusive Journal position, decision, recorded terminal outcome, and the evaluated requirement values in source order. A null requirement value indicates insufficient evidence. The evaluation does not expose arbitrary text or grant access to a different source. Use the independently authorized local entry point to approve, evaluate and revoke. [Run a local Selected check](memspec.md#run-a-local-selected-check)
+The local check routes authenticate the current Workbench session or an explicitly scoped bearer. Browser POSTs require the same Origin and session CSRF token. The deployment can start `memscope serve --check-access FILE` with one Journal-only JSON file containing optional `investigator` and `approver` objects. Each object contains a distinct `principal` and `token`. Keep these secrets apart from the read and ingest credentials. Use one appropriate credential to open a browser session.
+
+| Operation | Contract |
+| --- | --- |
+| `GET /v1/specifications` | List visible, active approved rules and their registered source, event type and parameter. |
+| `POST /v1/checks/prepare` | Send `rule` and `subject`. Read the current applicable reference, permissions, coverage and registered status. The operation is read-only. |
+| `POST /v1/checks` | Send `rule`, `subject`, `expected_input` and `request_id`. An approver can add `reference`, `confirm_applicability: true`, and explicit `replace_existing: true` for a correction. Core derives the cut and registers work atomically. |
+| `POST /v1/specifications/inputs` | Freeze the declared text array under an independently approved source and actual scope. Describe a planned slot or an explicit known-subject binding. The owner entry point also accepts Benchmark provenance. Planned data remains gated on a qualified mapping. |
+| `GET /v1/checks/{check_id}` | Read one immutable, authorized result. The response fixes the approved rule, original event, bound input revision, committed position, requirements, evidence gaps and outcome. Pending or hidden results appear unavailable. The same result is available through authorized MCP inspection. |
+
+Rules and input references carry `id` and the exact decimal `revision`. Send a null `expected_input` when preparation found no binding. For a combined approval and check, `reference.kind` is `New` with a `texts` array and source, or `Reuse` with the approved data reference. Source kinds are `Attestation`, `ExistingContent`, and `Excerpt`. Each text slot preserves its original string and whitespace. The binding's source policy controls accepted provenance. One fully approved operation registers the revision and its result or pending job. The returned registration includes its stable logical identity and any current Check or Job IDs.
+
+Keep the same request ID and body to recover an uncertain submission. Current permissions are checked first. A changed binding or reuse of a request ID with different data returns a conflict. An earlier completed check retains its old input. The local preview supports one Target, Selected checks and a manually verified semantic job. [CLI and evaluation](memspec.md#run-a-selected-check)
 
 ## Register capture sources
 

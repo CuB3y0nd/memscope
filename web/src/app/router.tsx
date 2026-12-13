@@ -4,6 +4,7 @@ import {
   createRouter,
   defaultParseSearch,
   defaultStringifySearch,
+  lazyRouteComponent,
   Link,
   Navigate,
   Outlet,
@@ -12,7 +13,6 @@ import { Layers3 } from "lucide-react";
 import { z } from "zod";
 import { opaqueReference } from "../journal/evidence/references";
 import { journalPosition } from "../journal/evidence/schema";
-import { Setup } from "../setup/setup";
 import { Workspace } from "../workspace/workspace";
 import { WorkbenchSession } from "./session";
 
@@ -54,7 +54,7 @@ const workspaceRoute = createRoute({
 const setupRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/setup",
-  component: Setup,
+  component: lazyRouteComponent(() => import("../setup/setup"), "Setup"),
 });
 
 /** Browser routes for the Workbench and its two top-level areas. */

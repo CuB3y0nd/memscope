@@ -4,7 +4,6 @@ import json
 import os
 import subprocess
 import uuid
-from collections.abc import Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -46,8 +45,8 @@ def persist_termination_checks(
     with TemporaryDirectory(dir=Path.cwd()) as directory:
         source = Path(directory, "termination.mspec")
         source.write_text(TERMINATION_RULE, encoding="utf-8")
-        rule = _spec(
-            [
+        rule = spec(
+            *[
                 "approve",
                 str(source),
                 "--rule",
@@ -58,23 +57,21 @@ def persist_termination_checks(
                 "The preflight control must reach successful task termination.",
             ]
         )
-    assert isinstance(rule, str)
 
     def evaluate(event_id: str) -> WireObject:
-        result = _spec(
-            [
-                "evaluate",
-                "--rule-id",
-                rule,
-                "--source",
-                EXECUTION_SOURCE,
-                "--event",
-                event_id,
-                "--through",
-                through,
-            ]
+        registration = spec_json(
+            "run",
+            {
+                "rule": rule,
+                "subject": {
+                    "source_id": EXECUTION_SOURCE,
+                    "event_id": event_id,
+                },
+                "request_id": str(uuid.uuid4()),
+                "expected_input": None,
+            },
         )
-        assert isinstance(result, dict)
+        result = spec("read-check", "--check-id", registration["check_id"])
         assert result["subject"] == {
             "source_id": EXECUTION_SOURCE,
             "event_id": event_id,
@@ -90,13 +87,28 @@ def persist_termination_checks(
     return approved, sibling
 
 
-def _spec(arguments: Sequence[str]) -> object:
+def spec(
+    *arguments: str, success: bool = True, data: WireObject | None = None
+) -> WireObject:
     """Run the local CLI with the disposable owner DSN and no bearer tokens."""
     result = subprocess.run(
         [os.environ["MEMSCOPE_CLI"], "spec", *arguments],
         env={"DATABASE_URL": os.environ["DATABASE_URL"]},
-        stdout=subprocess.PIPE,
-        check=True,
+        input=None if data is None else json.dumps(data),
+        capture_output=True,
+        text=True,
+        check=False,
         timeout=15,
     )
-    return json.loads(result.stdout)
+    if not success:
+        assert result.returncode != 0
+        return {"error": result.stderr}
+    assert result.returncode == 0, result.stderr
+    payload: object = json.loads(result.stdout)
+    assert isinstance(payload, dict)
+    return payload
+
+
+def spec_json(action: str, data: WireObject, *arguments: str) -> WireObject:
+    """Give one typed local check request through stdin without retaining a file."""
+    return spec(action, "-", *arguments, data=data)

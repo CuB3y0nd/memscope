@@ -6,7 +6,15 @@ mod evidence;
 mod inspection;
 mod observation;
 
-pub use check::{CheckOutcome, CheckResult, TaskResultDetails};
+pub use check::{
+    ApprovedReference, BoundReference, CheckOutcome, CheckPreparation, CheckRegistration,
+    CheckResult, CheckRule, CheckStatus, PrepareCheck, ReferenceInput, ReferenceProvenance,
+    ReferenceSource, RuleInputDataRef, RuleInputRef, RuleRef, RunCheck,
+};
+pub use check::{
+    ImportReference, ImportSource, ImportedReference, LoaderSource, ReferenceCutoff,
+    ReferencePlacement,
+};
 pub use coverage::{CaptureCoverage, CaptureCoverageQuery, CaptureCoverageStatus};
 pub use coverage::{CaptureGap, CaptureGapReason, ProducerSequence, RecordedCaptureGap};
 pub use coverage::{RecordedRunGap, RunCaptureCoverage, RunGapReport, RunSourceCoverage};
