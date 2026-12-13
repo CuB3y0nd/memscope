@@ -131,7 +131,7 @@ def main() -> None:
     with TemporaryDirectory() as scratch:
         directory = Path(scratch)
         bundle = directory / "baseline"
-        rule = approve(directory)
+        rule = approve()
         comparison = (
             Comparison.read(
                 args.comparison,

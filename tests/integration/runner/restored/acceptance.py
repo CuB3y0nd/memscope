@@ -54,6 +54,8 @@ class CapturedRun:
     run_id: str
     producer_ids: frozenset[str]
     model_request: dict[str, object]
+    start_event_id: str
+    start_position: str
     result_event_id: str
     answer: str
 
@@ -112,6 +114,7 @@ def verify_restored_capture(
     *,
     live_embeddings: bool = False,
     expected_records: int | None = None,
+    capture_before_tasks: bool = False,
 ) -> CapturedRun:
     """Launch one actual request and verify its exact durable evidence.
 
@@ -133,6 +136,7 @@ def verify_restored_capture(
         journal: The attempt's disposable Journal and scoped grants.
         live_embeddings: Use the pinned real embedder for this exact question.
         expected_records: Number of points verified in the restored checkpoint.
+        capture_before_tasks: Read back the new native instance before task dispatch.
 
     Returns:
         Correlated request, Run and observed model input for this attempt.
@@ -184,6 +188,7 @@ def verify_restored_capture(
                     configuration,
                     live_embeddings=live_embeddings,
                     expected_records=expected_records,
+                    capture_before_tasks=capture_before_tasks,
                 ),
             )
         expected_calls = [EMBED, CHAT] if live_embeddings else [CHAT]
@@ -312,6 +317,8 @@ def _verify_evidence(
         run_id,
         frozenset(row["observation"]["producer_id"] for row in events),
         model_request,
+        start_event["event_id"],
+        start["position"],
         run["result"]["event_id"],
         run["result"]["output"],
     )

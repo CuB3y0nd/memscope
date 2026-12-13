@@ -23,7 +23,7 @@ from runner.worker import (
 _ATTEMPT_TIMEOUT = 55
 _LIVE_ATTEMPT_TIMEOUT = 75
 _QUALIFICATION = Path(__file__).parent.resolve()
-_GUEST_FILES = ("provider_entry.py", "capture_socket.py")
+_GUEST_FILES = ("provider_entry.py", "capture_socket.py", "checkpoint.py")
 
 
 @dataclass(frozen=True)
@@ -35,6 +35,7 @@ class RestoredCapabilities:
     configuration: Path
     live_embeddings: bool = False
     expected_records: int | None = None
+    capture_before_tasks: bool = False
 
 
 @dataclass(frozen=True)
@@ -196,6 +197,9 @@ def run_restored(
                     if capabilities.live_embeddings
                     else "live"
                 ),
+                native_scope
+                if capabilities and capabilities.capture_before_tasks
+                else "",
             ],
             timeout=DOCKER_TIMEOUT,
         )

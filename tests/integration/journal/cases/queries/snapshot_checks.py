@@ -28,23 +28,18 @@ from cases.queries.checks import (
     run_body,
 )
 
-RULE = """criterion current_state = "Preserve current facts and distinguish historical facts and future intentions from current or completed events as required by the independent reference.";
-rule effective_state(reference: Collection<String>) {
-    on StateObserved as e;
-    let texts = map memory in obs.memories(e.payload.snapshot) { content.text(memory.content) };
-    require semantic.satisfies(actual: texts, evidence: reference, criterion: current_state);
-}
-"""
+RULE = (
+    Path(__file__).resolve().parents[5]
+    / "benchmarks/rules/effective-state.mspec"
+)
 REFERENCE = ["The current office is North. The former office was South."]
 
 
-def approve(directory: Path) -> WireObject:
+def approve() -> WireObject:
     """Approve the fixed rule independently of the observed native records."""
-    source = directory / "state.mspec"
-    source.write_text(RULE, encoding="utf-8")
     return spec(
         "approve",
-        str(source),
+        str(RULE),
         "--rule",
         "effective_state",
         "--source",
@@ -171,7 +166,7 @@ def main() -> None:
     """Distinguish a true or stale current fact, empty scope and unknown scope."""
     with TemporaryDirectory() as directory:
         fixture = Path(directory)
-        rule = approve(fixture)
+        rule = approve()
         for texts, holds in (
             (["Current office: North.", "Former office: South."], True),
             (["Current office: South."], False),

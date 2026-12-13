@@ -11,7 +11,7 @@ if [[ "$cargo_target" != /* ]]; then
 fi
 python_version=$(<.python-version)
 usage() {
-    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication|--restored-gateway OLLAMA_PORT|--restored-regression OLLAMA_PORT PLAN OUTPUT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
+    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication|--restored-gateway OLLAMA_PORT|--restored-verification OLLAMA_PORT PLAN OUTPUT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
     exit 2
 }
 
@@ -23,7 +23,7 @@ case "${1-}" in
     --restored-gateway)
         [[ $# -eq 2 && $2 =~ ^[0-9]{1,5}$ ]] || usage
         ;;
-    --restored-regression)
+    --restored-verification)
         [[ $# -eq 4 && $2 =~ ^[0-9]{1,5}$ && $3 == /* && $4 == /* ]] || usage
         ;;
     --snapshot-benchmark)
@@ -185,7 +185,7 @@ if [[ "${1:-}" == --task-authentication ]]; then
     PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.authenticated_replay
     exit
 fi
-if [[ "${1:-}" == --restored-gateway || "${1:-}" == --restored-regression ]]; then
+if [[ "${1:-}" == --restored-gateway || "${1:-}" == --restored-verification ]]; then
     first_origin=$MEMSCOPE_URL
     first_restore_server_pid=$server_pid
     server_pid=
@@ -196,8 +196,8 @@ if [[ "${1:-}" == --restored-gateway || "${1:-}" == --restored-regression ]]; th
     MEMSCOPE_READ_TOKEN="$restored_read_token" server_log="$scratch/restored-server.log" start_server restored
     module=suite.snapshots.cold_copy
     args=(--live-answer "$2")
-    if [[ $1 == --restored-regression ]]; then
-        module=suite.snapshots.regression
+    if [[ $1 == --restored-verification ]]; then
+        module=suite.snapshots.experiment
         args=("$2" "$3" "$4")
     fi
     (

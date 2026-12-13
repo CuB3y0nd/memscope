@@ -92,47 +92,48 @@ PYTHONPATH="$PWD/python/runner/src" uv run --no-project --no-env-file \
 
 The normal benchmark launcher can mount this specific capability read-only and pass it to the ordinary JSON Lines application entry. Compose continues to start the local native services. Use this optional launch path for development runs. Formal comparisons and release Runner admission require freezing the actual runtime and root filesystem with each approved baseline, distinct authority per attempt, and a complete test restoring that baseline. [Run the Reference Target](../examples/reference-agent/README.md#offer-bash-to-the-model)
 
-## Check a normal task after a native edit
+## Verify state and normal behavior in one run
 
-Use the two previously verified, sealed task-entry checkpoints from the
+Use two previously reviewed, sealed task-entry checkpoints from the
 [native state comparison](../tests/integration/backends/mem0/README.md#compare-one-native-content-replacement).
-Freeze the original task question, upstream source locator, independent answer
-reference, admitted history digest and point count before dispatch. The private
-JSON plan uses `question`, `reference` (an array of strings),
-`workload_sha256`, `records`, and `checkpoints`. Each of `control` and
-`treatment` in `checkpoints` provides its verified absolute `directory` and
-manifest `sha256` plus the SHA-256 of its prior `state-check.json` and
-`review.json` as `state_check_sha256` and `review_sha256`. Keep those report
-files next to the native snapshot directory. Set `admitted_input` to the
-original prepared input with its companion provenance, `dataset_file` and
-`dataset_sha256` to the approved HaluMem file and digest, and `source_task`
-to the normal question's upstream locator. The procedure verifies the task,
-reference and cutoff against the published data before launching either arm.
-Keep the plan and all results in the ignored benchmark results directory.
+The private plan keeps the original HaluMem normal question, upstream source
+locator, independent answer, and approved state reference outside the Target.
+Set `question`, `reference` (task requirement followed by the publisher answer),
+`source_task`, `admitted_input` with its companion provenance, `dataset_file`,
+`dataset_sha256`, and `state_reference_file`. Set `workload_sha256` and
+`records` to the approved native history digest and complete inventory count.
+For each arm in `checkpoints`, provide the absolute `directory`, its manifest
+`sha256`, plus the SHA-256 of the original `state-check.json` and `review.json`
+as `state_check_sha256` and `review_sha256`. Keep those two files beside each
+checkpoint directory.
 
 ```sh
-./scripts/check journal --restored-regression 11434 PLAN OUTPUT
+./scripts/check journal --restored-verification 11434 PLAN OUTPUT
 ```
 
-Use an absolute plan path and a new absolute output directory. The procedure
-starts separate native copies and Journals and runs the normal JSON Lines
-application entry on each. The confined application receives a capability to
-embed only the exact approved question once and to make one pinned tool-free
-answer call. Load both model profiles through content-free host calls before
-each attempt to avoid charging application latency for a cold start.
-Evaluation references stay outside the application. At startup
-the application qualification checks the restored point count, and before
-assessment the owner verifies the exact request, recall, model context, and
-terminal answer in the correct Journal.
+Use an absolute plan path and a new absolute output directory. The local owner
+admits both previously verified states and the original question and cutoff.
+Before dispatch, the owner approves the two MemSpec rules and the independent
+reference for every required slot. Each arm restores separate native state and
+uses its own Journal. The Reference Target signals readiness from its normal
+entry point. Its owning launcher holds the task input, reads the bounded
+complete inventory, then releases the normal JSON Lines task. The local model
+capability permits one exact-question embedding and one pinned tool-free
+answer. Content-free local provider loads precede each attempt.
 
-Read each arm's private `check.json` and `journal.json` before submitting
-the independent decisions. Send the control and treatment reviews as two JSON
-lines on stdin, each with its own pending `request_sha256` and explicit
-`decisions` as described in the
+Read each arm's private `state-check.json`, `behavior-check.json`, and
+`journal.json` before supplying independent decisions. Send four JSON lines
+on stdin in this order: control state, control behavior, treatment state,
+treatment behavior. Each line uses that check's exact `request_sha256` and
+`decisions` as documented in the
 [snapshot procedure](../tests/integration/backends/mem0/README.md).
-The output keeps the exact evidence and both check receipts. A development pair
-checks one approved normal behavior. Recorded answer success does not
-establish ending source coverage or authorize repair application.
+The owner persists and reads back each decision. `verification.json` records
+the plan digest, expected and actual outcomes, and all four check references.
+A missing or undecidable slot leaves this screen inconclusive. A decisive
+mismatch fails it. A passing development screen establishes that the control
+reproduced the state violation, treatment met the state rule, and both arms
+met the normal task rule. Ending coverage, formal regression and authorization
+to apply a Patch remain separate gates.
 
 ## Check cold native storage
 

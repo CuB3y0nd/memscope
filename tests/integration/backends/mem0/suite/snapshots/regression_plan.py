@@ -116,3 +116,25 @@ def verify_checkpoints(plan: dict[str, object]) -> None:
         raise ValueError(
             "The approved checkpoints do not share one live native baseline"
         )
+
+
+def state_reference(plan: dict[str, object]) -> list[str]:
+    """Bind the independently reviewed state input to both prior approvals."""
+    path = Path(text(plan["state_reference_file"]))
+    if not path.is_absolute():
+        raise ValueError("Expected an absolute independent state reference")
+    content = path.read_bytes()
+    digest = sha256(content).hexdigest()
+    reference = list(map(text, items(json.loads(content))))
+    if not reference or not all(value.strip() for value in reference):
+        raise ValueError("The state reference is missing independent text")
+    for arm in ("control", "treatment"):
+        report = checkpoint(plan, arm).directory.parent / "state-check.json"
+        if (
+            record(json.loads(report.read_bytes()))["reference_sha256"]
+            != digest
+        ):
+            raise ValueError(
+                "The state reference differs from the approved native comparison"
+            )
+    return reference
