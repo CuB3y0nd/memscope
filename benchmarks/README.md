@@ -26,8 +26,9 @@ expectation before replay and record every outcome.
 | [Memory integrity](manifests/dev-halumem-integrity.json) | Two independent HaluMem histories, each using its complete first session. |
 | [Memory evolution](manifests/dev-halumem-evolution.json) | Two independent HaluMem histories with prefixes of six and eight sessions. |
 | [STALE paired probes](manifests/dev-stale.json) | Current-state and earlier-premise probes in one original STALE history. Count them as one case group. |
+| Memory utilization | Independent STALE probes for [routine advice](manifests/dev-stale-routine.json) and [work history](manifests/dev-stale-work-history.json), with prefixes of 31 and 32 sessions respectively. |
 
-HaluMem annotations guided selection of short histories containing the
+Publisher annotations guided selection of short histories containing the
 target behavior. The prefixes favor access to related evidence compared
 with longer histories. Report their results as scoped development evidence.
 
