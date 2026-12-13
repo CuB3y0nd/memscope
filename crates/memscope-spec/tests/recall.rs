@@ -130,6 +130,7 @@ fn a_literal_projection_cannot_be_substituted_with_native_recall_text() {
         "\"This is a literal, not observed evidence.\"",
     );
     let rules = compile_source(&source).expect("valid but unsupported projection");
+    assert!(!rules[0].supports_recall_satisfaction());
     let subject = retrieval();
     let result =
         rules[0].evaluate_retrieval(Some(("backend", &subject)), true, Some(APPROVED), &[]);
@@ -137,6 +138,22 @@ fn a_literal_projection_cannot_be_substituted_with_native_recall_text() {
         result,
         Err(memscope_spec::EvaluationError::CapabilityGap)
     ));
+}
+
+#[test]
+fn local_recall_admission_checks_the_guard_and_clauses() {
+    for clause in [
+        "when true;",
+        "when e.payload.ranked;",
+        "when content.text(e.payload.query) == \"Control\";",
+    ] {
+        let source = SOURCE.replace("    require", &format!("    {clause}\n    require"));
+        let rules = compile_source(&source).expect("compile valid guard");
+        assert_eq!(
+            rules[0].supports_recall_satisfaction(),
+            clause == "when true;"
+        );
+    }
 }
 
 #[test]
@@ -154,6 +171,7 @@ fn a_short_circuit_keeps_only_requests_still_needed_by_the_rule() {
          }",
     )
     .expect("compile the guarded rule");
+    assert!(!rules[0].supports_recall_satisfaction());
     let subject = retrieval();
     let result = rules[0]
         .evaluate_retrieval(Some(("backend", &subject)), true, Some(APPROVED), &[])

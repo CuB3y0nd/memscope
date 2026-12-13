@@ -221,6 +221,7 @@ if [[ "${1:-}" == --browser ]]; then
     export MEMSCOPE_TEST_CHECK_FILE="$scratch/check-id"
 fi
 DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" run_smoke queries.checks
+DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" run_smoke queries.private_checks
 if [[ "${1:-}" == --browser ]]; then
     MEMSCOPE_TEST_CHECK=$(<"$MEMSCOPE_TEST_CHECK_FILE") pnpm --dir web test:e2e --grep 'persisted check'
     rm -f -- "$MEMSCOPE_TEST_CHECK_FILE"

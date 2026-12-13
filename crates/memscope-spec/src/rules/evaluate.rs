@@ -1,6 +1,7 @@
 //! Evaluate typed clauses over frozen observations and independent judgments.
 
 use memscope_protocol::{CheckOutcome, EventRef, Observation, ObservationEvent, TaskOutcome};
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::semantic::recall_texts;
@@ -16,7 +17,8 @@ const MAX_SEMANTIC_BYTES: usize = 64 * 1024;
 
 /// A local decision that explains why evaluation stopped. Node numbers belong
 /// to this particular compiled rule and never grant read access.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum EvaluationStep {
     /// Original zero-based input slot that decided an ordered quantifier.
     Witness {

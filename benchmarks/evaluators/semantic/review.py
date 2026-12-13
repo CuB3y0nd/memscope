@@ -60,7 +60,7 @@ def check_witnesses(response: object, slots: int) -> tuple[str, list[int]]:
     if (
         len(set(positions)) != len(positions)
         or any(not 0 <= position < slots for position in positions)
-        or bool(positions) != (verdict == "supported")
+        or bool(positions) != (verdict == "supported" and slots > 0)
     ):
         raise ValueError("Invalid witness selection for the semantic verdict")
     return verdict, positions
