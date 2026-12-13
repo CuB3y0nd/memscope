@@ -117,16 +117,17 @@ def verify_late_extraction(operation: WireObject, write: WireObject) -> None:
     write = {**write, **scope, "event_id": str(uuid.uuid4())}
     submit([write])
     call = inspect_request(event_reference(SOURCE_ID, write["event_id"]))
+    path = f"events/{SOURCE_ID}/{write['event_id']}"
     before = rpc("tools/call", call)["result"]["structuredContent"]
     assert "related_extraction" not in before
+    assert "operation_event_id" not in request(path, token=READ_TOKEN)
     submit([operation])
     after = rpc("tools/call", call)["result"]["structuredContent"]
+    original = request(path, token=READ_TOKEN)["operation_event_id"]
+    assert original == operation["event_id"]
     assert after == {
         **before,
-        "related_extraction": {
-            "source_id": SOURCE_ID,
-            "event_id": operation["event_id"],
-        },
+        "related_extraction": {"source_id": SOURCE_ID, "event_id": original},
     }
 
 
