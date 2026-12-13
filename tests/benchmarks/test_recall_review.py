@@ -31,6 +31,26 @@ def test_verified_slot_carries_the_required_version() -> None:
     assert result["submitted_recall_position"] == 0
 
 
+def test_verifies_the_submitted_slot_even_when_extraction_is_unresolved() -> (
+    None
+):
+    """An unresolved source batch does not hide independent recall evidence."""
+    trace, journal, source_fact = _replay()
+    record(trace["workload"])["ingest"] = "one_native_add_per_date_batch"
+    _entry(journal, "retrieval")["recall_versions"] = [None, None]
+    context = record(items(record(journal["run"])["contexts"])[0])
+    memory = record(items(context["memories"])[0])
+    record(items(memory["sources"])[0])["version_id"] = None
+
+    result = review_recall(trace, journal, source_fact, candidates=(0,))
+
+    assert result["finding"] == "inconclusive"
+    assert "candidate_recall_positions" not in result
+    assert result["unresolved_recall_positions"] == [0, 1]
+    assert result["submitted_recall_position"] == 0
+    assert result["submitted_version_id"] is None
+
+
 @pytest.mark.parametrize("kept", [0, 1])
 def test_complete_recall_can_establish_a_version_miss(kept: int) -> None:
     """A fully captured return can exclude a reviewed version, even if empty."""
@@ -60,6 +80,43 @@ def test_unresolved_slot_keeps_a_possible_version_miss_inconclusive() -> None:
     assert result["candidate_recall_positions"] == {1: []}
 
 
+@pytest.mark.parametrize("candidate", [0, 1])
+def test_verifies_a_submitted_recall_slot_with_no_historical_version(
+    candidate: int,
+) -> None:
+    """The exact recall origin remains visible while version identity is unknown."""
+    trace, journal, source_fact = _replay()
+    _entry(journal, "retrieval")["recall_versions"] = [None, "version-1"]
+    context = record(items(record(journal["run"])["contexts"])[0])
+    memory = record(items(context["memories"])[0])
+    record(items(memory["sources"])[0])["version_id"] = None
+
+    result = review_recall(trace, journal, source_fact, candidates=(candidate,))
+
+    assert result["finding"] == "inconclusive"
+    assert result["candidate_recall_positions"] == {
+        candidate: ([] if candidate == 0 else [1])
+    }
+    assert result["unresolved_recall_positions"] == [0]
+    assert result["submitted_recall_position"] == 0
+    assert result["submitted_version_id"] is None
+
+
+def test_conflicting_historical_version_does_not_establish_a_submitted_slot() -> (
+    None
+):
+    """A mismatched invocation projection cannot establish a slot's origin."""
+    trace, journal, source_fact = _replay()
+    context = record(items(record(journal["run"])["contexts"])[0])
+    memory = record(items(context["memories"])[0])
+    record(items(memory["sources"])[0])["version_id"] = "version-1"
+
+    result = review_recall(trace, journal, source_fact, candidates=(0,))
+
+    assert result["finding"] == "inconclusive"
+    assert "submitted_recall_position" not in result
+
+
 def test_preserves_duplicate_slots_in_their_original_positions() -> None:
     """Repeated native return slots identify the same version independently."""
     trace, journal, source_fact = _replay()
@@ -75,10 +132,12 @@ def test_preserves_duplicate_slots_in_their_original_positions() -> None:
 
 
 @pytest.mark.parametrize("session", [None, "task-session"])
+@pytest.mark.parametrize("matched_fragment", [True, False])
 def test_a_relevant_capture_gap_keeps_the_finding_inconclusive(
     session: str | None,
+    matched_fragment: bool,
 ) -> None:
-    """A source-wide or run-session gap can hide a consequential observation."""
+    """A gap leaves only the independently verified submitted slot usable."""
     trace, journal, source_fact = _replay()
     coverage = record(record(journal["capture_coverage"])["execution"])
     items(coverage["gaps"]).append(
@@ -87,11 +146,21 @@ def test_a_relevant_capture_gap_keeps_the_finding_inconclusive(
             "report": {"reason": "capture_failed", "session_id": session},
         }
     )
+    if not matched_fragment:
+        record(items(trace["model_requests"])[0])["memory_context"] = (
+            "Different"
+        )
 
     result = review_recall(trace, journal, source_fact, candidates=(0, 1))
 
     assert result["finding"] == "inconclusive"
+    assert result["reason"] == "An applicable capture gap limits this run."
     assert "candidate_recall_positions" not in result
+    if matched_fragment:
+        assert result["submitted_recall_position"] == 0
+        assert result["submitted_version_id"] == "version-0"
+    else:
+        assert "submitted_recall_position" not in result
 
 
 def test_delivery_uncertainty_reconciles_with_the_exact_captured_slot() -> None:

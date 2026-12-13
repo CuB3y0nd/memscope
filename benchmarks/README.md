@@ -105,9 +105,11 @@ uv run --no-project --no-env-file python -m benchmarks.evaluators.recall_review 
   TRACE_JSON JOURNAL_JSON SOURCE_FACT_JSON --candidate 0 --candidate 1 > REVIEW_JSON
 ```
 
-The report maps each candidate to its confirmed versions and the zero-based positions that returned them. It records the submitted position after the serialized memory field, original context event, and verified recall reference agree. Repeated hits retain their distinct positions.
+The report maps each candidate to its confirmed versions and zero-based recall positions. It records the submitted position after the serialized memory field, original context event, and verified recall reference agree. Repeated hits retain their distinct positions.
 
-The reference Mem0 adapter currently captures recall identities, text, and slots. Exact version-based findings stay inconclusive when those slots could contain the candidate and their version evidence is unavailable.
+`unresolved_recall_positions` lists slots with no confirmed historical version. A verified `submitted_recall_position` can have a null `submitted_version_id`. The slot still answers which returned fragment reached the model, including when extraction and writes cannot be linked. If a relevant historical version remains unresolved, the version-based finding stays inconclusive. Confirm native eligibility at the task cutoff and independently establish the obligation before attributing a recall fault.
+
+The report preserves an exact submitted slot when its recorded request, context, and return agree despite incomplete capture. An applicable capture gap leaves the run-level finding inconclusive. Unknown coverage cannot establish absence or completeness.
 
 | Finding | Evidence |
 | --- | --- |

@@ -1,4 +1,4 @@
-"""Trace reviewed memory versions through a saved reference replay."""
+"""Trace native recall slots and reviewed versions in a saved reference replay."""
 
 import argparse
 import json
@@ -48,8 +48,9 @@ def _submitted_position(
     """Verify one client request, captured fragment, and resolved recall origin.
 
     The projected context and immutable event must agree. A matching string
-    alone establishes no provenance. Return None when the single-fragment
-    reference request lacks a complete verified path.
+    alone establishes no provenance. A verified slot can have an unresolved
+    historical version. Return None when the single-fragment request lacks a
+    verified origin.
     """
     if not isinstance(requests, list) or len(requests) != 1:
         return None
@@ -89,11 +90,13 @@ def _submitted_position(
     observation = record(recall["observation"])
     versions = items(recall["recall_versions"])
     position = verified.get("position")
+    if type(position) is not int or not 0 <= position < len(versions):
+        return None
+    version = versions[position]
     if (
-        type(position) is not int
-        or not 0 <= position < len(versions)
-        or not isinstance(versions[position], str)
-        or verified.get("version_id") != versions[position]
+        (version is not None and not isinstance(version, str))
+        or "version_id" not in verified
+        or verified["version_id"] != version
     ):
         return None
     hit = record(items(record(observation["payload"])["hits"])[position])
@@ -125,8 +128,12 @@ def review_recall(
 
     Supply the same replay export and held source fact used for extraction
     review. Candidate IDs identify the records that jointly support the fact.
-    The result reports only the paths of these versions in a direct reference
-    replay with one native retrieval and one submitted memory fragment.
+    The report keeps the observed slot and any historical version distinct,
+    even when extraction review cannot identify the candidate versions. It
+    applies to a direct reference replay with one native retrieval and one
+    submitted memory fragment. Report delivery gaps with any verified slot
+    and leave the run-level finding inconclusive. Pre-task eligibility
+    requires separate evidence.
 
     Raises:
         KeyError: A required field is missing from the export or source fact.
@@ -141,28 +148,20 @@ def review_recall(
         "journal_through": extraction["journal_through"],
         "finding": "inconclusive",
     }
-    if extraction["finding"] != "preserved":
-        return {
-            **output,
-            "reason": "The reviewed writes lack complete evidence.",
-        }
-    matches = extraction["matching_versions"]
-    output["candidate_versions"] = matches
-
+    if extraction["finding"] == "preserved":
+        output["candidate_versions"] = extraction["matching_versions"]
     profile = trace.get("backend_profile")
+    if journal["run"] is None:
+        return {**output, "reason": extraction["reason"]}
+    run = record(journal["run"])
     if (
         record(trace["runtime"]).get("tools") != []
         or profile is None
         or "recall" not in items(record(profile).get("observations", []))
-        or record(journal["run"])["session_id"] != trace["session_id"]
+        or run["session_id"] != trace["session_id"]
     ):
         return {**output, "reason": "A qualified tool-free replay is required."}
     gap, recalls, contexts = _events(journal, trace)
-    if gap or trace.get("journal_delivery_confirmed") is not True:
-        return {
-            **output,
-            "reason": "Capture delivery for this run is unverified.",
-        }
     if len(recalls) != 1:
         return {
             **output,
@@ -180,32 +179,16 @@ def review_recall(
             "reason": "The recorded recall could not be verified.",
         }
 
-    positions = {
-        candidate: [
-            position
-            for position, version in enumerate(versions)
-            if isinstance(version, str) and version in expected
-        ]
-        for candidate, expected in matches.items()
-    }
+    unresolved_positions = [
+        index
+        for index, version in enumerate(versions)
+        if not isinstance(version, str)
+    ]
     output.update(
         recall_event_id=observation["event_id"],
         backend_source_id=recall["source_id"],
-        candidate_recall_positions=positions,
+        unresolved_recall_positions=unresolved_positions,
     )
-    if not all(positions.values()):
-        if any(not isinstance(version, str) for version in versions):
-            return {
-                **output,
-                "reason": "Unresolved recall slots leave version presence uncertain.",
-            }
-        return {
-            **output,
-            "finding": "not_recalled",
-            "reason": "At least one reviewed candidate has no version in the recorded recall.",
-        }
-
-    run = record(journal["run"])
     observed_contexts = items(run["contexts"])
     context = (
         record(observed_contexts[0])
@@ -219,16 +202,57 @@ def review_recall(
         if context is not None and len(contexts) == 1
         else None
     )
-    if context is None or submitted is None:
+    if context is not None and submitted is not None:
+        output.update(
+            context_event_id=context["event_id"],
+            execution_source_id=trace["execution_source_id"],
+            submitted_recall_position=submitted,
+            submitted_version_id=versions[submitted],
+        )
+    if gap:
+        return {
+            **output,
+            "reason": "An applicable capture gap limits this run.",
+        }
+    if trace.get("journal_delivery_confirmed") is not True:
+        return {
+            **output,
+            "reason": "Capture delivery for this run is unverified.",
+        }
+    if extraction["finding"] != "preserved":
+        return {**output, "reason": extraction["reason"]}
+
+    matches = extraction["matching_versions"]
+    positions = {
+        candidate: [
+            position
+            for position, version in enumerate(versions)
+            if isinstance(version, str) and version in expected
+        ]
+        for candidate, expected in matches.items()
+    }
+    output["candidate_recall_positions"] = positions
+    if not all(positions.values()):
+        if unresolved_positions:
+            return {
+                **output,
+                "reason": "Unresolved recall slots leave version presence uncertain.",
+            }
+        return {
+            **output,
+            "finding": "not_recalled",
+            "reason": "At least one reviewed candidate has no version in the recorded recall.",
+        }
+    if submitted is None:
         return {
             **output,
             "reason": "The submitted fragment or its recall origin is unverified.",
         }
-    output.update(
-        context_event_id=context["event_id"],
-        execution_source_id=trace["execution_source_id"],
-        submitted_recall_position=submitted,
-    )
+    if not isinstance(versions[submitted], str):
+        return {
+            **output,
+            "reason": "The submitted slot's version is unresolved.",
+        }
     if all(submitted in slots for slots in positions.values()):
         return {**output, "finding": "submitted"}
     return {**output, "finding": "not_submitted"}
