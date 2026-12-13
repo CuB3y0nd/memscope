@@ -224,25 +224,35 @@ def main(
             ]
             timeout = _GATEWAY_TIMEOUT if live else _CONTROL_TIMEOUT
             if checkpoint_scope:
-                task = sys.stdin.buffer.read(MAX_FRAME_BYTES + 1)
-                if (
-                    not task
-                    or len(task) > MAX_FRAME_BYTES
-                    or expected_tasks != 1
-                ):
+                if expected_tasks != 1:
                     raise ValueError(
                         "The checkpoint runner expects one bounded task"
                     )
+
+                def read_task() -> bytes:
+                    task = sys.stdin.buffer.read(MAX_FRAME_BYTES + 1)
+                    if not task or len(task) > MAX_FRAME_BYTES:
+                        raise ValueError(
+                            "The checkpoint runner expects one bounded task"
+                        )
+                    return task
+
+                def publish_checkpoint() -> None:
+                    checkpoint = capture_checkpoint(
+                        collection, checkpoint_scope, expected_records
+                    )
+                    sys.stdout.buffer.write(
+                        json.dumps(checkpoint, ensure_ascii=False).encode()
+                        + b"\n"
+                    )
+                    sys.stdout.buffer.flush()
+
                 result = run_after_checkpoint(
                     command,
-                    task,
-                    lambda: capture_checkpoint(
-                        collection,
-                        checkpoint_scope,
-                        expected_records,
-                        Path("/native"),
-                    ),
+                    read_task,
+                    publish_checkpoint,
                     timeout,
+                    forward=sys.stdout.buffer.write,
                 )
             else:
                 result = subprocess.run(

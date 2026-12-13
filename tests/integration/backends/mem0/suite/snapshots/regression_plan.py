@@ -63,8 +63,9 @@ def checkpoint(plan: dict[str, object], arm: str) -> PairedSnapshot:
     return PairedSnapshot(directory, text(entry["sha256"]))
 
 
-def verify_checkpoints(plan: dict[str, object]) -> None:
+def verify_checkpoints(plan: dict[str, object]) -> dict[str, dict[str, object]]:
     """Bind each retained arm to its prior state review and one matched comparison."""
+    reports = {}
     comparison = []
     manifests = []
     for arm, expected in (("control", "violated"), ("treatment", "satisfied")):
@@ -95,6 +96,7 @@ def verify_checkpoints(plan: dict[str, object]) -> None:
             raise ValueError(
                 "The checkpoint is not bound to its verified original arm"
             )
+        reports[arm] = observed
         comparison.append(evidence)
         manifests.append(artifact.verified_manifest())
     before, after = manifests
@@ -117,8 +119,12 @@ def verify_checkpoints(plan: dict[str, object]) -> None:
             "The approved checkpoints do not share one live native baseline"
         )
 
+    return reports
 
-def state_reference(plan: dict[str, object]) -> list[str]:
+
+def state_reference(
+    plan: dict[str, object], reports: dict[str, dict[str, object]]
+) -> list[str]:
     """Bind the independently reviewed state input to both prior approvals."""
     path = Path(text(plan["state_reference_file"]))
     if not path.is_absolute():
@@ -128,13 +134,8 @@ def state_reference(plan: dict[str, object]) -> list[str]:
     reference = list(map(text, items(json.loads(content))))
     if not reference or not all(value.strip() for value in reference):
         raise ValueError("The state reference is missing independent text")
-    for arm in ("control", "treatment"):
-        report = checkpoint(plan, arm).directory.parent / "state-check.json"
-        if (
-            record(json.loads(report.read_bytes()))["reference_sha256"]
-            != digest
-        ):
-            raise ValueError(
-                "The state reference differs from the approved native comparison"
-            )
+    if any(report["reference_sha256"] != digest for report in reports.values()):
+        raise ValueError(
+            "The state reference differs from the approved native comparison"
+        )
     return reference

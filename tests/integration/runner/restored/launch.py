@@ -2,12 +2,16 @@
 
 import json
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryFile
+from time import monotonic
 from uuid import uuid4
 
 from runner.gateway import MODEL_SOCKET, ModelCapability
 from runner.restored.capture_socket import CAPTURE_SOCKET
+from runner.restored.checkpoint import read_checkpoint
 from runner.restored.responses import correlate
 from runner.worker import (
     CONTAINER_ID,
@@ -35,7 +39,7 @@ class RestoredCapabilities:
     configuration: Path
     live_embeddings: bool = False
     expected_records: int | None = None
-    capture_before_tasks: bool = False
+    before_tasks: Callable[[bytes], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -198,7 +202,7 @@ def run_restored(
                     else "live"
                 ),
                 native_scope
-                if capabilities and capabilities.capture_before_tasks
+                if capabilities and capabilities.before_tasks is not None
                 else "",
             ],
             timeout=DOCKER_TIMEOUT,
@@ -206,20 +210,62 @@ def run_restored(
         container = created.stdout.decode().strip()
         if not CONTAINER_ID.fullmatch(container):
             raise RuntimeError("Docker did not return a Runner container ID")
-        result = subprocess.run(
-            ["docker", "start", "--attach", "--interactive", container],
-            input=requests,
-            capture_output=True,
-            timeout=_LIVE_ATTEMPT_TIMEOUT if capabilities else _ATTEMPT_TIMEOUT,
-            check=True,
-        )
+        command = ["docker", "start", "--attach", "--interactive", container]
+        if capabilities is not None and capabilities.before_tasks is not None:
+            reply = _with_checkpoint(
+                command, requests, capabilities.before_tasks
+            )
+        else:
+            reply = subprocess.run(
+                command,
+                input=requests,
+                capture_output=True,
+                timeout=_LIVE_ATTEMPT_TIMEOUT
+                if capabilities
+                else _ATTEMPT_TIMEOUT,
+                check=True,
+            ).stdout
         return tuple(
             RestoredResult(request_id, reply)
             for request_id, reply in zip(
-                request_ids, correlate(result.stdout, request_ids), strict=True
+                request_ids, correlate(reply, request_ids), strict=True
             )
         )
     finally:
         if capabilities is not None:
             capabilities.model.interrupt()
         _remove(owner)
+
+
+def _with_checkpoint(
+    command: list[str], requests: bytes, verify: Callable[[bytes], None]
+) -> bytes:
+    """Accept the supervisor frame outside the guest before giving it task input."""
+    deadline = monotonic() + _LIVE_ATTEMPT_TIMEOUT
+    with (
+        TemporaryFile() as diagnostic,
+        subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=diagnostic,
+        ) as process,
+    ):
+        try:
+            assert process.stdout is not None
+            verify(read_checkpoint(process.stdout, timeout=25))
+            stdout, _ = process.communicate(
+                requests, timeout=max(0.1, deadline - monotonic())
+            )
+            if process.returncode != 0:
+                diagnostic.seek(0)
+                raise subprocess.CalledProcessError(
+                    process.returncode,
+                    command,
+                    output=stdout,
+                    stderr=diagnostic.read(8192),
+                )
+            return stdout
+        finally:
+            if process.poll() is None:
+                process.kill()

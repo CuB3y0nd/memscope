@@ -1,6 +1,7 @@
 """Register a Runner-observed before-task inventory in its own Journal."""
 
 import json
+from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
@@ -14,20 +15,31 @@ from benchmarks.inputs.json_fields import items, record, text
 from suite.snapshots.replacement import bodies, points_digest
 
 
-def register_checkpoint(
-    native: Path,
+@dataclass(frozen=True)
+class ObservedCheckpoint:
+    """Owner-retained native readback received before the task was sent."""
+
+    path: Path
+    collection: str
+    captured_at: str
+    values: dict[str, str]
+    length: int
+    digest: str
+
+
+def retain_checkpoint(
+    raw: bytes,
     output: Path,
     collection: str,
     scope: str,
     approved: dict[str, object],
-    journal: AttemptJournal,
-    captured: CapturedRun,
-) -> tuple[dict[str, object], list[str]]:
-    """Verify the actual startup readback and bind it to the correlated task."""
-    with (native / CHECKPOINT_FILE).open("rb") as source:
-        raw = source.read(MAX_CHECKPOINT_BYTES + 1)
+) -> ObservedCheckpoint:
+    """Keep the supervisor frame on the owner side before opening task input."""
     if len(raw) > MAX_CHECKPOINT_BYTES:
         raise ValueError("Checkpoint readback exceeds its admission budget")
+    payload = output / CHECKPOINT_FILE
+    with payload.open("xb") as file:
+        file.write(raw)
     readback = record(json.loads(raw))
     rows = items(readback["points"])
     records = {
@@ -50,13 +62,25 @@ def register_checkpoint(
             "The actual startup inventory differs from the approved native checkpoint"
         )
 
-    payload = output / CHECKPOINT_FILE
-    with payload.open("xb") as file:
-        file.write(raw)
-    values = bodies(records)
+    return ObservedCheckpoint(
+        payload,
+        collection,
+        text(readback["captured_at"]),
+        bodies(records),
+        len(raw),
+        sha256(raw).hexdigest(),
+    )
+
+
+def register_checkpoint(
+    observed: ObservedCheckpoint,
+    journal: AttemptJournal,
+    captured: CapturedRun,
+) -> tuple[dict[str, object], list[str]]:
+    """Register the sealed owner readback at the matched actual task entry."""
     backend = journal.capture["backend"]["id"]
     receipt = import_snapshot(
-        output,
+        observed.path.parent,
         {
             "schema_version": 1,
             "source_id": backend,
@@ -69,13 +93,13 @@ def register_checkpoint(
                         "native_id": identity,
                         "text": body,
                     }
-                    for identity, body in values.items()
+                    for identity, body in observed.values.items()
                 ],
             },
             "snapshot": {
-                "native_scope": collection,
+                "native_scope": observed.collection,
                 "scope_lifecycle": str(uuid4()),
-                "captured_at": text(readback["captured_at"]),
+                "captured_at": observed.captured_at,
                 "through": captured.start_position,
                 "through_event": {
                     "source_id": journal.capture["execution"]["id"],
@@ -83,14 +107,14 @@ def register_checkpoint(
                 },
                 "artifacts": [
                     {
-                        "name": payload.name,
-                        "byte_length": str(len(raw)),
-                        "sha256": sha256(raw).hexdigest(),
+                        "name": observed.path.name,
+                        "byte_length": str(observed.length),
+                        "sha256": observed.digest,
                     }
                 ],
             },
         },
     )
     return {"source_id": backend, "event_id": receipt["event_id"]}, list(
-        values.values()
+        observed.values.values()
     )

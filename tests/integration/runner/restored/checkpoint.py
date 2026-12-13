@@ -6,7 +6,8 @@ import select
 import subprocess
 from collections.abc import Callable
 from datetime import UTC, datetime
-from pathlib import Path
+from time import monotonic
+from typing import IO
 from urllib.request import Request, urlopen
 
 MAX_CHECKPOINT_BYTES = 8 * 1024 * 1024
@@ -14,7 +15,11 @@ CHECKPOINT_FILE = "before-tasks.json"
 
 
 def run_after_checkpoint(
-    command: list[str], task: bytes, capture: Callable[[], None], timeout: int
+    command: list[str],
+    task: Callable[[], bytes],
+    capture: Callable[[], None],
+    timeout: int,
+    forward: Callable[[bytes], object] | None = None,
 ) -> int:
     """Wait for application readiness and capture state before releasing input.
 
@@ -27,6 +32,7 @@ def run_after_checkpoint(
         with subprocess.Popen(
             [*command, "--ready-fd", str(write)],
             stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
             pass_fds=(write,),
         ) as child:
             os.close(write)
@@ -40,7 +46,9 @@ def run_after_checkpoint(
                         "The application did not reach task-entry readiness"
                     )
                 capture()
-                child.communicate(task, timeout=timeout)
+                reply, _ = child.communicate(task(), timeout=timeout)
+                if forward is not None:
+                    forward(reply)
                 return child.returncode
             finally:
                 if child.poll() is None:
@@ -52,8 +60,8 @@ def run_after_checkpoint(
 
 
 def capture_checkpoint(
-    collection: str, scope: str, count: int, directory: Path
-) -> None:
+    collection: str, scope: str, count: int
+) -> dict[str, object]:
     """Read the entire isolated Qdrant collection without a semantic search."""
     request = Request(
         f"http://127.0.0.1:6333/collections/{collection}/points/scroll",
@@ -82,13 +90,39 @@ def capture_checkpoint(
         raise ValueError(
             "The isolated inventory does not match the approved scope and count"
         )
-    with (directory / CHECKPOINT_FILE).open("x", encoding="utf-8") as output:
-        json.dump(
-            {
-                "collection": collection,
-                "captured_at": datetime.now(UTC).isoformat(),
-                "points": points,
-            },
-            output,
-            ensure_ascii=False,
+    return {
+        "collection": collection,
+        "captured_at": datetime.now(UTC).isoformat(),
+        "points": points,
+    }
+
+
+def read_checkpoint(stream: IO[bytes], timeout: int) -> bytes:
+    """Read one bounded supervisor frame before the owner sends input."""
+    end = monotonic() + timeout
+    frame = bytearray()
+    while len(frame) < MAX_CHECKPOINT_BYTES + 1:
+        remaining = end - monotonic()
+        if remaining <= 0 or not select.select([stream], [], [], remaining)[0]:
+            raise TimeoutError(
+                "The restored process did not send its checkpoint"
+            )
+        chunk = os.read(
+            stream.fileno(), min(65536, MAX_CHECKPOINT_BYTES + 1 - len(frame))
         )
+        if not chunk:
+            raise ValueError(
+                "The restored process ended before reporting its checkpoint"
+            )
+        frame.extend(chunk)
+        if b"\n" in chunk:
+            if (
+                len(frame) <= MAX_CHECKPOINT_BYTES + 1
+                and frame.endswith(b"\n")
+                and frame.count(b"\n") == 1
+            ):
+                return bytes(frame[:-1])
+            raise ValueError("Unexpected response bytes before task dispatch")
+    raise ValueError(
+        "The restored process exceeded the checkpoint frame budget"
+    )
