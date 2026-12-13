@@ -128,31 +128,47 @@ def main() -> None:
         directory = Path(scratch)
         bundle = directory / "baseline"
         rule = approve(directory)
-        with sdk_configuration(directory), open_model(ollama) as model:
-            sdk = MemScope()
+        with sdk_configuration(directory):
+            ingestion = MemScope()
             try:
-                with open_store(directory / "source.sqlite", ollama, port) as (
-                    source,
-                    _,
+                with (
+                    open_store(directory / "source.sqlite", ollama, port) as (
+                        source,
+                        _,
+                    ),
+                    open_model(ollama) as model,
                 ):
                     target = ReferenceTarget(
-                        source, model, sdk, historical_dates=True
+                        source, model, ingestion, historical_dates=True
                     )
+                    assert target.backend_source == SOURCE_ID
                     for frame in inputs[:-1]:
                         target.handle(frame)
                     artifact = capture_pair(
                         source, bundle, binding, port, ollama_url=ollama
                     )
-                with restore_pair(
-                    artifact,
-                    binding,
-                    scratch=directory,
-                    ollama_url=ollama,
-                    qdrant_port=port,
-                ) as restored:
+            finally:
+                ingested = ingestion.finish()
+
+            # A configured backend source binds to one live instance per SDK.
+            # Reopen the model client with the restored instance's capture scope.
+            execution = MemScope()
+            try:
+                with (
+                    restore_pair(
+                        artifact,
+                        binding,
+                        scratch=directory,
+                        ollama_url=ollama,
+                        qdrant_port=port,
+                    ) as restored,
+                    open_model(ollama) as model,
+                ):
                     target = ReferenceTarget(
-                        restored, model, sdk, historical_dates=True
+                        restored, model, execution, historical_dates=True
                     )
+                    assert target.backend_source == SOURCE_ID
+                    assert execution.source_of(model) == EXECUTION_SOURCE
                     collection = restored.vector_store.collection_name
                     records = read_inventory(restored, history.history_id)
                     captured_at = datetime.now(UTC).isoformat()
@@ -169,16 +185,17 @@ def main() -> None:
                     trace = target.trace
                     assert trace is not None
             finally:
-                completion = sdk.finish()
+                completed = execution.finish()
         assert all(
             source and source.delivery == "drained"
-            for source in completion.values()
+            for source in (*ingested.values(), *completed.values())
         )
         run: WireObject = request(
             f"runs/{EXECUTION_SOURCE}/{trace['run_id']}", token=READ_TOKEN
         )
         entry = task_entry(run)
         assert run["result"]["outcome"] in ("completed", "failed")
+        assert run["recalls"]["searches"] and run["contexts"]
         members = [
             {"event_id": identity(), "native_id": key, "text": text}
             for key, text in records.items()
