@@ -250,7 +250,16 @@ pub(super) async fn register(
         return Ok(existing);
     }
     let complete = recall_complete(tx, &selection.subject, selection.through, observation).await?;
-    let evaluation = evaluate(selection, approved, observation, data, complete, &[])?;
+    let snapshot = snapshot_texts(tx, &selection.subject, observation).await?;
+    let evaluation = evaluate(
+        selection,
+        approved,
+        observation,
+        data,
+        complete,
+        snapshot.as_deref(),
+        &[],
+    )?;
     let request_digest = (!evaluation.semantic_requests.is_empty())
         .then(|| fingerprint(&(selection, &evaluation.semantic_requests)))
         .transpose()?;
@@ -263,6 +272,7 @@ pub(super) async fn register(
             approved,
             observation,
             complete,
+            snapshot_complete(snapshot.as_deref()),
             evaluation,
         )?)
     } else {
@@ -283,6 +293,46 @@ pub(super) async fn register(
         job_id,
         evaluated: result.is_some(),
     })
+}
+
+/// Resolve the exact ordered positive member observations of an admitted anchor.
+/// Missing, erased, or mismatched members retain their slots as unavailable.
+pub(super) async fn snapshot_texts(
+    tx: &mut PgConnection,
+    subject: &EventRef,
+    observation: &Observation,
+) -> Result<Option<Vec<Option<String>>>, RuleError> {
+    let ObservationEvent::StateObserved {
+        members: Some(members),
+        ..
+    } = &observation.payload
+    else {
+        return Ok(None);
+    };
+    let texts: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT content.body
+         FROM journal_events anchor
+         CROSS JOIN unnest($3::text[]) WITH ORDINALITY member(id, slot)
+         LEFT JOIN journal_events record ON record.source_id = anchor.source_id
+           AND record.event_id = member.id AND record.position < anchor.position
+           AND record.observation #>> '{payload,kind}' = 'state_observed'
+           AND record.observation #> '{payload,snapshot}' = anchor.observation #> '{payload,snapshot}'
+         LEFT JOIN memory_version_content content ON content.source_id = record.source_id
+           AND content.position = record.position
+         WHERE anchor.source_id = $1 AND anchor.event_id = $2
+         ORDER BY member.slot",
+    )
+    .bind(&subject.source_id)
+    .bind(&subject.event_id)
+    .bind(members)
+    .fetch_all(tx)
+    .await?;
+    Ok((texts.len() == members.len()).then_some(texts))
+}
+
+/// A complete empty snapshot is distinct from a missing inventory or member body.
+pub(super) fn snapshot_complete(texts: Option<&[Option<String>]>) -> bool {
+    texts.is_some_and(|items| items.iter().all(Option::is_some))
 }
 
 /// Confirm a qualified full return and exclude affecting capture gaps.
@@ -319,6 +369,7 @@ pub(super) fn gaps(
     observation: &Observation,
     has_input: bool,
     recall_complete: bool,
+    snapshot_complete: bool,
 ) -> Vec<String> {
     let mut gaps = Vec::new();
     if binding.parameter.is_some() && !has_input {
@@ -326,6 +377,11 @@ pub(super) fn gaps(
     }
     if matches!(observation.payload, ObservationEvent::Retrieval { .. }) && !recall_complete {
         gaps.push("The complete native recall response has not been verified.".into());
+    }
+    if matches!(observation.payload, ObservationEvent::StateObserved { .. }) && !snapshot_complete {
+        gaps.push(
+            "The complete snapshot and all member bodies are required for a state check.".into(),
+        );
     }
     if let ObservationEvent::TaskResult { output, .. } = &observation.payload
         && binding.parameter.is_some()
@@ -346,6 +402,7 @@ fn evaluate(
     observation: &Observation,
     data: Option<&ApprovedReference>,
     recall_complete: bool,
+    snapshot: Option<&[Option<String>]>,
     judgments: &[SemanticJudgment],
 ) -> Result<Evaluation, RuleError> {
     let rule = approved.compile()?;
@@ -356,6 +413,7 @@ fn evaluate(
             .map(|text| Some(text.as_str()))
             .collect::<Vec<_>>()
     });
+    let members = snapshot.map(|items| items.iter().map(Option::as_deref).collect::<Vec<_>>());
     Ok(rule.evaluate(EvaluationContext {
         subject: Some((&selection.subject.source_id, observation)),
         reference: texts.as_deref().map(|items| TextSlots {
@@ -363,6 +421,15 @@ fn evaluate(
             complete: true,
         }),
         recall_complete,
+        snapshot: members.as_deref().map(|items| {
+            (
+                &selection.subject,
+                TextSlots {
+                    items,
+                    complete: true,
+                },
+            )
+        }),
         fact_supply_verified: approved.fact_supply_verified,
         frozen_requests: !judgments.is_empty(),
         judgments,
@@ -376,6 +443,7 @@ fn result(
     binding: &Binding,
     observation: &Observation,
     recall_complete: bool,
+    snapshot_complete: bool,
     evaluation: Evaluation,
 ) -> Result<CheckResult, RuleError> {
     let mut gaps = gaps(
@@ -383,6 +451,7 @@ fn result(
         observation,
         selection.input.is_some(),
         recall_complete,
+        snapshot_complete,
     );
     if evaluation
         .steps
@@ -425,12 +494,14 @@ impl RuleAdministration {
             return Err(RuleError::Conflict);
         }
         let (selection, approved, event, data) = job.evidence(&mut tx, &self.actor, false).await?;
+        let snapshot = snapshot_texts(&mut tx, &selection.subject, &event).await?;
         let evaluation = evaluate(
             &selection,
             &approved,
             &event,
             data.as_ref(),
             job.recall_complete,
+            snapshot.as_deref(),
             &[],
         )?;
         let digest = job.digest(&selection, &evaluation.semantic_requests)?;
@@ -458,12 +529,14 @@ impl RuleAdministration {
         let job = load_job(&mut tx, job_id).await?;
         let (selection, approved, event, data) = job.evidence(&mut tx, &self.actor, true).await?;
         let job = load_job(&mut tx, job_id).await?;
+        let snapshot = snapshot_texts(&mut tx, &selection.subject, &event).await?;
         let first = evaluate(
             &selection,
             &approved,
             &event,
             data.as_ref(),
             job.recall_complete,
+            snapshot.as_deref(),
             &[],
         )?;
         if verified.request_sha256 != job.digest(&selection, &first.semantic_requests)?
@@ -510,6 +583,7 @@ impl RuleAdministration {
             &event,
             data.as_ref(),
             job.recall_complete,
+            snapshot.as_deref(),
             &judgments,
         )?;
         if !evaluation.semantic_requests.is_empty() {
@@ -521,6 +595,7 @@ impl RuleAdministration {
             &approved,
             &event,
             job.recall_complete,
+            snapshot_complete(snapshot.as_deref()),
             evaluation,
         )?;
         sqlx::query("UPDATE check_attempts SET result = $2, proof = $3 WHERE attempt_id = $1")

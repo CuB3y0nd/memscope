@@ -2,7 +2,14 @@ import { expect, test } from "@playwright/test";
 import observations from "../../../tests/contracts/run-observations.json" with { type: "json" };
 import { checkResult } from "../../src/journal/evidence/check";
 import { runEvidence } from "../../src/journal/evidence/run";
-import { eventFixture, execution, inspector, signIn, url } from "./workbench";
+import {
+  eventFixture,
+  execution,
+  inspector,
+  signIn,
+  source,
+  url,
+} from "./workbench";
 
 const checkId = "d0fe6e91-4479-46b9-899e-a4add34e0ac5";
 const ruleId = "4ff8a493-ae9a-4bad-a43f-d334f8af6509";
@@ -178,5 +185,24 @@ test("runs an approved reference from an observed task", async ({ page }) => {
   ).toBeVisible();
   await expect(
     sheet.getByText("Registered. Awaiting independent review."),
+  ).toBeVisible();
+});
+
+test("checks an approved state snapshot", async ({ page }) => {
+  const event = process.env["MEMSCOPE_TEST_SNAPSHOT"];
+  test.skip(!event);
+  await page.goto(url("event", event, source));
+  await signIn(page);
+  const detail = inspector(page);
+  await expect(
+    detail.getByText("2 recorded memories in this snapshot"),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("link", { name: "Open task entry" }),
+  ).toBeVisible();
+  await detail.getByRole("button", { name: "Run check", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Run check" });
+  await expect(
+    sheet.getByRole("link", { name: "Open check result" }),
   ).toBeVisible();
 });

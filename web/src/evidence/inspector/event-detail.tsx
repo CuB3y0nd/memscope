@@ -204,8 +204,26 @@ export function EventDetail({
       {payload.kind === "state_observed" && (
         <section>
           <h4>Captured state</h4>
-          <p className="mono wrap-anywhere">{payload.native_id}</p>
-          <RecordedText text={payload.text} />
+          {payload.members === undefined ? (
+            <>
+              <p className="mono wrap-anywhere">{payload.native_id}</p>
+              <RecordedText text={payload.text} />
+            </>
+          ) : (
+            <>
+              <p>{payload.members.length} recorded memories in this snapshot</p>
+              {payload.snapshot.through_event && (
+                <EvidenceLink
+                  reference={capturedEvent(
+                    payload.snapshot.through_event.source_id,
+                    payload.snapshot.through_event.event_id,
+                  )}
+                >
+                  Open task entry
+                </EvidenceLink>
+              )}
+            </>
+          )}
           <p className="text-muted">
             Verified at {payload.snapshot.captured_at}
           </p>

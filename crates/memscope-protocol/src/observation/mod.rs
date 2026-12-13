@@ -101,14 +101,18 @@ pub enum ObservationEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         native_write: Option<NativeWrite>,
     },
-    /// A positive state observation from an approved native snapshot.
+    /// A record or inventory anchor from an approved native snapshot.
     StateObserved {
-        /// Record identity within the snapshot's native scope lifecycle.
-        native_id: String,
+        /// Record identity within the native scope. An inventory anchor has none.
+        native_id: Option<String>,
         /// Exact authorized snapshot body, unavailable if only structure remains.
         text: Option<String>,
         /// Proof of the bounded snapshot scope and time.
         snapshot: SnapshotBasis,
+        /// Ordered event IDs from the same source and snapshot. Empty proves an
+        /// empty admitted scope. A positive record has no inventory membership list.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        members: Option<Vec<String>>,
     },
     /// Results returned by one native search.
     Retrieval {

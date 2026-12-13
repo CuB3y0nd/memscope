@@ -82,7 +82,7 @@ The prepare command generates the lifecycle ID and creates a new `memscope-nativ
 
 A confirmed mutation from this scope can carry `native_write` with `native_scope`, `scope_lifecycle`, and the completed `position` as a canonical unsigned decimal string. Use an actual `operation_id` and session. For a directly identified update, `previous` contains the predecessor's source-local `event_id`, its native `position`, and the exact `text` returned by the native operation's existing pre-state read. The adapter must have evidence that the referenced write supplied that pre-state. If a missed write, deletion, or reused identity makes continuity uncertain, omit `previous`. The exact historical query resolves the claim when both writes are available. Core requires the same source, native record, scope and lifecycle, matching before text and position, and no observed intermediate native write. A mismatch or unavailable reference leaves the write readable with its relationship unresolved. [Native validation controls](mem0-capture.md#verify-a-direct-version-transition)
 
-## Import a verified snapshot record
+## Import a verified snapshot
 
 Use the local administrative command with `DATABASE_URL` set to an initialized Journal database on an IP loopback address or Unix socket. This command requires database access. The HTTP ingest grants permit live observations, and the snapshot import uses the local administrative path.
 
@@ -90,11 +90,16 @@ Use the local administrative command with `DATABASE_URL` set to an initialized J
 memscope snapshot import --manifest MANIFEST_JSON --artifact-dir ARTIFACT_DIRECTORY
 ```
 
-Prepare the manifest from the adapter's approved and verified native readback while the isolated Target is quiescent. It declares `schema_version` 1, the registered Backend Adapter `source_id`, an immutable `event_id`, and one observed `native_id` and `text`. The `snapshot` records the backend-defined `native_scope`, its verified `scope_lifecycle` UUID, and the actual `captured_at` time. Its `through` field is the decimal Journal position at the capture boundary. `through_event` identifies the latest observation at or before that position. Use `null` if no observation had committed. A delivery report can advance the Journal position without adding an observation.
+Prepare the manifest from the adapter's approved native readback while the isolated Target is quiescent. It declares `schema_version` 1, the registered Backend Adapter `source_id`, an immutable `event_id`, `readback`, and `snapshot`. The snapshot includes the `native_scope`, the verified `scope_lifecycle` UUID, the actual `captured_at` time, the decimal Journal position `through`, and its `through_event` reference.
+
+| `readback.kind` | Required evidence |
+| --- | --- |
+| `record` | One `native_id` and its exact `text`. This supplies positive evidence only. The reference may use the latest journal event at or before the cutoff, or null if no event had committed. |
+| `inventory` | An ordered `records` array with each member's immutable `event_id`, `native_id`, and exact `text`. Supply the whole declared scope, up to 256 records within the 64 KiB import manifest limit. The cutoff must name the actual committed task entry. An empty array represents a verified empty scope. |
 
 The `artifacts` list contains the files the qualified preparation workflow used, with each file's `name`, decimal `byte_length`, and lowercase `sha256`. The command verifies each file and binds the manifest to the registered source and Journal boundary before writing the observation. The authorized operator establishes native consistency and the record's scope. The imported record receives its own immutable observed version. Other records keep their existing evidence and uncertainty. A later unconfirmed acknowledgement leaves the snapshot state as known if all of its reported slots were already recorded at the snapshot cut. [Adapter capabilities](architecture.md#capture-evidence-during-existing-target-operations) · [Snapshot observation fixture](../tests/contracts/snapshot-observations.json)
 
-In the native storage control, the bundle pairs a Qdrant collection snapshot with a SQLite backup captured at the same quiescent boundary. The former preserves the native vector store and point payloads. The latter preserves Mem0 history and recent messages. The files stay in the artifact directory. The preview import stores the approved readback for one record, its scope and capture boundary, and the file identities needed to trace that readback. A complete scope check requires a qualified `StateObserved` manifest. Runner restore requires its own verified cold native artifact. [Native snapshot control](mem0-capture.md#verify-a-paired-native-snapshot)
+The operator is responsible for verifying that the approved native inventory is complete at that task boundary. The Journal verifies artifact identities and the recorded task entry, then commits the members and one `StateObserved` anchor atomically. An identical retry returns the same anchor receipt. Its `members` references are owned by the anchor's source. Run an approved `StateObserved` rule on the anchor. Missing inventory coverage or unavailable member bodies leave the check inconclusive. Runner restore uses its separate verified native artifact. [Native snapshot control](mem0-capture.md#verify-a-paired-native-snapshot) · [MemSpec snapshot rules](memspec.md#required-information-in-a-snapshot)
 
 ## Observation fields
 

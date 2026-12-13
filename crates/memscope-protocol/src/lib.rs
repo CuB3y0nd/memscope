@@ -22,7 +22,9 @@ pub use evidence::JournalPosition;
 pub use evidence::{ContentField, ContentManifest, ContentPart, ContentRecord};
 pub use evidence::{EventRef, Generation, MemoryKey, MemoryRef, NativeKey};
 pub use evidence::{MemorySearch, MemorySearchHit, MemorySearchResults};
-pub use evidence::{SnapshotArtifact, SnapshotBasis, SnapshotManifest};
+pub use evidence::{
+    SnapshotArtifact, SnapshotBasis, SnapshotManifest, SnapshotReadback, SnapshotRecord,
+};
 pub use inspection::{InspectEvidence, InspectRef, InspectSection};
 pub use observation::{BusinessTime, BusinessTimeBasis, BusinessTimeFields, RequestContext};
 pub use observation::{CapturedText, ExtractionInputs, MemoryAction};

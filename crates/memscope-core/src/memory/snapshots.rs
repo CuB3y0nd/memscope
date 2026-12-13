@@ -1,4 +1,4 @@
-//! Local administrative import of one approved native observation.
+//! Local administrative import of approved native snapshot readback.
 
 use std::collections::HashSet;
 use std::fs::File;
@@ -7,7 +7,7 @@ use std::net::IpAddr;
 use std::path::Path;
 
 use memscope_protocol::{Observation, ObservationEvent};
-use memscope_protocol::{SnapshotArtifact, SnapshotManifest};
+use memscope_protocol::{SnapshotArtifact, SnapshotBasis, SnapshotManifest, SnapshotReadback};
 use sha2::{Digest, Sha256};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
@@ -16,6 +16,9 @@ use crate::evidence::content::{EventManifests, digest_matches};
 use crate::journal::ingest::append_observations;
 use crate::journal::sources::valid_source_id;
 use crate::{Error, Receipt};
+
+/// Bound atomic inventory admission and the number of historical rows per check.
+const MAX_INVENTORY_RECORDS: usize = 256;
 
 /// Failure to verify or import a native snapshot.
 #[derive(Debug, thiserror::Error)]
@@ -51,8 +54,6 @@ fn valid_manifest(manifest: &SnapshotManifest) -> bool {
         && valid_uuid(&manifest.event_id)
         && valid_uuid(&snapshot.scope_lifecycle)
         && text(&snapshot.native_scope, 128)
-        && text(&manifest.native_id, 128)
-        && text(&manifest.text, MAX_CAPTURED_CONTENT_BYTES)
         && (1..=32).contains(&snapshot.artifacts.len())
         && snapshot.captured_at.len() <= 35
         && snapshot.captured_at.parse::<jiff::Timestamp>().is_ok()
@@ -69,6 +70,25 @@ fn valid_manifest(manifest: &SnapshotManifest) -> bool {
                     }
                 }
         })
+        && match &manifest.readback {
+            SnapshotReadback::Record {
+                native_id,
+                text: body,
+            } => text(native_id, 128) && text(body, MAX_CAPTURED_CONTENT_BYTES),
+            SnapshotReadback::Inventory { records } => {
+                let mut identities = HashSet::new();
+                let mut events = HashSet::from([&manifest.event_id]);
+                snapshot.through_event.is_some()
+                    && records.len() <= MAX_INVENTORY_RECORDS
+                    && records.iter().all(|record| {
+                        valid_uuid(&record.event_id)
+                            && events.insert(&record.event_id)
+                            && identities.insert(&record.native_id)
+                            && text(&record.native_id, 128)
+                            && text(&record.text, MAX_CAPTURED_CONTENT_BYTES)
+                    })
+            }
+        }
 }
 
 /// Check one local artifact's declared name, length, and content digest.
@@ -120,14 +140,41 @@ fn verify_artifact(directory: &Path, artifact: &SnapshotArtifact) -> Result<(), 
     Ok(())
 }
 
+/// Build one administrative observation that carries no producer grant.
+fn observation(
+    event_id: String,
+    snapshot: SnapshotBasis,
+    record: Option<(String, String)>,
+    members: Option<Vec<String>>,
+) -> Observation {
+    let (native_id, text) = record.map_or((None, None), |(id, body)| (Some(id), Some(body)));
+    Observation {
+        event_id,
+        producer_id: None,
+        producer_epoch: None,
+        sequence: None,
+        session_id: None,
+        run_id: None,
+        operation_id: None,
+        authentication: None,
+        request_context: None,
+        payload: ObservationEvent::StateObserved {
+            native_id,
+            text,
+            snapshot,
+            members,
+        },
+    }
+}
+
 /// Imports a verified readback from a quiescent snapshot through local database access.
 ///
 /// The operator attests to the native readback and scope. This operation checks
 /// the manifest's files, registered source, and boundary before appending.
 /// Supply the initialized local Journal database URL and the administrator-approved
-/// artifact directory. This records one observed version in the Journal. It
-/// leaves the native store and artifact files untouched. The receipt identifies
-/// the committed position, which an identical retry reuses.
+/// artifact directory. An inventory declares all records at the referenced
+/// task entry. Its members and anchor commit together and the receipt names
+/// the anchor. The native store and artifacts are only read by the operator.
 ///
 /// # Errors
 /// Rejects invalid manifests, remote database access, mismatched artifacts, and
@@ -164,26 +211,38 @@ pub async fn import_snapshot(
         .connect_with(options)
         .await
         .map_err(Error::from)?;
-    let event = Observation {
-        event_id: manifest.event_id,
-        producer_id: None,
-        producer_epoch: None,
-        sequence: None,
-        session_id: None,
-        run_id: None,
-        operation_id: None,
-        authentication: None,
-        request_context: None,
-        payload: ObservationEvent::StateObserved {
-            native_id: manifest.native_id,
-            text: Some(manifest.text),
-            snapshot: manifest.snapshot,
-        },
+    let events = match manifest.readback {
+        SnapshotReadback::Record { native_id, text } => vec![observation(
+            manifest.event_id,
+            manifest.snapshot,
+            Some((native_id, text)),
+            None,
+        )],
+        SnapshotReadback::Inventory { records } => {
+            let mut members = Vec::with_capacity(records.len());
+            let mut events = Vec::with_capacity(records.len() + 1);
+            for record in records {
+                members.push(record.event_id.clone());
+                events.push(observation(
+                    record.event_id,
+                    manifest.snapshot.clone(),
+                    Some((record.native_id, record.text)),
+                    None,
+                ));
+            }
+            events.push(observation(
+                manifest.event_id,
+                manifest.snapshot,
+                None,
+                Some(members),
+            ));
+            events
+        }
     };
     append_observations(
         &pool,
         &manifest.source_id,
-        vec![event],
+        events,
         Vec::new(),
         &EventManifests::new(),
     )

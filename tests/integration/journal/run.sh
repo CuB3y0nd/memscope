@@ -11,7 +11,7 @@ if [[ "$cargo_target" != /* ]]; then
 fi
 python_version=$(<.python-version)
 usage() {
-    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication|--restored-gateway OLLAMA_PORT]\n' "$0" >&2
+    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication|--restored-gateway OLLAMA_PORT|--snapshot-benchmark INPUT REFERENCE REPORT]\n' "$0" >&2
     exit 2
 }
 
@@ -22,6 +22,9 @@ case "${1-}" in
         ;;
     --restored-gateway)
         [[ $# -eq 2 && $2 =~ ^[0-9]{1,5}$ ]] || usage
+        ;;
+    --snapshot-benchmark)
+        [[ $# -eq 4 && $2 == /* && $3 == /* && $4 == /* ]] || usage
         ;;
     *) usage ;;
 esac
@@ -53,7 +56,7 @@ cleanup() {
         "$scratch/memscope-native-write.json" "$scratch/recreated-registration.json" \
         "$scratch/check-id" "$scratch/run-check-event" "$scratch/check-access.json" "$scratch/compose.log" "$scratch/config.json" \
         "$scratch/analyst-host-canary" "$scratch/analyst-journal.sock" \
-        "$scratch/restored-capture.json" "$scratch/restored-server.log"
+        "$scratch/restored-capture.json" "$scratch/restored-server.log" "$scratch/snapshot-event"
     rmdir -- "$scratch"
 }
 trap cleanup EXIT
@@ -201,7 +204,7 @@ if [[ "${1:-}" == --restored-gateway ]]; then
     )
     exit
 fi
-if [[ "${1:-}" == --continued-delivery ]]; then
+if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark ]]; then
     export MEMSCOPE_QDRANT_PORT=0
     "${compose[@]}" up --detach qdrant
     qdrant_address=$("${compose[@]}" port qdrant 6333)
@@ -209,6 +212,18 @@ if [[ "${1:-}" == --continued-delivery ]]; then
     curl --noproxy '*' --fail --silent --output /dev/null \
         --retry-all-errors --retry 20 --retry-delay 1 --max-time 2 \
         "http://127.0.0.1:$QDRANT_PORT/readyz"
+    if [[ $1 == --snapshot-benchmark ]]; then
+        (
+            cd "$scratch"
+            env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
+                DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" \
+                MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
+                PYTHONPATH="$repository/tests/integration/journal:$repository/examples/reference-agent:$repository/tests/integration:$repository/tests/integration/backends/mem0:$repository" \
+                uv run --project "$repository/examples/reference-agent" --locked --no-env-file \
+                python -m cases.queries.snapshot_replay "$2" "$3" "$4"
+        )
+        exit
+    fi
     (
         cd "$scratch"
         env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
@@ -243,10 +258,14 @@ run_smoke queries.run_history
 if [[ "${1:-}" == --browser ]]; then
     export MEMSCOPE_TEST_CHECK_FILE="$scratch/check-id"
     export MEMSCOPE_TEST_RUN_CHECK_FILE="$scratch/run-check-event"
+    export MEMSCOPE_TEST_SNAPSHOT_EVENT="$scratch/snapshot-event"
 fi
 DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" run_smoke queries.checks
+DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" run_smoke queries.snapshot_checks
 if [[ "${1:-}" == --browser ]]; then
     MEMSCOPE_TEST_CHECK=$(<"$MEMSCOPE_TEST_CHECK_FILE") MEMSCOPE_TEST_RUN_CHECK=$(<"$MEMSCOPE_TEST_RUN_CHECK_FILE") pnpm --dir web test:e2e --grep 'persisted check|approved reference from an observed task'
+    MEMSCOPE_TEST_SNAPSHOT=$(<"$MEMSCOPE_TEST_SNAPSHOT_EVENT") pnpm --dir web test:e2e --grep 'checks an approved state snapshot'
+    rm -f -- "$MEMSCOPE_TEST_SNAPSHOT_EVENT"
     rm -f -- "$MEMSCOPE_TEST_CHECK_FILE"
 fi
 if [[ "${1:-}" == --browser ]]; then

@@ -198,7 +198,11 @@ export default function Inspector({
                 {(evidence.data.value.observation.payload.kind ===
                   "task_result" ||
                   evidence.data.value.observation.payload.kind ===
-                    "retrieval") && (
+                    "retrieval" ||
+                  (evidence.data.value.observation.payload.kind ===
+                    "state_observed" &&
+                    evidence.data.value.observation.payload.members !==
+                      undefined)) && (
                   <RunCheckButton
                     key={evidence.data.value.observation.event_id}
                     entry={{
