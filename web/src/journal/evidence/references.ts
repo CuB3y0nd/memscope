@@ -16,7 +16,7 @@ export const opaqueReference = z
 export type EvidenceReference =
   | { kind: "memory"; id: string }
   | { kind: "check"; id: string }
-  | { kind: "event"; source: string; id: string }
+  | { kind: "event"; source: string; id: string; through?: string | null }
   | { kind: "run"; source: string; id: string; through?: string | null };
 
 /** A validated registered-source reference from the Journal. */
@@ -25,9 +25,18 @@ export const eventReference = z.object({
   event_id: opaqueReference,
 });
 
-/** A route-ready reference to an original captured event. */
-export function capturedEvent(source: string, id: string): EvidenceReference {
-  return { kind: "event", source, id };
+/** An exact event reference. A saved position applies to the related run link. */
+export function capturedEvent(
+  source: string,
+  id: string,
+  through?: string | null,
+): EvidenceReference {
+  return {
+    kind: "event",
+    source,
+    id,
+    ...(through === undefined ? {} : { through }),
+  };
 }
 
 /** A route-ready reference to one immutable memory version. */
@@ -36,8 +45,17 @@ export function capturedMemory(id: string): EvidenceReference {
 }
 
 /** A route-ready reference to a task in its registered Execution Hook. */
-export function capturedRun(source: string, id: string): EvidenceReference {
-  return { kind: "run", source, id };
+export function capturedRun(
+  source: string,
+  id: string,
+  through?: string | null,
+): EvidenceReference {
+  return {
+    kind: "run",
+    source,
+    id,
+    ...(through === undefined ? {} : { through }),
+  };
 }
 
 /** Build the Journal API path, or omit the request for an invalid run position. */

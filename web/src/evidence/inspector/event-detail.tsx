@@ -37,8 +37,14 @@ function VersionLinks({
   );
 }
 
-/** Draw the observed data for one event and expose the original evidence links. */
-export function EventDetail({ event }: { event: Event }) {
+/** Show an exact event and preserve any saved Journal position on its run link. */
+export function EventDetail({
+  event,
+  runThrough,
+}: {
+  event: Event;
+  runThrough: string | null | undefined;
+}) {
   const {
     source_id: source,
     observation: {
@@ -95,8 +101,10 @@ export function EventDetail({ event }: { event: Event }) {
           payload.kind === "task_result" ||
           isTool) &&
           run_id && (
-            <EvidenceLink reference={capturedRun(source, run_id)}>
-              Open latest run
+            <EvidenceLink reference={capturedRun(source, run_id, runThrough)}>
+              {runThrough === undefined
+                ? "Open latest run"
+                : "Open run at saved position"}
             </EvidenceLink>
           )}
       </section>

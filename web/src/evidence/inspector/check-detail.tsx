@@ -44,6 +44,7 @@ export function CheckDetail({ check }: { check: CheckResult }) {
         reference={capturedEvent(
           check.subject.source_id,
           check.subject.event_id,
+          check.through,
         )}
       >
         Open observed event

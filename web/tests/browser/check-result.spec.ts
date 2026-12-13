@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import observations from "../../../tests/contracts/run-observations.json" with { type: "json" };
+import { checkResult } from "../../src/journal/evidence/check";
 import { eventFixture, execution, inspector, signIn, url } from "./workbench";
 
 const checkId = "d0fe6e91-4479-46b9-899e-a4add34e0ac5";
@@ -54,10 +55,18 @@ test("opens a stored check and follows the exact observed task result", async ({
   );
   expect(target.searchParams.get("id")).toBe(subject.event_id);
   expect(target.searchParams.get("source")).toBe(execution);
+  expect(target.searchParams.get("through")).toBe(through);
   await openSubject.click();
   await expect(
     detail.getByRole("heading", { name: "Task result recorded" }),
   ).toBeVisible();
+  const checkedRun = detail.getByRole("link", {
+    name: "Open run at saved position",
+  });
+  await expect(checkedRun).toHaveAttribute(
+    "href",
+    new RegExp(`through=${through}$`),
+  );
 
   await page.goBack();
   await expect(detail.getByRole("heading", { name: "Violated" })).toBeVisible();
@@ -76,9 +85,18 @@ test("reads a persisted check through the authorized browser session", async ({
   page,
 }) => {
   const id = process.env["MEMSCOPE_TEST_CHECK"];
-  test.skip(!id);
+  if (!id) {
+    test.skip();
+    return;
+  }
+  const checkRead = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === `/v1/checks/${id}`,
+  );
   await page.goto(url("check", id));
   await signIn(page);
+  const { through: position } = checkResult.parse(
+    await (await checkRead).json(),
+  );
   const detail = inspector(page);
   await expect(
     detail.getByRole("heading", { name: "Satisfied" }),
@@ -88,9 +106,23 @@ test("reads a persisted check through the authorized browser session", async ({
   await expect(
     detail.getByRole("heading", { name: "Task result recorded" }),
   ).toBeVisible();
+  const runRead = page.waitForRequest((request) =>
+    new URL(request.url()).pathname.startsWith("/v1/runs/"),
+  );
+  await detail
+    .getByRole("link", { name: "Open run at saved position" })
+    .click();
+  expect(new URL((await runRead).url()).searchParams.get("through")).toBe(
+    position,
+  );
   await expect(
-    detail.getByRole("link", { name: "Open latest run" }),
+    detail.getByRole("heading", { name: "Recorded run" }),
   ).toBeVisible();
+  await expect(detail.getByLabel("Run observation position")).toContainText(
+    `Fixed Journal position ${position}.`,
+  );
+  expect(new URL(page.url()).searchParams.get("through")).toBe(position);
+  await page.goBack();
   await page.goBack();
   await expect(
     detail.getByRole("heading", { name: "Satisfied" }),
@@ -98,6 +130,11 @@ test("reads a persisted check through the authorized browser session", async ({
   await page.reload();
   await expect(
     detail.getByRole("heading", { name: "Satisfied" }),
+  ).toBeVisible();
+  await detail.getByRole("link", { name: "Open observed event" }).click();
+  await page.reload();
+  await expect(
+    detail.getByRole("link", { name: "Open run at saved position" }),
   ).toBeVisible();
 });
 
