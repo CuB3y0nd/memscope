@@ -95,8 +95,18 @@ pub(crate) async fn append_observations(
         .await?;
     let mut receipts = Vec::with_capacity(events.len());
     for (event, value) in events {
-        if let ObservationEvent::StateObserved { snapshot, .. } = &event.payload {
-            validate_snapshot_boundary(&mut transaction, source_id, snapshot, position).await?;
+        if let ObservationEvent::StateObserved {
+            snapshot, members, ..
+        } = &event.payload
+        {
+            validate_snapshot_boundary(
+                &mut transaction,
+                source_id,
+                snapshot,
+                position,
+                members.is_some(),
+            )
+            .await?;
         }
         let previous: Option<(i64, bool)> = sqlx::query_as(
                 "SELECT e.position, CASE WHEN e.observed_version_id IS NULL THEN e.observation = $3
@@ -133,7 +143,7 @@ pub(crate) async fn append_observations(
                         ..
                     }
                     | ObservationEvent::StateObserved {
-                        native_id,
+                        native_id: Some(native_id),
                         text: Some(body),
                         ..
                     } => Some((native_id, body)),
@@ -239,6 +249,7 @@ async fn validate_snapshot_boundary(
     source_id: &str,
     snapshot: &SnapshotBasis,
     position: i64,
+    inventory: bool,
 ) -> Result<(), Error> {
     let through = snapshot
         .through
@@ -256,8 +267,8 @@ async fn validate_snapshot_boundary(
     if !registered {
         return Err(Error::InvalidSource);
     }
-    let latest: Option<(String, String)> = sqlx::query_as(
-        "SELECT source_id, event_id FROM journal_events
+    let latest: Option<(String, String, String, i64)> = sqlx::query_as(
+        "SELECT source_id, event_id, observation #>> '{payload,kind}', position FROM journal_events
           WHERE position <= $1 ORDER BY position DESC LIMIT 1",
     )
     .bind(through)
@@ -265,11 +276,14 @@ async fn validate_snapshot_boundary(
     .await?;
     if latest
         .as_ref()
-        .map(|(source, event)| (source.as_str(), event.as_str()))
+        .map(|(source, event, _, _)| (source.as_str(), event.as_str()))
         != snapshot
             .through_event
             .as_ref()
             .map(|event| (event.source_id.as_str(), event.event_id.as_str()))
+        || inventory
+            && !latest
+                .is_some_and(|(_, _, kind, position)| kind == "task_started" && position == through)
     {
         return Err(Error::InvalidBatch);
     }

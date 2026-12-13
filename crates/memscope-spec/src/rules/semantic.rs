@@ -112,7 +112,7 @@ impl CompiledRule {
     /// reference. Static admission conveys no scope or evidence authority.
     #[must_use]
     pub fn supports_local_check(&self) -> bool {
-        if !matches!(self.subject, "TaskResult" | "Retrieval") {
+        if !matches!(self.subject, "TaskResult" | "Retrieval" | "StateObserved") {
             return false;
         }
         let mut scalars = Vec::with_capacity(self.nodes.len());
@@ -137,7 +137,7 @@ impl CompiledRule {
                         && matches!(self.nodes[args[1]].value, Value::Element(_))
                 }
                 Value::Call("semantic.satisfies", args) => {
-                    self.subject == "TaskResult"
+                    (self.subject == "TaskResult" || maps_snapshot_text(&self.nodes, args[0]))
                         && actual_text(&self.nodes, args[0])
                         && matches!(self.nodes[args[1]].value, Value::Parameter)
                         && matches!(self.nodes[args[2]].value, Value::Criterion(..))
@@ -183,7 +183,7 @@ impl CompiledRule {
 /// Determine whether the local evaluator can obtain this exact operand.
 fn actual_text(nodes: &[Node], id: usize) -> bool {
     if nodes[id].ty.is_text_collection() {
-        maps_recall_text(nodes, id)
+        maps_recall_text(nodes, id) || maps_snapshot_text(nodes, id)
     } else {
         matches!(&nodes[id].value, Value::Call("content.text", args)
             if nodes[args[0]].path.as_deref() == Some("TaskResult.payload.output"))
@@ -211,4 +211,26 @@ pub(super) fn maps_recall_text(nodes: &[Node], expression: usize) -> bool {
         && nodes[source].path.as_deref() == Some("Retrieval.payload.hits[]")
         && matches!(&nodes[*memory].value, Value::Field(origin, path)
                    if *origin == slot && path == "Retrieval.payload.hits[].memory")
+}
+
+/// Recognize the authorized state-anchor projection used by state rules.
+pub(super) fn maps_snapshot_text(nodes: &[Node], expression: usize) -> bool {
+    let Value::Collection {
+        kind: Collection::Map,
+        source,
+        slot,
+        body,
+    } = nodes[expression].value
+    else {
+        return false;
+    };
+    let Value::Call("obs.memories", arguments) = &nodes[source].value else {
+        return false;
+    };
+    let Value::Call("content.text", operands) = &nodes[body].value else {
+        return false;
+    };
+    nodes[arguments[0]].path.as_deref() == Some("StateObserved.payload.snapshot")
+        && matches!(&nodes[operands[0]].value, Value::Field(origin, path)
+            if *origin == slot && path == "obs.memories(StateObserved.payload.snapshot)[].content")
 }

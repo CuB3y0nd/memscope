@@ -96,6 +96,7 @@ pub(in crate::commands) fn run(file: &Path, fixtures: &Path) -> Result<(), Box<d
     let result = rule.evaluate(EvaluationContext {
         subject,
         reference: slots,
+        snapshot: None,
         recall_complete: fixture
             .subject
             .as_ref()

@@ -72,12 +72,16 @@ const payload = z.union([
       ),
     z.object({
       kind: z.literal("state_observed"),
-      native_id: z.string(),
+      native_id: z.string().nullable(),
       text: z.string().nullable(),
+      members: z.array(z.uuid()).optional(),
       snapshot: z.object({
         native_scope: z.string(),
         scope_lifecycle: z.uuid(),
         captured_at: z.string(),
+        through_event: z
+          .object({ source_id: z.string(), event_id: z.uuid() })
+          .nullable(),
       }),
     }),
     z.object({

@@ -39,6 +39,14 @@ The command reports each phase and prints the results directory. The default is 
 
 The launcher removes temporary storage at exit. The reports describe controlled native behavior. [Interpret the capture evidence](../../../../docs/mem0-capture.md)
 
+To verify a state rule on a restored benchmark workload, provide absolute paths for the prepared input, the independently frozen JSON array of reference strings, and a new private report. Use the pinned local Ollama inventory and a context window large enough for the original extraction request.
+
+```sh
+./scripts/check journal --snapshot-benchmark INPUT REFERENCE REPORT
+```
+
+The check ingests the original sessions, seals a native Qdrant and SQLite pair, and runs the existing application entry on an independent restore. It reads the entire native collection before the task and verifies that the task preserved the same record bodies. It registers the complete inventory against the actual task entry and compares the queued MemSpec operands with that readback and independent reference. The report preserves the pending independent judgment.
+
 ## Check native baseline restoration
 
 From the repository root, restore a quiescent baseline twice on disposable storage. This command also checks the native entity index that Mem0 can use to rank recall results.

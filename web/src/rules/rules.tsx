@@ -4,6 +4,12 @@ import { checkRules } from "../journal/evidence/check";
 import { Loading, ReadError } from "../ui/status";
 import { RunCheckButton } from "./run-check";
 
+const subjectLabels = {
+  task_result: "Task result",
+  retrieval: "Recall",
+  state_observed: "State snapshot",
+};
+
 /** Show actual approved declarations and their check entry points. */
 export function Rules() {
   const approved = useQuery({
@@ -27,10 +33,8 @@ export function Rules() {
               <div>
                 <h3 className="font-semibold">{rule.name}</h3>
                 <p className="text-muted">
-                  {rule.subject_kind === "task_result"
-                    ? "Task result"
-                    : "Recall"}{" "}
-                  · revision {rule.rule.revision}
+                  {subjectLabels[rule.subject_kind]} · revision{" "}
+                  {rule.rule.revision}
                 </p>
               </div>
               <RunCheckButton entry={{ rule }} />

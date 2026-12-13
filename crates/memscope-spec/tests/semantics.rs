@@ -1,6 +1,6 @@
 //! Exercise fixed entailment, criterion review, and empty evidence at the rule interface.
 
-use memscope_protocol::{CheckOutcome, Observation};
+use memscope_protocol::{CheckOutcome, EventRef, Observation};
 use memscope_spec::{
     EvaluationContext, SemanticJudgment, SemanticRequest, SemanticText, TextSlots, compile_source,
 };
@@ -35,6 +35,53 @@ fn task(output: serde_json::Value) -> Observation {
         "event_id":"result", "payload":{"kind":"task_result","outcome":"completed","output":output}
     }))
     .unwrap()
+}
+
+#[test]
+fn state_review_requires_available_members_of_the_exact_anchor() {
+    let rule = compile_source(
+        r#"
+criterion current = "Use the applicable fact.";
+rule state(reference: Collection<String>) {
+    on StateObserved as event;
+    let texts = map memory in obs.memories(event.payload.snapshot) { content.text(memory.content) };
+    require semantic.satisfies(actual: texts, evidence: reference, criterion: current);
+}
+"#,
+    )
+    .unwrap()
+    .remove(0);
+    assert!(rule.supports_local_check());
+    let observed = serde_json::from_value(json!({
+        "event_id": "anchor",
+        "payload": {
+            "kind": "state_observed", "native_id": null, "text": null, "members": ["record"],
+            "snapshot": {"native_scope": "scope", "scope_lifecycle": "lifecycle", "captured_at": "2025-01-01T00:00:00Z", "through": "1", "through_event": null, "artifacts": []}
+        }
+    })).unwrap();
+    for (event, items, complete) in [
+        ("anchor", &[None][..], true),
+        ("different-anchor", &[Some("Present text.")][..], true),
+        ("anchor", &[Some("Present text.")][..], false),
+    ] {
+        let anchor = EventRef {
+            source_id: "backend".into(),
+            event_id: event.into(),
+        };
+        let result = rule
+            .evaluate(EvaluationContext {
+                subject: Some(("backend", &observed)),
+                reference: Some(TextSlots {
+                    items: &[Some("Independent fact.")],
+                    complete: true,
+                }),
+                snapshot: Some((&anchor, TextSlots { items, complete })),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(result.outcome, CheckOutcome::Inconclusive);
+        assert!(result.semantic_requests.is_empty());
+    }
 }
 
 #[test]

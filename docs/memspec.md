@@ -116,6 +116,8 @@ A confirmed unsupported claim can violate this rule even when it does not contra
 
 For a rule on `StateObserved`, project `map memory in obs.memories(e.payload.snapshot) { content.text(memory.content) }`. Use `all fact in reference { semantic.entails(premises: texts, claim: fact) }` for independently required facts. A registered `StateObserved` manifest has one anchor event, including when batches arrive separately. Check its authorized scope, consistent native boundary, and completion. A complete empty snapshot can establish an omission given a verified obligation. A partial snapshot cannot. Late batches can revise the check for that anchor. A claim about the present requires fresh evidence.
 
+The local Selected workflow admits one atomic administrator-imported inventory per scope and task cutoff. `semantic.satisfies(actual: texts, evidence: reference, criterion: current_state)` sends the ordered member texts and the separately approved reference to independent review. An erased member or a positive record without inventory coverage leaves the state check inconclusive. The Workbench offers **Run check** on the inventory anchor and opens the task entry that established the cutoff. [Administrative import](journal-contract.md#import-a-verified-snapshot)
+
 ### Tasks and invocations
 
 A rule on `TaskResult` can use `obs.events(run: e.run_id, kind: EventKind.Retrieval)` for a task-wide obligation. Capture needs its own closure evidence. Task termination alone leaves asynchronous writes and their state checks open.

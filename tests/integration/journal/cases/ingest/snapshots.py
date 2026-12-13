@@ -3,11 +3,11 @@
 import copy
 import hashlib
 import json
-import subprocess
 import uuid
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from fixtures.snapshots import import_snapshot
 from transport.http import (
     EXECUTION_SOURCE,
     EXECUTION_TOKEN,
@@ -21,36 +21,7 @@ from transport.http import (
     submit,
 )
 
-ROOT = FIXTURE.parents[2]
 VISIBLE_EVENT = "248f4c1c-6d3f-4e17-a7f0-7469d365f546"
-
-
-def _import(
-    directory: Path, manifest: WireObject, error: str | None = None
-) -> WireObject:
-    """Invoke the local admin command and assert its receipt or expected failure."""
-    path = directory / "manifest.json"
-    path.write_text(json.dumps(manifest))
-    result = subprocess.run(
-        [
-            ROOT / "target/debug/memscope",
-            "snapshot",
-            "import",
-            "--manifest",
-            path,
-            "--artifact-dir",
-            directory,
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if error is not None:
-        assert result.returncode == 1 and error in result.stderr, result.stderr
-        return {}
-    assert result.returncode == 0, result.stderr
-    receipt: WireObject = json.loads(result.stdout)
-    return receipt
 
 
 def _assert_snapshot_is_not_a_write(
@@ -118,8 +89,11 @@ def snapshots() -> None:
         "schema_version": 1,
         "source_id": SOURCE_ID,
         "event_id": observation["event_id"],
-        "native_id": native["native_id"],
-        "text": native["text"],
+        "readback": {
+            "kind": "record",
+            "native_id": native["native_id"],
+            "text": native["text"],
+        },
         "snapshot": native["snapshot"],
     }
     for token in (INGEST_TOKEN, EXECUTION_TOKEN, READ_TOKEN):
@@ -128,36 +102,42 @@ def snapshots() -> None:
     with TemporaryDirectory() as temporary:
         directory = Path(temporary)
         (directory / "native.archive").write_bytes(b"wrong")
-        _import(directory, manifest, "length or checksum mismatch")
+        import_snapshot(directory, manifest, "length or checksum mismatch")
         (directory / "native.archive").write_bytes(b"abd")
-        _import(directory, manifest, "length or checksum mismatch")
+        import_snapshot(directory, manifest, "length or checksum mismatch")
         (directory / "native.archive").write_bytes(b"abc")
 
-        _import(
+        import_snapshot(
             directory,
             {**manifest, "source_id": EXECUTION_SOURCE},
             "invalid observation source",
         )
         bad_cut = copy.deepcopy(manifest)
         bad_cut["snapshot"]["through_event"]["event_id"] = str(uuid.uuid4())
-        _import(directory, bad_cut, "invalid observation batch")
+        import_snapshot(directory, bad_cut, "invalid observation batch")
         unsafe = copy.deepcopy(manifest)
         unsafe["snapshot"]["artifacts"][0]["name"] = "../native.archive"
-        _import(directory, unsafe, "invalid snapshot manifest")
+        import_snapshot(directory, unsafe, "invalid snapshot manifest")
         duplicate = copy.deepcopy(manifest)
         duplicate["snapshot"]["artifacts"] *= 2
-        _import(directory, duplicate, "invalid snapshot manifest")
+        import_snapshot(directory, duplicate, "invalid snapshot manifest")
         request(
             f"events/{SOURCE_ID}/{observation['event_id']}",
             404,
             token=READ_TOKEN,
         )
 
-        receipt = _import(directory, manifest)
-        assert _import(directory, manifest) == receipt
-        _import(
+        receipt = import_snapshot(directory, manifest)
+        assert import_snapshot(directory, manifest) == receipt
+        import_snapshot(
             directory,
-            {**manifest, "text": "Conflicting text"},
+            {
+                **manifest,
+                "readback": {
+                    **manifest["readback"],
+                    "text": "Conflicting text",
+                },
+            },
             "different evidence",
         )
         exact = request(
@@ -233,9 +213,8 @@ def snapshots() -> None:
 
         current = request("events?limit=1", token=READ_TOKEN)
         coverage_snapshot = copy.deepcopy(manifest)
-        coverage_snapshot.update(
-            event_id=str(uuid.uuid4()), native_id="coverage-snapshot"
-        )
+        coverage_snapshot["event_id"] = str(uuid.uuid4())
+        coverage_snapshot["readback"]["native_id"] = "coverage-snapshot"
         coverage_snapshot["snapshot"].update(
             through=current["through"],
             through_event={
@@ -243,7 +222,7 @@ def snapshots() -> None:
                 "event_id": current["events"][0]["observation"]["event_id"],
             },
         )
-        _import(directory, coverage_snapshot)
+        import_snapshot(directory, coverage_snapshot)
         captured = captured_version(coverage_snapshot["event_id"])
         covered_head = f"memory-versions/{captured}/head"
         before_gap = request(covered_head, token=READ_TOKEN)
@@ -274,7 +253,8 @@ def snapshots() -> None:
         current = request("events?limit=1", token=READ_TOKEN)
         assert int(current["through"]) > int(current["events"][0]["position"])
         multi = copy.deepcopy(coverage_snapshot)
-        multi.update(event_id=VISIBLE_EVENT, native_id="snapshot-browser")
+        multi["event_id"] = VISIBLE_EVENT
+        multi["readback"]["native_id"] = "snapshot-browser"
         multi["snapshot"].update(
             through=current["through"],
             through_event={
@@ -290,9 +270,9 @@ def snapshots() -> None:
             }
         )
         (directory / "index.metadata").write_bytes(b"wrong")
-        _import(directory, multi, "length or checksum mismatch")
+        import_snapshot(directory, multi, "length or checksum mismatch")
         (directory / "index.metadata").write_bytes(b"extra")
-        _import(directory, multi)
+        import_snapshot(directory, multi)
     print(
         "Snapshots passed: local authority, artifact lists, exact scope, idempotence, and later capture gaps."
     )

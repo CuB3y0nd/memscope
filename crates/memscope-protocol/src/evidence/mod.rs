@@ -11,4 +11,6 @@ pub use position::JournalPosition;
 pub(crate) use position::parse_nonnegative_bigint;
 pub use reference::{EventRef, Generation, MemoryKey, MemoryRef, NativeKey};
 pub use search::{MemorySearch, MemorySearchHit, MemorySearchResults};
-pub use snapshot::{SnapshotArtifact, SnapshotBasis, SnapshotManifest};
+pub use snapshot::{
+    SnapshotArtifact, SnapshotBasis, SnapshotManifest, SnapshotReadback, SnapshotRecord,
+};

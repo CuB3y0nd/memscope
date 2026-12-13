@@ -3,7 +3,7 @@ CREATE TABLE rule_bindings (
     rule_id text PRIMARY KEY,
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
     source_id text NOT NULL REFERENCES journal_sources (source_id),
-    subject_kind text NOT NULL CHECK (subject_kind IN ('task_result', 'retrieval')),
+    subject_kind text NOT NULL CHECK (subject_kind IN ('task_result', 'retrieval', 'state_observed')),
     parameter text,
     rule_name text NOT NULL,
     rule_source text NOT NULL,

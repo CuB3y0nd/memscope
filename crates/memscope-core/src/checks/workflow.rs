@@ -102,7 +102,14 @@ async fn prepare(
     let current = reference::current(&mut tx, &request.rule, &request.subject).await?;
     let complete =
         evaluation::recall_complete(&mut tx, &request.subject, through, &observation).await?;
-    let gaps = evaluation::gaps(&approved, &observation, current.is_some(), complete);
+    let snapshot = evaluation::snapshot_texts(&mut tx, &request.subject, &observation).await?;
+    let gaps = evaluation::gaps(
+        &approved,
+        &observation,
+        current.is_some(),
+        complete,
+        evaluation::snapshot_complete(snapshot.as_deref()),
+    );
     let reusable = if actor.can_approve && approved.parameter.is_some() {
         reference::reusable(&mut tx, &request.rule).await?
     } else {

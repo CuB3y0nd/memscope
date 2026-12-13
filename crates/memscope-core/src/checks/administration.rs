@@ -108,10 +108,10 @@ impl RuleAdministration {
         {
             return Err(RuleError::Invalid);
         }
-        let (kind, source_kind) = if rule.subject() == "Retrieval" {
-            ("retrieval", "backend")
-        } else {
-            ("task_result", "execution")
+        let (kind, source_kind) = match rule.subject() {
+            "Retrieval" => ("retrieval", "backend"),
+            "StateObserved" => ("state_observed", "backend"),
+            _ => ("task_result", "execution"),
         };
         let mut tx = self.pool.begin().await?;
         let through = cursor(&mut tx).await?;

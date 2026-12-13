@@ -4,7 +4,7 @@ use memscope_protocol::{CheckOutcome, EventRef, Observation, ObservationEvent, T
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use super::semantic::maps_recall_text;
+use super::semantic::{maps_recall_text, maps_snapshot_text};
 use super::{
     Binary, Collection, CompiledRule, Node, SemanticJudgment, SemanticRequest, SemanticText, Value,
 };
@@ -89,6 +89,8 @@ pub struct EvaluationContext<'a> {
     pub subject: Option<(&'a str, &'a Observation)>,
     /// Independently approved reference bound to this exact subject.
     pub reference: Option<TextSlots<'a>>,
+    /// Authorized member bodies of the exact registered state anchor.
+    pub snapshot: Option<(&'a EventRef, TextSlots<'a>)>,
     /// Independently established coverage of the entire native recall response.
     pub recall_complete: bool,
     /// The host verified a nontrivial fact supply obligation for the reference.
@@ -142,8 +144,11 @@ impl CompiledRule {
         };
         let outcome = match (self.subject, &event.payload) {
             ("TaskResult", ObservationEvent::TaskResult { outcome, .. }) => Some(*outcome),
-            ("Retrieval", ObservationEvent::Retrieval { .. }) => None,
-            ("TaskResult" | "Retrieval", _) => return Err(EvaluationError::SubjectMismatch),
+            ("Retrieval", ObservationEvent::Retrieval { .. })
+            | ("StateObserved", ObservationEvent::StateObserved { .. }) => None,
+            ("TaskResult" | "Retrieval" | "StateObserved", _) => {
+                return Err(EvaluationError::SubjectMismatch);
+            }
             _ => return Err(EvaluationError::CapabilityGap),
         };
         let mut result = Evaluation {
@@ -162,6 +167,12 @@ impl CompiledRule {
             outcome,
             event,
             input: context.reference,
+            snapshot: context
+                .snapshot
+                .filter(|(anchor, _)| {
+                    anchor.source_id == source_id && anchor.event_id == event.event_id
+                })
+                .map(|(_, texts)| texts),
             nodes: &self.nodes,
             values: vec![None; self.nodes.len()],
             remaining: MAX_EVALUATION_STEPS,
@@ -246,6 +257,8 @@ struct RuleEvaluation<'a, 'trace> {
     semantic_bytes: usize,
     /// Supplied independent collection, if bound.
     input: Option<TextSlots<'a>>,
+    /// Member bytes supplied for the actual snapshot anchor.
+    snapshot: Option<TextSlots<'a>>,
     /// Acyclic expressions in dependency order.
     nodes: &'a [Node],
     /// Values already demanded by this branch, indexed by expression.
@@ -395,6 +408,9 @@ impl<'a> RuleEvaluation<'a, '_> {
                 _ => None,
             });
         }
+        if maps_snapshot_text(self.nodes, id) {
+            return Ok(self.snapshot_text());
+        }
         if !maps_recall_text(self.nodes, id) {
             return Err(EvaluationError::CapabilityGap);
         }
@@ -412,6 +428,31 @@ impl<'a> RuleEvaluation<'a, '_> {
         Ok(Some(SemanticText::Collection(
             hits.iter().map(|hit| hit.text.clone()).collect(),
         )))
+    }
+
+    /// Resolve a complete snapshot within the shared evaluation and text budgets.
+    fn snapshot_text(&mut self) -> Option<SemanticText> {
+        let slots = self.snapshot.filter(|slots| slots.complete)?;
+        let bytes = slots
+            .items
+            .iter()
+            .copied()
+            .try_fold(0_usize, |total, text| total.checked_add(text?.len()))?;
+        let Some(remaining) = self
+            .remaining
+            .checked_sub(slots.items.len())
+            .filter(|_| bytes <= MAX_SEMANTIC_BYTES)
+        else {
+            self.steps.push(EvaluationStep::BudgetExhausted);
+            return None;
+        };
+        self.remaining = remaining;
+        slots
+            .items
+            .iter()
+            .map(|text| text.map(str::to_owned))
+            .collect::<Option<Vec<_>>>()
+            .map(SemanticText::Collection)
     }
 
     /// Consume only authorized exact matches or expose a bounded independent demand.

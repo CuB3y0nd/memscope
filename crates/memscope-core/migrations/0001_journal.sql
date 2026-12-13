@@ -41,7 +41,8 @@ CREATE TABLE journal_events (
     operation_id text GENERATED ALWAYS AS (observation ->> 'operation_id') STORED,
     received_at timestamptz NOT NULL DEFAULT now(),
     CHECK ((observed_version_id IS NOT NULL) = (
-        observation #>> '{payload,kind}' = 'state_observed'
+        (observation #>> '{payload,kind}' = 'state_observed'
+            AND observation #>> '{payload,native_id}' IS NOT NULL)
         OR (observation #>> '{payload,kind}' = 'mutation'
             AND observation #>> '{payload,change}' = 'write')
     )),
@@ -56,6 +57,11 @@ CREATE TABLE journal_events (
 CREATE UNIQUE INDEX journal_run_boundaries
     ON journal_events (source_id, run_id, (observation #>> '{payload,kind}'))
     WHERE observation #>> '{payload,kind}' IN ('task_started', 'task_result');
+
+CREATE UNIQUE INDEX journal_snapshot_inventories
+    ON journal_events (source_id, (observation #>> '{payload,snapshot,native_scope}'),
+        (observation #>> '{payload,snapshot,scope_lifecycle}'), (observation #>> '{payload,snapshot,through}'))
+    WHERE observation #>> '{payload,kind}' = 'state_observed' AND observation #> '{payload,members}' IS NOT NULL;
 
 CREATE UNIQUE INDEX journal_run_invocations
     ON journal_events (source_id, (observation #>> '{payload,invocation_id}'))
