@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import observations from "../../../tests/contracts/run-observations.json" with { type: "json" };
 import { checkResult } from "../../src/journal/evidence/check";
+import { runEvidence } from "../../src/journal/evidence/run";
 import { eventFixture, execution, inspector, signIn, url } from "./workbench";
 
 const checkId = "d0fe6e91-4479-46b9-899e-a4add34e0ac5";
@@ -94,7 +95,7 @@ test("reads a persisted check through the authorized browser session", async ({
   );
   await page.goto(url("check", id));
   await signIn(page);
-  const { through: position } = checkResult.parse(
+  const { through: position, subject } = checkResult.parse(
     await (await checkRead).json(),
   );
   const detail = inspector(page);
@@ -106,15 +107,18 @@ test("reads a persisted check through the authorized browser session", async ({
   await expect(
     detail.getByRole("heading", { name: "Task result recorded" }),
   ).toBeVisible();
-  const runRead = page.waitForRequest((request) =>
-    new URL(request.url()).pathname.startsWith("/v1/runs/"),
+  const runRead = page.waitForResponse((response) =>
+    new URL(response.url()).pathname.startsWith("/v1/runs/"),
   );
   await detail
     .getByRole("link", { name: "Open run at saved position" })
     .click();
-  expect(new URL((await runRead).url()).searchParams.get("through")).toBe(
-    position,
-  );
+  const response = await runRead;
+  expect(new URL(response.url()).searchParams.get("through")).toBe(position);
+  const run = runEvidence.parse(await response.json());
+  expect(run.coverage.through).toBe(position);
+  expect(run.source_id).toBe(subject.source_id);
+  expect(run.result?.event_id).toBe(subject.event_id);
   await expect(
     detail.getByRole("heading", { name: "Recorded run" }),
   ).toBeVisible();
