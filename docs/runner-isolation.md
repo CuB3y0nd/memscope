@@ -28,13 +28,13 @@ The control seals stopped native Qdrant and SQLite state once. The pinned Refere
 
 This control qualifies the ordinary entry, native recall, response association, and cleanup in a disposable environment. It uses controlled generation and avoids requiring a Journal.
 
-Exercise one restored task through the real pinned answer profile and a disposable PostgreSQL Journal with a local, offline Ollama instance. This check requires the answer model from the Reference Target profile to be installed.
+Exercise the same task on two restores from one sealed native baseline. This check uses the real pinned answer profile on a local, offline Ollama instance and a separate disposable Journal for each attempt. Install the answer model from the Reference Target profile before running it.
 
 ```sh
 ./scripts/check runner --restored-gateway 11434
 ```
 
-The fixed-vector control keeps the embedding stable across baseline and restore. The ordinary application reaches the answer provider through one metered generation request on a private Unix socket. The SDK submits only bounded writes for the attempt through a second private socket. The guest cannot read the Journal or open direct network connections. Match the Worker's request ID to the recorded TaskStarted, then verify the original native recall slot, its resolved model-context origin and the recorded terminal reply at one Journal position. Require actual provider status and token accounting, confirm cleanup, and check that the sealed baseline remains unchanged. Both Journal source streams still have unknown ending coverage.
+Use fixed embeddings to isolate restoration and compare the application inputs. The ordinary application makes one metered generation request per attempt through a private Unix socket. The SDK sends bounded writes through a separate private socket with its attempt's Backend Adapter and Execution Hook grants. The Journals reject the peer attempt's read and ingest credentials. Each attempt must record its own request identity, Run and producers, the same original native recall, the same model request and its actual terminal reply. Model answers may vary. Later native writes must stay local to each copy. With the original Qdrant and SQLite stores still closed, the check recomputes their complete file manifest and verifies it matches the sealed baseline. Each attempt's Journal source streams still have unknown ending coverage.
 
 The remaining release checks include an approved application and artifact binding, real embedding access through a restricted gateway, authenticated execution and source identity, verified ending evidence, and recovery after Worker failure.
 
