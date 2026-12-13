@@ -94,23 +94,15 @@ print(ollama.geturl().rstrip("/"))
     IFS= read -r port
     IFS= read -r ollama_url
 } <<< "$settings"
-curl --noproxy '*' --fail --silent --show-error "$ollama_url/api/tags" >"$scratch/model-tags.json"
-uv run --no-project --no-env-file python -c '
-import json
-import sys
-
-with open("examples/reference-agent/model-profile.json", encoding="utf-8") as source:
-    required = {entry["tag"]: entry["digest"] for entry in json.load(source).values()}
-with open(sys.argv[1], encoding="utf-8") as source:
-    models = {
-        model["name"]: model["digest"] for model in json.load(source)["models"]
-        if model["name"] in required
-    }
-unmatched = sorted(tag for tag, digest in required.items() if models.get(tag) != digest)
-if unmatched:
-    sys.exit("Local model missing or digest differs from model-profile.json: " + ", ".join(unmatched))
-print(json.dumps(models))
-' "$scratch/model-tags.json" >"$scratch/models.json"
+curl --noproxy '*' --fail --silent --show-error --max-time 10 \
+    "$ollama_url/api/tags" >"$scratch/model-tags.json"
+if ! curl --noproxy '*' --fail --silent --show-error --max-time 5 \
+    "$ollama_url/api/version" >"$scratch/ollama-version.json"; then
+    printf 'Ollama server version unavailable.\n' >&2
+    : >"$scratch/ollama-version.json"
+fi
+uv run --no-project --no-env-file python examples/reference-agent/tools/model_preflight.py \
+    "$scratch/model-tags.json" "$scratch/ollama-version.json" >"$scratch/models.json"
 
 web_dir="$repository/web/dist"
 if [[ -n "$journal_output" ]]; then
@@ -223,7 +215,7 @@ from pathlib import Path
 trace_path, provenance_path, models_path, image_path, requests_path, output = map(Path, sys.argv[1:])
 trace = json.loads(trace_path.read_text(encoding="utf-8"))
 trace["workload"] = json.loads(provenance_path.read_text(encoding="utf-8"))
-trace["runtime"]["model_digests"] = json.loads(models_path.read_text(encoding="utf-8"))
+trace["runtime"].update(json.loads(models_path.read_text(encoding="utf-8")))
 trace["runtime"]["image"] = image_path.read_text(encoding="utf-8").strip()
 trace["runtime"]["task_transport"] = "jsonl"
 with requests_path.open(encoding="utf-8") as source:

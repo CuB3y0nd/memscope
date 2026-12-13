@@ -48,6 +48,10 @@ The run view shows the outcome the Journal received. Verify answer quality again
 
 To retain evidence in the checkout, add `--trace-output TRACE_JSON` and `--evaluation-output EVALUATOR_DIR` with new destinations under `benchmarks/results/`. [Independent review](../../benchmarks/README.md#prepare-a-split-or-run-a-task)
 
+The private trace distinguishes the Ollama Python client (`runtime.ollama`) from the server (`runtime.ollama_preflight.server_version`). Before ingestion, the launcher matches the installed model digests against the pinned profile. Missing, duplicate, or mismatched pinned tags stop the replay. A reported embedding dimension that conflicts with the configured index also stops the replay.
+
+Use `runtime.model_digests` and `runtime.ollama_preflight.quantization` to compare the pinned tags across runs. `runtime.ollama_preflight.embedding_dimensions` records the embedding model's advertised size. Unavailable metadata is `null`. These fields describe the inventory at preflight. Verifying actual vector lengths or model use requires separate evidence from the operation.
+
 The owner-only trace includes a `capture_completion` section keyed by the registered Backend Adapter and Execution Hook sources. Each producer reports its last allocated sequence and any known, unconfirmed, or unsettled observations at shutdown. The `journal_delivery_confirmed` field summarizes whether both producers drained. It can be true when they acknowledged gap reports or left attached content missing. Compare those claims to the independent Journal export. A stopped application can leave committed events without a trace. Confirm authenticated attempt coverage separately through Runner evidence. [SDK delivery coverage](../../python/sdk/README.md#qualify-the-attachment)
 
 ## Export evidence in batch mode
