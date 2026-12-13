@@ -168,7 +168,7 @@ Compile once per source digest, language, IR type environment, and primitive sig
 
 ## Tooling and conformance
 
-The release tooling contract also calls for `spec lint FILE` to flag static risks, `spec test FILE --fixtures PATH` to evaluate frozen evidence against independent expectations, and `spec explain --check-id ID` to show authorized witnesses, gaps, and skipped predicates. These commands are outside the local preview.
+The preview supports `spec test FILE --fixtures PATH` for one offline Retrieval fixture. The release tooling contract also calls for `spec lint FILE` to flag static risks and `spec explain --check-id ID` to show authorized witnesses, gaps, and skipped predicates.
 
 Run `cargo test --locked -p memscope-spec` for the implemented language checks. Release acceptance also requires independent expectations for each of these areas.
 
@@ -176,6 +176,12 @@ Run `cargo test --locked -p memscope-spec` for the implemented language checks. 
 - Enumerate all Boolean cases, all four outcomes, and complete and incomplete collections of zero through four three-valued items. Check duplicate and unavailable slots, short-circuit witnesses, and prohibited side effects.
 - Compare incremental routing against independent enumeration of all registered subjects on frozen evidence, with and without shared reads. Verify `Continuous` admission separately across concurrent approval, late arrival, and projection lag. Confirm that late evidence leaves the set of `Selected` subjects unchanged.
 - Verify source and authorization revisions, missing inputs, erased content, hidden-label isolation, state anchors, real invocation selection, and independent experiment slots. Keep fixture evidence separate from [native benchmark results](benchmark-evaluation.md#freeze-and-evaluate-two-sets).
+
+## Evaluate a frozen retrieval
+
+Use `memscope spec test FILE --fixtures PATH` with a JSON file or a dash for stdin. Choose the exact declaration within the standalone file. The fixture supplies the actual archived Retrieval under its registered source, coverage of that response, and its already approved independent parameter. Use null for an unavailable subject, input, or text slot as appropriate. The supported semantic expression maps actual recall slots through `content.text(hit.memory.content)` and passes the resulting collection, the declared independent parameter, and a same-file criterion to `semantic.satisfies`.
+
+A fixture can include a previously verified judgment for the exact text arguments and criterion, and can assert an expected language outcome. The CLI reports the rule and its source digest, actual subject, outcome, evaluated requirements, and complete requests still needed for an independent decision. Requests contain private text. Keep them within the evaluator environment. Complete subject and input coverage are prerequisites for a semantic request. Skipped clauses and inconclusive coverage can produce no request. The CLI runs without a model, writes no Journal result, and grants no authority. [Run the same rule against a public replay](../benchmarks/README.md#run-a-semantic-recall-obligation-from-memspec)
 
 ## Run a local Selected check
 

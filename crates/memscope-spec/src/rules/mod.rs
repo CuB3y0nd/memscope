@@ -2,6 +2,7 @@
 
 mod compile;
 mod evaluate;
+mod semantic;
 mod signatures;
 mod types;
 
@@ -10,6 +11,7 @@ use std::sync::Arc;
 
 pub use compile::compile_source;
 pub use evaluate::{Evaluation, EvaluationError, EvaluationStep, TextSlots};
+pub use semantic::{SatisfactionJudgment, SatisfactionRequest};
 use types::Type;
 
 /// Versions required to interpret a checked file. None grants access to evidence.

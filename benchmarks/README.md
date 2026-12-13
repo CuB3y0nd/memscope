@@ -135,3 +135,27 @@ Freeze a separate development cohort before evaluating a model change. Keep inde
 Use tracked manifests or permitted source selectors to reproduce workloads. Keep frozen formal cases separate from development and demos. Reuse approved MemSpec rule bindings across cases. Select each actual subject from Journal observations, a qualified native snapshot or Runner evidence. Bind any required independent inputs to that subject using their approved versions. Reserve hidden gold labels and results for independent scoring after plans are frozen. [Evaluation plan and sample floors](../docs/benchmark-evaluation.md#freeze-and-evaluate-two-sets) · [MemSpec](../docs/memspec.md)
 
 Use the original MemTraceBench graph preflight for offline trace qualification. Those mappings describe its original execution only. Qualify the limited feedback protocol before formal execution. Each independent arm starts from the same immutable baseline and keeps its own evolving state across rounds. [Original graph preflight](../docs/benchmark-evaluation.md#verify-one-original-mem0-graph) · [Runner architecture](../docs/architecture.md#validate-and-apply-a-repair)
+
+## Run a semantic recall obligation from MemSpec
+
+Choose a pinned development case and its independent evidence position before replay. The private evaluator verifies that claim against the original HaluMem data and the recorded history, split, task and cutoff. Keep the original dataset and report out of the Target, Runner, and Analyst.
+
+Build the CLI and verify the standalone obligation.
+
+```sh
+cargo build --locked -p memscope-cli
+target/debug/memscope spec check benchmarks/rules/recall-sufficiency.mspec
+target/debug/memscope spec fmt --check benchmarks/rules/recall-sufficiency.mspec
+```
+
+Run the check after collecting the trusted trace and Journal export.
+
+```sh
+uv run --no-project --no-env-file python -m benchmarks.evaluators.semantic.recall   "$trace_json" "$journal_json"   --manifest benchmarks/manifests/dev-halumem.json   --dataset benchmarks/data/HaluMem-Medium.jsonl   --claim 0 --model gemma4:e4b-it-qat --digest "$installed_model_digest"   > "$private_report_json"
+```
+
+The launcher invokes `memscope spec test` in a private subprocess. The compiled rule selects the predicate, its exact criterion, and the authorized actual and independent text arguments. The launcher uses a single model call if that complete predicate still needs evaluation. Missing input, incomplete recall, or a decisive rule branch can leave no request to dispatch.
+
+Use a trusted local Ollama listener with cloud disabled. The evaluator verifies the installed digest and rejects the Target's model identity. The worker receives the criterion and its text arguments. The report preserves the rule digest, exact subject and Journal cut, original independent input provenance, surrounding observation scopes, and candidate witness slots. Keep this report out of Git.
+
+A model candidate remains separate from the language outcome. The evaluator can consume a verified judgment in an offline fixture. Live candidates need the Core method registration, approval, and evidence checks before they can determine a stored Check Result. Prior recorded writes can support investigation without proving native liveness or complete before-state. [MemSpec fixtures](../docs/memspec.md#evaluate-a-frozen-retrieval) · [Benchmark evidence policy](../docs/benchmark-evaluation.md)
