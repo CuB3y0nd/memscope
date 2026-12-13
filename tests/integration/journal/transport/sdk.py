@@ -9,16 +9,17 @@ from unittest.mock import patch
 
 from transport.http import (
     BASE_URL,
-    EXECUTION_SOURCE,
-    EXECUTION_TOKEN,
-    INGEST_TOKEN,
-    SOURCE_ID,
+    CAPTURE,
+    WireObject,
 )
 
 
 @contextmanager
-def sdk_configuration(directory: Path, url: str = BASE_URL) -> Iterator[None]:
-    """Provide an isolated SDK configuration with explicitly authorized fields."""
+def sdk_configuration(
+    directory: Path, url: str = BASE_URL, *, capture: WireObject | None = None
+) -> Iterator[None]:
+    """Provide the test SDK's authorized fields and the selected source grants."""
+    grants = CAPTURE if capture is None else capture
     path = directory / "memscope-sdk.toml"
     path.write_text(
         "\n".join(
@@ -27,13 +28,13 @@ def sdk_configuration(directory: Path, url: str = BASE_URL) -> Iterator[None]:
                 f"journal_url = {json.dumps(url)}",
                 'target = "integration-target"',
                 "[execution]",
-                f"id = {json.dumps(EXECUTION_SOURCE)}",
+                f"id = {json.dumps(grants['execution']['id'])}",
                 'token_env = "TEST_EXECUTION_TOKEN"',
                 "capture_input = true",
                 "capture_output = true",
                 "capture_request = true",
                 "[backends.primary]",
-                f"id = {json.dumps(SOURCE_ID)}",
+                f"id = {json.dumps(grants['backend']['id'])}",
                 'token_env = "TEST_BACKEND_TOKEN"',
                 'adapter = "mem0"',
                 'version = "2.2.1"',
@@ -44,7 +45,7 @@ def sdk_configuration(directory: Path, url: str = BASE_URL) -> Iterator[None]:
     with patch.dict(
         os.environ,
         MEMSCOPE_CONFIG=str(path),
-        TEST_EXECUTION_TOKEN=EXECUTION_TOKEN,
-        TEST_BACKEND_TOKEN=INGEST_TOKEN,
+        TEST_EXECUTION_TOKEN=grants["execution"]["ingest_token"],
+        TEST_BACKEND_TOKEN=grants["backend"]["ingest_token"],
     ):
         yield

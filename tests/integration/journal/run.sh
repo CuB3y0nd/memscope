@@ -33,6 +33,7 @@ password=$(openssl rand -hex 16)
 printf '%s\n' "$password" >"$MEMSCOPE_POSTGRES_PASSWORD_FILE"
 compose=(docker compose --env-file /dev/null --project-directory . --file deploy/compose.yaml --project-name "$project")
 server_pid=
+first_restore_server_pid=
 
 stop_server() {
     if [[ -n "$server_pid" ]]; then
@@ -44,12 +45,15 @@ stop_server() {
 
 cleanup() {
     stop_server
+    server_pid=$first_restore_server_pid
+    stop_server
     "${compose[@]}" down --volumes
     rm -f -- "$MEMSCOPE_POSTGRES_PASSWORD_FILE" "$scratch/server.log" \
         "$scratch/memscope-capture.json" \
         "$scratch/memscope-native-write.json" "$scratch/recreated-registration.json" \
         "$scratch/check-id" "$scratch/run-check-event" "$scratch/check-access.json" "$scratch/compose.log" "$scratch/config.json" \
-        "$scratch/analyst-host-canary" "$scratch/analyst-journal.sock"
+        "$scratch/analyst-host-canary" "$scratch/analyst-journal.sock" \
+        "$scratch/restored-capture.json" "$scratch/restored-server.log"
     rmdir -- "$scratch"
 }
 trap cleanup EXIT
@@ -63,7 +67,8 @@ check_access="$scratch/check-access.json"
 printf '{"approver":{"principal":"test-reviewer","token":"%s"},"investigator":{"principal":"test-investigator","token":"%s"}}\n' \
     "$MEMSCOPE_TEST_APPROVER" "$MEMSCOPE_TEST_INVESTIGATOR" >"$check_access"
 capture_file="$scratch/memscope-capture.json"
-uv run --no-project --no-env-file python - "$capture_file" <<'PY'
+write_capture_config() {
+    uv run --no-project --no-env-file python - "$1" "$2" "$3" <<'PY'
 import json
 import secrets
 import sys
@@ -72,15 +77,17 @@ from pathlib import Path
 Path(sys.argv[1]).write_text(json.dumps({
     "journal_url": "http://127.0.0.1:5700",
     "backend": {
-        "id": "contract-source",
+        "id": sys.argv[2],
         "ingest_token": secrets.token_urlsafe(24),
     },
     "execution": {
-        "id": "task-source",
+        "id": sys.argv[3],
         "ingest_token": secrets.token_urlsafe(24),
     },
 }), encoding="utf-8")
 PY
+}
+write_capture_config "$capture_file" contract-source task-source
 
 set_authentication() {
     uv run --no-project --no-env-file python - "$capture_file" "$1" <<'PY'
@@ -120,13 +127,14 @@ start_server() {
     local database=$1
     shift
     local attempt url
-    : >"$scratch/server.log"
+    local log=${server_log:-"$scratch/server.log"}
+    : >"$log"
     DATABASE_URL="$database_base/$database" \
         "$cargo_target/debug/memscope" serve --listen 127.0.0.1:0 --capture-config "$capture_file" --check-access "$check_access" \
-        "$@" >"$scratch/server.log" 2>&1 &
+        "$@" >"$log" 2>&1 &
     server_pid=$!
     for ((attempt = 0; attempt < 100; attempt++)); do
-        url=$(awk '/^MemScope listening on / { print $4; exit }' "$scratch/server.log")
+        url=$(awk '/^MemScope listening on / { print $4; exit }' "$log")
         if [[ -n "$url" ]]; then
             export MEMSCOPE_URL="$url"
             return
@@ -136,7 +144,7 @@ start_server() {
         fi
         sleep 0.1
     done
-    cat "$scratch/server.log" >&2
+    cat "$log" >&2
     return 1
 }
 
@@ -172,10 +180,20 @@ if [[ "${1:-}" == --task-authentication ]]; then
     exit
 fi
 if [[ "${1:-}" == --restored-gateway ]]; then
+    first_origin=$MEMSCOPE_URL
+    first_restore_server_pid=$server_pid
+    server_pid=
+    capture_file="$scratch/restored-capture.json"
+    write_capture_config "$capture_file" restored-backend restored-execution
+    restored_read_token=$(openssl rand -hex 18)
+    "${compose[@]}" exec -T postgres createdb --username memscope restored
+    MEMSCOPE_READ_TOKEN="$restored_read_token" server_log="$scratch/restored-server.log" start_server restored
     (
         cd "$scratch"
         env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
             MEMSCOPE_CHECK_TARGET_DIR="$repository/target" \
+            MEMSCOPE_URL="$first_origin" MEMSCOPE_RESTORED_URL="$MEMSCOPE_URL" \
+            MEMSCOPE_RESTORED_READ_TOKEN="$restored_read_token" \
             MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
             PYTHONPATH="$repository/tests/integration/journal:$repository/examples/reference-agent:$repository/tests/integration:$repository/tests/integration/backends/mem0:$repository/python/runner/src:$repository" \
             uv run --project "$repository/examples/reference-agent" --locked --no-env-file \

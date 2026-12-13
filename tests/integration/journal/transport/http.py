@@ -34,6 +34,7 @@ def request(
     status: int = 200,
     *,
     token: str | None = None,
+    origin: str = BASE_URL,
     body: WireObject | None = None,
     events: list[WireObject] | None = None,
     contents: list[WireObject] | None = None,
@@ -46,6 +47,7 @@ def request(
         path: Resource path relative to the v1 API.
         status: Exact status expected by the test.
         token: Fixture credential, or None for an unauthenticated request.
+        origin: Loopback Journal origin owned by this test.
         body: Optional JSON body for a POST read.
         events: Unsequenced fixture observations for an ingest batch.
         contents: Optional manifests or chunks sent in the observation batch.
@@ -72,7 +74,7 @@ def request(
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(
-        f"{BASE_URL}/v1/{path}", data=data, headers=headers
+        f"{origin}/v1/{path}", data=data, headers=headers
     )
     try:
         result = OPENER.open(req, timeout=3)

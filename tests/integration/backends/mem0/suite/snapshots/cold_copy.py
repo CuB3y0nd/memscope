@@ -16,7 +16,10 @@ from memscope_runner.storage import seal_baseline
 from replay.memory.store import Memory, connect_store
 from replay.profile import PROFILE
 from runner.model import build_reference_image
-from runner.restored.acceptance import verify_restored_capture
+from runner.restored.acceptance import (
+    comparison_journals,
+    verify_restored_capture,
+)
 from runner.restored.launch import run_restored
 from runner.worker import CONTAINER_ID, OWNER_LABEL, _docker, _remove
 
@@ -211,21 +214,38 @@ def main() -> None:
             if args.live_answer is not None and image is not None:
                 canary = scratch / "host-file-canary"
                 canary.touch()
-                with _vector_store(first.directory, confined=True) as (
-                    container,
-                    _,
+                captured = []
+                for attempt, journal in zip(
+                    (first, second), comparison_journals(), strict=True
                 ):
-                    verify_restored_capture(
-                        image,
+                    with _vector_store(attempt.directory, confined=True) as (
                         container,
-                        first.directory / _HISTORY,
-                        _COLLECTION,
-                        _SCOPE,
-                        _QUESTIONS[0],
-                        _TEXT,
-                        canary,
-                        args.live_answer,
-                    )
+                        _,
+                    ):
+                        captured.append(
+                            verify_restored_capture(
+                                image,
+                                container,
+                                attempt.directory / _HISTORY,
+                                _COLLECTION,
+                                _SCOPE,
+                                _QUESTIONS[0],
+                                original,
+                                canary,
+                                args.live_answer,
+                                journal,
+                            )
+                        )
+                left, right = captured
+                assert left.request_id != right.request_id
+                assert left.run_id != right.run_id
+                assert left.producer_ids.isdisjoint(right.producer_ids)
+                assert left.model_request == right.model_request
+                print(
+                    "Two independent restores submitted the same model input "
+                    "from the sealed baseline. The attempt Journals rejected "
+                    "each other's read and ingest grants."
+                )
             elif image is not None:
                 canary = scratch / "host-file-canary"
                 canary.touch()
