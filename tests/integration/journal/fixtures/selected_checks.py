@@ -1,0 +1,102 @@
+"""Persist public Selected check controls through the ordinary local CLI."""
+
+import json
+import os
+import subprocess
+import uuid
+from collections.abc import Sequence
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from transport.http import EXECUTION_SOURCE, EXECUTION_TOKEN, WireObject, submit
+
+TERMINATION_RULE = """rule completes {
+    on TaskResult as event;
+    require event.payload.outcome == TaskOutcome.Completed;
+}
+"""
+
+
+def record_terminal_events(
+    runs: tuple[str, str], session_id: str
+) -> tuple[str, str]:
+    """Record distinct outcomes for the authorized task and the sibling."""
+    event_ids = (str(uuid.uuid4()), str(uuid.uuid4()))
+    submit(
+        [
+            {
+                "event_id": event_id,
+                "run_id": run_id,
+                "session_id": session_id,
+                "payload": {"kind": "task_result", "outcome": outcome},
+            }
+            for event_id, run_id, outcome in zip(
+                event_ids, runs, ("completed", "failed"), strict=True
+            )
+        ],
+        EXECUTION_TOKEN,
+    )
+    return event_ids
+
+
+def persist_termination_checks(
+    event_ids: tuple[str, str], through: str
+) -> tuple[WireObject, WireObject]:
+    """Approve one public rule and select its two already-recorded events."""
+    with TemporaryDirectory(dir=Path.cwd()) as directory:
+        source = Path(directory, "termination.mspec")
+        source.write_text(TERMINATION_RULE, encoding="utf-8")
+        rule = _spec(
+            [
+                "approve",
+                str(source),
+                "--rule",
+                "completes",
+                "--source",
+                EXECUTION_SOURCE,
+                "--basis",
+                "The preflight control must reach successful task termination.",
+            ]
+        )
+    assert isinstance(rule, str)
+
+    def evaluate(event_id: str) -> WireObject:
+        result = _spec(
+            [
+                "evaluate",
+                "--rule-id",
+                rule,
+                "--source",
+                EXECUTION_SOURCE,
+                "--event",
+                event_id,
+                "--through",
+                through,
+            ]
+        )
+        assert isinstance(result, dict)
+        assert result["subject"] == {
+            "source_id": EXECUTION_SOURCE,
+            "event_id": event_id,
+        }
+        assert result["through"] == through
+        return result
+
+    approved = evaluate(event_ids[0])
+    sibling = evaluate(event_ids[1])
+    assert approved["outcome"] == "satisfied"
+    assert sibling["outcome"] == "violated"
+    assert approved["check_id"] != sibling["check_id"]
+    return approved, sibling
+
+
+def _spec(arguments: Sequence[str]) -> object:
+    """Run the local CLI with the disposable owner DSN and no bearer tokens."""
+    result = subprocess.run(
+        [os.environ["MEMSCOPE_CLI"], "spec", *arguments],
+        env={"DATABASE_URL": os.environ["DATABASE_URL"]},
+        stdout=subprocess.PIPE,
+        check=True,
+        timeout=15,
+    )
+    return json.loads(result.stdout)
