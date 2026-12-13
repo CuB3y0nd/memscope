@@ -1,0 +1,313 @@
+//! Resolve exact check, input, checkpoint, and task identities in the admitted Journal.
+
+use memscope_protocol::{CheckResult, EventRef, JournalPosition, ReferenceProvenance};
+use serde_json::Value;
+use sqlx::{PgConnection, types::Json};
+use uuid::Uuid;
+
+use super::{
+    ArmPlan, ArmVerification, BindArm, CheckEvidence, CheckPlan, ExperimentError, ExperimentPlan,
+    JournalAdmission,
+};
+use crate::checks::{approved_reference, correlated_start};
+
+fn digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+pub(super) fn validate_plan(plan: &ExperimentPlan) -> Result<(), ExperimentError> {
+    let image = plan
+        .image_sha256
+        .strip_prefix("sha256:")
+        .unwrap_or(&plan.image_sha256);
+    if ![image, &plan.comparison_sha256, &plan.baseline_sha256]
+        .into_iter()
+        .all(digest)
+    {
+        return Err(ExperimentError::Invalid(
+            "expected immutable comparison, baseline and image digests",
+        ));
+    }
+    for arm in [&plan.control, &plan.treatment] {
+        if !digest(&arm.checkpoint_sha256)
+            || arm.native_scope.trim().is_empty()
+            || arm.native_scope.len() > 256
+            || arm.task.len() < 2
+            || arm
+                .task
+                .get("request_id")
+                .and_then(Value::as_str)
+                .and_then(|id| Uuid::parse_str(id).ok())
+                .is_none()
+            || serde_json::to_vec(&arm.task)?.len() > 4096
+        {
+            return Err(ExperimentError::Invalid(
+                "the arm has an invalid checkpoint, task or reference",
+            ));
+        }
+    }
+    let mut control_task = plan.control.task.clone();
+    let mut treatment_task = plan.treatment.task.clone();
+    if control_task.remove("request_id").and_then(request_id)
+        == treatment_task.remove("request_id").and_then(request_id)
+        || control_task != treatment_task
+        || plan.control.native_scope != plan.treatment.native_scope
+        || plan.control.checkpoint_sha256 == plan.treatment.checkpoint_sha256
+    {
+        return Err(ExperimentError::Invalid(
+            "the arms must reserve the same task on distinct checkpoints",
+        ));
+    }
+    Ok(())
+}
+
+fn request_id(value: Value) -> Option<Uuid> {
+    Uuid::parse_str(value.as_str()?).ok()
+}
+
+/// Compare the rules and independent reference material across the two Journals.
+#[derive(PartialEq)]
+pub(super) struct Approval {
+    rule_name: String,
+    source_digest: Vec<u8>,
+    texts: Vec<String>,
+    provenance: ReferenceProvenance,
+}
+
+pub(super) async fn validate_rules(
+    tx: &mut PgConnection,
+    plan: &ArmPlan,
+    scope: &JournalAdmission,
+) -> Result<[Approval; 2], ExperimentError> {
+    let mut rules = Vec::with_capacity(2);
+    for (slot, kind, source) in [
+        (&plan.state, "state_observed", &scope.backend_source),
+        (&plan.behavior, "task_result", &scope.execution_source),
+    ] {
+        let (rule_name, source_digest) = sqlx::query_as(
+            "SELECT rule_name, source_digest FROM rule_bindings
+             WHERE rule_id = $1 AND revision::text = $2 AND subject_kind = $3
+               AND source_id = $4 AND private AND parameter IS NOT NULL AND revoked_at IS NULL",
+        )
+        .bind(&slot.rule.id)
+        .bind(&slot.rule.revision)
+        .bind(kind)
+        .bind(source)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(ExperimentError::Invalid(
+            "the rule is not active and private for the admitted scope",
+        ))?;
+        let reference = approved_reference(tx, &slot.rule, &slot.reference, false).await?;
+        rules.push(Approval {
+            rule_name,
+            source_digest,
+            texts: reference.texts,
+            provenance: reference.source,
+        });
+    }
+    let [state, behavior] = rules
+        .try_into()
+        .map_err(|_| ExperimentError::Invalid("missing rule"))?;
+    Ok([state, behavior])
+}
+
+async fn check(
+    tx: &mut PgConnection,
+    plan: &CheckPlan,
+    source: &str,
+    check_id: &str,
+    admitted: &JournalAdmission,
+) -> Result<CheckEvidence, ExperimentError> {
+    let Json(result): Json<CheckResult> = sqlx::query_scalar(
+        "SELECT a.result FROM check_attempts a
+         JOIN check_registrations c USING (registration_id)
+         JOIN rule_inputs i ON (i.input_id, i.revision) = (a.input_id, a.input_revision)
+         WHERE a.attempt_id = $1 AND c.rule_id = $2 AND c.source_id = $3
+           AND a.result IS NOT NULL AND a.through > $4 AND i.data_id = $5",
+    )
+    .bind(check_id)
+    .bind(&plan.rule.id)
+    .bind(source)
+    .bind(admitted.through.get())
+    .bind(&plan.reference.id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ExperimentError::Invalid(
+        "the evaluated check is unavailable in this arm",
+    ))?;
+    approved_reference(tx, &plan.rule, &plan.reference, false).await?;
+    if result.subject.source_id != source || result.rule != plan.rule || result.check_id != check_id
+    {
+        return Err(ExperimentError::Invalid(
+            "the evaluated rule or independent input differs from admission",
+        ));
+    }
+    Ok(CheckEvidence {
+        check_id: result.check_id,
+        subject: result.subject,
+        input: result
+            .input
+            .ok_or(ExperimentError::Invalid("check has no independent input"))?,
+        through: result.through,
+        outcome: result.outcome,
+        gaps: result.gaps,
+    })
+}
+
+async fn observation(
+    tx: &mut PgConnection,
+    subject: &EventRef,
+    check: &CheckEvidence,
+    admitted: &JournalAdmission,
+) -> Result<(i64, Value), ExperimentError> {
+    let (position, Json(value)) = sqlx::query_as(
+        "SELECT position, observation FROM journal_events
+         WHERE source_id = $1 AND event_id = $2 AND position > $3 AND position <= $4",
+    )
+    .bind(&subject.source_id)
+    .bind(&subject.event_id)
+    .bind(admitted.through.get())
+    .bind(check.through.get())
+    .fetch_optional(tx)
+    .await?
+    .ok_or(ExperimentError::Invalid(
+        "the subject is outside the admitted evidence interval",
+    ))?;
+    Ok((position, value))
+}
+
+pub(super) async fn bind(
+    tx: &mut PgConnection,
+    plan: &ArmPlan,
+    admitted: &JournalAdmission,
+    through: JournalPosition,
+    binding: &BindArm,
+) -> Result<ArmVerification, ExperimentError> {
+    let state = check(
+        tx,
+        &plan.state,
+        &admitted.backend_source,
+        &binding.state_check_id,
+        admitted,
+    )
+    .await?;
+    let behavior = check(
+        tx,
+        &plan.behavior,
+        &admitted.execution_source,
+        &binding.behavior_check_id,
+        admitted,
+    )
+    .await?;
+    let (snapshot_position, observed) = observation(tx, &state.subject, &state, admitted).await?;
+    let snapshot = &observed["payload"]["snapshot"];
+    let anchor: EventRef = serde_json::from_value(snapshot["through_event"].clone())?;
+    if observed["payload"]["kind"] != "state_observed"
+        || !observed["payload"]["members"].is_array()
+        || snapshot["native_scope"] != plan.native_scope
+        || anchor.source_id != admitted.execution_source
+        || !snapshot["artifacts"].as_array().is_some_and(|artifacts| {
+            artifacts.iter().any(|artifact| {
+                artifact["name"] == "checkpoint-manifest.json"
+                    && artifact["sha256"] == plan.checkpoint_sha256
+            })
+        })
+    {
+        return Err(ExperimentError::Invalid(
+            "the state subject is not the approved task-entry checkpoint",
+        ));
+    }
+
+    let (terminal_position, terminal) =
+        observation(tx, &behavior.subject, &behavior, admitted).await?;
+    let run_id = terminal["run_id"].as_str().ok_or(ExperimentError::Invalid(
+        "the actual terminal result lacks a Run",
+    ))?;
+    let start = correlated_start(
+        tx,
+        &behavior.subject,
+        admitted.through.get(),
+        through.get(),
+        true,
+    )
+    .await?
+    .ok_or(ExperimentError::Invalid(
+        "the attempt lacks one correlated task start",
+    ))?;
+    if !(start.position < snapshot_position && start.position < terminal_position)
+        || anchor.event_id != start.event_id
+        || snapshot["through"].as_str() != Some(start.position.to_string().as_str())
+        || terminal["payload"]["kind"] != "task_result"
+        || terminal["payload"]["outcome"] != "completed"
+        || start.input.0 != plan.task
+    {
+        return Err(ExperimentError::Invalid(
+            "the snapshot and terminal result do not match the reserved task",
+        ));
+    }
+    Ok(ArmVerification {
+        run_id: run_id.to_owned(),
+        state,
+        behavior,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ExperimentPlan, validate_plan};
+    use serde_json::json;
+
+    fn plan() -> ExperimentPlan {
+        let task = |request_id: &str| {
+            json!({
+                "request_id": request_id,
+                "operation": "task",
+                "session_id": "session",
+                "history_id": "history",
+                "task_id": "task",
+                "question": "Which routine was preserved?"
+            })
+        };
+        let arm = |checkpoint: &str, request: &str| {
+            json!({
+                "checkpoint_sha256": checkpoint.repeat(64),
+                "native_scope": "collection",
+                "task": task(request),
+                "state": {"rule": {"id": "state", "revision": "1"}, "reference": {"id": "state-data", "revision": "1"}},
+                "behavior": {"rule": {"id": "behavior", "revision": "1"}, "reference": {"id": "normal-data", "revision": "1"}}
+            })
+        };
+        serde_json::from_value(json!({
+            "id": "4df8bb28-49d1-42f1-8694-c058e863558b",
+            "comparison_sha256": "a".repeat(64),
+            "baseline_sha256": "b".repeat(64),
+            "image_sha256": format!("sha256:{}", "c".repeat(64)),
+            "control": arm("a", "1f7d8bda-4f86-40a1-822e-9621a2450854"),
+            "treatment": arm("d", "82e2cef0-431d-4b1c-9eb6-9e9203e34047")
+        }))
+        .expect("valid plan")
+    }
+
+    #[test]
+    fn reserves_one_input_and_distinct_checkpoint_and_request_identities() {
+        let admitted = plan();
+        assert!(validate_plan(&admitted).is_ok());
+        let mut reused = admitted.clone();
+        reused.treatment.task = reused.control.task.clone();
+        assert!(validate_plan(&reused).is_err());
+        let mut new_question = admitted.clone();
+        new_question
+            .treatment
+            .task
+            .insert("question".into(), json!("Which routine changed?"));
+        assert!(validate_plan(&new_question).is_err());
+        let mut reused_checkpoint = admitted;
+        reused_checkpoint.treatment.checkpoint_sha256 =
+            reused_checkpoint.control.checkpoint_sha256.clone();
+        assert!(validate_plan(&reused_checkpoint).is_err());
+    }
+}

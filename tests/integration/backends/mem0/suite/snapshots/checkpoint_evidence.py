@@ -76,8 +76,13 @@ def register_checkpoint(
     observed: ObservedCheckpoint,
     journal: AttemptJournal,
     captured: CapturedRun,
+    manifest_file: Path,
 ) -> tuple[dict[str, object], list[str]]:
     """Register the sealed owner readback at the matched actual task entry."""
+    manifest_bytes = manifest_file.read_bytes()
+    manifest = observed.path.parent / "checkpoint-manifest.json"
+    with manifest.open("xb") as file:
+        file.write(manifest_bytes)
     backend = journal.capture["backend"]["id"]
     receipt = import_snapshot(
         observed.path.parent,
@@ -110,7 +115,12 @@ def register_checkpoint(
                         "name": observed.path.name,
                         "byte_length": str(observed.length),
                         "sha256": observed.digest,
-                    }
+                    },
+                    {
+                        "name": manifest.name,
+                        "byte_length": str(len(manifest_bytes)),
+                        "sha256": sha256(manifest_bytes).hexdigest(),
+                    },
                 ],
             },
         },

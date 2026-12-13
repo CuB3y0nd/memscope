@@ -40,6 +40,7 @@ class RestoredCapabilities:
     live_embeddings: bool = False
     expected_records: int | None = None
     before_tasks: Callable[[bytes], None] | None = None
+    request_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -106,19 +107,19 @@ def run_restored(
     history.chmod(0o777)
     (history / "history.sqlite").chmod(0o666)
     owner = f"{OWNER_LABEL}={uuid4().hex}"
-    request_ids = tuple(uuid4().hex for _ in questions)
+    reserved = capabilities.request_id if capabilities is not None else None
+    if reserved is not None and len(questions) != 1:
+        raise ValueError(
+            "A reserved experiment input addresses exactly one task"
+        )
+    request_ids = (
+        (reserved,)
+        if reserved is not None
+        else tuple(uuid4().hex for _ in questions)
+    )
     requests = b"".join(
         (
-            json.dumps(
-                {
-                    "request_id": request,
-                    "operation": "task",
-                    "task_id": f"restored-{index}",
-                    "history_id": native_scope,
-                    "session_id": "restored-workload",
-                    "question": question,
-                }
-            )
+            json.dumps(task_frame(request, native_scope, question, index))
             + "\n"
         ).encode()
         for index, (request, question) in enumerate(
@@ -235,6 +236,20 @@ def run_restored(
         if capabilities is not None:
             capabilities.model.interrupt()
         _remove(owner)
+
+
+def task_frame(
+    request: str, scope: str, question: str, index: int = 0
+) -> dict[str, str]:
+    """Use the same complete JSON Lines entry for admission and dispatch."""
+    return {
+        "request_id": request,
+        "operation": "task",
+        "task_id": f"restored-{index}",
+        "history_id": scope,
+        "session_id": "restored-workload",
+        "question": question,
+    }
 
 
 def _with_checkpoint(

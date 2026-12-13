@@ -339,7 +339,7 @@ grep -Fq 'observation sources do not match the local Journal' "$scratch/server.l
 stop_server
 
 DATABASE_URL="$database_base/memscope" \
-    cargo test --locked --workspace --test rebuild --test capture_reconciliation -- --ignored
+    cargo test --locked -p memscope-core --lib --test rebuild --test capture_reconciliation --test experiment -- --ignored
 
 set_authentication local-entry
 if start_server memscope >/dev/null; then

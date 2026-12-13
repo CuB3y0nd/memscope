@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 use clap::Subcommand;
 use memscope_core::{RuleAdministration, RuleApproval};
-use memscope_protocol::RuleRef;
+use memscope_protocol::{ReferenceSource, RuleRef};
+use serde::Deserialize;
 
 use super::{has_source_extension, read_json, read_source};
 
@@ -54,6 +55,11 @@ pub(in crate::commands) enum RuleAction {
         /// The same independent input request as the specifications resource.
         file: PathBuf,
     },
+    /// Approve independent material before a private rule's subjects exist.
+    FreezeReference {
+        /// Private rule, independent text and its source as JSON.
+        file: PathBuf,
+    },
     /// Refresh a pending job before independently reviewing its predicates.
     Pending {
         /// Durable job ID.
@@ -83,6 +89,15 @@ pub(in crate::commands) enum RuleAction {
         #[arg(long)]
         revision: String,
     },
+}
+
+/// Inputs kept on the owner side until the regular check selects a real subject.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrivateReference {
+    rule: RuleRef,
+    texts: Vec<String>,
+    source: ReferenceSource,
 }
 
 impl RuleAction {
@@ -132,6 +147,14 @@ impl RuleAction {
                 Self::Run { file } => serde_json::to_value(admin.run(read_json(&file)?).await?)?,
                 Self::ImportReference { file } => {
                     serde_json::to_value(admin.import_reference(read_json(&file)?).await?)?
+                }
+                Self::FreezeReference { file } => {
+                    let input: PrivateReference = read_json(&file)?;
+                    serde_json::to_value(
+                        admin
+                            .freeze_reference(&input.rule, input.texts, input.source)
+                            .await?,
+                    )?
                 }
                 Self::Pending { job_id } => serde_json::to_value(admin.pending(&job_id).await?)?,
                 Self::Verify { file, job_id } => {

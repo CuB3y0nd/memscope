@@ -150,3 +150,33 @@ On a Linux Docker host, run the native cold-copy control from the repository roo
 The command uses the pinned Mem0 and Qdrant builds with a controlled embedding client. It writes an exact native memory and scoped SQLite history, closes Mem0, stops Qdrant, and seals the complete staged tree. It then restores two independent copies, checks their native identity, recall and SQLite history, writes different values, and restarts each copy to verify isolation and persistence. The command reports the actual clone modes for the checkout filesystem and system temporary directory. It rechecks the baseline and cleans the disposable containers and files when the control finishes.
 
 The measured Linux control restored the same native record on a Btrfs reflink and a cross-filesystem byte copy. The native stage had about 843 MB of logical data. The artifact had the same manifest after both attempts. This verifies the filesystem and native restore capability with controlled embeddings. Experiment admission, real model and tool access through the same isolated attempt, and the signed observation boundary remain tracked in [Runner acceptance](https://github.com/CuB3y0nd/memscope/issues/6). See the [Linux reflink contract](https://man7.org/linux/man-pages/man2/FICLONE.2const.html).
+
+## Read a retained development experiment
+
+The paired verification command admits the plan in Core before dispatch. It
+reserves the two exact task frames and records the admitted rule and
+independent input revisions, native artifacts, two Journal identities, and their
+before-dispatch positions. It binds each arm only after verifying both stored
+checks, including the state anchor tied to the exact start and the terminal
+result from the same run. Core keeps the original plan and bindings immutable.
+Missing or undecidable arms remain inconclusive.
+
+Use the control Journal's owner connection to read the retained plan and
+outcomes in another process while that Journal exists.
+
+```sh
+memscope experiment read EXPERIMENT_ID
+```
+
+The Runner supplies the control Journal DSN as `DATABASE_URL` and the
+treatment Journal owner DSN as `MEMSCOPE_TREATMENT_DATABASE_URL` for admission
+and binding. They stay outside the plan and Target. The local owner prepares
+each private rule's input with `memscope spec freeze-reference` before admission.
+The retained aggregate evaluates the four scoped checks. The development
+Runner verifies the sealed baseline and the actual native readback.
+
+For a disposable qualification, read the exported `verification.json` and
+the per-arm review files in the private output directory after teardown.
+The CLI reads the database record when the owner keeps the control Journal.
+The original arm Journals hold the full check bodies. Formal experiment
+admission and authorization to apply a patch remain separate steps.

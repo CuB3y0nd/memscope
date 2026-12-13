@@ -133,7 +133,7 @@ fn required_nullable<'de, D: serde::Deserializer<'de>>(
 }
 
 /// Visible source metadata. Original material is owned within the reference.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", deny_unknown_fields)]
 pub enum ReferenceProvenance {
     /// An explicitly identified independent approver's own statement.

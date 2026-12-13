@@ -116,6 +116,7 @@ def verify_restored_capture(
     live_embeddings: bool = False,
     expected_records: int | None = None,
     before_tasks: Callable[[bytes], None] | None = None,
+    request_id: str | None = None,
 ) -> CapturedRun:
     """Launch one actual request and verify its exact durable evidence.
 
@@ -138,6 +139,7 @@ def verify_restored_capture(
         live_embeddings: Use the pinned real embedder for this exact question.
         expected_records: Number of points verified in the restored checkpoint.
         before_tasks: Verify and retain the supervisor readback before actual dispatch.
+        request_id: Owner-reserved identity for the single approved experiment task.
 
     Returns:
         Correlated request, Run and observed model input for this attempt.
@@ -190,6 +192,7 @@ def verify_restored_capture(
                     live_embeddings=live_embeddings,
                     expected_records=expected_records,
                     before_tasks=before_tasks,
+                    request_id=request_id,
                 ),
             )
         expected_calls = [EMBED, CHAT] if live_embeddings else [CHAT]

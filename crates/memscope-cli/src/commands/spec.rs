@@ -19,7 +19,7 @@ use serde::de::DeserializeOwned;
 ///
 /// # Errors
 /// Rejects malformed JSON, nonregular paths and inputs over the local limit.
-fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, Box<dyn Error>> {
+pub(super) fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, Box<dyn Error>> {
     const MAX_JSON_BYTES: u64 = 256 * 1024;
     let mut data = Vec::new();
     if path == Path::new("-") {

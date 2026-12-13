@@ -84,7 +84,7 @@ pub enum NativeKey {
 }
 
 /// A captured event identified by its source and source-local event ID.
-#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct EventRef {
     /// Registered source that reported the event.

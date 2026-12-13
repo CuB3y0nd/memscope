@@ -1,6 +1,7 @@
 //! Authorized operations on the local observation Journal.
 
 pub mod analyst;
+pub mod experiments;
 
 mod checks;
 mod evidence;

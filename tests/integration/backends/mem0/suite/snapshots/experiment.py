@@ -24,6 +24,7 @@ from runner.restored.acceptance import (
     comparison_journals,
     verify_restored_capture,
 )
+from runner.restored.launch import task_frame
 
 from benchmarks.evaluators.journal import save_private, spec
 from benchmarks.evaluators.review import persist_review
@@ -34,7 +35,6 @@ from suite.snapshots.checkpoint_evidence import (
     retain_checkpoint,
 )
 from suite.snapshots.cold_copy import _COLLECTION, _vector_store
-from suite.snapshots.experiment_outcomes import EXPECTED, verify_outcomes
 from suite.snapshots.regression_plan import (
     checkpoint,
     state_reference,
@@ -93,6 +93,7 @@ def _execute(
     port: int,
     output: Path,
     approved: dict[str, object],
+    request_id: str,
 ) -> tuple[CapturedRun, dict[str, object], list[str]]:
     artifact = checkpoint(plan, arm)
     manifest = artifact.verified_manifest()
@@ -161,6 +162,7 @@ def _execute(
                 live_embeddings=True,
                 expected_records=count,
                 before_tasks=before_tasks,
+                request_id=request_id,
             )
     except (
         RuntimeError,
@@ -189,7 +191,9 @@ def _execute(
     artifact.verified_manifest()
     if observed is None:
         raise ValueError("The owner did not receive the before-task checkpoint")
-    subject, contents = register_checkpoint(observed, journal, captured)
+    subject, contents = register_checkpoint(
+        observed, journal, captured, artifact.directory / "manifest.json"
+    )
     exported = save_journal(
         journal_reader(journal.port, journal.read_token),
         journal.capture["backend"]["id"],
@@ -212,6 +216,7 @@ class ApprovedCheck:
     """One approved rule and immutable input bound before Target dispatch."""
 
     rule: dict[str, object]
+    data: dict[str, object]
     reference: tuple[str, ...]
 
     def pending(
@@ -225,11 +230,7 @@ class ApprovedCheck:
             data={
                 "rule": self.rule,
                 "subject": subject,
-                "reference": {
-                    "kind": "New",
-                    "texts": list(self.reference),
-                    "source": {"kind": "Attestation"},
-                },
+                "reference": {"kind": "Reuse", "data": self.data},
                 "expected_input": None,
                 "confirm_applicability": True,
                 "request_id": str(uuid4()),
@@ -242,6 +243,7 @@ class ApprovedCheck:
         if (
             pending["subject"] != subject
             or pending["rule"] != self.rule
+            or pending["data"] != self.data
             or predicate["actual"] != actual
             or predicate["evidence"] != list(self.reference)
         ):
@@ -272,7 +274,20 @@ def _approve(
         "--private",
         "--allow-attestation",
     )
-    return ApprovedCheck(rule, tuple(reference))
+    data = spec(
+        binary,
+        "freeze-reference",
+        "-",
+        data={
+            "rule": rule,
+            "texts": reference,
+            "source": {
+                "kind": "Attestation",
+                "note": "Independently reviewed development workload.",
+            },
+        },
+    )
+    return ApprovedCheck(rule, data, tuple(reference))
 
 
 @dataclass(frozen=True)
@@ -308,18 +323,57 @@ class Review:
         return record(record(json.loads(output.read_bytes()))["result"])
 
 
+@dataclass(frozen=True)
+class ExperimentOwner:
+    """Use the existing owner connection on each scoped Journal."""
+
+    binary: Path
+    id: str
+
+    def call(
+        self, action: str, data: dict[str, object] | None = None
+    ) -> dict[str, object]:
+        """Persist or read the experiment through the local Core command."""
+        arguments = [str(self.binary), "experiment", action]
+        if action != "admit":
+            arguments.append(self.id)
+        if data is not None:
+            arguments.append("-")
+        result = subprocess.run(
+            arguments,
+            env={
+                "DATABASE_URL": os.environ["MEMSCOPE_EVALUATION_DATABASE"],
+                "MEMSCOPE_TREATMENT_DATABASE_URL": os.environ[
+                    "MEMSCOPE_RESTORED_DATABASE"
+                ],
+            },
+            input=json.dumps(data, ensure_ascii=False)
+            if data is not None
+            else None,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=20,
+        )
+        return record(json.loads(result.stdout))
+
+
+def _slot(check: ApprovedCheck) -> dict[str, object]:
+    """Send only the independently approved rule and input revisions."""
+    return {"rule": check.rule, "reference": check.data}
+
+
 def _execute_arms(
     arms: tuple[Arm, Arm],
     plan: dict[str, object],
-    binary: Path,
+    owner: ExperimentOwner,
     port: int,
     plan_digest: str,
     normal_reference: list[str],
     current_state: list[str],
     reports: dict[str, dict[str, object]],
-    outcomes: dict[str, dict[str, str | None]],
-    checks: dict[str, dict[str, object]],
 ) -> None:
+    binary = owner.binary
     rules: dict[str, dict[str, ApprovedCheck]] = {}
     for arm in arms:
         with _owner_connection(arm.database):
@@ -344,6 +398,35 @@ def _execute_arms(
     with TemporaryDirectory(prefix="native-verification-") as temporary:
         scratch = Path(temporary)
         image = build_reference_image(scratch)
+        approved_arms: dict[str, object] = {}
+        request_ids = {}
+        for arm in arms:
+            artifact = checkpoint(plan, arm.name)
+            manifest = artifact.verified_manifest()
+            request_id = uuid4().hex
+            request_ids[arm.name] = request_id
+            approved_arms[arm.name] = {
+                "checkpoint_sha256": artifact.sha256,
+                "native_scope": _COLLECTION,
+                "task": task_frame(
+                    request_id,
+                    manifest["workload"].scope,
+                    text(plan["question"]),
+                ),
+                "state": _slot(rules[arm.name]["state"]),
+                "behavior": _slot(rules[arm.name]["behavior"]),
+            }
+        prior = record(reports["control"]["comparison"])
+        owner.call(
+            "admit",
+            {
+                "id": owner.id,
+                "comparison_sha256": prior["plan_sha256"],
+                "baseline_sha256": prior["baseline_sha256"],
+                "image_sha256": image,
+                **approved_arms,
+            },
+        )
         for arm in arms:
             arm.directory.mkdir(mode=0o700)
             with _owner_connection(arm.database):
@@ -356,6 +439,7 @@ def _execute_arms(
                     port,
                     arm.directory / "journal.json",
                     reports[arm.name],
+                    request_ids[arm.name],
                 )
                 subjects: dict[
                     str, tuple[dict[str, object], str | list[str]]
@@ -399,10 +483,13 @@ def _execute_arms(
             "Supply independent reviews for control state, control behavior, treatment state and treatment behavior.",
             flush=True,
         )
+        verified: dict[str, dict[str, object]] = {arm.name: {} for arm in arms}
         for review in reviews:
             result = review.save_result(binary)
-            outcomes[review.arm.name][review.slot] = text(result["outcome"])
-            checks[review.arm.name][review.slot] = result["check_id"]
+            slots = verified[review.arm.name]
+            slots[f"{review.slot}_check_id"] = result["check_id"]
+            if len(slots) == 2:
+                owner.call("bind", {"arm": review.arm.name, **slots})
 
 
 def main() -> int:
@@ -446,42 +533,41 @@ def main() -> int:
         ),
     )
     digest = sha256(source).hexdigest()
-    outcomes: dict[str, dict[str, str | None]] = {
-        arm: dict.fromkeys(slots) for arm, slots in EXPECTED.items()
-    }
-    checks: dict[str, dict[str, object]] = {arm: {} for arm in EXPECTED}
+    owner = ExperimentOwner(Path(os.environ["MEMSCOPE_CLI"]), str(uuid4()))
     failure = None
     try:
         _execute_arms(
             arms,
             plan,
-            Path(os.environ["MEMSCOPE_CLI"]),
+            owner,
             args.port,
             digest,
             reference,
             current_state,
             reports,
-            outcomes,
-            checks,
         )
     except Exception as error:
         failure = str(error)
         raise
     finally:
+        verification: dict[str, object] | None = None
+        # Preserve the original failure even if admission never committed.
+        if failure is not None:
+            with suppress(subprocess.SubprocessError):
+                verification = owner.call("read")
+        else:
+            verification = owner.call("read")
         save_private(
             args.output / "verification.json",
             {
+                "experiment_id": owner.id,
                 "plan_sha256": digest,
-                "expected": EXPECTED,
-                "outcomes": outcomes,
-                "checks": checks,
+                "verification": verification,
                 "failure": failure,
-                "screen": "inconclusive"
-                if failure
-                else verify_outcomes(outcomes),
             },
         )
-    verdict = verify_outcomes(outcomes)
+    assert verification is not None
+    verdict = verification["outcome"]
     print(f"Development verification: {verdict}.", flush=True)
     return 0 if verdict == "passed" else 1
 

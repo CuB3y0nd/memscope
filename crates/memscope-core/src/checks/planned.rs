@@ -1,9 +1,12 @@
 //! Verify the actual task entry for a reference frozen by its qualified launcher.
 
+#[cfg(test)]
+mod tests;
+
 use memscope_protocol::{EventRef, RuleInputDataRef, RuleRef};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-use sqlx::{FromRow, PgConnection};
+use sqlx::{FromRow, PgConnection, types::Json};
 
 use super::access::CheckActor;
 use super::administration::{RuleError, valid_text};
@@ -20,6 +23,62 @@ struct Plan {
     task_input_digest: Option<Vec<u8>>,
     /// Last committed position at approval.
     planned_through: Option<i64>,
+}
+
+/// A root task start with the complete input captured at the actual entry.
+#[derive(FromRow)]
+pub(crate) struct TaskStart {
+    /// Exact start event in the terminal's source.
+    pub(crate) event_id: String,
+    /// Receipt position used to qualify the snapshot anchor.
+    pub(crate) position: i64,
+    /// Observed logical session containing the task.
+    pub(crate) session_id: String,
+    /// Complete observed input with duplicate keys excluded.
+    pub(crate) input: Json<Map<String, Value>>,
+}
+
+/// Require native producer order and an unambiguous root.
+///
+/// A Journal receipt position alone cannot establish start-before-result order.
+/// An isolated single-task attempt can also require sole use of its source.
+pub(crate) async fn correlated_start(
+    tx: &mut PgConnection,
+    terminal: &EventRef,
+    after: i64,
+    through: i64,
+    require_only_task: bool,
+) -> Result<Option<TaskStart>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT start.event_id, start.position, start.session_id,
+             CASE WHEN (start.observation #>> '{payload,input,text}') IS JSON OBJECT WITH UNIQUE KEYS
+               THEN (start.observation #>> '{payload,input,text}')::jsonb END AS input
+         FROM journal_events terminal
+         JOIN journal_events start ON start.source_id = terminal.source_id
+             AND start.run_id = terminal.run_id AND start.session_id = terminal.session_id
+             AND start.producer_id = terminal.producer_id
+             AND start.producer_epoch = terminal.producer_epoch
+             AND start.producer_sequence < terminal.producer_sequence
+         WHERE terminal.source_id = $1 AND terminal.event_id = $2
+             AND terminal.position > $3 AND terminal.position <= $4
+             AND start.position > $3 AND start.position <= $4
+             AND start.observation #>> '{payload,kind}' = 'task_started'
+             AND start.observation #>> '{payload,input,status}' = 'available'
+             AND (start.observation #>> '{payload,input,text}') IS JSON OBJECT WITH UNIQUE KEYS
+             AND NOT EXISTS (
+                 SELECT 1 FROM journal_events sibling WHERE sibling.source_id = start.source_id
+                   AND sibling.run_id <> start.run_id AND sibling.position <= $4
+                   AND (($5 AND sibling.position > $3) OR sibling.session_id = start.session_id)
+                   AND sibling.observation #>> '{payload,kind}' = 'task_started'
+             )",
+    )
+    .bind(&terminal.source_id)
+    .bind(&terminal.event_id)
+    .bind(after)
+    .bind(through)
+    .bind(require_only_task)
+    .fetch_optional(tx)
+    .await
 }
 
 /// Fingerprint the prepared session and complete input without selecting application fields.
@@ -69,46 +128,27 @@ pub(super) async fn matching_start(
     if !actor.owner {
         return Err(RuleError::Forbidden);
     }
-    let (start, session, input) = sqlx::query_as::<_, (String, String, String)>(
-        "SELECT start.event_id, start.session_id, start.observation #>> '{payload,input,text}'
-         FROM journal_events terminal
-         JOIN journal_events start ON start.source_id = terminal.source_id
-             AND start.run_id = terminal.run_id AND start.session_id = terminal.session_id
-             AND start.producer_id = terminal.producer_id
-             AND start.producer_epoch = terminal.producer_epoch
-             AND start.producer_sequence < terminal.producer_sequence
-         WHERE terminal.source_id = $1 AND terminal.event_id = $2
-             AND terminal.position > $3 AND start.position > $3 AND start.position <= $4
-             AND start.observation #>> '{payload,kind}' = 'task_started'
-             AND start.observation #>> '{payload,input,status}' = 'available'
-             AND (start.observation #>> '{payload,input,text}') IS JSON OBJECT WITH UNIQUE KEYS
-             AND NOT EXISTS (
-                 SELECT 1 FROM journal_events sibling WHERE sibling.source_id = start.source_id
-                   AND sibling.session_id = start.session_id AND sibling.run_id <> start.run_id
-                   AND sibling.position <= $4
-                   AND sibling.observation #>> '{payload,kind}' = 'task_started'
-             )
-             AND NOT EXISTS (
-                 SELECT 1 FROM rule_inputs i WHERE i.data_id = $5
-                   AND (i.source_id, i.event_id) <> (terminal.source_id, terminal.event_id)
-             )",
+    let used_elsewhere: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM rule_inputs i WHERE i.data_id = $1
+         AND (i.source_id, i.event_id) <> ($2, $3))",
     )
+    .bind(&data.id)
     .bind(&subject.source_id)
     .bind(&subject.event_id)
-    .bind(planned_through)
-    .bind(through)
-    .bind(&data.id)
-    .fetch_optional(tx)
-    .await?
-    .ok_or(RuleError::NotFound)?;
-    let input: Map<String, Value> =
-        serde_json::from_str(&input).map_err(|_| RuleError::NotFound)?;
-    if input_digest(&session, &input)
+    .fetch_one(&mut *tx)
+    .await?;
+    if used_elsewhere {
+        return Err(RuleError::NotFound);
+    }
+    let start = correlated_start(tx, subject, planned_through, through, false)
+        .await?
+        .ok_or(RuleError::NotFound)?;
+    if input_digest(&start.session_id, &start.input)
         .map_err(|_| RuleError::NotFound)?
         .as_slice()
         != digest
     {
         return Err(RuleError::NotFound);
     }
-    Ok(Some(start))
+    Ok(Some(start.event_id))
 }
