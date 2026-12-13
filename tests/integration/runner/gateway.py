@@ -241,7 +241,13 @@ class _Gateway(UnixStreamServer):
                             )
                             output_tokens = _tokens(document, "eval_count")
                             return 200, reply
-        except OSError, HTTPException, ValueError, RecursionError:
+        except (
+            OSError,
+            HTTPException,
+            OverflowError,
+            ValueError,
+            RecursionError,
+        ):
             pass
         finally:
             with self._lock:

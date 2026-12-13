@@ -1,0 +1,118 @@
+"""Admit an exact published normal task and the reviewed native states."""
+
+import json
+from hashlib import file_digest, sha256
+from pathlib import Path
+
+from benchmarks.inputs.json_fields import items, record, text
+from benchmarks.loaders.halumem import parse_selector, read_rows
+from suite.snapshots.paired import PairedSnapshot
+
+
+def verify_task(plan: dict[str, object]) -> None:
+    """Match the original HaluMem task and cutoff to the admitted native workload."""
+    admitted = Path(text(plan["admitted_input"]))
+    source = Path(text(plan["dataset_file"]))
+    if not admitted.is_absolute() or not source.is_absolute():
+        raise ValueError(
+            "Expected exact absolute admitted input and dataset paths"
+        )
+    if sha256(admitted.read_bytes()).hexdigest() != plan["workload_sha256"]:
+        raise ValueError(
+            "The task does not identify the approved original workload"
+        )
+    provenance = record(
+        json.loads(admitted.with_name("provenance.json").read_bytes())
+    )
+    digest = text(record(provenance["dataset"])["digest"])
+    history_id, session, question = parse_selector(text(plan["source_task"]))
+    if (
+        plan["dataset_sha256"] != digest
+        or history_id != provenance["source_history_id"]
+        or session + 1 != provenance["session_count"]
+    ):
+        raise ValueError(
+            "The normal task changes the original history or cutoff"
+        )
+    with source.open("rb") as data:
+        if file_digest(data, "sha256").hexdigest() != digest:
+            raise ValueError(
+                "The published dataset differs from the admitted revision"
+            )
+        data.seek(0)
+        row = read_rows(data, {history_id})[history_id]
+    session_row = record(items(row["sessions"])[session])
+    task = record(items(session_row["questions"])[question])
+    if task["question"] != plan["question"] or plan["reference"] != [
+        f"Task requirement: {task['question']}",
+        task["answer"],
+    ]:
+        raise ValueError(
+            "The task and reference differ from the published normal question"
+        )
+
+
+def checkpoint(plan: dict[str, object], arm: str) -> PairedSnapshot:
+    """Admit only the exact retained native artifact for the selected arm."""
+    entry = record(record(plan["checkpoints"])[arm])
+    directory = Path(text(entry["directory"]))
+    if not directory.is_absolute():
+        raise ValueError(
+            "Expected an absolute directory for the verified checkpoint"
+        )
+    return PairedSnapshot(directory, text(entry["sha256"]))
+
+
+def verify_checkpoints(plan: dict[str, object]) -> None:
+    """Bind each retained arm to its prior state review and one matched comparison."""
+    comparison = []
+    manifests = []
+    for arm, expected in (("control", "violated"), ("treatment", "satisfied")):
+        artifact = checkpoint(plan, arm)
+        entry = record(record(plan["checkpoints"])[arm])
+        report = (artifact.directory.parent / "state-check.json").read_bytes()
+        review = (artifact.directory.parent / "review.json").read_bytes()
+        if (
+            sha256(report).hexdigest() != entry["state_check_sha256"]
+            or sha256(review).hexdigest() != entry["review_sha256"]
+        ):
+            raise ValueError(
+                "The prior comparison records differ from the approved plan"
+            )
+        observed, reviewed = (
+            record(json.loads(data)) for data in (report, review)
+        )
+        evidence = record(observed["comparison"])
+        if (
+            observed["task_entry_artifact_sha256"] != artifact.sha256
+            or observed["workload_sha256"] != plan["workload_sha256"]
+            or observed["records"] != plan["records"]
+            or evidence["arm"] != arm
+            or record(reviewed["result"])["outcome"] != expected
+            or record(reviewed["verification"])["request_sha256"]
+            != record(observed["pending"])["request_sha256"]
+        ):
+            raise ValueError(
+                "The checkpoint is not bound to its verified original arm"
+            )
+        comparison.append(evidence)
+        manifests.append(artifact.verified_manifest())
+    before, after = manifests
+    original = before["workload"]
+    if (
+        original != after["workload"]
+        or original.embedding_source != "ollama"
+        or before["runtime"] != after["runtime"]
+        or before["index"] != after["index"]
+        or any(
+            comparison[0][key] != comparison[1][key]
+            for key in (
+                "plan_sha256",
+                "baseline_sha256",
+                "previous_points_sha256",
+            )
+        )
+    ):
+        raise ValueError(
+            "The approved checkpoints do not share one live native baseline"
+        )

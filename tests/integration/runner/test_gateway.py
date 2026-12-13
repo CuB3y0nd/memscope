@@ -231,3 +231,29 @@ def test_embedding_grant_accepts_only_the_frozen_query_once() -> None:
         assert client.post("/api/embed", json=allowed).status_code == 429
         assert client.post("/api/chat", json=_request()).status_code == 200
     assert [json.loads(body) for body in posted] == [allowed, _request()]
+
+
+@pytest.mark.parametrize("values", [[0.1], [0.1, 10**400, 0.3]])
+def test_embedding_grant_rejects_an_invalid_provider_vector(
+    values: list[float | int],
+) -> None:
+    """Malformed dimension or coordinate remains a failed, spent embedding."""
+    from runner.gateway import EmbeddingGrant
+
+    grant = EmbeddingGrant("reference:embedding", DIGEST, 3, "Question")
+    with (
+        provider(
+            MODEL, DIGEST, embedding_model=grant.model, embedding_values=values
+        ) as (port, posted),
+        answer_gateway(
+            port, MODEL, DIGEST, OPTIONS, embedding=grant
+        ) as capability,
+        httpx.Client(
+            base_url="http://runner",
+            transport=httpx.HTTPTransport(uds=str(capability.address)),
+        ) as client,
+    ):
+        body = {"model": grant.model, "input": grant.query}
+        assert client.post("/api/embed", json=body).status_code == 502
+        assert client.post("/api/embed", json=body).status_code == 429
+    assert len(posted) == len(capability.usage) == 1

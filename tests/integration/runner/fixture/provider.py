@@ -25,6 +25,7 @@ def provider(
     pending: PendingResponse | None = None,
     truncate_reply: bool = False,
     embedding_model: str | None = None,
+    embedding_values: list[float | int] | None = None,
 ) -> Iterator[tuple[int, list[bytes]]]:
     """Expose one loopback provider and retain each actual POST body.
 
@@ -35,6 +36,7 @@ def provider(
         pending: Observe one connection held open without an HTTP response.
         truncate_reply: Advertise one byte more than the actual chat response.
         embedding_model: Optional approved model for the embedding fixture.
+        embedding_values: Explicit provider coordinates for response validation.
 
     Yields:
         The bound loopback port and the actual chat requests seen. The server
@@ -76,7 +78,14 @@ def provider(
                 assert embedding_model is not None
                 self._json(
                     status,
-                    {"model": embedding_model, "embeddings": [[0.1, 0.2, 0.3]]},
+                    {
+                        "model": embedding_model,
+                        "embeddings": [
+                            embedding_values
+                            if embedding_values is not None
+                            else [0.1, 0.2, 0.3]
+                        ],
+                    },
                 )
                 return
             if pending is None:
