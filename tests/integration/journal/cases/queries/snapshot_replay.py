@@ -1,5 +1,6 @@
 """Check a real benchmark inventory on a separately restored Mem0 copy."""
 
+import argparse
 import json
 import os
 import sys
@@ -7,10 +8,12 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
 
 from fixtures.selected_checks import spec
 from fixtures.snapshots import import_snapshot
 from httpx import ReadTimeout
+from journal_evidence import journal_reader, save_journal
 from memscope import MemScope
 from qdrant_client.models import ExtendedPointId
 from replay.application import ReferenceTarget
@@ -19,6 +22,7 @@ from replay.model.answer import open_model
 from replay.protocol import parse_request
 from suite.snapshots.paired import WorkloadBinding, capture_pair, restore_pair
 from transport.http import (
+    BASE_URL,
     EXECUTION_SOURCE,
     READ_TOKEN,
     SOURCE_ID,
@@ -28,6 +32,8 @@ from transport.http import (
 from transport.sdk import sdk_configuration
 
 from benchmarks.application import requests
+from benchmarks.evaluators.journal import save_private
+from benchmarks.evaluators.review import persist_review
 from benchmarks.inputs.prepared import read_workload
 from cases.queries.checks import identity
 from cases.queries.snapshot_checks import approve, register_check
@@ -56,26 +62,49 @@ def read_inventory(store: Memory, scope: str) -> dict[str, str]:
             return dict(sorted(records.items()))
 
 
-def task_entry(trace: dict[str, object]) -> WireObject:
-    """Return the actual committed task entry from this small isolated replay."""
-    page: WireObject = request(
-        "events?include_runs=true&limit=100", token=READ_TOKEN
+def task_entry(run: WireObject) -> WireObject:
+    """Resolve the exact start from the observed run regardless of its page position."""
+    event_id = run["start"]["event_id"]
+    entry: WireObject = request(
+        f"events/{EXECUTION_SOURCE}/{event_id}", token=READ_TOKEN
     )
-    entries: list[WireObject] = [
-        row
-        for row in page["events"]
-        if row["source_id"] == EXECUTION_SOURCE
-        and row["observation"].get("run_id") == trace["run_id"]
-        and row["observation"]["payload"]["kind"] == "task_started"
-    ]
-    (entry,) = entries
+    assert entry["observation"]["run_id"] == run["run_id"]
+    assert entry["observation"]["payload"]["kind"] == "task_started"
     return entry
 
 
 def main() -> None:
     """Freeze the full native state and verify the exact submitted rule operands."""
-    workload_path, reference_path, report = map(Path, sys.argv[1:])
-    reference = json.loads(reference_path.read_text(encoding="utf-8"))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("workload", type=Path)
+    parser.add_argument("reference", type=Path)
+    parser.add_argument("report", type=Path)
+    parser.add_argument(
+        "--journal", type=Path, help="Retain the actual replay's Journal."
+    )
+    parser.add_argument(
+        "--review",
+        type=Path,
+        help="Keep the Journal open for a review on stdin and save its receipt.",
+    )
+    args = parser.parse_args()
+    workload_path, reference_path, report = (
+        args.workload,
+        args.reference,
+        args.report,
+    )
+    outputs = [
+        path for path in (report, args.journal, args.review) if path is not None
+    ]
+    if len(set(outputs)) != len(outputs) or any(
+        not path.is_absolute() or path.exists() or not path.parent.is_dir()
+        for path in outputs
+    ):
+        parser.error(
+            "Outputs must be distinct, new absolute paths in existing directories"
+        )
+    reference_bytes = reference_path.read_bytes()
+    reference = json.loads(reference_bytes)
     assert (
         isinstance(reference, list)
         and reference
@@ -145,10 +174,10 @@ def main() -> None:
             source and source.delivery == "drained"
             for source in completion.values()
         )
-        entry = task_entry(trace)
-        run = request(
+        run: WireObject = request(
             f"runs/{EXECUTION_SOURCE}/{trace['run_id']}", token=READ_TOKEN
         )
+        entry = task_entry(run)
         assert run["result"]["outcome"] in ("completed", "failed")
         members = [
             {"event_id": identity(), "native_id": key, "text": text}
@@ -193,22 +222,62 @@ def main() -> None:
             predicate["actual"] == list(records.values())
             and predicate["evidence"] == reference
         )
-        with report.open("x", encoding="utf-8") as output:
-            json.dump(
-                {
-                    "records": len(records),
-                    "subject": pending["subject"],
-                    "through": entry["position"],
-                    "predicate": predicate,
-                    "status": "pending_independent_review",
-                    "task_outcome": run["result"]["outcome"],
-                },
-                output,
-                indent=2,
+        if args.journal is not None:
+            journal_port = urlsplit(BASE_URL).port
+            assert journal_port is not None
+            exported = save_journal(
+                journal_reader(journal_port, READ_TOKEN),
+                SOURCE_ID,
+                EXECUTION_SOURCE,
+                run["run_id"],
+                args.journal,
             )
-        print(
-            f"Real restored Mem0 check matched all {len(records)} native records to the approved task-entry snapshot."
+            assert exported is not None
+            assert (
+                exported["run_id"],
+                exported["start"],
+                exported["result"],
+            ) == (
+                run["run_id"],
+                run["start"],
+                run["result"],
+            )
+        save_private(
+            report,
+            {
+                "records": len(records),
+                "members": members,
+                "subject": pending["subject"],
+                "through": entry["position"],
+                "predicate": predicate,
+                "registration": registration,
+                "pending": pending,
+                "workload_sha256": binding.history_sha256,
+                "reference_sha256": sha256(reference_bytes).hexdigest(),
+                "status": "pending_independent_review",
+                "task_outcome": run["result"]["outcome"],
+            },
         )
+        print(
+            f"Real restored Mem0 check matched all {len(records)} native records to the approved task-entry snapshot.",
+            flush=True,
+        )
+        if args.review is not None:
+            print(
+                "Read the private predicate and submit one independent review as JSON.",
+                flush=True,
+            )
+            persist_review(
+                Path(os.environ["MEMSCOPE_CLI"]),
+                registration,
+                pending,
+                args.review,
+                sys.stdin.buffer,
+            )
+            print(
+                "The reviewed result was stored and read back from the Journal.",
+                flush=True,
+            )
 
 
 if __name__ == "__main__":
