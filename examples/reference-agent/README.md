@@ -31,7 +31,7 @@ uv run --no-project --no-env-file python -m benchmarks.run \
   --manifest benchmarks/manifests/dev-halumem.json
 ```
 
-The launcher uses loopback ports 5700 for MemScope, 55432 for PostgreSQL, and 56333 for Qdrant. Copy `.env.example` to `.env` to change these ports or set `OLLAMA_URL` to another local HTTP origin. Each replay creates a separate database with its own pair of evidence sources.
+The launcher uses loopback ports 5700 for MemScope, 55432 for PostgreSQL, and 56333 for Qdrant. Copy `.env.example` to `.env` to change these ports or set `OLLAMA_URL` to another local HTTP origin. Each replay creates a separate database with its own pair of evidence sources. The Journal must bind its configured port and verify both registered sources before the Target starts. If the port is occupied, choose a free `MEMSCOPE_PORT` for this replay.
 
 By default, the launcher generates a fresh PostgreSQL password, separate ingest tokens for the Backend Adapter and Execution Hook, and a workbench read token. Compose mounts the temporary password file in PostgreSQL. The Target receives only the two ingest tokens. Use the read token printed by the launcher to open the workbench. [Source grants](../../docs/journal-contract.md#register-capture-sources)
 

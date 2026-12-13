@@ -159,6 +159,19 @@ wait_http() {
         --retry-connrefused --retry-delay 1 --max-time 2 "$1" >/dev/null
 }
 
+wait_for_journal_listener() {
+    # The new Journal logs this after binding its own socket.
+    local attempt
+    for ((attempt = 0; attempt < 150; attempt++)); do
+        kill -0 "$server_pid" 2>/dev/null || return 1
+        if grep -Fqx "MemScope listening on $journal_url" "$scratch/server.log"; then
+            return 0
+        fi
+        sleep 0.1
+    done
+    return 1
+}
+
 wait_http "http://$qdrant_address/readyz"
 (
     cd "$scratch"
@@ -166,10 +179,13 @@ wait_http "http://$qdrant_address/readyz"
         --listen "$listen" --web-dir "$web_dir"
 ) >"$scratch/server.log" 2>&1 &
 server_pid=$!
-if ! wait_http "$journal_url/v1/health" || ! kill -0 "$server_pid" 2>/dev/null; then
+if ! wait_for_journal_listener; then
+    printf 'Replay Journal did not bind to %s. Set MEMSCOPE_PORT to a free port if needed.\n' "$listen" >&2
     cat "$scratch/server.log" >&2
     exit 1
 fi
+uv run --no-project --no-env-file python examples/reference-agent/tools/check_journal.py \
+    "$capture_file" --port "$port"
 if [[ -n "$check_output" ]]; then
     uv run --no-project --no-env-file python -m benchmarks.evaluators.planned_task \
         --memscope "$build_target_dir/debug/memscope" freeze \
