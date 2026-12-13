@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import shutil
 import sys
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -19,12 +20,15 @@ from replay.application import ReferenceTarget
 from replay.memory.store import open_store
 from replay.model.answer import open_model
 from replay.protocol import parse_request
-from suite.snapshots.paired import WorkloadBinding, capture_pair, restore_pair
+from suite.snapshots.paired import (
+    PairedSnapshot,
+    WorkloadBinding,
+    capture_pair,
+    restore_pair,
+)
 from suite.snapshots.replacement import (
     bodies,
-    points_digest,
     read_points,
-    replace_content,
 )
 from transport.http import (
     BASE_URL,
@@ -39,9 +43,10 @@ from transport.sdk import sdk_configuration
 from benchmarks.application import requests
 from benchmarks.evaluators.journal import save_private
 from benchmarks.evaluators.review import persist_review
+from benchmarks.inputs.json_fields import items, record
 from benchmarks.inputs.prepared import read_workload
 from cases.queries.checks import identity
-from cases.queries.comparison import Comparison
+from cases.queries.comparison import Comparison, verify_models
 from cases.queries.snapshot_checks import approve, register_check
 
 
@@ -74,11 +79,20 @@ def main() -> None:
         "--comparison", type=Path, help="Use an approved local comparison plan."
     )
     parser.add_argument("--arm", choices=("control", "treatment"))
+    parser.add_argument(
+        "--retain-snapshot",
+        type=Path,
+        help="Retain the exact native task-entry artifact.",
+    )
     args = parser.parse_args()
     if bool(args.comparison) != bool(args.arm) or (
         args.arm and not args.journal
     ):
         parser.error("A comparison requires --comparison, --arm and --journal")
+    if args.comparison and args.retain_snapshot:
+        parser.error(
+            "Retain the baseline when capturing it, before the comparison"
+        )
     comparison_evidence: dict[str, object] | None = None
     workload_path, reference_path, report = (
         args.workload,
@@ -86,7 +100,9 @@ def main() -> None:
         args.report,
     )
     outputs = [
-        path for path in (report, args.journal, args.review) if path is not None
+        path
+        for path in (report, args.journal, args.review, args.retain_snapshot)
+        if path is not None
     ]
     if len(set(outputs)) != len(outputs) or any(
         not path.is_absolute() or path.exists() or not path.parent.is_dir()
@@ -129,6 +145,7 @@ def main() -> None:
             if args.comparison is not None
             else None
         )
+        provider = verify_models(ollama, directory)
         ingested = {}
         with sdk_configuration(directory):
             if comparison is None:
@@ -188,27 +205,15 @@ def main() -> None:
                     )
                     after = before
                     if comparison is not None:
-                        comparison.replacement.expected_after(bodies(before))
-                        if args.arm == "treatment":
-                            after = replace_content(
-                                restored,
-                                history.history_id,
-                                before,
-                                comparison.replacement,
-                            )
-                        # Seal this arm's actual task-entry state, never write to
-                        # the approved source artifact or reuse it as the after-state.
-                        capture_pair(
-                            restored, bundle, binding, port, ollama_url=ollama
+                        after, comparison_evidence = comparison.prepare_arm(
+                            args.arm,
+                            restored,
+                            binding,
+                            before,
+                            bundle,
+                            port,
+                            ollama,
                         )
-                        comparison_evidence = {
-                            "arm": args.arm,
-                            "plan_sha256": comparison.digest,
-                            "baseline_sha256": artifact.sha256,
-                            "previous_points_sha256": points_digest(before),
-                            "task_entry_points_sha256": points_digest(after),
-                            "changed_records": int(args.arm == "treatment"),
-                        }
                     records = bodies(after)
                     captured_at = datetime.now(UTC).isoformat()
                     assert records
@@ -234,6 +239,16 @@ def main() -> None:
             source and source.delivery == "drained"
             for source in (*ingested.values(), *completed.values())
         )
+        if comparison is not None and any(
+            source is None
+            or source.known_lost
+            or source.unconfirmed
+            or source.unsettled
+            for source in completed.values()
+        ):
+            raise ValueError(
+                "The comparison has unsettled or missing captured evidence"
+            )
         run: WireObject = request(
             f"runs/{EXECUTION_SOURCE}/{trace['run_id']}", token=READ_TOKEN
         )
@@ -244,6 +259,12 @@ def main() -> None:
             {"event_id": identity(), "native_id": key, "text": text}
             for key, text in records.items()
         ]
+        task_entry_digest = sha256(
+            (bundle / "manifest.json").read_bytes()
+        ).hexdigest()
+        if args.retain_snapshot is not None:
+            retained = shutil.copytree(bundle, args.retain_snapshot)
+            PairedSnapshot(retained, task_entry_digest).verified_manifest()
         receipt = import_snapshot(
             bundle,
             {
@@ -305,27 +326,18 @@ def main() -> None:
             )
         if comparison_evidence is not None:
             assert comparison is not None and args.journal is not None
-            assert artifact.verified_manifest()
-            events = json.loads(args.journal.read_text(encoding="utf-8"))[
-                "events"
-            ]
-            mutations = [
-                event
-                for event in events
-                if event["observation"]["payload"]["kind"] == "mutation"
-            ]
-            if args.arm == "treatment":
-                (mutation,) = mutations
-                observed = mutation["observation"]
-                payload = observed["payload"]
-                assert payload["native_id"] == comparison.replacement.native_id
-                assert payload["text"] == comparison.replacement.content
-                assert payload["change"] == "write" and observed["operation_id"]
-                assert mutation["source_id"] == SOURCE_ID
-                assert int(mutation["position"]) < int(entry["position"])
-                comparison_evidence["mutation_event_id"] = observed["event_id"]
-            else:
-                assert not mutations
+            artifact.verified_manifest()
+            events = items(
+                record(json.loads(args.journal.read_text(encoding="utf-8")))[
+                    "events"
+                ]
+            )
+            mutation = comparison.mutation_reference(
+                events, args.arm, SOURCE_ID
+            )
+            if mutation is not None:
+                comparison_evidence["mutation_event_id"] = mutation
+            comparison_evidence["provider"] = provider
         save_private(
             report,
             {
@@ -336,6 +348,8 @@ def main() -> None:
                 "predicate": predicate,
                 "registration": registration,
                 "pending": pending,
+                "baseline_sha256": artifact.sha256,
+                "task_entry_artifact_sha256": task_entry_digest,
                 "workload_sha256": binding.history_sha256,
                 "reference_sha256": sha256(reference_bytes).hexdigest(),
                 "status": "pending_independent_review",

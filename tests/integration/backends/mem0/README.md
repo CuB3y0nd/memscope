@@ -51,15 +51,15 @@ Pass `--journal JOURNAL_PATH` to retain observed writes, retrieval, model inputs
 
 ## Compare one native content replacement
 
-Use two disposable runs from the same retained primary-only Mem0 baseline. The local maintainer freezes a private JSON comparison plan before either run. Its fields are:
+Use two disposable runs from the same retained dense-only Mem0 baseline. To prepare it, run the snapshot verification procedure once without a comparison plan and pass `--retain-snapshot PATH`. Keep the read-only files with the original check and use its `baseline_sha256` in the comparison plan. The local maintainer freezes a private JSON comparison plan before either run. Its fields are:
 
 - `baseline` and `baseline_sha256` identify the retained directory and its previously verified manifest.
 - `workload_sha256` and `reference_sha256` come from the reviewed original state report.
 - `replacement` contains the exact `native_id`, its approved `previous` text, and the full new `content`. Derive the replacement from independent source evidence and keep it outside the application input.
 
-Run the snapshot verification procedure twice with the same prepared input, reference, and plan. Add `--comparison PLAN --arm control` on the first run and `--comparison PLAN --arm treatment` on the second. Give each arm its own new report, `--journal`, and `--review` paths. Review the evidence and submit each decision while its disposable Journal is alive.
+Run the snapshot verification procedure twice with the same prepared input, reference, and plan. Add `--comparison PLAN --arm control` on the first run and `--comparison PLAN --arm treatment` on the second. Give each arm its own new report, `--journal`, `--review`, and `--retain-snapshot` paths. Review the evidence and submit each decision while its disposable Journal is alive.
 
-Both arms verify the frozen workload, native profile, and baseline file identities. Compare the reported plan, baseline, and previous-point digests across arms and require distinct observed runs and native scopes. The treatment verifies the exact previous text in the restored scope, runs one Mem0 update, keeps the other points unchanged, and checks its SQLite history. Both arms seal their own task-entry artifacts and record the ordinary task. The treatment must show one actual mutation before task entry. The control must show none. Evaluate state, task behavior, and any uncovered effects separately. This procedure qualifies the native path for a development comparison using a single writer. It grants no application authority and covers no separate entity index.
+Both arms verify the frozen workload, native profile, and baseline file identities. Compare the reported plan, baseline, and previous-point digests across arms and require distinct observed runs and native scopes. The treatment verifies the exact previous text in the restored scope, runs one Mem0 update, keeps the other points unchanged, and checks its SQLite history. Both arms seal their own task-entry artifacts and record the ordinary task. The treatment must show one actual mutation. The native update and the verified task-entry snapshot are obtained before dispatch. Journal receipt order can differ across sources. The control must show none. Evaluate state, task behavior, and any uncovered effects separately. This procedure qualifies the native path for a development comparison using a single writer. It grants no application authority and covers no materialized sparse index or separate entity index.
 
 ## Check native baseline restoration
 
