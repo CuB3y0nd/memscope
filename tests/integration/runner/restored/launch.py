@@ -12,7 +12,7 @@ from uuid import uuid4
 from runner.gateway import MODEL_SOCKET, ModelCapability
 from runner.restored.capture_socket import CAPTURE_SOCKET
 from runner.restored.checkpoint import read_checkpoint
-from runner.restored.responses import correlate
+from runner.restored.responses import correlate, split_capture_completion
 from runner.worker import (
     CONTAINER_ID,
     DOCKER_TIMEOUT,
@@ -27,7 +27,12 @@ from runner.worker import (
 _ATTEMPT_TIMEOUT = 55
 _LIVE_ATTEMPT_TIMEOUT = 75
 _QUALIFICATION = Path(__file__).parent.resolve()
-_GUEST_FILES = ("provider_entry.py", "capture_socket.py", "checkpoint.py")
+_GUEST_FILES = (
+    "provider_entry.py",
+    "capture_socket.py",
+    "checkpoint.py",
+    "responses.py",
+)
 
 
 @dataclass(frozen=True)
@@ -51,6 +56,14 @@ class RestoredResult:
     result: dict[str, object]
 
 
+@dataclass(frozen=True)
+class RestoredWorkload:
+    """The ordinary application replies and separate finite SDK claims."""
+
+    results: tuple[RestoredResult, ...]
+    capture_completion: dict[str, object]
+
+
 def run_restored(
     image: str,
     vector_container: str,
@@ -61,7 +74,7 @@ def run_restored(
     canary: Path,
     *,
     capabilities: RestoredCapabilities | None = None,
-) -> tuple[RestoredResult, ...]:
+) -> RestoredWorkload:
     """Dispatch a finite ordered test workload once on an independent copy.
 
     Only the restored Qdrant's isolated network namespace, the attempt's
@@ -226,12 +239,16 @@ def run_restored(
                 else _ATTEMPT_TIMEOUT,
                 check=True,
             ).stdout
-        return tuple(
+        completion: dict[str, object] = {}
+        if capabilities is not None:
+            reply, completion = split_capture_completion(reply)
+        results = tuple(
             RestoredResult(request_id, reply)
             for request_id, reply in zip(
                 request_ids, correlate(reply, request_ids), strict=True
             )
         )
+        return RestoredWorkload(results, completion)
     finally:
         if capabilities is not None:
             capabilities.model.interrupt()

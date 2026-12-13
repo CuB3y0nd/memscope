@@ -2,6 +2,7 @@
 
 mod reconciliation;
 
+pub(crate) use reconciliation::reconcile_stream;
 pub use reconciliation::{CaptureCompletion, CaptureReconciliation};
 
 use memscope_protocol::{CaptureCoverage, CaptureCoverageQuery, CaptureCoverageStatus};

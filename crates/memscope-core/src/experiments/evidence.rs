@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{
     ArmPlan, ArmVerification, BindArm, CheckEvidence, CheckPlan, ExperimentError, ExperimentPlan,
-    JournalAdmission,
+    JournalAdmission, delivery,
 };
 use crate::checks::{approved_reference, correlated_start};
 
@@ -239,6 +239,7 @@ pub(super) async fn bind(
         "the attempt lacks one correlated task start",
     ))?;
     if !(start.position < snapshot_position && start.position < terminal_position)
+        || terminal_position > through.get()
         || anchor.event_id != start.event_id
         || snapshot["through"].as_str() != Some(start.position.to_string().as_str())
         || terminal["payload"]["kind"] != "task_result"
@@ -250,6 +251,8 @@ pub(super) async fn bind(
         ));
     }
     Ok(ArmVerification {
+        capture: delivery::reconcile(tx, admitted, through, run_id, &binding.capture_completion)
+            .await?,
         run_id: run_id.to_owned(),
         state,
         behavior,

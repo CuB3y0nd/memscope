@@ -164,6 +164,10 @@ def _execute(
                 before_tasks=before_tasks,
                 request_id=request_id,
             )
+            save_private(
+                output.with_name("capture-completion.json"),
+                captured.capture_completion,
+            )
     except (
         RuntimeError,
         OSError,
@@ -393,7 +397,7 @@ def _execute_arms(
                     normal_reference,
                 ),
             }
-    attempts = []
+    attempts: dict[str, CapturedRun] = {}
     reviews = []
     with TemporaryDirectory(prefix="native-verification-") as temporary:
         scratch = Path(temporary)
@@ -469,8 +473,8 @@ def _execute_arms(
                         },
                     )
                     reviews.append(Review(arm, slot, registration, pending))
-            attempts.append(captured)
-        left, right = attempts
+            attempts[arm.name] = captured
+        left, right = attempts["control"], attempts["treatment"]
         if (
             left.request_id == right.request_id
             or left.run_id == right.run_id
@@ -489,7 +493,16 @@ def _execute_arms(
             slots = verified[review.arm.name]
             slots[f"{review.slot}_check_id"] = result["check_id"]
             if len(slots) == 2:
-                owner.call("bind", {"arm": review.arm.name, **slots})
+                owner.call(
+                    "bind",
+                    {
+                        "arm": review.arm.name,
+                        "capture_completion": attempts[
+                            review.arm.name
+                        ].capture_completion,
+                        **slots,
+                    },
+                )
 
 
 def main() -> int:

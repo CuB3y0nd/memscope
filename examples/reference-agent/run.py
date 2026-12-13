@@ -25,6 +25,11 @@ def main() -> int:
         "--trace-output", type=Path, help="Save the final task's private trace."
     )
     parser.add_argument(
+        "--capture-completion-output",
+        type=Path,
+        help="Save the finite SDK completion report for the owning launcher.",
+    )
+    parser.add_argument(
         "--native-dates",
         action="store_true",
         help="Use unmodified Mem0 date behavior for a separate control.",
@@ -56,8 +61,14 @@ def main() -> int:
     args = parser.parse_args()
     if (args.history_db is None) != (args.collection is None):
         parser.error("--history-db and --collection require each other")
-    if args.trace_output is not None and args.trace_output.exists():
-        parser.error("--trace-output must name a new file")
+    for path in (args.trace_output, args.capture_completion_output):
+        if path is not None and path.exists():
+            parser.error("Each output must name a new file")
+    if (
+        args.trace_output is not None
+        and args.trace_output == args.capture_completion_output
+    ):
+        parser.error("The trace and capture completion need distinct paths")
     try:
         bash = (
             Bash.connect(args.sandbox_socket) if args.sandbox_socket else None
@@ -109,6 +120,12 @@ def main() -> int:
     finally:
         with redirect_stdout(sys.stderr):
             completion = sdk.finish()
+        reports: dict[str, object] = {
+            source: asdict(report) if report is not None else None
+            for source, report in completion.items()
+        }
+        if args.capture_completion_output is not None:
+            _save_private_json(args.capture_completion_output, reports)
         if (
             args.trace_output is not None
             and target is not None
@@ -119,18 +136,15 @@ def main() -> int:
                 report is not None and report.delivery == "drained"
                 for report in completion.values()
             )
-            trace["capture_completion"] = {
-                source: asdict(report) if report is not None else None
-                for source, report in completion.items()
-            }
-            _save_trace(args.trace_output, trace)
+            trace["capture_completion"] = reports
+            _save_private_json(args.trace_output, trace)
 
 
-def _save_trace(path: Path, trace: dict[str, object]) -> None:
-    """Save the owner's private trace without altering an existing file."""
+def _save_private_json(path: Path, content: dict[str, object]) -> None:
+    """Save evidence for the owner without altering an existing file."""
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as output:
-        json.dump(trace, output, ensure_ascii=False, indent=2)
+        json.dump(content, output, ensure_ascii=False, indent=2)
         output.write("\n")
 
 

@@ -1,6 +1,8 @@
 //! Compare a caller's finite producer claim with committed delivery evidence.
 
 use memscope_protocol::{JournalPosition, ProducerSequence};
+use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 
 use super::valid_stream_id;
 use crate::{Error, Journal};
@@ -26,7 +28,7 @@ pub struct CaptureCompletion<'a> {
 ///
 /// These results describe numbered observations and reported gaps at one
 /// Journal cut. They do not assess attached content or native coverage.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CaptureReconciliation {
     /// Number of committed numbered observations in the claimed prefix.
     pub observed: u64,
@@ -62,17 +64,26 @@ impl Journal {
             return Err(Error::InvalidEvidenceRequest);
         }
 
-        let through = through.get();
-        if through > self.capture_source_position(completion.source_id).await? {
+        if through.get() > self.capture_source_position(completion.source_id).await? {
             return Err(Error::InvalidEvidenceRequest);
         }
+        let mut connection = self.pool.acquire().await?;
+        reconcile_stream(&mut connection, through, completion).await
+    }
+}
 
-        // A bound below zero gives an empty prefix. All checks use the same
-        // immutable cut and target the selected indexed stream.
-        let end = completion
-            .last_allocated_sequence
-            .map_or(-1, ProducerSequence::get);
-        let (observed, lost, uncertain, beyond): (i64, bool, bool, bool) = sqlx::query_as(
+/// Reconcile a scoped stream at a validated cut using the caller's read snapshot.
+pub(crate) async fn reconcile_stream(
+    connection: &mut PgConnection,
+    through: JournalPosition,
+    completion: CaptureCompletion<'_>,
+) -> Result<CaptureReconciliation, Error> {
+    // A bound below zero gives an empty prefix. All checks use the same
+    // immutable cut and target the selected indexed stream.
+    let end = completion
+        .last_allocated_sequence
+        .map_or(-1, ProducerSequence::get);
+    let (observed, lost, uncertain, beyond): (i64, bool, bool, bool) = sqlx::query_as(
             "WITH observations AS (
                  SELECT count(*) AS observed
                  FROM journal_events
@@ -96,24 +107,23 @@ impl Journal {
         .bind(completion.source_id)
         .bind(completion.producer_id)
         .bind(completion.producer_epoch)
-        .bind(through)
+        .bind(through.get())
         .bind(end)
-        .fetch_one(&self.pool)
+        .fetch_one(connection)
         .await?;
 
-        let observed = u64::try_from(observed).map_err(|_| Error::InvalidEvidenceRequest)?;
-        // The maximum supported sequence is i64::MAX. Its prefix contains one
-        // more than i64::MAX slots, so count missing positions without a signed sum.
-        let slots = u64::try_from(end).map_or(0, |end| end + 1);
-        let missing = slots
-            .checked_sub(observed)
-            .ok_or(Error::InvalidEvidenceRequest)?;
-        Ok(CaptureReconciliation {
-            observed,
-            missing,
-            definite_loss_reported: lost,
-            unconfirmed_acknowledgement_reported: uncertain,
-            beyond_end: beyond,
-        })
-    }
+    let observed = u64::try_from(observed).map_err(|_| Error::InvalidEvidenceRequest)?;
+    // The maximum supported sequence is i64::MAX. Its prefix contains one
+    // more than i64::MAX slots, so count missing positions without a signed sum.
+    let slots = u64::try_from(end).map_or(0, |end| end + 1);
+    let missing = slots
+        .checked_sub(observed)
+        .ok_or(Error::InvalidEvidenceRequest)?;
+    Ok(CaptureReconciliation {
+        observed,
+        missing,
+        definite_loss_reported: lost,
+        unconfirmed_acknowledgement_reported: uncertain,
+        beyond_end: beyond,
+    })
 }

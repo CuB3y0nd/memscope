@@ -133,8 +133,10 @@ treatment behavior. Each line uses that check's exact `request_sha256` and
 [snapshot procedure](../tests/integration/backends/mem0/README.md).
 The owner persists and reads back each decision. `verification.json` records
 the plan digest, expected and actual outcomes, and all four check references.
-A missing or undecidable slot leaves this screen inconclusive. A decisive
-mismatch fails it. The command returns a nonzero status for both outcomes. A passing development screen establishes that the control
+A missing or undecidable slot leaves this screen inconclusive. Each arm also
+requires reconciled capture endings from its Backend Adapter and Execution
+Hook. A decisive mismatch fails the screen. The command returns a nonzero
+status for an inconclusive or failed screen. A passing development screen establishes that the control
 reproduced the state violation, treatment met the state rule, and both arms
 met the normal task rule. Ending coverage, formal regression and authorization
 to apply a Patch remain separate gates.
@@ -160,6 +162,18 @@ before-dispatch positions. It binds each arm only after verifying both stored
 checks, including the state anchor tied to the exact start and the terminal
 result from the same run. Core keeps the original plan and bindings immutable.
 Missing or undecidable arms remain inconclusive.
+
+The restored application closes its SDK collectors at shutdown. A private
+supervisor frame carries the two source reports separately from the
+ordinary task responses. The Runner retains each source's claim, and Core
+checks the exact producer, epoch, numbered observations, known gaps, and
+declared attachments at the binding cut. Read each source's `gaps` in the
+arm's `capture` record. An empty list means that source's finite delivery
+was reconciled under this local attempt. A missing report, unsettled
+producer, unexpected stream, missing sequence, or incomplete attachment
+leaves verification inconclusive. The original check decisions remain
+visible for investigation. Formal Worker authorization and broader
+observation coverage still have separate qualification.
 
 Use the control Journal's owner connection to read the retained plan and
 outcomes in another process while that Journal exists.

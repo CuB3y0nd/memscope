@@ -288,7 +288,7 @@ def main() -> None:
                             canary,
                         )
                         assert tuple(
-                            reply.result for reply in observed
+                            reply.result for reply in observed.results
                         ) == tuple(
                             {
                                 "answer": f"{question}\nObserved restored memory: {_TEXT}"

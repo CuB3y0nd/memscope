@@ -3,8 +3,11 @@
 #[path = "experiment/persistence.rs"]
 mod persistence;
 
-use memscope_core::experiments::{ArmVerification, CheckEvidence, VerificationOutcome, verdict};
+use memscope_core::experiments::{
+    ArmVerification, CaptureEnd, CaptureEndGap, CheckEvidence, VerificationOutcome, verdict,
+};
 use memscope_protocol::{CheckOutcome, EventRef, JournalPosition, RuleInputRef};
+use serde_json::json;
 
 fn evidence(outcome: CheckOutcome) -> CheckEvidence {
     CheckEvidence {
@@ -24,11 +27,49 @@ fn evidence(outcome: CheckOutcome) -> CheckEvidence {
 }
 
 fn arm(state: CheckOutcome, behavior: CheckOutcome) -> ArmVerification {
+    let source = |id| {
+        json!({
+            "source_id": id,
+            "report": {
+                "producer_id": "e5abaecf-98a8-40fe-b480-7c922d129666",
+                "producer_epoch": "456e9d8d-d909-4064-aa45-46a88cc25809",
+                "last_allocated_sequence": "0",
+                "earlier_epochs_omitted": false,
+                "known_lost": 0, "unconfirmed": 0, "unsettled": 0, "delivery": "drained",
+            },
+            "reconciliation": {
+                "observed": 1, "missing": 0, "definite_loss_reported": false,
+                "unconfirmed_acknowledgement_reported": false, "beyond_end": false,
+            },
+            "gaps": [],
+        })
+    };
+    let capture: CaptureEnd = serde_json::from_value(json!({
+        "through": "2",
+        "sources": [source("backend"), source("execution")],
+    }))
+    .expect("both recorded sources");
     ArmVerification {
         run_id: "run".into(),
         state: evidence(state),
         behavior: evidence(behavior),
+        capture,
     }
+}
+
+#[test]
+fn a_missing_capture_source_blocks_an_otherwise_passing_experiment() {
+    use CheckOutcome::{Satisfied, Violated};
+    let control = arm(Violated, Satisfied);
+    let mut treatment = arm(Satisfied, Satisfied);
+    treatment.capture.sources[0].report = None;
+    treatment.capture.sources[0].reconciliation = None;
+    treatment.capture.sources[0].gaps = vec![CaptureEndGap::MissingReport];
+    assert_eq!(
+        verdict(Some(&control), Some(&treatment)),
+        VerificationOutcome::Inconclusive
+    );
+    assert_eq!(treatment.state.outcome, Satisfied);
 }
 
 #[test]
