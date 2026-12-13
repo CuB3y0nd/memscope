@@ -94,15 +94,19 @@ print(ollama.geturl().rstrip("/"))
     IFS= read -r port
     IFS= read -r ollama_url
 } <<< "$settings"
-curl --noproxy '*' --fail --silent --show-error --max-time 10 \
-    "$ollama_url/api/tags" >"$scratch/model-tags.json"
+if ! curl --noproxy '*' --fail --silent --show-error --max-time 10 \
+    "$ollama_url/api/tags" >"$scratch/model-tags.json"; then
+    printf 'Ollama model inventory unavailable.\n' >&2
+    exit 1
+fi
 if ! curl --noproxy '*' --fail --silent --show-error --max-time 5 \
     "$ollama_url/api/version" >"$scratch/ollama-version.json"; then
     printf 'Ollama server version unavailable.\n' >&2
     : >"$scratch/ollama-version.json"
 fi
-uv run --no-project --no-env-file python examples/reference-agent/tools/model_preflight.py \
-    "$scratch/model-tags.json" "$scratch/ollama-version.json" >"$scratch/models.json"
+PYTHONPATH="$repository/examples/reference-agent" \
+    uv run --no-project --no-env-file python examples/reference-agent/tools/model_preflight.py \
+        "$scratch/model-tags.json" "$scratch/ollama-version.json" >"$scratch/models.json"
 
 web_dir="$repository/web/dist"
 if [[ -n "$journal_output" ]]; then

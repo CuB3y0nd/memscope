@@ -26,15 +26,28 @@ def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "tools/provision_capture.py",
         "tools/check_sandbox.py",
         "tools/model_preflight.py",
+        "replay/profile.py",
         "memory-profile.json",
     ):
         destination = launcher.parent / relative
         destination.parent.mkdir(exist_ok=True)
         shutil.copy2(ROOT / destination.relative_to(tmp_path), destination)
     (launcher.parent / "model-profile.json").write_text(
-        '{"answer": {"tag": "fixture", "digest": "fixture-digest"},'
-        ' "embedding": {"tag": "vectors", "digest": "vector-digest", '
-        '"dimensions": 1024}}',
+        json.dumps(
+            {
+                "answer": {"tag": "fixture", "digest": "a" * 64, "options": {}},
+                "extraction": {
+                    "tag": "fixture",
+                    "digest": "a" * 64,
+                    "max_tokens": 1024,
+                },
+                "embedding": {
+                    "tag": "vectors",
+                    "digest": "b" * 64,
+                    "dimensions": 1024,
+                },
+            }
+        ),
         encoding="utf-8",
     )
     adapter = (
@@ -96,7 +109,7 @@ esac
                 "models": [
                     {
                         "name": "fixture",
-                        "digest": "fixture-digest",
+                        "digest": "a" * 64,
                         "details": {
                             "quantization_level": "Q4_K_M",
                             "embedding_length": 4096,
@@ -104,7 +117,7 @@ esac
                     },
                     {
                         "name": "vectors",
-                        "digest": "vector-digest",
+                        "digest": "b" * 64,
                         "details": {
                             "quantization_level": "Q8_0",
                             "embedding_length": 1024,
@@ -121,7 +134,9 @@ esac
     */api/version)
         printf '%s\n' '{"version":"0.40.19"}'
         exit "${TEST_VERSION_STATUS:-0}" ;;
-    */api/tags) printf '%s\n' "$TEST_INVENTORY" ;;
+    */api/tags)
+        printf '%s\n' "$TEST_INVENTORY"
+        exit "${TEST_TAGS_STATUS:-0}" ;;
 esac
 """,
     )
@@ -258,6 +273,8 @@ exec "${@:4}"
         ("digest", "digest differs"),
         ("missing", "Local model missing"),
         ("duplicate", "Duplicate model"),
+        ("shape", "Invalid Ollama model inventory"),
+        ("unavailable", "Ollama model inventory unavailable"),
     ],
 )
 def test_replay_rejects_incompatible_inventory_before_start(
@@ -276,6 +293,10 @@ def test_replay_rejects_incompatible_inventory_before_start(
         models[1]["digest"] = "unqualified"
     elif change == "missing":
         models.pop(1)
+    elif change == "shape":
+        models.insert(0, None)
+    elif change == "unavailable":
+        monkeypatch.setenv("TEST_TAGS_STATUS", "28")
     else:
         models.insert(0, {"name": "vectors", "digest": "unqualified"})
     monkeypatch.setenv("TEST_INVENTORY", json.dumps(inventory))
@@ -289,6 +310,7 @@ def test_replay_rejects_incompatible_inventory_before_start(
     )
     assert result.returncode == 1
     assert error in result.stderr
+    assert "Traceback" not in result.stderr
     assert not (tmp_path / "target-started").exists()
     assert not list((tmp_path / "scratch").iterdir())
 
@@ -299,6 +321,7 @@ def test_replay_keeps_unavailable_model_metadata_unknown(
     """Keep verified identities when the server supplies only partial details."""
     inventory = json.loads(os.environ["TEST_INVENTORY"])
     del inventory["models"][1]["details"]
+    inventory["models"][0]["details"]["quantization_level"] = "unknown"
     monkeypatch.setenv("TEST_INVENTORY", json.dumps(inventory))
     monkeypatch.setenv("TEST_VERSION_STATUS", "28")
     monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", "0")
@@ -323,10 +346,10 @@ def test_replay_keeps_unavailable_model_metadata_unknown(
     )
     assert result.returncode == 0, result.stderr
     runtime = json.loads(trace.read_text(encoding="utf-8"))["runtime"]
-    assert runtime["model_digests"]["vectors"] == "vector-digest"
+    assert runtime["model_digests"]["vectors"] == "b" * 64
     assert runtime["ollama_preflight"] == {
         "server_version": None,
-        "quantization": {"fixture": "Q4_K_M", "vectors": None},
+        "quantization": {"fixture": None, "vectors": None},
         "embedding_dimensions": None,
     }
 
@@ -569,8 +592,8 @@ def test_trace_export_preserves_replay_outcome(
                 "sqlite": "fixture-version",
                 "ollama": "0.6.5",
                 "model_digests": {
-                    "fixture": "fixture-digest",
-                    "vectors": "vector-digest",
+                    "fixture": "a" * 64,
+                    "vectors": "b" * 64,
                 },
                 "ollama_preflight": {
                     "server_version": "0.40.19",

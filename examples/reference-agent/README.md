@@ -48,7 +48,7 @@ The run view shows the outcome the Journal received. Verify answer quality again
 
 To retain evidence in the checkout, add `--trace-output TRACE_JSON` and `--evaluation-output EVALUATOR_DIR` with new destinations under `benchmarks/results/`. [Independent review](../../benchmarks/README.md#prepare-a-split-or-run-a-task)
 
-The private trace distinguishes the Ollama Python client (`runtime.ollama`) from the server (`runtime.ollama_preflight.server_version`). Before ingestion, the launcher matches the installed model digests against the pinned profile. Missing, duplicate, or mismatched pinned tags stop the replay. A reported embedding dimension that conflicts with the configured index also stops the replay.
+The private trace distinguishes the Ollama Python client (`runtime.ollama`) from the server (`runtime.ollama_preflight.server_version`). Before ingestion, the launcher matches the installed model digests against the pinned profile. The required inventory call has a 10-second deadline. Unavailable or malformed inventory and missing, duplicate, or mismatched pinned tags stop the replay. A reported embedding dimension that conflicts with the configured index also stops the replay. The optional server version call has a separate five-second deadline.
 
 Use `runtime.model_digests` and `runtime.ollama_preflight.quantization` to compare the pinned tags across runs. `runtime.ollama_preflight.embedding_dimensions` records the embedding model's advertised size. Unavailable metadata is `null`. These fields describe the inventory at preflight. Verifying actual vector lengths or model use requires separate evidence from the operation.
 
