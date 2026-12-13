@@ -8,6 +8,7 @@ readme = false
 
 [dependencies]
 memscope-protocol = { path = "../memscope-protocol", version = "0.0.1" }
+serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"
 thiserror = "2.0"

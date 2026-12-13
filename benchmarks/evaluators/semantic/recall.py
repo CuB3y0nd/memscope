@@ -2,18 +2,34 @@
 
 import argparse
 import json
+import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 from benchmarks.evaluators.coverage import has_capture_gap
 from benchmarks.evaluators.semantic.input import load_claim
+from benchmarks.evaluators.semantic.mspec import (
+    RetrievalSubject,
+    candidate_result,
+    prepare_check,
+)
 from benchmarks.evaluators.semantic.ollama import METHOD_VERSION, OllamaReview
 from benchmarks.evaluators.semantic.review import (
     EvidenceSlot,
     Projection,
-    evaluate_projection,
 )
 from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.preparation.manifest import load_manifest
+
+
+@dataclass(frozen=True)
+class ReplayEvidence:
+    """One checked recall and surrounding observed evidence at its Journal cut."""
+
+    retrieval: RetrievalSubject | None
+    writes: Projection
+    recall: Projection
+    model_memory: Projection
 
 
 def _position(value: object) -> int:
@@ -60,7 +76,7 @@ def _backend_evidence(
     journal: dict[str, object],
     run: dict[str, object],
     rows: tuple[dict[str, object], ...],
-) -> tuple[Projection, Projection]:
+) -> tuple[RetrievalSubject | None, Projection, Projection]:
     """Project prior observed writes and exactly one captured native search."""
     backend = text(trace["backend_source_id"])
     searches = record(run["recalls"])
@@ -76,7 +92,11 @@ def _backend_evidence(
         ):
             recall_rows.append((row, event))
     if len(recall_rows) != 1 or len(projected) != 1 or searches["truncated"]:
-        return Projection("writes", (), False), Projection("recall", (), False)
+        return (
+            None,
+            Projection("writes", (), False),
+            Projection("recall", (), False),
+        )
     raw, event = recall_rows[0]
     summary = projected[0]
     if (
@@ -133,8 +153,10 @@ def _backend_evidence(
             )
     # Prior observed writes are useful witnesses, but do not establish a
     # complete before-state or current native liveness.
-    return Projection("writes", tuple(writes), False), Projection(
-        "recall", recall_slots, complete
+    return (
+        RetrievalSubject(backend, event, complete),
+        Projection("writes", tuple(writes), False),
+        Projection("recall", recall_slots, complete),
     )
 
 
@@ -211,12 +233,12 @@ def _model_memory(
 
 def project_recall(
     trace: dict[str, object], journal: dict[str, object]
-) -> tuple[Projection, ...]:
-    """Build independent bounded semantic input collections from one real export."""
+) -> ReplayEvidence:
+    """Resolve the actual Retrieval subject and its surrounding evidence."""
     run, rows = _bound_events(trace, journal)
-    return (
-        *_backend_evidence(trace, journal, run, rows),
-        _model_memory(trace, journal, run, rows),
+    subject, writes, recall = _backend_evidence(trace, journal, run, rows)
+    return ReplayEvidence(
+        subject, writes, recall, _model_memory(trace, journal, run, rows)
     )
 
 
@@ -225,6 +247,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
     parser.add_argument("journal", type=Path)
+    parser.add_argument(
+        "--spec",
+        type=Path,
+        default=Path("benchmarks/rules/recall-sufficiency.mspec"),
+    )
+    parser.add_argument("--rule", default="recall_sufficiency")
+    parser.add_argument(
+        "--memscope", type=Path, default=Path("target/debug/memscope")
+    )
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--dataset", type=Path, required=True)
     parser.add_argument(
@@ -264,13 +295,28 @@ def main() -> None:
             raise ValueError("Select an independent local evaluator model")
         if not 1 <= args.port <= 65535:
             raise ValueError("Invalid local evaluator port")
-        provider = OllamaReview(args.model, args.digest, args.port)
-        provider.verify_model()
-        results = [
-            evaluate_projection(claim.text, projection, provider.decide)
-            for projection in project_recall(trace, journal)
-        ]
-        provider.verify_model()
+        observed = project_recall(trace, journal)
+        check = prepare_check(
+            args.memscope,
+            args.spec,
+            args.rule,
+            observed.retrieval,
+            claim.text,
+            tuple(slot.text for slot in observed.recall.slots),
+        )
+        candidate = None
+        if (request := check.request) is not None:
+            provider = OllamaReview(args.model, args.digest, args.port)
+            provider.verify_model()
+            response = provider.decide(
+                request.criterion, request.actual, request.evidence
+            )
+            provider.verify_model()
+            candidate = candidate_result(
+                request,
+                response,
+                tuple(slot.reference() for slot in observed.recall.slots),
+            )
         print(
             json.dumps(
                 {
@@ -286,13 +332,27 @@ def main() -> None:
                         "path": claim.source_pointer,
                     },
                     "through": journal["through"],
-                    "reviews": results,
+                    "check": check.result,
+                    "candidate": candidate,
+                    "observed_evidence": {
+                        projection.kind: {
+                            "complete": projection.complete,
+                            "slots": [
+                                slot.reference() for slot in projection.slots
+                            ],
+                        }
+                        for projection in (
+                            observed.writes,
+                            observed.recall,
+                            observed.model_memory,
+                        )
+                    },
                 },
                 ensure_ascii=False,
                 indent=2,
             )
         )
-    except (KeyError, OSError, ValueError) as error:
+    except (KeyError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"Private semantic review failed: {error}\n")
 
 

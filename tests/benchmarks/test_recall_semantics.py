@@ -1,75 +1,17 @@
-"""Independent semantic review keeps evidence and certainty scoped."""
+"""Verify the independent semantic review's evidence and witness boundaries."""
 
 import pytest
 
 from benchmarks.evaluators.semantic.recall import project_recall
-from benchmarks.evaluators.semantic.review import (
-    EvidenceSlot,
-    Projection,
-    evaluate_projection,
-)
+from benchmarks.evaluators.semantic.review import check_witnesses
 from benchmarks.inputs.json_fields import items, record
 
 
-def test_semantic_support_accepts_a_positive_witness_on_partial_evidence() -> (
-    None
-):
-    """One paraphrased witness can support a claim in a partial collection."""
-    projection = Projection(
-        "writes",
-        (EvidenceSlot("backend", "write", 0, "She leads finance."),),
-        False,
-    )
-    result = evaluate_projection(
-        "She is the head of finance.",
-        projection,
-        lambda _claim, _texts: {"verdict": "supported", "witnesses": [0]},
-    )
-    assert result["outcome"] == "supported"
-    assert result["witnesses"] == [
-        {"source_id": "backend", "event_id": "write", "slot": 0}
-    ]
-
-
-def test_semantic_absence_requires_the_complete_evaluated_collection() -> None:
-    """An independently judged absence is confined to complete input."""
-    evidence = (EvidenceSlot("backend", "recall", 0, "She works in London."),)
-
-    def decide(_claim: str, _texts: tuple[str, ...]) -> object:
-        return {"verdict": "unsupported", "witnesses": []}
-
-    assert (
-        evaluate_projection(
-            "She leads finance.", Projection("recall", evidence, True), decide
-        )["outcome"]
-        == "unsupported"
-    )
-    assert (
-        evaluate_projection(
-            "She leads finance.", Projection("recall", evidence, False), decide
-        )["outcome"]
-        == "inconclusive"
-    )
-
-
-def test_missing_capture_cannot_be_replaced_by_an_empty_model_input() -> None:
-    """No provider call takes place for an unobserved collection."""
-
-    def forbidden(_claim: str, _texts: tuple[str, ...]) -> object:
-        pytest.fail("No missing-slot review should reach the model")
-
-    assert (
-        evaluate_projection(
-            "She leads finance.", Projection("recall", (), False), forbidden
-        )["outcome"]
-        == "inconclusive"
-    )
-    assert (
-        evaluate_projection(
-            "She leads finance.", Projection("recall", (), True), forbidden
-        )["outcome"]
-        == "unsupported"
-    )
+def test_semantic_witnesses_preserve_original_slot_indices() -> None:
+    """A validated model answer identifies only actual supplied evidence."""
+    assert check_witnesses(
+        {"verdict": "supported", "witnesses": [2, 0]}, 3
+    ) == ("supported", [2, 0])
 
 
 @pytest.mark.parametrize("witnesses", [[True], [-1], [1], [0, 0], []])
@@ -77,15 +19,8 @@ def test_provider_cannot_create_evidence_references(
     witnesses: list[object],
 ) -> None:
     """Reject fabricated and boolean positions and support without a witness."""
-    projection = Projection(
-        "recall", (EvidenceSlot("backend", "recall", 0, "Finance head"),), True
-    )
     with pytest.raises(ValueError, match="witness"):
-        evaluate_projection(
-            "She leads finance.",
-            projection,
-            lambda _c, _t: {"verdict": "supported", "witnesses": witnesses},
-        )
+        check_witnesses({"verdict": "supported", "witnesses": witnesses}, 1)
 
 
 def _observed_run() -> tuple[dict[str, object], dict[str, object]]:
@@ -202,7 +137,12 @@ def _observed_run() -> tuple[dict[str, object], dict[str, object]]:
 
 def test_projection_keeps_actual_slots_and_excludes_other_history() -> None:
     """Prior writes, complete native recall and partial model memory stay distinct."""
-    writes, recall, context = project_recall(*_observed_run())
+    observed = project_recall(*_observed_run())
+    writes, recall, context = (
+        observed.writes,
+        observed.recall,
+        observed.model_memory,
+    )
     assert [slot.event_id for slot in writes.slots] == ["allowed-write"]
     assert not writes.complete and recall.complete and not context.complete
     assert [slot.event_id for slot in recall.slots] == ["recall"]
@@ -228,7 +168,7 @@ def test_incomplete_delivery_prevents_complete_context_claim() -> None:
         "complete"
     )
     trace["model_requests"] = [{"context_event_id": "context"}]
-    assert not project_recall(trace, journal)[-1].complete
+    assert not project_recall(trace, journal).model_memory.complete
 
 
 def test_mapping_disagreement_denies_the_context_projection() -> None:

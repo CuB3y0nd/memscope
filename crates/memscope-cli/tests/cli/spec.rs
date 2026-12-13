@@ -109,3 +109,72 @@ fn check_and_format_enforce_the_same_utf8_byte_limit_without_truncating_files() 
     }
     fs::remove_dir_all(&dir).expect("cleanup");
 }
+
+#[test]
+fn a_recall_rule_selects_its_semantic_request_from_the_observed_slots() {
+    let directory = source_directory();
+    let rule = directory.join("recall.mspec");
+    let fixture = directory.join("observed.json");
+    fs::write(
+        &rule,
+        include_str!("../../../../benchmarks/rules/recall-sufficiency.mspec"),
+    )
+    .expect("write rule source");
+    fs::write(
+        &fixture,
+        serde_json::json!({
+            "rule": "recall_sufficiency",
+            "subject": {
+                "source_id": "observed-backend",
+                "complete": true,
+                "observation": {
+                    "event_id": "3f827d70-cb2d-4edb-a1c0-48054256b1c1",
+                    "payload": {
+                        "kind": "retrieval",
+                        "query": "Where is the asset?",
+                        "hits": [{
+                            "native_id": "asset-location",
+                            "text": "The asset is behind the east door.",
+                            "mutation_event_id": null
+                        }]
+                    }
+                }
+            },
+            "input": {
+                "parameter": "required",
+                "complete": true,
+                "texts": ["The asset is on the east side."]
+            },
+            "expected": "inconclusive"
+        })
+        .to_string(),
+    )
+    .expect("write frozen fixture");
+    let output = invoke(&[
+        "spec",
+        "test",
+        rule.to_str().expect("source path"),
+        "--fixtures",
+        fixture.to_str().expect("fixture path"),
+    ]);
+    fs::remove_dir_all(&directory).expect("remove fixture");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let result: serde_json::Value = serde_json::from_slice(&output.stdout).expect("evaluation");
+    assert_eq!(result["outcome"], "inconclusive");
+    assert_eq!(
+        result["semantic_requests"][0]["actual"][0],
+        "The asset is behind the east door."
+    );
+    assert_eq!(
+        result["semantic_requests"][0]["evidence"][0],
+        "The asset is on the east side."
+    );
+    assert_eq!(
+        result["semantic_requests"][0]["criterion_name"],
+        "recalled_requirement"
+    );
+}

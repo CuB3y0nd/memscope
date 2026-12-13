@@ -1,14 +1,9 @@
-"""Apply a bounded semantic decision to immutable evidence slots."""
+"""Keep semantic candidates scoped to immutable evidence slots."""
 
-import hashlib
-import json
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, TypedDict
 
 from benchmarks.inputs.json_fields import integer, items, record
-
-type SemanticReview = Callable[[str, tuple[str, ...]], object]
 
 
 class SlotRef(TypedDict):
@@ -46,78 +41,26 @@ class Projection:
     complete: bool
 
 
-class ReviewResult(TypedDict):
-    """Method outcome and exact selected input; not a confirmed fault record."""
-
-    projection: str
-    outcome: Literal["supported", "unsupported", "inconclusive"]
-    reason: str
-    complete: bool
-    evidence: list[SlotRef]
-    projection_sha256: str
-    method_verdict: str | None
-    witnesses: list[SlotRef]
-
-
-def evaluate_projection(
-    claim: str, projection: Projection, decide: SemanticReview
-) -> ReviewResult:
-    """Evaluate one fixed claim with ordered actual texts and validate its witnesses.
-
-    Positive support needs a witness. A decision against a partial collection
-    remains inconclusive. A complete empty collection can prove no support
-    without a model call. Invalid classifier results raise ValueError.
-    """
-    slots = projection.slots
-    references = [slot.reference() for slot in slots]
-    texts = tuple(slot.text for slot in slots)
-    fingerprint = hashlib.sha256(
-        json.dumps(
-            {"claim": claim, "evidence": references, "texts": texts},
-            ensure_ascii=False,
-            separators=(",", ":"),
-        ).encode("utf-8")
-    ).hexdigest()
-    result: ReviewResult = {
-        "projection": projection.kind,
-        "outcome": "inconclusive",
-        "reason": "evidence_incomplete",
-        "complete": projection.complete,
-        "evidence": references,
-        "projection_sha256": fingerprint,
-        "witnesses": [],
-        "method_verdict": None,
-    }
-    if not slots:
-        if projection.complete:
-            result["outcome"] = "unsupported"
-            result["reason"] = "complete_empty_collection"
-        return result
-
-    response = record(decide(claim, texts))
-    if set(response) != {"verdict", "witnesses"}:
+def check_witnesses(response: object, slots: int) -> tuple[str, list[int]]:
+    """Validate the method's candidate truth and indices into actual input."""
+    decision = record(response)
+    if set(decision) != {"verdict", "witnesses"}:
         raise ValueError("Unexpected semantic response fields")
-    verdict = response["verdict"]
-    if verdict not in ("supported", "unsupported", "inconclusive"):
+    verdict = decision["verdict"]
+    if not isinstance(verdict, str) or verdict not in (
+        "supported",
+        "unsupported",
+        "inconclusive",
+    ):
         raise ValueError("Invalid semantic verdict")
     try:
-        positions = list(map(integer, items(response["witnesses"])))
+        positions = list(map(integer, items(decision["witnesses"])))
     except ValueError as error:
         raise ValueError("Invalid witness positions") from error
     if (
         len(set(positions)) != len(positions)
-        or any(not 0 <= position < len(slots) for position in positions)
+        or any(not 0 <= position < slots for position in positions)
         or bool(positions) != (verdict == "supported")
     ):
         raise ValueError("Invalid witness selection for the semantic verdict")
-    result["method_verdict"] = verdict
-    if verdict == "supported":
-        result["outcome"] = "supported"
-        result["reason"] = "model_supported_with_witness"
-        result["witnesses"] = [references[position] for position in positions]
-    elif verdict == "inconclusive":
-        result["reason"] = "model_uncertain"
-    elif projection.complete:
-        result["outcome"] = "unsupported"
-        result["reason"] = "model_found_no_support"
-    return result
+    return verdict, positions

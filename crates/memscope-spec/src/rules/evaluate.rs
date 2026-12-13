@@ -1,12 +1,18 @@
-//! Evaluate typed clauses against immutable task termination evidence.
+//! Evaluate typed clauses over frozen observations and independent judgments.
 
 use memscope_protocol::{CheckOutcome, EventRef, Observation, ObservationEvent, TaskOutcome};
 use thiserror::Error;
 
-use super::{Binary, Collection, CompiledRule, Node, Value};
+use super::semantic::recall_texts;
+use super::{
+    Binary, Collection, CompiledRule, Node, SatisfactionJudgment, SatisfactionRequest, Value,
+};
 
 /// Shared across one local evaluation, including nested projections.
 const MAX_EVALUATION_STEPS: usize = 10_000;
+
+/// Bound the amount of private text copied into pending evaluation requests.
+const MAX_SEMANTIC_BYTES: usize = 64 * 1024;
 
 /// A local decision that explains why evaluation stopped. Node numbers belong
 /// to this particular compiled rule and never grant read access.
@@ -47,16 +53,18 @@ pub struct Evaluation {
     pub sequence_read: bool,
     /// Decisions in evaluation order. A skipped expression has no result.
     pub steps: Vec<EvaluationStep>,
+    /// Complete semantic requests for which no independent judgment was supplied.
+    pub semantic_requests: Vec<SatisfactionRequest>,
 }
 
 /// A mismatch between the observation and the selected rule.
 #[derive(Debug, Error)]
 pub enum EvaluationError {
     /// The observation's variant does not match the declared subject.
-    #[error("the selected observation is not a TaskResult")]
+    #[error("the selected observation does not match the rule subject")]
     SubjectMismatch,
     /// The selected expression requires evidence or an evaluator unavailable locally.
-    #[error("CAPABILITY_GAP: outside the local task outcome evaluator")]
+    #[error("CAPABILITY_GAP: outside the available observation and evidence profile")]
     CapabilityGap,
 }
 
@@ -110,6 +118,46 @@ impl CompiledRule {
         subject: Option<(&str, &Observation)>,
         input: Option<TextSlots<'_>>,
     ) -> Result<Evaluation, EvaluationError> {
+        self.evaluate_observation(subject, input, Profile::TaskResult)
+    }
+
+    /// Run one Retrieval rule against an authorized, frozen observation.
+    ///
+    /// The caller proves the recall collection's coverage separately. Provide
+    /// only judgments admitted for this subject, rule, and independent input.
+    /// A missing subject or incomplete input yields unknown where needed.
+    /// Complete requests without a judgment are returned for independent
+    /// evaluation. This method performs no I/O.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a wrong observation kind and expressions outside the supported
+    /// direct recall projection and semantic predicate.
+    pub fn evaluate_retrieval(
+        &self,
+        subject: Option<(&str, &Observation)>,
+        complete: bool,
+        input: Option<TextSlots<'_>>,
+        judgments: &[SatisfactionJudgment],
+    ) -> Result<Evaluation, EvaluationError> {
+        self.evaluate_observation(
+            subject,
+            input,
+            Profile::Retrieval {
+                complete,
+                judgments,
+            },
+        )
+    }
+
+    /// Evaluate both observation profiles with the same Boolean and clause
+    /// semantics. Missing observations cannot enter an applicability guard.
+    fn evaluate_observation(
+        &self,
+        subject: Option<(&str, &Observation)>,
+        input: Option<TextSlots<'_>>,
+        profile: Profile<'_>,
+    ) -> Result<Evaluation, EvaluationError> {
         let Some((source_id, event)) = subject else {
             return Ok(Evaluation {
                 outcome: CheckOutcome::Inconclusive,
@@ -118,13 +166,19 @@ impl CompiledRule {
                 requirements: Vec::new(),
                 sequence_read: false,
                 steps: Vec::new(),
+                semantic_requests: Vec::new(),
             });
         };
-        if self.subject != "TaskResult" {
-            return Err(EvaluationError::CapabilityGap);
-        }
-        let ObservationEvent::TaskResult { outcome, .. } = event.payload else {
-            return Err(EvaluationError::SubjectMismatch);
+        let outcome = match (self.subject, &event.payload, profile) {
+            ("TaskResult", ObservationEvent::TaskResult { outcome, .. }, Profile::TaskResult) => {
+                Some(*outcome)
+            }
+            ("Retrieval", ObservationEvent::Retrieval { .. }, Profile::Retrieval { .. }) => None,
+            ("TaskResult", _, Profile::TaskResult)
+            | ("Retrieval", _, Profile::Retrieval { .. }) => {
+                return Err(EvaluationError::SubjectMismatch);
+            }
+            _ => return Err(EvaluationError::CapabilityGap),
         };
         let mut result = Evaluation {
             outcome: CheckOutcome::NotApplicable,
@@ -136,8 +190,9 @@ impl CompiledRule {
             requirements: Vec::new(),
             sequence_read: false,
             steps: Vec::new(),
+            semantic_requests: Vec::new(),
         };
-        let mut evaluation = TaskEvaluation {
+        let mut evaluation = RuleEvaluation {
             outcome,
             event,
             input,
@@ -146,11 +201,17 @@ impl CompiledRule {
             remaining: MAX_EVALUATION_STEPS,
             steps: &mut result.steps,
             sequence_read: &mut result.sequence_read,
+            profile,
+            semantic_requests: &mut result.semantic_requests,
+            semantic_bytes: MAX_SEMANTIC_BYTES,
         };
         if let Some(when) = self.when {
             match evaluation.boolean(when)? {
                 Some(true) => {}
-                Some(false) => return Ok(result),
+                Some(false) => {
+                    result.semantic_requests.clear();
+                    return Ok(result);
+                }
                 None => {
                     result.outcome = CheckOutcome::Inconclusive;
                     return Ok(result);
@@ -171,6 +232,9 @@ impl CompiledRule {
                 Some(true) => {}
             }
         }
+        if result.outcome != CheckOutcome::Inconclusive {
+            result.semantic_requests.clear();
+        }
         Ok(result)
     }
 }
@@ -188,9 +252,23 @@ enum Scalar<'a> {
     Text(&'a str),
 }
 
+/// Evidence and externally verified decisions available to this evaluation.
+#[derive(Clone, Copy)]
+enum Profile<'a> {
+    /// Recorded task termination without a semantic resolver.
+    TaskResult,
+    /// One recorded native recall at its authorized boundary.
+    Retrieval {
+        /// Whether the admitted observation contains all returned slots.
+        complete: bool,
+        /// Decisions frozen for this subject and rule revision.
+        judgments: &'a [SatisfactionJudgment],
+    },
+}
+
 /// One bounded evaluation of an immutable subject. Memoized expressions belong
 /// to their lexical scope, so separate slots never reuse a previous decision.
-struct TaskEvaluation<'a, 'trace> {
+struct RuleEvaluation<'a, 'trace> {
     /// Trace of decisive witnesses and skipped work.
     steps: &'trace mut Vec<EvaluationStep>,
     /// Recording an actual field read distinguishes it from a skipped expression.
@@ -198,7 +276,13 @@ struct TaskEvaluation<'a, 'trace> {
     /// The actual task event at the selected boundary.
     event: &'a Observation,
     /// The selected subject's termination.
-    outcome: TaskOutcome,
+    outcome: Option<TaskOutcome>,
+    /// Scope of available data and independent rulings.
+    profile: Profile<'a>,
+    /// Requests for external evaluation, emitted only when demanded.
+    semantic_requests: &'trace mut Vec<SatisfactionRequest>,
+    /// Remaining cumulative budget for materializing private request text.
+    semantic_bytes: usize,
     /// Supplied independent collection, if bound.
     input: Option<TextSlots<'a>>,
     /// Acyclic expressions in dependency order.
@@ -209,7 +293,7 @@ struct TaskEvaluation<'a, 'trace> {
     remaining: usize,
 }
 
-impl<'a> TaskEvaluation<'a, '_> {
+impl<'a> RuleEvaluation<'a, '_> {
     /// Charge the same budget for each newly evaluated expression and each slot.
     fn charge(&mut self) -> bool {
         if self.remaining > 0 {
@@ -241,14 +325,17 @@ impl<'a> TaskEvaluation<'a, '_> {
         if !self.charge() {
             return Ok(Scalar::Unknown);
         }
+        let prior_requests = self.semantic_requests.len();
         let value = match &self.nodes[id].value {
             Value::Boolean(value) => Scalar::Boolean(*value),
             Value::Integer(number) => Scalar::Number(*number),
             Value::Text(text) => Scalar::Text(text),
             Value::Member(member) => Scalar::Text(member),
-            Value::Field(_, path) if path == "TaskResult.payload.outcome" => {
-                Scalar::Text(self.outcome.member_name())
-            }
+            Value::Field(_, path) if path == "TaskResult.payload.outcome" => Scalar::Text(
+                self.outcome
+                    .ok_or(EvaluationError::CapabilityGap)?
+                    .member_name(),
+            ),
             Value::Field(_, path) if path == "TaskResult.sequence" => {
                 *self.sequence_read = true;
                 self.event
@@ -263,6 +350,7 @@ impl<'a> TaskEvaluation<'a, '_> {
                 // The task wire carries JSON, not a verified UTF-8 text object.
                 Scalar::Unknown
             }
+            Value::Call("semantic.satisfies", arguments) => self.satisfaction(arguments)?,
             Value::Not(child) => self
                 .boolean(*child)?
                 .map_or(Scalar::Unknown, |b| Scalar::Boolean(!b)),
@@ -275,8 +363,81 @@ impl<'a> TaskEvaluation<'a, '_> {
             } if *kind != Collection::Map => self.quantify(*kind, *source, *slot, *body)?,
             _ => return Err(EvaluationError::CapabilityGap),
         };
-        self.values[id] = Some(value);
+        if value != Scalar::Unknown {
+            // A decisive expression needs no judgments from paths explored
+            // while establishing it. Unresolved nodes can be demanded again.
+            self.semantic_requests.truncate(prior_requests);
+            self.values[id] = Some(value);
+        }
         Ok(value)
+    }
+
+    /// Bind the actual recall text, independent collection and criterion.
+    /// Expose no further request until all three inputs are available.
+    fn satisfaction(&mut self, arguments: &[usize]) -> Result<Scalar<'a>, EvaluationError> {
+        let Profile::Retrieval {
+            complete,
+            judgments,
+        } = self.profile
+        else {
+            return Err(EvaluationError::CapabilityGap);
+        };
+        let ObservationEvent::Retrieval { hits, .. } = &self.event.payload else {
+            return Err(EvaluationError::SubjectMismatch);
+        };
+        let [actual, evidence, criterion] = *arguments else {
+            return Err(EvaluationError::CapabilityGap);
+        };
+        let hits = recall_texts(self.nodes, actual, hits)?;
+        let (Value::Parameter, Value::Criterion(name, criterion)) =
+            (&self.nodes[evidence].value, &self.nodes[criterion].value)
+        else {
+            return Err(EvaluationError::CapabilityGap);
+        };
+        let Some(input) = self.input.filter(|input| complete && input.complete) else {
+            return Ok(Scalar::Unknown);
+        };
+        let positions = hits.len().saturating_add(input.items.len());
+        let Some(steps) = self.remaining.checked_sub(positions) else {
+            self.steps.push(EvaluationStep::BudgetExhausted);
+            return Ok(Scalar::Unknown);
+        };
+        self.remaining = steps;
+        let Some(evidence) = input.items.iter().copied().collect::<Option<Vec<_>>>() else {
+            return Ok(Scalar::Unknown);
+        };
+        let bytes = hits
+            .iter()
+            .map(|hit| hit.text.len())
+            .chain(evidence.iter().map(|value| value.len()))
+            .chain([name.len(), criterion.len()])
+            .try_fold(0usize, |sum, size| sum.checked_add(size));
+        let Some(remaining) = bytes.and_then(|bytes| self.semantic_bytes.checked_sub(bytes)) else {
+            self.steps.push(EvaluationStep::BudgetExhausted);
+            return Ok(Scalar::Unknown);
+        };
+        self.semantic_bytes = remaining;
+        let request = SatisfactionRequest {
+            criterion_name: name.clone(),
+            criterion: criterion.to_string(),
+            actual: hits.iter().map(|hit| hit.text.clone()).collect(),
+            evidence: evidence.into_iter().map(str::to_owned).collect(),
+        };
+        let mut matching = judgments
+            .iter()
+            .filter(|judgment| judgment.request == request);
+        if let Some(judgment) = matching.next() {
+            let holds = judgment.holds;
+            return Ok(if matching.all(|other| other.holds == holds) {
+                holds.map_or(Scalar::Unknown, Scalar::Boolean)
+            } else {
+                Scalar::Unknown
+            });
+        }
+        if !self.semantic_requests.contains(&request) {
+            self.semantic_requests.push(request);
+        }
+        Ok(Scalar::Unknown)
     }
 
     /// Stop at a decisive operand, even if the earlier operand was unknown.

@@ -1,6 +1,7 @@
 //! Local MemSpec source tools and rule administration.
 
 mod administration;
+pub(super) mod fixtures;
 
 pub(super) use administration::RuleAction;
 
@@ -28,9 +29,7 @@ pub(super) fn check(file: &Path) -> Result<(), Box<dyn Error>> {
     for rule in rules {
         println!("{} on {}", rule.name(), rule.subject());
         if rule.requires_resolver() {
-            println!(
-                "  CAPABILITY_GAP: requires inputs or resolution beyond a standalone task result."
-            );
+            println!("  CAPABILITY_GAP: requires a runtime evidence or evaluation resolver.");
         }
         if let Some(parameter) = rule.parameter() {
             println!("  Input: {parameter}: Collection<String>");

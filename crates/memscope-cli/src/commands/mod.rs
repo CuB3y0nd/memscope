@@ -66,6 +66,15 @@ enum SpecAction {
         #[arg(value_name = "FILE")]
         file: PathBuf,
     },
+    /// Evaluate a standalone rule against one local frozen evidence fixture.
+    Test {
+        /// Standalone MemSpec source.
+        #[arg(value_name = "FILE")]
+        file: PathBuf,
+        /// Local JSON fixture or a dash to read it from stdin.
+        #[arg(long, value_name = "PATH")]
+        fixtures: PathBuf,
+    },
     /// Format canonical MemSpec source in place.
     Fmt {
         /// Report formatting differences without writing files.
@@ -140,6 +149,9 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
         Command::Spec {
             action: SpecAction::Check { file },
         } => spec::check(&file),
+        Command::Spec {
+            action: SpecAction::Test { file, fixtures },
+        } => spec::fixtures::run(&file, &fixtures),
         Command::Spec {
             action: SpecAction::Fmt { check, paths },
         } => spec::format(&paths, check),
