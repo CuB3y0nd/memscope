@@ -9,7 +9,9 @@ use memscope_spec::{EvaluationContext, SemanticJudgment, TextSlots, compile_sour
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{has_source_extension, read_json, read_source};
+use crate::commands::input::read_json;
+
+use super::{has_source_extension, read_source};
 
 /// One selected declaration and the independent data supplied by the operator.
 #[derive(Deserialize)]

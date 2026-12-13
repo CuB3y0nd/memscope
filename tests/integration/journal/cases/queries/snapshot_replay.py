@@ -1,24 +1,37 @@
 """Check a real benchmark inventory on a separately restored Mem0 copy."""
 
+import argparse
 import json
 import os
+import shutil
 import sys
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
 
 from fixtures.selected_checks import spec
 from fixtures.snapshots import import_snapshot
 from httpx import ReadTimeout
+from journal_evidence import journal_reader, save_journal
 from memscope import MemScope
-from qdrant_client.models import ExtendedPointId
 from replay.application import ReferenceTarget
-from replay.memory.store import Memory, open_store
+from replay.memory.store import open_store
 from replay.model.answer import open_model
 from replay.protocol import parse_request
-from suite.snapshots.paired import WorkloadBinding, capture_pair, restore_pair
+from suite.snapshots.paired import (
+    PairedSnapshot,
+    WorkloadBinding,
+    capture_pair,
+    restore_pair,
+)
+from suite.snapshots.replacement import (
+    bodies,
+    read_points,
+)
 from transport.http import (
+    BASE_URL,
     EXECUTION_SOURCE,
     READ_TOKEN,
     SOURCE_ID,
@@ -28,54 +41,74 @@ from transport.http import (
 from transport.sdk import sdk_configuration
 
 from benchmarks.application import requests
+from benchmarks.evaluators.journal import save_private
+from benchmarks.evaluators.review import persist_review
+from benchmarks.inputs.json_fields import items, record
 from benchmarks.inputs.prepared import read_workload
 from cases.queries.checks import identity
+from cases.queries.comparison import Comparison, verify_models
 from cases.queries.snapshot_checks import approve, register_check
 
 
-def read_inventory(store: Memory, scope: str) -> dict[str, str]:
-    """Read every point in the exclusive restored collection without a search."""
-    offset: ExtendedPointId | None = None
-    records: dict[str, str] = {}
-    native = store.vector_store
-    while True:
-        page, offset = native.client.scroll(
-            native.collection_name, offset=offset, limit=256, with_vectors=False
-        )
-        for point in page:
-            payload = point.payload or {}
-            native_id = str(point.id)
-            text = payload.get("data")
-            assert isinstance(text, str) and native_id not in records
-            assert payload.get("user_id") == scope == payload.get("history_id")
-            records[native_id] = text
-        if offset is None:
-            assert native.client.count(
-                native.collection_name, exact=True
-            ).count == len(records)
-            return dict(sorted(records.items()))
-
-
-def task_entry(trace: dict[str, object]) -> WireObject:
-    """Return the actual committed task entry from this small isolated replay."""
-    page: WireObject = request(
-        "events?include_runs=true&limit=100", token=READ_TOKEN
+def task_entry(run: WireObject) -> WireObject:
+    """Resolve the exact start from the observed run regardless of its page position."""
+    event_id = run["start"]["event_id"]
+    entry: WireObject = request(
+        f"events/{EXECUTION_SOURCE}/{event_id}", token=READ_TOKEN
     )
-    entries: list[WireObject] = [
-        row
-        for row in page["events"]
-        if row["source_id"] == EXECUTION_SOURCE
-        and row["observation"].get("run_id") == trace["run_id"]
-        and row["observation"]["payload"]["kind"] == "task_started"
-    ]
-    (entry,) = entries
+    assert entry["observation"]["run_id"] == run["run_id"]
+    assert entry["observation"]["payload"]["kind"] == "task_started"
     return entry
 
 
 def main() -> None:
     """Freeze the full native state and verify the exact submitted rule operands."""
-    workload_path, reference_path, report = map(Path, sys.argv[1:])
-    reference = json.loads(reference_path.read_text(encoding="utf-8"))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("workload", type=Path)
+    parser.add_argument("reference", type=Path)
+    parser.add_argument("report", type=Path)
+    parser.add_argument(
+        "--journal", type=Path, help="Retain the actual replay's Journal."
+    )
+    parser.add_argument(
+        "--review",
+        type=Path,
+        help="Keep the Journal open for a review on stdin and save its receipt.",
+    )
+    parser.add_argument(
+        "--comparison", type=Path, help="Use an approved local comparison plan."
+    )
+    parser.add_argument("--arm", choices=("control", "treatment"))
+    parser.add_argument(
+        "--retain-snapshot",
+        type=Path,
+        help="Retain the exact native task-entry artifact.",
+    )
+    args = parser.parse_args()
+    if bool(args.comparison) != bool(args.arm) or (
+        args.arm and not args.journal
+    ):
+        parser.error("A comparison requires --comparison, --arm and --journal")
+    comparison_evidence: dict[str, object] | None = None
+    workload_path, reference_path, report = (
+        args.workload,
+        args.reference,
+        args.report,
+    )
+    outputs = [
+        path
+        for path in (report, args.journal, args.review, args.retain_snapshot)
+        if path is not None
+    ]
+    if len(set(outputs)) != len(outputs) or any(
+        not path.is_absolute() or path.exists() or not path.parent.is_dir()
+        for path in outputs
+    ):
+        parser.error(
+            "Outputs must be distinct, new absolute paths in existing directories"
+        )
+    reference_bytes = reference_path.read_bytes()
+    reference = json.loads(reference_bytes)
     assert (
         isinstance(reference, list)
         and reference
@@ -98,34 +131,86 @@ def main() -> None:
     with TemporaryDirectory() as scratch:
         directory = Path(scratch)
         bundle = directory / "baseline"
-        rule = approve(directory)
-        with sdk_configuration(directory), open_model(ollama) as model:
-            sdk = MemScope()
+        rule = approve()
+        comparison = (
+            Comparison.read(
+                args.comparison,
+                binding.history_sha256,
+                sha256(reference_bytes).hexdigest(),
+            )
+            if args.comparison is not None
+            else None
+        )
+        provider = verify_models(ollama, directory)
+        ingested = {}
+        with sdk_configuration(directory):
+            if comparison is None:
+                ingestion = MemScope()
+                try:
+                    with (
+                        open_store(
+                            directory / "source.sqlite", ollama, port
+                        ) as (
+                            source,
+                            _,
+                        ),
+                        open_model(ollama) as model,
+                    ):
+                        target = ReferenceTarget(
+                            source, model, ingestion, historical_dates=True
+                        )
+                        assert target.backend_source == SOURCE_ID
+                        for frame in inputs[:-1]:
+                            target.handle(frame)
+                        artifact = capture_pair(
+                            source, bundle, binding, port, ollama_url=ollama
+                        )
+                finally:
+                    ingested = ingestion.finish()
+            else:
+                artifact = comparison.baseline
+                if artifact.verified_manifest().get("entity_index") is not None:
+                    raise ValueError(
+                        "This comparison requires a primary-only index"
+                    )
+
+            # A configured backend source binds to one live instance per SDK.
+            # Reopen the model client with the restored instance's capture scope.
+            execution = MemScope()
             try:
-                with open_store(directory / "source.sqlite", ollama, port) as (
-                    source,
-                    _,
+                with (
+                    restore_pair(
+                        artifact,
+                        binding,
+                        scratch=directory,
+                        ollama_url=ollama,
+                        qdrant_port=port,
+                    ) as restored,
+                    open_model(ollama) as model,
                 ):
                     target = ReferenceTarget(
-                        source, model, sdk, historical_dates=True
+                        restored, model, execution, historical_dates=True
                     )
-                    for frame in inputs[:-1]:
-                        target.handle(frame)
-                    artifact = capture_pair(
-                        source, bundle, binding, port, ollama_url=ollama
-                    )
-                with restore_pair(
-                    artifact,
-                    binding,
-                    scratch=directory,
-                    ollama_url=ollama,
-                    qdrant_port=port,
-                ) as restored:
-                    target = ReferenceTarget(
-                        restored, model, sdk, historical_dates=True
-                    )
+                    assert target.backend_source == SOURCE_ID
+                    assert execution.source_of(model) == EXECUTION_SOURCE
                     collection = restored.vector_store.collection_name
-                    records = read_inventory(restored, history.history_id)
+                    before = read_points(
+                        restored,
+                        history.history_id,
+                        with_vectors=comparison is not None,
+                    )
+                    after = before
+                    if comparison is not None:
+                        after, comparison_evidence = comparison.prepare_arm(
+                            args.arm,
+                            restored,
+                            binding,
+                            before,
+                            bundle,
+                            port,
+                            ollama,
+                        )
+                    records = bodies(after)
                     captured_at = datetime.now(UTC).isoformat()
                     assert records
                     try:
@@ -135,25 +220,47 @@ def main() -> None:
                         # records task entry. Verify the terminal event separately.
                         pass
                     assert (
-                        read_inventory(restored, history.history_id) == records
+                        read_points(
+                            restored,
+                            history.history_id,
+                            with_vectors=comparison is not None,
+                        )
+                        == after
                     )
                     trace = target.trace
                     assert trace is not None
             finally:
-                completion = sdk.finish()
+                completed = execution.finish()
         assert all(
             source and source.delivery == "drained"
-            for source in completion.values()
+            for source in (*ingested.values(), *completed.values())
         )
-        entry = task_entry(trace)
-        run = request(
+        if comparison is not None and any(
+            source is None
+            or source.known_lost
+            or source.unconfirmed
+            or source.unsettled
+            for source in completed.values()
+        ):
+            raise ValueError(
+                "The comparison has unsettled or missing captured evidence"
+            )
+        run: WireObject = request(
             f"runs/{EXECUTION_SOURCE}/{trace['run_id']}", token=READ_TOKEN
         )
+        entry = task_entry(run)
         assert run["result"]["outcome"] in ("completed", "failed")
+        assert run["recalls"]["searches"] and run["contexts"]
         members = [
             {"event_id": identity(), "native_id": key, "text": text}
             for key, text in records.items()
         ]
+        task_entry_digest = sha256(
+            (bundle / "manifest.json").read_bytes()
+        ).hexdigest()
+        if args.retain_snapshot is not None:
+            retained = shutil.copytree(bundle, args.retain_snapshot)
+            PairedSnapshot(retained, task_entry_digest).verified_manifest()
         receipt = import_snapshot(
             bundle,
             {
@@ -193,22 +300,83 @@ def main() -> None:
             predicate["actual"] == list(records.values())
             and predicate["evidence"] == reference
         )
-        with report.open("x", encoding="utf-8") as output:
-            json.dump(
-                {
-                    "records": len(records),
-                    "subject": pending["subject"],
-                    "through": entry["position"],
-                    "predicate": predicate,
-                    "status": "pending_independent_review",
-                    "task_outcome": run["result"]["outcome"],
-                },
-                output,
-                indent=2,
+        if args.journal is not None:
+            journal_port = urlsplit(BASE_URL).port
+            assert journal_port is not None
+            exported = save_journal(
+                journal_reader(journal_port, READ_TOKEN),
+                SOURCE_ID,
+                EXECUTION_SOURCE,
+                run["run_id"],
+                args.journal,
             )
-        print(
-            f"Real restored Mem0 check matched all {len(records)} native records to the approved task-entry snapshot."
+            assert exported is not None
+            assert (
+                exported["run_id"],
+                exported["start"],
+                exported["result"],
+            ) == (
+                run["run_id"],
+                run["start"],
+                run["result"],
+            )
+        if comparison_evidence is not None:
+            assert comparison is not None and args.journal is not None
+            artifact.verified_manifest()
+            events = items(
+                record(json.loads(args.journal.read_text(encoding="utf-8")))[
+                    "events"
+                ]
+            )
+            mutation = comparison.mutation_reference(
+                events, args.arm, SOURCE_ID
+            )
+            if mutation is not None:
+                comparison_evidence["mutation_event_id"] = mutation
+            comparison_evidence["provider"] = provider
+        save_private(
+            report,
+            {
+                "records": len(records),
+                "members": members,
+                "subject": pending["subject"],
+                "through": entry["position"],
+                "predicate": predicate,
+                "registration": registration,
+                "pending": pending,
+                "baseline_sha256": artifact.sha256,
+                "task_entry_artifact_sha256": task_entry_digest,
+                "workload_sha256": binding.history_sha256,
+                "reference_sha256": sha256(reference_bytes).hexdigest(),
+                "status": "pending_independent_review",
+                "task_outcome": run["result"]["outcome"],
+                **(
+                    {"comparison": comparison_evidence}
+                    if comparison_evidence is not None
+                    else {}
+                ),
+            },
         )
+        print(
+            f"Real restored Mem0 check matched all {len(records)} native records to the approved task-entry snapshot.",
+            flush=True,
+        )
+        if args.review is not None:
+            print(
+                "Read the private predicate and submit one independent review as JSON.",
+                flush=True,
+            )
+            persist_review(
+                Path(os.environ["MEMSCOPE_CLI"]),
+                registration,
+                pending,
+                args.review,
+                sys.stdin.buffer,
+            )
+            print(
+                "The reviewed result was stored and read back from the Journal.",
+                flush=True,
+            )
 
 
 if __name__ == "__main__":

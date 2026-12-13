@@ -1,5 +1,7 @@
 //! Command-line arguments and dispatch for the local Workspace.
 
+mod experiment;
+mod input;
 mod snapshot;
 mod spec;
 mod write_registration;
@@ -38,6 +40,12 @@ enum Command {
         /// Journal-only credential assignments for check investigation and approval.
         #[arg(long, value_name = "FILE")]
         check_access: Option<PathBuf>,
+    },
+    /// Admit a paired experiment or inspect its independently verified results.
+    #[command(arg_required_else_help = true)]
+    Experiment {
+        #[command(subcommand)]
+        action: experiment::Action,
     },
     /// Work with verified native snapshots.
     #[command(arg_required_else_help = true)]
@@ -128,6 +136,7 @@ enum SnapshotAction {
 /// reports invalid arguments before dispatch and exits with a usage error.
 pub(super) fn run() -> Result<(), Box<dyn Error>> {
     match Cli::parse().command {
+        Command::Experiment { action } => action.run(),
         Command::Serve {
             listen,
             web_dir,

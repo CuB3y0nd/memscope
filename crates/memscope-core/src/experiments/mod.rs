@@ -1,0 +1,261 @@
+//! Local owner administration for paired development experiments.
+
+mod evidence;
+mod types;
+
+pub use types::{
+    Arm, ArmPlan, ArmVerification, BindArm, CheckEvidence, CheckPlan, ExperimentAdmission,
+    ExperimentPlan, ExperimentVerification, JournalAdmission, VerificationOutcome, verdict,
+};
+
+use memscope_protocol::JournalPosition;
+use sqlx::postgres::PgPoolOptions;
+use sqlx::types::Json;
+use sqlx::{PgPool, Postgres, Transaction};
+use thiserror::Error;
+use uuid::Uuid;
+
+/// An unsuccessful local experiment operation.
+#[derive(Debug, Error)]
+pub enum ExperimentError {
+    /// The frozen inputs or scoped evidence do not meet admission.
+    #[error("experiment evidence or approval does not match: {0}")]
+    Invalid(&'static str),
+    /// No experiment exists in the authorized Journal.
+    #[error("experiment is unavailable")]
+    NotFound,
+    /// An immutable approval or result already has different contents.
+    #[error("the experiment already has a different retained approval or binding")]
+    Conflict,
+    /// Managed Journal unavailable.
+    #[error("experiment storage failed")]
+    Storage(#[from] sqlx::Error),
+    /// Invalid stored evidence.
+    #[error("experiment evidence could not be decoded")]
+    Evidence(#[from] serde_json::Error),
+    /// Core could not resolve the authorized independent reference.
+    #[error("experiment reference evidence is unavailable")]
+    Reference(#[from] crate::RuleError),
+}
+
+/// Owner connections for an experiment spanning separate observation Journals.
+pub struct ExperimentAdministration {
+    control: PgPool,
+    treatment: PgPool,
+}
+
+impl ExperimentAdministration {
+    /// Open the two initialized Journals using their local owner credentials.
+    ///
+    /// # Errors
+    /// Reports an unavailable Journal.
+    pub async fn connect(control: &str, treatment: &str) -> Result<Self, ExperimentError> {
+        Ok(Self {
+            control: PgPoolOptions::new()
+                .max_connections(2)
+                .connect(control)
+                .await?,
+            treatment: PgPoolOptions::new()
+                .max_connections(2)
+                .connect(treatment)
+                .await?,
+        })
+    }
+
+    /// Read an admitted experiment and its retained verification.
+    ///
+    /// # Errors
+    /// Requires access to the control Journal and an existing experiment.
+    pub async fn read(control: &str, id: Uuid) -> Result<ExperimentVerification, ExperimentError> {
+        let pool = PgPoolOptions::new()
+            .max_connections(1)
+            .connect(control)
+            .await?;
+        let mut tx = pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        let admission = admission(&mut tx, id).await?;
+        let rows = sqlx::query_as::<_, (String, Json<ArmVerification>)>(
+            "SELECT arm, verification FROM experiment_arms WHERE experiment_id = $1",
+        )
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        let mut control = None;
+        let mut treatment = None;
+        for (arm, Json(value)) in rows {
+            match arm.as_str() {
+                "control" => control = Some(value),
+                "treatment" => treatment = Some(value),
+                _ => return Err(ExperimentError::Invalid("unknown retained arm")),
+            }
+        }
+        Ok(ExperimentVerification {
+            admission,
+            outcome: verdict(control.as_ref(), treatment.as_ref()),
+            control,
+            treatment,
+        })
+    }
+
+    /// Freeze the plan and both Journal cutoffs before dispatch.
+    ///
+    /// # Errors
+    /// Rejects wrong rules, unqualified inputs, the same Journal in both arms,
+    /// and reuse of an identity with different approval.
+    pub async fn admit(
+        &self,
+        plan: ExperimentPlan,
+    ) -> Result<ExperimentAdmission, ExperimentError> {
+        evidence::validate_plan(&plan)?;
+        let mut control = self.control.begin().await?;
+        let mut treatment = self.treatment.begin().await?;
+        let control_scope = journal_scope(&mut control).await?;
+        let treatment_scope = journal_scope(&mut treatment).await?;
+        if control_scope.journal_id == treatment_scope.journal_id {
+            return Err(ExperimentError::Invalid(
+                "the arms require independent Journals",
+            ));
+        }
+        if evidence::validate_rules(&mut control, &plan.control, &control_scope).await?
+            != evidence::validate_rules(&mut treatment, &plan.treatment, &treatment_scope).await?
+        {
+            return Err(ExperimentError::Invalid(
+                "the arms must use equivalent approved rules and inputs",
+            ));
+        }
+        let id = plan.id;
+        let proposed = ExperimentAdmission {
+            plan,
+            control: control_scope,
+            treatment: treatment_scope,
+        };
+        sqlx::query(
+            "INSERT INTO experiments (experiment_id, approval, approved_by)
+             VALUES ($1, $2, current_user) ON CONFLICT DO NOTHING",
+        )
+        .bind(id)
+        .bind(Json(&proposed))
+        .execute(&mut *control)
+        .await?;
+        let retained = admission(&mut control, id).await?;
+        if retained.plan != proposed.plan
+            || !same_scope(&retained.control, &proposed.control)
+            || !same_scope(&retained.treatment, &proposed.treatment)
+        {
+            return Err(ExperimentError::Conflict);
+        }
+        control.commit().await?;
+        treatment.commit().await?;
+        Ok(retained)
+    }
+
+    /// Bind one admitted arm to its two real evaluated checks atomically.
+    ///
+    /// # Errors
+    /// Rejects wrong scope, event, cutoff, approval, or independent input.
+    /// An earlier arm binding accepts only an exact retry.
+    pub async fn bind(
+        &self,
+        id: Uuid,
+        binding: BindArm,
+    ) -> Result<ArmVerification, ExperimentError> {
+        let mut control = self.control.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            .execute(&mut *control)
+            .await?;
+        let approved = admission(&mut control, id).await?;
+        let (plan, expected) = binding.arm.select(&approved);
+        let verified = match binding.arm {
+            Arm::Control => verify_arm(&mut control, plan, expected, &binding).await?,
+            Arm::Treatment => {
+                let mut treatment = self.treatment.begin().await?;
+                sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                    .execute(&mut *treatment)
+                    .await?;
+                let verified = verify_arm(&mut treatment, plan, expected, &binding).await?;
+                treatment.commit().await?;
+                verified
+            }
+        };
+        sqlx::query(
+            "INSERT INTO experiment_arms (experiment_id, arm, verification)
+             VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+        )
+        .bind(id)
+        .bind(binding.arm.key())
+        .bind(Json(&verified))
+        .execute(&mut *control)
+        .await?;
+        let Json(retained) = sqlx::query_scalar::<_, Json<ArmVerification>>(
+            "SELECT verification FROM experiment_arms WHERE experiment_id = $1 AND arm = $2",
+        )
+        .bind(id)
+        .bind(binding.arm.key())
+        .fetch_one(&mut *control)
+        .await?;
+        if retained != verified {
+            return Err(ExperimentError::Conflict);
+        }
+        control.commit().await?;
+        Ok(retained)
+    }
+}
+
+async fn admission(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+) -> Result<ExperimentAdmission, ExperimentError> {
+    let Json(plan) =
+        sqlx::query_scalar("SELECT approval FROM experiments WHERE experiment_id = $1")
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .ok_or(ExperimentError::NotFound)?;
+    Ok(plan)
+}
+
+async fn journal_scope(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<JournalAdmission, ExperimentError> {
+    let (journal_id, position, backend_source, execution_source) =
+        sqlx::query_as::<_, (Uuid, i64, String, String)>(
+            "SELECT c.identity, c.position, b.source_id, e.source_id
+             FROM journal_cursor c
+             JOIN journal_sources b ON b.kind = 'backend'
+             JOIN journal_sources e ON e.kind = 'execution'
+             WHERE c.singleton",
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+    Ok(JournalAdmission {
+        journal_id,
+        through: JournalPosition::try_from(position.to_string())
+            .map_err(|_| ExperimentError::Invalid("invalid Journal boundary"))?,
+        backend_source,
+        execution_source,
+    })
+}
+
+fn same_scope(left: &JournalAdmission, right: &JournalAdmission) -> bool {
+    left.journal_id == right.journal_id
+        && left.backend_source == right.backend_source
+        && left.execution_source == right.execution_source
+}
+
+async fn verify_arm(
+    tx: &mut Transaction<'_, Postgres>,
+    plan: &ArmPlan,
+    expected: &JournalAdmission,
+    binding: &BindArm,
+) -> Result<ArmVerification, ExperimentError> {
+    let observed = journal_scope(tx).await?;
+    if !same_scope(expected, &observed) {
+        return Err(ExperimentError::Invalid(
+            "the connected Journal is not the admitted arm",
+        ));
+    }
+    evidence::bind(tx, plan, expected, observed.through, binding).await
+}

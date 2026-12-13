@@ -65,7 +65,7 @@ class FixedEmbeddingClient:
 
 @contextmanager
 def _vector_store(
-    state: Path, *, confined: bool = False
+    state: Path, *, confined: bool = False, snapshot: Path | None = None
 ) -> Iterator[tuple[str, int | None]]:
     """Start and stop one Qdrant with an independent bind-mounted tree."""
     name = f"memscope-cold-check-{uuid.uuid4().hex[:12]}"
@@ -75,6 +75,25 @@ def _vector_store(
         ["--pull", "never", "--network", "none", "--log-driver", "none"]
         if confined
         else ["--publish", "127.0.0.1::6333"]
+    )
+    if snapshot is not None and (
+        not confined or not snapshot.is_absolute() or "," in str(snapshot)
+    ):
+        raise ValueError("Snapshot startup requires one confined restore")
+    snapshot_mount = (
+        [
+            "--entrypoint",
+            "/qdrant/qdrant",
+            "--mount",
+            f"type=bind,src={snapshot},dst=/approved.snapshot,readonly",
+        ]
+        if snapshot is not None
+        else []
+    )
+    snapshot_args = (
+        ["--snapshot", f"/approved.snapshot:{_COLLECTION}"]
+        if snapshot is not None
+        else []
     )
     owner = f"{OWNER_LABEL}={uuid.uuid4().hex}"
     try:
@@ -92,7 +111,9 @@ def _vector_store(
                 "QDRANT__STORAGE__WAL__WAL_CAPACITY_MB=1",
                 "--mount",
                 f"type=bind,source={storage},target=/qdrant/storage",
+                *snapshot_mount,
                 _IMAGE,
+                *snapshot_args,
             ],
             timeout=_NATIVE_TIMEOUT,
         )

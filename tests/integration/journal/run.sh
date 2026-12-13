@@ -11,7 +11,7 @@ if [[ "$cargo_target" != /* ]]; then
 fi
 python_version=$(<.python-version)
 usage() {
-    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication|--restored-gateway OLLAMA_PORT|--snapshot-benchmark INPUT REFERENCE REPORT]\n' "$0" >&2
+    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication|--restored-gateway OLLAMA_PORT|--restored-verification OLLAMA_PORT PLAN OUTPUT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
     exit 2
 }
 
@@ -23,8 +23,11 @@ case "${1-}" in
     --restored-gateway)
         [[ $# -eq 2 && $2 =~ ^[0-9]{1,5}$ ]] || usage
         ;;
+    --restored-verification)
+        [[ $# -eq 4 && $2 =~ ^[0-9]{1,5}$ && $3 == /* && $4 == /* ]] || usage
+        ;;
     --snapshot-benchmark)
-        [[ $# -eq 4 && $2 == /* && $3 == /* && $4 == /* ]] || usage
+        [[ $# -ge 4 && $2 == /* && $3 == /* && $4 == /* ]] || usage
         ;;
     *) usage ;;
 esac
@@ -156,7 +159,7 @@ run_smoke() (
     shift
     cd "$scratch"
     PYTHONOPTIMIZE=0 \
-    PYTHONPATH="$repository/tests/integration/journal${PYTHONPATH:+:$PYTHONPATH}" \
+    PYTHONPATH="$repository/tests/integration/journal:$repository${PYTHONPATH:+:$PYTHONPATH}" \
         uv run --no-project --no-env-file --python "$python_version" python -m "cases.$module" "$@"
 )
 
@@ -182,7 +185,7 @@ if [[ "${1:-}" == --task-authentication ]]; then
     PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.authenticated_replay
     exit
 fi
-if [[ "${1:-}" == --restored-gateway ]]; then
+if [[ "${1:-}" == --restored-gateway || "${1:-}" == --restored-verification ]]; then
     first_origin=$MEMSCOPE_URL
     first_restore_server_pid=$server_pid
     server_pid=
@@ -191,16 +194,24 @@ if [[ "${1:-}" == --restored-gateway ]]; then
     restored_read_token=$(openssl rand -hex 18)
     "${compose[@]}" exec -T postgres createdb --username memscope restored
     MEMSCOPE_READ_TOKEN="$restored_read_token" server_log="$scratch/restored-server.log" start_server restored
+    module=suite.snapshots.cold_copy
+    args=(--live-answer "$2")
+    if [[ $1 == --restored-verification ]]; then
+        module=suite.snapshots.experiment
+        args=("$2" "$3" "$4")
+    fi
     (
         cd "$scratch"
         env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
+            MEMSCOPE_EVALUATION_DATABASE="$database_base/memscope" \
+            MEMSCOPE_RESTORED_DATABASE="$database_base/restored" MEMSCOPE_CLI="$cargo_target/debug/memscope" \
             MEMSCOPE_CHECK_TARGET_DIR="$repository/target" \
             MEMSCOPE_URL="$first_origin" MEMSCOPE_RESTORED_URL="$MEMSCOPE_URL" \
             MEMSCOPE_RESTORED_READ_TOKEN="$restored_read_token" \
             MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
-            PYTHONPATH="$repository/tests/integration/journal:$repository/examples/reference-agent:$repository/tests/integration:$repository/tests/integration/backends/mem0:$repository/python/runner/src:$repository" \
+            PYTHONPATH="$repository/tests/integration/journal:$repository/examples/reference-agent:$repository/examples/reference-agent/tools:$repository/tests/integration:$repository/tests/integration/backends/mem0:$repository/python/runner/src:$repository" \
             uv run --project "$repository/examples/reference-agent" --locked --no-env-file \
-            python -m suite.snapshots.cold_copy --live-answer "$2"
+            python -m "$module" "${args[@]}"
     )
     exit
 fi
@@ -218,9 +229,9 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark ]]; t
             env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
                 DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" \
                 MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
-                PYTHONPATH="$repository/tests/integration/journal:$repository/examples/reference-agent:$repository/tests/integration:$repository/tests/integration/backends/mem0:$repository" \
+                PYTHONPATH="$repository/tests/integration/journal:$repository/examples/reference-agent:$repository/examples/reference-agent/tools:$repository/tests/integration:$repository/tests/integration/backends/mem0:$repository" \
                 uv run --project "$repository/examples/reference-agent" --locked --no-env-file \
-                python -m cases.queries.snapshot_replay "$2" "$3" "$4"
+                python -m cases.queries.snapshot_replay "${@:2}"
         )
         exit
     fi
@@ -328,7 +339,7 @@ grep -Fq 'observation sources do not match the local Journal' "$scratch/server.l
 stop_server
 
 DATABASE_URL="$database_base/memscope" \
-    cargo test --locked --workspace --test rebuild --test capture_reconciliation -- --ignored
+    cargo test --locked -p memscope-core --lib --test rebuild --test capture_reconciliation --test experiment -- --ignored
 
 set_authentication local-entry
 if start_server memscope >/dev/null; then

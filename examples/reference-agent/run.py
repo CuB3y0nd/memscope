@@ -48,6 +48,11 @@ def main() -> int:
         type=Path,
         help="Approved private Unix socket for Bash.",
     )
+    parser.add_argument(
+        "--ready-fd",
+        type=int,
+        help="Notify an owning launcher when task input can begin.",
+    )
     args = parser.parse_args()
     if (args.history_db is None) != (args.collection is None):
         parser.error("--history-db and --collection require each other")
@@ -97,6 +102,9 @@ def main() -> int:
                 historical_dates=not args.native_dates,
                 bash=bash,
             )
+            if args.ready_fd is not None:
+                with os.fdopen(args.ready_fd, "wb") as readiness:
+                    readiness.write(b"1")
             return serve(sys.stdin.buffer, output, target.handle)
     finally:
         with redirect_stdout(sys.stderr):

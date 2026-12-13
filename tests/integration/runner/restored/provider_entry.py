@@ -10,11 +10,14 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
 from typing import ClassVar
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
+from httpx import Client, HTTPTransport, TransportError
 from replay.profile import PROFILE
+from replay.protocol import MAX_FRAME_BYTES
 
 from runner.restored.capture_socket import CAPTURE_SOCKET, guest_capture
+from runner.restored.checkpoint import capture_checkpoint, run_after_checkpoint
 
 _MODEL_SOCKET = "/run/memscope-model.sock"
 _PROVIDER_PORT = 11434
@@ -33,6 +36,7 @@ class Provider(BaseHTTPRequestHandler):
     embeddings: ClassVar[int] = 0
     answers: ClassVar[int] = 0
     allow_controlled_answers: ClassVar[bool] = True
+    live_embeddings: ClassVar[bool] = False
 
     timeout = 5
 
@@ -70,7 +74,8 @@ class Provider(BaseHTTPRequestHandler):
         ):
             self._reply(400, {"error": "Invalid provider request length"})
             return
-        body = json.loads(self.rfile.read(int(length)))
+        raw = self.rfile.read(int(length))
+        body = json.loads(raw)
         model = body.get("model")
         if (
             self.path == "/api/embed"
@@ -78,6 +83,9 @@ class Provider(BaseHTTPRequestHandler):
             and isinstance(body.get("input"), str)
         ):
             Provider.embeddings += 1
+            if Provider.live_embeddings:
+                self._embed(raw)
+                return
             dimensions = PROFILE["embedding"]["dimensions"]
             self._reply(200, {"embeddings": [[1.0] + [0.0] * (dimensions - 1)]})
         elif (
@@ -119,6 +127,20 @@ class Provider(BaseHTTPRequestHandler):
         else:
             self._reply(403, {"error": "Unregistered provider request"})
 
+    def _embed(self, body: bytes) -> None:
+        """Relay the exact embedding frame through the fixed host capability."""
+        try:
+            with Client(
+                transport=HTTPTransport(uds=_MODEL_SOCKET),
+                base_url="http://model",
+                timeout=18,
+                trust_env=False,
+            ) as client:
+                response = client.post("/api/embed", content=body)
+            self._reply(response.status_code, response.json())
+        except TransportError, ValueError:
+            self._reply(502, {"error": "The embedding capability failed"})
+
 
 def _verify_before_start(canary: Path) -> None:
     """Check effective limits before allowing the application to start."""
@@ -152,11 +174,30 @@ def _verify_before_start(canary: Path) -> None:
 
 
 def main(
-    collection: str, canary: Path, expected_tasks: int, *, live: bool
+    collection: str,
+    canary: Path,
+    expected_tasks: int,
+    expected_records: int,
+    *,
+    live: bool,
+    live_embeddings: bool,
+    checkpoint_scope: str,
 ) -> int:
     """Launch a fixed application build after confinement and readiness checks."""
     _verify_before_start(canary)
+    if expected_records:
+        count = Request(
+            f"http://127.0.0.1:{_NATIVE_PORT}/collections/{collection}/points/count",
+            data=b'{"exact":true}',
+            headers={"Content-Type": "application/json"},
+        )
+        with urlopen(count, timeout=3) as response:
+            if json.load(response)["result"]["count"] != expected_records:
+                raise RuntimeError(
+                    "Restored inventory does not match the checkpoint"
+                )
     Provider.allow_controlled_answers = not live
+    Provider.live_embeddings = live_embeddings
     capability = guest_capture() if live else nullcontext()
     if live and any(
         not Path(path).is_socket() or not os.statvfs(path).f_flag & os.ST_RDONLY
@@ -172,19 +213,51 @@ def main(
         thread = Thread(target=provider.serve_forever)
         thread.start()
         try:
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    "/opt/target/run.py",
-                    "--history-db",
-                    "/native/history.sqlite",
-                    "--collection",
-                    collection,
-                    *(("--model-socket", _MODEL_SOCKET) if live else ()),
-                ],
-                timeout=_GATEWAY_TIMEOUT if live else _CONTROL_TIMEOUT,
-                check=False,
-            ).returncode
+            command = [
+                sys.executable,
+                "/opt/target/run.py",
+                "--history-db",
+                "/native/history.sqlite",
+                "--collection",
+                collection,
+                *(("--model-socket", _MODEL_SOCKET) if live else ()),
+            ]
+            timeout = _GATEWAY_TIMEOUT if live else _CONTROL_TIMEOUT
+            if checkpoint_scope:
+                if expected_tasks != 1:
+                    raise ValueError(
+                        "The checkpoint runner expects one bounded task"
+                    )
+
+                def read_task() -> bytes:
+                    task = sys.stdin.buffer.read(MAX_FRAME_BYTES + 1)
+                    if not task or len(task) > MAX_FRAME_BYTES:
+                        raise ValueError(
+                            "The checkpoint runner expects one bounded task"
+                        )
+                    return task
+
+                def publish_checkpoint() -> None:
+                    checkpoint = capture_checkpoint(
+                        collection, checkpoint_scope, expected_records
+                    )
+                    sys.stdout.buffer.write(
+                        json.dumps(checkpoint, ensure_ascii=False).encode()
+                        + b"\n"
+                    )
+                    sys.stdout.buffer.flush()
+
+                result = run_after_checkpoint(
+                    command,
+                    read_task,
+                    publish_checkpoint,
+                    timeout,
+                    forward=sys.stdout.buffer.write,
+                )
+            else:
+                result = subprocess.run(
+                    command, timeout=timeout, check=False
+                ).returncode
         finally:
             provider.shutdown()
             thread.join()
@@ -202,6 +275,9 @@ if __name__ == "__main__":
             sys.argv[1],
             Path(sys.argv[2]),
             int(sys.argv[3]),
-            live=sys.argv[4] == "live",
+            int(sys.argv[4]),
+            live=sys.argv[5] in ("live", "live-embedding"),
+            live_embeddings=sys.argv[5] == "live-embedding",
+            checkpoint_scope=sys.argv[6],
         )
     )

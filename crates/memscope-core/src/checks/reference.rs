@@ -10,12 +10,37 @@ use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
 use super::access::CheckActor;
-use super::administration::{Binding, RuleError, valid_text};
+use super::administration::{Binding, RuleAdministration, RuleError, binding, valid_text};
 
 /// Limit the complete admitted reference without silently dropping any slots.
 const MAX_REFERENCE_BYTES: usize = 32 * 1024;
 /// Cap per-check reference positions and bound the UI's on-demand choices.
 const MAX_REFERENCE_SLOTS: usize = 64;
+
+impl RuleAdministration {
+    /// Freeze independent reference data for a private rule before its subjects exist.
+    ///
+    /// The owner later selects and confirms applicability through the regular
+    /// check workflow. No observation or check is created by this operation.
+    ///
+    /// # Errors
+    /// Rejects inactive or public rules and unsupported reference material.
+    pub async fn freeze_reference(
+        &self,
+        rule: &RuleRef,
+        texts: Vec<String>,
+        source: ReferenceSource,
+    ) -> Result<RuleInputDataRef, RuleError> {
+        let mut tx = self.pool.begin().await?;
+        let approved = binding(&mut tx, &self.actor, rule, true).await?;
+        if !approved.private {
+            return Err(RuleError::Forbidden);
+        }
+        let reference = approve(&mut tx, &self.actor, rule, &approved, texts, source).await?;
+        tx.commit().await?;
+        Ok(reference.data)
+    }
+}
 
 /// Current independent binding, including the retained approved text.
 #[derive(FromRow)]
@@ -112,7 +137,7 @@ pub(super) async fn bound(
 }
 
 /// Keep scope matching and content verification identical for all reference reads.
-pub(super) async fn approved(
+pub(crate) async fn approved(
     tx: &mut PgConnection,
     rule: &RuleRef,
     data: &RuleInputDataRef,

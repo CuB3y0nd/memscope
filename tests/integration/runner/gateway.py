@@ -1,6 +1,7 @@
 """Meter the fixed direct-answer qualification on a private Unix socket."""
 
 import json
+import math
 import socket
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager, suppress
@@ -17,10 +18,21 @@ from uuid import uuid4
 
 MODEL_SOCKET = "/run/memscope-model.sock"
 CHAT = "/api/chat"
+EMBED = "/api/embed"
 MAX_REQUEST = 64 * 1024
 MAX_REPLY = 1024 * 1024
 LOCAL_CONNECT_TIMEOUT = 2
 PROVIDER_TIMEOUT = 40
+
+
+@dataclass(frozen=True)
+class EmbeddingGrant:
+    """Permit one lookup of the exact application question on a pinned embedder."""
+
+    model: str
+    digest: str
+    dimensions: int
+    query: str
 
 
 @dataclass(frozen=True)
@@ -32,6 +44,7 @@ class Usage:
     input_tokens: int | None
     output_tokens: int | None
     elapsed_seconds: float
+    operation: str
 
 
 @dataclass(frozen=True)
@@ -92,12 +105,14 @@ class _Gateway(UnixStreamServer):
         port: int,
         model: str,
         options: dict[str, int],
+        embedding: EmbeddingGrant | None,
     ) -> None:
         self.port = port
         self.model = model
         self.options = options
         self.usage: list[Usage] = []
-        self.reserved = False
+        self.embedding = embedding
+        self.reserved: set[str] = set()
         self._client: socket.socket | None = None
         self._provider: socket.socket | None = None
         self._lock = Lock()
@@ -139,8 +154,13 @@ class _Gateway(UnixStreamServer):
     ) -> None:
         """A discarded client connection does not expose its input in logs."""
 
-    def admit(self, request: object) -> bool:
+    def admit(self, path: str, request: object) -> bool:
         """Allow only the original, tool-free direct answer wire request."""
+        if path == EMBED:
+            return self.embedding is not None and request == {
+                "model": self.embedding.model,
+                "input": self.embedding.query,
+            }
         if not isinstance(request, dict) or request.keys() != {
             "model",
             "messages",
@@ -175,11 +195,11 @@ class _Gateway(UnixStreamServer):
             )
         )
 
-    def forward(self, body: bytes) -> tuple[int, bytes]:
+    def forward(self, path: str, body: bytes) -> tuple[int, bytes]:
         """Reserve before forwarding and count failure and disconnects."""
-        if self.reserved:
-            return 429, b'{"error":"Generation budget exhausted"}'
-        self.reserved = True
+        if path in self.reserved:
+            return 429, b'{"error":"Model operation budget exhausted"}'
+        self.reserved.add(path)
         request_id = uuid4().hex
         started = monotonic()
         provider_status = None
@@ -200,7 +220,7 @@ class _Gateway(UnixStreamServer):
                     self._provider = provider.sock
                     self._provider.settimeout(PROVIDER_TIMEOUT)
                 provider.request(
-                    "POST", CHAT, body, {"Content-Type": "application/json"}
+                    "POST", path, body, {"Content-Type": "application/json"}
                 )
                 with provider.getresponse() as response:
                     provider_status = response.status
@@ -209,8 +229,11 @@ class _Gateway(UnixStreamServer):
                             response, interrupted=self._closing
                         )
                         document = json.loads(reply)
+                        if path == EMBED and self._embedding_reply(document):
+                            return 200, reply
                         if (
-                            isinstance(document, dict)
+                            path == CHAT
+                            and isinstance(document, dict)
                             and document.get("model") == self.model
                         ):
                             input_tokens = _tokens(
@@ -218,7 +241,13 @@ class _Gateway(UnixStreamServer):
                             )
                             output_tokens = _tokens(document, "eval_count")
                             return 200, reply
-        except OSError, HTTPException, ValueError, RecursionError:
+        except (
+            OSError,
+            HTTPException,
+            OverflowError,
+            ValueError,
+            RecursionError,
+        ):
             pass
         finally:
             with self._lock:
@@ -230,9 +259,30 @@ class _Gateway(UnixStreamServer):
                     input_tokens,
                     output_tokens,
                     monotonic() - started,
+                    path,
                 )
             )
         return 502, b'{"error":"Pinned model request failed"}'
+
+    def _embedding_reply(self, document: object) -> bool:
+        """Accept one finite vector with the declared model and exact dimension."""
+        if (
+            self.embedding is None
+            or not isinstance(document, dict)
+            or document.get("model") != self.embedding.model
+        ):
+            return False
+        vectors = document.get("embeddings")
+        return (
+            isinstance(vectors, list)
+            and len(vectors) == 1
+            and isinstance(vector := vectors[0], list)
+            and len(vector) == self.embedding.dimensions
+            and all(
+                type(value) in (float, int) and math.isfinite(value)
+                for value in vector
+            )
+        )
 
 
 class _Request(BaseHTTPRequestHandler):
@@ -250,7 +300,7 @@ class _Request(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         """Check request path, transport framing and pinned model conditions."""
-        if self.path != CHAT:
+        if self.path not in (CHAT, EMBED):
             self._reply(403, b'{"error":"Unregistered model operation"}')
             return
         lengths = self.headers.get_all("Content-Length", [])
@@ -274,10 +324,10 @@ class _Request(BaseHTTPRequestHandler):
             self._reply(400, b'{"error":"Invalid JSON request"}')
             return
         server = cast(_Gateway, self.server)
-        if len(body) != length or not server.admit(request):
+        if len(body) != length or not server.admit(self.path, request):
             self._reply(403, b'{"error":"Unregistered model request"}')
             return
-        self._reply(*server.forward(body))
+        self._reply(*server.forward(self.path, body))
 
 
 def _verify_model(port: int, model: str, digest: str) -> None:
@@ -307,6 +357,8 @@ def answer_gateway(
     model: str,
     digest: str,
     options: dict[str, int],
+    *,
+    embedding: EmbeddingGrant | None = None,
 ) -> Iterator[ModelCapability]:
     """Bind one verified answer request to a disposable execution capability.
 
@@ -319,9 +371,11 @@ def answer_gateway(
     usage accounting and socket removal on exit.
     """
     _verify_model(port, model, digest)
+    if embedding is not None:
+        _verify_model(port, embedding.model, embedding.digest)
     with TemporaryDirectory(prefix="memscope-model-") as scratch:
         address = Path(scratch) / "call.sock"
-        with _Gateway(address, port, model, options) as server:
+        with _Gateway(address, port, model, options, embedding) as server:
             # The private parent directory is host-only. Docker exposes only
             # this inode to the mapped non-root execution user.
             address.chmod(0o666)

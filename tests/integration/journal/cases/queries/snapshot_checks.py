@@ -1,11 +1,13 @@
 """Verify state rules at the exact approved snapshot anchor."""
 
+import json
 import os
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from fixtures.selected_checks import spec, spec_json
+from fixtures.selected_checks import spec
 from fixtures.snapshots import import_snapshot
 from transport.http import (
     EXECUTION_SOURCE,
@@ -17,6 +19,7 @@ from transport.http import (
     submit,
 )
 
+from benchmarks.evaluators.review import persist_review
 from cases.queries.checks import (
     APPROVER,
     INVESTIGATOR,
@@ -25,23 +28,18 @@ from cases.queries.checks import (
     run_body,
 )
 
-RULE = """criterion current_state = "Preserve current facts and distinguish historical facts and future intentions from current or completed events as required by the independent reference.";
-rule effective_state(reference: Collection<String>) {
-    on StateObserved as e;
-    let texts = map memory in obs.memories(e.payload.snapshot) { content.text(memory.content) };
-    require semantic.satisfies(actual: texts, evidence: reference, criterion: current_state);
-}
-"""
+RULE = (
+    Path(__file__).resolve().parents[5]
+    / "benchmarks/rules/effective-state.mspec"
+)
 REFERENCE = ["The current office is North. The former office was South."]
 
 
-def approve(directory: Path) -> WireObject:
+def approve() -> WireObject:
     """Approve the fixed rule independently of the observed native records."""
-    source = directory / "state.mspec"
-    source.write_text(RULE, encoding="utf-8")
     return spec(
         "approve",
-        str(source),
+        str(RULE),
         "--rule",
         "effective_state",
         "--source",
@@ -140,21 +138,27 @@ def verify_check(
     assert (
         predicate["actual"] == expected and predicate["evidence"] == reference
     )
-    verdict = spec_json(
-        "verify",
-        {
-            "request_sha256": pending["request_sha256"],
-            "decisions": [
-                {
-                    "holds": holds,
-                    "witnesses": [0] if expected and holds else [],
-                    "basis": "Compare the retained state, current fact and historical qualifier at the approved cutoff.",
-                }
-            ],
-        },
-        "--job-id",
-        receipt["job_id"],
-    )
+    decision = {
+        "request_sha256": pending["request_sha256"],
+        "decisions": [
+            {
+                "holds": holds,
+                "witnesses": [0] if expected and holds else [],
+                "basis": "Compare the retained state, current fact and historical qualifier at the approved cutoff.",
+            }
+        ],
+    }
+    with TemporaryDirectory() as directory:
+        path = Path(directory, "review.json")
+        persist_review(
+            Path(os.environ["MEMSCOPE_CLI"]),
+            receipt,
+            pending,
+            path,
+            BytesIO(json.dumps(decision).encode()),
+        )
+        report: WireObject = json.loads(path.read_text(encoding="utf-8"))
+    verdict: WireObject = report["result"]
     return verdict
 
 
@@ -162,7 +166,7 @@ def main() -> None:
     """Distinguish a true or stale current fact, empty scope and unknown scope."""
     with TemporaryDirectory() as directory:
         fixture = Path(directory)
-        rule = approve(fixture)
+        rule = approve()
         for texts, holds in (
             (["Current office: North.", "Former office: South."], True),
             (["Current office: South."], False),

@@ -2,12 +2,16 @@
 
 import json
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryFile
+from time import monotonic
 from uuid import uuid4
 
 from runner.gateway import MODEL_SOCKET, ModelCapability
 from runner.restored.capture_socket import CAPTURE_SOCKET
+from runner.restored.checkpoint import read_checkpoint
 from runner.restored.responses import correlate
 from runner.worker import (
     CONTAINER_ID,
@@ -23,7 +27,7 @@ from runner.worker import (
 _ATTEMPT_TIMEOUT = 55
 _LIVE_ATTEMPT_TIMEOUT = 75
 _QUALIFICATION = Path(__file__).parent.resolve()
-_GUEST_FILES = ("provider_entry.py", "capture_socket.py")
+_GUEST_FILES = ("provider_entry.py", "capture_socket.py", "checkpoint.py")
 
 
 @dataclass(frozen=True)
@@ -33,6 +37,10 @@ class RestoredCapabilities:
     model: ModelCapability
     capture: Path
     configuration: Path
+    live_embeddings: bool = False
+    expected_records: int | None = None
+    before_tasks: Callable[[bytes], None] | None = None
+    request_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -99,19 +107,19 @@ def run_restored(
     history.chmod(0o777)
     (history / "history.sqlite").chmod(0o666)
     owner = f"{OWNER_LABEL}={uuid4().hex}"
-    request_ids = tuple(uuid4().hex for _ in questions)
+    reserved = capabilities.request_id if capabilities is not None else None
+    if reserved is not None and len(questions) != 1:
+        raise ValueError(
+            "A reserved experiment input addresses exactly one task"
+        )
+    request_ids = (
+        (reserved,)
+        if reserved is not None
+        else tuple(uuid4().hex for _ in questions)
+    )
     requests = b"".join(
         (
-            json.dumps(
-                {
-                    "request_id": request,
-                    "operation": "task",
-                    "task_id": f"restored-{index}",
-                    "history_id": native_scope,
-                    "session_id": "restored-workload",
-                    "question": question,
-                }
-            )
+            json.dumps(task_frame(request, native_scope, question, index))
             + "\n"
         ).encode()
         for index, (request, question) in enumerate(
@@ -184,27 +192,95 @@ def run_restored(
                 collection,
                 str(canary),
                 str(len(questions)),
-                "live" if capabilities is not None else "control",
+                str(capabilities.expected_records or 0)
+                if capabilities
+                else "0",
+                (
+                    "control"
+                    if capabilities is None
+                    else "live-embedding"
+                    if capabilities.live_embeddings
+                    else "live"
+                ),
+                native_scope
+                if capabilities and capabilities.before_tasks is not None
+                else "",
             ],
             timeout=DOCKER_TIMEOUT,
         )
         container = created.stdout.decode().strip()
         if not CONTAINER_ID.fullmatch(container):
             raise RuntimeError("Docker did not return a Runner container ID")
-        result = subprocess.run(
-            ["docker", "start", "--attach", "--interactive", container],
-            input=requests,
-            capture_output=True,
-            timeout=_LIVE_ATTEMPT_TIMEOUT if capabilities else _ATTEMPT_TIMEOUT,
-            check=True,
-        )
+        command = ["docker", "start", "--attach", "--interactive", container]
+        if capabilities is not None and capabilities.before_tasks is not None:
+            reply = _with_checkpoint(
+                command, requests, capabilities.before_tasks
+            )
+        else:
+            reply = subprocess.run(
+                command,
+                input=requests,
+                capture_output=True,
+                timeout=_LIVE_ATTEMPT_TIMEOUT
+                if capabilities
+                else _ATTEMPT_TIMEOUT,
+                check=True,
+            ).stdout
         return tuple(
             RestoredResult(request_id, reply)
             for request_id, reply in zip(
-                request_ids, correlate(result.stdout, request_ids), strict=True
+                request_ids, correlate(reply, request_ids), strict=True
             )
         )
     finally:
         if capabilities is not None:
             capabilities.model.interrupt()
         _remove(owner)
+
+
+def task_frame(
+    request: str, scope: str, question: str, index: int = 0
+) -> dict[str, str]:
+    """Use the same complete JSON Lines entry for admission and dispatch."""
+    return {
+        "request_id": request,
+        "operation": "task",
+        "task_id": f"restored-{index}",
+        "history_id": scope,
+        "session_id": "restored-workload",
+        "question": question,
+    }
+
+
+def _with_checkpoint(
+    command: list[str], requests: bytes, verify: Callable[[bytes], None]
+) -> bytes:
+    """Accept the supervisor frame outside the guest before giving it task input."""
+    deadline = monotonic() + _LIVE_ATTEMPT_TIMEOUT
+    with (
+        TemporaryFile() as diagnostic,
+        subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=diagnostic,
+        ) as process,
+    ):
+        try:
+            assert process.stdout is not None
+            verify(read_checkpoint(process.stdout, timeout=25))
+            stdout, _ = process.communicate(
+                requests, timeout=max(0.1, deadline - monotonic())
+            )
+            if process.returncode != 0:
+                diagnostic.seek(0)
+                raise subprocess.CalledProcessError(
+                    process.returncode,
+                    command,
+                    output=stdout,
+                    stderr=diagnostic.read(8192),
+                )
+            return stdout
+        finally:
+            if process.poll() is None:
+                process.kill()

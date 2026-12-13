@@ -2,6 +2,7 @@
 
 import json
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,7 +11,7 @@ from urllib.parse import urlsplit
 
 from replay.profile import PROFILE
 
-from runner.gateway import answer_gateway
+from runner.gateway import CHAT, EMBED, EmbeddingGrant, answer_gateway
 from runner.restored.capture_socket import CAPTURE_ORIGIN, capture_gateway
 from runner.restored.launch import (
     RestoredCapabilities,
@@ -54,6 +55,10 @@ class CapturedRun:
     run_id: str
     producer_ids: frozenset[str]
     model_request: dict[str, object]
+    start_event_id: str
+    start_position: str
+    result_event_id: str
+    answer: str
 
 
 def comparison_journals() -> tuple[AttemptJournal, AttemptJournal]:
@@ -103,10 +108,15 @@ def verify_restored_capture(
     collection: str,
     native_scope: str,
     question: str,
-    expected_recall: tuple[str, str],
+    expected_recall: tuple[str, str] | None,
     canary: Path,
     ollama_port: int,
     journal: AttemptJournal,
+    *,
+    live_embeddings: bool = False,
+    expected_records: int | None = None,
+    before_tasks: Callable[[bytes], None] | None = None,
+    request_id: str | None = None,
 ) -> CapturedRun:
     """Launch one actual request and verify its exact durable evidence.
 
@@ -122,10 +132,14 @@ def verify_restored_capture(
         collection: The restored Qdrant collection used by the application.
         native_scope: The business history identity within the restored state.
         question: Exact task text sent through the ordinary application entry.
-        expected_recall: The native ID and text read from the approved seed.
+        expected_recall: Optional exact native ID and text read from the approved seed.
         canary: Host-only file whose absence the confined Target checks.
         ollama_port: Loopback port for the pinned local answer model.
         journal: The attempt's disposable Journal and scoped grants.
+        live_embeddings: Use the pinned real embedder for this exact question.
+        expected_records: Number of points verified in the restored checkpoint.
+        before_tasks: Verify and retain the supervisor readback before actual dispatch.
+        request_id: Owner-reserved identity for the single approved experiment task.
 
     Returns:
         Correlated request, Run and observed model input for this attempt.
@@ -133,6 +147,17 @@ def verify_restored_capture(
     from transport.sdk import sdk_configuration
 
     answer = PROFILE["answer"]
+    embedding = PROFILE["embedding"]
+    grant = (
+        EmbeddingGrant(
+            embedding["tag"],
+            embedding["digest"],
+            embedding["dimensions"],
+            question,
+        )
+        if live_embeddings
+        else None
+    )
     with TemporaryDirectory(prefix="restored-qualify-") as directory:
         scratch = Path(directory)
         authorized = frozenset(
@@ -147,6 +172,7 @@ def verify_restored_capture(
                 answer["tag"],
                 answer["digest"],
                 dict(answer["options"]),
+                embedding=grant,
             ) as model,
         ):
             configuration = scratch / "memscope-sdk.toml"
@@ -160,10 +186,21 @@ def verify_restored_capture(
                 (question,),
                 canary,
                 capabilities=RestoredCapabilities(
-                    model, capture, configuration
+                    model,
+                    capture,
+                    configuration,
+                    live_embeddings=live_embeddings,
+                    expected_records=expected_records,
+                    before_tasks=before_tasks,
+                    request_id=request_id,
                 ),
             )
-        (usage,) = model.usage
+        expected_calls = [EMBED, CHAT] if live_embeddings else [CHAT]
+        if [call.operation for call in model.usage] != expected_calls or any(
+            call.provider_status != 200 for call in model.usage
+        ):
+            raise RuntimeError("The approved model calls were not completed")
+        usage = model.usage[-1]
         if (
             usage.provider_status != 200
             or usage.input_tokens is None
@@ -190,14 +227,13 @@ def _verify_evidence(
     journal: AttemptJournal,
     reply: RestoredResult,
     question: str,
-    expected_recall: tuple[str, str],
+    expected_recall: tuple[str, str] | None,
 ) -> CapturedRun:
     """Match the exact Worker request to the scoped Journal event chain."""
     from transport.http import request
 
     execution_source = journal.capture["execution"]["id"]
     backend_source = journal.capture["backend"]["id"]
-    native_id, expected_memory = expected_recall
 
     page = request(
         "events?include_runs=true",
@@ -228,8 +264,10 @@ def _verify_evidence(
     assert run["result"]["output"] == reply.result["answer"]
     (recall,) = run["recalls"]["searches"]
     assert recall["source_id"] == backend_source and recall["query"] == question
-    (hit,) = recall["hits"]
-    assert (hit["native_id"], hit["text"]) == (native_id, expected_memory)
+    hit = recall["hits"][0]
+    expected_memory = hit["text"]
+    if expected_recall is not None:
+        assert (hit["native_id"], expected_memory) == expected_recall
     (context,) = [
         row
         for row in events
@@ -283,4 +321,8 @@ def _verify_evidence(
         run_id,
         frozenset(row["observation"]["producer_id"] for row in events),
         model_request,
+        start_event["event_id"],
+        start["position"],
+        run["result"]["event_id"],
+        run["result"]["output"],
     )

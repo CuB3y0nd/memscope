@@ -92,6 +92,53 @@ PYTHONPATH="$PWD/python/runner/src" uv run --no-project --no-env-file \
 
 The normal benchmark launcher can mount this specific capability read-only and pass it to the ordinary JSON Lines application entry. Compose continues to start the local native services. Use this optional launch path for development runs. Formal comparisons and release Runner admission require freezing the actual runtime and root filesystem with each approved baseline, distinct authority per attempt, and a complete test restoring that baseline. [Run the Reference Target](../examples/reference-agent/README.md#offer-bash-to-the-model)
 
+## Verify state and normal behavior in one run
+
+Use two previously reviewed, sealed task-entry checkpoints from the
+[native state comparison](../tests/integration/backends/mem0/README.md#compare-one-native-content-replacement).
+The private plan keeps the original HaluMem normal question, upstream source
+locator, independent answer, and approved state reference outside the Target.
+Set `question`, `reference` (task requirement followed by the publisher answer),
+`source_task`, `admitted_input` with its companion provenance, `dataset_file`,
+`dataset_sha256`, and `state_reference_file`. Set `workload_sha256` and
+`records` to the approved native history digest and complete inventory count.
+For each arm in `checkpoints`, provide the absolute `directory`, its manifest
+`sha256`, plus the SHA-256 of the original `state-check.json` and `review.json`
+as `state_check_sha256` and `review_sha256`. Keep those two files beside each
+checkpoint directory.
+
+```sh
+./scripts/check journal --restored-verification 11434 PLAN OUTPUT
+```
+
+Use an absolute plan path and a new absolute output directory. The local owner
+admits both previously verified states and the original question and cutoff.
+Before dispatch, the owner approves both MemSpec rules and freezes all
+independent reference text in the local plan. The owner binds each frozen
+reference through Core once its actual Journal subject is available. Each arm restores separate native state and
+uses its own Journal. The Reference Target signals readiness from its normal
+entry point. Its owning launcher holds the task input, reads the bounded
+complete inventory, and sends it to the host owner. The owner retains and
+checks that exact inventory against the admitted checkpoint before releasing
+the normal JSON Lines task. The artifact stays outside the guest's writable
+mounts. The local model
+capability permits one exact-question embedding and one pinned tool-free
+answer. Content-free local provider loads precede each attempt.
+
+Read each arm's private `state-check.json`, `behavior-check.json`, and
+`journal.json` before supplying independent decisions. Send four JSON lines
+on stdin in this order: control state, control behavior, treatment state,
+treatment behavior. Each line uses that check's exact `request_sha256` and
+`decisions` as documented in the
+[snapshot procedure](../tests/integration/backends/mem0/README.md).
+The owner persists and reads back each decision. `verification.json` records
+the plan digest, expected and actual outcomes, and all four check references.
+A missing or undecidable slot leaves this screen inconclusive. A decisive
+mismatch fails it. The command returns a nonzero status for both outcomes. A passing development screen establishes that the control
+reproduced the state violation, treatment met the state rule, and both arms
+met the normal task rule. Ending coverage, formal regression and authorization
+to apply a Patch remain separate gates.
+
 ## Check cold native storage
 
 On a Linux Docker host, run the native cold-copy control from the repository root.
@@ -103,3 +150,33 @@ On a Linux Docker host, run the native cold-copy control from the repository roo
 The command uses the pinned Mem0 and Qdrant builds with a controlled embedding client. It writes an exact native memory and scoped SQLite history, closes Mem0, stops Qdrant, and seals the complete staged tree. It then restores two independent copies, checks their native identity, recall and SQLite history, writes different values, and restarts each copy to verify isolation and persistence. The command reports the actual clone modes for the checkout filesystem and system temporary directory. It rechecks the baseline and cleans the disposable containers and files when the control finishes.
 
 The measured Linux control restored the same native record on a Btrfs reflink and a cross-filesystem byte copy. The native stage had about 843 MB of logical data. The artifact had the same manifest after both attempts. This verifies the filesystem and native restore capability with controlled embeddings. Experiment admission, real model and tool access through the same isolated attempt, and the signed observation boundary remain tracked in [Runner acceptance](https://github.com/CuB3y0nd/memscope/issues/6). See the [Linux reflink contract](https://man7.org/linux/man-pages/man2/FICLONE.2const.html).
+
+## Read a retained development experiment
+
+The paired verification command admits the plan in Core before dispatch. It
+reserves the two exact task frames and records the admitted rule and
+independent input revisions, native artifacts, two Journal identities, and their
+before-dispatch positions. It binds each arm only after verifying both stored
+checks, including the state anchor tied to the exact start and the terminal
+result from the same run. Core keeps the original plan and bindings immutable.
+Missing or undecidable arms remain inconclusive.
+
+Use the control Journal's owner connection to read the retained plan and
+outcomes in another process while that Journal exists.
+
+```sh
+memscope experiment read EXPERIMENT_ID
+```
+
+The Runner supplies the control Journal DSN as `DATABASE_URL` and the
+treatment Journal owner DSN as `MEMSCOPE_TREATMENT_DATABASE_URL` for admission
+and binding. They stay outside the plan and Target. The local owner prepares
+each private rule's input with `memscope spec freeze-reference` before admission.
+The retained aggregate evaluates the four scoped checks. The development
+Runner verifies the sealed baseline and the actual native readback.
+
+For a disposable qualification, read the exported `verification.json` and
+the per-arm review files in the private output directory after teardown.
+The CLI reads the database record when the owner keeps the control Journal.
+The original arm Journals hold the full check bodies. Formal experiment
+admission and authorization to apply a patch remain separate steps.

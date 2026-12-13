@@ -11,6 +11,8 @@ mod workflow;
 pub use access::{CheckAccess, CheckActor, CheckCredential};
 pub use administration::{RuleAdministration, RuleApproval, RuleError};
 pub use evaluation::{PendingCheck, VerifiedCheck, VerifiedDecision};
+pub(crate) use planned::correlated_start;
+pub(crate) use reference::approved as approved_reference;
 
 use memscope_protocol::CheckResult;
 use sqlx::types::Json;

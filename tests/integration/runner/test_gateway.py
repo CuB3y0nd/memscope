@@ -192,3 +192,68 @@ def test_truncated_provider_reply_retains_status_without_token_counts() -> None:
     (usage,) = capability.usage
     assert usage.provider_status == 200
     assert usage.input_tokens is usage.output_tokens is None
+
+
+def test_embedding_grant_accepts_only_the_frozen_query_once() -> None:
+    """The isolated attempt can embed its approved query and cannot embed other text."""
+    from runner.gateway import EmbeddingGrant
+
+    embedding = EmbeddingGrant(
+        "reference:embedding", DIGEST, 3, "Approved question"
+    )
+    allowed = {"model": embedding.model, "input": embedding.query}
+    with (
+        provider(MODEL, DIGEST, embedding_model=embedding.model) as (
+            port,
+            posted,
+        ),
+        answer_gateway(
+            port, MODEL, DIGEST, OPTIONS, embedding=embedding
+        ) as capability,
+        httpx.Client(
+            base_url="http://runner",
+            transport=httpx.HTTPTransport(uds=str(capability.address)),
+        ) as client,
+    ):
+        assert (
+            client.post(
+                "/api/embed", json={**allowed, "input": "other"}
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                "/api/embed", json={**allowed, "truncate": True}
+            ).status_code
+            == 403
+        )
+        assert client.post("/api/embed", json=allowed).status_code == 200
+        assert client.post("/api/embed", json=allowed).status_code == 429
+        assert client.post("/api/chat", json=_request()).status_code == 200
+    assert [json.loads(body) for body in posted] == [allowed, _request()]
+
+
+@pytest.mark.parametrize("values", [[0.1], [0.1, 10**400, 0.3]])
+def test_embedding_grant_rejects_an_invalid_provider_vector(
+    values: list[float | int],
+) -> None:
+    """Malformed dimension or coordinate remains a failed, spent embedding."""
+    from runner.gateway import EmbeddingGrant
+
+    grant = EmbeddingGrant("reference:embedding", DIGEST, 3, "Question")
+    with (
+        provider(
+            MODEL, DIGEST, embedding_model=grant.model, embedding_values=values
+        ) as (port, posted),
+        answer_gateway(
+            port, MODEL, DIGEST, OPTIONS, embedding=grant
+        ) as capability,
+        httpx.Client(
+            base_url="http://runner",
+            transport=httpx.HTTPTransport(uds=str(capability.address)),
+        ) as client,
+    ):
+        body = {"model": grant.model, "input": grant.query}
+        assert client.post("/api/embed", json=body).status_code == 502
+        assert client.post("/api/embed", json=body).status_code == 429
+    assert len(posted) == len(capability.usage) == 1
