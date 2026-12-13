@@ -11,6 +11,7 @@ journal_output=${5:-}
 sandbox_socket=${6:-}
 reference=${7:-}
 check_output=${8:-}
+review_output=${9:-}
 sandbox_mount=()
 sandbox_args=()
 cd "$(dirname "$0")/../.."
@@ -264,6 +265,12 @@ if [[ -n "$check_output" ]]; then
     uv run --no-project --no-env-file python -m benchmarks.evaluators.planned_task \
         --memscope "$build_target_dir/debug/memscope" register \
         "$scratch/check-plan.json" "$journal_output" "$scratch/responses.jsonl" "$check_output"
+fi
+if [[ -n "$review_output" ]]; then
+    printf 'Review the private pending check at %s. Enter one JSON line of verified decisions.\n' "$check_output" >&2
+    uv run --no-project --no-env-file python -m benchmarks.evaluators.planned_task \
+        --memscope "$build_target_dir/debug/memscope" review "$check_output" "$review_output"
+    printf 'Verified check read back from the Journal and saved to %s\n' "$review_output"
 fi
 if [[ -n "$journal_output" ]]; then
     exit 0

@@ -3,15 +3,18 @@
 import argparse
 import json
 import subprocess
+import sys
 from pathlib import Path
+from typing import BinaryIO
 from uuid import uuid4
 
 from benchmarks.application import last_frame
-from benchmarks.evaluators.journal import save_private, spec
+from benchmarks.evaluators.journal import private_output, save_private, spec
 from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.inputs.prepared import read_workload
 
 _MAX_ARTIFACT_BYTES = 8 * 1024 * 1024
+_MAX_REVIEW_BYTES = 8 * 1024
 
 
 def _read(path: Path) -> dict[str, object]:
@@ -183,6 +186,67 @@ def register(
     save_private(output, report)
 
 
+def _review_object(fields: list[tuple[str, object]]) -> dict[str, object]:
+    """Preserve unambiguous reviewer intent before forwarding JSON to Core."""
+    value = dict(fields)
+    if len(value) != len(fields):
+        raise ValueError("The independent review contains duplicate fields")
+    return value
+
+
+def review(
+    binary: Path, artifact: Path, output: Path, reviewer: BinaryIO
+) -> None:
+    """Store one independent review and read it back before Journal teardown.
+
+    The reviewer supplies the exact pending request digest and explicit
+    decisions. Core rechecks the frozen evidence and current authorization.
+    Both the submitted decision and the stored result stay in private evidence.
+    """
+    report = _read(artifact)
+    registration = record(report["registration"])
+    if registration["status"] != "pending":
+        raise ValueError("The replay has no pending semantic check to review")
+    pending = record(report["pending"])
+    job = text(registration["job_id"])
+    if pending["job_id"] != job:
+        raise ValueError("The pending check does not match the registered job")
+    if output.exists():
+        raise ValueError("The review output already exists")
+    raw = reviewer.readline(_MAX_REVIEW_BYTES + 1)
+    if not raw or len(raw) > _MAX_REVIEW_BYTES:
+        raise ValueError("Provide one bounded JSON line of verified decisions")
+    verification = record(json.loads(raw, object_pairs_hook=_review_object))
+    if verification.get("request_sha256") != pending["request_sha256"]:
+        raise ValueError(
+            "The independent review request does not match the pending check"
+        )
+    if any(
+        set(record(decision)) != {"holds", "witnesses", "basis"}
+        for decision in items(verification["decisions"])
+    ):
+        raise ValueError(
+            "Each review decision requires explicit holds, witnesses, and basis"
+        )
+    # Open the receipt before writing to the Journal. Preserve the committed
+    # response even if the separate read-back cannot complete.
+    with private_output(output) as receipt:
+        verified = spec(
+            binary, "verify", "-", "--job-id", job, data=verification
+        )
+        json.dump(
+            {"verification": verification, "result": verified},
+            receipt,
+            ensure_ascii=False,
+        )
+        receipt.write("\n")
+    stored = spec(
+        binary, "read-check", "--check-id", text(verified["check_id"])
+    )
+    if stored != verified:
+        raise ValueError("The stored check differs from the verified result")
+
+
 def main() -> None:
     """Run the independent side of a replay before or after Target execution."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -201,6 +265,9 @@ def main() -> None:
     end = actions.add_parser("register")
     for name in ("plan", "journal", "responses", "output"):
         end.add_argument(name, type=Path)
+    verify = actions.add_parser("review")
+    verify.add_argument("check", type=Path)
+    verify.add_argument("result", type=Path)
     args = parser.parse_args()
     try:
         if args.action == "freeze":
@@ -213,7 +280,7 @@ def main() -> None:
                 args.requests,
                 args.plan,
             )
-        else:
+        elif args.action == "register":
             register(
                 args.memscope,
                 args.plan,
@@ -221,6 +288,8 @@ def main() -> None:
                 args.responses,
                 args.output,
             )
+        else:
+            review(args.memscope, args.check, args.result, sys.stdin.buffer)
     except (KeyError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"Independent task check unavailable: {error}\n")
 

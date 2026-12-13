@@ -2,6 +2,8 @@
 
 import json
 import os
+import subprocess
+import sys
 import uuid
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -375,17 +377,7 @@ def check_planned_task(rule: WireObject) -> None:
     assert pending["rule"] == rule
     assert pending["requests"][0]["actual"] == "Au centre-ville."
     assert pending["requests"][0]["evidence"] == [expected]
-    result = spec_json(
-        "verify",
-        {
-            "request_sha256": pending["request_sha256"],
-            "decisions": [
-                {"holds": True, "witnesses": [0], "basis": "Equivalent place."}
-            ],
-        },
-        "--job-id",
-        receipt["job_id"],
-    )
+    result = review_planned_task(receipt, pending)
     assert result["subject"] == actual and result["outcome"] == "satisfied"
     request(f"checks/{result['check_id']}", 404, token=READ_TOKEN)
     duplicate = observed_attempt(planned, expected, session_id=session)
@@ -395,6 +387,78 @@ def check_planned_task(rule: WireObject) -> None:
             "run", "-", data=submission(duplicate, approved), success=False
         )["error"]
     )
+
+
+def review_planned_task(receipt: WireObject, pending: WireObject) -> WireObject:
+    """Submit an explicit review and read it back from the same live Journal."""
+    verification = {
+        "request_sha256": pending["request_sha256"],
+        "decisions": [
+            {"holds": True, "witnesses": [0], "basis": "Equivalent place."}
+        ],
+    }
+    with TemporaryDirectory() as directory:
+        artifact = Path(directory, "check.json")
+        artifact.write_text(
+            json.dumps({"registration": receipt, "pending": pending}),
+            encoding="utf-8",
+        )
+        output = Path(directory, "review.json")
+        command = [
+            sys.executable,
+            "-m",
+            "benchmarks.evaluators.planned_task",
+            "--memscope",
+            os.environ["MEMSCOPE_CLI"],
+            "review",
+            str(artifact),
+            str(output),
+        ]
+        root = Path(__file__).resolve().parents[5]
+
+        def submit_review(payload: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                command,
+                cwd=root,
+                input=payload,
+                text=True,
+                capture_output=True,
+                check=False,
+                timeout=20,
+            )
+
+        encoded = json.dumps(verification)
+        invalid = (
+            (
+                json.dumps({**verification, "request_sha256": "0" * 64}),
+                "request does not match",
+            ),
+            (
+                encoded.replace(
+                    '"holds": true', '"holds": false, "holds": true'
+                ),
+                "duplicate",
+            ),
+            (encoded.replace('"holds": true, ', ""), "explicit"),
+            ("", "bounded JSON line"),
+            (" " * 8192 + encoded, "bounded JSON line"),
+        )
+        for payload, message in invalid:
+            rejected = submit_review(payload)
+            assert rejected.returncode != 0 and message in rejected.stderr, (
+                rejected.stderr
+            )
+            assert not output.exists()
+        assert spec("pending", "--job-id", receipt["job_id"]) == pending
+        reviewed = submit_review(encoded)
+        assert reviewed.returncode == 0, reviewed.stderr
+        report = json.loads(output.read_text(encoding="utf-8"))
+        assert report["verification"] == verification
+        assert output.stat().st_mode & 0o777 == 0o600
+        result = spec("read-check", "--check-id", report["result"]["check_id"])
+        assert report["result"] == result
+        assert result["through"] == pending["through"]
+        return result
 
 
 def main() -> None:
