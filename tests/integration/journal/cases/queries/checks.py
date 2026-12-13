@@ -415,29 +415,42 @@ def review_planned_task(receipt: WireObject, pending: WireObject) -> WireObject:
             str(output),
         ]
         root = Path(__file__).resolve().parents[5]
-        stale = subprocess.run(
-            command,
-            cwd=root,
-            input=json.dumps({**verification, "request_sha256": "0" * 64}),
-            text=True,
-            capture_output=True,
-            check=False,
-            timeout=20,
+
+        def submit_review(payload: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                command,
+                cwd=root,
+                input=payload,
+                text=True,
+                capture_output=True,
+                check=False,
+                timeout=20,
+            )
+
+        encoded = json.dumps(verification)
+        invalid = (
+            (
+                json.dumps({**verification, "request_sha256": "0" * 64}),
+                "request does not match",
+            ),
+            (
+                encoded.replace(
+                    '"holds": true', '"holds": false, "holds": true'
+                ),
+                "duplicate",
+            ),
+            (encoded.replace('"holds": true, ', ""), "explicit"),
+            ("", "bounded JSON line"),
+            (" " * 8192 + encoded, "bounded JSON line"),
         )
-        assert (
-            stale.returncode != 0 and "request does not match" in stale.stderr
-        )
-        assert not output.exists()
+        for payload, message in invalid:
+            rejected = submit_review(payload)
+            assert rejected.returncode != 0 and message in rejected.stderr, (
+                rejected.stderr
+            )
+            assert not output.exists()
         assert spec("pending", "--job-id", receipt["job_id"]) == pending
-        reviewed = subprocess.run(
-            command,
-            cwd=root,
-            input=json.dumps(verification),
-            text=True,
-            capture_output=True,
-            check=False,
-            timeout=20,
-        )
+        reviewed = submit_review(encoded)
         assert reviewed.returncode == 0, reviewed.stderr
         report = json.loads(output.read_text(encoding="utf-8"))
         assert report["verification"] == verification

@@ -9,7 +9,7 @@ from typing import BinaryIO
 from uuid import uuid4
 
 from benchmarks.application import last_frame
-from benchmarks.evaluators.journal import save_private, spec
+from benchmarks.evaluators.journal import private_output, save_private, spec
 from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.inputs.prepared import read_workload
 
@@ -186,6 +186,14 @@ def register(
     save_private(output, report)
 
 
+def _review_object(fields: list[tuple[str, object]]) -> dict[str, object]:
+    """Preserve unambiguous reviewer intent before forwarding JSON to Core."""
+    value = dict(fields)
+    if len(value) != len(fields):
+        raise ValueError("The independent review contains duplicate fields")
+    return value
+
+
 def review(
     binary: Path, artifact: Path, output: Path, reviewer: BinaryIO
 ) -> None:
@@ -208,18 +216,35 @@ def review(
     raw = reviewer.readline(_MAX_REVIEW_BYTES + 1)
     if not raw or len(raw) > _MAX_REVIEW_BYTES:
         raise ValueError("Provide one bounded JSON line of verified decisions")
-    verification = record(json.loads(raw))
+    verification = record(json.loads(raw, object_pairs_hook=_review_object))
     if verification.get("request_sha256") != pending["request_sha256"]:
         raise ValueError(
             "The independent review request does not match the pending check"
         )
-    verified = spec(binary, "verify", "-", "--job-id", job, data=verification)
+    if any(
+        set(record(decision)) != {"holds", "witnesses", "basis"}
+        for decision in items(verification["decisions"])
+    ):
+        raise ValueError(
+            "Each review decision requires explicit holds, witnesses, and basis"
+        )
+    # Open the receipt before writing to the Journal. Preserve the committed
+    # response even if the separate read-back cannot complete.
+    with private_output(output) as receipt:
+        verified = spec(
+            binary, "verify", "-", "--job-id", job, data=verification
+        )
+        json.dump(
+            {"verification": verification, "result": verified},
+            receipt,
+            ensure_ascii=False,
+        )
+        receipt.write("\n")
     stored = spec(
         binary, "read-check", "--check-id", text(verified["check_id"])
     )
     if stored != verified:
         raise ValueError("The stored check differs from the verified result")
-    save_private(output, {"verification": verification, "result": stored})
 
 
 def main() -> None:

@@ -3,8 +3,11 @@
 import json
 import os
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from typing import IO
 
 from benchmarks.inputs.json_fields import record
 
@@ -35,12 +38,19 @@ def spec(
     return record(json.loads(result.stdout))
 
 
-def save_private(path: Path, value: dict[str, object]) -> None:
-    """Write an independent evaluator artifact to a new owner-only file."""
+@contextmanager
+def private_output(path: Path) -> Iterator[IO[str]]:
+    """Open an owner-only staging file and publish it after a successful write."""
     with NamedTemporaryFile(
         mode="w", dir=path.parent, encoding="utf-8"
     ) as output:
-        json.dump(value, output, ensure_ascii=False)
-        output.write("\n")
+        yield output.file
         output.flush()
         os.link(output.name, path)
+
+
+def save_private(path: Path, value: dict[str, object]) -> None:
+    """Write an independent evaluator artifact to a new owner-only file."""
+    with private_output(path) as output:
+        json.dump(value, output, ensure_ascii=False)
+        output.write("\n")
