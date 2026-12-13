@@ -8,7 +8,7 @@ pub(super) mod sources;
 
 pub use capabilities::{BackendObservation, BackendProfile, RegisteredSources};
 pub use coverage::{CaptureCompletion, CaptureReconciliation};
-pub(crate) use coverage::{reconcile_stream, valid_stream_id};
+pub(crate) use coverage::{decimal_count, reconcile_stream, valid_stream_id};
 pub use error::Error;
 pub use ingest::Receipt;
 pub use sources::{AuthenticationAuthority, CaptureSource, CaptureSources};

@@ -31,8 +31,10 @@ pub struct CaptureCompletion<'a> {
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CaptureReconciliation {
     /// Number of committed numbered observations in the claimed prefix.
+    #[serde(with = "decimal_count")]
     pub observed: u64,
     /// Prefix positions without a committed observation, including reported losses.
+    #[serde(with = "decimal_count")]
     pub missing: u64,
     /// A definite loss report intersects the claimed prefix.
     pub definite_loss_reported: bool,
@@ -40,6 +42,26 @@ pub struct CaptureReconciliation {
     pub unconfirmed_acknowledgement_reported: bool,
     /// A committed sequence or report extends past the claimed end.
     pub beyond_end: bool,
+}
+
+/// Preserve 64-bit counts across JSON readers with limited number precision.
+pub(crate) mod decimal_count {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    /// Write the complete count as a decimal string.
+    pub fn serialize<S: Serializer>(value: &u64, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(value)
+    }
+
+    /// Reject ambiguous encodings and out-of-range counts.
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        let value: u64 = text.parse().map_err(D::Error::custom)?;
+        if value.to_string() != text {
+            return Err(D::Error::custom("count must be a canonical decimal string"));
+        }
+        Ok(value)
+    }
 }
 
 impl Journal {

@@ -46,6 +46,7 @@ class RestoredCapabilities:
     expected_records: int | None = None
     before_tasks: Callable[[bytes], None] | None = None
     request_id: str | None = None
+    retain_capture_completion: Callable[[dict[str, object]], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -241,7 +242,11 @@ def run_restored(
             ).stdout
         completion: dict[str, object] = {}
         if capabilities is not None:
-            reply, completion = split_capture_completion(reply)
+            reply, completion = split_capture_completion(
+                reply, len(request_ids)
+            )
+            if capabilities.retain_capture_completion is not None:
+                capabilities.retain_capture_completion(completion)
         results = tuple(
             RestoredResult(request_id, reply)
             for request_id, reply in zip(

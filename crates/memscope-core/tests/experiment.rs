@@ -35,10 +35,10 @@ fn arm(state: CheckOutcome, behavior: CheckOutcome) -> ArmVerification {
                 "producer_epoch": "456e9d8d-d909-4064-aa45-46a88cc25809",
                 "last_allocated_sequence": "0",
                 "earlier_epochs_omitted": false,
-                "known_lost": 0, "unconfirmed": 0, "unsettled": 0, "delivery": "drained",
+                "known_lost": "0", "unconfirmed": "0", "unsettled": "0", "delivery": "drained",
             },
             "reconciliation": {
-                "observed": 1, "missing": 0, "definite_loss_reported": false,
+                "observed": "1", "missing": "0", "definite_loss_reported": false,
                 "unconfirmed_acknowledgement_reported": false, "beyond_end": false,
             },
             "gaps": [],
@@ -47,6 +47,7 @@ fn arm(state: CheckOutcome, behavior: CheckOutcome) -> ArmVerification {
     let capture: CaptureEnd = serde_json::from_value(json!({
         "through": "2",
         "sources": [source("backend"), source("execution")],
+        "report_issues": [], "claim_sha256": "a".repeat(64),
     }))
     .expect("both recorded sources");
     ArmVerification {

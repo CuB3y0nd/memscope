@@ -1,7 +1,5 @@
 //! Owner-facing plan and immutable evidence references for a paired experiment.
 
-use std::collections::BTreeMap;
-
 use memscope_protocol::{
     CheckOutcome, EventRef, JournalPosition, RuleInputDataRef, RuleInputRef, RuleRef,
 };
@@ -9,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use super::{CaptureEnd, ProducerEnding};
+use super::{AttemptCompletion, CaptureEnd};
 /// One fixed pair and its approved verification inputs.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -117,7 +115,7 @@ pub struct BindArm {
     /// Check on the actual terminal result of that same task.
     pub behavior_check_id: String,
     /// Finite completion claims keyed by registered source, as received by the local Runner.
-    pub capture_completion: BTreeMap<String, Option<ProducerEnding>>,
+    pub capture_completion: AttemptCompletion,
 }
 
 /// An exact independently evaluated check and its observation in the arm.
@@ -152,10 +150,10 @@ pub struct ArmVerification {
 
 impl ArmVerification {
     /// Compare a retry with the immutable original input, including absent reports.
-    pub(super) fn matches_binding(&self, binding: &BindArm) -> bool {
-        self.state.check_id == binding.state_check_id
+    pub(super) fn matches_binding(&self, binding: &BindArm) -> Result<bool, serde_json::Error> {
+        Ok(self.state.check_id == binding.state_check_id
             && self.behavior.check_id == binding.behavior_check_id
-            && self.capture.matches_claims(&binding.capture_completion)
+            && self.capture.matches_claims(&binding.capture_completion)?)
     }
 }
 

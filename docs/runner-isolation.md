@@ -138,8 +138,8 @@ requires reconciled capture endings from its Backend Adapter and Execution
 Hook. A decisive mismatch fails the screen. The command returns a nonzero
 status for an inconclusive or failed screen. A passing development screen establishes that the control
 reproduced the state violation, treatment met the state rule, and both arms
-met the normal task rule. Ending coverage, formal regression and authorization
-to apply a Patch remain separate gates.
+met the normal task rule. Formal Worker authority, broader coverage,
+regression and authorization to apply a Patch remain separate gates.
 
 ## Check cold native storage
 
@@ -165,10 +165,12 @@ Missing or undecidable arms remain inconclusive.
 
 The restored application closes its SDK collectors at shutdown. A private
 supervisor frame carries the two source reports separately from the
-ordinary task responses. The Runner retains each source's claim, and Core
+ordinary task responses. The Runner retains claims before removing the
+isolated container. Core
 checks the exact producer, epoch, numbered observations, known gaps, and
 declared attachments at the binding cut. Read each source's `gaps` in the
-arm's `capture` record. An empty list means that source's finite delivery
+arm's `capture` record, and read `report_issues` for failures of the
+report as a whole. An empty source list of gaps means its finite delivery
 was reconciled under this local attempt. A missing report, unsettled
 producer, unexpected stream, missing sequence, or incomplete attachment
 leaves verification inconclusive. The original check decisions remain

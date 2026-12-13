@@ -142,6 +142,9 @@ def _execute(
             approved,
         )
 
+    def retain_completion(completion: dict[str, object]) -> None:
+        save_private(output.with_name("capture-completion.json"), completion)
+
     try:
         with _vector_store(
             attempt,
@@ -163,10 +166,7 @@ def _execute(
                 expected_records=count,
                 before_tasks=before_tasks,
                 request_id=request_id,
-            )
-            save_private(
-                output.with_name("capture-completion.json"),
-                captured.capture_completion,
+                retain_capture_completion=retain_completion,
             )
     except (
         RuntimeError,

@@ -7,10 +7,11 @@ use std::collections::BTreeMap;
 
 use memscope_protocol::{JournalPosition, ProducerSequence};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 
 use super::{ExperimentError, JournalAdmission};
-use crate::journal::{reconcile_stream, valid_stream_id};
+use crate::journal::{decimal_count, reconcile_stream, valid_stream_id};
 use crate::{CaptureCompletion, CaptureReconciliation};
 
 /// Bounded shutdown disposition supplied by the source's actual collector.
@@ -35,13 +36,48 @@ pub struct ProducerEnding {
     /// The summary excludes earlier epochs; this slice requires one epoch.
     earlier_epochs_omitted: bool,
     /// Allocated observations the collector knows it lost.
+    #[serde(with = "decimal_count")]
     known_lost: u64,
     /// Allocated observations without a confirmed receipt after retries.
+    #[serde(with = "decimal_count")]
     unconfirmed: u64,
     /// Observations whose delivery had no final disposition.
+    #[serde(with = "decimal_count")]
     unsettled: u64,
     /// Result of the collector's bounded shutdown.
     delivery: DrainOutcome,
+}
+
+/// A limit in the attempt's report rather than in a specific producer's stream.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptureReportIssue {
+    /// The expected supervisor frame did not arrive.
+    MissingFrame,
+    /// The report could not be read or decoded as a bounded frame.
+    InvalidFrame,
+    /// A claim named a source outside this admitted attempt.
+    UnregisteredSource,
+}
+
+/// Reports collected by the local Runner, separate from the business response.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AttemptCompletion {
+    /// Source claims. An explicit null identifies a producer without a summary.
+    pub reports: BTreeMap<String, Option<ProducerEnding>>,
+    /// Transport issue, when the supervisor could not supply the expected frame.
+    pub issue: Option<CaptureReportIssue>,
+}
+
+impl AttemptCompletion {
+    /// Retain exact retry identity without storing unregistered producer claims.
+    fn digest(&self) -> Result<String, serde_json::Error> {
+        Ok(Sha256::digest(serde_json::to_vec(self)?)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect())
+    }
 }
 
 /// Why the ending of a registered source could not be established.
@@ -50,6 +86,8 @@ pub struct ProducerEnding {
 pub enum CaptureEndGap {
     /// No completion report was received for this registered source.
     MissingReport,
+    /// The producer did not return a final summary.
+    UnavailableReport,
     /// The producer did not report a nonempty, settled single epoch.
     IncompleteReport,
     /// The Journal cannot associate the claimed stream uniquely with this attempt.
@@ -80,24 +118,24 @@ pub struct CaptureEnd {
     pub through: JournalPosition,
     /// Backend Adapter and Execution Hook, in that order.
     pub sources: [SourceEnding; 2],
+    /// Problems with the entire report envelope or source inventory.
+    pub report_issues: Vec<CaptureReportIssue>,
+    /// Fingerprint of the exact report supplied by the local Runner.
+    claim_sha256: String,
 }
 
 impl CaptureEnd {
     /// Both expected producers must finish with reconciled, gap-free evidence.
     pub(super) fn complete(&self) -> bool {
-        self.sources.iter().all(|source| source.gaps.is_empty())
+        self.report_issues.is_empty() && self.sources.iter().all(|source| source.gaps.is_empty())
     }
 
     /// Check that a retry carries the same claim for each registered source.
     pub(super) fn matches_claims(
         &self,
-        reports: &BTreeMap<String, Option<ProducerEnding>>,
-    ) -> bool {
-        self.sources.iter().all(|source| {
-            reports.get(&source.source_id).and_then(Option::as_ref) == source.report.as_ref()
-        }) && reports
-            .keys()
-            .all(|id| self.sources.iter().any(|source| &source.source_id == id))
+        completion: &AttemptCompletion,
+    ) -> Result<bool, serde_json::Error> {
+        Ok(self.claim_sha256 == completion.digest()?)
     }
 }
 
@@ -107,28 +145,38 @@ pub(super) async fn reconcile(
     admitted: &JournalAdmission,
     through: JournalPosition,
     run_id: &str,
-    reports: &BTreeMap<String, Option<ProducerEnding>>,
+    completion: &AttemptCompletion,
 ) -> Result<CaptureEnd, ExperimentError> {
     let [backend, execution] = [&admitted.backend_source, &admitted.execution_source];
-    if reports
+    let mut report_issues = Vec::from_iter(completion.issue);
+    if completion
+        .reports
         .keys()
         .any(|source| source != backend && source != execution)
     {
-        return Err(ExperimentError::Invalid(
-            "capture report contains an unregistered source",
-        ));
+        report_issues.push(CaptureReportIssue::UnregisteredSource);
     }
 
     let mut sources = Vec::with_capacity(2);
     for source in [backend, execution] {
         let mut ending = SourceEnding {
             source_id: source.clone(),
-            report: reports.get(source).and_then(Option::as_ref).cloned(),
+            report: completion
+                .reports
+                .get(source)
+                .and_then(Option::as_ref)
+                .cloned(),
             reconciliation: None,
             gaps: Vec::new(),
         };
         match &ending.report {
-            None => ending.gaps.push(CaptureEndGap::MissingReport),
+            None => ending
+                .gaps
+                .push(if completion.reports.contains_key(source) {
+                    CaptureEndGap::UnavailableReport
+                } else {
+                    CaptureEndGap::MissingReport
+                }),
             Some(report)
                 if !valid_stream_id(&report.producer_id)
                     || !valid_stream_id(&report.producer_epoch) =>
@@ -175,7 +223,12 @@ pub(super) async fn reconcile(
     let sources = sources
         .try_into()
         .map_err(|_| ExperimentError::Invalid("expected two registered sources"))?;
-    Ok(CaptureEnd { through, sources })
+    Ok(CaptureEnd {
+        through,
+        sources,
+        report_issues,
+        claim_sha256: completion.digest()?,
+    })
 }
 
 /// Verify the claim covers the attempt's only stream and its declared content.

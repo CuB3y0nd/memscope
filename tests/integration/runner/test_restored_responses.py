@@ -42,25 +42,42 @@ def test_unassociated_response_cannot_qualify_a_workload(output: bytes) -> None:
 def test_runner_keeps_shutdown_reports_separate_from_task_replies() -> None:
     """The ordinary request correlation stays independent of producer reports."""
     replies, completion = split_capture_completion(
-        FIRST + b'{"capture_completion":{"backend":null}}\n'
+        FIRST
+        + b'{"capture_completion":{"reports":{"backend":null},"issue":null}}\n',
+        1,
     )
     assert correlate(replies, ("first",)) == ({"answer": "Nine."},)
-    assert completion == {"backend": None}
+    assert completion == {"reports": {"backend": None}, "issue": None}
 
 
 @pytest.mark.parametrize(
-    "ending",
+    ("ending", "issue"),
     [
-        b"",
-        b'{"capture_completion":{}}',
-        b'{"capture_completion":null}\n',
-        b'{"capture_completion":{"backend":null,"backend":{}}}\n',
-        b'{"capture_completion":{"backend":"' + b"x" * 8192 + b'"}}\n',
+        (b"", "missing_frame"),
+        (b'{"capture_completion":{}}', "invalid_frame"),
+        (b'{"capture_completion":null}\n', "invalid_frame"),
+        (
+            b'{"capture_completion":{"reports":{"backend":null,"backend":{}},"issue":null}}\n',
+            "invalid_frame",
+        ),
+        (
+            b'{"capture_completion":{"backend":"' + b"x" * 8192 + b'"}}\n',
+            "invalid_frame",
+        ),
     ],
 )
-def test_invalid_supervisor_ending_cannot_be_treated_as_capture(
+def test_invalid_supervisor_ending_preserves_the_business_reply(
     ending: bytes,
+    issue: str,
 ) -> None:
     """Reject missing, invalid, ambiguous and oversized supervisor frames."""
+    replies, completion = split_capture_completion(FIRST + ending, 1)
+    assert correlate(replies, ("first",)) == ({"answer": "Nine."},)
+    assert completion == {"reports": {}, "issue": issue}
+
+
+def test_duplicate_task_reply_cannot_be_mistaken_for_capture() -> None:
+    """Keep the ordinary duplicate response rejection with the supervisor enabled."""
+    replies, _ = split_capture_completion(FIRST + FIRST, 1)
     with pytest.raises(ValueError):
-        split_capture_completion(FIRST + ending)
+        correlate(replies, ("first",))

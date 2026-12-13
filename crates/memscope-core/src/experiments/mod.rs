@@ -4,7 +4,9 @@ mod delivery;
 mod evidence;
 mod types;
 
-pub use delivery::{CaptureEnd, CaptureEndGap, ProducerEnding, SourceEnding};
+pub use delivery::{
+    AttemptCompletion, CaptureEnd, CaptureEndGap, CaptureReportIssue, ProducerEnding, SourceEnding,
+};
 pub use types::{
     Arm, ArmPlan, ArmVerification, BindArm, CheckEvidence, CheckPlan, ExperimentAdmission,
     ExperimentPlan, ExperimentVerification, JournalAdmission, VerificationOutcome, verdict,
@@ -199,7 +201,7 @@ impl ExperimentAdministration {
             control.commit().await?;
             return Ok(verified);
         }
-        sqlx::query(
+        let inserted = sqlx::query(
             "INSERT INTO experiment_arms (experiment_id, arm, verification)
              VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
         )
@@ -208,18 +210,11 @@ impl ExperimentAdministration {
         .bind(Json(&verified))
         .execute(&mut *control)
         .await?;
-        let Json(retained) = sqlx::query_scalar::<_, Json<ArmVerification>>(
-            "SELECT verification FROM experiment_arms WHERE experiment_id = $1 AND arm = $2",
-        )
-        .bind(id)
-        .bind(binding.arm.key())
-        .fetch_one(&mut *control)
-        .await?;
-        if retained != verified {
+        if inserted.rows_affected() != 1 {
             return Err(ExperimentError::Conflict);
         }
         control.commit().await?;
-        Ok(retained)
+        Ok(verified)
     }
 }
 
@@ -278,7 +273,7 @@ async fn verify_arm(
         ));
     }
     if let Some(retained) = retained {
-        if retained.matches_binding(binding) {
+        if retained.matches_binding(binding)? {
             return Ok(retained);
         }
         return Err(ExperimentError::Conflict);

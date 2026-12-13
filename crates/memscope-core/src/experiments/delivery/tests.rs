@@ -6,8 +6,10 @@ use serde_json::json;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::{CaptureEndGap, DrainOutcome, ProducerEnding, reconcile};
-use crate::experiments::{ExperimentError, JournalAdmission};
+use super::{
+    AttemptCompletion, CaptureEndGap, CaptureReportIssue, DrainOutcome, ProducerEnding, reconcile,
+};
+use crate::experiments::JournalAdmission;
 use memscope_protocol::{JournalPosition, ProducerSequence};
 
 const BACKEND: &str = "backend";
@@ -32,6 +34,18 @@ fn claim() -> ProducerEnding {
         unsettled: 0,
         delivery: DrainOutcome::Drained,
     }
+}
+
+#[test]
+fn distinguishes_exact_counts_above_json_number_precision() {
+    let mut report = claim();
+    report.unconfirmed = 9_007_199_254_740_993;
+    let value = serde_json::to_value(&report).unwrap();
+    assert_eq!(value["unconfirmed"], "9007199254740993");
+    assert_eq!(
+        serde_json::from_value::<ProducerEnding>(value).unwrap(),
+        report
+    );
 }
 
 /// Seed journal relationships directly to control the exact loss and epoch.
@@ -86,14 +100,26 @@ async fn confirms_only_the_numbered_sources_and_available_content_at_the_attempt
         backend_source: BACKEND.into(),
         execution_source: EXECUTION.into(),
     };
-    let mut reports = BTreeMap::from([(BACKEND.into(), Some(claim()))]);
-    let missing = reconcile(&mut tx, &admitted, position(2), RUN, &reports)
+    let mut completion = AttemptCompletion {
+        reports: BTreeMap::from([(BACKEND.into(), Some(claim()))]),
+        issue: None,
+    };
+    let missing = reconcile(&mut tx, &admitted, position(2), RUN, &completion)
         .await
         .unwrap();
     assert_eq!(missing.sources[1].gaps, [CaptureEndGap::MissingReport]);
-    reports.insert(EXECUTION.into(), Some(claim()));
+    completion.reports.insert(EXECUTION.into(), None);
+    let unavailable = reconcile(&mut tx, &admitted, position(2), RUN, &completion)
+        .await
+        .unwrap();
+    assert_eq!(
+        unavailable.sources[1].gaps,
+        [CaptureEndGap::UnavailableReport]
+    );
+    assert!(!missing.matches_claims(&completion).unwrap());
+    completion.reports.insert(EXECUTION.into(), Some(claim()));
 
-    let complete = reconcile(&mut tx, &admitted, position(2), RUN, &reports)
+    let complete = reconcile(&mut tx, &admitted, position(2), RUN, &completion)
         .await
         .unwrap();
     assert!(complete.complete());
@@ -104,9 +130,14 @@ async fn confirms_only_the_numbered_sources_and_available_content_at_the_attempt
             .all(|source| { source.reconciliation.as_ref().unwrap().observed == 1 })
     );
 
-    let execution = reports.get_mut(EXECUTION).unwrap().as_mut().unwrap();
+    let execution = completion
+        .reports
+        .get_mut(EXECUTION)
+        .unwrap()
+        .as_mut()
+        .unwrap();
     execution.last_allocated_sequence = Some(ProducerSequence::try_from("1".to_owned()).unwrap());
-    let incomplete = reconcile(&mut tx, &admitted, position(2), RUN, &reports)
+    let incomplete = reconcile(&mut tx, &admitted, position(2), RUN, &completion)
         .await
         .unwrap();
     assert_eq!(incomplete.sources[1].gaps, [CaptureEndGap::SequenceGap]);
@@ -118,19 +149,25 @@ async fn confirms_only_the_numbered_sources_and_available_content_at_the_attempt
             .missing,
         1
     );
-    reports.insert(EXECUTION.into(), Some(claim()));
+    completion.reports.insert(EXECUTION.into(), Some(claim()));
 
     event(&mut tx, EXECUTION, 3, OTHER_EPOCH).await;
-    let foreign = reconcile(&mut tx, &admitted, position(3), RUN, &reports)
+    let foreign = reconcile(&mut tx, &admitted, position(3), RUN, &completion)
         .await
         .unwrap();
     assert_eq!(foreign.sources[1].gaps, [CaptureEndGap::StreamMismatch]);
-    reports.insert("unregistered".into(), Some(claim()));
-    assert!(matches!(
-        reconcile(&mut tx, &admitted, position(3), RUN, &reports).await,
-        Err(ExperimentError::Invalid(_))
-    ));
-    reports.remove("unregistered");
+    completion
+        .reports
+        .insert("unregistered".into(), Some(claim()));
+    let unregistered = reconcile(&mut tx, &admitted, position(3), RUN, &completion)
+        .await
+        .unwrap();
+    assert_eq!(
+        unregistered.report_issues,
+        [CaptureReportIssue::UnregisteredSource]
+    );
+    assert!(!unregistered.complete());
+    completion.reports.remove("unregistered");
 
     sqlx::query(
         "WITH content AS (
@@ -145,7 +182,7 @@ async fn confirms_only_the_numbered_sources_and_available_content_at_the_attempt
     .execute(&mut *tx)
     .await
     .unwrap();
-    let truncated = reconcile(&mut tx, &admitted, position(2), RUN, &reports)
+    let truncated = reconcile(&mut tx, &admitted, position(2), RUN, &completion)
         .await
         .unwrap();
     assert_eq!(

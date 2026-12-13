@@ -119,6 +119,8 @@ def verify_restored_capture(
     expected_records: int | None = None,
     before_tasks: Callable[[bytes], None] | None = None,
     request_id: str | None = None,
+    retain_capture_completion: Callable[[dict[str, object]], None]
+    | None = None,
 ) -> CapturedRun:
     """Launch one actual request and verify its exact durable evidence.
 
@@ -142,6 +144,7 @@ def verify_restored_capture(
         expected_records: Number of points verified in the restored checkpoint.
         before_tasks: Verify and retain the supervisor readback before actual dispatch.
         request_id: Owner-reserved identity for the single approved experiment task.
+        retain_capture_completion: Durable owner-side report sink called before cleanup.
 
     Returns:
         Correlated request, Run and observed model input for this attempt.
@@ -195,6 +198,7 @@ def verify_restored_capture(
                     expected_records=expected_records,
                     before_tasks=before_tasks,
                     request_id=request_id,
+                    retain_capture_completion=retain_capture_completion,
                 ),
             )
             (reply,) = workload.results

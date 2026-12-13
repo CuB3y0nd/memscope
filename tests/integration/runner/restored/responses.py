@@ -32,19 +32,46 @@ def decode_object(data: bytes) -> dict[str, object]:
 
 def split_capture_completion(
     output: bytes,
+    task_count: int,
 ) -> tuple[bytes, dict[str, object]]:
-    """Separate the local supervisor's bounded ending from application replies."""
-    if not output.endswith(b"\n"):
-        raise ValueError("The supervisor did not terminate its capture report")
-    replies, separator, ending = output[:-1].rpartition(b"\n")
-    if not separator or len(ending) + 1 > MAX_COMPLETION_BYTES:
-        raise ValueError("The supervisor did not send a bounded capture report")
-    frame = decode_object(ending)
+    """Keep business replies available when capture reporting fails."""
+    frames = output.split(b"\n", task_count)
+    missing: dict[str, object] = {"reports": {}, "issue": "missing_frame"}
+    if len(frames) != task_count + 1:
+        return output, missing
+    ending = frames.pop()
+    replies = b"\n".join(frames) + b"\n"
+    if not ending:
+        return replies, missing
+    invalid: dict[str, object] = {"reports": {}, "issue": "invalid_frame"}
+    if not ending.endswith(b"\n") or len(ending) > MAX_COMPLETION_BYTES:
+        return replies, invalid
+    try:
+        first_line = ending.split(b"\n", 1)[0]
+        frame = decode_object(first_line)
+    except ValueError:
+        return replies, invalid
+    if "request_id" in frame:
+        return output, invalid
+    if len(first_line) + 1 != len(ending):
+        return replies, invalid
+    completion = frame.get("capture_completion")
     if frame.keys() != {"capture_completion"} or not isinstance(
-        frame["capture_completion"], dict
+        completion, dict
     ):
-        raise ValueError("Invalid supervisor capture report")
-    return replies + b"\n", frame["capture_completion"]
+        return replies, invalid
+    reports, issue = completion.get("reports"), completion.get("issue")
+    if (
+        completion.keys() != {"reports", "issue"}
+        or issue not in (None, "missing_frame", "invalid_frame")
+        or not isinstance(reports, dict)
+        or any(
+            value is not None and not isinstance(value, dict)
+            for value in reports.values()
+        )
+    ):
+        return replies, invalid
+    return replies, completion
 
 
 def correlate(

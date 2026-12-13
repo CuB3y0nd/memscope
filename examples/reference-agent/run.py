@@ -11,6 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from memscope import MemScope
+from memscope.capture.completion import ProducerCompletion
 from replay.application import ReferenceTarget
 from replay.memory.store import connect_store, open_store
 from replay.model.answer import open_model
@@ -120,12 +121,9 @@ def main() -> int:
     finally:
         with redirect_stdout(sys.stderr):
             completion = sdk.finish()
-        reports: dict[str, object] = {
-            source: asdict(report) if report is not None else None
-            for source, report in completion.items()
-        }
+        reports = _completion_claims(completion)
         if args.capture_completion_output is not None:
-            _save_private_json(args.capture_completion_output, reports)
+            _save_completion(args.capture_completion_output, reports)
         if (
             args.trace_output is not None
             and target is not None
@@ -138,6 +136,33 @@ def main() -> int:
             )
             trace["capture_completion"] = reports
             _save_private_json(args.trace_output, trace)
+
+
+def _completion_claims(
+    completion: dict[str, ProducerCompletion | None],
+) -> dict[str, object]:
+    """Encode collector counts as exact decimals in retained evidence."""
+    claims: dict[str, object] = {}
+    for source, report in completion.items():
+        claim = asdict(report) if report is not None else None
+        if claim is not None and report is not None:
+            claim.update(
+                known_lost=str(report.known_lost),
+                unconfirmed=str(report.unconfirmed),
+                unsettled=str(report.unsettled),
+            )
+        claims[source] = claim
+    return claims
+
+
+def _save_completion(path: Path, reports: dict[str, object]) -> None:
+    """Record capture failure separately from the application's actual exit."""
+    try:
+        _save_private_json(path, reports)
+    except OSError:
+        logging.warning(
+            "Could not retain the final capture report", exc_info=True
+        )
 
 
 def _save_private_json(path: Path, content: dict[str, object]) -> None:

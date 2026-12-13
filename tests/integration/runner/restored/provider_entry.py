@@ -280,6 +280,8 @@ def main(
 
 def _forward_completion() -> None:
     """Forward only the SDK ending after the application and gateway stopped."""
+    issue = None
+    completion: dict[str, object] = {}
     try:
         with _CAPTURE_COMPLETION.open("rb") as reports:
             data = reports.read(MAX_COMPLETION_BYTES + 1)
@@ -289,10 +291,19 @@ def _forward_completion() -> None:
             )
         completion = decode_object(data)
     except FileNotFoundError:
-        completion = {}
-    ending = json.dumps({"capture_completion": completion}).encode() + b"\n"
+        issue = "missing_frame"
+    except OSError, ValueError:
+        issue = "invalid_frame"
+    ending = (
+        json.dumps(
+            {"capture_completion": {"reports": completion, "issue": issue}}
+        ).encode()
+        + b"\n"
+    )
     if len(ending) > MAX_COMPLETION_BYTES:
-        raise ValueError("The SDK completion frame exceeded its limit")
+        ending = (
+            b'{"capture_completion":{"reports":{},"issue":"invalid_frame"}}\n'
+        )
     sys.stdout.buffer.write(ending)
     sys.stdout.buffer.flush()
 
