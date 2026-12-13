@@ -24,6 +24,7 @@ const workspaceSearch = z.object({
   kind: z.enum(["event", "memory", "run", "check"]).optional(),
   source: opaqueReference.optional(),
   id: opaqueReference.optional(),
+  // An event reached from a check carries the saved position for its run link.
   // Preserve an invalid link separately from an omitted, live position.
   through: journalPosition.nullable().optional().catch(null),
 });
@@ -44,7 +45,9 @@ const workspaceRoute = createRoute({
   path: "/workspace",
   validateSearch: (search: Record<string, unknown>) => {
     const result = workspaceSearch.safeParse(
-      search["kind"] === "run" ? search : { ...search, through: undefined },
+      search["kind"] === "run" || search["kind"] === "event"
+        ? search
+        : { ...search, through: undefined },
     );
     return result.success ? result.data : {};
   },

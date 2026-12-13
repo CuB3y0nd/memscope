@@ -20,9 +20,7 @@ export function EvidenceLink({
         kind: reference.kind,
         id: reference.id,
         ...("source" in reference ? { source: reference.source } : {}),
-        ...(reference.kind === "run" && reference.through !== undefined
-          ? { through: reference.through }
-          : {}),
+        ...("through" in reference ? { through: reference.through } : {}),
       })}
     >
       {children}

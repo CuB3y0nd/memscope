@@ -34,11 +34,9 @@ export function Workspace() {
       ? { kind, id }
       : kind === "memory" && id
         ? { kind, id }
-        : kind === "run" && id && source
+        : (kind === "run" || kind === "event") && id && source
           ? { kind, id, source, ...(through === undefined ? {} : { through }) }
-          : kind === "event" && id && source
-            ? { kind, id, source }
-            : undefined;
+          : undefined;
   const { capabilities, deployment } = useSettings();
   const findings = deployment?.findings;
   const experiments = deployment?.experiments;

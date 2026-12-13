@@ -213,7 +213,13 @@ export default function Inspector({
                     }}
                   />
                 )}
-                <EventDetail key={path} event={evidence.data.value} />
+                <EventDetail
+                  key={path}
+                  event={evidence.data.value}
+                  runThrough={
+                    reference.kind === "event" ? reference.through : undefined
+                  }
+                />
               </>
             )}
             {evidence.data.kind === "memory" && (
