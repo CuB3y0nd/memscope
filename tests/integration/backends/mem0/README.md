@@ -49,6 +49,18 @@ The check ingests the original sessions, seals a native Qdrant and SQLite pair, 
 
 Pass `--journal JOURNAL_PATH` to retain observed writes, retrieval, model inputs, termination, and coverage. Pass `--review RESULT_PATH` to submit an explicit independent judgment before the disposable Journal stops. Use new absolute paths in a private results directory. Once the pending report is ready, supply one JSON line with its `request_sha256` and a `decisions` array. Each decision includes `holds`, `witnesses`, and `basis`. Use a null `holds` when the evidence leaves the criterion undecided. The launcher stores the reviewed result through Core and reads it back from the same Journal. [Benchmark evidence policy](../../../../docs/benchmark-evaluation.md#bind-independent-evaluation-inputs)
 
+## Compare one native content replacement
+
+Use two disposable runs from the same retained primary-only Mem0 baseline. The local maintainer freezes a private JSON comparison plan before either run. Its fields are:
+
+- `baseline` and `baseline_sha256` identify the retained directory and its previously verified manifest.
+- `workload_sha256` and `reference_sha256` come from the reviewed original state report.
+- `replacement` contains the exact `native_id`, its approved `previous` text, and the full new `content`. Derive the replacement from independent source evidence and keep it outside the application input.
+
+Run the snapshot verification procedure twice with the same prepared input, reference, and plan. Add `--comparison PLAN --arm control` on the first run and `--comparison PLAN --arm treatment` on the second. Give each arm its own new report, `--journal`, and `--review` paths. Review the evidence and submit each decision while its disposable Journal is alive.
+
+Both arms verify the frozen workload, native profile, and baseline file identities. Compare the reported plan, baseline, and previous-point digests across arms and require distinct observed runs and native scopes. The treatment verifies the exact previous text in the restored scope, runs one Mem0 update, keeps the other points unchanged, and checks its SQLite history. Both arms seal their own task-entry artifacts and record the ordinary task. The treatment must show one actual mutation before task entry. The control must show none. Evaluate state, task behavior, and any uncovered effects separately. This procedure qualifies the native path for a development comparison using a single writer. It grants no application authority and covers no separate entity index.
+
 ## Check native baseline restoration
 
 From the repository root, restore a quiescent baseline twice on disposable storage. This command also checks the native entity index that Mem0 can use to rank recall results.

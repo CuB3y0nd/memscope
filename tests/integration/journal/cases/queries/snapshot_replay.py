@@ -15,12 +15,17 @@ from fixtures.snapshots import import_snapshot
 from httpx import ReadTimeout
 from journal_evidence import journal_reader, save_journal
 from memscope import MemScope
-from qdrant_client.models import ExtendedPointId
 from replay.application import ReferenceTarget
-from replay.memory.store import Memory, open_store
+from replay.memory.store import open_store
 from replay.model.answer import open_model
 from replay.protocol import parse_request
 from suite.snapshots.paired import WorkloadBinding, capture_pair, restore_pair
+from suite.snapshots.replacement import (
+    bodies,
+    points_digest,
+    read_points,
+    replace_content,
+)
 from transport.http import (
     BASE_URL,
     EXECUTION_SOURCE,
@@ -36,30 +41,8 @@ from benchmarks.evaluators.journal import save_private
 from benchmarks.evaluators.review import persist_review
 from benchmarks.inputs.prepared import read_workload
 from cases.queries.checks import identity
+from cases.queries.comparison import Comparison
 from cases.queries.snapshot_checks import approve, register_check
-
-
-def read_inventory(store: Memory, scope: str) -> dict[str, str]:
-    """Read every point in the exclusive restored collection without a search."""
-    offset: ExtendedPointId | None = None
-    records: dict[str, str] = {}
-    native = store.vector_store
-    while True:
-        page, offset = native.client.scroll(
-            native.collection_name, offset=offset, limit=256, with_vectors=False
-        )
-        for point in page:
-            payload = point.payload or {}
-            native_id = str(point.id)
-            text = payload.get("data")
-            assert isinstance(text, str) and native_id not in records
-            assert payload.get("user_id") == scope == payload.get("history_id")
-            records[native_id] = text
-        if offset is None:
-            assert native.client.count(
-                native.collection_name, exact=True
-            ).count == len(records)
-            return dict(sorted(records.items()))
 
 
 def task_entry(run: WireObject) -> WireObject:
@@ -87,7 +70,16 @@ def main() -> None:
         type=Path,
         help="Keep the Journal open for a review on stdin and save its receipt.",
     )
+    parser.add_argument(
+        "--comparison", type=Path, help="Use an approved local comparison plan."
+    )
+    parser.add_argument("--arm", choices=("control", "treatment"))
     args = parser.parse_args()
+    if bool(args.comparison) != bool(args.arm) or (
+        args.arm and not args.journal
+    ):
+        parser.error("A comparison requires --comparison, --arm and --journal")
+    comparison_evidence: dict[str, object] | None = None
     workload_path, reference_path, report = (
         args.workload,
         args.reference,
@@ -128,27 +120,46 @@ def main() -> None:
         directory = Path(scratch)
         bundle = directory / "baseline"
         rule = approve(directory)
+        comparison = (
+            Comparison.read(
+                args.comparison,
+                binding.history_sha256,
+                sha256(reference_bytes).hexdigest(),
+            )
+            if args.comparison is not None
+            else None
+        )
+        ingested = {}
         with sdk_configuration(directory):
-            ingestion = MemScope()
-            try:
-                with (
-                    open_store(directory / "source.sqlite", ollama, port) as (
-                        source,
-                        _,
-                    ),
-                    open_model(ollama) as model,
-                ):
-                    target = ReferenceTarget(
-                        source, model, ingestion, historical_dates=True
+            if comparison is None:
+                ingestion = MemScope()
+                try:
+                    with (
+                        open_store(
+                            directory / "source.sqlite", ollama, port
+                        ) as (
+                            source,
+                            _,
+                        ),
+                        open_model(ollama) as model,
+                    ):
+                        target = ReferenceTarget(
+                            source, model, ingestion, historical_dates=True
+                        )
+                        assert target.backend_source == SOURCE_ID
+                        for frame in inputs[:-1]:
+                            target.handle(frame)
+                        artifact = capture_pair(
+                            source, bundle, binding, port, ollama_url=ollama
+                        )
+                finally:
+                    ingested = ingestion.finish()
+            else:
+                artifact = comparison.baseline
+                if artifact.verified_manifest().get("entity_index") is not None:
+                    raise ValueError(
+                        "This comparison requires a primary-only index"
                     )
-                    assert target.backend_source == SOURCE_ID
-                    for frame in inputs[:-1]:
-                        target.handle(frame)
-                    artifact = capture_pair(
-                        source, bundle, binding, port, ollama_url=ollama
-                    )
-            finally:
-                ingested = ingestion.finish()
 
             # A configured backend source binds to one live instance per SDK.
             # Reopen the model client with the restored instance's capture scope.
@@ -170,7 +181,35 @@ def main() -> None:
                     assert target.backend_source == SOURCE_ID
                     assert execution.source_of(model) == EXECUTION_SOURCE
                     collection = restored.vector_store.collection_name
-                    records = read_inventory(restored, history.history_id)
+                    before = read_points(
+                        restored,
+                        history.history_id,
+                        with_vectors=comparison is not None,
+                    )
+                    after = before
+                    if comparison is not None:
+                        comparison.replacement.expected_after(bodies(before))
+                        if args.arm == "treatment":
+                            after = replace_content(
+                                restored,
+                                history.history_id,
+                                before,
+                                comparison.replacement,
+                            )
+                        # Seal this arm's actual task-entry state, never write to
+                        # the approved source artifact or reuse it as the after-state.
+                        capture_pair(
+                            restored, bundle, binding, port, ollama_url=ollama
+                        )
+                        comparison_evidence = {
+                            "arm": args.arm,
+                            "plan_sha256": comparison.digest,
+                            "baseline_sha256": artifact.sha256,
+                            "previous_points_sha256": points_digest(before),
+                            "task_entry_points_sha256": points_digest(after),
+                            "changed_records": int(args.arm == "treatment"),
+                        }
+                    records = bodies(after)
                     captured_at = datetime.now(UTC).isoformat()
                     assert records
                     try:
@@ -180,7 +219,12 @@ def main() -> None:
                         # records task entry. Verify the terminal event separately.
                         pass
                     assert (
-                        read_inventory(restored, history.history_id) == records
+                        read_points(
+                            restored,
+                            history.history_id,
+                            with_vectors=comparison is not None,
+                        )
+                        == after
                     )
                     trace = target.trace
                     assert trace is not None
@@ -259,6 +303,29 @@ def main() -> None:
                 run["start"],
                 run["result"],
             )
+        if comparison_evidence is not None:
+            assert comparison is not None and args.journal is not None
+            assert artifact.verified_manifest()
+            events = json.loads(args.journal.read_text(encoding="utf-8"))[
+                "events"
+            ]
+            mutations = [
+                event
+                for event in events
+                if event["observation"]["payload"]["kind"] == "mutation"
+            ]
+            if args.arm == "treatment":
+                (mutation,) = mutations
+                observed = mutation["observation"]
+                payload = observed["payload"]
+                assert payload["native_id"] == comparison.replacement.native_id
+                assert payload["text"] == comparison.replacement.content
+                assert payload["change"] == "write" and observed["operation_id"]
+                assert mutation["source_id"] == SOURCE_ID
+                assert int(mutation["position"]) < int(entry["position"])
+                comparison_evidence["mutation_event_id"] = observed["event_id"]
+            else:
+                assert not mutations
         save_private(
             report,
             {
@@ -273,6 +340,11 @@ def main() -> None:
                 "reference_sha256": sha256(reference_bytes).hexdigest(),
                 "status": "pending_independent_review",
                 "task_outcome": run["result"]["outcome"],
+                **(
+                    {"comparison": comparison_evidence}
+                    if comparison_evidence is not None
+                    else {}
+                ),
             },
         )
         print(
