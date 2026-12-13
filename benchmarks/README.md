@@ -27,6 +27,10 @@ expectation before replay and record every outcome.
 | [Memory evolution](manifests/dev-halumem-evolution.json) | Two independent HaluMem histories with prefixes of six and eight sessions. |
 | [STALE paired probes](manifests/dev-stale.json) | Current-state and earlier-premise probes in one original STALE history. Count them as one case group. |
 
+HaluMem annotations guided selection of short histories containing the
+target behavior. The prefixes favor access to related evidence compared
+with longer histories. Report their results as scoped development evidence.
+
 ## Prepare a split or run a task
 
 From the repository root, prepare the pinned case in a new output directory. This step checks the source file and exports the input without running the model.
