@@ -89,10 +89,6 @@ def main() -> None:
         args.arm and not args.journal
     ):
         parser.error("A comparison requires --comparison, --arm and --journal")
-    if args.comparison and args.retain_snapshot:
-        parser.error(
-            "Retain the baseline when capturing it, before the comparison"
-        )
     comparison_evidence: dict[str, object] | None = None
     workload_path, reference_path, report = (
         args.workload,
