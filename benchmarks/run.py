@@ -90,6 +90,11 @@ def main() -> None:
         type=Path,
         help="Freeze and register an independent HaluMem task behavior check.",
     )
+    parser.add_argument(
+        "--review-output",
+        type=Path,
+        help="Read one explicit independent review from stdin and save the stored result.",
+    )
     args = parser.parse_args()
     if args.prepare and (
         args.trace_output
@@ -97,6 +102,7 @@ def main() -> None:
         or args.journal_output
         or args.sandbox_socket
         or args.check_output
+        or args.review_output
     ):
         parser.error("--prepare exports evaluation inputs and runs no Target")
     if args.sandbox_socket and (
@@ -127,6 +133,22 @@ def main() -> None:
             args.trace_output.resolve() == args.journal_output.resolve()
         ):
             parser.error("--trace-output and --journal-output must differ")
+    if args.review_output and (
+        not args.check_output
+        or args.review_output.exists()
+        or not args.review_output.parent.is_dir()
+        or any(
+            path is not None and path.resolve() == args.review_output.resolve()
+            for path in (
+                args.trace_output,
+                args.journal_output,
+                args.check_output,
+            )
+        )
+    ):
+        parser.error(
+            "--review-output requires a separate new file and --check-output"
+        )
     try:
         manifest = load_manifest(args.manifest)
         dataset = args.dataset or ROOT / "benchmarks/data" / manifest.file
@@ -177,7 +199,13 @@ def main() -> None:
             ]
             if args.check_output and reference is not None:
                 command.extend(
-                    (str(reference), str(args.check_output.resolve()))
+                    (
+                        str(reference),
+                        str(args.check_output.resolve()),
+                        str(args.review_output.resolve())
+                        if args.review_output
+                        else "",
+                    )
                 )
             if status := _run_launcher(command):
                 raise SystemExit(status)
