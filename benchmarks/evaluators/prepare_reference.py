@@ -1,10 +1,9 @@
 """Freeze one pinned HaluMem task-behavior reference before execution."""
 
 import argparse
-import json
-import os
 from pathlib import Path
 
+from benchmarks.evaluators.journal import save_private
 from benchmarks.inputs.json_fields import text
 from benchmarks.loaders import halumem
 from benchmarks.preparation.manifest import Manifest, load_manifest
@@ -70,12 +69,7 @@ def main() -> None:
                 raise ValueError("Select one pinned task with --task")
             selector = manifest.task_ids[0]
         reference = task_reference(manifest, args.dataset, selector)
-        descriptor = os.open(
-            args.output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600
-        )
-        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
-            json.dump(reference, output, ensure_ascii=False)
-            output.write("\n")
+        save_private(args.output, reference)
     except (KeyError, OSError, ValueError) as error:
         parser.exit(1, f"Independent reference preparation failed: {error}\n")
 

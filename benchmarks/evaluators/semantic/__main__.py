@@ -2,33 +2,20 @@
 
 import argparse
 import json
-import os
 import subprocess
 from pathlib import Path
 
+from benchmarks.evaluators.journal import spec
 from benchmarks.evaluators.semantic.ollama import OllamaReview
 from benchmarks.evaluators.semantic.prompt import METHOD_VERSION, predicate_text
 from benchmarks.evaluators.semantic.review import check_witnesses
 from benchmarks.evaluators.semantic.terra import TerraReview
-from benchmarks.inputs.json_fields import items, record, text
+from benchmarks.inputs.json_fields import items, text
 
 
 def prepare(binary: Path, job: str) -> dict[str, object]:
     """Resolve the exact pending work from the owner Journal before dispatch."""
-    url = os.environ.get("DATABASE_URL")
-    if not url:
-        raise ValueError("Set the owning Journal connection in DATABASE_URL")
-    result = subprocess.run(
-        [str(binary.resolve()), "spec", "pending", "--job-id", job],
-        env={"DATABASE_URL": url},
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=15,
-    )
-    if result.returncode:
-        raise ValueError("Core could not refresh this job and its approval")
-    selected = record(json.loads(result.stdout))
+    selected = spec(binary, "pending", "--job-id", job)
     if selected["job_id"] != job:
         raise ValueError("The response refers to a different job")
     return selected

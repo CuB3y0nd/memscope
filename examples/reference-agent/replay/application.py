@@ -55,10 +55,10 @@ class ReferenceTarget:
                     self.store, request, historical_dates=self.historical_dates
                 )
             }
-        return self._answer(request)
+        return {"answer": self._answer(request)}
 
-    def _answer(self, request: TaskRequest) -> dict[str, object]:
-        """Recall once, submit actual model requests, and record the real result."""
+    def _answer(self, request: TaskRequest) -> str:
+        """Return the observed business answer before transport framing."""
         business_time = (
             BusinessTime.from_task_input(date="/reference_date")
             if request.reference_date is not None
@@ -144,7 +144,7 @@ class ReferenceTarget:
                 observe_context=observe_context,
                 observe_tool=observe_tool,
             )
-            scope.record_result(reply.output)
+            scope.record_result(reply.answer)
             trace["context_use"] = (
                 {"text": memory, "recall_position": 0, "native_id": native_id}
                 if recall_event is not None
@@ -158,9 +158,9 @@ class ReferenceTarget:
                     reply.requests, context_events, strict=True
                 )
             ]
-            trace["output"] = reply.output
+            trace["output"] = reply.answer
             runtime["answer_model"] = reply.model
-            return reply.output
+            return reply.answer
 
     def _runtime(self) -> dict[str, object]:
         """Record the actual application profile in the private replay trace."""

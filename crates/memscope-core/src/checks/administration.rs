@@ -190,6 +190,8 @@ pub(super) struct Binding {
     pub(super) source_id: String,
     /// Actual observation kind.
     pub(super) subject_kind: String,
+    /// Only the independent owner may read this binding or its evaluation.
+    pub(super) private: bool,
     /// Compiled independent parameter, when declared.
     pub(super) parameter: Option<String>,
     /// Independent statements can supply this obligation.

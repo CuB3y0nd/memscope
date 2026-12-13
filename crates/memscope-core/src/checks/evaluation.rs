@@ -71,6 +71,14 @@ impl Attempt {
 pub struct PendingCheck {
     /// Durable work identity.
     pub job_id: String,
+    /// Exact approved rule revision.
+    pub rule: RuleRef,
+    /// Authorized observation selected for this check.
+    pub subject: EventRef,
+    /// Committed evidence boundary fixed by Core.
+    pub through: memscope_protocol::JournalPosition,
+    /// Exact independent reference data behind the selected input.
+    pub data: Option<memscope_protocol::RuleInputDataRef>,
     /// Digest binding the complete predicate list to the approved selection.
     pub request_sha256: String,
     /// Exact ordered predicates with original data slots.
@@ -428,6 +436,10 @@ impl RuleAdministration {
         let digest = job.digest(&selection, &evaluation.semantic_requests)?;
         Ok(PendingCheck {
             job_id: job_id.to_owned(),
+            rule: selection.rule,
+            subject: selection.subject,
+            through: position(selection.through)?,
+            data: data.map(|reference| reference.data),
             request_sha256: digest,
             requests: evaluation.semantic_requests,
         })

@@ -10,6 +10,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import FrameType
 
+from benchmarks.evaluators.journal import save_private
+from benchmarks.evaluators.prepare_reference import task_reference
 from benchmarks.preparation.manifest import load_manifest
 from benchmarks.preparation.selection import prepare_cases
 
@@ -83,18 +85,36 @@ def main() -> None:
         type=Path,
         help="Use the owner-approved private Sandbox socket for this replay.",
     )
+    parser.add_argument(
+        "--check-output",
+        type=Path,
+        help="Freeze and register an independent HaluMem task behavior check.",
+    )
     args = parser.parse_args()
     if args.prepare and (
         args.trace_output
         or args.evaluation_output
         or args.journal_output
         or args.sandbox_socket
+        or args.check_output
     ):
         parser.error("--prepare exports evaluation inputs and runs no Target")
     if args.sandbox_socket and (
         not args.sandbox_socket.is_socket() or args.sandbox_socket.is_symlink()
     ):
         parser.error("--sandbox-socket must name an existing Unix socket")
+    if args.check_output and (
+        not args.journal_output
+        or args.check_output.exists()
+        or not args.check_output.parent.is_dir()
+        or any(
+            path is not None and path.resolve() == args.check_output.resolve()
+            for path in (args.trace_output, args.journal_output)
+        )
+    ):
+        parser.error(
+            "--check-output requires a separate new file and --journal-output"
+        )
     if args.journal_output:
         if (
             args.journal_output.exists()
@@ -136,26 +156,29 @@ def main() -> None:
                 shutil.copytree(
                     workspace / "evaluation", args.evaluation_output
                 )
+            reference = None
+            if args.check_output:
+                reference = Path(directory, "task-reference.json")
+                save_private(
+                    reference, task_reference(manifest, dataset, selector)
+                )
             command = [
                 str(ROOT / "examples/reference-agent/demo.sh"),
                 str(prepared.input),
                 str(prepared.provenance),
                 str(manifest.timeout_seconds),
+                str(args.trace_output.resolve()) if args.trace_output else "",
+                str(args.journal_output.resolve())
+                if args.journal_output
+                else "",
+                str(args.sandbox_socket.resolve())
+                if args.sandbox_socket
+                else "",
             ]
-            if args.trace_output or args.journal_output or args.sandbox_socket:
-                command.append(
-                    str(args.trace_output.resolve())
-                    if args.trace_output
-                    else ""
+            if args.check_output and reference is not None:
+                command.extend(
+                    (str(reference), str(args.check_output.resolve()))
                 )
-            if args.journal_output or args.sandbox_socket:
-                command.append(
-                    str(args.journal_output.resolve())
-                    if args.journal_output
-                    else ""
-                )
-            if args.sandbox_socket:
-                command.append(str(args.sandbox_socket.resolve()))
             if status := _run_launcher(command):
                 raise SystemExit(status)
     except (KeyError, OSError, ValueError) as error:

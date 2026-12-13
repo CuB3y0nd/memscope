@@ -12,8 +12,8 @@ pub use check::{
     ReferenceSource, RuleInputDataRef, RuleInputRef, RuleRef, RunCheck,
 };
 pub use check::{
-    ImportReference, ImportSource, ImportedReference, LoaderSource, ReferenceCutoff,
-    ReferencePlacement,
+    ImportReference, ImportSource, ImportedReference, LoaderSource, PlannedTaskInput,
+    ReferenceCutoff, ReferencePlacement,
 };
 pub use coverage::{CaptureCoverage, CaptureCoverageQuery, CaptureCoverageStatus};
 pub use coverage::{CaptureGap, CaptureGapReason, ProducerSequence, RecordedCaptureGap};

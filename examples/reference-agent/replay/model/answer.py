@@ -57,7 +57,7 @@ class AnswerTrace:
     """The real business output and its bounded model/tool history."""
 
     model: str
-    output: dict[str, object]
+    answer: str
     requests: list[ModelRequest]
 
 
@@ -160,9 +160,7 @@ def answer_question(
                 or len(answer.encode()) > _MAX_ANSWER_BYTES
             ):
                 raise AnswerError("Model did not return a bounded final answer")
-            return AnswerTrace(
-                response.model or MODEL, {"answer": answer}, requests
-            )
+            return AnswerTrace(response.model or MODEL, answer, requests)
         if bash is None or len(calls) + len(results) > _MAX_BASH_CALLS:
             raise AnswerError(
                 "Model tool requests exceed the permitted profile"
