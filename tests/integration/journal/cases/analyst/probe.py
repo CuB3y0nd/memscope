@@ -57,6 +57,10 @@ grep -qE '^Seccomp:[[:space:]]+2$' /proc/self/status
 awk '$2 == "/" && $4 ~ /(^|,)ro(,|$)/ { found=1 } END { exit !found }' /proc/mounts
 touch /work/probe
 if /usr/bin/nc -zw 1 192.0.2.1 443; then exit 1; fi
+# Exercise the two HTTPS origins needed by managed ChatGPT auth and model access.
+for authority in auth.openai.com chatgpt.com; do
+    if /usr/bin/nc -zw 1 "$authority" 443 >/dev/null 2>&1; then exit 1; fi
+done
 """
 
 
@@ -69,7 +73,8 @@ def verify_container(run: Sequence[str], canary: Path) -> None:
         timeout=ENTRY_TIMEOUT,
     )
     print(
-        "Analyst container passed filesystem, identity, and network checks.",
+        "Analyst container passed filesystem, identity, and network checks "
+        "including direct ChatGPT authentication and model route denials.",
         flush=True,
     )
     nested = subprocess.run(
@@ -497,6 +502,7 @@ def main() -> None:
     finally:
         canary.unlink()
     print(
+        "The offline App Server exposed no account and rejected the quota read. "
         "App Server read the approved task, check, and Finding revision. "
         "Unpinned reads, implicit subject access, and the existing sibling task, check, and Finding were denied. "
         "A held violation returned the same result as a missing check in HTTP, MCP and the App Server, including inside an exact relay grant."

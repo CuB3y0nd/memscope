@@ -27,3 +27,10 @@ The offline profile exercises exact evidence reads with a temporary, read-only T
 The product gate also verifies a supported ChatGPT login or API-key flow, per-investigation permissions for evidence egress, an interactive reserve, current provider quota, actual accounting, and independently tested spending controls. Use GPT-6.1 Terra as the MVP investigation baseline. Verify its availability and supported reasoning settings with `model/list` in the admitted deployment before dispatch, then fix the selected model and effort for the investigation. With the offline model-free preflight for transport, a local model is optional for a specific comparison. Independent semantic evaluation uses its own approved method and inputs. [Codex model discovery](https://learn.chatgpt.com/docs/app-server#list-models-modellist) · [GPT-6.1 Terra](https://help.openai.com/en/articles/9624314-model-release-notes) [Analyst acceptance](https://github.com/CuB3y0nd/memscope/issues/9)
 
 The pinned App Server exposes account rate-limit reads and updates, token usage notifications, and turn interruption. Its turn-start request has no provider-enforced token or spend ceiling. A local deadline therefore qualifies a stop attempt. Strict online dispatch still requires a verified provider-side cap for the selected authentication mode. [App Server account and turn protocol](https://learn.chatgpt.com/docs/app-server) · [Pinned turn-start schema](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-protocol/schema/json/v2/TurnStartParams.json)
+
+The offline acceptance verifies direct route denial to both `auth.openai.com`
+and `chatgpt.com`. The isolated process also reports no account and rejects a
+quota read. A managed device-code login requires a separate provider-only
+egress profile and explicit activation in the account or workspace. Qualify
+that profile before requesting a device code for the dedicated runtime.
+[Device-code login](https://learn.chatgpt.com/docs/auth#login-on-headless-devices)

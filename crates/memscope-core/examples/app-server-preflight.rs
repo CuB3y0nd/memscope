@@ -190,6 +190,13 @@ async fn verify(
         account.get("account") == Some(&Value::Null),
         "offline App Server returned unexpected account data",
     )?;
+    require(
+        matches!(
+            client.request("account/rateLimits/read", &json!({})).await,
+            Err(AppServerError::Rejected { .. })
+        ),
+        "offline App Server did not reject an unauthenticated quota read",
+    )?;
     let result = client
         .request(
             "thread/start",
