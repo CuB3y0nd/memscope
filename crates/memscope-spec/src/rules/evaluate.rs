@@ -533,8 +533,8 @@ impl<'a> RuleEvaluation<'a, '_> {
         }))
     }
 
-    /// The only locally bound collection is the independent input or a
-    /// slot-preserving projection of it. Event queries require Core.
+    /// Quantify authorized independent inputs or projected snapshot bodies.
+    /// A known witness can decide the rule even if other slots are unavailable.
     fn quantify(
         &mut self,
         kind: Collection,
@@ -549,12 +549,19 @@ impl<'a> RuleEvaluation<'a, '_> {
             ..
         } = self.nodes[base].value
         {
+            if maps_snapshot_text(self.nodes, base) {
+                break;
+            }
             base = inner;
         }
-        if !matches!(self.nodes[base].value, Value::Parameter) {
+        let input = if maps_snapshot_text(self.nodes, base) {
+            self.snapshot
+        } else if matches!(self.nodes[base].value, Value::Parameter) {
+            self.input
+        } else {
             return Err(EvaluationError::CapabilityGap);
-        }
-        let Some(input) = self.input else {
+        };
+        let Some(input) = input else {
             return Ok(Scalar::Unknown);
         };
         let decisive = kind == Collection::Exists;
@@ -563,7 +570,7 @@ impl<'a> RuleEvaluation<'a, '_> {
             if !self.charge() {
                 return Ok(Scalar::Unknown);
             }
-            let value = self.project(source, item.map_or(Scalar::Unknown, Scalar::Text))?;
+            let value = self.project(source, base, item.map_or(Scalar::Unknown, Scalar::Text))?;
             self.bind(slot, body, value);
             match self.boolean(body)? {
                 Some(value) if value == decisive => {
@@ -587,7 +594,15 @@ impl<'a> RuleEvaluation<'a, '_> {
     }
 
     /// Materialize only the projected slot needed by the current quantifier.
-    fn project(&mut self, source: usize, value: Scalar<'a>) -> Result<Scalar<'a>, EvaluationError> {
+    fn project(
+        &mut self,
+        source: usize,
+        base: usize,
+        value: Scalar<'a>,
+    ) -> Result<Scalar<'a>, EvaluationError> {
+        if source == base {
+            return Ok(value);
+        }
         if let Value::Collection {
             kind: Collection::Map,
             source: inner,
@@ -595,11 +610,11 @@ impl<'a> RuleEvaluation<'a, '_> {
             body,
         } = self.nodes[source].value
         {
-            let mapped = self.project(inner, value)?;
+            let mapped = self.project(inner, base, value)?;
             self.bind(slot, body, mapped);
             self.resolve(body)
         } else {
-            Ok(value)
+            Err(EvaluationError::CapabilityGap)
         }
     }
 

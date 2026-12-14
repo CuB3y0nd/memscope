@@ -6,7 +6,8 @@ use memscope_protocol::{
 use sqlx::PgPool;
 
 use super::access::CheckActor;
-use super::administration::{Binding, RuleAdministration, RuleError, binding, committed, subject};
+use super::administration::{Binding, RuleAdministration, RuleError};
+use super::administration::{binding, check_mode, committed, subject};
 use super::{evaluation, planned, reference};
 use crate::{Error, Journal};
 
@@ -18,8 +19,8 @@ impl Journal {
     /// Denies unusable credentials and reports storage failure.
     pub async fn check_rules(&self, token: &str) -> Result<Vec<CheckRule>, RuleError> {
         self.check_actor(token).map_err(|_| RuleError::Forbidden)?;
-        let rows = sqlx::query_as::<_, (String, String, String, String, String, Option<String>)>(
-            "SELECT rule_id, revision::text, rule_name, source_id, subject_kind, parameter
+        let rows = sqlx::query_as::<_, (String, String, String, String, String, Option<String>, Option<i64>)>(
+            "SELECT rule_id, revision::text, rule_name, source_id, subject_kind, parameter, continuous_through
              FROM rule_bindings WHERE NOT private AND revoked_at IS NULL
              ORDER BY rule_name, rule_id LIMIT 64",
         )
@@ -28,11 +29,12 @@ impl Journal {
         Ok(rows
             .into_iter()
             .map(
-                |(id, revision, name, source_id, subject_kind, parameter)| CheckRule {
+                |(id, revision, name, source_id, subject_kind, parameter, through)| CheckRule {
                     rule: memscope_protocol::RuleRef { id, revision },
                     name,
                     source_id,
                     subject_kind,
+                    mode: check_mode(through),
                     parameter,
                 },
             )
@@ -213,6 +215,7 @@ async fn run(
         actor,
         &selection,
         &approved,
+        &approved.compile()?,
         &observation,
         data.as_ref(),
     )
@@ -236,6 +239,7 @@ fn summary(binding: &Binding, rule: memscope_protocol::RuleRef) -> CheckRule {
         name: binding.rule_name.clone(),
         source_id: binding.source_id.clone(),
         subject_kind: binding.subject_kind.clone(),
+        mode: binding.mode(),
         parameter: binding.parameter.clone(),
     }
 }

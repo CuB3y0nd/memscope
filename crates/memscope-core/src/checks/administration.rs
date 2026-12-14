@@ -1,6 +1,6 @@
 //! Approve immutable rules and expose owner access to the shared check workflow.
 
-use memscope_protocol::{EventRef, JournalPosition, Observation, RuleRef};
+use memscope_protocol::{CheckMode, EventRef, JournalPosition, Observation, RuleRef};
 use memscope_spec::{CompiledRule, SourceError, compile_source};
 use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
@@ -13,6 +13,8 @@ use super::access::CheckActor;
 /// Local owner decisions fixed when approving a declaration.
 #[derive(Default)]
 pub struct RuleApproval {
+    /// Select explicitly or admit matching committed evidence after approval.
+    pub mode: CheckMode,
     /// Restrict this rule and its observations' evaluation signals to the owner.
     pub private: bool,
     /// This obligation can use an independent personal statement.
@@ -99,6 +101,13 @@ impl RuleAdministration {
         policy: RuleApproval,
     ) -> Result<RuleRef, RuleError> {
         let rule = declaration_from(source, declaration)?;
+        let continuous = policy.mode == CheckMode::Continuous;
+        if continuous
+            && (rule.parameter().is_some()
+                || rule.primitives().any(|name| name.starts_with("semantic.")))
+        {
+            return Err(RuleError::Unsupported);
+        }
         if !valid_text(basis, 1024)
             || (rule.parameter().is_none()
                 && (policy.attestation_allowed || policy.empty_reference_allowed))
@@ -121,10 +130,10 @@ impl RuleAdministration {
         let written = sqlx::query(
             "INSERT INTO rule_bindings
                 (rule_id, source_id, subject_kind, rule_name, rule_source, source_digest,
-                 compiler_environment, parameter, approval_basis, approved_through, private,
+                 compiler_environment, parameter, approval_basis, approved_through, continuous_through, private,
                  attestation_allowed, empty_reference_allowed, fact_supply_verified)
-             SELECT $1, source_id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
-             FROM journal_sources WHERE source_id = $14 AND kind = $15",
+             SELECT $1, source_id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
+             FROM journal_sources WHERE source_id = $15 AND kind = $16",
         )
         .bind(&id)
         .bind(kind)
@@ -135,6 +144,7 @@ impl RuleAdministration {
         .bind(rule.parameter())
         .bind(basis)
         .bind(through)
+        .bind(continuous.then_some(through))
         .bind(policy.private)
         .bind(policy.attestation_allowed)
         .bind(policy.empty_reference_allowed)
@@ -192,6 +202,10 @@ pub(super) struct Binding {
     pub(super) source_id: String,
     /// Actual observation kind.
     pub(super) subject_kind: String,
+    /// Approval's committed cutoff. Continuous subjects must follow it.
+    pub(super) approved_through: i64,
+    /// Last processed Journal position for Continuous bindings only.
+    pub(super) continuous_through: Option<i64>,
     /// Only the independent owner may read this binding or its evaluation.
     pub(super) private: bool,
     /// Compiled independent parameter, when declared.
@@ -205,6 +219,10 @@ pub(super) struct Binding {
 }
 
 impl Binding {
+    /// Interpret the persisted approval mode without exposing the worker cursor.
+    pub(super) fn mode(&self) -> CheckMode {
+        check_mode(self.continuous_through)
+    }
     /// Verify exact compiler identity against the approved bytes.
     pub(super) fn compile(&self) -> Result<CompiledRule, RuleError> {
         let rule = declaration_from(&self.rule_source, &self.rule_name)?;
@@ -214,6 +232,15 @@ impl Binding {
             return Err(RuleError::Unsupported);
         }
         Ok(rule)
+    }
+}
+
+/// Selected bindings have no committed progress cursor.
+pub(super) fn check_mode(continuous_through: Option<i64>) -> CheckMode {
+    if continuous_through.is_some() {
+        CheckMode::Continuous
+    } else {
+        CheckMode::Selected
     }
 }
 
@@ -253,12 +280,15 @@ pub(super) async fn subject(
     }
     let Json(observation) = sqlx::query_scalar(
         "SELECT observation FROM journal_events WHERE source_id = $1 AND event_id = $2
-         AND observation #>> '{payload,kind}' = $3 AND position <= $4",
+         AND observation #>> '{payload,kind}' = $3 AND position <= $4
+         AND (NOT $5 OR position > $6)",
     )
     .bind(&event.source_id)
     .bind(&event.event_id)
     .bind(&binding.subject_kind)
     .bind(through)
+    .bind(binding.mode() == CheckMode::Continuous)
+    .bind(binding.approved_through)
     .fetch_optional(tx)
     .await?
     .ok_or(RuleError::NotFound)?;

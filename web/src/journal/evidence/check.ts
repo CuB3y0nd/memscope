@@ -20,6 +20,7 @@ export const checkRule = z.strictObject({
     "context_use",
   ]),
   parameter: z.string().nullable(),
+  mode: z.enum(["selected", "continuous"]),
 });
 
 /** Approved revisions returned by the specifications resource. */

@@ -6,7 +6,8 @@ use memscope_protocol::{
     ApprovedReference, CheckRegistration, CheckResult, CheckStatus, EventRef, Observation,
     ObservationEvent, RuleInputRef, RuleRef,
 };
-use memscope_spec::{Evaluation, EvaluationContext, SemanticJudgment, SemanticRequest, TextSlots};
+use memscope_spec::{CompiledRule, Evaluation, EvaluationContext};
+use memscope_spec::{SemanticJudgment, SemanticRequest, TextSlots};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::types::Json;
@@ -258,6 +259,7 @@ pub(super) async fn register(
     actor: &CheckActor,
     selection: &Selection,
     approved: &Binding,
+    rule: &CompiledRule,
     observation: &Observation,
     data: Option<&ApprovedReference>,
 ) -> Result<Attempt, RuleError> {
@@ -285,7 +287,7 @@ pub(super) async fn register(
         return Ok(existing);
     }
     let evidence = Evidence::read(tx, selection, observation, None).await?;
-    let evaluation = evaluate(selection, approved, observation, data, &evidence, &[])?;
+    let evaluation = evaluate(rule, selection, approved, observation, data, &evidence, &[])?;
     let request_digest = (!evaluation.semantic_requests.is_empty())
         .then(|| fingerprint(&(selection, &evaluation.semantic_requests)))
         .transpose()?;
@@ -437,6 +439,7 @@ pub(super) fn gaps(
 
 /// Evaluate in memory over one authorized frozen context. No provider is called here.
 fn evaluate(
+    rule: &CompiledRule,
     selection: &Selection,
     approved: &Binding,
     observation: &Observation,
@@ -444,7 +447,6 @@ fn evaluate(
     evidence: &Evidence<'_>,
     judgments: &[SemanticJudgment],
 ) -> Result<Evaluation, RuleError> {
-    let rule = approved.compile()?;
     let texts = data.map(|value| {
         value
             .texts
@@ -540,9 +542,18 @@ impl RuleAdministration {
             return Err(RuleError::Conflict);
         }
         let (selection, approved, event, data) = job.evidence(&mut tx, &self.actor, false).await?;
+        let rule = approved.compile()?;
         let evidence =
             Evidence::read(&mut tx, &selection, &event, Some(job.recall_complete)).await?;
-        let evaluation = evaluate(&selection, &approved, &event, data.as_ref(), &evidence, &[])?;
+        let evaluation = evaluate(
+            &rule,
+            &selection,
+            &approved,
+            &event,
+            data.as_ref(),
+            &evidence,
+            &[],
+        )?;
         let digest = job.digest(&selection, &evaluation.semantic_requests)?;
         Ok(PendingCheck {
             job_id: job_id.to_owned(),
@@ -568,9 +579,18 @@ impl RuleAdministration {
         let job = load_job(&mut tx, job_id).await?;
         let (selection, approved, event, data) = job.evidence(&mut tx, &self.actor, true).await?;
         let job = load_job(&mut tx, job_id).await?;
+        let rule = approved.compile()?;
         let evidence =
             Evidence::read(&mut tx, &selection, &event, Some(job.recall_complete)).await?;
-        let first = evaluate(&selection, &approved, &event, data.as_ref(), &evidence, &[])?;
+        let first = evaluate(
+            &rule,
+            &selection,
+            &approved,
+            &event,
+            data.as_ref(),
+            &evidence,
+            &[],
+        )?;
         if verified.request_sha256 != job.digest(&selection, &first.semantic_requests)?
             || verified.decisions.len() != first.semantic_requests.len()
         {
@@ -610,6 +630,7 @@ impl RuleAdministration {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let evaluation = evaluate(
+            &rule,
             &selection,
             &approved,
             &event,

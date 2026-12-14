@@ -49,6 +49,17 @@ pub enum CheckOutcome {
     NotApplicable,
 }
 
+/// How subjects become eligible for an approved rule binding.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckMode {
+    /// An investigator or approved verification plan selects each subject.
+    #[default]
+    Selected,
+    /// Committed matches are admitted after the binding takes effect.
+    Continuous,
+}
+
 /// Inspect the current authorized inputs and registration for a rule and event.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -194,6 +205,8 @@ pub struct CheckRule {
     pub source_id: String,
     /// Declared event kind on the Journal wire.
     pub subject_kind: String,
+    /// Admission mode fixed at approval time.
+    pub mode: CheckMode,
     /// Compiled parameter name, if the declaration has one.
     pub parameter: Option<String>,
 }
