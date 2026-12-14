@@ -8,6 +8,7 @@ const subjectLabels = {
   task_result: "Task result",
   retrieval: "Recall",
   state_observed: "State snapshot",
+  context_use: "Model request",
 };
 
 /** Show actual approved declarations and their check entry points. */

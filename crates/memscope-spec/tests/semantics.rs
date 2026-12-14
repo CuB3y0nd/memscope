@@ -17,6 +17,29 @@ rule recall_coverage(reference: Collection<String>) {
 }
 "#;
 
+const MEMORY_CONTEXT: &str =
+    include_str!("../../../benchmarks/rules/memory-context-sufficiency.mspec");
+
+#[test]
+fn memory_context_resolves_injected_fragments_but_not_structured_requests() {
+    let approved = compile_source(MEMORY_CONTEXT).unwrap().remove(0);
+    assert!(approved.supports_local_check());
+    let entire_request = compile_source(
+        r#"
+rule entire_request(reference: Collection<String>) {
+    on ContextUse as event;
+    let request = content.text(event.payload.request);
+    require all fact in reference {
+        semantic.entails(premises: request, claim: fact)
+    };
+}
+"#,
+    )
+    .unwrap()
+    .remove(0);
+    assert!(!entire_request.supports_local_check());
+}
+
 /// Build an actual-shaped response whose hits preserve order and duplicates.
 fn recall(texts: &[&str]) -> Observation {
     let hits = texts

@@ -97,7 +97,7 @@ class TaskScope:
 
     def _submitted_memories(
         self, hint: ContextHint, supplied_messages: object, submitted: object
-    ) -> list[SubmittedMemory]:
+    ) -> tuple[list[SubmittedMemory], bool]:
         """Freeze qualified origins only for an authorized client request."""
         if (
             self._active
@@ -105,7 +105,7 @@ class TaskScope:
             and self._evidence.source.capture_request
         ):
             return hint.submitted(supplied_messages, submitted)
-        return []
+        return [], False
 
     def _record_context(
         self,
@@ -113,12 +113,16 @@ class TaskScope:
         request: object,
         response: object,
         memories: list[SubmittedMemory],
+        *,
+        complete: bool = False,
     ) -> None:
         """Record this invocation and its validated, materialized fragments."""
         if not self._active or self._evidence is None:
             return
         try:
-            event = self._evidence.context(model, request, response, memories)
+            event = self._evidence.context(
+                model, request, response, memories, complete=complete
+            )
             if (
                 event is not None
                 and len(self._context_events) < _MAX_CONTEXT_IDS

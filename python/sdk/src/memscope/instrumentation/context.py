@@ -11,6 +11,7 @@ from memscope.capture.task import SubmittedMemory
 _LIMIT = 8
 _ROLE_BYTES = 64
 _FRAGMENT_BYTES = 4 * 1024
+_MAX_COMPLETE_MESSAGES = 256
 
 
 class Origin(TypedDict):
@@ -55,6 +56,7 @@ class ContextHint:
 
     messages: object
     insertions: tuple[_Insertion, ...]
+    declared: tuple[tuple[str, str], ...] | None = None
 
     @classmethod
     def capture(
@@ -62,6 +64,8 @@ class ContextHint:
         messages: object,
         origins: list[Origin],
         recalls: list[RecallEvidence],
+        *,
+        complete: bool = False,
     ) -> ContextHint:
         """Retain authorized hits and bounded positions without rewriting either."""
         insertions = []
@@ -97,6 +101,8 @@ class ContextHint:
                     and candidates[0].at(position) is not None
                 ):
                     sources.append((candidates[0], position))
+            if len(sources) != len(declared):
+                complete = False
             if fragment is not None and sources and type(messages) is list:
                 message = messages[index]
                 role = message.get("role")
@@ -106,15 +112,25 @@ class ContextHint:
                             message, role, index, span, fragment, sources
                         )
                     )
-        return cls(messages, tuple(insertions))
+        declared_messages = (
+            _text_messages(messages)
+            if complete and len(insertions) == len(origins)
+            else None
+        )
+        return cls(messages, tuple(insertions), declared_messages)
 
     def submitted(
         self, original: object, submitted: object
-    ) -> list[SubmittedMemory]:
-        """Retain only declared spans that survive actual client serialization."""
+    ) -> tuple[list[SubmittedMemory], bool]:
+        """Verify actual spans and qualify the explicitly exhaustive text mapping."""
         if original is not self.messages:
-            return []
+            return [], False
         memories: list[SubmittedMemory] = []
+        complete = (
+            self.declared is not None
+            and _text_messages(original) == self.declared
+            and _text_messages(submitted) == self.declared
+        )
         for item in self.insertions:
             if (
                 type(original) is not list
@@ -131,6 +147,7 @@ class ContextHint:
                 for recall, position in item.sources
                 if (slot := recall.at(position)) is not None
             ]
+            complete = complete and len(sources) == len(item.sources)
             if sources:
                 memories.append(
                     {
@@ -138,7 +155,25 @@ class ContextHint:
                         "sources": sources,
                     }
                 )
-        return memories
+        return memories, complete and len(memories) == len(self.insertions)
+
+
+def _text_messages(value: object) -> tuple[tuple[str, str], ...] | None:
+    """Snapshot the entire bounded text input for exhaustive mapping."""
+    if type(value) is not list or not 0 < len(value) <= _MAX_COMPLETE_MESSAGES:
+        return None
+    messages = []
+    for message in value:
+        if type(message) is not dict or any(
+            field not in ("role", "content") and item is not None
+            for field, item in message.items()
+        ):
+            return None
+        role, content = message.get("role"), message.get("content")
+        if type(role) is not str or type(content) is not str:
+            return None
+        messages.append((role, content))
+    return tuple(messages)
 
 
 def _text_at(

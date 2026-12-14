@@ -103,6 +103,7 @@ impl RuleAdministration {
             || (rule.parameter().is_none()
                 && (policy.attestation_allowed || policy.empty_reference_allowed))
             || (rule.subject() == "Retrieval" && !policy.fact_supply_verified)
+            || (rule.subject() == "ContextUse" && (!policy.private || !policy.fact_supply_verified))
             || (policy.fact_supply_verified
                 && !rule.primitives().any(|name| name == "semantic.entails"))
         {
@@ -111,6 +112,7 @@ impl RuleAdministration {
         let (kind, source_kind) = match rule.subject() {
             "Retrieval" => ("retrieval", "backend"),
             "StateObserved" => ("state_observed", "backend"),
+            "ContextUse" => ("context_use", "execution"),
             _ => ("task_result", "execution"),
         };
         let mut tx = self.pool.begin().await?;

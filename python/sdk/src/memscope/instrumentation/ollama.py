@@ -45,6 +45,7 @@ class _Invocation:
     request: dict[str, object] | None = None
     response: object = None
     memories: list[SubmittedMemory] = field(default_factory=list)
+    complete: bool = False
 
     def request_started(
         self, args: tuple[object, ...], kwargs: dict[str, object]
@@ -58,11 +59,12 @@ class _Invocation:
             and type(value) is dict
         ):
             if self.request is not None:
+                self.complete = False
                 self.scope._gap()
                 return
             self.request = value
             if self.hint is not None:
-                self.memories = self.scope._submitted_memories(
+                self.memories, self.complete = self.scope._submitted_memories(
                     self.hint, self.messages, value.get("messages")
                 )
 
@@ -70,11 +72,15 @@ class _Invocation:
         """Emit evidence only after a known native request was attempted."""
         if self.request is not None:
             messages = self.request.get("messages")
+            permitted = _permitted_messages(messages)
             self.scope._record_context(
                 self.request.get("model"),
-                self.request if _permitted_messages(messages) else None,
+                self.request if permitted else None,
                 self.response,
                 self.memories,
+                complete=self.complete
+                and permitted
+                and not self.request.get("tools"),
             )
 
 

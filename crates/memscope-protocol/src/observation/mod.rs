@@ -155,6 +155,9 @@ pub enum ObservationEvent {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MappingCoverage {
+    /// The qualified capture boundary declares all memory insertions mapped.
+    /// Core still verifies applicable scope, delivery and every source.
+    Complete,
     /// Some actual submitted fragments have mapped sources.
     Partial,
     /// The client could not establish mapping coverage.

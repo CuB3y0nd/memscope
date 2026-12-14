@@ -45,6 +45,7 @@ def freeze(
     payload = _read(reference)
     placement = record(payload["placement"])
     origin = record(payload["source"])
+    memory_context = origin.get("conversion_version") == "memory-context-1"
     mapping = _read(provenance)
     dataset = record(mapping["dataset"])
     cutoff = record(origin["cutoff"])
@@ -69,23 +70,43 @@ def freeze(
         or frame["task_id"] != mapping["task_id"]
         or frame["history_id"] != history.history_id
         or frame["question"] != task.question
-        or items(payload["texts"])[:1] != [f"Task requirement: {task.question}"]
+        or (
+            not memory_context
+            and items(payload["texts"])[:1]
+            != [f"Task requirement: {task.question}"]
+        )
     ):
         raise ValueError(
             "The frozen reference and actual task request do not match"
         )
     session = text(frame["session_id"])
+    declaration, filename, basis, options = (
+        (
+            "memory_context_sufficiency",
+            "memory-context-sufficiency.mspec",
+            text(payload.pop("approval_basis")),
+            ("--fact-supply",),
+        )
+        if memory_context
+        else (
+            "task_behavior",
+            "task-behavior.mspec",
+            "The prospectively frozen official task and reference from this workload.",
+            (),
+        )
+    )
     rule = spec(
         binary,
         "approve",
-        str(Path("benchmarks/rules/task-behavior.mspec").resolve()),
+        str(Path("benchmarks/rules", filename).resolve()),
         "--rule",
-        "task_behavior",
+        declaration,
         "--source",
         source,
         "--private",
         "--basis",
-        "The prospectively frozen official task and reference from this workload.",
+        basis,
+        *options,
     )
     reference_data = spec(
         binary,
@@ -112,6 +133,7 @@ def freeze(
             "planned_session": session,
             "task_request_id": frame["request_id"],
             "registration_request_id": str(uuid4()),
+            "subject_kind": "context_use" if memory_context else "task_result",
         },
     )
 
@@ -142,7 +164,22 @@ def register(
             raise ValueError(
                 "The captured answer differs from the returned text"
             )
-    subject = {"source_id": run["source_id"], "event_id": result["event_id"]}
+    if approved["subject_kind"] == "context_use":
+        contexts = list(map(record, items(run["contexts"])))
+        if len(contexts) != 1 or run["contexts_truncated"]:
+            save_private(
+                output,
+                {
+                    "binding": approved,
+                    "outcome": "inconclusive",
+                    "gap": "Expected exactly one observed decision invocation.",
+                },
+            )
+            return
+        event = contexts[0]
+    else:
+        event = result
+    subject = {"source_id": run["source_id"], "event_id": event["event_id"]}
     start = record(run["start"])
     receipt = spec(
         binary,
@@ -169,6 +206,9 @@ def register(
         },
         "registration": receipt,
     }
+    if approved["subject_kind"] == "context_use":
+        binding = record(report["binding"])
+        binding["invocation_id"] = event["invocation_id"]
     if receipt["status"] == "pending":
         pending = spec(binary, "pending", "--job-id", text(receipt["job_id"]))
         if (
@@ -228,13 +268,18 @@ def main() -> None:
             )
         else:
             report = _read(args.check)
-            persist_review(
-                args.memscope,
-                record(report["registration"]),
-                record(report["pending"]),
-                args.result,
-                sys.stdin.buffer,
-            )
+            if "pending" in report:
+                persist_review(
+                    args.memscope,
+                    record(report["registration"]),
+                    record(report["pending"]),
+                    args.result,
+                    sys.stdin.buffer,
+                )
+            elif "result" in report:
+                save_private(args.result, {"result": record(report["result"])})
+            else:
+                save_private(args.result, report)
     except (KeyError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"Independent task check unavailable: {error}\n")
 

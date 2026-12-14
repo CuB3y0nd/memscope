@@ -4,7 +4,7 @@ use memscope_protocol::{CheckOutcome, EventRef, Observation, ObservationEvent, T
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use super::semantic::{maps_recall_text, maps_snapshot_text};
+use super::semantic::{maps_context_text, maps_recall_text, maps_snapshot_text};
 use super::{
     Binary, Collection, CompiledRule, Node, SemanticJudgment, SemanticRequest, SemanticText, Value,
 };
@@ -91,6 +91,8 @@ pub struct EvaluationContext<'a> {
     pub reference: Option<TextSlots<'a>>,
     /// Authorized member bodies of the exact registered state anchor.
     pub snapshot: Option<(&'a EventRef, TextSlots<'a>)>,
+    /// Verified injected text slots for the exact selected client invocation.
+    pub memory_context: Option<TextSlots<'a>>,
     /// Independently established coverage of the entire native recall response.
     pub recall_complete: bool,
     /// The host verified a nontrivial fact supply obligation for the reference.
@@ -145,8 +147,9 @@ impl CompiledRule {
         let outcome = match (self.subject, &event.payload) {
             ("TaskResult", ObservationEvent::TaskResult { outcome, .. }) => Some(*outcome),
             ("Retrieval", ObservationEvent::Retrieval { .. })
+            | ("ContextUse", ObservationEvent::ContextUse { .. })
             | ("StateObserved", ObservationEvent::StateObserved { .. }) => None,
-            ("TaskResult" | "Retrieval" | "StateObserved", _) => {
+            ("TaskResult" | "Retrieval" | "StateObserved" | "ContextUse", _) => {
                 return Err(EvaluationError::SubjectMismatch);
             }
             _ => return Err(EvaluationError::CapabilityGap),
@@ -173,6 +176,7 @@ impl CompiledRule {
                     anchor.source_id == source_id && anchor.event_id == event.event_id
                 })
                 .map(|(_, texts)| texts),
+            memory_context: context.memory_context,
             nodes: &self.nodes,
             values: vec![None; self.nodes.len()],
             remaining: MAX_EVALUATION_STEPS,
@@ -259,6 +263,8 @@ struct RuleEvaluation<'a, 'trace> {
     input: Option<TextSlots<'a>>,
     /// Member bytes supplied for the actual snapshot anchor.
     snapshot: Option<TextSlots<'a>>,
+    /// Verified injection slots supplied by the host for this invocation.
+    memory_context: Option<TextSlots<'a>>,
     /// Acyclic expressions in dependency order.
     nodes: &'a [Node],
     /// Values already demanded by this branch, indexed by expression.
@@ -409,7 +415,10 @@ impl<'a> RuleEvaluation<'a, '_> {
             });
         }
         if maps_snapshot_text(self.nodes, id) {
-            return Ok(self.snapshot_text());
+            return Ok(self.collection_text(self.snapshot));
+        }
+        if maps_context_text(self.nodes, id) {
+            return Ok(self.collection_text(self.memory_context));
         }
         if !maps_recall_text(self.nodes, id) {
             return Err(EvaluationError::CapabilityGap);
@@ -430,9 +439,9 @@ impl<'a> RuleEvaluation<'a, '_> {
         )))
     }
 
-    /// Resolve a complete snapshot within the shared evaluation and text budgets.
-    fn snapshot_text(&mut self) -> Option<SemanticText> {
-        let slots = self.snapshot.filter(|slots| slots.complete)?;
+    /// Resolve a complete collected premise within the evaluation budgets.
+    fn collection_text(&mut self, slots: Option<TextSlots<'_>>) -> Option<SemanticText> {
+        let slots = slots.filter(|slots| slots.complete)?;
         let bytes = slots
             .items
             .iter()

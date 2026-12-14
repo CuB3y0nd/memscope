@@ -96,6 +96,7 @@ pub(in crate::commands) fn run(file: &Path, fixtures: &Path) -> Result<(), Box<d
         .as_ref()
         .map(|subject| (subject.source_id.as_str(), &subject.observation));
     let result = rule.evaluate(EvaluationContext {
+        memory_context: None,
         subject,
         reference: slots,
         snapshot: None,

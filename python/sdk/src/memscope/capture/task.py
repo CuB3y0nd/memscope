@@ -124,6 +124,8 @@ class TaskEvidence:
         request: object,
         response: object,
         memories: list[SubmittedMemory],
+        *,
+        complete: bool = False,
     ) -> str | None:
         """Queue each actual client request and its submitted memory mapping."""
         attachments: dict[str, FrozenContent] = {}
@@ -144,7 +146,9 @@ class TaskEvidence:
                 attachments,
             ),
             "memories": memories,
-            "mapping_coverage": "partial" if memories else "unknown",
+            "mapping_coverage": (
+                "complete" if complete else "partial" if memories else "unknown"
+            ),
         }
         if type(model) is str and bounded_text(model, 128):
             payload["model"] = model

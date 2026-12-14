@@ -76,18 +76,25 @@ export function RunDetail({ run }: { run: RunEvidence }) {
                 Recorded request {index + 1}
               </p>
               {context.model && <p className="text-muted">{context.model}</p>}
-              {context.memories.length === 0 && (
-                <Unknown>
-                  No verified recall mapping is available for this request.
-                </Unknown>
-              )}
-              {context.memories.length > 0 && (
+              {context.mapping_coverage === "complete" && (
                 <p className="text-muted">
-                  {context.mapping_coverage === "partial"
-                    ? "Some memory sources were mapped."
-                    : "Mapping coverage is unknown."}
+                  The capture source reports a complete memory mapping.
                 </p>
               )}
+              {context.memories.length === 0 &&
+                context.mapping_coverage !== "complete" && (
+                  <Unknown>
+                    No verified recall mapping is available for this request.
+                  </Unknown>
+                )}
+              {context.memories.length > 0 &&
+                context.mapping_coverage !== "complete" && (
+                  <p className="text-muted">
+                    {context.mapping_coverage === "partial"
+                      ? "Some memory sources were mapped."
+                      : "Mapping coverage is unknown."}
+                  </p>
+                )}
               {context.memories.map((memory, memoryIndex) => (
                 <div key={memoryIndex} className="detail-stack">
                   <CapturedValue value={memory.injected} />

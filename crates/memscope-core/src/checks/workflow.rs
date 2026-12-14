@@ -100,16 +100,14 @@ async fn prepare(
     let through = committed(&mut tx).await?;
     let observation = subject(&mut tx, &approved, &request.subject, through).await?;
     let current = reference::current(&mut tx, &request.rule, &request.subject).await?;
-    let complete =
-        evaluation::recall_complete(&mut tx, &request.subject, through, &observation).await?;
-    let snapshot = evaluation::snapshot_texts(&mut tx, &request.subject, &observation).await?;
-    let gaps = evaluation::gaps(
-        &approved,
-        &observation,
-        current.is_some(),
-        complete,
-        evaluation::snapshot_complete(snapshot.as_deref()),
-    );
+    let selection = evaluation::Selection {
+        rule: request.rule.clone(),
+        subject: request.subject.clone(),
+        through,
+        input: current.as_ref().map(|value| value.input.clone()),
+    };
+    let evidence = evaluation::Evidence::read(&mut tx, &selection, &observation, None).await?;
+    let gaps = evaluation::gaps(&approved, &observation, current.is_some(), &evidence);
     let reusable = if actor.can_approve && approved.parameter.is_some() {
         reference::reusable(&mut tx, &request.rule).await?
     } else {

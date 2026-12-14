@@ -372,6 +372,9 @@ def test_recall_preserves_the_native_order_without_inferred_versions(
     "change",
     [
         "unchanged",
+        "complete",
+        "complete_invalid_source",
+        "complete_modified_suffix",
         "reorder_before",
         "reorder_after",
         "edit_after",
@@ -432,7 +435,15 @@ def test_context_origin_requires_the_original_native_slot(
                 "span": (0, len(fragment)),
                 "sources": [(result, 0)],
             }
-            with sdk.context(messages, origins=[origin]):
+            if change == "complete_invalid_source":
+                origin["sources"].append((object(), 0))
+            with sdk.context(
+                messages,
+                origins=[origin],
+                complete=change.startswith("complete"),
+            ):
+                if change == "complete_modified_suffix":
+                    messages[0]["content"] = fragment + " Extra context."
                 if change == "replace_message":
                     messages[0] = dict(messages[0])
                 if change == "change_role":
@@ -463,7 +474,17 @@ def test_context_origin_requires_the_original_native_slot(
     assert len(requests) == 1
     actual = cast("dict[str, str]", context["request"])
     assert json.loads(actual["text"]) == requests[0]
-    if change in {"unchanged", "edit_in_transport", "role_at_limit"}:
+    if change in {
+        "unchanged",
+        "edit_in_transport",
+        "role_at_limit",
+        "complete",
+        "complete_invalid_source",
+        "complete_modified_suffix",
+    }:
+        assert context["mapping_coverage"] == (
+            "complete" if change == "complete" else "partial"
+        )
         assert context["memories"] == [
             {
                 "injected": {"status": "available", "text": fragment},
