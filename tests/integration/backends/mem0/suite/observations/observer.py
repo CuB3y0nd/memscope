@@ -24,6 +24,12 @@ adapter = "mem0"
 version = "2.2.1"
 """
 
+_EXECUTION = """
+[execution]
+id = "native-execution"
+token_env = "MEMSCOPE_TEST_EXECUTION_GRANT"
+"""
+
 
 @dataclass
 class Captured:
@@ -59,16 +65,28 @@ class Captured:
 @contextmanager
 def observe_native(store: Memory) -> Iterator[Captured]:
     """Observe the disposable store through the public SDK instance seam."""
+    with observe_target(store, execution=False) as (_, captured):
+        yield captured
+
+
+@contextmanager
+def observe_target(
+    store: Memory, *, execution: bool
+) -> Iterator[tuple[MemScope, Captured]]:
+    """Exercise native and optional authenticated task capture with one SDK."""
     captured = Captured()
     with TemporaryDirectory(prefix="memscope-native-credentials-") as directory:
         config = Path(directory, "memscope-sdk.toml")
-        config.write_text(_CONFIG, encoding="utf-8")
+        config.write_text(
+            _CONFIG + (_EXECUTION if execution else ""), encoding="utf-8"
+        )
         with (
             patch.dict(
                 "os.environ",
                 {
                     "MEMSCOPE_CONFIG": str(config),
                     "MEMSCOPE_TEST_BACKEND_GRANT": "fixture-grant-for-native-controls",
+                    "MEMSCOPE_TEST_EXECUTION_GRANT": "fixture-grant-for-native-execution",
                 },
             ),
             patch("memscope.client.http_delivery", return_value=captured.send),
@@ -77,9 +95,15 @@ def observe_native(store: Memory) -> Iterator[Captured]:
             assert sdk.instrument(store) is store
             assert sdk.source_of(store) == "native-backend", sdk.issues
         try:
-            yield captured
+            yield sdk, captured
         finally:
-            completion = sdk.finish()["native-backend"]
-            captured.drained = (
+            completions = sdk.finish()
+            expected = (
+                {"native-backend", "native-execution"}
+                if execution
+                else {"native-backend"}
+            )
+            captured.drained = completions.keys() == expected and all(
                 completion is not None and completion.delivery == "drained"
+                for completion in completions.values()
             )

@@ -14,7 +14,6 @@ from urllib.request import urlopen
 
 from memscope_runner.storage import seal_baseline
 from replay.memory.store import Memory, connect_store
-from replay.profile import PROFILE
 from runner.model import build_reference_image
 from runner.restored.acceptance import (
     comparison_journals,
@@ -25,6 +24,7 @@ from runner.worker import CONTAINER_ID, OWNER_LABEL, _docker, _remove
 
 from benchmarks.inputs.json_fields import text
 from suite.native.queries import search_hits
+from suite.observations.model import FixedEmbeddingClient
 from suite.snapshots.replacement import (
     Replacement,
     read_points,
@@ -46,26 +46,6 @@ _TURN = "Preserve this scoped history."
 _BUDGET = 2 * 1024 * 1024 * 1024
 _QUESTIONS = ("When does the office open?", "What are its opening hours?")
 _NATIVE_TIMEOUT = 35
-
-
-class FixedEmbeddingClient:
-    """Return the pinned dimension without introducing generation variance."""
-
-    def __init__(self, *, host: str) -> None:
-        """Accept the configured origin without opening a provider connection."""
-
-    def embed(
-        self, *, model: str, input: str | list[str]
-    ) -> dict[str, list[list[float]]]:
-        """Supply the same supported vector for a request and its replay."""
-        assert model == PROFILE["embedding"]["tag"]
-        values = [input] if isinstance(input, str) else input
-        vector = [1.0] + [0.0] * (PROFILE["embedding"]["dimensions"] - 1)
-        return {"embeddings": [vector for _ in values]}
-
-    def list(self) -> dict[str, list[dict[str, str]]]:
-        """Declare the pinned embedder used by the native storage control."""
-        return {"models": [{"name": PROFILE["embedding"]["tag"]}]}
 
 
 @contextmanager

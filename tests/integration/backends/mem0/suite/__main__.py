@@ -14,6 +14,7 @@ from benchmarks.inputs.prepared import read_workload
 from suite.native import lifecycle
 from suite.native.reset import verify_reset
 from suite.native.retention import verify_retention
+from suite.native.retrieval_lifecycle import verify_retrieval_lifecycle
 from suite.native.update_evidence import verify_update_evidence
 from suite.observations.capture import verify_capture
 from suite.observations.continuation import verify_continuation
@@ -94,6 +95,7 @@ def main() -> None:
             "reset",
             "retention",
             "snapshot",
+            "retrieval-lifecycle",
         ),
     )
     parser.add_argument(
@@ -118,7 +120,7 @@ def main() -> None:
     ollama_port = urlsplit(args.ollama_url).port
     assert ollama_port is not None
     allowed_ports = {args.qdrant_port}
-    if not args.fixture_embeddings:
+    if not args.fixture_embeddings and args.stage != "retrieval-lifecycle":
         allowed_ports.add(ollama_port)
     blocked = restrict_connections(allowed_ports)
 
@@ -147,6 +149,10 @@ def main() -> None:
         checks = verify_reset(args.scratch, args.ollama_url, args.qdrant_port)
     elif args.stage == "retention":
         checks = verify_retention(args.scratch)
+    elif args.stage == "retrieval-lifecycle":
+        checks = verify_retrieval_lifecycle(
+            args.scratch, args.ollama_url, args.qdrant_port
+        )
     elif args.stage == "snapshot":
         if not args.fixture_embeddings:
             verify_models(args.ollama_url)

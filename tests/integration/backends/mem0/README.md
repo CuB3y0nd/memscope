@@ -75,6 +75,36 @@ The check uses fixed embeddings, and the entity control also supplies a fixed ex
 
 The reference adapter takes the expected manifest digest and workload from a trusted caller. Start with dedicated native stores for the admitted history, authorize the complete files, verify installed model digests, and keep the stores quiescent until capture finishes. The adapter checks the visible SQLite rows, primary memory records, and any entity index against the pinned Mem0 layout both before capture and after restoration. Every entity link must resolve to a live memory in the same admitted user and session. A missing target or a link across sessions rejects the baseline. The scope checks cover readable records. Authorization, including obsolete storage pages, remains the caller's responsibility.
 
+## Qualify retrieval identity across a native lifetime change
+
+```sh
+./scripts/check mem0 --retrieval-lifecycle
+```
+
+This fixed-vector control runs with real Mem0, disposable Qdrant and SQLite,
+and a local SDK capture sink. A private Unix entry authenticates a child by
+kernel peer credentials. The controlled task uses that principal for its own
+synchronous search and records the actual task entry. A passive call observer
+measures the interval around the existing Qdrant query. The three tasks each
+issue one native query. The measured client interval establishes when the
+call was observed. Native read time within that interval remains unresolved.
+
+The control associates each retrieval with its authenticated task. It
+compares the returned point before and after a payload-only update, then
+after deletion and reinsertion of the identical point ID, vector, and saved
+payload. Both changes advance the native point revision. The public hit
+before deletion equals the hit from the new lifetime, including its time
+metadata. Record generation remains unresolved even with the original
+principal and observed client time window. This trace cannot support an
+Allow or Deny decision.
+
+A verified task-entry inventory supplies the collection incarnation and
+record membership at that position. Applying a record's history to a later
+recall requires continuity through that read. The current restore control
+starts the regular application with writable native stores. Historical
+permission checks still need an authenticated principal at the JSON Lines
+task entry and proof of per-record continuity. [Historical read permissions](../../../../docs/memspec.md#historical-read-permission)
+
 ## Inspect a benchmark extraction
 
 Use the extraction probe to see what the local model returned before Mem0 parsed it and which texts the native store confirmed writing. Prepare one benchmark case on the host, then pass the generated `input.json` to the probe. `PREPARED_INPUT` is the path to that file. `NEW_RESULTS_DIR` is a path that doesn't exist inside an existing parent directory. Use the same pinned local Ollama setup as for the native controls. [Prepare a benchmark task](../../../../benchmarks/README.md#prepare-a-split-or-run-a-task)
