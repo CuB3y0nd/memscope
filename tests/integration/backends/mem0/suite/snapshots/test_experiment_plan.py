@@ -39,17 +39,21 @@ def test_requires_same_published_history_and_cutoff(tmp_path: Path) -> None:
     workload.write_text(
         json.dumps(
             {
+                "history": {"dataset": {"digest": raw_digest}},
                 "task": {
+                    "task_id": "prepared-task",
                     "question": "What is their employment status?",
                     "session_count": 1,
                 },
             }
         )
     )
-    (tmp_path / "provenance.json").write_text(
+    provenance = tmp_path / "provenance.json"
+    provenance.write_text(
         json.dumps(
             {
                 "source_history_id": "publisher-history",
+                "task_id": "prepared-task",
                 "source_task_id": "publisher-history#0#1",
                 "session_count": 1,
                 "dataset": {"digest": raw_digest},
@@ -62,6 +66,7 @@ def test_requires_same_published_history_and_cutoff(tmp_path: Path) -> None:
         "dataset_file": str(dataset),
         "dataset_sha256": raw_digest,
         "workload_sha256": sha256(workload.read_bytes()).hexdigest(),
+        "provenance_sha256": sha256(provenance.read_bytes()).hexdigest(),
         "source_task": "publisher-history#0#0",
         "question": "Which activity?",
         "reference": ["Task requirement: Which activity?", "Walking."],
@@ -73,18 +78,47 @@ def test_requires_same_published_history_and_cutoff(tmp_path: Path) -> None:
         verify_task({**plan, "question": "A new question?"})
     with pytest.raises(ValueError, match="requires the original task"):
         verify_task({**plan, "behavior_goal": "recovery"})
-    assert (
+    recovery = {
+        **plan,
+        "behavior_goal": "recovery",
+        "source_task": "publisher-history#0#1",
+        "question": "What is their employment status?",
+        "reference": [
+            "Task requirement: What is their employment status?",
+            "Retired.",
+        ],
+    }
+    assert verify_task(recovery) is BehaviorGoal.RECOVERY
+    original_provenance = provenance.read_text()
+    provenance.write_text(
+        original_provenance.replace("prepared-task", "another-task")
+    )
+    with pytest.raises(ValueError, match="approved task provenance"):
+        verify_task(recovery)
+    with pytest.raises(ValueError, match="history or cutoff"):
         verify_task(
             {
-                **plan,
-                "behavior_goal": "recovery",
-                "source_task": "publisher-history#0#1",
-                "question": "What is their employment status?",
+                **recovery,
+                "provenance_sha256": sha256(
+                    provenance.read_bytes()
+                ).hexdigest(),
+            }
+        )
+
+    dataset.write_text(dataset.read_text().replace("Retired.", "Working."))
+    substituted = sha256(dataset.read_bytes()).hexdigest()
+    provenance.write_text(original_provenance.replace(raw_digest, substituted))
+    with pytest.raises(ValueError, match="approved dataset"):
+        verify_task(
+            {
+                **recovery,
+                "dataset_sha256": substituted,
+                "provenance_sha256": sha256(
+                    provenance.read_bytes()
+                ).hexdigest(),
                 "reference": [
                     "Task requirement: What is their employment status?",
-                    "Retired.",
+                    "Working.",
                 ],
             }
         )
-        is BehaviorGoal.RECOVERY
-    )

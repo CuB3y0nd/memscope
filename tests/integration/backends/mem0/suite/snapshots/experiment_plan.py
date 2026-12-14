@@ -31,16 +31,25 @@ def verify_task(plan: dict[str, object]) -> BehaviorGoal:
         raise ValueError(
             "The task does not identify the approved original workload"
         )
-    provenance = record(
-        json.loads(admitted.with_name("provenance.json").read_bytes())
-    )
-    digest = text(record(provenance["dataset"])["digest"])
+    workload = record(json.loads(prepared))
+    original = record(workload["task"])
+    dataset = record(record(workload["history"])["dataset"])
+    digest = text(dataset["digest"])
+    source_mapping = admitted.with_name("provenance.json").read_bytes()
+    if sha256(source_mapping).hexdigest() != plan["provenance_sha256"]:
+        raise ValueError(
+            "The source mapping differs from the approved task provenance"
+        )
+    provenance = record(json.loads(source_mapping))
+    if plan["dataset_sha256"] != digest or provenance["dataset"] != dataset:
+        raise ValueError("The source differs from the approved dataset")
     selector = text(plan["source_task"])
     history_id, session, question = parse_selector(selector)
     if (
-        plan["dataset_sha256"] != digest
+        provenance["task_id"] != original["task_id"]
         or history_id != provenance["source_history_id"]
         or session + 1 != provenance["session_count"]
+        or session + 1 != original["session_count"]
     ):
         raise ValueError(
             "The selected task changes the original history or cutoff"
@@ -53,7 +62,8 @@ def verify_task(plan: dict[str, object]) -> BehaviorGoal:
         data.seek(0)
         row = read_rows(data, {history_id})[history_id]
     session_row = record(items(row["sessions"])[session])
-    task = record(items(session_row["questions"])[question])
+    questions = list(map(record, items(session_row["questions"])))
+    task = questions[question]
     if task["question"] != plan["question"] or plan["reference"] != [
         f"Task requirement: {task['question']}",
         task["answer"],
@@ -62,14 +72,19 @@ def verify_task(plan: dict[str, object]) -> BehaviorGoal:
             "The task and reference differ from the published question"
         )
     if goal is BehaviorGoal.RECOVERY:
-        original = record(record(json.loads(prepared))["task"])
         if (
             selector != provenance["source_task_id"]
             or task["question"] != original["question"]
-            or session + 1 != original["session_count"]
         ):
             raise ValueError(
                 "Behavior recovery requires the original task and cutoff"
+            )
+        if (
+            sum(item["question"] == original["question"] for item in questions)
+            != 1
+        ):
+            raise ValueError(
+                "The original question is ambiguous at the approved cutoff"
             )
     return goal
 
