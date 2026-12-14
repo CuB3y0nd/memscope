@@ -154,45 +154,50 @@ fn matches_slot(field: ContentField, payload: &ObservationEvent) -> bool {
                 response: CapturedText::NotCaptured,
                 ..
             },
-        )
-        | (
-            ContentField::ExtractionResponse,
-            ObservationEvent::Operation {
-                name: OperationName::Extract,
-                status: OperationStatus::Returned,
-                output: CapturedText::NotCaptured,
-                ..
-            },
         ) => true,
-        (
-            ContentField::ExtractionNewMessages,
-            ObservationEvent::Operation {
-                inputs: OperationInputs::Extraction(inputs),
-                ..
-            },
-        ) => {
-            matches!(inputs.new_messages, CapturedText::NotCaptured)
-        }
-        (
-            ContentField::ExtractionRecentMessages,
-            ObservationEvent::Operation {
-                inputs: OperationInputs::Extraction(inputs),
-                ..
-            },
-        ) => {
-            matches!(inputs.recent_messages, CapturedText::NotCaptured)
-        }
-        (
-            ContentField::ExtractionExistingMemories,
-            ObservationEvent::Operation {
-                inputs: OperationInputs::Extraction(inputs),
-                ..
-            },
-        ) => {
-            matches!(inputs.existing_memories, CapturedText::NotCaptured)
-        }
-        _ => false,
+        _ => extraction_fields(payload).any(|(owner, captured)| {
+            owner == field && matches!(captured, CapturedText::NotCaptured)
+        }),
     }
+}
+
+/// Resolve extraction fields from the operation that owns them.
+///
+/// Input slots exist even when an operation fails. The response slot belongs
+/// to a returned operation. Both manifest admission and reads use these slots.
+fn extraction_fields(
+    payload: &ObservationEvent,
+) -> impl Iterator<Item = (ContentField, &CapturedText)> {
+    let fields = match payload {
+        ObservationEvent::Operation {
+            name: OperationName::Extract,
+            status,
+            inputs: OperationInputs::Extraction(inputs),
+            output,
+        } => Some([
+            (
+                ContentField::ExtractionNewMessages,
+                Some(&inputs.new_messages),
+            ),
+            (
+                ContentField::ExtractionRecentMessages,
+                Some(&inputs.recent_messages),
+            ),
+            (
+                ContentField::ExtractionExistingMemories,
+                Some(&inputs.existing_memories),
+            ),
+            (
+                ContentField::ExtractionResponse,
+                matches!(status, OperationStatus::Returned).then_some(output),
+            ),
+        ]),
+        _ => None,
+    };
+    fields
+        .into_iter()
+        .flatten()
+        .filter_map(|(field, text)| text.map(|text| (field, text)))
 }
 
 /// Write manifests for a newly inserted event within its observation transaction.
@@ -431,6 +436,28 @@ pub(crate) async fn content_summaries<'e, E: PgExecutor<'e>>(
         .collect()
 }
 
+/// Describe inline extraction fields using the same boundaries as attached content.
+///
+/// A captured empty field still has a readable slot. A captured prefix remains
+/// partial, and a field without inline text has no inline summary.
+pub(super) fn inline_extraction_summaries(payload: &ObservationEvent) -> Vec<ContentSummary> {
+    extraction_fields(payload)
+        .filter_map(|(field, captured)| {
+            Some(ContentSummary {
+                field,
+                status: if matches!(captured, CapturedText::Available { .. }) {
+                    ContentStatus::Available
+                } else {
+                    ContentStatus::Partial
+                },
+                byte_length: captured.text()?.len().to_string(),
+                chunks: 1,
+                received: 1,
+            })
+        })
+        .collect()
+}
+
 /// Report invalid stored content as a generic storage failure.
 fn decode_error(error: impl std::error::Error + Send + Sync + 'static) -> sqlx::Error {
     sqlx::Error::Decode(Box::new(error))
@@ -441,7 +468,7 @@ impl Journal {
     ///
     /// The caller may read received bytes of partial content. Its summary
     /// distinguishes those bytes from a complete captured field. A bounded
-    /// inline model request or response is available as chunk zero.
+    /// inline model or extraction field is available as chunk zero.
     ///
     /// # Errors
     /// Rejects unauthorized credentials. Unknown ownership or missing content
@@ -465,28 +492,55 @@ impl Journal {
         .bind(i64::from(index))
         .fetch_optional(&self.pool)
         .await?;
-        let text = if let Some(body) = body {
-            String::from_utf8(body).map_err(decode_error)?
-        } else {
-            let member = match (field, index) {
-                (ContentField::ModelRequest, 0) => "request",
-                (ContentField::ModelResponse, 0) => "response",
-                _ => return Err(Error::NotFound),
-            };
-            sqlx::query_scalar::<_, Option<String>>(
-                "SELECT observation #>> ARRAY['payload', $3, 'text']
-                 FROM journal_events WHERE source_id = $1 AND event_id = $2
-                   AND observation #>> '{payload,kind}' = 'context_use'",
-            )
-            .bind(source)
-            .bind(event)
-            .bind(member)
-            .fetch_optional(&self.pool)
-            .await?
-            .flatten()
-            .ok_or(Error::NotFound)?
+        let text = match (body, index) {
+            (Some(body), _) => String::from_utf8(body).map_err(decode_error)?,
+            (None, 0) => self.inline_chunk(source, event, field).await?,
+            (None, _) => return Err(Error::NotFound),
         };
         Ok(ContentChunk { index, text })
+    }
+
+    /// Read a bounded inline field after checking the owning event's exact type.
+    async fn inline_chunk(
+        &self,
+        source: &str,
+        event: &str,
+        field: ContentField,
+    ) -> Result<String, Error> {
+        let member = match field {
+            ContentField::ModelRequest => "request",
+            ContentField::ModelResponse => "response",
+            ContentField::TaskOutput | ContentField::ToolOutput => return Err(Error::NotFound),
+            _ => {
+                let Json(payload): Json<ObservationEvent> = sqlx::query_scalar(
+                    "SELECT observation -> 'payload' FROM journal_events
+                     WHERE source_id = $1 AND event_id = $2
+                       AND observation #>> '{payload,kind}' = 'operation'
+                       AND observation #>> '{payload,name}' = 'extract'",
+                )
+                .bind(source)
+                .bind(event)
+                .fetch_optional(&self.pool)
+                .await?
+                .ok_or(Error::NotFound)?;
+                return extraction_fields(&payload)
+                    .find(|(owner, _)| *owner == field)
+                    .and_then(|(_, captured)| captured.text().map(str::to_owned))
+                    .ok_or(Error::NotFound);
+            }
+        };
+        sqlx::query_scalar::<_, Option<String>>(
+            "SELECT observation #>> ARRAY['payload', $3, 'text']
+             FROM journal_events WHERE source_id = $1 AND event_id = $2
+               AND observation #>> '{payload,kind}' = 'context_use'",
+        )
+        .bind(source)
+        .bind(event)
+        .bind(member)
+        .fetch_optional(&self.pool)
+        .await?
+        .flatten()
+        .ok_or(Error::NotFound)
     }
 }
 

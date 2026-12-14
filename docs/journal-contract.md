@@ -226,14 +226,18 @@ Connect to `/mcp` with Streamable HTTP and the local Journal read credential. Th
 | Tool input | Evidence returned |
 | --- | --- |
 | `search_memories` with `query` | The exact memory and capture references that match the shared literal search, in Journal receipt order and subject to the search limit. |
-| `inspect_evidence` with an `event` reference and its `source_id` and `event_id` | Actual event identity, observation kind, committed position, receipt time, run link and available attached-field metadata. |
+| `inspect_evidence` with an `event` reference and its `source_id` and `event_id` | Event kind, committed position, receipt time, run link, content availability, and a related extraction reference when the recorded write and extraction share an operation. |
 | `inspect_evidence` with a `memory` reference and a full MemoryRef | Original capture reference, exact version identity, retained byte count and observed native times. The local live storage supports opaque native IDs with no established generation. |
 | `inspect_evidence` with a `run` reference, `run_id`, and optional `through` | Observed entry, bounded recall and context references, recorded outcome, and the same task coverage and verified context links used by the HTTP run read at that position. Native recall metadata carries exact recall event references. Missing or truncated observations remain explicit. |
 | `inspect_evidence` with a `check` reference and exact `check_id` | `kind: check` and the same immutable public result as `GET /v1/checks/{check_id}` in `result`. The preview Analyst relay requires an exact Check grant in addition to any Run grant. |
 
 For a historical task inspection, pass `through` in the run reference, for example `{"reference":{"kind":"run","run_id":"…","through":"42"}}`. An explicitly supplied position must be a canonical string. Null and noncanonical values are invalid MCP tool parameters. A valid position beyond the current Journal boundary returns `invalid_evidence_request`.
 
+To investigate a persisted memory, open its `captured_by` event. Its `related_extraction` reference uses the same source, operation, session and run match as HTTP event detail. Read that exact event to find the recorded inputs and returned candidates. The reference identifies the operation shared by the observations. Per-memory derivation still requires proof of the exact input that contributed to the result. An absent link leaves that part of the investigation unresolved.
+
 To expand one field through its owning event, provide a section of kind `event_content` with `field`, zero-based `index` and `maximum_bytes`. An oversized chunk returns `content_budget_exceeded`. To read the start of a version's frozen text, use `memory_text` with `maximum_bytes`. It returns a UTF-8 bounded excerpt and a truncation flag. Select from 1 to 8192 bytes. Inspecting metadata and searching omit bodies. An invalid combination of reference and section returns `invalid_evidence_request`. An unknown or inexact reference returns `not_found`. [MCP transport](../crates/memscope-server/src/transport/mcp.rs) · [HTTP and MCP verification](../tests/integration/journal/cases/queries/mcp.py)
+
+An extraction's content summaries cover inline and attached fields. Read a captured inline field at index `0` through the same event and field authorization as an attached chunk. Use the summary to distinguish available bytes from a captured prefix. A captured empty field is readable as an empty string. A field without recorded content has no readable slot.
 
 ## Verify the contract
 

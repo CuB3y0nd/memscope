@@ -456,6 +456,18 @@ def main() -> None:
         field: "partial" if field == "extraction_response" else "available"
         for field in fields
     }
+    owner = event_reference(SOURCE_ID, extraction["event_id"])
+    inspected = rpc("tools/call", inspect_request(owner))["result"]
+    assert inspected["structuredContent"]["contents"] == detail["contents"]
+    manifest, chunks = attachments[-1]
+    section = {
+        "kind": "event_content",
+        "field": manifest["field"],
+        "index": 0,
+        "maximum_bytes": 8192,
+    }
+    inspected = rpc("tools/call", inspect_request(owner, section))["result"]
+    assert inspected["structuredContent"]["text"] == chunks[0]["text"]
     verify_sdk()
     verify_inline_request()
     verify_tool_output_owner()

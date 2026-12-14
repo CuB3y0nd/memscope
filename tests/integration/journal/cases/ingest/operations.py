@@ -4,14 +4,131 @@ import json
 import uuid
 
 from transport.http import (
+    EXECUTION_SOURCE,
     EXECUTION_TOKEN,
     FIXTURE,
     INGEST_TOKEN,
     READ_TOKEN,
     SOURCE_ID,
+    WireObject,
     request,
     submit,
 )
+from transport.mcp import event_reference, inspect_request, rpc
+
+
+def verify_inline_extraction(operation: WireObject, detail: WireObject) -> None:
+    """Read each observed field explicitly within its own content budget."""
+    owner = event_reference(SOURCE_ID, operation["event_id"])
+    payload = operation["payload"]
+    recorded = {
+        **{
+            f"extraction_{name}": value["text"]
+            for name, value in payload["inputs"].items()
+        },
+        "extraction_response": payload["output"]["text"],
+    }
+    assert set(recorded) == {item["field"] for item in detail["contents"]}
+    section = {"kind": "event_content", "index": 0, "maximum_bytes": 1}
+    for item in detail["contents"]:
+        field = item["field"]
+        expected = recorded[field]
+        length = len(expected.encode())
+        assert (
+            item["byte_length"] == str(length) and item["status"] == "available"
+        )
+        assert item["received"] == item["chunks"] == 1
+        selection = {**section, "field": field, "maximum_bytes": max(length, 1)}
+        result = rpc("tools/call", inspect_request(owner, selection))["result"]
+        path = f"events/{SOURCE_ID}/{operation['event_id']}/content/{field}/0"
+        content = request(path, token=READ_TOKEN)
+        assert content == {"index": 0, "text": expected}
+        assert result["structuredContent"] == {
+            "kind": "event_content",
+            "reference": owner["reference"],
+            "field": field,
+            **content,
+        }
+    response = {**section, "field": "extraction_response"}
+    for selection, error in (
+        (response, "content_budget_exceeded"),
+        ({**response, "index": 1}, "not_found"),
+        ({**response, "field": "tool_output"}, "not_found"),
+    ):
+        call = inspect_request(owner, selection)
+        assert rpc("tools/call", call)["result"]["structuredContent"] == {
+            "error": error,
+        }
+    rpc(
+        "tools/call",
+        inspect_request(owner, response),
+        token=INGEST_TOKEN,
+        status=401,
+    )
+
+
+def verify_incomplete_extraction(operation: WireObject) -> None:
+    """Keep a captured prefix distinct from an unavailable field."""
+    payload = operation["payload"]
+    operation = {
+        **operation,
+        "event_id": str(uuid.uuid4()),
+        "operation_id": str(uuid.uuid4()),
+        "session_id": "incomplete-extraction",
+        "payload": {
+            **payload,
+            "inputs": {
+                **payload["inputs"],
+                "new_messages": {"status": "truncated", "text": "Prefix"},
+                "recent_messages": {"status": "unavailable"},
+            },
+        },
+    }
+    submit([operation])
+    owner = event_reference(SOURCE_ID, operation["event_id"])
+    detail = rpc("tools/call", inspect_request(owner))["result"][
+        "structuredContent"
+    ]
+    fields = {item["field"]: item for item in detail["contents"]}
+    assert fields["extraction_new_messages"]["status"] == "partial"
+    assert "extraction_recent_messages" not in fields
+    section = {"kind": "event_content", "index": 0, "maximum_bytes": 6}
+    actual = rpc(
+        "tools/call",
+        inspect_request(owner, {**section, "field": "extraction_new_messages"}),
+    )["result"]["structuredContent"]
+    assert actual["text"] == "Prefix"
+    missing = rpc(
+        "tools/call",
+        inspect_request(
+            owner, {**section, "field": "extraction_recent_messages"}
+        ),
+    )["result"]["structuredContent"]
+    assert missing == {"error": "not_found"}
+
+
+def verify_late_extraction(operation: WireObject, write: WireObject) -> None:
+    """Resolve the same capture after its associated operation arrives."""
+    scope = {
+        "operation_id": str(uuid.uuid4()),
+        "session_id": "late-extraction",
+    }
+    operation = {**operation, **scope, "event_id": str(uuid.uuid4())}
+    write = {**write, **scope, "event_id": str(uuid.uuid4())}
+    submit([write])
+    call = inspect_request(event_reference(SOURCE_ID, write["event_id"]))
+    path = f"events/{SOURCE_ID}/{write['event_id']}"
+    before = rpc("tools/call", call)["result"]["structuredContent"]
+    assert "related_extraction" not in before
+    assert "operation_event_id" not in request(path, token=READ_TOKEN)
+    submit([operation])
+    after = rpc("tools/call", call)["result"]["structuredContent"]
+    original = request(path, token=READ_TOKEN)["operation_event_id"]
+    assert original == operation["event_id"]
+    assert after == {
+        **before,
+        "related_extraction": {"source_id": SOURCE_ID, "event_id": original},
+    }
 
 
 def extraction_links() -> None:
@@ -24,6 +141,13 @@ def extraction_links() -> None:
             f"events/{SOURCE_ID}/{event['event_id']}", token=READ_TOKEN
         )
         return row
+
+    def inspect(event: dict[str, object]) -> WireObject:
+        ref = event_reference(SOURCE_ID, str(event["event_id"]))
+        result = rpc("tools/call", inspect_request(ref))["result"]
+        assert result["isError"] is False and result["content"] == []
+        detail: WireObject = result["structuredContent"]
+        return detail
 
     request("events", 401, token=EXECUTION_TOKEN, events=[operation])
     receipt = submit([operation])
@@ -43,6 +167,7 @@ def extraction_links() -> None:
     }
     submit([wrong_session])
     assert "operation_event_id" not in read(wrong_session)
+    assert "related_extraction" not in inspect(wrong_session)
     assert read(operation)["operation_writes"] == {
         "writes": [],
         "truncated": False,
@@ -51,6 +176,18 @@ def extraction_links() -> None:
     submit([write])
     written = read(write)
     assert written["operation_event_id"] == operation["event_id"]
+    assert inspect(write)["related_extraction"] == {
+        "source_id": SOURCE_ID,
+        "event_id": written["operation_event_id"],
+    }
+    extracted = inspect(operation)
+    assert "related_extraction" not in extracted
+    verify_inline_extraction(operation, extracted)
+    verify_incomplete_extraction(operation)
+    verify_late_extraction(operation, write)
+    wrong_source = event_reference(EXECUTION_SOURCE, str(write["event_id"]))
+    denied = rpc("tools/call", inspect_request(wrong_source))["result"]
+    assert denied["structuredContent"] == {"error": "not_found"}
     assert read(operation)["operation_writes"] == {
         "writes": [
             {
