@@ -14,9 +14,21 @@ import { Rules } from "../rules/rules";
 const runtimeCapabilities = [
   ["observations", "Observation"],
   ["findings", "Findings"],
-  ["experiments", "Isolated experiments"],
-  ["analyst", "Analyst"],
-  ["apply", "Authorized demo repair"],
+  [
+    "experiments",
+    "Isolated experiments",
+    "This Workbench cannot start experiments or show their results.",
+  ],
+  [
+    "analyst",
+    "Analyst",
+    "Investigations are manual until the Analyst is connected.",
+  ],
+  [
+    "apply",
+    "Authorized demo repair",
+    "Repair approval, application, and rechecks are unavailable here.",
+  ],
 ] as const;
 
 /** Report the observed Journal connection and distinct deployment capabilities. */
@@ -148,9 +160,12 @@ memory = sdk.instrument(memory)`}</code>
           </div>
           <Rules />
         </section>
-        <section className="surface setup-section">
+        <section
+          className="surface setup-section"
+          aria-labelledby="runtime-title"
+        >
           <div className="section-head">
-            <h2>
+            <h2 id="runtime-title">
               <Gauge aria-hidden="true" size={18} /> Runtime &amp; Limits
             </h2>
           </div>
@@ -161,7 +176,7 @@ memory = sdk.instrument(memory)`}</code>
             {capabilities.isError && <ReadError error={capabilities.error} />}
             {deployment && (
               <dl className="capabilities">
-                {runtimeCapabilities.map(([key, label]) => (
+                {runtimeCapabilities.map(([key, label, unavailable]) => (
                   <div key={key}>
                     <dt>{label}</dt>
                     <dd
@@ -175,6 +190,11 @@ memory = sdk.instrument(memory)`}</code>
                         ? "Available"
                         : "Unavailable"}
                     </dd>
+                    {deployment[key] === "unavailable" && unavailable && (
+                      <dd className="col-span-full text-sm text-muted">
+                        {unavailable}
+                      </dd>
+                    )}
                   </div>
                 ))}
               </dl>

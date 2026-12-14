@@ -115,12 +115,8 @@ export function Workspace() {
               <h2>Repair verification</h2>
               {experiments === "unavailable" && (
                 <Unknown>
-                  Isolated experiments are unavailable in this deployment.
-                </Unknown>
-              )}
-              {experiments === "available" && (
-                <Unknown>
-                  Choose a Finding with a verified native repair to review.
+                  This Workbench cannot run a repair comparison or show its
+                  results. Recorded evidence is still available in Evidence.
                 </Unknown>
               )}
               <Link className="button" to="/setup">
