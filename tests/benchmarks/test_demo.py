@@ -9,6 +9,8 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
@@ -23,8 +25,10 @@ def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     launcher.parent.mkdir(parents=True)
     shutil.copy2(ROOT / launcher.relative_to(tmp_path), launcher)
     for relative in (
+        "tools/check_journal.py",
         "tools/provision_capture.py",
         "tools/check_sandbox.py",
+        "tools/journal_evidence.py",
         "tools/model_preflight.py",
         "replay/profile.py",
         "memory-profile.json",
@@ -62,7 +66,7 @@ import sys
 from pathlib import Path
 
 config, trace, output = map(Path, sys.argv[1:4])
-assert sys.argv[4:] == ['--port', '5700']
+assert sys.argv[4:] == ['--port', os.environ['TEST_JOURNAL_PORT']]
 assert config.is_file()
 assert os.environ['MEMSCOPE_READ_TOKEN']
 assert not (Path(os.environ['TEST_DIRECTORY']) / 'cleanup-started').exists()
@@ -77,7 +81,8 @@ with output.open('x') as evidence:
     commands = tmp_path / "bin"
     commands.mkdir()
     real_timeout = shutil.which("timeout")
-    assert real_timeout is not None
+    real_curl = shutil.which("curl")
+    assert real_timeout is not None and real_curl is not None
 
     def executable(path: Path, body: str) -> None:
         path.write_text(
@@ -137,13 +142,17 @@ esac
     */api/tags)
         printf '%s\n' "$TEST_INVENTORY"
         exit "${TEST_TAGS_STATUS:-0}" ;;
+    */v1/health)
+        if [[ ${TEST_JOURNAL_PORT_OCCUPIED:-} == 1 ]]; then
+            exec "$TEST_REAL_CURL" "$@"
+        fi ;;
 esac
 """,
     )
     executable(
         commands / "docker",
         """case " $* " in
-    *" config "*) printf '%s\n' '{"x-demo":{"port":5700,"ollama_url":"http://127.0.0.1:11434"}}' ;;
+    *" config "*) printf '{"x-demo":{"port":%s,"ollama_url":"http://127.0.0.1:11434"}}\n' "$TEST_JOURNAL_PORT" ;;
     *" port postgres "*) printf '%s\n' '127.0.0.1:55432' ;;
     *" port qdrant "*) printf '%s\n' '127.0.0.1:56333' ;;
     *" build --iidfile "*)
@@ -249,21 +258,188 @@ exec "${@:4}"
     server.parent.mkdir(parents=True)
     executable(
         server,
-        '[[ -r memscope-capture.json && "$*" == "serve --listen 127.0.0.1:5700 --web-dir "* ]]\n'
-        'while [[ ! -f "$TEST_DIRECTORY/release-cleanup" && '
-        '( ! -f "$TEST_DIRECTORY/target-finished" || ${TEST_HOLD_CLEANUP:-} == 1 ) ]]; '
-        "do sleep 0.02; done\n",
+        '[[ -r memscope-capture.json && "$*" == "serve --listen 127.0.0.1:$TEST_JOURNAL_PORT --web-dir "* ]]\n'
+        'exec "$TEST_PYTHON" "$TEST_DIRECTORY/journal.py"\n',
+    )
+    (tmp_path / "journal.py").write_text(
+        """import json
+import os
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+registration = json.loads(Path("memscope-capture.json").read_text())
+failure = os.environ.get("TEST_JOURNAL_FAILURE")
+
+
+class ReplayJournal(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/v1/health":
+            if failure == "storage":
+                self.send_error(503)
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"status":"ok"}')
+            return
+        if self.path != "/v1/settings":
+            self.send_error(404)
+            return
+        if (self.headers.get("Authorization") != "Bearer " + os.environ["MEMSCOPE_READ_TOKEN"]
+                or failure == "unauthorized"):
+            self.send_error(401)
+            return
+        self.send_response(200)
+        self.end_headers()
+        sources = {
+            f"{side}_source_id": (
+                "another-source" if failure == side else registration[side]["id"]
+            )
+            for side in ("backend", "execution")
+        }
+        self.wfile.write(json.dumps({"capture_sources": sources}).encode())
+
+
+if os.environ.get("TEST_JOURNAL_PORT_OCCUPIED"):
+    time.sleep(1)
+directory = Path(os.environ["TEST_DIRECTORY"])
+with HTTPServer(("127.0.0.1", int(os.environ["TEST_JOURNAL_PORT"])), ReplayJournal) as server:
+    print(f"MemScope listening on http://127.0.0.1:{server.server_port}", flush=True)
+    server.timeout = 0.02
+    while not (directory / "release-cleanup").exists() and (
+        not (directory / "target-finished").exists()
+        or os.environ.get("TEST_HOLD_CLEANUP") == "1"
+    ):
+        server.handle_request()
+""",
+        encoding="utf-8",
     )
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     monkeypatch.setenv("TMPDIR", str(scratch))
     monkeypatch.setenv("PATH", str(commands), prepend=":")
     monkeypatch.setenv("TEST_DIRECTORY", str(tmp_path))
+    with socket.socket() as port:
+        port.bind(("127.0.0.1", 0))
+        monkeypatch.setenv("TEST_JOURNAL_PORT", str(port.getsockname()[1]))
+    monkeypatch.setenv("MEMSCOPE_READ_TOKEN", "fixture-read-token")
     monkeypatch.setenv("TEST_PYTHON", sys.executable)
     monkeypatch.setenv("TEST_REAL_TIMEOUT", real_timeout)
+    monkeypatch.setenv("TEST_REAL_CURL", real_curl)
     monkeypatch.setenv("PYTHONPATH", str(ROOT))
     monkeypatch.delenv("CARGO_TARGET_DIR", raising=False)
     return launcher
+
+
+def test_replay_does_not_start_target_when_journal_port_is_taken(
+    demo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reject a healthy older Journal while this replay server is starting."""
+    requests: list[tuple[str, str | None]] = []
+
+    class ExistingJournal(BaseHTTPRequestHandler):
+        """Respond to liveness checks while rejecting the new deployment."""
+
+        def do_GET(self) -> None:
+            """Record whether this listener received any new credentials."""
+            requests.append((self.path, self.headers.get("Authorization")))
+            self.send_response(200 if self.path == "/v1/health" else 401)
+            self.end_headers()
+
+    monkeypatch.setenv("TEST_JOURNAL_PORT_OCCUPIED", "1")
+    monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", "0")
+    monkeypatch.setenv("TEST_TARGET_STATUS", "0")
+    monkeypatch.setenv("TEST_TRACE", "")
+    provenance = tmp_path / "provenance.json"
+    provenance.write_text("{}", encoding="utf-8")
+    journal = tmp_path / "journal.json"
+    with (
+        HTTPServer(("127.0.0.1", 0), ExistingJournal) as existing,
+        ThreadPoolExecutor(max_workers=1) as worker,
+    ):
+        serving = worker.submit(existing.serve_forever)
+        monkeypatch.setenv("TEST_JOURNAL_PORT", str(existing.server_port))
+        try:
+            result = subprocess.run(
+                [
+                    "bash",
+                    str(demo),
+                    str(_prepared_workload(tmp_path)),
+                    str(provenance),
+                    "30",
+                    "",
+                    str(journal),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            connection = HTTPConnection(
+                "127.0.0.1", existing.server_port, timeout=2
+            )
+            try:
+                connection.request("GET", "/v1/health")
+                assert connection.getresponse().status == 200
+            finally:
+                connection.close()
+        finally:
+            existing.shutdown()
+            serving.result(timeout=2)
+    assert not (tmp_path / "target-started").exists()
+    assert not journal.exists()
+    assert result.returncode == 1
+    assert "did not bind" in result.stderr
+    assert requests == [("/v1/health", None)]
+    assert (tmp_path / "cleaned-up").exists()
+
+
+@pytest.mark.parametrize(
+    ("failure", "error"),
+    [
+        ("backend", "Replay Journal source registration does not match."),
+        ("execution", "Replay Journal source registration does not match."),
+        (
+            "unauthorized",
+            "Could not verify the replay Journal with its read token.",
+        ),
+        ("storage", "Replay Journal storage is unavailable."),
+    ],
+)
+def test_replay_requires_both_registered_sources_and_read_access(
+    demo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+    error: str,
+) -> None:
+    """Stop before ingestion when Journal identity or storage checks fail."""
+    monkeypatch.setenv("TEST_JOURNAL_FAILURE", failure)
+    monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", "0")
+    monkeypatch.setenv("TEST_TARGET_STATUS", "0")
+    monkeypatch.setenv("TEST_TRACE", "")
+    journal = tmp_path / "journal.json"
+    result = subprocess.run(
+        [
+            "bash",
+            str(demo),
+            str(_prepared_workload(tmp_path)),
+            "",
+            "30",
+            "",
+            str(journal),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert error in result.stderr
+    assert "fixture-read-token" not in result.stdout + result.stderr
+    assert not (tmp_path / "target-started").exists()
+    assert not journal.exists()
+    assert (tmp_path / "cleaned-up").exists()
 
 
 @pytest.mark.parametrize(

@@ -14,6 +14,12 @@ from urllib.parse import quote, urlencode
 type ReadResource = Callable[[str], dict[str, Any]]
 
 
+def replay_sources(registration: Path) -> tuple[str, str]:
+    """Read the backend and execution IDs from the launcher's registration."""
+    capture = json.loads(registration.read_text(encoding="utf-8"))
+    return capture["backend"]["id"], capture["execution"]["id"]
+
+
 def journal_reader(port: int, token: str) -> ReadResource:
     """Create a reader for this Journal using the per-replay grant."""
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))

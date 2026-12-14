@@ -6,7 +6,7 @@ import os
 import sys
 from pathlib import Path
 
-from journal_evidence import journal_reader, save_journal
+from journal_evidence import journal_reader, replay_sources, save_journal
 
 
 def main() -> None:
@@ -25,9 +25,7 @@ def main() -> None:
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error("--port must be between 1 and 65535")
-    capture = json.loads(args.registration.read_text(encoding="utf-8"))
-    backend = capture["backend"]["id"]
-    execution = capture["execution"]["id"]
+    backend, execution = replay_sources(args.registration)
     get = journal_reader(args.port, os.environ["MEMSCOPE_READ_TOKEN"])
 
     run_id = None
