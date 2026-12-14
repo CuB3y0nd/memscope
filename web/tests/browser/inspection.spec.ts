@@ -203,6 +203,17 @@ test("traces ordered duplicate recall and submitted context to the exact version
   await expect(
     results.getByRole("listitem").nth(0).getByText("Position 1"),
   ).toBeVisible();
+  const first = results.getByRole("listitem").nth(0);
+  const second = results.getByRole("listitem").nth(1);
+  const context = first.getByRole("link", { name: "In model request 1" });
+  await expect(context).toBeVisible();
+  await expect(second.getByText("No verified request link")).toBeVisible();
+  await context.click();
+  await expect(
+    detail.getByRole("heading", { name: /Model context recorded/ }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(recalled).toBeVisible();
   await expect(
     results.getByRole("listitem").nth(1).getByText("Version unverified."),
   ).toBeVisible();
