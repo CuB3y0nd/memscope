@@ -303,12 +303,13 @@ pub(super) async fn register(
     } else {
         None
     };
+    let complete = evidence.recall_complete;
     sqlx::query(
         "INSERT INTO check_attempts
             (attempt_id, registration_id, input_id, input_revision, through, recall_complete, request_digest, result, job_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     ).bind(&attempt_id).bind(&registration).bind(input.map(|input| &input.id)).bind(revision)
-        .bind(selection.through).bind(evidence.recall_complete).bind(request_digest.as_ref().map(|digest| digest.as_slice()))
+        .bind(selection.through).bind(complete).bind(request_digest.as_ref().map(|digest| digest.as_slice()))
         .bind(result.as_ref().map(Json)).bind(&job_id).execute(tx).await?;
     Ok(Attempt {
         attempt_id,
