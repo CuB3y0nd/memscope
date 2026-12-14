@@ -39,20 +39,23 @@ export function MemoryDetail({ version }: { version: Version }) {
       <section>
         <h3>Observed version</h3>
         <RecordedText text={version.text} />
-        <dl className="details">
-          <div>
-            <dt>Native record</dt>
-            <dd>{version.native_id}</dd>
-          </div>
-          <div>
-            <dt>Backend creation</dt>
-            <dd>{version.native_times?.created_at ?? "Unknown"}</dd>
-          </div>
-          <div>
-            <dt>Backend modification</dt>
-            <dd>{version.native_times?.updated_at ?? "Unknown"}</dd>
-          </div>
-        </dl>
+        <details className="content-field">
+          <summary>Backend record details</summary>
+          <dl className="details">
+            <div>
+              <dt>Backend record ID</dt>
+              <dd>{version.native_id}</dd>
+            </div>
+            <div>
+              <dt>Created</dt>
+              <dd>{version.native_times?.created_at ?? "Unobserved"}</dd>
+            </div>
+            <div>
+              <dt>Modified</dt>
+              <dd>{version.native_times?.updated_at ?? "Unobserved"}</dd>
+            </div>
+          </dl>
+        </details>
         <EvidenceLink
           reference={capturedEvent(version.source_id, version.captured_by)}
         >

@@ -3,7 +3,9 @@ import { Link } from "@tanstack/react-router";
 import { FileSearch } from "lucide-react";
 import { readJournal } from "../../journal/client";
 import { findingInbox, findingPath } from "../../journal/evidence/finding";
+import { ruleLabel } from "../../rules/approval";
 import { Loading, ReadError } from "../../ui/status";
+import { findingTitle } from "./subject";
 
 /** Show the latest public violations and open their exact Finding revisions. */
 export function FindingInbox({
@@ -29,7 +31,7 @@ export function FindingInbox({
       {available &&
         inbox.isSuccess &&
         (inbox.data.findings.length === 0 ? (
-          <p className="text-muted">No visible findings in this scope.</p>
+          <p className="text-muted">No confirmed problems in this scope.</p>
         ) : (
           <>
             <ul className="divide-y divide-rule">
@@ -43,14 +45,23 @@ export function FindingInbox({
                       to="/workspace"
                       search={{ view: "overview", finding: path }}
                     >
-                      {item.rule_name}
+                      {findingTitle(item.subject_kind)}
                     </Link>
-                    <time
-                      className="text-sm text-muted"
-                      dateTime={item.checked_at}
-                    >
-                      {new Date(item.checked_at).toLocaleString()}
-                    </time>
+                    <p className="flex flex-wrap gap-x-2 text-sm text-muted">
+                      <span>{ruleLabel(item.rule_name)}</span>
+                      <time dateTime={item.checked_at}>
+                        {new Date(item.checked_at).toLocaleString()}
+                      </time>
+                    </p>
+                    {item.has_comparison && (
+                      <Link
+                        className="evidence-link mt-1"
+                        to="/workspace"
+                        search={{ view: "verification", finding: path }}
+                      >
+                        View comparison
+                      </Link>
+                    )}
                   </li>
                 );
               })}

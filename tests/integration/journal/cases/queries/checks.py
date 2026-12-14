@@ -537,6 +537,7 @@ def main() -> None:
         source = Path(directory, "checks.mspec")
         source.write_text(
             """criterion correct = "The answer must agree with the independent references.";
+criterion unrelated = "This is outside the approved rule.";
 rule finishes {
     on TaskResult as event;
     require event.payload.outcome == TaskOutcome.Completed;
@@ -582,6 +583,33 @@ rule task_behavior(reference: Collection<String>) {
     assert all(
         row["rule"] != hidden
         for row in request("specifications", token=READ_TOKEN)
+    )
+    rule_path = f"specifications/{rule['id']}/{rule['revision']}"
+    explanation = request(rule_path, token=READ_TOKEN)
+    assert (
+        "require event.payload.outcome == TaskOutcome.Completed"
+        in (explanation["declaration"])
+    )
+    assert "rule task_behavior" not in explanation["declaration"]
+    assert "criterion" not in explanation["declaration"]
+    assert explanation["criteria"] == []
+    behavior_explanation = request(
+        f"specifications/{behavior['id']}/{behavior['revision']}",
+        token=READ_TOKEN,
+    )
+    criterion = "The answer must agree with the independent references."
+    assert behavior_explanation["declaration"].startswith(
+        f'criterion correct = "{criterion}";\n\nrule task_behavior('
+    )
+    assert "rule finishes" not in behavior_explanation["declaration"]
+    assert "criterion unrelated" not in behavior_explanation["declaration"]
+    assert behavior_explanation["criteria"] == [criterion]
+    request(rule_path, 401)
+    request(f"specifications/{rule['id']}/999", 404, token=READ_TOKEN)
+    request(
+        f"specifications/{hidden['id']}/{hidden['revision']}",
+        404,
+        token=READ_TOKEN,
     )
     request(
         "checks/prepare",

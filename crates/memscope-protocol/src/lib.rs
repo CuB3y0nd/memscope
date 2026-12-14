@@ -11,7 +11,8 @@ mod observation;
 pub use check::{
     ApprovedReference, BoundReference, CheckMode, CheckOutcome, CheckPreparation,
     CheckRegistration, CheckResult, CheckRule, CheckStatus, PrepareCheck, ReferenceInput,
-    ReferenceProvenance, ReferenceSource, RuleInputDataRef, RuleInputRef, RuleRef, RunCheck,
+    ReferenceProvenance, ReferenceSource, RuleExplanation, RuleInputDataRef, RuleInputRef, RuleRef,
+    RunCheck,
 };
 pub use check::{
     ImportReference, ImportSource, ImportedReference, LoaderSource, PlannedTaskInput,
@@ -27,8 +28,9 @@ pub use evidence::{MemorySearch, MemorySearchHit, MemorySearchResults};
 pub use evidence::{
     SnapshotArtifact, SnapshotBasis, SnapshotManifest, SnapshotReadback, SnapshotRecord,
 };
+pub use experiment::VerificationOutcome;
 pub use experiment::{BehaviorGoal, ExperimentArm, ExperimentCheck, ExperimentRef};
-pub use experiment::{ExperimentReport, FindingExperiments, VerificationOutcome};
+pub use experiment::{ComparedObservation, ExperimentReport, FindingExperiments};
 pub use finding::{Finding, FindingDetail, FindingInbox, FindingRef};
 pub use inspection::{InspectEvidence, InspectRef, InspectSection};
 pub use observation::{BusinessTime, BusinessTimeBasis, BusinessTimeFields, RequestContext};

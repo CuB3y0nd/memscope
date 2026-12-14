@@ -8,6 +8,15 @@ const versionedRef = z.strictObject({ id: opaqueReference, revision });
 /** Exact immutable approval for an independent rule. */
 export const ruleReference = versionedRef;
 
+/** Frozen approved source and the criteria it actually uses. */
+export const ruleExplanation = z.strictObject({
+  declaration: z.string(),
+  criteria: z.array(z.string()),
+});
+
+/** Public rule explanation as returned by Core. */
+export type RuleExplanation = z.infer<typeof ruleExplanation>;
+
 /** Exact approved declaration available to the Workspace. */
 export const checkRule = z.strictObject({
   rule: versionedRef,

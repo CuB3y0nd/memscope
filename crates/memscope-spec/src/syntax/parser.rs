@@ -83,17 +83,22 @@ impl<'source> Parser<'_, 'source> {
                 let rule = self.rule()?;
                 self.tree.declarations.push(Declaration::Rule(rule));
             } else if self.at_word("criterion") {
-                self.read_word("criterion")?;
+                let start = self.read_word("criterion")?.start;
                 self.layout.push(Piece::Space);
                 let name = self.ident()?;
                 self.layout.push(Piece::Space);
                 self.read(Kind::Assign, "expected '=' after criterion name")?;
                 self.layout.push(Piece::Space);
                 let text = self.read(Kind::String, "expected a criterion string")?;
-                self.read(Kind::Semicolon, "expected ';' after criterion")?;
-                self.tree
-                    .declarations
-                    .push(Declaration::Criterion { name, text });
+                let end = self
+                    .read(Kind::Semicolon, "expected ';' after criterion")?
+                    .span()
+                    .end;
+                self.tree.declarations.push(Declaration::Criterion {
+                    span: start..end,
+                    name,
+                    text,
+                });
             } else {
                 return Err(self.error("expected a rule or criterion declaration"));
             }
@@ -104,7 +109,7 @@ impl<'source> Parser<'_, 'source> {
 
     /// Parse a subject, optional applicability, and mandatory requirements.
     fn rule(&mut self) -> Result<Rule<'source>, SourceError> {
-        self.read_word("rule")?;
+        let start = self.read_word("rule")?.start;
         self.layout.push(Piece::Space);
         let name = self.ident()?;
         let parameter = if self.at(Kind::LeftParen) {
@@ -153,8 +158,12 @@ impl<'source> Parser<'_, 'source> {
         }
         self.comments();
         self.layout.extend([Piece::Dedent, Piece::Line]);
-        self.read(Kind::RightBrace, "expected '}' after rule requirements")?;
+        let end = self
+            .read(Kind::RightBrace, "expected '}' after rule requirements")?
+            .span()
+            .end;
         Ok(Rule {
+            span: start..end,
             name,
             parameter,
             subject,
@@ -377,10 +386,13 @@ impl<'source> Parser<'_, 'source> {
     }
 
     /// Read a context-specific keyword.
-    fn read_word(&mut self, word: &'static str) -> Result<(), SourceError> {
-        if self.at_word(word) {
+    fn read_word(&mut self, word: &'static str) -> Result<Token<'source>, SourceError> {
+        if let Some(token) = self
+            .peek()
+            .filter(|token| token.kind == Kind::Word && token.text == word)
+        {
             self.advance();
-            Ok(())
+            Ok(token)
         } else {
             Err(self.error(match word {
                 "on" => "expected 'on' at the start of the rule",

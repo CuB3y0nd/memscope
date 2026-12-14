@@ -1,5 +1,6 @@
 import { useSettings } from "../journal/use-settings";
 import * as Tabs from "@radix-ui/react-tabs";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowRight, ScanSearch } from "lucide-react";
 import { lazy, Suspense, useRef } from "react";
@@ -7,10 +8,14 @@ import { z } from "zod";
 import { Activity } from "../evidence/activity";
 import { EvidenceLookup } from "../evidence/lookup";
 import type { EvidenceReference } from "../journal/evidence/references";
+import { readJournal } from "../journal/client";
+import { findingDetail } from "../journal/evidence/finding";
 
 import { Loading, ReadError } from "../ui/status";
+import { FindingEvidence } from "./findings/evidence";
 import { FindingInbox } from "./findings/inbox";
 import { FindingOverview } from "./findings/overview";
+import { findingTitle } from "./findings/subject";
 import { Verification } from "./verification/verification";
 
 const viewNames = z.enum(["overview", "evidence", "verification"]);
@@ -38,6 +43,15 @@ export function Workspace() {
           : undefined;
   const { capabilities, deployment } = useSettings();
   const findings = deployment?.findings;
+  const selected = findings === "available" ? finding : undefined;
+  const detail = useQuery({
+    queryKey: ["findings", selected],
+    queryFn:
+      selected === undefined
+        ? skipToken
+        : ({ signal }) =>
+            readJournal(`findings/${selected}`, findingDetail, signal),
+  });
 
   return (
     <main className={`workspace${reference ? " with-inspector" : ""}`}>
@@ -56,9 +70,15 @@ export function Workspace() {
       <section className="workspace-main" aria-labelledby="workspace-title">
         <header className="workspace-title">
           <h1 id="workspace-title" ref={heading} tabIndex={-1}>
-            Workspace
+            {detail.data
+              ? findingTitle(detail.data.finding.subject_kind)
+              : "Workspace"}
           </h1>
         </header>
+        {selected && detail.isPending && (
+          <Loading>Reading the finding…</Loading>
+        )}
+        {detail.isError && <ReadError error={detail.error} />}
         <Tabs.Root
           value={view}
           onValueChange={(value) => {
@@ -73,9 +93,8 @@ export function Workspace() {
             <Tabs.Trigger value="verification">Verification</Tabs.Trigger>
           </Tabs.List>
           <Tabs.Content className="tab-panel" value="overview">
-            {finding && findings === "available" ? (
-              <FindingOverview selection={finding} />
-            ) : (
+            {detail.data && <FindingOverview detail={detail.data} />}
+            {!selected && (
               <section
                 className="surface next-action"
                 aria-label="Finding overview"
@@ -102,12 +121,13 @@ export function Workspace() {
             )}
           </Tabs.Content>
           <Tabs.Content className="tab-panel" value="evidence">
-            <Activity registration={deployment?.capture_sources} />
+            {detail.data && <FindingEvidence detail={detail.data} />}
+            {!selected && (
+              <Activity registration={deployment?.capture_sources} />
+            )}
           </Tabs.Content>
           <Tabs.Content className="tab-panel" value="verification">
-            <Verification
-              finding={findings === "available" ? finding : undefined}
-            />
+            <Verification finding={selected} />
           </Tabs.Content>
         </Tabs.Root>
       </section>

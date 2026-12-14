@@ -30,6 +30,10 @@ pub struct Finding {
     pub rule: RuleRef,
     /// Name of its approved declaration.
     pub rule_name: String,
+    /// Kind of evidence evaluated by the approved rule.
+    pub subject_kind: String,
+    /// At least one comparison is currently published for this exact revision.
+    pub has_comparison: bool,
     /// Actual source-local subject of the check.
     pub subject: EventRef,
     /// Journal position fixed for the original check.

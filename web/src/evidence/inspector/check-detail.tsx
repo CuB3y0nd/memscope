@@ -1,5 +1,7 @@
 import type { CheckResult } from "../../journal/evidence/check";
 import { capturedEvent } from "../../journal/evidence/references";
+import { ruleLabel } from "../../rules/approval";
+import { ApprovedRule } from "../../rules/explanation";
 import { EvidenceLink } from "../links";
 
 const verdicts = {
@@ -14,32 +16,16 @@ export function CheckDetail({ check }: { check: CheckResult }) {
   return (
     <section className="detail-stack">
       <h3>{verdicts[check.outcome]}</h3>
-      <dl className="details">
-        <div>
-          <dt>Approved rule</dt>
-          <dd className="wrap-anywhere">{check.rule_name}</dd>
-        </div>
-        <div>
-          <dt>Rule revision</dt>
-          <dd>{check.rule.revision}</dd>
-        </div>
-        {check.input && (
-          <div>
-            <dt>Reference revision</dt>
-            <dd>{check.input.revision}</dd>
-          </div>
-        )}
-        <div>
-          <dt>Journal position</dt>
-          <dd>{check.through}</dd>
-        </div>
-        <div>
-          <dt>Checked at</dt>
-          <dd>
-            <time dateTime={check.checked_at}>{check.checked_at}</time>
-          </dd>
-        </div>
-      </dl>
+      <p className="text-muted">
+        Checked{" "}
+        <time dateTime={check.checked_at}>
+          {new Date(check.checked_at).toLocaleString()}
+        </time>
+      </p>
+      <div className="detail-stack">
+        <h4>{ruleLabel(check.rule_name)}</h4>
+        <ApprovedRule rule={check.rule} />
+      </div>
       <EvidenceLink
         reference={capturedEvent(
           check.subject.source_id,
@@ -59,9 +45,9 @@ export function CheckDetail({ check }: { check: CheckResult }) {
           </ul>
         </section>
       )}
-      {check.requirements.length > 0 && (
-        <section className="detail-stack" aria-label="Evaluated requirements">
-          <h4>Evaluated requirements</h4>
+      {check.requirements.length > 1 && (
+        <details className="content-field">
+          <summary>Individual requirements</summary>
           <ol className="reference-list">
             {check.requirements.map((result, index) => (
               <li key={index}>
@@ -77,7 +63,7 @@ export function CheckDetail({ check }: { check: CheckResult }) {
               </li>
             ))}
           </ol>
-        </section>
+        </details>
       )}
     </section>
   );

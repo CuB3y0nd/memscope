@@ -5,6 +5,7 @@ import {
 } from "../../journal/evidence/references";
 import { Unknown } from "../../ui/status";
 import { CapturedValue, ContentFields, RecordedText } from "./content";
+import { TaskInput } from "./task-input";
 import { EvidenceLink } from "../links";
 import { RunCheckButton } from "../../rules/run-check";
 import { NativeRecall } from "./run/recall";
@@ -118,7 +119,7 @@ export function RunDetail({ run }: { run: RunEvidence }) {
           <Unknown>Task start was not observed.</Unknown>
         ) : (
           <>
-            <CapturedValue value={run.start.input} />
+            <TaskInput value={run.start.input} />
             {date && (
               <p>
                 Business reference date <time dateTime={date}>{date}</time>

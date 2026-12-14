@@ -84,18 +84,6 @@ export default function Inspector({
     selected?.kind === "check"
       ? selected.value.subject.source_id
       : selected?.value.source_id;
-  const session =
-    selected?.kind === "run"
-      ? selected.value.session_id
-      : selected?.kind === "event"
-        ? selected.value.observation.session_id
-        : undefined;
-
-  const invocation =
-    selected?.kind === "event" &&
-    selected.value.observation.payload.kind === "context_use"
-      ? selected.value.observation.payload.invocation_id
-      : undefined;
 
   return (
     <aside className="inspector" aria-label="Evidence Inspector">
@@ -122,17 +110,14 @@ export default function Inspector({
         {fixedPosition !== undefined ? (
           <section
             className="detail-stack"
-            aria-label="Run observation position"
+            aria-label="Saved point in this run"
           >
             {fixedPosition === null ? (
               <p className="notice error" role="alert">
-                This link has an invalid Journal position.
+                This link has an invalid saved position.
               </p>
             ) : (
-              <p className="text-muted">
-                Fixed Journal position <strong>{fixedPosition}</strong>.
-                Attached content reflects current availability.
-              </p>
+              <p className="text-muted">Viewing this run at a saved point.</p>
             )}
             <button
               type="button"
@@ -153,7 +138,7 @@ export default function Inspector({
                 setRunPosition(livePosition);
               }}
             >
-              Pin current Journal position
+              Pin this recording
             </button>
           )
         )}
@@ -163,33 +148,6 @@ export default function Inspector({
         {evidence.isError && <ReadError error={evidence.error} />}
         {evidence.isSuccess && (
           <>
-            <details className="content-field">
-              <summary>Evidence reference</summary>
-              <dl className="details content-part">
-                <div>
-                  <dt>Reference ID</dt>
-                  <dd>{reference.id}</dd>
-                </div>
-                {source && (
-                  <div>
-                    <dt>Source ID</dt>
-                    <dd>{source}</dd>
-                  </div>
-                )}
-                {session && (
-                  <div>
-                    <dt>Session ID</dt>
-                    <dd>{session}</dd>
-                  </div>
-                )}
-                {invocation && (
-                  <div>
-                    <dt>Invocation ID</dt>
-                    <dd>{invocation}</dd>
-                  </div>
-                )}
-              </dl>
-            </details>
             {evidence.data.kind === "check" && (
               <CheckDetail key={path} check={evidence.data.value} />
             )}
@@ -199,6 +157,8 @@ export default function Inspector({
                   "task_result" ||
                   evidence.data.value.observation.payload.kind ===
                     "retrieval" ||
+                  evidence.data.value.observation.payload.kind ===
+                    "context_use" ||
                   (evidence.data.value.observation.payload.kind ===
                     "state_observed" &&
                     evidence.data.value.observation.payload.members !==

@@ -11,6 +11,7 @@ import {
 } from "@tanstack/react-router";
 import { Layers3 } from "lucide-react";
 import { z } from "zod";
+import { ruleReference } from "../journal/evidence/check";
 import { opaqueReference } from "../journal/evidence/references";
 import { findingSelection } from "../journal/evidence/finding";
 import { journalPosition } from "../journal/evidence/schema";
@@ -62,9 +63,25 @@ const setupRoute = createRoute({
   component: lazyRouteComponent(() => import("../setup/setup"), "Setup"),
 });
 
-/** Browser routes for the Workbench and its two top-level areas. */
+const rulesSearch = z.object({
+  rule: ruleReference.optional().catch(undefined),
+});
+
+const rulesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/rules",
+  validateSearch: rulesSearch,
+  component: lazyRouteComponent(() => import("../rules/rules"), "Rules"),
+});
+
+/** Browser routes for investigation, rule approvals, and setup. */
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([initialRoute, workspaceRoute, setupRoute]),
+  routeTree: rootRoute.addChildren([
+    initialRoute,
+    workspaceRoute,
+    rulesRoute,
+    setupRoute,
+  ]),
   defaultPreload: false,
   parseSearch: (search) => {
     const parsed: Record<string, unknown> = defaultParseSearch(search);
@@ -99,6 +116,9 @@ function App() {
         <nav aria-label="Workbench" className="product-nav">
           <Link to="/workspace" search={{}}>
             Workspace
+          </Link>
+          <Link to="/rules" search={{}}>
+            Rules
           </Link>
           <Link to="/setup">Setup</Link>
         </nav>

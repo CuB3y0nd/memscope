@@ -39,7 +39,7 @@ The replay supplies available original session dates to the pinned Mem0 extracti
 
 1. Open [Workspace](http://127.0.0.1:5700/workspace), enter the printed **Journal read token**, and select **Open Workspace**.
 2. Open **Evidence**, select **Task result recorded** under **Recorded activity**, and choose **Open latest run** in the Inspector. Inspect the recorded task input, native recall, submitted model context, and result.
-3. Compare **Submitted model context** with **Native recall** and select **Open recall event** for the original evidence. The pinned replay sends the first returned hit. Its exact native version remains unresolved. **Evidence lookup** can search recorded writes or open a known historical reference.
+3. Compare **Submitted model context** with **Native recall** and select **Open recall event** for the original evidence. The pinned replay sends the first returned hit. Its exact native version remains unresolved. Use **Memory search** to find recorded writes and **Copy evidence link** in the Inspector to share the selected observation.
 4. Press Ctrl+C in the launcher terminal to remove the temporary services and data. Ollama keeps the downloaded models.
 
 In **Recorded activity**, open **Memory extraction** to inspect available extraction evidence for the original operation. [Extraction evidence](../../docs/mem0-capture.md#interpret-the-recent-message-window)

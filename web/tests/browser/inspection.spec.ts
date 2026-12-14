@@ -113,6 +113,10 @@ test("shows the exact business time and links to the recorded task input", async
   ).toBeVisible();
   await expect(
     detail.locator("pre > code").filter({ hasText: instant }),
+  ).toBeHidden();
+  await detail.getByText("View recorded input", { exact: true }).click();
+  await expect(
+    detail.locator("pre > code").filter({ hasText: instant }),
   ).toBeVisible();
 });
 
@@ -196,8 +200,10 @@ test("traces ordered duplicate recall and submitted context to the exact version
   await expect(
     coverage.getByText("Capture completeness unverified"),
   ).toHaveCount(2);
-  await detail.getByText("Evidence reference", { exact: true }).click();
-  await expect(detail.getByText(execution, { exact: true })).toBeVisible();
+  await expect(detail.getByText(execution, { exact: true })).toHaveCount(0);
+  await expect(
+    detail.getByText("Technical reference", { exact: true }),
+  ).toHaveCount(0);
   const recalled = detail.getByRole("region", { name: "Native recall" });
   await expect(recalled.getByText("2 returned")).toHaveCount(2);
   await expect(recalled.getByText("1 linked to model input")).toBeVisible();
@@ -279,7 +285,7 @@ test("keeps a run fixed across reload and opens other evidence at the latest pos
   await signIn(page);
   const detail = inspector(page);
   const pin = detail.getByRole("button", {
-    name: "Pin current Journal position",
+    name: "Pin this recording",
   });
   const latest = detail.getByRole("button", { name: "Return to latest" });
   await pin.click();
@@ -301,11 +307,7 @@ test("keeps a run fixed across reload and opens other evidence at the latest pos
   await page.goBack();
   await expect(latest).toBeVisible();
   const sibling = runFixture.parse(taskStartObservations.events[1]);
-  await page.getByText("Open known reference", { exact: true }).click();
-  await page.getByLabel("Reference type").selectOption("run");
-  await page.getByLabel("Source", { exact: true }).fill(execution);
-  await page.getByLabel("Reference ID").fill(sibling.run_id);
-  await page.getByRole("button", { name: "Open reference" }).click();
+  await page.goto(url("run", sibling.run_id, execution));
   await expect(
     detail.getByText("The task outcome was not observed."),
   ).toBeVisible();
@@ -361,12 +363,12 @@ test("keeps a run fixed across reload and opens other evidence at the latest pos
       invalid.searchParams.append("through", value);
     await page.goto(invalid.toString());
     await expect(invalidPosition).toHaveText(
-      "This link has an invalid Journal position.",
+      "This link has an invalid saved position.",
     );
   }
   await page.reload();
   await expect(invalidPosition).toHaveText(
-    "This link has an invalid Journal position.",
+    "This link has an invalid saved position.",
   );
   expect(runReads).toHaveLength(0);
   await latest.click();
@@ -406,6 +408,7 @@ test("traces an authenticated caller to the original task start", async ({
   await expect(
     detail.getByRole("heading", { name: "Task started" }),
   ).toBeVisible();
+  await detail.getByText("Task caller", { exact: true }).click();
   await expect(detail.getByText("fixture-user", { exact: true })).toBeVisible();
   await expect(detail.getByText("local-entry", { exact: true })).toBeVisible();
   await expect(

@@ -223,7 +223,7 @@ pub(super) async fn check(
     })
 }
 
-async fn observation(
+pub(super) async fn observation(
     tx: &mut PgConnection,
     subject: &EventRef,
     check: &CheckEvidence,

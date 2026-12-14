@@ -99,33 +99,37 @@ impl<'s> Compiler<'_, 's> {
 
     /// Resolve a literal, local binding or previously declared criterion.
     fn primary(&mut self, token: Token<'s>) -> Result<usize, SourceError> {
-        let (ty, value) = match token.text {
-            "true" | "false" => (Type::Field(Bool), Value::Boolean(token.text == "true")),
-            text if text.starts_with('"') => (
-                Type::Field(Text),
-                Value::Text(
-                    serde_json::from_str(text)
-                        .map_err(|_| self.error(token, "MSPEC_LEXICAL", "invalid string"))?,
+        let (ty, value) =
+            match token.text {
+                "true" | "false" => (Type::Field(Bool), Value::Boolean(token.text == "true")),
+                text if text.starts_with('"') => (
+                    Type::Field(Text),
+                    Value::Text(
+                        serde_json::from_str(text)
+                            .map_err(|_| self.error(token, "MSPEC_LEXICAL", "invalid string"))?,
+                    ),
                 ),
-            ),
-            text if text.starts_with(|ch: char| ch.is_ascii_digit()) => {
-                let number = text.parse().map_err(|_| {
-                    self.error(token, "MSPEC_INTEGER", "integer exceeds UInt range")
-                })?;
-                (Type::Literal(number), Value::Integer(number))
-            }
-            name if self.criteria.contains_key(name) => (
-                Type::Criterion,
-                Value::Criterion(name.to_owned(), self.criteria[name].clone()),
-            ),
-            name => {
-                return self
-                    .locals
-                    .get(name)
-                    .copied()
-                    .ok_or_else(|| self.error(token, "MSPEC_NAME", "unknown or unbound name"));
-            }
-        };
+                text if text.starts_with(|ch: char| ch.is_ascii_digit()) => {
+                    let number = text.parse().map_err(|_| {
+                        self.error(token, "MSPEC_INTEGER", "integer exceeds UInt range")
+                    })?;
+                    (Type::Literal(number), Value::Integer(number))
+                }
+                name => {
+                    let Some(criterion) = self.criteria.get(name) else {
+                        return self.locals.get(name).copied().ok_or_else(|| {
+                            self.error(token, "MSPEC_NAME", "unknown or unbound name")
+                        });
+                    };
+                    self.compiled
+                        .criterion_spans
+                        .insert(criterion.span.start, criterion.span.end);
+                    (
+                        Type::Criterion,
+                        Value::Criterion(name.to_owned(), criterion.text.clone()),
+                    )
+                }
+            };
         self.node(token, ty, value, 0)
     }
 

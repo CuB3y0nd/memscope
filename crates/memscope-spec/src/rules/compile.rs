@@ -2,7 +2,9 @@
 
 mod expressions;
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ops::Range;
+use std::sync::Arc;
 
 use memscope_protocol::ObservationType;
 use sha2::{Digest, Sha256};
@@ -49,10 +51,16 @@ pub fn compile_source(source: &str) -> Result<Vec<CompiledRule>, SourceError> {
     let mut rules = Vec::new();
     for declaration in &parsed.tree.declarations {
         match declaration {
-            Declaration::Criterion { name, text } => {
+            Declaration::Criterion { span, name, text } => {
                 let decoded: String = serde_json::from_str(text.text)
                     .map_err(|_| error(source, *text, "MSPEC_LEXICAL", "invalid criterion"))?;
-                criteria.insert(name.text, std::sync::Arc::from(decoded));
+                criteria.insert(
+                    name.text,
+                    Criterion {
+                        span: span.clone(),
+                        text: Arc::from(decoded),
+                    },
+                );
             }
             Declaration::Rule(rule) => {
                 let Some(&subject) = SUBJECTS.iter().find(|&&kind| kind == rule.subject.text)
@@ -66,6 +74,8 @@ pub fn compile_source(source: &str) -> Result<Vec<CompiledRule>, SourceError> {
                 };
                 let compiled = CompiledRule {
                     name: rule.name.text.to_owned(),
+                    span: rule.span.clone(),
+                    criterion_spans: BTreeMap::new(),
                     subject,
                     parameter: rule.parameter.map(|name| name.text.to_owned()),
                     source_digest: digest,
@@ -94,6 +104,12 @@ pub fn compile_source(source: &str) -> Result<Vec<CompiledRule>, SourceError> {
     Ok(rules)
 }
 
+/// A resolved criterion and its original declaration in the specification.
+struct Criterion {
+    span: Range<usize>,
+    text: Arc<str>,
+}
+
 /// The file namespace is read-only. Each rule owns its lexical bindings and typed nodes.
 struct Compiler<'file, 's> {
     /// Original source for stable byte and line positions.
@@ -103,7 +119,7 @@ struct Compiler<'file, 's> {
     /// All declaration names, including later declarations that cannot be shadowed.
     names: &'file HashSet<&'s str>,
     /// Criteria visible at this declaration.
-    criteria: &'file HashMap<&'s str, std::sync::Arc<str>>,
+    criteria: &'file HashMap<&'s str, Criterion>,
     /// Current lexical bindings to typed nodes.
     locals: HashMap<&'s str, usize>,
     /// Result under construction, never returned on an error.
