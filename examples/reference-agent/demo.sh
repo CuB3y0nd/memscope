@@ -33,6 +33,7 @@ database_password=$(openssl rand -hex 16)
 printf '%s\n' "$database_password" >"$password_file"
 server_pid=
 target_pid=
+cli_dir=
 compose() {
     MEMSCOPE_POSTGRES_PASSWORD_FILE="$password_file" \
         docker compose --project-directory . --file deploy/compose.yaml --project-name "$project" "$@"
@@ -50,6 +51,9 @@ cleanup() {
     fi
     compose down --volumes || compose_status=$?
     rm -rf -- "$scratch" || scratch_status=$?
+    if [[ -n "$cli_dir" ]]; then
+        rm -f -- "$cli_dir/memscope" && rmdir -- "$cli_dir" || scratch_status=$?
+    fi
 
     if (( compose_status != 0 )); then
         printf 'Compose cleanup failed (exit %s).\n' "$compose_status" >&2
@@ -121,6 +125,10 @@ else
     pnpm --dir web build
 fi
 cargo build --locked -p memscope-cli --bin memscope
+# Every command in this replay must use the same schema and implementation.
+cli_dir=$(mktemp -d "$build_target_dir/replay-cli.XXXXXX")
+memscope_cli="$cli_dir/memscope"
+cp --reflink=auto -- "$build_target_dir/debug/memscope" "$memscope_cli"
 
 # Prepare the allowed input before the Target is started.
 uv run --no-project --no-env-file python -m benchmarks.application prepare \
@@ -180,7 +188,7 @@ wait_for_journal_listener() {
 wait_http "http://$qdrant_address/readyz"
 (
     cd "$scratch"
-    exec "$build_target_dir/debug/memscope" serve \
+    exec "$memscope_cli" serve \
         --listen "$listen" --web-dir "$web_dir"
 ) >"$scratch/server.log" 2>&1 &
 server_pid=$!
@@ -193,7 +201,7 @@ uv run --no-project --no-env-file python examples/reference-agent/tools/check_jo
     "$capture_file" --port "$port"
 if [[ -n "$check_output" ]]; then
     uv run --no-project --no-env-file python -m benchmarks.evaluators.planned_task \
-        --memscope "$build_target_dir/debug/memscope" freeze \
+        --memscope "$memscope_cli" freeze \
         "$capture_file" "$reference" "$provenance" "$input" \
         "$scratch/requests.jsonl" "$scratch/check-plan.json"
 fi
@@ -284,13 +292,13 @@ if (( journal_status != 0 )); then
 fi
 if [[ -n "$check_output" ]]; then
     uv run --no-project --no-env-file python -m benchmarks.evaluators.planned_task \
-        --memscope "$build_target_dir/debug/memscope" register \
+        --memscope "$memscope_cli" register \
         "$scratch/check-plan.json" "$journal_output" "$scratch/responses.jsonl" "$check_output"
 fi
 if [[ -n "$review_output" ]]; then
     printf 'Check %s. If the check is pending, enter one JSON line of verified decisions.\n' "$check_output" >&2
     uv run --no-project --no-env-file python -m benchmarks.evaluators.planned_task \
-        --memscope "$build_target_dir/debug/memscope" review "$check_output" "$review_output"
+        --memscope "$memscope_cli" review "$check_output" "$review_output"
     printf 'Private check disposition saved to %s\n' "$review_output"
 fi
 if [[ -n "$journal_output" && "$serve" != --serve ]]; then
