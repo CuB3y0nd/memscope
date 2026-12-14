@@ -16,7 +16,16 @@ test("finds literal text without putting it in a URL and shows live setup state"
 }) => {
   await page.goto(credentials().baseUrl);
   await signIn(page);
-  await expect(page.getByRole("link", { name: "Workspace" })).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Workbench" });
+  await expect(nav.getByRole("link", { name: "Workspace" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  const openSearch = page.getByRole("button", { name: "Search memory" });
+  await openSearch.click();
+  await expect(
+    page.getByRole("button", { name: "Close memory search" }),
+  ).toHaveAttribute("aria-expanded", "true");
   const lookup = page.getByRole("region", { name: "Memory search" });
   await lookup.getByLabel("Search recorded memory").fill(" WEST ");
   const [read] = await Promise.all([
@@ -39,6 +48,10 @@ test("finds literal text without putting it in a URL and shows live setup state"
   ).toBeVisible();
 
   await page.getByRole("link", { name: "Setup" }).click();
+  await expect(nav.getByRole("link", { name: "Setup" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
   await expect(page.getByRole("heading", { name: "Connection" })).toBeVisible();
   await expect(page.getByText("Journal connection verified")).toBeVisible();
   await expect(
@@ -74,6 +87,10 @@ test("finds literal text without putting it in a URL and shows live setup state"
   );
   await expect(runtime.getByRole("button")).toHaveCount(0);
   await page.getByRole("link", { name: "Rules", exact: true }).click();
+  await expect(nav.getByRole("link", { name: "Rules" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
   await expect(
     page.getByRole("heading", { name: "Rules", exact: true }),
   ).toBeVisible();

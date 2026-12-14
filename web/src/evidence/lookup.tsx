@@ -8,7 +8,11 @@ import { Loading, ReadError, Unknown } from "../ui/status";
 import { EvidenceLink } from "./links";
 
 /** Find recorded memory by its retained text and open an authorized version. */
-export function EvidenceLookup() {
+export function EvidenceLookup({
+  fallbackView,
+}: {
+  fallbackView?: "overview";
+} = {}) {
   const [submitted, setSubmitted] = useState("");
   const [limit, setLimit] = useState(8);
   const matches = useQuery({
@@ -71,7 +75,10 @@ export function EvidenceLookup() {
             {matches.data.versions.slice(0, limit).map((match) => (
               <li key={match.version_id}>
                 <Snippet text={match.text} query={submitted} />
-                <EvidenceLink reference={capturedMemory(match.version_id)}>
+                <EvidenceLink
+                  reference={capturedMemory(match.version_id)}
+                  fallbackView={fallbackView ?? "evidence"}
+                >
                   Open observed version
                 </EvidenceLink>
               </li>

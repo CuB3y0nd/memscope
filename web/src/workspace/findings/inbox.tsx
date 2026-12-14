@@ -7,6 +7,15 @@ import { ruleLabel } from "../../rules/approval";
 import { Loading, ReadError } from "../../ui/status";
 import { findingTitle } from "./subject";
 
+/** Read the same bounded public inbox on the home page and investigation sidebar. */
+export function useFindingInbox(available: boolean) {
+  return useQuery({
+    enabled: available,
+    queryKey: ["findings"],
+    queryFn: ({ signal }) => readJournal("findings", findingInbox, signal),
+  });
+}
+
 /** Show the latest public violations and open their exact Finding revisions. */
 export function FindingInbox({
   available,
@@ -15,11 +24,7 @@ export function FindingInbox({
   available: boolean;
   selection: string | undefined;
 }) {
-  const inbox = useQuery({
-    enabled: available,
-    queryKey: ["findings"],
-    queryFn: ({ signal }) => readJournal("findings", findingInbox, signal),
-  });
+  const inbox = useFindingInbox(available);
 
   return (
     <section className="finding-sidebar" aria-label="Findings">

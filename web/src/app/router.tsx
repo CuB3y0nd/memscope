@@ -5,11 +5,9 @@ import {
   defaultParseSearch,
   defaultStringifySearch,
   lazyRouteComponent,
-  Link,
   Navigate,
   Outlet,
 } from "@tanstack/react-router";
-import { Layers3 } from "lucide-react";
 import { z } from "zod";
 import { ruleReference } from "../journal/evidence/check";
 import { opaqueReference } from "../journal/evidence/references";
@@ -122,21 +120,6 @@ declare module "@tanstack/react-router" {
 function App() {
   return (
     <WorkbenchSession>
-      <header className="product-header">
-        <span className="product-brand">
-          <Layers3 size={20} strokeWidth={2.2} aria-hidden="true" />
-          MemScope
-        </span>
-        <nav aria-label="Workbench" className="product-nav">
-          <Link to="/workspace" search={{}}>
-            Workspace
-          </Link>
-          <Link to="/rules" search={{}}>
-            Rules
-          </Link>
-          <Link to="/setup">Setup</Link>
-        </nav>
-      </header>
       <Outlet />
     </WorkbenchSession>
   );

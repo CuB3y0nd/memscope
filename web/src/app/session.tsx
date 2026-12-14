@@ -21,6 +21,7 @@ import {
   type Session,
 } from "../journal/client";
 import { SessionContext } from "./session-context";
+import { WorkbenchNavigation } from "./navigation";
 
 type Access =
   | { state: "checking" }
@@ -280,29 +281,32 @@ function SessionScope({
     <SessionContext.Provider value={{ ...session, end: onEnd }}>
       <QueryClientProvider client={queryClient}>
         <div className="app-session">
-          {children}
+          <header className="product-header">
+            <WorkbenchNavigation />
+            <div className="session-actions">
+              {error && (
+                <p role="alert" className="text-danger">
+                  {error}
+                </p>
+              )}
+              <button
+                className="button quiet"
+                disabled={busy}
+                onClick={() => {
+                  void signOut();
+                }}
+              >
+                <LogOut aria-hidden="true" size={15} /> Sign out
+              </button>
+            </div>
+          </header>
+          <div className="app-content">{children}</div>
           {updatesDisconnected && (
             <p className="updates-status" role="status">
               Live updates disconnected. Reads remain available when the Journal
               responds.
             </p>
           )}
-          <div className="session-actions">
-            {error && (
-              <span role="alert" className="text-danger">
-                {error}
-              </span>
-            )}
-            <button
-              className="button quiet"
-              disabled={busy}
-              onClick={() => {
-                void signOut();
-              }}
-            >
-              <LogOut aria-hidden="true" size={15} /> Sign out
-            </button>
-          </div>
         </div>
       </QueryClientProvider>
     </SessionContext.Provider>

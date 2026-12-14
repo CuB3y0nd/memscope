@@ -11,9 +11,24 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
   await signIn(page);
   await expect(page.getByText("Open known reference")).toHaveCount(0);
   const inbox = page.getByRole("region", { name: "Findings" });
+  const table = inbox.getByRole("table", { name: "Confirmed findings" });
+  await expect(table.getByRole("columnheader", { name: "Rule" })).toBeVisible();
+  const filter = inbox.getByLabel("Search findings");
+  await filter.fill("unmatched title");
+  await expect(inbox.getByRole("status")).toHaveText(
+    "No listed findings match these filters.",
+  );
+  await filter.fill("stored memory");
+  await expect(table.getByRole("row")).toHaveCount(2);
+  await inbox
+    .getByLabel("Filter by rule")
+    .selectOption({ label: "Effective state" });
+  await inbox.getByRole("link", { name: "View comparison" }).click();
   await expect(
-    inbox.getByRole("link", { name: "View comparison" }),
+    page.getByRole("region", { name: "Experiment verification" }),
   ).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("finding")).toBe(finding);
+  await page.goBack();
   await inbox
     .getByRole("link", { name: "Stored memory conflicts with a rule" })
     .click();
