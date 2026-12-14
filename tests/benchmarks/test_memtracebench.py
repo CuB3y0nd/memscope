@@ -12,7 +12,9 @@ from benchmarks.evaluators.memtracebench import (
 )
 
 
-def _artifact(path: Path, *, missing: bool = False) -> tuple[int, str]:
+def _artifact(
+    path: Path, *, missing: bool = False, different_query: bool = False
+) -> tuple[int, str]:
     """Build a graph with misleadingly similar answer and judge node shapes."""
     nodes = {
         "original-query": ("message & query", "What changed?"),
@@ -33,11 +35,16 @@ def _artifact(path: Path, *, missing: bool = False) -> tuple[int, str]:
         ("original-retrieval", "original-query", "original-memory"),
         ("original-answering", "original-memory", "original-context"),
         ("original-answering", "original-query", "original-reply"),
+        ("original-answering", "original-context", "original-reply"),
         ("original-grading", "original-golden", "original-judge"),
         ("original-grading", "original-judge", "original-score"),
     ]
     if missing:
         links.append(("original-answering", "unresolved", "original-reply"))
+    if different_query:
+        nodes["other-query"] = ("message & query", "A separate question")
+        links.remove(("original-answering", "original-query", "original-reply"))
+        links.append(("original-answering", "other-query", "original-reply"))
     raw = json.dumps(
         {
             "graph_id": "publisher-graph",
@@ -111,6 +118,13 @@ def test_rejects_unmapped_original_edge(tmp_path: Path) -> None:
     path = tmp_path / "source.json"
     with pytest.raises(ValueError, match="unknown endpoint"):
         prepare_trace(path, *_artifact(path, missing=True))
+
+
+def test_refuses_to_join_memory_from_a_different_query(tmp_path: Path) -> None:
+    """A reused Memory ID alone cannot establish the recall-to-context handoff."""
+    path = tmp_path / "source.json"
+    evidence, _ = prepare_trace(path, *_artifact(path, different_query=True))
+    assert matched_recall_slots(evidence) == (2, 1, 0)
 
 
 def test_checks_pin_before_exporting_evidence(tmp_path: Path) -> None:

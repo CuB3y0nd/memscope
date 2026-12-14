@@ -186,21 +186,42 @@ def matched_recall_slots(evidence: TraceEvidence) -> tuple[int, int, int]:
     A graph link can establish a retained handoff. These counts do not establish
     the recall policy, unobserved slots, ordering, or a fault cause.
     """
-    retrieved: Counter[str] = Counter()
-    context: Counter[str] = Counter()
+    retrieved: Counter[tuple[str, str]] = Counter()
+    context: Counter[tuple[str, str]] = Counter()
+    context_slots = 0
+    nodes = evidence["nodes"]
     for operation in evidence["operations"].values():
-        for source, target in operation["links"]:
-            source_kind = evidence["nodes"][source]["kind"]
-            target_kind = evidence["nodes"][target]["kind"]
-            if operation["kind"] == "retrieval" and (
-                source_kind == "query" and target_kind == "memory"
-            ):
-                retrieved[target] += 1
-            if operation["kind"] == "response" and (
-                source_kind == "memory" and target_kind == "context"
-            ):
-                context[source] += 1
-    return retrieved.total(), context.total(), (retrieved & context).total()
+        links = operation["links"]
+        if operation["kind"] == "retrieval":
+            retrieved.update(
+                (source, target)
+                for source, target in links
+                if nodes[source]["kind"] == "query"
+                and nodes[target]["kind"] == "memory"
+            )
+        if operation["kind"] == "response":
+            response_inputs: dict[str, set[str]] = {}
+            context_outputs: dict[str, set[str]] = {}
+            for source, target in links:
+                if nodes[target]["kind"] != "model_response":
+                    continue
+                if nodes[source]["kind"] == "query":
+                    response_inputs.setdefault(target, set()).add(source)
+                if nodes[source]["kind"] == "context":
+                    context_outputs.setdefault(source, set()).add(target)
+            for memory, captured in links:
+                if (
+                    nodes[memory]["kind"] != "memory"
+                    or nodes[captured]["kind"] != "context"
+                ):
+                    continue
+                context_slots += 1
+                outputs = context_outputs.get(captured, set())
+                if len(outputs) == 1:
+                    queries = response_inputs.get(next(iter(outputs)), set())
+                    if len(queries) == 1:
+                        context[next(iter(queries)), memory] += 1
+    return retrieved.total(), context_slots, (retrieved & context).total()
 
 
 def main() -> None:
