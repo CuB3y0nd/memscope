@@ -3,6 +3,7 @@
 mod reconciliation;
 
 pub use reconciliation::{CaptureCompletion, CaptureReconciliation};
+pub(crate) use reconciliation::{decimal_count, reconcile_stream};
 
 use memscope_protocol::{CaptureCoverage, CaptureCoverageQuery, CaptureCoverageStatus};
 use memscope_protocol::{CaptureGap, CaptureGapReason, RecordedCaptureGap};

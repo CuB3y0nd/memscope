@@ -49,6 +49,7 @@ class CapturedRun:
         run_id: Run identity recorded by the Execution Hook.
         producer_ids: Producers that reported this attempt's observations.
         model_request: Captured structured request supplied to the provider.
+        capture_completion: Producer claims from the stopped application.
     """
 
     request_id: str
@@ -59,6 +60,7 @@ class CapturedRun:
     start_position: str
     result_event_id: str
     answer: str
+    capture_completion: dict[str, object]
 
 
 def comparison_journals() -> tuple[AttemptJournal, AttemptJournal]:
@@ -117,13 +119,15 @@ def verify_restored_capture(
     expected_records: int | None = None,
     before_tasks: Callable[[bytes], None] | None = None,
     request_id: str | None = None,
+    retain_capture_completion: Callable[[dict[str, object]], None]
+    | None = None,
 ) -> CapturedRun:
     """Launch one actual request and verify its exact durable evidence.
 
     The disposable test Journal grants writes to two sources scoped to the
     attempt. SDK delivery remains on its background threads. The adapter's
-    current qualification uses provider usage and actual Journal reads. It
-    does not turn an ordinary completed task into an ending manifest.
+    qualification keeps finite collector claims separate from the actual
+    task response and Journal observations.
 
     Args:
         image: Local immutable Target image ID.
@@ -140,6 +144,7 @@ def verify_restored_capture(
         expected_records: Number of points verified in the restored checkpoint.
         before_tasks: Verify and retain the supervisor readback before actual dispatch.
         request_id: Owner-reserved identity for the single approved experiment task.
+        retain_capture_completion: Durable owner-side report sink called before cleanup.
 
     Returns:
         Correlated request, Run and observed model input for this attempt.
@@ -177,7 +182,7 @@ def verify_restored_capture(
         ):
             configuration = scratch / "memscope-sdk.toml"
             configuration.chmod(0o444)
-            (reply,) = run_restored(
+            workload = run_restored(
                 image,
                 vector_container,
                 history,
@@ -193,8 +198,10 @@ def verify_restored_capture(
                     expected_records=expected_records,
                     before_tasks=before_tasks,
                     request_id=request_id,
+                    retain_capture_completion=retain_capture_completion,
                 ),
             )
+            (reply,) = workload.results
         expected_calls = [EMBED, CHAT] if live_embeddings else [CHAT]
         if [call.operation for call in model.usage] != expected_calls or any(
             call.provider_status != 200 for call in model.usage
@@ -212,14 +219,15 @@ def verify_restored_capture(
                 "Real answer usage or capability removal was not verified"
             )
 
-    evidence = _verify_evidence(journal, reply, question, expected_recall)
+    evidence = _verify_evidence(
+        journal, reply, question, expected_recall, workload.capture_completion
+    )
     print(
         "Verified the restored application's task, original recall slot, "
         "model context, terminal output, one metered real answer, and cleanup. "
         f"Provider usage included {usage.input_tokens} input and "
         f"{usage.output_tokens} output tokens."
     )
-    print("Both scoped Journal source streams have unknown ending coverage.")
     return evidence
 
 
@@ -228,6 +236,7 @@ def _verify_evidence(
     reply: RestoredResult,
     question: str,
     expected_recall: tuple[str, str] | None,
+    capture_completion: dict[str, object],
 ) -> CapturedRun:
     """Match the exact Worker request to the scoped Journal event chain."""
     from transport.http import request
@@ -325,4 +334,5 @@ def _verify_evidence(
         start["position"],
         run["result"]["event_id"],
         run["result"]["output"],
+        capture_completion,
     )

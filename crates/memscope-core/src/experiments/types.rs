@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use super::{AttemptCompletion, CaptureEnd};
 /// One fixed pair and its approved verification inputs.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -113,6 +114,8 @@ pub struct BindArm {
     pub state_check_id: String,
     /// Check on the actual terminal result of that same task.
     pub behavior_check_id: String,
+    /// Finite completion claims keyed by registered source, as received by the local Runner.
+    pub capture_completion: AttemptCompletion,
 }
 
 /// An exact independently evaluated check and its observation in the arm.
@@ -141,6 +144,17 @@ pub struct ArmVerification {
     pub state: CheckEvidence,
     /// Actual normal task decision.
     pub behavior: CheckEvidence,
+    /// Independent record of each source's ending evidence at the binding cut.
+    pub capture: CaptureEnd,
+}
+
+impl ArmVerification {
+    /// Compare a retry with the immutable original input, including absent reports.
+    pub(super) fn matches_binding(&self, binding: &BindArm) -> Result<bool, serde_json::Error> {
+        Ok(self.state.check_id == binding.state_check_id
+            && self.behavior.check_id == binding.behavior_check_id
+            && self.capture.matches_claims(&binding.capture_completion)?)
+    }
 }
 
 /// Decision for this bounded repair and normal-regression verification.
@@ -186,9 +200,12 @@ pub fn verdict(
         &treatment.state,
         &treatment.behavior,
     ];
-    if checks.iter().any(|check| {
-        !check.gaps.is_empty() || matches!(check.outcome, Inconclusive | NotApplicable)
-    }) {
+    if !control.capture.complete()
+        || !treatment.capture.complete()
+        || checks.iter().any(|check| {
+            !check.gaps.is_empty() || matches!(check.outcome, Inconclusive | NotApplicable)
+        })
+    {
         VerificationOutcome::Inconclusive
     } else if checks.map(|check| check.outcome) == [Violated, Satisfied, Satisfied, Satisfied] {
         VerificationOutcome::Passed

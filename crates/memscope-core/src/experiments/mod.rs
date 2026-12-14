@@ -1,8 +1,12 @@
 //! Local owner administration for paired development experiments.
 
+mod delivery;
 mod evidence;
 mod types;
 
+pub use delivery::{
+    AttemptCompletion, CaptureEnd, CaptureEndGap, CaptureReportIssue, ProducerEnding, SourceEnding,
+};
 pub use types::{
     Arm, ArmPlan, ArmVerification, BindArm, CheckEvidence, CheckPlan, ExperimentAdmission,
     ExperimentPlan, ExperimentVerification, JournalAdmission, VerificationOutcome, verdict,
@@ -36,6 +40,9 @@ pub enum ExperimentError {
     /// Core could not resolve the authorized independent reference.
     #[error("experiment reference evidence is unavailable")]
     Reference(#[from] crate::RuleError),
+    /// Capture coverage could not be reconciled in the authorized Journal.
+    #[error("experiment capture reconciliation failed")]
+    Capture(#[from] crate::Error),
 }
 
 /// Owner connections for an experiment spanning separate observation Journals.
@@ -168,19 +175,33 @@ impl ExperimentAdministration {
             .await?;
         let approved = admission(&mut control, id).await?;
         let (plan, expected) = binding.arm.select(&approved);
+        let retained = sqlx::query_scalar::<_, Json<ArmVerification>>(
+            "SELECT verification FROM experiment_arms WHERE experiment_id = $1 AND arm = $2",
+        )
+        .bind(id)
+        .bind(binding.arm.key())
+        .fetch_optional(&mut *control)
+        .await?
+        .map(|saved| saved.0);
+        let needs_insert = retained.is_none();
         let verified = match binding.arm {
-            Arm::Control => verify_arm(&mut control, plan, expected, &binding).await?,
+            Arm::Control => verify_arm(&mut control, plan, expected, &binding, retained).await?,
             Arm::Treatment => {
                 let mut treatment = self.treatment.begin().await?;
                 sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
                     .execute(&mut *treatment)
                     .await?;
-                let verified = verify_arm(&mut treatment, plan, expected, &binding).await?;
+                let verified =
+                    verify_arm(&mut treatment, plan, expected, &binding, retained).await?;
                 treatment.commit().await?;
                 verified
             }
         };
-        sqlx::query(
+        if !needs_insert {
+            control.commit().await?;
+            return Ok(verified);
+        }
+        let inserted = sqlx::query(
             "INSERT INTO experiment_arms (experiment_id, arm, verification)
              VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
         )
@@ -189,18 +210,11 @@ impl ExperimentAdministration {
         .bind(Json(&verified))
         .execute(&mut *control)
         .await?;
-        let Json(retained) = sqlx::query_scalar::<_, Json<ArmVerification>>(
-            "SELECT verification FROM experiment_arms WHERE experiment_id = $1 AND arm = $2",
-        )
-        .bind(id)
-        .bind(binding.arm.key())
-        .fetch_one(&mut *control)
-        .await?;
-        if retained != verified {
+        if inserted.rows_affected() != 1 {
             return Err(ExperimentError::Conflict);
         }
         control.commit().await?;
-        Ok(retained)
+        Ok(verified)
     }
 }
 
@@ -250,12 +264,19 @@ async fn verify_arm(
     plan: &ArmPlan,
     expected: &JournalAdmission,
     binding: &BindArm,
+    retained: Option<ArmVerification>,
 ) -> Result<ArmVerification, ExperimentError> {
     let observed = journal_scope(tx).await?;
     if !same_scope(expected, &observed) {
         return Err(ExperimentError::Invalid(
             "the connected Journal is not the admitted arm",
         ));
+    }
+    if let Some(retained) = retained {
+        if retained.matches_binding(binding)? {
+            return Ok(retained);
+        }
+        return Err(ExperimentError::Conflict);
     }
     evidence::bind(tx, plan, expected, observed.through, binding).await
 }

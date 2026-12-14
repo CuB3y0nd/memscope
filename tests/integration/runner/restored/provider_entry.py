@@ -18,6 +18,7 @@ from replay.protocol import MAX_FRAME_BYTES
 
 from runner.restored.capture_socket import CAPTURE_SOCKET, guest_capture
 from runner.restored.checkpoint import capture_checkpoint, run_after_checkpoint
+from runner.restored.responses import MAX_COMPLETION_BYTES, decode_object
 
 _MODEL_SOCKET = "/run/memscope-model.sock"
 _PROVIDER_PORT = 11434
@@ -28,6 +29,7 @@ _READINESS = 15
 _CONTROL_TIMEOUT = 35
 _GATEWAY_TIMEOUT = 55
 _MAX_MODEL_FRAME = 64 * 1024
+_CAPTURE_COMPLETION = Path("/work/capture-completion.json")
 
 
 class Provider(BaseHTTPRequestHandler):
@@ -221,6 +223,11 @@ def main(
                 "--collection",
                 collection,
                 *(("--model-socket", _MODEL_SOCKET) if live else ()),
+                *(
+                    ("--capture-completion-output", str(_CAPTURE_COMPLETION))
+                    if live
+                    else ()
+                ),
             ]
             timeout = _GATEWAY_TIMEOUT if live else _CONTROL_TIMEOUT
             if checkpoint_scope:
@@ -266,7 +273,39 @@ def main(
         0 if live else expected_tasks,
     ):
         raise RuntimeError("Unexpected actual embedding or answer call count")
+    if live:
+        _forward_completion()
     return result
+
+
+def _forward_completion() -> None:
+    """Forward only the SDK ending after the application and gateway stopped."""
+    issue = None
+    completion: dict[str, object] = {}
+    try:
+        with _CAPTURE_COMPLETION.open("rb") as reports:
+            data = reports.read(MAX_COMPLETION_BYTES + 1)
+        if len(data) > MAX_COMPLETION_BYTES:
+            raise ValueError(
+                "The SDK completion report exceeded its frame limit"
+            )
+        completion = decode_object(data)
+    except FileNotFoundError:
+        issue = "missing_frame"
+    except OSError, ValueError:
+        issue = "invalid_frame"
+    ending = (
+        json.dumps(
+            {"capture_completion": {"reports": completion, "issue": issue}}
+        ).encode()
+        + b"\n"
+    )
+    if len(ending) > MAX_COMPLETION_BYTES:
+        ending = (
+            b'{"capture_completion":{"reports":{},"issue":"invalid_frame"}}\n'
+        )
+    sys.stdout.buffer.write(ending)
+    sys.stdout.buffer.flush()
 
 
 if __name__ == "__main__":

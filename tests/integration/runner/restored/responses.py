@@ -4,6 +4,8 @@ import json
 
 from replay.protocol import MAX_FRAME_BYTES
 
+MAX_COMPLETION_BYTES = 8192
+
 
 def _unique_fields(items: list[tuple[str, object]]) -> dict[str, object]:
     fields = dict(items)
@@ -14,6 +16,62 @@ def _unique_fields(items: list[tuple[str, object]]) -> dict[str, object]:
 
 def _reject_constant(value: str) -> object:
     raise ValueError(f"Unexpected JSON constant {value}")
+
+
+def decode_object(data: bytes) -> dict[str, object]:
+    """Decode a JSON object without dropping duplicate keys or coercing constants."""
+    value = json.loads(
+        data.decode("utf-8"),
+        object_pairs_hook=_unique_fields,
+        parse_constant=_reject_constant,
+    )
+    if not isinstance(value, dict):
+        raise ValueError("Expected one JSON object")
+    return value
+
+
+def split_capture_completion(
+    output: bytes,
+    task_count: int,
+) -> tuple[bytes, dict[str, object]]:
+    """Keep business replies available when capture reporting fails."""
+    frames = output.split(b"\n", task_count)
+    missing: dict[str, object] = {"reports": {}, "issue": "missing_frame"}
+    if len(frames) != task_count + 1:
+        return output, missing
+    ending = frames.pop()
+    replies = b"\n".join(frames) + b"\n"
+    if not ending:
+        return replies, missing
+    invalid: dict[str, object] = {"reports": {}, "issue": "invalid_frame"}
+    if not ending.endswith(b"\n") or len(ending) > MAX_COMPLETION_BYTES:
+        return replies, invalid
+    try:
+        first_line = ending.split(b"\n", 1)[0]
+        frame = decode_object(first_line)
+    except ValueError:
+        return replies, invalid
+    if "request_id" in frame:
+        return output, invalid
+    if len(first_line) + 1 != len(ending):
+        return replies, invalid
+    completion = frame.get("capture_completion")
+    if frame.keys() != {"capture_completion"} or not isinstance(
+        completion, dict
+    ):
+        return replies, invalid
+    reports, issue = completion.get("reports"), completion.get("issue")
+    if (
+        completion.keys() != {"reports", "issue"}
+        or issue not in (None, "missing_frame", "invalid_frame")
+        or not isinstance(reports, dict)
+        or any(
+            value is not None and not isinstance(value, dict)
+            for value in reports.values()
+        )
+    ):
+        return replies, invalid
+    return replies, completion
 
 
 def correlate(
@@ -34,14 +92,9 @@ def correlate(
     for line, request_id in zip(lines, expected, strict=True):
         if len(line) + 1 > MAX_FRAME_BYTES:
             raise ValueError("Response exceeds the Target frame limit")
-        response = json.loads(
-            line.decode("utf-8"),
-            object_pairs_hook=_unique_fields,
-            parse_constant=_reject_constant,
-        )
+        response = decode_object(line)
         if (
-            not isinstance(response, dict)
-            or response.keys() != {"request_id", "status", "result"}
+            response.keys() != {"request_id", "status", "result"}
             or response["request_id"] != request_id
             or response["status"] != "completed"
             or not isinstance(response["result"], dict)
