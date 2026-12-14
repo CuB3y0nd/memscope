@@ -59,9 +59,19 @@ test("finds literal text without putting it in a URL and shows live setup state"
   const rules = page.getByRole("region", { name: "Rules" });
   await expect(rules).toContainText("No approved rules yet.");
   await expect(rules.getByRole("button")).toHaveCount(0);
-  await expect(
-    page.getByRole("heading", { name: "Runtime & Limits" }),
-  ).toBeVisible();
+  const runtime = page.getByRole("region", { name: "Runtime & Limits" });
+  await expect(runtime.getByText("Available", { exact: true })).toHaveCount(2);
+  await expect(runtime.getByText("Unavailable", { exact: true })).toHaveCount(
+    3,
+  );
+  await expect(runtime).toContainText(
+    "cannot start experiments or show their results",
+  );
+  await expect(runtime).toContainText("Investigations are manual");
+  await expect(runtime).toContainText(
+    "Repair approval, application, and rechecks are unavailable",
+  );
+  await expect(runtime.getByRole("button")).toHaveCount(0);
 });
 
 test("shows only authorized rules and clears stale status on denial", async ({

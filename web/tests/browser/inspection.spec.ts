@@ -40,6 +40,7 @@ test("starts a tab without the previous evidence selection and preserves direct 
   await expect(
     page.getByRole("heading", { name: "Repair verification" }),
   ).toBeVisible();
+  await expect(page.getByText(/cannot run a repair comparison/)).toBeVisible();
   await expect(detail).toHaveCount(0);
 
   await page.goBack();
