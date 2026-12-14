@@ -6,7 +6,7 @@ mod semantic;
 mod signatures;
 mod types;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub use compile::compile_source;
@@ -43,6 +43,8 @@ pub struct CompiledRule {
     name: String,
     /// Extent of this declaration. Other declarations may have different grants.
     span: std::ops::Range<usize>,
+    /// Extents of resolved criterion declarations, keyed by original byte position.
+    criterion_spans: BTreeMap<usize, usize>,
     /// Narrowed event variant.
     subject: &'static str,
     /// Only `Collection<String>` is legal for a declared independent input.
@@ -89,6 +91,14 @@ impl CompiledRule {
     #[must_use]
     pub fn source_span(&self) -> std::ops::Range<usize> {
         self.span.clone()
+    }
+
+    /// Locate the criterion declarations this rule refers to, in source order.
+    ///
+    /// Each range may be used with the exact source passed to the compiler.
+    /// Reusing one criterion in multiple expressions yields one range.
+    pub fn criterion_source_spans(&self) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+        self.criterion_spans.iter().map(|(&start, &end)| start..end)
     }
 
     /// Human-authored criteria resolved by this declaration, in stable order.

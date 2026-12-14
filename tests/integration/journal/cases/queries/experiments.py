@@ -413,18 +413,21 @@ def main() -> None:
                     "kind": "memory_snapshot",
                     "memories": 1,
                 }
-                assert (
-                    "rule effective_state"
-                    in state["explanation"]["declaration"]
-                )
+                declaration = state["explanation"]["declaration"]
+                assert declaration.startswith("criterion current_state = ")
+                assert "rule effective_state" in declaration
                 assert (
                     "Preserve current facts"
                     in state["explanation"]["criteria"][0]
                 )
-                assert report[arm]["behavior"]["observed"] == {
+                behavior = report[arm]["behavior"]
+                assert behavior["observed"] == {
                     "kind": "task_result",
                     "outcome": "completed",
                 }
+                assert behavior["explanation"]["declaration"].startswith(
+                    "criterion correct_answer = "
+                )
             published = json.dumps(report)
             assert _STALE not in published and _CURRENT not in published
             assert report["control"]["capture_gaps"]

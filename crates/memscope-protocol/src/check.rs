@@ -19,7 +19,8 @@ pub struct RuleRef {
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuleExplanation {
-    /// Exact bytes of the declaration within its frozen specification.
+    /// Referenced criterion declarations and the selected rule from the frozen
+    /// specification, in source order, separated by blank lines.
     pub declaration: String,
     /// Resolved criterion texts used by this declaration.
     pub criteria: Vec<String>,

@@ -22,8 +22,13 @@ pub(crate) async fn visible_rule(
     .await?
     .ok_or(RuleError::NotFound)?;
     let compiled = binding.compile()?;
+    let declarations = compiled
+        .criterion_source_spans()
+        .chain(std::iter::once(compiled.source_span()))
+        .map(|span| &binding.rule_source[span])
+        .collect::<Vec<_>>();
     let explanation = RuleExplanation {
-        declaration: binding.rule_source[compiled.source_span()].to_owned(),
+        declaration: declarations.join("\n\n"),
         criteria: compiled.criteria().map(str::to_owned).collect(),
     };
     Ok((binding.rule_name, explanation))

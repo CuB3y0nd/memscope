@@ -36,6 +36,8 @@ pub(crate) enum Declaration<'source> {
     Rule(Rule<'source>),
     /// A local criterion with the author's original JSON string spelling.
     Criterion {
+        /// Exact extent of the declaration, including its terminator.
+        span: std::ops::Range<usize>,
         /// Name introduced by this declaration.
         name: Token<'source>,
         /// Quoted criterion text.

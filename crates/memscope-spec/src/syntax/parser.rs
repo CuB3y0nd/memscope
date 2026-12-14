@@ -83,17 +83,22 @@ impl<'source> Parser<'_, 'source> {
                 let rule = self.rule()?;
                 self.tree.declarations.push(Declaration::Rule(rule));
             } else if self.at_word("criterion") {
-                self.read_word("criterion")?;
+                let start = self.read_word("criterion")?.start;
                 self.layout.push(Piece::Space);
                 let name = self.ident()?;
                 self.layout.push(Piece::Space);
                 self.read(Kind::Assign, "expected '=' after criterion name")?;
                 self.layout.push(Piece::Space);
                 let text = self.read(Kind::String, "expected a criterion string")?;
-                self.read(Kind::Semicolon, "expected ';' after criterion")?;
-                self.tree
-                    .declarations
-                    .push(Declaration::Criterion { name, text });
+                let end = self
+                    .read(Kind::Semicolon, "expected ';' after criterion")?
+                    .span()
+                    .end;
+                self.tree.declarations.push(Declaration::Criterion {
+                    span: start..end,
+                    name,
+                    text,
+                });
             } else {
                 return Err(self.error("expected a rule or criterion declaration"));
             }
