@@ -8,6 +8,7 @@ import { Unknown } from "../../ui/status";
 import { eventTitle } from "../event-title";
 import { CapturedValue, ContentFields, RecordedText } from "./content";
 import { EvidenceLink } from "../links";
+import { SnapshotRecords } from "../snapshot-records";
 
 function VersionLinks({
   versions,
@@ -63,39 +64,12 @@ export function EventDetail({
     <div className="detail-stack">
       <section>
         <h3>{eventTitle(payload)}</h3>
-        <dl className="details">
-          <div>
-            <dt>Journal position</dt>
-            <dd>{event.position}</dd>
-          </div>
-          {sequence != null && (
-            <div>
-              <dt>Capture sequence</dt>
-              <dd>{sequence}</dd>
-            </div>
-          )}
-          <div>
-            <dt>Received</dt>
-            <dd>
-              <time dateTime={event.received_at}>{event.received_at}</time>
-            </dd>
-          </div>
-        </dl>
-        {producer_id && producer_epoch && (
-          <details>
-            <summary>Capture stream</summary>
-            <dl className="details">
-              <div>
-                <dt>Producer</dt>
-                <dd className="mono wrap-anywhere">{producer_id}</dd>
-              </div>
-              <div>
-                <dt>Epoch</dt>
-                <dd className="mono wrap-anywhere">{producer_epoch}</dd>
-              </div>
-            </dl>
-          </details>
-        )}
+        <p className="text-muted">
+          Recorded{" "}
+          <time dateTime={event.received_at}>
+            {new Date(event.received_at).toLocaleString()}
+          </time>
+        </p>
         {(payload.kind === "task_started" ||
           payload.kind === "context_use" ||
           payload.kind === "task_result" ||
@@ -176,8 +150,9 @@ export function EventDetail({
       )}
       {payload.kind === "mutation" && (
         <section>
-          <h4>Native record</h4>
-          <p className="mono wrap-anywhere">{payload.native_id}</p>
+          <h4>
+            {payload.change === "write" ? "Memory text" : "Deleted memory"}
+          </h4>
           {payload.change === "write" && <RecordedText text={payload.text} />}
           {payload.change === "delete" && (
             <div className="detail-stack">
@@ -205,13 +180,11 @@ export function EventDetail({
         <section>
           <h4>Captured state</h4>
           {payload.members === undefined ? (
-            <>
-              <p className="mono wrap-anywhere">{payload.native_id}</p>
-              <RecordedText text={payload.text} />
-            </>
+            <RecordedText text={payload.text} />
           ) : (
             <>
               <p>{payload.members.length} recorded memories in this snapshot</p>
+              <SnapshotRecords source={source} members={payload.members} />
               {payload.snapshot.through_event && (
                 <EvidenceLink
                   reference={capturedEvent(
@@ -258,24 +231,27 @@ export function EventDetail({
         <section>
           <h4>Task input</h4>
           <CapturedValue value={payload.input} />
-          {authentication ? (
-            <dl className="details">
-              <div>
-                <dt>Issuer</dt>
-                <dd>{authentication.principal.issuer}</dd>
-              </div>
-              <div>
-                <dt>Subject</dt>
-                <dd>{authentication.principal.subject}</dd>
-              </div>
-              <div>
-                <dt>Method</dt>
-                <dd>{authentication.method}</dd>
-              </div>
-            </dl>
-          ) : (
-            <Unknown>Task caller authentication was not observed.</Unknown>
-          )}
+          <details className="content-field">
+            <summary>Task caller</summary>
+            {authentication ? (
+              <dl className="details">
+                <div>
+                  <dt>Issuer</dt>
+                  <dd>{authentication.principal.issuer}</dd>
+                </div>
+                <div>
+                  <dt>Subject</dt>
+                  <dd>{authentication.principal.subject}</dd>
+                </div>
+                <div>
+                  <dt>Method</dt>
+                  <dd>{authentication.method}</dd>
+                </div>
+              </dl>
+            ) : (
+              <Unknown>Task caller authentication was not observed.</Unknown>
+            )}
+          </details>
         </section>
       )}
       {payload.kind === "context_use" && (
@@ -310,6 +286,40 @@ export function EventDetail({
       {!isTool && (
         <ContentFields source={source} event={id} fields={event.contents} />
       )}
+      <details className="content-field">
+        <summary>Recording details</summary>
+        <dl className="details">
+          <div>
+            <dt>Journal position</dt>
+            <dd>{event.position}</dd>
+          </div>
+          {sequence != null && (
+            <div>
+              <dt>Capture sequence</dt>
+              <dd>{sequence}</dd>
+            </div>
+          )}
+          {producer_id && (
+            <div>
+              <dt>Producer</dt>
+              <dd>{producer_id}</dd>
+            </div>
+          )}
+          {producer_epoch && (
+            <div>
+              <dt>Epoch</dt>
+              <dd>{producer_epoch}</dd>
+            </div>
+          )}
+          {(payload.kind === "mutation" || payload.kind === "state_observed") &&
+            payload.native_id && (
+              <div>
+                <dt>Backend record ID</dt>
+                <dd>{payload.native_id}</dd>
+              </div>
+            )}
+        </dl>
+      </details>
       <div className="flex flex-wrap gap-3">
         {event.observed_version_id && (
           <EvidenceLink reference={capturedMemory(event.observed_version_id)}>

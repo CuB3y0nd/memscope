@@ -2,13 +2,13 @@ import { skipToken, useQuery } from "@tanstack/react-query";
 import { Play, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useCsrf } from "../app/session-context";
-import { eventTitle } from "../evidence/event-title";
+import { eventPreview, eventTitle } from "../evidence/event-title";
 import { EvidenceLink } from "../evidence/links";
 import { JournalError, readJournal } from "../journal/client";
+import { capturedEvent } from "../journal/evidence/references";
 import {
   checkPreparation,
   checkRegistration,
-  checkRules,
   type CheckPreparation,
   type CheckRegistration,
   type CheckRule,
@@ -18,15 +18,33 @@ import {
 } from "../journal/evidence/check";
 import { eventPage } from "../journal/evidence/event";
 import { Loading, ReadError } from "../ui/status";
+import { ruleLabel, useApprovedRules } from "./approval";
 import { ReferenceForm, ReferenceSummary } from "./reference";
 
 type Entry =
   | { subject: EventRef; kind: CheckRule["subject_kind"]; label: string }
   | { rule: CheckRule };
 
-/** Open the same Run check sheet from a recorded event or an approved rule. */
+const checkActions = {
+  task_result: "Check this task result",
+  retrieval: "Check this recall",
+  state_observed: "Check this snapshot",
+  context_use: "Check this model request",
+};
+
+/** Prepare a check from its actual evidence or from an approved rule's details. */
 export function RunCheckButton({ entry }: { entry: Entry }) {
   const [open, setOpen] = useState(false);
+  const approved = useApprovedRules("subject" in entry);
+  const choices =
+    "rule" in entry
+      ? [entry.rule]
+      : (approved.data ?? []).filter(
+          (rule) =>
+            rule.source_id === entry.subject.source_id &&
+            rule.subject_kind === entry.kind,
+        );
+  if (choices.length === 0) return null;
   return (
     <>
       <button
@@ -36,11 +54,15 @@ export function RunCheckButton({ entry }: { entry: Entry }) {
           setOpen(true);
         }}
       >
-        <Play size={15} aria-hidden="true" /> Run check
+        <Play size={15} aria-hidden="true" />
+        {"subject" in entry
+          ? checkActions[entry.kind]
+          : "Test on recorded evidence"}
       </button>
       {open && (
         <RunCheckSheet
           entry={entry}
+          choices={choices}
           close={() => {
             setOpen(false);
           }}
@@ -50,7 +72,15 @@ export function RunCheckButton({ entry }: { entry: Entry }) {
   );
 }
 
-function RunCheckSheet({ entry, close }: { entry: Entry; close: () => void }) {
+function RunCheckSheet({
+  entry,
+  choices,
+  close,
+}: {
+  entry: Entry;
+  choices: CheckRule[];
+  close: () => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [dirty, setDirty] = useState(false);
   const [ruleId, setRuleId] = useState("");
@@ -60,21 +90,6 @@ function RunCheckSheet({ entry, close }: { entry: Entry; close: () => void }) {
     element?.showModal();
     return () => element?.close();
   }, []);
-  const rules = useQuery({
-    queryKey: ["check-rules"],
-    queryFn:
-      "rule" in entry
-        ? skipToken
-        : ({ signal }) => readJournal("specifications", checkRules, signal),
-  });
-  const choices =
-    "rule" in entry
-      ? [entry.rule]
-      : (rules.data ?? []).filter(
-          (rule) =>
-            rule.source_id === entry.subject.source_id &&
-            rule.subject_kind === entry.kind,
-        );
   const rule =
     choices.find((choice) => choice.rule.id === ruleId) ?? choices[0];
   const events = useQuery({
@@ -83,11 +98,7 @@ function RunCheckSheet({ entry, close }: { entry: Entry; close: () => void }) {
       "subject" in entry || !rule
         ? skipToken
         : ({ signal }) =>
-            readJournal(
-              `events?kind=${rule.subject_kind}&limit=25&include_runs=true`,
-              eventPage,
-              signal,
-            ),
+            readJournal("events?limit=25&include_runs=true", eventPage, signal),
   });
   const observations =
     events.data?.events.filter(
@@ -124,7 +135,9 @@ function RunCheckSheet({ entry, close }: { entry: Entry; close: () => void }) {
     >
       <header className="sticky top-0 flex items-center justify-between border-b border-rule bg-surface px-5 py-4">
         <h2 id="run-check-title" className="text-xl font-semibold">
-          Run check
+          {"subject" in entry
+            ? checkActions[entry.kind]
+            : "Test on recorded evidence"}
         </h2>
         <button
           type="button"
@@ -137,13 +150,6 @@ function RunCheckSheet({ entry, close }: { entry: Entry; close: () => void }) {
       </header>
       <div className="detail-stack p-5">
         {"subject" in entry && <p className="text-muted">{entry.label}</p>}
-        {rules.isFetching && !rule && (
-          <Loading>Loading approved rules…</Loading>
-        )}
-        {rules.isError && <ReadError error={rules.error} />}
-        {rules.isSuccess && !choices.length && (
-          <p>No approved rules apply to this observation.</p>
-        )}
         {choices.length > 1 && (
           <div className="field">
             <label htmlFor="run-check-rule">Rule</label>
@@ -159,7 +165,7 @@ function RunCheckSheet({ entry, close }: { entry: Entry; close: () => void }) {
             >
               {choices.map((option) => (
                 <option key={option.rule.id} value={option.rule.id}>
-                  {option.name} · revision {option.rule.revision}
+                  {ruleLabel(option.name)}
                 </option>
               ))}
             </select>
@@ -167,37 +173,65 @@ function RunCheckSheet({ entry, close }: { entry: Entry; close: () => void }) {
         )}
         {rule && (
           <p>
-            <strong>{rule.name}</strong>{" "}
-            <span className="text-muted">
-              · approved revision {rule.rule.revision}
-            </span>
+            Rule <strong>{ruleLabel(rule.name)}</strong>
           </p>
         )}
         {"rule" in entry && (
-          <div className="field">
-            <label htmlFor="run-check-subject">Observed subject</label>
-            <select
-              id="run-check-subject"
-              value={eventId}
-              onChange={(event) => {
-                if (!dirty || window.confirm("Discard the unsent reference?")) {
-                  setDirty(false);
-                  setEventId(event.target.value);
-                }
-              }}
-            >
-              <option value="">Select an observed event</option>
+          <fieldset className="detail-stack">
+            <legend className="mb-2 font-medium">
+              Choose a recent recording
+            </legend>
+            {events.isPending && (
+              <Loading>Reading recent observations…</Loading>
+            )}
+            {events.isSuccess && observations.length === 0 && (
+              <p className="text-muted">
+                No recent recordings match this rule. Open the recording you
+                want to check from Workspace.
+              </p>
+            )}
+            <ul className="reference-list">
               {observations.map((event) => (
-                <option
-                  key={event.observation.event_id}
-                  value={event.observation.event_id}
-                >
-                  {eventTitle(event.observation.payload)} ·{" "}
-                  {new Date(event.received_at).toLocaleString()}
-                </option>
+                <li key={event.observation.event_id} className="detail-stack">
+                  <label className="flex items-start gap-2">
+                    <input
+                      type="radio"
+                      name="check-recording"
+                      checked={eventId === event.observation.event_id}
+                      onChange={() => {
+                        if (
+                          !dirty ||
+                          window.confirm("Discard the unsent reference?")
+                        ) {
+                          setDirty(false);
+                          setEventId(event.observation.event_id);
+                        }
+                      }}
+                    />
+                    <span className="min-w-0">
+                      <strong>{eventTitle(event.observation.payload)}</strong>{" "}
+                      <time dateTime={event.received_at}>
+                        {new Date(event.received_at).toLocaleString()}
+                      </time>
+                      <span className="block line-clamp-2 wrap-anywhere">
+                        {eventPreview(event.observation.payload)}
+                      </span>
+                    </span>
+                  </label>
+                  {!dirty && (
+                    <EvidenceLink
+                      reference={capturedEvent(
+                        event.source_id,
+                        event.observation.event_id,
+                      )}
+                    >
+                      Inspect this recording
+                    </EvidenceLink>
+                  )}
+                </li>
               ))}
-            </select>
-          </div>
+            </ul>
+          </fieldset>
         )}
         {events.isError && <ReadError error={events.error} />}
         {rule && subject && (

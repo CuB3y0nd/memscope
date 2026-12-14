@@ -14,6 +14,7 @@ import { captureRole, type CaptureSources } from "../../journal/settings";
 import { Loading, ReadError } from "../../ui/status";
 import { RunCheckButton } from "../../rules/run-check";
 import { eventTitle } from "../event-title";
+import { CopyEvidenceLink } from "../links";
 import { CheckDetail } from "./check-detail";
 import { EventDetail } from "./event-detail";
 import { MemoryDetail } from "./memory-detail";
@@ -163,33 +164,6 @@ export default function Inspector({
         {evidence.isError && <ReadError error={evidence.error} />}
         {evidence.isSuccess && (
           <>
-            <details className="content-field">
-              <summary>Evidence reference</summary>
-              <dl className="details content-part">
-                <div>
-                  <dt>Reference ID</dt>
-                  <dd>{reference.id}</dd>
-                </div>
-                {source && (
-                  <div>
-                    <dt>Source ID</dt>
-                    <dd>{source}</dd>
-                  </div>
-                )}
-                {session && (
-                  <div>
-                    <dt>Session ID</dt>
-                    <dd>{session}</dd>
-                  </div>
-                )}
-                {invocation && (
-                  <div>
-                    <dt>Invocation ID</dt>
-                    <dd>{invocation}</dd>
-                  </div>
-                )}
-              </dl>
-            </details>
             {evidence.data.kind === "check" && (
               <CheckDetail key={path} check={evidence.data.value} />
             )}
@@ -199,6 +173,8 @@ export default function Inspector({
                   "task_result" ||
                   evidence.data.value.observation.payload.kind ===
                     "retrieval" ||
+                  evidence.data.value.observation.payload.kind ===
+                    "context_use" ||
                   (evidence.data.value.observation.payload.kind ===
                     "state_observed" &&
                     evidence.data.value.observation.payload.members !==
@@ -232,6 +208,43 @@ export default function Inspector({
             {evidence.data.kind === "run" && (
               <RunDetail key={path} run={evidence.data.value} />
             )}
+            <CopyEvidenceLink
+              key={path}
+              reference={
+                reference.kind === "run" &&
+                reference.through === undefined &&
+                livePosition !== undefined
+                  ? { ...reference, through: livePosition }
+                  : reference
+              }
+            />
+            <details className="content-field">
+              <summary>Technical reference</summary>
+              <dl className="details content-part">
+                <div>
+                  <dt>Reference ID</dt>
+                  <dd>{reference.id}</dd>
+                </div>
+                {source && (
+                  <div>
+                    <dt>Source ID</dt>
+                    <dd>{source}</dd>
+                  </div>
+                )}
+                {session && (
+                  <div>
+                    <dt>Session ID</dt>
+                    <dd>{session}</dd>
+                  </div>
+                )}
+                {invocation && (
+                  <div>
+                    <dt>Invocation ID</dt>
+                    <dd>{invocation}</dd>
+                  </div>
+                )}
+              </dl>
+            </details>
           </>
         )}
       </div>

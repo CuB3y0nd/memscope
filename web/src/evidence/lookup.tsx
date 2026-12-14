@@ -1,26 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { Search } from "lucide-react";
 import { useState, type SubmitEvent } from "react";
-import { z } from "zod";
 import { readJournal } from "../journal/client";
 import { memorySearchResults } from "../journal/evidence/memory";
-import {
-  capturedMemory,
-  opaqueReference,
-} from "../journal/evidence/references";
+import { capturedMemory } from "../journal/evidence/references";
 import { Loading, ReadError, Unknown } from "../ui/status";
 import { EvidenceLink } from "./links";
 
-const referenceKinds = z.enum(["memory", "event", "run", "check"]);
-
-/** Search retained literal text or open a known opaque evidence reference. */
+/** Find recorded memory by its retained text and open an authorized version. */
 export function EvidenceLookup() {
-  const navigate = useNavigate({ from: "/workspace" });
   const [submitted, setSubmitted] = useState("");
   const [limit, setLimit] = useState(8);
-  const [kind, setKind] = useState<z.infer<typeof referenceKinds>>("memory");
-  const [error, setError] = useState<string>();
   const matches = useQuery({
     queryKey: ["memory-search", submitted],
     queryFn: ({ signal }) =>
@@ -44,44 +34,18 @@ export function EvidenceLookup() {
     else setSubmitted(query);
   }
 
-  function open(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const fields = new FormData(event.currentTarget);
-    const id = opaqueReference.safeParse(fields.get("reference"));
-    const source = opaqueReference.safeParse(fields.get("source"));
-    const needsSource = kind === "event" || kind === "run";
-    if (!id.success || (needsSource && !source.success)) {
-      setError(
-        needsSource
-          ? "Enter an exact reference and its registered source."
-          : "Enter an exact reference.",
-      );
-      return;
-    }
-    setError(undefined);
-    void navigate({
-      to: "/workspace",
-      search: {
-        view: "evidence",
-        kind,
-        id: id.data,
-        ...(needsSource && source.success ? { source: source.data } : {}),
-      },
-    });
-  }
-
   return (
-    <section className="lookup" aria-label="Evidence lookup">
+    <section className="lookup" aria-label="Memory search">
       <h2>
-        <Search aria-hidden="true" size={17} /> Evidence lookup
+        <Search aria-hidden="true" size={17} /> Memory search
       </h2>
       <form className="detail-stack" onSubmit={search}>
         <label className="field">
-          <span>Search recorded memory</span>
+          <span className="sr-only">Search recorded memory</span>
           <input
             type="search"
             name="query"
-            placeholder="Search retained text"
+            placeholder="Search memory text"
             maxLength={256}
             autoComplete="off"
             required
@@ -131,54 +95,6 @@ export function EvidenceLookup() {
           )}
         </>
       )}
-      <details className="lookup-ref">
-        <summary>Open known reference</summary>
-        <form className="detail-stack" onSubmit={open}>
-          <label className="field">
-            <span>Reference type</span>
-            <select
-              value={kind}
-              onChange={(event) => {
-                const next = referenceKinds.parse(event.currentTarget.value);
-                setKind(next);
-              }}
-            >
-              <option value="memory">Memory version</option>
-              <option value="event">Journal event</option>
-              <option value="run">Recorded run</option>
-              <option value="check">Check result</option>
-            </select>
-          </label>
-          {(kind === "event" || kind === "run") && (
-            <label className="field">
-              <span>Source</span>
-              <input
-                name="source"
-                required
-                autoComplete="off"
-                maxLength={128}
-              />
-            </label>
-          )}
-          <label className="field">
-            <span>Reference ID</span>
-            <input
-              name="reference"
-              required
-              autoComplete="off"
-              maxLength={128}
-            />
-          </label>
-          {error && (
-            <p role="alert" className="text-danger">
-              {error}
-            </p>
-          )}
-          <button type="submit" className="button">
-            Open reference
-          </button>
-        </form>
-      </details>
     </section>
   );
 }

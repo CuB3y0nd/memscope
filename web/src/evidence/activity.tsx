@@ -5,7 +5,7 @@ import { eventPage } from "../journal/evidence/event";
 import { capturedEvent } from "../journal/evidence/references";
 import { captureRole, type CaptureSources } from "../journal/settings";
 import { Loading, ReadError, Unknown } from "../ui/status";
-import { eventTitle } from "./event-title";
+import { eventPreview, eventTitle } from "./event-title";
 import { EvidenceLink } from "./links";
 
 /** A bounded window onto real observations, ordered by Journal receipt. */
@@ -28,7 +28,7 @@ export function Activity({
       <div className="section-head">
         <div>
           <h2>Recorded activity</h2>
-          <p>Ordered by Journal receipt</p>
+          <p>Recent tasks and memory operations</p>
         </div>
         <button
           className="button quiet"
@@ -73,6 +73,9 @@ export function Activity({
                         >
                           {eventTitle(event.observation.payload)}
                         </EvidenceLink>
+                        <p className="line-clamp-2 max-w-[48ch] wrap-anywhere text-muted">
+                          {eventPreview(event.observation.payload)}
+                        </p>
                       </td>
                       <td className="text-muted" title={event.source_id}>
                         {captureRole(event.source_id, registration)}
@@ -88,11 +91,8 @@ export function Activity({
               </table>
             </div>
           )}
-          <div className="section-foot">
-            <span>
-              Journal boundary <b className="mono">{page.data.through}</b>
-            </span>
-            {page.data.next_cursor && (
+          {page.data.next_cursor && (
+            <div className="section-foot">
               <button
                 className="button"
                 onClick={() => {
@@ -101,8 +101,8 @@ export function Activity({
               >
                 Older observations
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </>
       )}
     </section>

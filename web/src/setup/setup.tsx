@@ -72,16 +72,24 @@ export function Setup() {
             )}
             {capabilities.isError && <ReadError error={capabilities.error} />}
             {registered && (
-              <dl className="details">
-                <div>
-                  <dt>Backend Adapter</dt>
-                  <dd>{registered.backend_source_id}</dd>
-                </div>
-                <div>
-                  <dt>Execution Hook</dt>
-                  <dd>{registered.execution_source_id}</dd>
-                </div>
-              </dl>
+              <details className="content-field">
+                <summary>Connection details</summary>
+                <dl className="details">
+                  <div>
+                    <dt>Memory source</dt>
+                    <dd>{registered.backend_source_id}</dd>
+                  </div>
+                  <div>
+                    <dt>Agent source</dt>
+                    <dd>{registered.execution_source_id}</dd>
+                  </div>
+                </dl>
+                {profile && (
+                  <p>
+                    {profile.adapter} {profile.version}
+                  </p>
+                )}
+              </details>
             )}
             {registered && (
               <details>
@@ -97,18 +105,6 @@ sdk = MemScope()
 memory = sdk.instrument(memory)`}</code>
                 </pre>
               </details>
-            )}
-            {profile && (
-              <div>
-                <p className="text-muted">Qualified adapter profile</p>
-                <p>
-                  {profile.adapter}{" "}
-                  <span className="mono">{profile.version}</span>
-                </p>
-                <p className="text-muted">
-                  Declared capture boundaries {profile.observations.join(", ")}
-                </p>
-              </div>
             )}
             {recent.isPending && (
               <Loading>Checking for captured evidence…</Loading>
@@ -151,6 +147,7 @@ memory = sdk.instrument(memory)`}</code>
         </section>
         <section
           className="surface setup-section"
+          id="rules"
           aria-labelledby="rules-title"
         >
           <div className="section-head">

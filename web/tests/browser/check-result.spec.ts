@@ -17,6 +17,7 @@ const through = "9007199254740993";
 
 test("opens a stored check and follows the exact observed task result", async ({
   page,
+  context,
 }) => {
   const subject = eventFixture.parse(
     observations.events.find((event) => event.payload.kind === "task_result"),
@@ -40,20 +41,31 @@ test("opens a stored check and follows the exact observed task result", async ({
         })
       : route.fulfill({ status: 403 }),
   );
+  await page.route(`**/v1/specifications/${ruleId}/1`, (route) =>
+    route.fulfill({
+      json: {
+        declaration:
+          "rule expected_task_outcome { on TaskResult as event; require event.payload.outcome == TaskOutcome.Completed; }",
+        criteria: [],
+      },
+    }),
+  );
 
-  await page.goto(url());
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto(url("check", checkId));
   await signIn(page);
-  await page.getByText("Open known reference", { exact: true }).click();
-  await page.getByLabel("Reference type").selectOption("check");
-  await expect(page.getByLabel("Source", { exact: true })).toHaveCount(0);
-  await page.getByLabel("Reference ID").fill(checkId);
-  await page.getByRole("button", { name: "Open reference" }).click();
 
   const detail = inspector(page);
   await expect(detail.getByRole("heading", { name: "Violated" })).toBeVisible();
-  await expect(detail.getByText("expected_task_outcome")).toBeVisible();
-  await expect(detail.getByText(through)).toBeVisible();
-  await expect(detail.getByText("Violated", { exact: true })).toHaveCount(2);
+  await expect(detail.getByText(/require event.payload.outcome/)).toBeVisible();
+  await expect(detail.getByText(through)).toBeHidden();
+  await detail.getByRole("button", { name: "Copy evidence link" }).click();
+  await expect(detail.getByRole("status")).toHaveText("Link copied.");
+  const copied = new URL(
+    await page.evaluate(() => navigator.clipboard.readText()),
+  );
+  expect(copied.searchParams.get("id")).toBe(checkId);
+  expect(copied.searchParams.get("kind")).toBe("check");
   const openSubject = detail.getByRole("link", {
     name: "Open observed event",
   });
@@ -68,6 +80,9 @@ test("opens a stored check and follows the exact observed task result", async ({
   await expect(
     detail.getByRole("heading", { name: "Task result recorded" }),
   ).toBeVisible();
+  await expect(
+    detail.getByRole("button", { name: "Check this task result" }),
+  ).toHaveCount(0);
   const checkedRun = detail.getByRole("link", {
     name: "Open run at saved position",
   });
@@ -86,7 +101,12 @@ test("opens a stored check and follows the exact observed task result", async ({
   await expect(detail.getByRole("alert")).toHaveText(
     "This evidence is outside your access.",
   );
-  await expect(detail.getByText("expected_task_outcome")).toHaveCount(0);
+  await expect(detail.getByText(/require event.payload.outcome/)).toHaveCount(
+    0,
+  );
+  await expect(
+    detail.getByRole("button", { name: "Copy evidence link" }),
+  ).toHaveCount(0);
 });
 
 test("reads a persisted check through the authorized browser session", async ({
@@ -109,7 +129,7 @@ test("reads a persisted check through the authorized browser session", async ({
   await expect(
     detail.getByRole("heading", { name: "Satisfied" }),
   ).toBeVisible();
-  await expect(detail.getByText("finishes", { exact: true })).toBeVisible();
+  await expect(detail.getByText("Finishes", { exact: true })).toBeVisible();
   await detail.getByRole("link", { name: "Open observed event" }).click();
   await expect(
     detail.getByRole("heading", { name: "Task result recorded" }),
@@ -156,12 +176,10 @@ test("runs an approved reference from an observed task", async ({ page }) => {
   await page.goto(url("event", event, execution));
   await signIn(page, approver);
   await inspector(page)
-    .getByRole("button", { name: "Run check", exact: true })
+    .getByRole("button", { name: "Check this task result" })
     .click();
-  const sheet = page.getByRole("dialog", { name: "Run check" });
-  await sheet
-    .getByLabel("Rule")
-    .selectOption({ label: "task_behavior · revision 1" });
+  const sheet = page.getByRole("dialog", { name: "Check this task result" });
+  await sheet.getByLabel("Rule").selectOption({ label: "Task behavior" });
   await sheet
     .getByLabel("Reference", { exact: true })
     .fill("First line.\nSecond line.");
@@ -175,11 +193,9 @@ test("runs an approved reference from an observed task", async ({ page }) => {
   await expect(sheet.getByText("Another fact.", { exact: true })).toBeVisible();
   await sheet.getByRole("button", { name: "Close Run check" }).click();
   await inspector(page)
-    .getByRole("button", { name: "Run check", exact: true })
+    .getByRole("button", { name: "Check this task result" })
     .click();
-  await sheet
-    .getByLabel("Rule")
-    .selectOption({ label: "task_behavior · revision 1" });
+  await sheet.getByLabel("Rule").selectOption({ label: "Task behavior" });
   await expect(
     sheet.getByText("Approved reference", { exact: true }),
   ).toBeVisible();
@@ -200,8 +216,8 @@ test("checks an approved state snapshot", async ({ page }) => {
   await expect(
     detail.getByRole("link", { name: "Open task entry" }),
   ).toBeVisible();
-  await detail.getByRole("button", { name: "Run check", exact: true }).click();
-  const sheet = page.getByRole("dialog", { name: "Run check" });
+  await detail.getByRole("button", { name: "Check this snapshot" }).click();
+  const sheet = page.getByRole("dialog", { name: "Check this snapshot" });
   await expect(
     sheet.getByRole("link", { name: "Open check result" }),
   ).toBeVisible();

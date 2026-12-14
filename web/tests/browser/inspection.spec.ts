@@ -196,7 +196,8 @@ test("traces ordered duplicate recall and submitted context to the exact version
   await expect(
     coverage.getByText("Capture completeness unverified"),
   ).toHaveCount(2);
-  await detail.getByText("Evidence reference", { exact: true }).click();
+  await expect(detail.getByText(execution, { exact: true })).toBeHidden();
+  await detail.getByText("Technical reference", { exact: true }).click();
   await expect(detail.getByText(execution, { exact: true })).toBeVisible();
   const recalled = detail.getByRole("region", { name: "Native recall" });
   await expect(recalled.getByText("2 returned")).toHaveCount(2);
@@ -301,11 +302,7 @@ test("keeps a run fixed across reload and opens other evidence at the latest pos
   await page.goBack();
   await expect(latest).toBeVisible();
   const sibling = runFixture.parse(taskStartObservations.events[1]);
-  await page.getByText("Open known reference", { exact: true }).click();
-  await page.getByLabel("Reference type").selectOption("run");
-  await page.getByLabel("Source", { exact: true }).fill(execution);
-  await page.getByLabel("Reference ID").fill(sibling.run_id);
-  await page.getByRole("button", { name: "Open reference" }).click();
+  await page.goto(url("run", sibling.run_id, execution));
   await expect(
     detail.getByText("The task outcome was not observed."),
   ).toBeVisible();
@@ -406,6 +403,7 @@ test("traces an authenticated caller to the original task start", async ({
   await expect(
     detail.getByRole("heading", { name: "Task started" }),
   ).toBeVisible();
+  await detail.getByText("Task caller", { exact: true }).click();
   await expect(detail.getByText("fixture-user", { exact: true })).toBeVisible();
   await expect(detail.getByText("local-entry", { exact: true })).toBeVisible();
   await expect(

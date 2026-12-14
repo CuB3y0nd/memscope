@@ -16,7 +16,7 @@ test("finds literal text without putting it in a URL and shows live setup state"
   await page.goto(credentials().baseUrl);
   await signIn(page);
   await expect(page.getByRole("link", { name: "Workspace" })).toBeVisible();
-  const lookup = page.getByRole("region", { name: "Evidence lookup" });
+  const lookup = page.getByRole("region", { name: "Memory search" });
   await lookup.getByLabel("Search recorded memory").fill(" WEST ");
   const [read] = await Promise.all([
     page.waitForRequest((request) =>
@@ -92,7 +92,7 @@ test("shows only authorized rules and clears stale status on denial", async ({
   await page.goto(credentials().baseUrl);
   await signIn(page);
   await expect(
-    page.getByText("No visible findings in this scope."),
+    page.getByText("No confirmed problems in this scope."),
   ).toBeVisible();
   await expect(page.getByText(/registered rule coverage/)).toHaveCount(0);
   await page.getByRole("link", { name: "Setup" }).click();

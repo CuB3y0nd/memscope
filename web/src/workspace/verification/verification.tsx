@@ -1,6 +1,5 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ClipboardCheck } from "lucide-react";
 import { readJournal } from "../../journal/client";
 import { findingExperiments } from "../../journal/evidence/experiment";
 import { Loading, ReadError, Unknown } from "../../ui/status";
@@ -23,14 +22,20 @@ export function Verification({ finding }: { finding: string | undefined }) {
 
   return (
     <section
-      className="surface min-w-0 space-y-4 p-4 sm:p-6"
+      className="surface investigation-panel"
       aria-label="Experiment verification"
     >
-      <div className="flex items-center gap-3">
-        <span className="section-icon size-10">
-          <ClipboardCheck aria-hidden="true" size={21} />
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-semibold">Repair verification</h2>
+        {finding !== undefined && (
+          <Link
+            className="evidence-link"
+            to="/workspace"
+            search={{ view: "evidence", finding }}
+          >
+            See the finding evidence
+          </Link>
+        )}
       </div>
       {finding === undefined && (
         <Unknown>
@@ -42,7 +47,7 @@ export function Verification({ finding }: { finding: string | undefined }) {
       )}
       {result.isError && <ReadError error={result.error} />}
       {result.isSuccess && result.data.experiments.length === 0 && (
-        <Unknown>No approved comparisons for this Finding revision.</Unknown>
+        <Unknown>No comparison has been published for this finding.</Unknown>
       )}
       {result.isSuccess &&
         result.data.experiments.map((report) => (
@@ -53,20 +58,6 @@ export function Verification({ finding }: { finding: string | undefined }) {
           Showing the eight most recent approved comparisons.
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
-        {finding !== undefined && (
-          <Link
-            className="button"
-            to="/workspace"
-            search={{ view: "overview", finding }}
-          >
-            Open Finding evidence
-          </Link>
-        )}
-        <Link className="button" to="/setup">
-          View runtime status
-        </Link>
-      </div>
     </section>
   );
 }
