@@ -5,6 +5,7 @@ use memscope_protocol::{
     ExperimentReport, FindingExperiments, RuleInputDataRef, VerificationOutcome,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use sqlx::{PgConnection, Postgres, Transaction, postgres::PgPoolOptions, types::Json};
 use uuid::Uuid;
 
@@ -13,7 +14,7 @@ use super::{
     ExperimentAdministration, ExperimentAdmission, ExperimentError, ExperimentPlan,
     ExperimentScope, evidence, journal_scope, same_scope, verification,
 };
-use crate::checks::approved_reference;
+use crate::checks::{approved_reference, correlated_start};
 use crate::{Error, Journal};
 
 /// Bound the comparison history returned with one Finding revision.
@@ -81,6 +82,7 @@ impl ExperimentAdministration {
                 ));
             }
         };
+        verify_origin_workload(&mut tx, &result, &subject_kind, &plan).await?;
         let same_rule: bool = sqlx::query_scalar(
             "SELECT EXISTS (
                  SELECT 1 FROM rule_bindings WHERE rule_id = $1 AND revision::text = $2
@@ -199,10 +201,11 @@ impl ExperimentAdministration {
             .await?;
         let mut tx = pool.begin().await?;
         let version = decimal_revision(revision).ok_or(ExperimentError::NotFound)?;
-        let (origin_id, original, _, _) = current_finding(&mut tx, finding_id, version).await?;
+        let (origin_id, original, kind, _) = current_finding(&mut tx, finding_id, version).await?;
         if origin_id != *journal_id || original.check_id != *check_id {
             return Err(ExperimentError::NotFound);
         }
+        verify_origin_workload(&mut tx, &original, &kind, &report.admission.plan).await?;
         sqlx::query(
             "INSERT INTO finding_experiments (experiment_id, finding_revision, report, approved_by)
              VALUES ($1, $2, $3, current_user) ON CONFLICT (experiment_id) DO NOTHING",
@@ -337,6 +340,82 @@ fn decimal_revision(raw: &str) -> Option<i64> {
     raw.parse::<i64>()
         .ok()
         .filter(|value| *value > 0 && value.to_string() == raw)
+}
+
+/// Bind the real origin task and its native scope at the Finding's knowledge cut.
+/// Rule text alone does not identify which task, history or state was observed.
+async fn verify_origin_workload(
+    tx: &mut PgConnection,
+    result: &CheckResult,
+    kind: &str,
+    plan: &ExperimentPlan,
+) -> Result<(), ExperimentError> {
+    let actual = if kind == "state_observed" {
+        sqlx::query_scalar::<_, Json<Map<String, Value>>>(
+            "SELECT CASE WHEN (entry.observation #>> '{payload,input,text}') IS JSON OBJECT WITH UNIQUE KEYS
+                         THEN (entry.observation #>> '{payload,input,text}')::jsonb END
+             FROM journal_events anchor
+             JOIN journal_events entry
+               ON entry.source_id = anchor.observation #>> '{payload,snapshot,through_event,source_id}'
+              AND entry.event_id = anchor.observation #>> '{payload,snapshot,through_event,event_id}'
+             JOIN journal_sources source ON source.source_id = entry.source_id
+             WHERE anchor.source_id = $1 AND anchor.event_id = $2 AND anchor.position <= $3
+               AND anchor.observation #>> '{payload,kind}' = 'state_observed'
+               AND anchor.observation #>> '{payload,snapshot,native_scope}' = $4
+               AND jsonb_typeof(anchor.observation #> '{payload,members}') = 'array'
+               AND entry.position < anchor.position
+               AND entry.position::text = anchor.observation #>> '{payload,snapshot,through}'
+               AND source.kind = 'execution' AND entry.observation #>> '{payload,kind}' = 'task_started'
+               AND entry.observation #>> '{payload,input,status}' = 'available'
+               AND (entry.observation #>> '{payload,input,text}') IS JSON OBJECT WITH UNIQUE KEYS",
+        )
+        .bind(&result.subject.source_id)
+        .bind(&result.subject.event_id)
+        .bind(result.through.get())
+        .bind(&plan.control.native_scope)
+        .fetch_optional(&mut *tx)
+        .await?
+        .map(|input| input.0)
+    } else {
+        let Some(entry) =
+            correlated_start(tx, &result.subject, 0, result.through.get(), false).await?
+        else {
+            return Err(ExperimentError::Invalid(
+                "the Finding lacks a verified original task",
+            ));
+        };
+        let scope_matches: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                 SELECT 1 FROM journal_events anchor
+                 JOIN journal_sources source USING (source_id)
+                 WHERE source.kind = 'backend'
+                   AND anchor.observation #>> '{payload,kind}' = 'state_observed'
+                   AND anchor.observation #>> '{payload,snapshot,native_scope}' = $1
+                   AND jsonb_typeof(anchor.observation #> '{payload,members}') = 'array'
+                   AND anchor.observation #>> '{payload,snapshot,through_event,source_id}' = $2
+                   AND anchor.observation #>> '{payload,snapshot,through_event,event_id}' = $3
+                   AND anchor.observation #>> '{payload,snapshot,through}' = $4
+                   AND anchor.position > $5 AND anchor.position <= $6
+             )",
+        )
+        .bind(&plan.control.native_scope)
+        .bind(&result.subject.source_id)
+        .bind(&entry.event_id)
+        .bind(entry.position.to_string())
+        .bind(entry.position)
+        .bind(result.through.get())
+        .fetch_one(&mut *tx)
+        .await?;
+        scope_matches.then_some(entry.input.0)
+    };
+    if actual.as_ref().is_none_or(|input| {
+        evidence::task_content(input) != evidence::task_content(&plan.control.task)
+    }) {
+        return Err(ExperimentError::Invalid(
+            "the comparison does not match the Finding's original task and native scope",
+        ));
+    }
+    Ok(())
 }
 
 /// Project only checked, still authorized evidence in the exact admitted arm.

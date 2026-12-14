@@ -240,7 +240,10 @@ Finding. Use distinct Journals for the original Finding, control and treatment.
 Each arm uses public rules and independently approved external excerpts. Use
 `memscope spec freeze-comparison-reference FILE` in each arm to approve its
 ordered reference before execution. The Finding's rule and independent facts
-must match the comparison slot for its subject type.
+must match the comparison slot for its subject type. The origin also needs a
+qualified snapshot in the same native scope and its actual task entry. Core
+checks that entry at the Finding's immutable evidence cut against the full
+approved task, apart from the attempt's newly reserved request ID.
 
 Use the local owner connections in `DATABASE_URL` for control,
 `MEMSCOPE_TREATMENT_DATABASE_URL` for treatment, and

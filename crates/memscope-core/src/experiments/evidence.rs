@@ -114,7 +114,8 @@ fn validate_task_pair(
     Ok(())
 }
 
-fn task_content(task: &Map<String, Value>) -> BTreeMap<&str, &Value> {
+/// Compare the ordinary input independently of an attempt's reserved request ID.
+pub(super) fn task_content(task: &Map<String, Value>) -> BTreeMap<&str, &Value> {
     task.iter()
         .map(|(key, value)| (key.as_str(), value))
         .filter(|(key, _)| *key != "request_id")

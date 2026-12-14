@@ -1,5 +1,6 @@
 """Verify actual comparison admission, arm binding, and Finding-scoped reads."""
 
+import copy
 import json
 import os
 import subprocess
@@ -13,9 +14,11 @@ from unittest.mock import patch
 from fixtures.selected_checks import spec, spec_json
 from transport.http import (
     EXECUTION_SOURCE,
+    EXECUTION_TOKEN,
     READ_TOKEN,
     WireObject,
     request,
+    submit,
 )
 
 from cases.queries.checks import identity, run_body
@@ -25,13 +28,16 @@ from cases.queries.snapshot_checks import (
     approve,
     register,
     register_check,
-    task_entry,
     verify_check,
 )
 
 _BEHAVIOR = RULE.with_name("task-behavior.mspec")
 _STALE = "Current office: South."
 _CURRENT = "Current office: North. The former office was South."
+_TASK_INPUT = {
+    "history_id": "office-history",
+    "question": "Where is the office?",
+}
 
 
 @dataclass(frozen=True)
@@ -125,10 +131,7 @@ def stage_arm(
         {
             "checkpoint_sha256": sha256(checkpoint.read_bytes()).hexdigest(),
             "native_scope": "state-evaluation-control",
-            "task": {
-                "request_id": identity(),
-                "input": {"question": "Where is the office?"},
-            },
+            "task": {"request_id": identity(), **_TASK_INPUT},
             **rules,
             "regression": None,
         },
@@ -260,7 +263,26 @@ def main() -> None:
     with TemporaryDirectory() as temporary:
         directory = Path(temporary)
         rule = approve()
-        entry = task_entry()
+        entries: list[WireObject] = submit(
+            [
+                {
+                    "event_id": identity(),
+                    "run_id": identity(),
+                    "session_id": identity(),
+                    "payload": {
+                        "kind": "task_started",
+                        "input": {
+                            "status": "available",
+                            "text": json.dumps(
+                                {"request_id": identity(), **_TASK_INPUT}
+                            ),
+                        },
+                    },
+                }
+            ],
+            EXECUTION_TOKEN,
+        )
+        (entry,) = entries
         subject = register(
             directory,
             {
@@ -345,6 +367,23 @@ def main() -> None:
             command("admit", "-", data=held)
             command("publish", held["id"], error="unavailable")
             command("admit-for-finding", *args, data=held, error="not approved")
+            for field, value in (
+                ("task", "A different history"),
+                ("native_scope", "another-scope"),
+            ):
+                unrelated = copy.deepcopy(plan)
+                unrelated["id"] = identity()
+                for arm in ("control", "treatment"):
+                    if field == "task":
+                        unrelated[arm]["task"]["history_id"] = value
+                    else:
+                        unrelated[arm]["native_scope"] = value
+                command(
+                    "admit-for-finding",
+                    *args,
+                    data=unrelated,
+                    error="original task and native scope",
+                )
             command("admit-for-finding", *args, data=plan)
             command("publish", plan["id"], error="no verified arm")
             command(
