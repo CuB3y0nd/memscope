@@ -15,6 +15,11 @@ TERMINATION_RULE = """rule completes {
     require event.payload.outcome == TaskOutcome.Completed;
 }
 """
+HELD_TERMINATION_RULE = """rule failure_expected {
+    on TaskResult as event;
+    require event.payload.outcome == TaskOutcome.Failed;
+}
+"""
 
 
 @dataclass(frozen=True)
@@ -66,7 +71,19 @@ def persist_termination_checks(
             "The preflight control must reach successful task termination.",
         )
         rule = spec(*approval)
-        held_rule = spec(*approval, "--private")
+        held_source = Path(directory, "held.mspec")
+        held_source.write_text(HELD_TERMINATION_RULE, encoding="utf-8")
+        held_rule = spec(
+            "approve",
+            str(held_source),
+            "--rule",
+            "failure_expected",
+            "--source",
+            EXECUTION_SOURCE,
+            "--basis",
+            "Owner-only control expecting failure for the selected task.",
+            "--private",
+        )
 
     def evaluate(rule_ref: WireObject, event_id: str) -> WireObject:
         registration = spec_json(
@@ -91,7 +108,7 @@ def persist_termination_checks(
 
     approved = evaluate(rule, event_ids[0])
     sibling = evaluate(rule, event_ids[1])
-    held = evaluate(held_rule, event_ids[1])
+    held = evaluate(held_rule, event_ids[0])
     assert approved["outcome"] == "satisfied"
     assert sibling["outcome"] == "violated"
     assert held["outcome"] == "violated"
