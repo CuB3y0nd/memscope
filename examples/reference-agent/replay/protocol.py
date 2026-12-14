@@ -82,7 +82,7 @@ def serve(
         request_id = None
         try:
             frame = _frame(line)
-            request_id = _request_id(frame)
+            request_id = read_request_id(frame)
             if request_id in seen:
                 raise RequestError(
                     "Request ID was already used in this process"
@@ -164,7 +164,7 @@ def _constant(_text: str) -> object:
     raise RequestError("Nonfinite JSON value")
 
 
-def _request_id(frame: dict[str, object]) -> str:
+def read_request_id(frame: dict[str, object]) -> str:
     """Read the bounded opaque value echoed to this attempt's caller."""
     value = frame.get("request_id")
     if not isinstance(value, str) or not _ID.fullmatch(value):
