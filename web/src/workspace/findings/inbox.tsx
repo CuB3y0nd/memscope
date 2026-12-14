@@ -29,7 +29,7 @@ export function FindingInbox({
       {available &&
         inbox.isSuccess &&
         (inbox.data.findings.length === 0 ? (
-          <p className="text-muted">No confirmed problems yet.</p>
+          <p className="text-muted">No visible findings in this scope.</p>
         ) : (
           <>
             <ul className="divide-y divide-rule">
