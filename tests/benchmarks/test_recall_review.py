@@ -31,6 +31,46 @@ def test_verified_slot_carries_the_required_version() -> None:
     assert result["submitted_recall_position"] == 0
 
 
+@pytest.mark.parametrize(
+    "request_capture",
+    [
+        {"status": "not_captured"},
+        {"status": "truncated", "text": "partial request"},
+        {"status": "available", "text": "different request"},
+    ],
+)
+def test_preserves_the_verified_slot_when_full_request_is_unverified(
+    request_capture: dict[str, object],
+) -> None:
+    """An observed fragment survives without claiming absence from the request."""
+    trace, journal, source_fact = _replay()
+    context = record(items(record(journal["run"])["contexts"])[0])
+    context["request"] = request_capture
+    if request_capture["status"] != "available":
+        _payload(_entry(journal, "context_use"))["request"] = request_capture
+
+    result = review_recall(trace, journal, source_fact, candidates=(0, 1))
+
+    assert result["finding"] == "inconclusive"
+    assert result["submitted_recall_position"] == 0
+
+
+def test_complete_attached_request_supports_the_review() -> None:
+    """The exact observed event can own the request outside its inline field."""
+    trace, journal, source_fact = _replay()
+    event = _entry(journal, "context_use")
+    payload = _payload(event)
+    event["content_evidence"] = {"model_request": payload["request"]}
+    payload["request"] = {"status": "not_captured"}
+    context = record(items(record(journal["run"])["contexts"])[0])
+    context["request"] = payload["request"]
+
+    result = review_recall(trace, journal, source_fact, candidates=(0, 1))
+
+    assert result["finding"] == "not_submitted"
+    assert result["submitted_recall_position"] == 0
+
+
 def test_verifies_the_submitted_slot_even_when_extraction_is_unresolved() -> (
     None
 ):
@@ -389,6 +429,10 @@ def _replay() -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
         recall_versions=["version-0", "version-1"],
     )
     slot = {"source_id": "backend", "event_id": "recall", "position": 0}
+    request = {
+        "status": "available",
+        "text": json.dumps({"messages": [{"role": "user", "content": first}]}),
+    }
     context = _event(
         "execution",
         "context",
@@ -396,6 +440,7 @@ def _replay() -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
         {
             "kind": "context_use",
             "invocation_id": "invocation",
+            "request": request,
             "memories": [
                 {
                     "injected": {"status": "available", "text": first},
@@ -425,6 +470,7 @@ def _replay() -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
                 {
                     "event_id": "context",
                     "invocation_id": "invocation",
+                    "request": request,
                     "memories": [
                         {
                             "injected": {"status": "available", "text": first},
