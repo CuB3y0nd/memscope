@@ -107,6 +107,20 @@ def test_capture_gap_keeps_omission_inconclusive() -> None:
     assert result["finding"] == "inconclusive"
 
 
+@pytest.mark.parametrize("response", ['{"memory": [', '{"results": []}'])
+def test_invalid_extraction_cannot_establish_omission(response: str) -> None:
+    """Invalid output cannot establish the semantic absence of a source fact."""
+    trace, journal, source_fact = _evidence()
+    event = record(record(items(journal["events"])[0])["observation"])
+    record(record(event["payload"])["output"])["text"] = response
+
+    result = review_extraction(trace, journal, source_fact, reviewed="omitted")
+
+    assert result["schema_valid"] is False
+    assert result["finding"] == "inconclusive"
+    assert "no validated candidate list" in result["reason"]
+
+
 @pytest.mark.parametrize(
     "operation, session, stored",
     [

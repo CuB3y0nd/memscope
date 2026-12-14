@@ -73,6 +73,12 @@ def _assess(
             "Review the original fact and captured texts.",
             {},
         )
+    if candidates is None:
+        return (
+            "inconclusive",
+            "The response has no validated candidate list.",
+            {},
+        )
     if reviewed == "omitted":
         if not delivery_confirmed:
             return (
@@ -83,12 +89,6 @@ def _assess(
         return (
             "extraction_omission",
             "The reviewed fact is absent from the complete extraction response.",
-            {},
-        )
-    if candidates is None:
-        return (
-            "inconclusive",
-            "The response has no validated candidate list.",
             {},
         )
     if not reviewed or len(set(reviewed)) != len(reviewed):

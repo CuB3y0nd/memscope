@@ -35,8 +35,28 @@ def _events(
         if source == backend and kind == "retrieval":
             recalls.append(row)
         if source == execution and kind == "context_use":
-            contexts.append(event)
+            contexts.append(row)
     return gap, recalls, contexts
+
+
+def _has_complete_request(
+    context: dict[str, object], event_row: dict[str, object]
+) -> bool:
+    """Check the actual request's inline or same-event attachment capture."""
+    payload = record(record(event_row["observation"])["payload"])
+    request = payload.get("request")
+    if not isinstance(request, dict) or request != context.get("request"):
+        return False
+    if request.get("status") == "not_captured":
+        request = record(event_row.get("content_evidence", {})).get(
+            "model_request"
+        )
+    return (
+        isinstance(request, dict)
+        and request.get("status") == "available"
+        and isinstance(body := request.get("text"), str)
+        and bool(body.strip())
+    )
 
 
 def _submitted_position(
@@ -132,8 +152,10 @@ def review_recall(
     even when extraction review cannot identify the candidate versions. It
     applies to a direct reference replay with one native retrieval and one
     submitted memory fragment. Report delivery gaps with any verified slot
-    and leave the run-level finding inconclusive. Pre-task eligibility
-    requires separate evidence.
+    and leave the run-level finding inconclusive. An absence claim also
+    requires a complete captured request. The review follows exact memory
+    versions and does not establish task necessity or general context
+    sufficiency. Pre-task eligibility requires separate evidence.
 
     Raises:
         KeyError: A required field is missing from the export or source fact.
@@ -197,7 +219,10 @@ def review_recall(
     )
     submitted = (
         _submitted_position(
-            trace.get("model_requests"), context, contexts[0], recall
+            trace.get("model_requests"),
+            context,
+            record(contexts[0]["observation"]),
+            recall,
         )
         if context is not None and len(contexts) == 1
         else None
@@ -255,6 +280,11 @@ def review_recall(
         }
     if all(submitted in slots for slots in positions.values()):
         return {**output, "finding": "submitted"}
+    if context is None or not _has_complete_request(context, contexts[0]):
+        return {
+            **output,
+            "reason": "The complete recorded model request is unverified.",
+        }
     return {**output, "finding": "not_submitted"}
 
 

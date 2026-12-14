@@ -35,7 +35,7 @@ RULE = (
 REFERENCE = ["The current office is North. The former office was South."]
 
 
-def approve() -> WireObject:
+def approve(*, private: bool = False) -> WireObject:
     """Approve the fixed rule independently of the observed native records."""
     return spec(
         "approve",
@@ -47,6 +47,7 @@ def approve() -> WireObject:
         "--basis",
         "Verify the declared current state against the independent reference.",
         "--allow-attestation",
+        *(("--private",) if private else ()),
     )
 
 

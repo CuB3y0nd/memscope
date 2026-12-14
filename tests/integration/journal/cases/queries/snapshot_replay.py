@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
-from fixtures.selected_checks import spec
+from fixtures.selected_checks import spec, spec_json
 from fixtures.snapshots import import_snapshot
 from httpx import ReadTimeout
 from journal_evidence import journal_reader, save_journal
@@ -45,9 +45,9 @@ from benchmarks.evaluators.journal import save_private
 from benchmarks.evaluators.review import persist_review
 from benchmarks.inputs.json_fields import items, record
 from benchmarks.inputs.prepared import read_workload
-from cases.queries.checks import identity
+from cases.queries.checks import identity, run_body
 from cases.queries.comparison import Comparison, verify_models
-from cases.queries.snapshot_checks import approve, register_check
+from cases.queries.snapshot_checks import approve
 
 
 def task_entry(run: WireObject) -> WireObject:
@@ -131,7 +131,18 @@ def main() -> None:
     with TemporaryDirectory() as scratch:
         directory = Path(scratch)
         bundle = directory / "baseline"
-        rule = approve()
+        rule = approve(private=True)
+        independent_input = spec_json(
+            "freeze-reference",
+            {
+                "rule": rule,
+                "texts": reference,
+                "source": {
+                    "kind": "Attestation",
+                    "note": "Private reference frozen before the workload.",
+                },
+            },
+        )
         comparison = (
             Comparison.read(
                 args.comparison,
@@ -288,14 +299,19 @@ def main() -> None:
                 },
             },
         )
-        registration = register_check(
-            rule,
-            {"source_id": SOURCE_ID, "event_id": receipt["event_id"]},
-            reference,
+        registration = spec_json(
+            "run",
+            run_body(
+                rule,
+                {"source_id": SOURCE_ID, "event_id": receipt["event_id"]},
+                reference={"kind": "Reuse", "data": independent_input},
+                confirm_applicability=True,
+            ),
         )
         pending = spec("pending", "--job-id", registration["job_id"])
         (predicate,) = pending["requests"]
         assert predicate["kind"] == "satisfies"
+        assert pending["data"] == independent_input
         assert (
             predicate["actual"] == list(records.values())
             and predicate["evidence"] == reference
@@ -373,6 +389,11 @@ def main() -> None:
                 args.review,
                 sys.stdin.buffer,
             )
+            reviewed = record(
+                json.loads(args.review.read_text(encoding="utf-8"))
+            )
+            check_id = record(reviewed["result"])["check_id"]
+            request(f"checks/{check_id}", 404, token=READ_TOKEN)
             print(
                 "The reviewed result was stored and read back from the Journal.",
                 flush=True,
