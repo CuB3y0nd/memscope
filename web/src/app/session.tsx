@@ -58,8 +58,9 @@ export function WorkbenchSession({ children }: { children: ReactNode }) {
   const activeId = access.state === "active" ? access.session.id : null;
   const endSession = useCallback(
     (message?: string) => {
-      if (router.state.location.pathname === "/workspace") {
-        void router.navigate({ to: "/workspace", search: {}, replace: true });
+      const { pathname } = router.state.location;
+      if (pathname === "/workspace" || pathname === "/rules") {
+        void router.navigate({ to: pathname, search: {}, replace: true });
       }
       setAccess((current) =>
         current.state === "active" && current.session.id === activeId

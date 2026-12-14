@@ -16,6 +16,12 @@ export function CheckDetail({ check }: { check: CheckResult }) {
   return (
     <section className="detail-stack">
       <h3>{verdicts[check.outcome]}</h3>
+      <p className="text-muted">
+        Checked{" "}
+        <time dateTime={check.checked_at}>
+          {new Date(check.checked_at).toLocaleString()}
+        </time>
+      </p>
       <div className="detail-stack">
         <h4>{ruleLabel(check.rule_name)}</h4>
         <ApprovedRule rule={check.rule} />
@@ -59,33 +65,6 @@ export function CheckDetail({ check }: { check: CheckResult }) {
           </ol>
         </details>
       )}
-      <details className="content-field">
-        <summary>Check history</summary>
-        <dl className="details">
-          <div>
-            <dt>Rule revision</dt>
-            <dd>{check.rule.revision}</dd>
-          </div>
-          {check.input && (
-            <div>
-              <dt>Reference revision</dt>
-              <dd>{check.input.revision}</dd>
-            </div>
-          )}
-          <div>
-            <dt>Journal position</dt>
-            <dd>{check.through}</dd>
-          </div>
-          <div>
-            <dt>Checked at</dt>
-            <dd>
-              <time dateTime={check.checked_at}>
-                {new Date(check.checked_at).toLocaleString()}
-              </time>
-            </dd>
-          </div>
-        </dl>
-      </details>
     </section>
   );
 }

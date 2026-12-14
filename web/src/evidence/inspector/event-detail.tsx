@@ -9,6 +9,7 @@ import { eventTitle } from "../event-title";
 import { CapturedValue, ContentFields, RecordedText } from "./content";
 import { EvidenceLink } from "../links";
 import { SnapshotRecords } from "../snapshot-records";
+import { TaskInput } from "./task-input";
 
 function VersionLinks({
   versions,
@@ -48,15 +49,7 @@ export function EventDetail({
 }) {
   const {
     source_id: source,
-    observation: {
-      payload,
-      event_id: id,
-      run_id,
-      authentication,
-      producer_id,
-      producer_epoch,
-      sequence,
-    },
+    observation: { payload, event_id: id, run_id, authentication },
   } = event;
   const isTool = payload.kind === "operation" && payload.name === "tool";
 
@@ -228,12 +221,11 @@ export function EventDetail({
         </section>
       )}
       {payload.kind === "task_started" && (
-        <section>
-          <h4>Task input</h4>
-          <CapturedValue value={payload.input} />
-          <details className="content-field">
-            <summary>Task caller</summary>
-            {authentication ? (
+        <section className="detail-stack">
+          <TaskInput value={payload.input} />
+          {authentication && (
+            <details className="content-field">
+              <summary>Task caller</summary>
               <dl className="details">
                 <div>
                   <dt>Issuer</dt>
@@ -248,10 +240,8 @@ export function EventDetail({
                   <dd>{authentication.method}</dd>
                 </div>
               </dl>
-            ) : (
-              <Unknown>Task caller authentication was not observed.</Unknown>
-            )}
-          </details>
+            </details>
+          )}
         </section>
       )}
       {payload.kind === "context_use" && (
@@ -286,40 +276,6 @@ export function EventDetail({
       {!isTool && (
         <ContentFields source={source} event={id} fields={event.contents} />
       )}
-      <details className="content-field">
-        <summary>Recording details</summary>
-        <dl className="details">
-          <div>
-            <dt>Journal position</dt>
-            <dd>{event.position}</dd>
-          </div>
-          {sequence != null && (
-            <div>
-              <dt>Capture sequence</dt>
-              <dd>{sequence}</dd>
-            </div>
-          )}
-          {producer_id && (
-            <div>
-              <dt>Producer</dt>
-              <dd>{producer_id}</dd>
-            </div>
-          )}
-          {producer_epoch && (
-            <div>
-              <dt>Epoch</dt>
-              <dd>{producer_epoch}</dd>
-            </div>
-          )}
-          {(payload.kind === "mutation" || payload.kind === "state_observed") &&
-            payload.native_id && (
-              <div>
-                <dt>Backend record ID</dt>
-                <dd>{payload.native_id}</dd>
-              </div>
-            )}
-        </dl>
-      </details>
       <div className="flex flex-wrap gap-3">
         {event.observed_version_id && (
           <EvidenceLink reference={capturedMemory(event.observed_version_id)}>

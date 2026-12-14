@@ -61,7 +61,7 @@ The reference deployment supplies the Mem0 profile automatically. The reference 
 
 The browser submits the Journal read token to `POST /v1/session` on the server's own origin. The response sets a host-only, HttpOnly, SameSite=Strict cookie at `/v1`. JavaScript keeps an opaque cache identifier and the CSRF token in memory. `GET /v1/session` restores those values on refresh. One session lasts up to 12 hours and restarting the process expires its sessions. `DELETE /v1/session` requires the matching Origin and `X-CSRF-Token`. The cookie grants the preview observation reads. Ingest and MCP continue to require their own bearer credentials. This serving profile binds to local HTTP. A TLS deployment with Secure cookies requires separate configuration and acceptance.
 
-`GET /v1/settings` reports the workflows currently exposed by the server. Availability describes the deployment. Check the actual Journal evidence for the coverage of any source or run. `GET /v1/updates` opens an authorized browser event stream. A `changed` notice follows an accepted Journal append and may be coalesced with other notices. Reload the durable resources after a notice or reconnect. Revocation emits `session-ended` and ends the stream. No notice carries evidence, ordering, or a commitment receipt. [Workspace architecture](architecture.md#workspace-and-setup)
+`GET /v1/settings` reports the workflows currently exposed by the server. Availability describes the deployment. Check the actual Journal evidence for the coverage of any source or run. `GET /v1/updates` opens an authorized browser event stream. A `changed` notice follows an accepted Journal append and may be coalesced with other notices. Reload the durable resources after a notice or reconnect. Revocation emits `session-ended` and ends the stream. No notice carries evidence, ordering, or a commitment receipt. [Workbench architecture](architecture.md#workbench)
 
 ### Register a task authentication boundary
 
@@ -185,7 +185,7 @@ Every path in the table starts with `/v1`. Pass the read token as a bearer crede
 | `GET /findings` | Lists up to 32 independently confirmed public rule violations for the current binding and input of each subject. `truncated` indicates additional matches. |
 | `GET /findings/{id}/{revision}` | Opens one immutable Finding revision as `finding` alongside `current`, the applicability of its approved rule and input at read time. |
 | `GET /findings/{id}/{revision}/experiments` | Lists comparisons published for this exact Finding. Each check includes the approved rule, the recorded memory count or task termination, the required and observed decisions, and known gaps. |
-| `GET /specifications/{id}/{revision}` | Reads the exact public approved rule declaration and the authored criteria it resolves. An unknown or held revision returns 404. |
+| `GET /specifications/{id}/{revision}` | Reads the selected public rule and the criterion declarations it references from its frozen approved source. It also returns the resolved criterion texts for display. An unknown or held revision returns 404. |
 | `GET /sources/{source_id}/coverage` | Reads retained capture and delivery reports for an authorized source at an inclusive Journal boundary. |
 | `GET /settings` | Reports supported workflows and authorized `capture_sources` with the registered source IDs and optional qualified profile. |
 | `GET /memory-versions/{version_id}/uses` | Pages verified uses of the exact version in descending Journal order. |

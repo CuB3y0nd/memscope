@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { eventTitle } from "../../evidence/event-title";
-import { CapturedValue, RecordedText } from "../../evidence/inspector/content";
+import { RecordedText } from "../../evidence/inspector/content";
+import { TaskInput } from "../../evidence/inspector/task-input";
 import { EvidenceLink } from "../../evidence/links";
 import { SnapshotRecords } from "../../evidence/snapshot-records";
 import { readJournal } from "../../journal/client";
@@ -130,7 +131,7 @@ function ObservationSummary({ event }: { event: Event }) {
         </p>
       );
     case "task_started":
-      return <CapturedValue value={payload.input} />;
+      return <TaskInput value={payload.input} />;
     case "state_observed": {
       if (payload.members === undefined)
         return <RecordedText text={payload.text} />;

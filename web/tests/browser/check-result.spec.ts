@@ -17,7 +17,6 @@ const through = "9007199254740993";
 
 test("opens a stored check and follows the exact observed task result", async ({
   page,
-  context,
 }) => {
   const subject = eventFixture.parse(
     observations.events.find((event) => event.payload.kind === "task_result"),
@@ -51,21 +50,20 @@ test("opens a stored check and follows the exact observed task result", async ({
     }),
   );
 
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto(url("check", checkId));
   await signIn(page);
 
   const detail = inspector(page);
   await expect(detail.getByRole("heading", { name: "Violated" })).toBeVisible();
   await expect(detail.getByText(/require event.payload.outcome/)).toBeVisible();
-  await expect(detail.getByText(through)).toBeHidden();
-  await detail.getByRole("button", { name: "Copy evidence link" }).click();
-  await expect(detail.getByRole("status")).toHaveText("Link copied.");
-  const copied = new URL(
-    await page.evaluate(() => navigator.clipboard.readText()),
+  await expect(detail.getByText(through)).toHaveCount(0);
+  await expect(detail.getByText("Check history", { exact: true })).toHaveCount(
+    0,
   );
-  expect(copied.searchParams.get("id")).toBe(checkId);
-  expect(copied.searchParams.get("kind")).toBe("check");
+  await expect(
+    detail.getByRole("button", { name: "Copy evidence link" }),
+  ).toHaveCount(0);
+  expect(new URL(page.url()).searchParams.get("id")).toBe(checkId);
   const openSubject = detail.getByRole("link", {
     name: "Open observed event",
   });
@@ -149,8 +147,8 @@ test("reads a persisted check through the authorized browser session", async ({
   await expect(
     detail.getByRole("heading", { name: "Recorded run" }),
   ).toBeVisible();
-  await expect(detail.getByLabel("Run observation position")).toContainText(
-    `Fixed Journal position ${position}.`,
+  await expect(detail.getByLabel("Saved point in this run")).toContainText(
+    "Viewing this run at a saved point.",
   );
   expect(new URL(page.url()).searchParams.get("through")).toBe(position);
   await page.goBack();

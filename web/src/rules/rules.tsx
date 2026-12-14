@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { Link, useSearch } from "@tanstack/react-router";
 import type { CheckRule } from "../journal/evidence/check";
+import { captureRole } from "../journal/settings";
+import { useSettings } from "../journal/use-settings";
 import { Loading, ReadError } from "../ui/status";
 import { ruleLabel, useApprovedRules } from "./approval";
 import { ApprovedRule } from "./explanation";
@@ -12,55 +14,125 @@ const subjects = {
   context_use: "Memory sent to the model",
 };
 
-/** List approved rules and their scope. Open a rule to review it or test a recording. */
+const modes = { selected: "Selected", continuous: "Continuous" };
+
+/** Review an active approval and its exact specification on a dedicated page. */
 export function Rules() {
+  const { rule } = useSearch({ from: "/rules" });
   const approved = useApprovedRules();
+  const bindings = approved.isSuccess ? approved.data : [];
+  const selected = rule
+    ? bindings.find(
+        (binding) =>
+          binding.rule.id === rule.id &&
+          binding.rule.revision === rule.revision,
+      )
+    : bindings[0];
+
   return (
-    <div className="section-body detail-stack">
+    <main className="rules-page">
+      <h1>Rules</h1>
       {approved.isPending && <Loading>Loading approved rules…</Loading>}
       {approved.isError && <ReadError error={approved.error} />}
-      {approved.isSuccess && !approved.data.length && (
-        <p>No approved rules yet.</p>
+      {approved.isSuccess && bindings.length === 0 && (
+        <p className="mt-4 text-muted">No approved rules are available.</p>
       )}
-      {approved.isSuccess && approved.data.length > 0 && (
-        <ul className="divide-y divide-rule">
-          {approved.data.map((rule) => (
-            <li key={rule.rule.id} className="py-3">
-              <RuleItem rule={rule} />
-            </li>
-          ))}
-        </ul>
+      {bindings.length > 0 && (
+        <div className="rules-layout">
+          <nav className="surface" aria-labelledby="approved-rules">
+            <div className="section-head">
+              <h2 id="approved-rules">Approved rules</h2>
+            </div>
+            <ul className="divide-y divide-rule">
+              {bindings.map((binding) => (
+                <li key={binding.rule.id}>
+                  <Link
+                    className="rule-selector"
+                    to="/rules"
+                    search={{ rule: binding.rule }}
+                    data-selected={binding === selected}
+                    aria-current={binding === selected ? "true" : undefined}
+                  >
+                    {ruleLabel(binding.name)}
+                    <span className="block text-sm font-normal text-muted">
+                      {subjects[binding.subject_kind]} · {modes[binding.mode]}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          {selected ? (
+            <RuleDetail
+              key={`${selected.rule.id}/${selected.rule.revision}`}
+              binding={selected}
+            />
+          ) : (
+            <p className="text-muted">
+              This approval is no longer in the active list. Select an approved
+              rule to continue.
+            </p>
+          )}
+        </div>
       )}
-    </div>
+    </main>
   );
 }
 
-function RuleItem({ rule }: { rule: CheckRule }) {
-  const [open, setOpen] = useState(false);
+function RuleDetail({ binding }: { binding: CheckRule }) {
+  const { deployment } = useSettings();
+  const continuous = binding.mode === "continuous";
+
   return (
-    <details
-      onToggle={(event) => {
-        setOpen(event.currentTarget.open);
-      }}
-    >
-      <summary className="cursor-pointer font-medium">
-        {ruleLabel(rule.name)}
-      </summary>
-      <p className="ms-4 text-sm text-muted">
-        {subjects[rule.subject_kind]} ·{" "}
-        {rule.mode === "continuous" ? "Continuous" : "On demand"}
-      </p>
-      {open && (
-        <div className="detail-stack ms-4 mt-3">
-          <ApprovedRule rule={rule.rule} />
-          <p className="text-muted">
-            {rule.mode === "continuous"
-              ? "Checks matching new recordings after approval."
-              : "Checks a recording when someone selects it."}
+    <article className="surface" aria-labelledby="rule-title">
+      <div className="section-head">
+        <h2 id="rule-title">{ruleLabel(binding.name)}</h2>
+      </div>
+      <div className="section-body detail-stack">
+        <section aria-labelledby="rule-binding">
+          <h3 id="rule-binding">Binding</h3>
+          <dl className="rule-binding">
+            <div>
+              <dt>Checks</dt>
+              <dd>{subjects[binding.subject_kind]}</dd>
+            </div>
+            {deployment?.capture_sources && (
+              <div>
+                <dt>Source</dt>
+                <dd>
+                  {captureRole(binding.source_id, deployment.capture_sources)}
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt>Evaluation mode</dt>
+              <dd>
+                <p className="font-medium">{modes[binding.mode]}</p>
+                <p className="text-muted">
+                  {continuous
+                    ? "Automatically checks matching recordings received after approval."
+                    : "Checks recordings when explicitly selected."}
+                </p>
+              </dd>
+            </div>
+            {binding.parameter !== null && (
+              <div>
+                <dt>Reference</dt>
+                <dd>Requires independently approved reference material.</dd>
+              </div>
+            )}
+          </dl>
+          <p className="mb-3 text-sm text-muted">
+            Set the evaluation mode when approving a binding with{" "}
+            <code>memscope spec approve</code>.
           </p>
-          <RunCheckButton entry={{ rule }} />
-        </div>
-      )}
-    </details>
+          <RunCheckButton entry={{ rule: binding }} />
+        </section>
+        <section aria-labelledby="rule-specification">
+          <h3 id="rule-specification">Specification</h3>
+          <ApprovedRule rule={binding.rule} showSource />
+        </section>
+      </div>
+    </article>
   );
 }

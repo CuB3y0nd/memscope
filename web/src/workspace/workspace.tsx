@@ -74,9 +74,6 @@ export function Workspace() {
               ? findingTitle(detail.data.finding.subject_kind)
               : "Workspace"}
           </h1>
-          <Link className="evidence-link" to="/setup" hash="rules">
-            Manage rules
-          </Link>
         </header>
         {selected && detail.isPending && (
           <Loading>Reading the finding…</Loading>

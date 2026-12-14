@@ -22,7 +22,7 @@ flowchart LR
     SDK -->|Asynchronous Memory IR| Core["MemScope Core · Kernel and evaluator"]
     Core --- Journal[("PostgreSQL · Journal and control records")]
     Rules["Approved MemSpec bindings, inputs, and historical permissions"] --> Core
-    Core -->|Evidence and decisions| Web["Workspace and Setup"]
+    Core -->|Evidence and decisions| Web["Workbench"]
     Analyst["Restricted Codex Analyst"] <-->|Scoped MCP| Core
     Core -->|Admitted plan and budget| Runner["Isolated Worker"]
     Baseline["Read-only native baseline"] --> Runner
@@ -141,19 +141,19 @@ The MVP MCP surface specifies 13 tools. It includes `list_findings`, `get_findin
 
 `evaluate_rule` accepts an approved public `RuleRef` and real subject within the investigation grant. Core derives time from the subject or checkpoint, resolves any approved input, and returns a check or a Job reference. The Analyst cannot supply a criterion, choose a data revision, or change the time. Inspect a Job to obtain its public check reference. Read input excerpts only through an authorized check, after validating the binding, data owner, and source slot. Missing input remains a gap. Never expose hidden evaluation signals.
 
-## Workspace and Setup
+## Workbench
 
-Workspace opens a Finding inbox and one investigation view. Overview presents the approved condition, the confirmed result, and the available next action. Evidence opens the original checked observation and follows its recorded relationships. The timeline shows business reference time separately from physical observation and receipt. Use the shared Inspector to read exact versions, recall slots, model requests, tools, and task results. Memory search, recorded activity, and shareable evidence links support investigation before a Finding exists. Technical references are available from the selected evidence. Verification aligns the exact Patch and native diff, recorded outcomes, required checks, approval, and fresh observations. The inbox links directly to published comparisons.
+The Workbench has three top-level areas. Workspace opens a Finding inbox and one investigation view. Overview presents the approved condition, the confirmed result, and the available next action. Evidence opens the original checked observation and follows its recorded relationships. The timeline shows business reference time separately from physical observation and receipt. Use the shared Inspector to read exact versions, recall slots, model requests, tools, and task results. A task start presents the recorded question or request, with structured input available on demand. Memory search and recorded activity support investigation before a Finding exists. Authorized evidence links use ordinary browser URLs. Pin a run to revisit the same Journal boundary. Verification aligns the exact Patch and native diff, recorded outcomes, required checks, approval, and fresh observations. The inbox links directly to published comparisons.
 
-Setup groups Connection, Rules, and Runtime & Limits. Connection gives the minimum SDK attachment and credential configuration, recent events, and observed and missing capture capabilities. Runtime & Limits reports available recovery, business time, tool, isolation, and resource capabilities. The Web interface relies on Core for permitted actions and rejection reasons.
+Setup groups Connection and Runtime & Limits. Connection gives the minimum SDK attachment and credential configuration, recent events, and observed and missing capture capabilities. Runtime & Limits reports available recovery, business time, tool, isolation, and resource capabilities. The Web interface relies on Core for permitted actions and rejection reasons.
 
 Use React, strict TypeScript, Vite, pnpm, Tailwind CSS, shadcn/ui with Radix, TanStack Router, and TanStack Query. Keep local evidence graphs bounded, with labeled edges and an accessible list. Use SVG and CSS by default. Use a single graph path. Verify focus and keyboard access, primary investigation and approval flows, and a narrow and projector-readable layout with real browser tests.
 
 The same-origin Web session uses HttpOnly cookies with Secure under TLS and appropriate SameSite, Origin and cross-site request forgery (CSRF) checks for state changes. Treat SSE as a permission-checked invalidation signal and refetch durable state after changes or reconnect. Close subscriptions when their scope is revoked. Key in-memory query state by session, project, permission scope, evidence boundary, and resource. On logout, revocation, or deletion, cancel applicable in-flight reads and clear affected caches and selected evidence. Prevent late responses from repopulating them. Render untrusted content as text and keep sensitive bodies, queries, and credentials out of URLs, logs, and persistent browser caches. [Security policy](../SECURITY.md)
 
-### Rules in Setup
+### Rules
 
-The release design keeps Rules within Setup. See [development status](development.md) for available operations. List the Target's bindings by status, subject type, and mode. Keep drafts separate. Follow a Finding or check to the exact historical `RuleRef` and its read-only source. Reading a list, source, or history never starts evaluation.
+The separate Rules page brings together specifications, bindings, and checks. List the Target's bindings by status, subject type, and mode. Keep drafts separate. Follow a Finding or check to the exact historical `RuleRef` and the approved source of that rule and its referenced criteria. Independent reference data is governed by the check's own permissions. Reading a list, source, or result never starts evaluation. [Development status](development.md)
 
 | Action | Required behavior |
 | --- | --- |

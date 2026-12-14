@@ -34,13 +34,19 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
   ).toBeVisible();
   await expect(state.getByText("Met the rule", { exact: true })).toBeVisible();
   await expect(
-    state.getByText(/Preserve current facts and distinguish historical facts/),
+    state.getByRole("paragraph").filter({
+      hasText: "Preserve current facts and distinguish historical facts",
+    }),
   ).toBeVisible();
+  await state.getByText("View approved rule source", { exact: true }).click();
+  await expect(state.getByText(/criterion current_state =/)).toBeVisible();
   await expect(
     state.getByText("Recorded memories in this snapshot: 1."),
   ).toHaveCount(2);
   const task = verification.getByRole("region", { name: "Original task" });
   await expect(task.getByText("The task completed.")).toHaveCount(2);
+  await task.getByText("View approved rule source", { exact: true }).click();
+  await expect(task.getByText(/criterion correct_answer =/)).toBeVisible();
 
   const capture = verification.getByRole("region", { name: "Evidence gaps" });
   await expect(capture.getByText("Evidence still needed")).toBeVisible();
@@ -62,6 +68,22 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
     .getByRole("link", { name: "See the finding evidence" })
     .click();
   const evidence = page.getByRole("region", { name: "Finding evidence" });
+  const detail = inspector(page);
+  await evidence
+    .getByRole("link", { name: "View what the task asked" })
+    .click();
+  await expect(
+    detail.getByRole("heading", { name: "Question", exact: true }),
+  ).toBeVisible();
+  await expect(
+    detail.getByText("Where is the office?", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    detail.getByText("Recording details", { exact: true }),
+  ).toHaveCount(0);
+  await expect(detail.getByText(/office-history/)).toBeHidden();
+  await detail.getByText("View recorded input", { exact: true }).click();
+  await expect(detail.getByText(/office-history/)).toBeVisible();
   await expect(
     evidence.getByText("Current office: South.", { exact: true }),
   ).toBeVisible();
@@ -75,11 +97,24 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
     page.getByRole("region", { name: "Recorded activity" }),
   ).toHaveCount(0);
 
-  await page.getByRole("link", { name: "Manage rules", exact: true }).click();
-  const rules = page.getByRole("region", { name: "Rules" });
-  await expect(rules.getByRole("button", { name: "Run check" })).toHaveCount(0);
-  await rules.getByText("Effective state", { exact: true }).click();
+  await page.getByRole("link", { name: "Rules", exact: true }).click();
+  await expect(detail).toHaveCount(0);
   await expect(
-    rules.getByRole("button", { name: "Test on recorded evidence" }),
+    page.getByRole("heading", { name: "Rules", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: /^Effective state/ }).click();
+  await page.reload();
+  const binding = page.getByRole("region", { name: "Binding" });
+  await expect(binding.getByText("Selected", { exact: true })).toBeVisible();
+  await expect(
+    binding.getByText("Memory snapshots", { exact: true }),
+  ).toBeVisible();
+  const specification = page.getByRole("region", { name: "Specification" });
+  await expect(
+    specification.getByText(/criterion current_state =/),
+  ).toBeVisible();
+  await expect(specification.getByText(/rule effective_state/)).toBeVisible();
+  await expect(
+    binding.getByRole("button", { name: "Test on recorded evidence" }),
   ).toBeVisible();
 });

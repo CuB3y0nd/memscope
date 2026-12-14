@@ -1,6 +1,6 @@
 import { useSettings } from "../journal/use-settings";
 import { useQuery } from "@tanstack/react-query";
-import { Cable, FileCheck2, Gauge } from "lucide-react";
+import { Cable, Gauge } from "lucide-react";
 import { readJournal } from "../journal/client";
 import { eventPage } from "../journal/evidence/event";
 import { capturedEvent } from "../journal/evidence/references";
@@ -9,7 +9,6 @@ import { EvidenceLink } from "../evidence/links";
 import { eventTitle } from "../evidence/event-title";
 import { Loading, ReadError, Unknown } from "../ui/status";
 import { CaptureCoverage } from "./capture-coverage";
-import { Rules } from "../rules/rules";
 
 const runtimeCapabilities = [
   ["observations", "Observation"],
@@ -144,18 +143,6 @@ memory = sdk.instrument(memory)`}</code>
               </>
             )}
           </div>
-        </section>
-        <section
-          className="surface setup-section"
-          id="rules"
-          aria-labelledby="rules-title"
-        >
-          <div className="section-head">
-            <h2 id="rules-title">
-              <FileCheck2 aria-hidden="true" size={18} /> Rules
-            </h2>
-          </div>
-          <Rules />
         </section>
         <section
           className="surface setup-section"
