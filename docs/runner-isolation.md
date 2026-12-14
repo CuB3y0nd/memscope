@@ -189,6 +189,39 @@ The command uses the pinned Mem0 and Qdrant builds with a controlled embedding c
 
 The measured Linux control restored the same native record on a Btrfs reflink and a cross-filesystem byte copy. The native stage had about 843 MB of logical data. The artifact had the same manifest after both attempts. This verifies the filesystem and native restore capability with controlled embeddings. Experiment admission, real model and tool access through the same isolated attempt, and the signed observation boundary remain tracked in [Runner acceptance](https://github.com/CuB3y0nd/memscope/issues/6). See the [Linux reflink contract](https://man7.org/linux/man-pages/man2/FICLONE.2const.html).
 
+## Register a prepared Runner artifact
+
+Use the private Runner store to register a prepared `SealedBaseline`. The
+registration pins its full native filesystem manifest, the ordinary Docker
+image and its actual default launch, a sealed startup configuration, and
+the correlated JSON Lines task contract. Registration leaves native state
+unchanged and only inspects the image. Keep the files in the same protected
+store for the lifetime of the reference.
+
+The startup descriptor holds approved configuration without credentials.
+The task contract is a sealed JSON file containing `kind` with value
+`json_lines`, `request_id_field` with value `request_id`, and the actual
+positive `max_frame_bytes`. Both files and the baseline belong inside the
+same absolute store. Prepare them as readonly regular files.
+
+```sh
+export PYTHONPATH="$PWD/python/runner/src"
+uv run --no-project --no-env-file python -m memscope_runner.artifacts \
+  --store "$STORE" --byte-limit "$NATIVE_BYTE_LIMIT" register \
+  --baseline "$BASELINE" --baseline-sha256 "$BASELINE_SHA256" \
+  --image-id "$IMAGE_ID" --startup "$STARTUP" --task-contract "$TASK_CONTRACT"
+uv run --no-project --no-env-file python -m memscope_runner.artifacts \
+  --store "$STORE" --byte-limit "$NATIVE_BYTE_LIMIT" inspect "$ARTIFACT"
+```
+
+The image ID is the exact local `sha256:` identity. Inspect reopens the
+registered identity and repeats the data and launch checks. Missing files,
+changed bytes, symlink paths, or another installed image fail verification.
+Use `./scripts/check runner --restored-target` to register the real
+Reference Target and run it on independently cloned Mem0 state. Product
+admission still requires its own scope, permissions, execution budget,
+and dedicated Worker.
+
 ## Read a retained development experiment
 
 The paired verification command admits the plan in Core before dispatch. It
