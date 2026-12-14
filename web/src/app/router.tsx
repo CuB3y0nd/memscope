@@ -74,12 +74,26 @@ const rulesRoute = createRoute({
   component: lazyRouteComponent(() => import("../rules/rules"), "Rules"),
 });
 
+const ruleEditorRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/rules/edit",
+  validateSearch: z.object({
+    draft: z.uuid().optional().catch(undefined),
+    rule: ruleReference.optional().catch(undefined),
+  }),
+  component: lazyRouteComponent(
+    () => import("../rules/editor/page"),
+    "RuleEditorPage",
+  ),
+});
+
 /** Browser routes for investigation, rule approvals, and setup. */
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
     initialRoute,
     workspaceRoute,
     rulesRoute,
+    ruleEditorRoute,
     setupRoute,
   ]),
   defaultPreload: false,

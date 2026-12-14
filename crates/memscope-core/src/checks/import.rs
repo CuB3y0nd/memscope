@@ -15,16 +15,16 @@ use super::{evaluation, reference};
 use crate::Journal;
 
 impl Journal {
-    /// Approve independent reference material under the current check credential.
+    /// Approve independent reference material as the local Workbench operator.
     ///
     /// # Errors
-    /// Requires reference approval permission and a verified source and scope.
+    /// Denies unauthorized callers and rejects unverified sources and scope.
     pub async fn import_reference(
         &self,
         token: &str,
         request: ImportReference,
     ) -> Result<ImportedReference, RuleError> {
-        let actor = self.check_actor(token).map_err(|_| RuleError::Forbidden)?;
+        let actor = self.workbench_actor(token)?;
         commit(&self.pool, &actor, request).await
     }
 }
@@ -48,7 +48,7 @@ async fn commit(
     actor: &CheckActor,
     request: ImportReference,
 ) -> Result<ImportedReference, RuleError> {
-    if !actor.can_approve || (matches!(request.source, ImportSource::Loader(_)) && !actor.owner) {
+    if matches!(request.source, ImportSource::Loader(_)) && !actor.owner {
         return Err(RuleError::Forbidden);
     }
     let fingerprint = evaluation::fingerprint(&request)?;

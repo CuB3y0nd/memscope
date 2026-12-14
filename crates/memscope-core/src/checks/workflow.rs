@@ -9,7 +9,7 @@ use super::access::CheckActor;
 use super::administration::{Binding, RuleAdministration, RuleError};
 use super::administration::{binding, check_mode, committed, subject};
 use super::{evaluation, planned, reference};
-use crate::{Error, Journal};
+use crate::Journal;
 
 impl Journal {
     /// List only visible active approvals for the local Target. Reading the
@@ -18,10 +18,10 @@ impl Journal {
     /// # Errors
     /// Denies unusable credentials and reports storage failure.
     pub async fn check_rules(&self, token: &str) -> Result<Vec<CheckRule>, RuleError> {
-        self.check_actor(token).map_err(|_| RuleError::Forbidden)?;
+        self.workbench_actor(token)?;
         let rows = sqlx::query_as::<_, (String, String, String, String, String, Option<String>, Option<i64>)>(
             "SELECT rule_id, revision::text, rule_name, source_id, subject_kind, parameter, continuous_through
-             FROM rule_bindings WHERE NOT private AND revoked_at IS NULL
+             FROM rule_bindings WHERE NOT private AND revoked_at IS NULL AND superseded_through IS NULL
              ORDER BY rule_name, rule_id LIMIT 64",
         )
         .fetch_all(&self.pool)
@@ -41,7 +41,7 @@ impl Journal {
             .collect())
     }
 
-    /// Read the current eligible subject, input and capabilities.
+    /// Read whether a rule applies to the subject and what evidence it can use.
     ///
     /// # Errors
     /// Rejects unknown or out-of-scope bindings and unauthenticated callers.
@@ -50,13 +50,11 @@ impl Journal {
         token: &str,
         request: PrepareCheck,
     ) -> Result<CheckPreparation, RuleError> {
-        let actor = self
-            .check_actor(token)
-            .map_err(|_: Error| RuleError::Forbidden)?;
+        let actor = self.workbench_actor(token)?;
         prepare(&self.pool, &actor, request).await
     }
 
-    /// Register a check from a scoped investigator or reference approver.
+    /// Register a local operator's check with optional independent reference approval.
     ///
     /// # Errors
     /// Rejects invalid authority, source, input, or optimistic preconditions.
@@ -65,7 +63,7 @@ impl Journal {
         token: &str,
         request: RunCheck,
     ) -> Result<CheckRegistration, RuleError> {
-        let actor = self.check_actor(token).map_err(|_| RuleError::Forbidden)?;
+        let actor = self.workbench_actor(token)?;
         run(&self.pool, &actor, request).await
     }
 }
@@ -110,7 +108,8 @@ async fn prepare(
     };
     let evidence = evaluation::Evidence::read(&mut tx, &selection, &observation, None).await?;
     let gaps = evaluation::gaps(&approved, &observation, current.is_some(), &evidence);
-    let reusable = if actor.can_approve && approved.parameter.is_some() {
+    let can_run = approved.superseded_through.is_none();
+    let reusable = if can_run && approved.parameter.is_some() {
         reference::reusable(&mut tx, &request.rule).await?
     } else {
         Vec::new()
@@ -122,8 +121,7 @@ async fn prepare(
         subject: request.subject,
         current,
         reusable,
-        can_run: actor.can_run,
-        can_approve: actor.can_approve,
+        can_run,
         attestation_allowed: approved.attestation_allowed,
         empty_reference_allowed: approved.empty_reference_allowed,
         gaps,
@@ -138,9 +136,6 @@ async fn run(
     actor: &CheckActor,
     request: RunCheck,
 ) -> Result<CheckRegistration, RuleError> {
-    if !actor.can_run || (request.reference.is_some() && !actor.can_approve) {
-        return Err(RuleError::Forbidden);
-    }
     let fingerprint = evaluation::fingerprint(&request)?;
     let mut tx = pool.begin().await?;
     evaluation::lock_submission(&mut tx, actor, request.request_id).await?;
@@ -151,6 +146,9 @@ async fn run(
         evaluation::submission(&mut tx, actor, request.request_id, &fingerprint).await?
     {
         return Ok(existing);
+    }
+    if approved.superseded_through.is_some() {
+        return Err(RuleError::Conflict);
     }
     let current = reference::current(&mut tx, &request.rule, &request.subject).await?;
     let current_input = current.as_ref().map(|value| &value.input);

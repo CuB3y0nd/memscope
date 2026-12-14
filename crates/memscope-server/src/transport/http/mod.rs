@@ -6,6 +6,7 @@ mod checks;
 mod ingest;
 mod reads;
 mod session;
+mod specifications;
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -26,13 +27,13 @@ use session::{BrowserAccess, Updates};
 /// credentials to Core.
 ///
 /// # Errors
-/// Rejects a read credential that is not representable in a browser auth header.
+/// Rejects an operator credential that cannot be represented in an HTTP header.
 pub(super) fn router(
     journal: Journal,
     address: SocketAddr,
-    read_token: &str,
+    operator_token: &str,
 ) -> Result<(Router, Updates), header::InvalidHeaderValue> {
-    let access = BrowserAccess::new(address, read_token)?;
+    let access = BrowserAccess::new(address, operator_token)?;
     let updates = access.updates.clone();
     let router = Router::new()
         .route("/health", get(health))
@@ -40,6 +41,7 @@ pub(super) fn router(
         .merge(ingest::router(journal.clone(), access.updates.clone()))
         .merge(reads::router(journal.clone(), access.clone()))
         .merge(checks::router(journal.clone(), access.clone()))
+        .merge(specifications::router(journal.clone(), access.clone()))
         .merge(session::router(journal, access))
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(DefaultBodyLimit::max(64 * 1024));

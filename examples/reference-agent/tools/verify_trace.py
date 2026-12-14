@@ -36,7 +36,7 @@ def main() -> None:
         nonlocal reader
         if reader is None:
             token = os.environ.get("MEMSCOPE_READ_TOKEN") or getpass.getpass(
-                "Workbench read token: "
+                "Workbench token: "
             )
             reader = journal_reader(args.port, token)
         return reader(path)

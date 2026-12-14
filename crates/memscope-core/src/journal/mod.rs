@@ -21,10 +21,10 @@ use self::sources::authorize;
 use crate::Journal;
 
 impl Journal {
-    /// Verifies the local Journal read credential without accessing storage.
+    /// Verifies the local Workbench credential without accessing storage.
     ///
     /// # Errors
-    /// Returns an authorization error for credentials without read access.
+    /// Returns an authorization error for credentials other than the configured operator token.
     pub fn authorize_read(&self, token: &str) -> Result<(), Error> {
         authorize(token, &self.read_token)
     }
@@ -32,10 +32,10 @@ impl Journal {
     /// Opens the local Journal and registers its two observation sources.
     ///
     /// Validate the source grants, connect to PostgreSQL and apply embedded
-    /// migrations before registering the sources. The supplied read credential
-    /// authorizes Journal queries. Each source credential authorizes only that
-    /// source's ingest role. Opening an existing database verifies that its
-    /// registered identities and evidence grants match the supplied configuration.
+    /// migrations before registering the sources. The supplied operator credential
+    /// authorizes the local Workbench and Journal queries. Each source
+    /// credential authorizes only that source's ingest. Opening an existing
+    /// database verifies its identities and evidence grants against configuration.
     ///
     /// # Errors
     /// Rejects invalid credentials or source configuration. Returns
@@ -54,7 +54,6 @@ impl Journal {
             pool,
             sources: Arc::new(sources),
             read_token,
-            check_access: crate::CheckAccess::default(),
             cursor_key: rand::random(),
         })
     }

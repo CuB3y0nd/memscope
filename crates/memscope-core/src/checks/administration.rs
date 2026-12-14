@@ -100,12 +100,48 @@ impl RuleAdministration {
         basis: &str,
         policy: RuleApproval,
     ) -> Result<RuleRef, RuleError> {
+        let prepared = PreparedApproval::new(source, declaration, source_id, basis, policy)?;
+        let mut tx = self.pool.begin().await?;
+        let reference = prepared.activate(&mut tx, &self.actor, None).await?;
+        tx.commit().await?;
+        Ok(reference)
+    }
+
+    /// Revoke a binding at the committed Journal boundary and retain historical results.
+    ///
+    /// # Errors
+    /// Reports an unavailable revision or a storage failure.
+    pub async fn revoke(&self, rule: &RuleRef) -> Result<(), RuleError> {
+        let mut tx = self.pool.begin().await?;
+        revoke(&mut tx, &self.actor, rule).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+/// One exact source and independently described policy, validated before activation.
+pub(super) struct PreparedApproval<'a> {
+    source: &'a str,
+    source_id: &'a str,
+    basis: &'a str,
+    policy: RuleApproval,
+    rule: CompiledRule,
+    kind: &'static str,
+    source_kind: &'static str,
+}
+
+impl<'a> PreparedApproval<'a> {
+    /// Share the approved compiler, mode and independent-reference constraints.
+    pub(super) fn new(
+        source: &'a str,
+        declaration: &str,
+        source_id: &'a str,
+        basis: &'a str,
+        policy: RuleApproval,
+    ) -> Result<Self, RuleError> {
         let rule = declaration_from(source, declaration)?;
         let continuous = policy.mode == CheckMode::Continuous;
-        if continuous
-            && (rule.parameter().is_some()
-                || rule.primitives().any(|name| name.starts_with("semantic.")))
-        {
+        if continuous && !supports_continuous(&rule) {
             return Err(RuleError::Unsupported);
         }
         if !valid_text(basis, 1024)
@@ -118,73 +154,152 @@ impl RuleAdministration {
         {
             return Err(RuleError::Invalid);
         }
-        let (kind, source_kind) = match rule.subject() {
-            "Retrieval" => ("retrieval", "backend"),
-            "StateObserved" => ("state_observed", "backend"),
-            "ContextUse" => ("context_use", "execution"),
-            _ => ("task_result", "execution"),
+        let (kind, source_kind) = subject_scope(rule.subject()).ok_or(RuleError::Unsupported)?;
+        Ok(Self {
+            source,
+            source_id,
+            basis,
+            policy,
+            rule,
+            kind,
+            source_kind,
+        })
+    }
+
+    /// Require a registered source with the compiled declaration's actual role.
+    pub(super) async fn verify_source(&self, tx: &mut PgConnection) -> Result<(), RuleError> {
+        let registered: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM journal_sources WHERE source_id = $1 AND kind = $2)",
+        )
+        .bind(self.source_id)
+        .bind(self.source_kind)
+        .fetch_one(tx)
+        .await?;
+        if !registered {
+            return Err(RuleError::Invalid);
+        }
+        Ok(())
+    }
+
+    /// Activate both CLI and browser approvals at the current commit boundary.
+    /// Replacement ends the old revision's admission interval at this same cut.
+    pub(super) async fn activate(
+        &self,
+        tx: &mut PgConnection,
+        actor: &CheckActor,
+        replaces: Option<&RuleRef>,
+    ) -> Result<RuleRef, RuleError> {
+        let through = cursor(tx).await?;
+        let previous_revision: i64 = if let Some(previous) = replaces {
+            sqlx::query_scalar(
+                "UPDATE rule_bindings SET superseded_through = $3
+                 WHERE rule_id = $1 AND revision::text = $2 AND NOT private
+                   AND revoked_at IS NULL AND superseded_through IS NULL
+                 RETURNING revision",
+            )
+            .bind(&previous.id)
+            .bind(&previous.revision)
+            .bind(through)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(RuleError::Conflict)?
+        } else {
+            0
         };
-        let mut tx = self.pool.begin().await?;
-        let through = cursor(&mut tx).await?;
+        let revision = previous_revision.checked_add(1).ok_or(RuleError::Invalid)?;
         let id = Uuid::new_v4().to_string();
         let written = sqlx::query(
             "INSERT INTO rule_bindings
-                (rule_id, source_id, subject_kind, rule_name, rule_source, source_digest,
-                 compiler_environment, parameter, approval_basis, approved_through, continuous_through, private,
-                 attestation_allowed, empty_reference_allowed, fact_supply_verified)
-             SELECT $1, source_id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
-             FROM journal_sources WHERE source_id = $15 AND kind = $16",
+                (rule_id, revision, previous_rule_id, source_id, subject_kind, rule_name, rule_source,
+                 source_digest, compiler_environment, parameter, approval_basis, approved_by,
+                 approved_through, continuous_through, private, attestation_allowed,
+                 empty_reference_allowed, fact_supply_verified)
+             SELECT $1, $2, $3, source_id, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17
+             FROM journal_sources WHERE source_id = $18 AND kind = $19",
         )
         .bind(&id)
-        .bind(kind)
-        .bind(declaration)
-        .bind(source)
-        .bind(rule.source_digest().as_slice())
-        .bind(Json(environment(&rule)))
-        .bind(rule.parameter())
-        .bind(basis)
+        .bind(revision)
+        .bind(replaces.map(|rule| rule.id.as_str()))
+        .bind(self.kind)
+        .bind(self.rule.name())
+        .bind(self.source)
+        .bind(self.rule.source_digest().as_slice())
+        .bind(Json(environment(&self.rule)))
+        .bind(self.rule.parameter())
+        .bind(self.basis)
+        .bind(&actor.principal)
         .bind(through)
-        .bind(continuous.then_some(through))
-        .bind(policy.private)
-        .bind(policy.attestation_allowed)
-        .bind(policy.empty_reference_allowed)
-        .bind(policy.fact_supply_verified)
-        .bind(source_id)
-        .bind(source_kind)
-        .execute(&mut *tx)
+        .bind((self.policy.mode == CheckMode::Continuous).then_some(through))
+        .bind(self.policy.private)
+        .bind(self.policy.attestation_allowed)
+        .bind(self.policy.empty_reference_allowed)
+        .bind(self.policy.fact_supply_verified)
+        .bind(self.source_id)
+        .bind(self.source_kind)
+        .execute(tx)
         .await?;
         if written.rows_affected() != 1 {
             return Err(RuleError::Invalid);
         }
-        tx.commit().await?;
         Ok(RuleRef {
             id,
-            revision: "1".to_owned(),
+            revision: revision.to_string(),
         })
     }
+}
 
-    /// Revoke a binding at the committed Journal boundary and retain historical results.
-    ///
-    /// # Errors
-    /// Reports an unavailable revision or a storage failure.
-    pub async fn revoke(&self, rule: &RuleRef) -> Result<(), RuleError> {
-        let mut tx = self.pool.begin().await?;
-        let through = cursor(&mut tx).await?;
-        let result = sqlx::query(
-            "UPDATE rule_bindings SET revoked_at = clock_timestamp(), revoked_through = $3
-             WHERE rule_id = $1 AND revision::text = $2 AND revoked_at IS NULL",
-        )
-        .bind(&rule.id)
-        .bind(&rule.revision)
-        .bind(through)
-        .execute(&mut *tx)
-        .await?;
-        if result.rows_affected() != 1 {
-            return Err(RuleError::NotFound);
-        }
-        tx.commit().await?;
-        Ok(())
+/// Stop new checks under an exact active approval. Held rules require the owner.
+pub(super) async fn revoke(
+    tx: &mut PgConnection,
+    actor: &CheckActor,
+    rule: &RuleRef,
+) -> Result<(), RuleError> {
+    let through = cursor(tx).await?;
+    let result = sqlx::query(
+        "UPDATE rule_bindings SET revoked_at = clock_timestamp(), revoked_through = $3, revoked_by = $5
+         WHERE rule_id = $1 AND revision::text = $2 AND (NOT private OR $4)
+           AND revoked_at IS NULL AND superseded_through IS NULL",
+    )
+    .bind(&rule.id)
+    .bind(&rule.revision)
+    .bind(through)
+    .bind(actor.owner)
+    .bind(&actor.principal)
+    .execute(&mut *tx)
+    .await?;
+    if result.rows_affected() == 1 {
+        return Ok(());
     }
+    let completed: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM rule_bindings
+         WHERE rule_id = $1 AND revision::text = $2 AND (NOT private OR $3) AND revoked_by = $4)",
+    )
+    .bind(&rule.id)
+    .bind(&rule.revision)
+    .bind(actor.owner)
+    .bind(&actor.principal)
+    .fetch_one(tx)
+    .await?;
+    if !completed {
+        return Err(RuleError::NotFound);
+    }
+    Ok(())
+}
+
+/// Actual Journal kind and capture role for a supported declaration.
+pub(super) fn subject_scope(subject: &str) -> Option<(&'static str, &'static str)> {
+    match subject {
+        "Retrieval" => Some(("retrieval", "backend")),
+        "StateObserved" => Some(("state_observed", "backend")),
+        "ContextUse" => Some(("context_use", "execution")),
+        "TaskResult" => Some(("task_result", "execution")),
+        _ => None,
+    }
+}
+
+/// Continuous admission currently supports deterministic rules without references.
+pub(super) fn supports_continuous(rule: &CompiledRule) -> bool {
+    rule.parameter().is_none() && !rule.primitives().any(|name| name.starts_with("semantic."))
 }
 
 /// Actual approved rule metadata, before admitting any reference or subject.
@@ -204,6 +319,8 @@ pub(super) struct Binding {
     pub(super) subject_kind: String,
     /// Approval's committed cutoff. Continuous subjects must follow it.
     pub(super) approved_through: i64,
+    /// Inclusive end of admission under a replaced approval.
+    pub(super) superseded_through: Option<i64>,
     /// Last processed Journal position for Continuous bindings only.
     pub(super) continuous_through: Option<i64>,
     /// Only the independent owner may read this binding or its evaluation.
@@ -281,7 +398,7 @@ pub(super) async fn subject(
     let Json(observation) = sqlx::query_scalar(
         "SELECT observation FROM journal_events WHERE source_id = $1 AND event_id = $2
          AND observation #>> '{payload,kind}' = $3 AND position <= $4
-         AND (NOT $5 OR position > $6)",
+         AND (NOT $5 OR (position > $6 AND ($7::bigint IS NULL OR position <= $7)))",
     )
     .bind(&event.source_id)
     .bind(&event.event_id)
@@ -289,6 +406,7 @@ pub(super) async fn subject(
     .bind(through)
     .bind(binding.mode() == CheckMode::Continuous)
     .bind(binding.approved_through)
+    .bind(binding.superseded_through)
     .fetch_optional(tx)
     .await?
     .ok_or(RuleError::NotFound)?;

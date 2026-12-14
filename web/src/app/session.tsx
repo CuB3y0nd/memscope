@@ -61,6 +61,13 @@ export function WorkbenchSession({ children }: { children: ReactNode }) {
       const { pathname } = router.state.location;
       if (pathname === "/workspace" || pathname === "/rules") {
         void router.navigate({ to: pathname, search: {}, replace: true });
+      } else if (pathname === "/rules/edit") {
+        void router.navigate({
+          to: "/rules",
+          search: {},
+          replace: true,
+          ignoreBlocker: true,
+        });
       }
       setAccess((current) =>
         current.state === "active" && current.session.id === activeId
@@ -270,7 +277,7 @@ function SessionScope({
   }
 
   return (
-    <SessionContext.Provider value={session}>
+    <SessionContext.Provider value={{ ...session, end: onEnd }}>
       <QueryClientProvider client={queryClient}>
         <div className="app-session">
           {children}

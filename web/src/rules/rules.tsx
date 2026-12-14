@@ -5,6 +5,7 @@ import { useSettings } from "../journal/use-settings";
 import { Loading, ReadError } from "../ui/status";
 import { ruleLabel, useApprovedRules } from "./approval";
 import { ApprovedRule } from "./explanation";
+import { useRuleManagement } from "./management";
 import { RunCheckButton } from "./run-check";
 
 const subjects = {
@@ -19,6 +20,7 @@ const modes = { selected: "Selected", continuous: "Continuous" };
 /** Review an active approval and its exact specification on a dedicated page. */
 export function Rules() {
   const { rule } = useSearch({ from: "/rules" });
+  const management = useRuleManagement();
   const approved = useApprovedRules();
   const bindings = approved.isSuccess ? approved.data : [];
   const selected = rule
@@ -31,13 +33,19 @@ export function Rules() {
 
   return (
     <main className="rules-page">
-      <h1>Rules</h1>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1>Rules</h1>
+        <Link to="/rules/edit" search={{}} className="button primary">
+          New rule
+        </Link>
+      </header>
+      {management.isError && <ReadError error={management.error} />}
       {approved.isPending && <Loading>Loading approved rules…</Loading>}
       {approved.isError && <ReadError error={approved.error} />}
       {approved.isSuccess && bindings.length === 0 && (
         <p className="mt-4 text-muted">No approved rules are available.</p>
       )}
-      {bindings.length > 0 && (
+      {(bindings.length > 0 || (management.data?.drafts.length ?? 0) > 0) && (
         <div className="rules-layout">
           <nav className="surface" aria-labelledby="approved-rules">
             <div className="section-head">
@@ -61,18 +69,38 @@ export function Rules() {
                 </li>
               ))}
             </ul>
+            {management.isSuccess && management.data.drafts.length > 0 && (
+              <>
+                <div className="section-head">
+                  <h2>Drafts</h2>
+                </div>
+                <ul className="divide-y divide-rule">
+                  {management.data.drafts.map(({ draft, title }) => (
+                    <li key={draft.id}>
+                      <Link
+                        to="/rules/edit"
+                        search={{ draft: draft.id }}
+                        className="rule-selector"
+                      >
+                        {title}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
           </nav>
           {selected ? (
             <RuleDetail
               key={`${selected.rule.id}/${selected.rule.revision}`}
               binding={selected}
             />
-          ) : (
+          ) : rule ? (
             <p className="text-muted">
               This approval is no longer in the active list. Select an approved
               rule to continue.
             </p>
-          )}
+          ) : null}
         </div>
       )}
     </main>
@@ -87,6 +115,13 @@ function RuleDetail({ binding }: { binding: CheckRule }) {
     <article className="surface" aria-labelledby="rule-title">
       <div className="section-head">
         <h2 id="rule-title">{ruleLabel(binding.name)}</h2>
+        <Link
+          to="/rules/edit"
+          search={{ rule: binding.rule }}
+          className="button quiet"
+        >
+          Edit rule
+        </Link>
       </div>
       <div className="section-body detail-stack">
         <section aria-labelledby="rule-binding">
@@ -122,10 +157,6 @@ function RuleDetail({ binding }: { binding: CheckRule }) {
               </div>
             )}
           </dl>
-          <p className="mb-3 text-sm text-muted">
-            Set the evaluation mode when approving a binding with{" "}
-            <code>memscope spec approve</code>.
-          </p>
           <RunCheckButton entry={{ rule: binding }} />
         </section>
         <section aria-labelledby="rule-specification">

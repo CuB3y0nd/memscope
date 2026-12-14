@@ -9,9 +9,10 @@ mod explanation;
 mod import;
 mod planned;
 mod reference;
+mod rule_management;
+mod source;
 mod workflow;
 
-pub use access::{CheckAccess, CheckActor, CheckCredential};
 pub use administration::{RuleAdministration, RuleApproval, RuleError};
 pub use evaluation::{PendingCheck, VerifiedCheck, VerifiedDecision};
 pub(crate) use explanation::visible_rule;

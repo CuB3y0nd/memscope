@@ -45,7 +45,7 @@ impl Journal {
         token: &str,
         reference: &RuleRef,
     ) -> Result<RuleExplanation, RuleError> {
-        self.check_actor(token).map_err(|_| RuleError::Forbidden)?;
+        self.workbench_actor(token)?;
         let mut connection = self.pool.acquire().await?;
         let (_, explanation) = visible_rule(&mut connection, reference).await?;
         Ok(explanation)

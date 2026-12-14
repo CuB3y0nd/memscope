@@ -1,7 +1,7 @@
 //! Workbench check requests delegate authorization and admission to Core.
 
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -13,7 +13,7 @@ use memscope_protocol::{
 
 use super::session::BrowserAccess;
 
-/// Scoped request state for browser and administrative access.
+/// Request state for checks made by the local operator.
 #[derive(Clone)]
 struct Checks {
     /// The one Core responsible for check operations.
@@ -39,16 +39,13 @@ async fn import_reference(
     headers: HeaderMap,
     Json(request): Json<ImportReference>,
 ) -> Result<(StatusCode, Json<ImportedReference>), CheckError> {
-    let credential = credential(&api, &headers, true)?;
-    let reference = api
-        .journal
-        .import_reference(token(&credential), request)
-        .await?;
+    let token = workbench_token(&api.access, &headers, true)?;
+    let reference = api.journal.import_reference(token, request).await?;
     Ok((StatusCode::ACCEPTED, Json(reference)))
 }
 
 /// Serializable authorization and request failure without evidence contents.
-struct CheckError(StatusCode, &'static str);
+pub(super) struct CheckError(StatusCode, &'static str);
 
 impl From<RuleError> for CheckError {
     /// Report recoverable conflicts and capability gaps explicitly.
@@ -79,29 +76,29 @@ impl IntoResponse for CheckError {
     }
 }
 
-/// Retrieve the originating credential before calling a Core operation.
-fn credential(api: &Checks, headers: &HeaderMap, post: bool) -> Result<HeaderValue, CheckError> {
-    api.access
-        .check_credential(headers, post)
-        .map_err(|status| {
-            CheckError(
-                status,
-                if status == StatusCode::UNAUTHORIZED {
-                    "unauthorized"
-                } else {
-                    "invalid_origin_or_csrf"
-                },
-            )
-        })
-}
-
-/// Convert the credential's transport encoding only. Core verifies its authority.
-fn token(credential: &HeaderValue) -> &str {
-    credential
+/// Resolve the operator token from a bearer or a same-origin browser session.
+///
+/// Browser POSTs require a session CSRF token. Core verifies the resolved bearer.
+pub(super) fn workbench_token<'a>(
+    access: &'a BrowserAccess,
+    headers: &'a HeaderMap,
+    post: bool,
+) -> Result<&'a str, CheckError> {
+    let credential = access.credential(headers, post).map_err(|status| {
+        CheckError(
+            status,
+            if status == StatusCode::UNAUTHORIZED {
+                "unauthorized"
+            } else {
+                "invalid_origin_or_csrf"
+            },
+        )
+    })?;
+    Ok(credential
         .to_str()
         .ok()
         .and_then(|value| value.strip_prefix("Bearer "))
-        .unwrap_or_default()
+        .unwrap_or_default())
 }
 
 /// List ready visible bindings for selecting a rule.
@@ -109,8 +106,8 @@ async fn rules(
     State(api): State<Checks>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<CheckRule>>, CheckError> {
-    let credential = credential(&api, &headers, false)?;
-    Ok(Json(api.journal.check_rules(token(&credential)).await?))
+    let token = workbench_token(&api.access, &headers, false)?;
+    Ok(Json(api.journal.check_rules(token).await?))
 }
 
 /// Explain one approved revision using the same read authority as the rule list.
@@ -119,13 +116,9 @@ async fn rule_explanation(
     Path((id, revision)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Json<RuleExplanation>, CheckError> {
-    let credential = credential(&api, &headers, false)?;
+    let token = workbench_token(&api.access, &headers, false)?;
     let rule = RuleRef { id, revision };
-    Ok(Json(
-        api.journal
-            .rule_explanation(token(&credential), &rule)
-            .await?,
-    ))
+    Ok(Json(api.journal.rule_explanation(token, &rule).await?))
 }
 
 /// Resolve actual preparation without registering a check.
@@ -134,12 +127,8 @@ async fn prepare(
     headers: HeaderMap,
     Json(request): Json<PrepareCheck>,
 ) -> Result<Json<CheckPreparation>, CheckError> {
-    let credential = credential(&api, &headers, true)?;
-    Ok(Json(
-        api.journal
-            .prepare_check(token(&credential), request)
-            .await?,
-    ))
+    let token = workbench_token(&api.access, &headers, true)?;
+    Ok(Json(api.journal.prepare_check(token, request).await?))
 }
 
 /// Register an authorized check and optional independent reference atomically.
@@ -148,7 +137,7 @@ async fn run(
     headers: HeaderMap,
     Json(request): Json<RunCheck>,
 ) -> Result<(StatusCode, Json<CheckRegistration>), CheckError> {
-    let credential = credential(&api, &headers, true)?;
-    let result = api.journal.run_check(token(&credential), request).await?;
+    let token = workbench_token(&api.access, &headers, true)?;
+    let result = api.journal.run_check(token, request).await?;
     Ok((StatusCode::ACCEPTED, Json(result)))
 }

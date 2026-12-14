@@ -37,9 +37,6 @@ enum Command {
         /// Journal-only registration for a previously qualified isolated writer.
         #[arg(long, value_name = "FILE")]
         native_write_registration: Option<PathBuf>,
-        /// Journal-only credential assignments for check investigation and approval.
-        #[arg(long, value_name = "FILE")]
-        check_access: Option<PathBuf>,
     },
     /// Admit a paired experiment or inspect its independently verified results.
     #[command(arg_required_else_help = true)]
@@ -142,13 +139,11 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
             web_dir,
             capture_config,
             native_write_registration,
-            check_access,
         } => tokio::runtime::Runtime::new()?.block_on(memscope_server::serve(
             listen,
             &web_dir,
             &capture_config,
             native_write_registration.as_deref(),
-            check_access.as_deref(),
         )),
         Command::Snapshot {
             action:

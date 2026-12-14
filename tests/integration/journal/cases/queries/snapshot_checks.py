@@ -20,13 +20,7 @@ from transport.http import (
 )
 
 from benchmarks.evaluators.review import persist_review
-from cases.queries.checks import (
-    APPROVER,
-    INVESTIGATOR,
-    identity,
-    read_result,
-    run_body,
-)
+from cases.queries.checks import identity, read_result, run_body
 
 RULE = (
     Path(__file__).resolve().parents[5]
@@ -125,8 +119,10 @@ def register_check(
         },
         confirm_applicability=True,
     )
-    request("checks", 403, body=body, token=INVESTIGATOR)
-    registration: WireObject = request("checks", 202, body=body, token=APPROVER)
+    request("checks", 403, body=body, token=EXECUTION_TOKEN)
+    registration: WireObject = request(
+        "checks", 202, body=body, token=READ_TOKEN
+    )
     return registration
 
 
