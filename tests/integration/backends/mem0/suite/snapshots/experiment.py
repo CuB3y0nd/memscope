@@ -1,4 +1,4 @@
-"""Evaluate state correction and normal behavior in one approved paired run."""
+"""Evaluate state correction and the approved behavior goal in one paired run."""
 
 import argparse
 import json
@@ -35,7 +35,8 @@ from suite.snapshots.checkpoint_evidence import (
     retain_checkpoint,
 )
 from suite.snapshots.cold_copy import _COLLECTION, _vector_store
-from suite.snapshots.regression_plan import (
+from suite.snapshots.experiment_plan import (
+    BehaviorGoal,
     checkpoint,
     state_reference,
     verify_checkpoints,
@@ -376,6 +377,7 @@ def _execute_arms(
     normal_reference: list[str],
     current_state: list[str],
     reports: dict[str, dict[str, object]],
+    behavior_goal: BehaviorGoal,
 ) -> None:
     binary = owner.binary
     rules: dict[str, dict[str, ApprovedCheck]] = {}
@@ -428,6 +430,7 @@ def _execute_arms(
                 "comparison_sha256": prior["plan_sha256"],
                 "baseline_sha256": prior["baseline_sha256"],
                 "image_sha256": image,
+                "behavior_goal": behavior_goal.value,
                 **approved_arms,
             },
         )
@@ -517,7 +520,7 @@ def main() -> int:
     reference = list(map(text, items(plan["reference"])))
     if not reference or not all(ref.strip() for ref in reference):
         parser.error("A frozen independent reference is required")
-    verify_task(plan)
+    behavior_goal = verify_task(plan)
     reports = verify_checkpoints(plan)
     if (
         checkpoint(plan, "control").sha256
@@ -558,6 +561,7 @@ def main() -> int:
             reference,
             current_state,
             reports,
+            behavior_goal,
         )
     except Exception as error:
         failure = str(error)

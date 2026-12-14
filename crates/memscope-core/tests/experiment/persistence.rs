@@ -1,7 +1,7 @@
 //! Verify immutable approval across two independently initialized PostgreSQL Journals.
 
 use memscope_core::experiments::{
-    ArmPlan, CheckPlan, ExperimentAdministration, ExperimentError, ExperimentPlan,
+    ArmPlan, BehaviorGoal, CheckPlan, ExperimentAdministration, ExperimentError, ExperimentPlan,
     VerificationOutcome,
 };
 use memscope_core::{RuleAdministration, RuleApproval};
@@ -92,6 +92,7 @@ async fn admits_identical_approved_inputs_and_retains_the_original_cut(control: 
         comparison_sha256: "a".repeat(64),
         baseline_sha256: "b".repeat(64),
         image_sha256: "c".repeat(64),
+        behavior_goal: BehaviorGoal::Preservation,
         control: arm(&control, control_url.as_str(), "d").await,
         treatment: arm(&treatment, treatment_url.as_str(), "e").await,
     };
@@ -134,7 +135,7 @@ async fn admits_identical_approved_inputs_and_retains_the_original_cut(control: 
         .unwrap();
     assert_eq!(pair.admit(plan.clone()).await.unwrap(), retained);
     let mut different = plan;
-    different.image_sha256 = "f".repeat(64);
+    different.behavior_goal = BehaviorGoal::Recovery;
     assert!(matches!(
         pair.admit(different).await,
         Err(ExperimentError::Conflict)

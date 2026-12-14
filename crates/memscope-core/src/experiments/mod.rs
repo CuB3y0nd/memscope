@@ -8,8 +8,9 @@ pub use delivery::{
     AttemptCompletion, CaptureEnd, CaptureEndGap, CaptureReportIssue, ProducerEnding, SourceEnding,
 };
 pub use types::{
-    Arm, ArmPlan, ArmVerification, BindArm, CheckEvidence, CheckPlan, ExperimentAdmission,
-    ExperimentPlan, ExperimentVerification, JournalAdmission, VerificationOutcome, verdict,
+    Arm, ArmPlan, ArmVerification, BehaviorGoal, BindArm, CheckEvidence, CheckPlan,
+    ExperimentAdmission, ExperimentPlan, ExperimentVerification, JournalAdmission,
+    VerificationOutcome, verdict,
 };
 
 use memscope_protocol::JournalPosition;
@@ -100,8 +101,12 @@ impl ExperimentAdministration {
             }
         }
         Ok(ExperimentVerification {
+            outcome: verdict(
+                admission.plan.behavior_goal,
+                control.as_ref(),
+                treatment.as_ref(),
+            ),
             admission,
-            outcome: verdict(control.as_ref(), treatment.as_ref()),
             control,
             treatment,
         })

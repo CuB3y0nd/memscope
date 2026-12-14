@@ -1,4 +1,4 @@
-"""Verify that a regression plan uses the approved publisher question and cutoff."""
+"""Verify that the selected task and comparison match the published workload."""
 
 import json
 from hashlib import sha256
@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from suite.snapshots.regression_plan import verify_task
+from suite.snapshots.experiment_plan import BehaviorGoal, verify_task
 
 
 def test_requires_same_published_history_and_cutoff(tmp_path: Path) -> None:
@@ -22,7 +22,11 @@ def test_requires_same_published_history_and_cutoff(tmp_path: Path) -> None:
                             {
                                 "question": "Which activity?",
                                 "answer": "Walking.",
-                            }
+                            },
+                            {
+                                "question": "What is their employment status?",
+                                "answer": "Retired.",
+                            },
                         ]
                     }
                 ],
@@ -32,17 +36,28 @@ def test_requires_same_published_history_and_cutoff(tmp_path: Path) -> None:
     )
     raw_digest = sha256(dataset.read_bytes()).hexdigest()
     workload = tmp_path / "input.json"
-    workload.write_text("{}")
+    workload.write_text(
+        json.dumps(
+            {
+                "task": {
+                    "question": "What is their employment status?",
+                    "session_count": 1,
+                },
+            }
+        )
+    )
     (tmp_path / "provenance.json").write_text(
         json.dumps(
             {
                 "source_history_id": "publisher-history",
+                "source_task_id": "publisher-history#0#1",
                 "session_count": 1,
                 "dataset": {"digest": raw_digest},
             }
         )
     )
     plan: dict[str, object] = {
+        "behavior_goal": "preservation",
         "admitted_input": str(workload),
         "dataset_file": str(dataset),
         "dataset_sha256": raw_digest,
@@ -51,8 +66,25 @@ def test_requires_same_published_history_and_cutoff(tmp_path: Path) -> None:
         "question": "Which activity?",
         "reference": ["Task requirement: Which activity?", "Walking."],
     }
-    verify_task(plan)
+    assert verify_task(plan) is BehaviorGoal.PRESERVATION
     with pytest.raises(ValueError, match="history or cutoff"):
         verify_task({**plan, "source_task": "publisher-history#1#0"})
-    with pytest.raises(ValueError, match="published normal question"):
+    with pytest.raises(ValueError, match="published question"):
         verify_task({**plan, "question": "A new question?"})
+    with pytest.raises(ValueError, match="requires the original task"):
+        verify_task({**plan, "behavior_goal": "recovery"})
+    assert (
+        verify_task(
+            {
+                **plan,
+                "behavior_goal": "recovery",
+                "source_task": "publisher-history#0#1",
+                "question": "What is their employment status?",
+                "reference": [
+                    "Task requirement: What is their employment status?",
+                    "Retired.",
+                ],
+            }
+        )
+        is BehaviorGoal.RECOVERY
+    )

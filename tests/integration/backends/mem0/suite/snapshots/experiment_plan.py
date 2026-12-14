@@ -1,6 +1,7 @@
-"""Admit an exact published normal task and the reviewed native states."""
+"""Admit the exact published task and the reviewed native checkpoints."""
 
 import json
+from enum import StrEnum
 from hashlib import file_digest, sha256
 from pathlib import Path
 
@@ -9,15 +10,24 @@ from benchmarks.loaders.halumem import parse_selector, read_rows
 from suite.snapshots.paired import PairedSnapshot
 
 
-def verify_task(plan: dict[str, object]) -> None:
+class BehaviorGoal(StrEnum):
+    """Independent expectations fixed for the selected task before dispatch."""
+
+    PRESERVATION = "preservation"
+    RECOVERY = "recovery"
+
+
+def verify_task(plan: dict[str, object]) -> BehaviorGoal:
     """Match the original HaluMem task and cutoff to the admitted native workload."""
+    goal = BehaviorGoal(text(plan["behavior_goal"]))
     admitted = Path(text(plan["admitted_input"]))
     source = Path(text(plan["dataset_file"]))
     if not admitted.is_absolute() or not source.is_absolute():
         raise ValueError(
             "Expected exact absolute admitted input and dataset paths"
         )
-    if sha256(admitted.read_bytes()).hexdigest() != plan["workload_sha256"]:
+    prepared = admitted.read_bytes()
+    if sha256(prepared).hexdigest() != plan["workload_sha256"]:
         raise ValueError(
             "The task does not identify the approved original workload"
         )
@@ -25,14 +35,15 @@ def verify_task(plan: dict[str, object]) -> None:
         json.loads(admitted.with_name("provenance.json").read_bytes())
     )
     digest = text(record(provenance["dataset"])["digest"])
-    history_id, session, question = parse_selector(text(plan["source_task"]))
+    selector = text(plan["source_task"])
+    history_id, session, question = parse_selector(selector)
     if (
         plan["dataset_sha256"] != digest
         or history_id != provenance["source_history_id"]
         or session + 1 != provenance["session_count"]
     ):
         raise ValueError(
-            "The normal task changes the original history or cutoff"
+            "The selected task changes the original history or cutoff"
         )
     with source.open("rb") as data:
         if file_digest(data, "sha256").hexdigest() != digest:
@@ -48,8 +59,19 @@ def verify_task(plan: dict[str, object]) -> None:
         task["answer"],
     ]:
         raise ValueError(
-            "The task and reference differ from the published normal question"
+            "The task and reference differ from the published question"
         )
+    if goal is BehaviorGoal.RECOVERY:
+        original = record(record(json.loads(prepared))["task"])
+        if (
+            selector != provenance["source_task_id"]
+            or task["question"] != original["question"]
+            or session + 1 != original["session_count"]
+        ):
+            raise ValueError(
+                "Behavior recovery requires the original task and cutoff"
+            )
+    return goal
 
 
 def checkpoint(plan: dict[str, object], arm: str) -> PairedSnapshot:

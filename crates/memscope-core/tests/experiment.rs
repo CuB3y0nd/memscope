@@ -4,7 +4,8 @@
 mod persistence;
 
 use memscope_core::experiments::{
-    ArmVerification, CaptureEnd, CaptureEndGap, CheckEvidence, VerificationOutcome, verdict,
+    ArmVerification, BehaviorGoal, CaptureEnd, CaptureEndGap, CheckEvidence, VerificationOutcome,
+    verdict,
 };
 use memscope_protocol::{CheckOutcome, EventRef, JournalPosition, RuleInputRef};
 use serde_json::json;
@@ -67,7 +68,7 @@ fn a_missing_capture_source_blocks_an_otherwise_passing_experiment() {
     treatment.capture.sources[0].reconciliation = None;
     treatment.capture.sources[0].gaps = vec![CaptureEndGap::MissingReport];
     assert_eq!(
-        verdict(Some(&control), Some(&treatment)),
+        verdict(BehaviorGoal::Preservation, Some(&control), Some(&treatment)),
         VerificationOutcome::Inconclusive
     );
     assert_eq!(treatment.state.outcome, Satisfied);
@@ -79,29 +80,41 @@ fn requires_decisive_results_from_both_arms() {
     let control = arm(Violated, Satisfied);
     let treatment = arm(Satisfied, Satisfied);
     assert_eq!(
-        verdict(Some(&control), Some(&treatment)),
+        verdict(BehaviorGoal::Preservation, Some(&control), Some(&treatment)),
         VerificationOutcome::Passed
     );
     assert_eq!(
-        verdict(Some(&control), None),
+        verdict(BehaviorGoal::Preservation, Some(&control), None),
         VerificationOutcome::Inconclusive
     );
     assert_eq!(
-        verdict(None, Some(&treatment)),
+        verdict(BehaviorGoal::Preservation, None, Some(&treatment)),
         VerificationOutcome::Inconclusive
     );
     for unresolved in [Inconclusive, NotApplicable] {
         assert_eq!(
-            verdict(Some(&control), Some(&arm(Satisfied, unresolved))),
+            verdict(
+                BehaviorGoal::Preservation,
+                Some(&control),
+                Some(&arm(Satisfied, unresolved))
+            ),
             VerificationOutcome::Inconclusive
         );
     }
     assert_eq!(
-        verdict(Some(&treatment), Some(&treatment)),
+        verdict(
+            BehaviorGoal::Preservation,
+            Some(&treatment),
+            Some(&treatment)
+        ),
         VerificationOutcome::NotMet
     );
     assert_eq!(
-        verdict(Some(&control), Some(&arm(Satisfied, Violated))),
+        verdict(
+            BehaviorGoal::Preservation,
+            Some(&control),
+            Some(&arm(Satisfied, Violated))
+        ),
         VerificationOutcome::NotMet
     );
     let mut gapped = arm(Satisfied, Satisfied);
@@ -111,7 +124,45 @@ fn requires_decisive_results_from_both_arms() {
         .push("required capture is unavailable".into());
     assert_eq!(gapped.behavior.outcome, Satisfied);
     assert_eq!(
-        verdict(Some(&control), Some(&gapped)),
+        verdict(BehaviorGoal::Preservation, Some(&control), Some(&gapped)),
+        VerificationOutcome::Inconclusive
+    );
+}
+
+#[test]
+fn behavior_recovery_requires_an_observed_control_failure_and_treatment_success() {
+    use CheckOutcome::{Inconclusive, Satisfied, Violated};
+    let repaired = arm(Satisfied, Satisfied);
+    for (control_behavior, treatment_behavior, expected) in [
+        (Violated, Satisfied, VerificationOutcome::Passed),
+        (
+            Satisfied,
+            Satisfied,
+            VerificationOutcome::ControlNotReproduced,
+        ),
+        (Violated, Violated, VerificationOutcome::NotMet),
+        (Satisfied, Violated, VerificationOutcome::NotMet),
+        (Inconclusive, Satisfied, VerificationOutcome::Inconclusive),
+    ] {
+        assert_eq!(
+            verdict(
+                BehaviorGoal::Recovery,
+                Some(&arm(Violated, control_behavior)),
+                Some(&arm(Satisfied, treatment_behavior)),
+            ),
+            expected
+        );
+    }
+    let mut gapped = repaired;
+    gapped.capture.sources[0]
+        .gaps
+        .push(CaptureEndGap::MissingReport);
+    assert_eq!(
+        verdict(
+            BehaviorGoal::Recovery,
+            Some(&arm(Violated, Violated)),
+            Some(&gapped)
+        ),
         VerificationOutcome::Inconclusive
     );
 }
