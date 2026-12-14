@@ -1,20 +1,23 @@
 import { z } from "zod";
+import { ruleReference } from "./check";
 import { eventReference, opaqueReference } from "./references";
 import { journalPosition } from "./schema";
 
 const revision = z.string().regex(/^[1-9][0-9]{0,18}$/);
 
-/** Read one immutable Finding with the links to its supporting check and event. */
-export const finding = z.strictObject({
+const finding = z.strictObject({
   id: opaqueReference,
   revision,
   check_id: opaqueReference,
-  rule: z.strictObject({ id: opaqueReference, revision }),
+  rule: ruleReference,
   rule_name: z.string(),
   subject: eventReference,
   through: journalPosition,
   checked_at: z.string(),
 });
+
+/** Read one immutable Finding and whether its supporting check still applies. */
+export const findingDetail = z.strictObject({ finding, current: z.boolean() });
 
 /** The bounded list of currently applicable public violations. */
 export const findingInbox = z.strictObject({

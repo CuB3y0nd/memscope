@@ -107,7 +107,10 @@ def check_termination(rule: WireObject) -> None:
             assert finding["subject"] == event
             assert finding["through"] == checked["through"]
             path = f"findings/{finding['id']}/{finding['revision']}"
-            assert request(path, token=READ_TOKEN) == finding
+            assert request(path, token=READ_TOKEN) == {
+                "finding": finding,
+                "current": True,
+            }
             request(path, 401, token=EXECUTION_TOKEN)
             request(f"findings/{finding['id']}/999", 404, token=READ_TOKEN)
         preview = os.environ.get("MEMSCOPE_TEST_CHECK_FILE")
@@ -225,7 +228,10 @@ def check_reference(rule: WireObject) -> None:
     )
     assert confirmed["outcome"] == "satisfied"
     assert request("findings", token=READ_TOKEN)["findings"] == inbox[1:]
-    assert request(path, token=READ_TOKEN) == finding
+    assert request(path, token=READ_TOKEN) == {
+        "finding": finding,
+        "current": False,
+    }
 
     missing = task(output={"answer": "Structured value"})
     unknown = request(

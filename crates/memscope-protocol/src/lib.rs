@@ -26,7 +26,7 @@ pub use evidence::{MemorySearch, MemorySearchHit, MemorySearchResults};
 pub use evidence::{
     SnapshotArtifact, SnapshotBasis, SnapshotManifest, SnapshotReadback, SnapshotRecord,
 };
-pub use finding::{Finding, FindingInbox};
+pub use finding::{Finding, FindingDetail, FindingInbox};
 pub use inspection::{InspectEvidence, InspectRef, InspectSection};
 pub use observation::{BusinessTime, BusinessTimeBasis, BusinessTimeFields, RequestContext};
 pub use observation::{CapturedText, ExtractionInputs, MemoryAction};

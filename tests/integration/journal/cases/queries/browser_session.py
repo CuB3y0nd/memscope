@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from transport.http import BASE_URL, FIXTURE, INGEST_TOKEN, READ_TOKEN
 
 
-def _request(
+def browser_request(
     method: str,
     path: str,
     expected: int,
@@ -56,15 +56,17 @@ def main() -> None:
     session = "/v1/session"
     settings = "/v1/settings"
     login: dict[str, object] = {"token": READ_TOKEN}
-    _request("GET", session, 401)
-    _request("GET", settings, 401)
-    _request("GET", "/v1/updates", 401)
-    _request("POST", session, 403, data=login)
-    _request("POST", session, 403, origin="https://other.example", data=login)
-    _request(
+    browser_request("GET", session, 401)
+    browser_request("GET", settings, 401)
+    browser_request("GET", "/v1/updates", 401)
+    browser_request("POST", session, 403, data=login)
+    browser_request(
+        "POST", session, 403, origin="https://other.example", data=login
+    )
+    browser_request(
         "POST", session, 401, origin=BASE_URL, data={"token": INGEST_TOKEN}
     )
-    body, cookie_header = _request(
+    body, cookie_header = browser_request(
         "POST", session, 200, origin=BASE_URL, data=login
     )
     assert cookie_header is not None
@@ -81,9 +83,9 @@ def main() -> None:
     assert isinstance(credentials["id"], str)
     assert isinstance(credentials["csrf_token"], str)
     csrf = credentials["csrf_token"]
-    refreshed, _ = _request("GET", session, 200, cookie=cookie)
+    refreshed, _ = browser_request("GET", session, 200, cookie=cookie)
     assert json.loads(refreshed) == credentials
-    configured, _ = _request("GET", settings, 200, cookie=cookie)
+    configured, _ = browser_request("GET", settings, 200, cookie=cookie)
     state = json.loads(configured)
     registration = state.pop("capture_sources")
     assert isinstance(registration["backend_source_id"], str)
@@ -96,12 +98,12 @@ def main() -> None:
         "analyst": "unavailable",
         "apply": "unavailable",
     }
-    events, _ = _request("GET", "/v1/events", 200, cookie=cookie)
+    events, _ = browser_request("GET", "/v1/events", 200, cookie=cookie)
     assert isinstance(json.loads(events)["events"], list)
-    _request("GET", "/v1/events/page", 404, cookie=cookie)
-    _request("GET", "/v1/memories", 404, cookie=cookie)
-    _request("GET", "/v1/sources", 404, cookie=cookie)
-    _request(
+    browser_request("GET", "/v1/events/page", 404, cookie=cookie)
+    browser_request("GET", "/v1/memories", 404, cookie=cookie)
+    browser_request("GET", "/v1/sources", 404, cookie=cookie)
+    browser_request(
         "POST",
         "/v1/memories/search",
         200,
@@ -109,12 +111,12 @@ def main() -> None:
         origin=BASE_URL,
         data={"query": "observed text"},
     )
-    _request(
+    browser_request(
         "GET", settings, 401, cookie=cookie, origin="https://other.example"
     )
-    _request("GET", settings, 401, cookie=f"{cookie}; {cookie}")
-    _request("GET", settings, 401, cookie=cookie, bearer="invalid")
-    _request(
+    browser_request("GET", settings, 401, cookie=f"{cookie}; {cookie}")
+    browser_request("GET", settings, 401, cookie=cookie, bearer="invalid")
+    browser_request(
         "POST",
         "/v1/events",
         401,
@@ -122,16 +124,16 @@ def main() -> None:
         origin=BASE_URL,
         data={"schema_version": 1, "events": []},
     )
-    _request("POST", "/mcp", 401, cookie=cookie, data={})
-    _request("DELETE", session, 403, cookie=cookie, csrf=csrf)
-    _request("DELETE", session, 403, cookie=cookie, origin=BASE_URL)
+    browser_request("POST", "/mcp", 401, cookie=cookie, data={})
+    browser_request("DELETE", session, 403, cookie=cookie, csrf=csrf)
+    browser_request("DELETE", session, 403, cookie=cookie, origin=BASE_URL)
     _verify_stream(cookie, csrf)
-    _request("GET", settings, 401, cookie=cookie)
-    _request("GET", session, 401, cookie=cookie)
-    _request("GET", settings, 200, bearer=READ_TOKEN)
+    browser_request("GET", settings, 401, cookie=cookie)
+    browser_request("GET", session, 401, cookie=cookie)
+    browser_request("GET", settings, 200, bearer=READ_TOKEN)
 
 
-def _next_event(stream: HTTPResponse) -> str:
+def next_event(stream: HTTPResponse) -> str:
     """Read the name of one server-sent event and consume its empty payload."""
     while line := stream.readline():
         if line.startswith(b"event: "):
@@ -153,10 +155,12 @@ def _verify_stream(cookie: str, csrf: str) -> None:
             assert stream.getheader("Content-Type") == "text/event-stream"
             assert stream.getheader("Cache-Control") == "no-store"
             batch = json.loads(FIXTURE.read_text(encoding="utf-8"))
-            _request("POST", "/v1/events", 200, bearer=INGEST_TOKEN, data=batch)
-            assert _next_event(stream) == "changed"
+            browser_request(
+                "POST", "/v1/events", 200, bearer=INGEST_TOKEN, data=batch
+            )
+            assert next_event(stream) == "changed"
 
-            _, expired = _request(
+            _, expired = browser_request(
                 "DELETE",
                 "/v1/session",
                 204,
@@ -165,7 +169,7 @@ def _verify_stream(cookie: str, csrf: str) -> None:
                 csrf=csrf,
             )
             assert expired is not None and "Max-Age=0" in expired
-            assert _next_event(stream) == "session-ended"
+            assert next_event(stream) == "session-ended"
             assert stream.read() == b""
     finally:
         connection.close()

@@ -10,7 +10,7 @@ use memscope_core::{ContentChunk, Error, EventPage, Journal, JournalEvent};
 use memscope_core::{MemoryUsePage, ObservedHead, ObservedVersion, RunEvidence};
 use memscope_protocol::{CaptureCoverage, CaptureCoverageQuery, CheckResult};
 use memscope_protocol::{ContentField, JournalPosition, MemorySearch, MemorySearchResults};
-use memscope_protocol::{Finding, FindingInbox};
+use memscope_protocol::{FindingDetail, FindingInbox};
 use serde::Deserialize;
 
 use super::session::{self, BrowserAccess};
@@ -78,7 +78,7 @@ async fn finding(
     State(journal): State<Journal>,
     Path((id, revision)): Path<(String, String)>,
     headers: HeaderMap,
-) -> Result<Json<Finding>, ApiError> {
+) -> Result<Json<FindingDetail>, ApiError> {
     Ok(Json(
         journal.finding(bearer(&headers), &id, &revision).await?,
     ))

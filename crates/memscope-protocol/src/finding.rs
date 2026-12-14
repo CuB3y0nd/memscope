@@ -36,3 +36,13 @@ pub struct FindingInbox {
     /// Additional eligible Findings exist beyond this response.
     pub truncated: bool,
 }
+
+/// Immutable evidence and current applicability at the time of this read.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FindingDetail {
+    /// The exact public Finding revision requested.
+    pub finding: Finding,
+    /// The approved rule and input still apply to this observed subject.
+    pub current: bool,
+}

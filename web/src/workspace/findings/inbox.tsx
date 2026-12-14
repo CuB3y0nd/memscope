@@ -36,15 +36,21 @@ export function FindingInbox({
               {inbox.data.findings.map((item) => {
                 const path = findingPath(item);
                 return (
-                  <li key={path}>
+                  <li key={path} className="py-2">
                     <Link
-                      className="block rounded-sm py-2 font-medium wrap-anywhere hover:text-accent aria-[current=true]:text-accent"
+                      className="block rounded-sm font-medium wrap-anywhere hover:text-accent aria-[current=true]:text-accent"
                       aria-current={path === selection ? "true" : undefined}
                       to="/workspace"
                       search={{ view: "overview", finding: path }}
                     >
                       {item.rule_name}
                     </Link>
+                    <time
+                      className="text-sm text-muted"
+                      dateTime={item.checked_at}
+                    >
+                      {new Date(item.checked_at).toLocaleString()}
+                    </time>
                   </li>
                 );
               })}
