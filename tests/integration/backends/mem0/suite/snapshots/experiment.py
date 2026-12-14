@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import quote, urlencode
 from uuid import uuid4
 
 from httpx import Client
@@ -218,7 +219,21 @@ def _execute(
         )
     if len(runs) == 2:
         normal = runs[1]
-        followup = reader(f"runs/{sources[1]}/{normal.run_id}")
+        through = text(
+            record(json.loads(output.read_text(encoding="utf-8")))["through"]
+        )
+        source = quote(sources[1], safe="")
+        run = quote(normal.run_id, safe="")
+        followup = reader(
+            f"runs/{source}/{run}?{urlencode({'through': through})}"
+        )
+        if (
+            followup["source_id"] != sources[1]
+            or followup["result"]["event_id"] != normal.result_event_id
+        ):
+            raise ValueError(
+                "Journal export did not retain the normal task terminal"
+            )
         save_private(output.with_name("normal-run.json"), followup)
     return runs, subject, contents
 
@@ -364,9 +379,13 @@ class ExperimentOwner:
             else None,
             capture_output=True,
             text=True,
-            check=True,
+            check=False,
             timeout=20,
         )
+        if result.returncode:
+            raise RuntimeError(
+                f"Experiment {action} failed: {result.stderr.strip()[-2048:]}"
+            )
         return record(json.loads(result.stdout))
 
 

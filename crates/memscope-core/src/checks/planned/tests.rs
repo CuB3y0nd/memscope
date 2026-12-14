@@ -68,6 +68,9 @@ async fn correlates_one_root_with_native_order_and_complete_input(pool: PgPool) 
     assert_eq!(matched.event_id, start.event_id);
     assert_eq!(matched.position, 1);
     assert_eq!(matched.input["request_id"], "admitted");
+    assert_eq!(matched.producer_id, "fixture-producer");
+    assert_eq!(matched.producer_epoch, "fixture-epoch");
+    assert_eq!((matched.start_sequence, matched.terminal_sequence), (1, 2));
     assert!(
         correlated_start(&mut tx, &terminal, 1, 2, true)
             .await

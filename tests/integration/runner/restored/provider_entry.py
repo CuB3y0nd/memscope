@@ -242,12 +242,12 @@ def main(
 
                 def read_workload() -> bytes:
                     frames = [
-                        sys.stdin.buffer.readline(MAX_FRAME_BYTES + 2)
+                        sys.stdin.buffer.readline(MAX_FRAME_BYTES + 1)
                         for _ in range(expected_tasks)
                     ]
                     if any(
                         not frame.endswith(b"\n")
-                        or len(frame) > MAX_FRAME_BYTES + 1
+                        or len(frame) > MAX_FRAME_BYTES
                         for frame in frames
                     ) or sys.stdin.buffer.read(1):
                         raise ValueError(

@@ -264,7 +264,7 @@ def task_frame(
         "operation": "task",
         "task_id": f"restored-{index}",
         "history_id": scope,
-        "session_id": "restored-workload",
+        "session_id": f"restored-workload-{index}",
         "question": question,
     }
 

@@ -32,6 +32,14 @@ pub(crate) struct TaskStart {
     pub(crate) event_id: String,
     /// Receipt position used to qualify the snapshot anchor.
     pub(crate) position: i64,
+    /// Capture stream carrying both the start and terminal events.
+    pub(crate) producer_id: String,
+    /// Generation of the capture stream, independent of Journal arrival.
+    pub(crate) producer_epoch: String,
+    /// Producer sequence at the actual start.
+    pub(crate) start_sequence: i64,
+    /// Producer sequence at the actual terminal event.
+    pub(crate) terminal_sequence: i64,
     /// Observed logical session containing the task.
     pub(crate) session_id: String,
     /// Complete observed input with duplicate keys excluded.
@@ -51,6 +59,9 @@ pub(crate) async fn correlated_start(
 ) -> Result<Option<TaskStart>, sqlx::Error> {
     sqlx::query_as(
         "SELECT start.event_id, start.position, start.session_id,
+             start.producer_id, start.producer_epoch,
+             start.producer_sequence AS start_sequence,
+             terminal.producer_sequence AS terminal_sequence,
              CASE WHEN (start.observation #>> '{payload,input,text}') IS JSON OBJECT WITH UNIQUE KEYS
                THEN (start.observation #>> '{payload,input,text}')::jsonb END AS input
          FROM journal_events terminal

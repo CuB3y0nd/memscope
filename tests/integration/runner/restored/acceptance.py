@@ -281,7 +281,9 @@ def _verify_evidence(
     assert recorded["request_id"] == reply.request_id
     assert recorded["question"] == question
     run_id = start_event["run_id"]
-    events = [row for row in events if row["observation"]["run_id"] == run_id]
+    events = [
+        row for row in events if row["observation"].get("run_id") == run_id
+    ]
     through = page["through"]
     run = request(
         f"runs/{execution_source}/{run_id}?through={through}",

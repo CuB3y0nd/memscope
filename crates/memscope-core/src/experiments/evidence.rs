@@ -65,6 +65,16 @@ pub(super) fn validate_plan(plan: &ExperimentPlan) -> Result<(), ExperimentError
                     "the normal task must differ from the recovery task",
                 ));
             }
+            let first_session = plan.control.task.get("session_id").and_then(Value::as_str);
+            let normal_session = control.task.get("session_id").and_then(Value::as_str);
+            if first_session.is_none()
+                || normal_session.is_none()
+                || first_session == normal_session
+            {
+                return Err(ExperimentError::Invalid(
+                    "the normal task requires a distinct application session",
+                ));
+            }
         }
         (BehaviorGoal::Preservation, None, None) => {}
         _ => {
@@ -291,8 +301,7 @@ pub(super) async fn bind(
             )
             .await?;
             let second = task_result(tx, admitted, through, &normal.task, &behavior).await?;
-            if second.start_position <= primary.terminal_position || second.run_id == primary.run_id
-            {
+            if !second.follows(&primary) {
                 return Err(ExperimentError::Invalid(
                     "the normal task did not follow the first completed task",
                 ));
@@ -325,7 +334,21 @@ struct TaskBoundary {
     run_id: String,
     start_event_id: String,
     start_position: i64,
-    terminal_position: i64,
+    producer_id: String,
+    producer_epoch: String,
+    start_sequence: i64,
+    terminal_sequence: i64,
+}
+
+impl TaskBoundary {
+    /// Receipt positions can change with delayed delivery. Only a common
+    /// producer generation can establish the actual order of two tasks.
+    fn follows(&self, first: &Self) -> bool {
+        self.run_id != first.run_id
+            && self.producer_id == first.producer_id
+            && self.producer_epoch == first.producer_epoch
+            && self.start_sequence > first.terminal_sequence
+    }
 }
 
 async fn task_result(
@@ -351,8 +374,7 @@ async fn task_result(
     .ok_or(ExperimentError::Invalid(
         "the attempt lacks one correlated task start",
     ))?;
-    if start.position >= terminal_position
-        || terminal_position > through.get()
+    if terminal_position > through.get()
         || terminal["payload"]["kind"] != "task_result"
         || terminal["payload"]["outcome"] != "completed"
         || start.input.0 != *task
@@ -365,13 +387,16 @@ async fn task_result(
         run_id: run_id.to_owned(),
         start_event_id: start.event_id,
         start_position: start.position,
-        terminal_position,
+        producer_id: start.producer_id,
+        producer_epoch: start.producer_epoch,
+        start_sequence: start.start_sequence,
+        terminal_sequence: start.terminal_sequence,
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ExperimentPlan, validate_plan};
+    use super::{ExperimentPlan, TaskBoundary, validate_plan};
     use serde_json::json;
 
     fn plan() -> ExperimentPlan {
@@ -411,6 +436,34 @@ mod tests {
         let mut plan = plan();
         plan.behavior_goal = super::super::BehaviorGoal::Recovery;
         assert!(validate_plan(&plan).is_err());
+    }
+
+    #[test]
+    fn sequential_tasks_require_order_in_one_capture_generation() {
+        let first = TaskBoundary {
+            run_id: "first".into(),
+            start_event_id: "start".into(),
+            start_position: 16,
+            producer_id: "execution".into(),
+            producer_epoch: "first-generation".into(),
+            start_sequence: 1,
+            terminal_sequence: 3,
+        };
+        let mut second = TaskBoundary {
+            run_id: "normal".into(),
+            start_event_id: "normal-start".into(),
+            start_position: 14,
+            producer_id: first.producer_id.clone(),
+            producer_epoch: first.producer_epoch.clone(),
+            start_sequence: 4,
+            terminal_sequence: 6,
+        };
+        assert!(second.follows(&first));
+        second.start_sequence = 2;
+        assert!(!second.follows(&first));
+        second.start_sequence = 4;
+        second.producer_epoch = "different-generation".into();
+        assert!(!second.follows(&first));
     }
 
     #[test]
