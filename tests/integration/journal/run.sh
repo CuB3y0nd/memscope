@@ -193,7 +193,7 @@ verify_comparison() {
         comparison_servers+=("$server_pid")
         endpoints+=("$MEMSCOPE_URL" "$capture")
     done
-    MEMSCOPE_URL="$origin" DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" \
+    MEMSCOPE_URL="$origin" DATABASE_URL="$database_base/comparison_origin" MEMSCOPE_CLI="$cargo_target/debug/memscope" \
         MEMSCOPE_CONTROL_DATABASE="$database_base/comparison_control" \
         MEMSCOPE_TREATMENT_DATABASE_URL="$database_base/comparison_treatment" \
         run_smoke queries.experiments "${endpoints[@]}"
@@ -317,12 +317,6 @@ DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscop
 DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" run_smoke queries.memory_context
 DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" run_smoke queries.continuous_checks
 if [[ "${1:-}" == --browser ]]; then
-    MEMSCOPE_TEST_COMPARISON_FILE="$scratch/comparison/finding" verify_comparison
-    MEMSCOPE_TEST_COMPARISON=$(<"$scratch/comparison/finding") pnpm --dir web test:e2e --grep 'persisted comparison'
-else
-    verify_comparison
-fi
-if [[ "${1:-}" == --browser ]]; then
     MEMSCOPE_TEST_CHECK=$(<"$MEMSCOPE_TEST_CHECK_FILE") MEMSCOPE_TEST_RUN_CHECK=$(<"$MEMSCOPE_TEST_RUN_CHECK_FILE") pnpm --dir web test:e2e --grep 'persisted check|approved reference from an observed task|persisted finding'
     MEMSCOPE_TEST_SNAPSHOT=$(<"$MEMSCOPE_TEST_SNAPSHOT_EVENT") pnpm --dir web test:e2e --grep 'checks an approved state snapshot'
     rm -f -- "$MEMSCOPE_TEST_SNAPSHOT_EVENT"
@@ -414,4 +408,16 @@ if start_server authenticated >/dev/null; then
     exit 1
 fi
 grep -Fq 'observation sources do not match the local Journal' "$scratch/server.log"
+stop_server
+
+# The published comparison owns its own rule approvals and origin Journal.
+"${compose[@]}" exec -T postgres createdb --username memscope comparison_origin
+write_capture_config "$capture_file" contract-source task-source
+start_server comparison_origin
+if [[ "${1:-}" == --browser ]]; then
+    MEMSCOPE_TEST_COMPARISON_FILE="$scratch/comparison/finding" verify_comparison
+    MEMSCOPE_TEST_COMPARISON=$(<"$scratch/comparison/finding") pnpm --dir web test:e2e --grep 'persisted comparison'
+else
+    verify_comparison
+fi
 stop_server
