@@ -63,6 +63,22 @@ The browser submits the Journal read token to `POST /v1/session` on the server's
 
 `GET /v1/settings` reports the workflows currently exposed by the server. Availability describes the deployment. Check the actual Journal evidence for the coverage of any source or run. `GET /v1/updates` opens an authorized browser event stream. A `changed` notice follows an accepted Journal append and may be coalesced with other notices. Reload the durable resources after a notice or reconnect. Revocation emits `session-ended` and ends the stream. No notice carries evidence, ordering, or a commitment receipt. [Workbench architecture](architecture.md#workbench)
 
+### Manage public rules
+
+To enable editing, add a `rule_manager` entry to the file passed to `memscope serve --check-access`. Set its `principal` to a distinct deployment identity and generate a separate token of at least 24 printable non-space ASCII characters. Sign in to the Workbench with that token. The same configuration file can separately grant `investigator` and `approver` roles. The session's `can_manage_rules` reports the rule management grant. Core rechecks the actual role on every management request. Browser writes also require the matching Origin and CSRF header.
+
+| Method and resource | Operation |
+| --- | --- |
+| `GET /v1/specifications/management` | Return the manager's open drafts and the registered sources from this Journal. |
+| `POST /v1/specifications/check`, `POST /v1/specifications/format` | Analyze a `version` and exact UTF-8 `source` with the same compiler or formatter as the CLI. Return the version, SHA-256, compiler environment, and positioned diagnostics or formatted text. |
+| `GET /v1/specifications/drafts/{id}`, `POST /v1/specifications/drafts` | Read the latest saved document or append a draft using its expected revision and a request ID. Save invalid source as a draft. Supplying binding choices validates and freezes an exact proposal for review. |
+| `POST /v1/specifications/drafts/discard` | Close the manager's exact unapproved draft revision. |
+| `GET /v1/specifications/{id}/{revision}/binding` | Read the public approval settings, selected declaration and referenced criteria as the basis for an edit. |
+| `POST /v1/specifications/approve` | Activate the reviewed draft only if the draft, source digest, binding digest, and expected current approval still match. A replacement closes the previous admission interval at the same committed boundary. |
+| `POST /v1/specifications/revoke` | Revoke the named current public approval and retain its historical evidence and results. |
+
+Drafts belong to their authenticated rule manager. Explicit approval creates a new immutable RuleRef. Editing only binding settings reuses the approved source artifact. Held bindings and independent reference values use their existing authorization paths. On an uncertain draft save, retry the original request ID with the same body. A stale proposal returns a conflict and requires review of the latest binding. Source checks and formatting operate on source bytes and the fixed type environment.
+
 ### Register a task authentication boundary
 
 When your Target provides an authenticated task entry, qualify that boundary with a positive and a missing-evidence control. Set `execution_authentication` in the deployment capture file before the Journal's first start. Its `issuer` is the identity authority and its `method` names the mechanism the Target actually uses. Each value is 1 to 128 printable, non-space ASCII characters. Reuse the same registration on restart. To try a different authority during development, start a fresh Journal.

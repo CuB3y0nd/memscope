@@ -155,6 +155,8 @@ The same-origin Web session uses HttpOnly cookies with Secure under TLS and appr
 
 The separate Rules page brings together specifications, bindings, and checks. List the Target's bindings by status, subject type, and mode. Keep drafts separate. Follow a Finding or check to the exact historical `RuleRef` and the approved source of that rule and its referenced criteria. Independent reference data is governed by the check's own permissions. Reading a list, source, or result never starts evaluation. [Development status](development.md)
 
+The deployment grants public rule management separately from investigation and reference approval. Managers edit drafts and review the exact declaration, registered source, admission mode, approval basis, and supported reference policy. Core saves each draft revision and binds approval to the reviewed source and binding digests. Activating a replacement closes the previous admission interval and opens the next at the same Journal position. Previously registered evidence and checks retain their original approval. Held evaluation rules remain on the owner path.
+
 | Action | Required behavior |
 | --- | --- |
 | Check or format | Submit authorized source and a document version for static analysis. Return a source digest, compiler environment, diagnostics, and either declaration and dependency details or formatted text. Format changes the buffer only. |
@@ -169,7 +171,7 @@ Report known candidates, registered subjects, pending work, evaluated subjects, 
 
 The Web and CLI designs share the Rust compiler. Limit static requests separately from evaluation. They require no Journal evidence, independent data, model calls, or activation rights. Keep unsaved source in memory. Discard diagnostics unless document identity, version, digest, compiler environment, and session still match. Convert original UTF-8 byte ranges to the editor's position encoding. Keep local edits across SSE updates. Confirm navigation away from unsaved work. Clear source, undo history, diagnostics, requests, and worker state on logout, scope change, revocation, or deletion.
 
-Basic text editing and compiler diagnostics are the required path. Monaco is optional, loaded on demand from the same origin only after browser, worker, and content security policy checks. Keep a text fallback. Use syntax highlighting for display only. A language server is outside the MVP. Never send source to external services or store drafts in telemetry, request logs, or persistent browser caches.
+The editor loads CodeMirror 6 on demand from the same origin and keeps a plain text fallback. Highlighting uses a display-only lexer. The browser marks the original compiler diagnostics after translating their UTF-8 spans into editor offsets. A future first-party language server can use the same compiler and connect through CodeMirror's transport interface. Keep each session's source in the authorized editor and Journal. [CodeMirror language client interface](https://codemirror.net/docs/ref/#lsp-client)
 
 ## Access, retention, and recovery
 
