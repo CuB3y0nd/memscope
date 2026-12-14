@@ -72,10 +72,10 @@ def main() -> None:
         "run", run_body(selected, old_subject)
     )
     assert selected_before_activation["check_id"]
-    denied = spec(
+    historical_denial = spec(
         "run", "-", success=False, data=run_body(automatic, old_subject)
     )
-    assert "unavailable" in denied["error"]
+    assert "unavailable" in historical_denial["error"]
 
     failed, complete = outcome("failed"), outcome("completed")
     submit([failed, complete], EXECUTION_TOKEN)
@@ -116,6 +116,16 @@ def main() -> None:
         token=READ_TOKEN,
     )
     assert detail["finding"] == findings[0] and not detail["current"]
+    assert (
+        spec_command(
+            "revoke",
+            "--rule-id",
+            selected["id"],
+            "--revision",
+            selected["revision"],
+        ).returncode
+        == 0
+    )
     print(
         "Continuous checks passed: correct commit interval, mode, deduplication and revocation."
     )
