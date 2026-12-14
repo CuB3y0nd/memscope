@@ -51,9 +51,10 @@ impl Journal {
     async fn evaluate_continuous(&self, actor: &CheckActor) -> Result<bool, RuleError> {
         let mut tx = self.pool.begin().await?;
         let binding = sqlx::query_as::<_, ClaimedBinding>(
-            "SELECT b.*, j.position AS journal_through
+            "SELECT b.*, LEAST(j.position, COALESCE(b.superseded_through, j.position)) AS journal_through
              FROM rule_bindings b CROSS JOIN journal_cursor j
-             WHERE j.singleton AND b.revoked_at IS NULL AND b.continuous_through < j.position
+             WHERE j.singleton AND b.revoked_at IS NULL
+               AND b.continuous_through < LEAST(j.position, COALESCE(b.superseded_through, j.position))
              ORDER BY b.continuous_through, b.rule_id LIMIT 1 FOR UPDATE OF b SKIP LOCKED",
         )
         .fetch_optional(&mut *tx)

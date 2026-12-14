@@ -9,7 +9,7 @@ use crate::{EventRef, JournalPosition};
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuleRef {
-    /// Core-assigned binding identity.
+    /// Core-assigned identity of this approved binding revision.
     pub id: String,
     /// Exact positive decimal revision.
     pub revision: String,

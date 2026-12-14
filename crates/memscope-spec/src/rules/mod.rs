@@ -28,7 +28,7 @@ pub struct CompileEnvironment {
 impl CompileEnvironment {
     /// The single compiler contract supported by this build. Keep its initial
     /// versions until the first release and update the definitions in place.
-    const CURRENT: Self = Self {
+    pub const CURRENT: Self = Self {
         language: "0.1",
         observation_types: memscope_protocol::OBSERVATION_TYPES_VERSION,
         primitives: 1,

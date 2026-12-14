@@ -2,6 +2,7 @@
 CREATE TABLE rule_bindings (
     rule_id text PRIMARY KEY,
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    previous_rule_id text UNIQUE REFERENCES rule_bindings (rule_id),
     source_id text NOT NULL REFERENCES journal_sources (source_id),
     subject_kind text NOT NULL CHECK (subject_kind IN ('task_result', 'retrieval', 'state_observed', 'context_use')),
     parameter text,
@@ -10,6 +11,7 @@ CREATE TABLE rule_bindings (
     source_digest bytea NOT NULL CHECK (octet_length(source_digest) = 32),
     compiler_environment jsonb NOT NULL,
     approval_basis text NOT NULL,
+    approved_by text NOT NULL,
     private boolean NOT NULL,
     attestation_allowed boolean NOT NULL,
     empty_reference_allowed boolean NOT NULL,
@@ -17,12 +19,40 @@ CREATE TABLE rule_bindings (
     approved_through bigint NOT NULL CHECK (approved_through >= 0),
     approved_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     revoked_at timestamptz,
+    revoked_by text,
     revoked_through bigint CHECK (revoked_through >= approved_through),
+    superseded_through bigint CHECK (superseded_through >= approved_through),
     CHECK ((revoked_at IS NULL) = (revoked_through IS NULL)),
+    CHECK ((revoked_at IS NULL) = (revoked_by IS NULL)),
+    CHECK ((previous_rule_id IS NULL) = (revision = 1)),
+    CHECK (superseded_through IS NULL OR revoked_at IS NULL),
     UNIQUE (rule_id, source_id)
 );
 CREATE INDEX rule_bindings_by_subject ON rule_bindings (source_id, subject_kind)
-    WHERE revoked_at IS NULL AND NOT private;
+    WHERE revoked_at IS NULL AND superseded_through IS NULL AND NOT private;
+
+-- Editing appends immutable revisions. An approval consumes one exact proposal.
+CREATE TABLE rule_drafts (
+    draft_id uuid NOT NULL,
+    revision bigint NOT NULL CHECK (revision > 0),
+    title text NOT NULL,
+    editor text NOT NULL,
+    source text NOT NULL,
+    source_digest text NOT NULL CHECK (length(source_digest) = 64),
+    compiler_environment jsonb NOT NULL,
+    replaces_rule_id text REFERENCES rule_bindings (rule_id),
+    binding jsonb,
+    binding_digest text CHECK (length(binding_digest) = 64),
+    approval_id text UNIQUE REFERENCES rule_bindings (rule_id),
+    discarded boolean NOT NULL DEFAULT false,
+    request_id uuid NOT NULL UNIQUE,
+    request_digest bytea NOT NULL CHECK (octet_length(request_digest) = 32),
+    saved_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK ((binding IS NULL) = (binding_digest IS NULL)),
+    CHECK (approval_id IS NULL OR binding IS NOT NULL),
+    CHECK (NOT discarded OR approval_id IS NULL),
+    PRIMARY KEY (draft_id, revision)
+);
 
 -- The local planned check requires one observed task start in its prepared session.
 CREATE INDEX journal_task_starts_by_session

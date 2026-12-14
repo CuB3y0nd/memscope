@@ -306,7 +306,8 @@
   }
 
   .field input,
-  .field select {
+  .field select,
+  .rule-edit-layout .field textarea {
     @apply w-full min-w-0 rounded-md border border-rule bg-surface px-2.5 py-2 text-sm font-normal text-ink;
   }
 
@@ -452,6 +453,49 @@
 
   .rules-page .recorded-text {
     @apply max-h-[min(32rem,55svh)] text-sm leading-6;
+  }
+
+  .rule-edit-layout {
+    @apply mt-5 grid grid-cols-[minmax(0,1.5fr)_minmax(20rem,1fr)] items-start gap-4 max-md:grid-cols-1;
+  }
+
+  .source-editor {
+    @apply w-full min-w-0 overflow-hidden rounded-md border border-rule bg-surface;
+  }
+
+  .evaluation-mode,
+  .binding-reference {
+    @apply flex flex-col gap-2;
+  }
+
+  .evaluation-mode legend,
+  .binding-reference legend {
+    @apply mb-2 text-sm font-medium;
+  }
+
+  .evaluation-mode label {
+    @apply flex cursor-pointer items-start gap-3 rounded-md border border-rule px-3 py-2 has-checked:border-accent has-checked:bg-accent-bg has-disabled:cursor-default has-disabled:opacity-65;
+  }
+
+  .evaluation-mode input,
+  .binding-reference input {
+    @apply mt-1 shrink-0 accent-accent;
+  }
+
+  .evaluation-mode small {
+    @apply block text-sm text-muted;
+  }
+
+  .binding-reference label {
+    @apply flex items-start gap-2;
+  }
+
+  .rule-review {
+    @apply col-span-full border-s-2 border-s-accent;
+  }
+
+  .rule-review-sources {
+    @apply grid grid-cols-2 gap-4 max-md:grid-cols-1;
   }
 
   @media (max-width: 1020px) {

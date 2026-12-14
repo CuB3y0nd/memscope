@@ -13,6 +13,7 @@ pub use checks::{
     CheckAccess, CheckActor, CheckCredential, PendingCheck, RuleAdministration, RuleApproval,
     RuleError, VerifiedCheck, VerifiedDecision,
 };
+pub use memscope_spec::MAX_SOURCE_BYTES as MAX_RULE_SOURCE_BYTES;
 
 pub use evidence::{ContentChunk, ContentStatus, ContentSummary};
 pub use evidence::{DeletionHistory, EventPage, JournalEvent, OperationWrites, VersionPreview};

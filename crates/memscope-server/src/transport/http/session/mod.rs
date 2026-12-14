@@ -53,6 +53,8 @@ struct Session {
     id: Uuid,
     /// Request token required for session invalidation.
     csrf_token: Uuid,
+    /// Whether the scoped identity can manage public rules.
+    can_manage_rules: bool,
     /// Monotonic cutoff on this listener.
     #[serde(skip)]
     expires: Instant,
@@ -146,6 +148,7 @@ impl BrowserAccess {
         previous: Option<Uuid>,
         now: Instant,
         check_credential: HeaderValue,
+        can_manage_rules: bool,
     ) -> Option<(Uuid, Session)> {
         let mut sessions = self.sessions.lock().ok()?;
         sessions.retain(|_, session| session.expires > now);
@@ -158,6 +161,7 @@ impl BrowserAccess {
         let session = Session {
             id: Uuid::new_v4(),
             csrf_token: Uuid::new_v4(),
+            can_manage_rules,
             expires: now + LIFETIME,
             check_credential,
         };
@@ -295,17 +299,19 @@ async fn login(
     if !api.access.same_origin(&headers, true) {
         return rejected(StatusCode::FORBIDDEN, "invalid_origin");
     }
-    if api.journal.check_actor(&request.token).is_err() {
+    let Ok(actor) = api.journal.check_actor(&request.token) else {
         return rejected(StatusCode::UNAUTHORIZED, "unauthorized");
-    }
+    };
     let Ok(mut credential) = HeaderValue::from_str(&format!("Bearer {}", request.token)) else {
         return rejected(StatusCode::UNAUTHORIZED, "unauthorized");
     };
     credential.set_sensitive(true);
-    let Some((cookie, session)) =
-        api.access
-            .issue(session_cookie(&headers), Instant::now(), credential)
-    else {
+    let Some((cookie, session)) = api.access.issue(
+        session_cookie(&headers),
+        Instant::now(),
+        credential,
+        actor.can_manage_rules(),
+    ) else {
         return rejected(StatusCode::SERVICE_UNAVAILABLE, "session_capacity");
     };
     let cookie = format!(

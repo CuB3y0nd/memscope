@@ -33,6 +33,7 @@ pub(super) fn router(
         .route_service("/workspace", index.clone())
         .route_service("/workspace/{*selection}", index.clone())
         .route_service("/rules", index.clone())
+        .route_service("/rules/edit", index.clone())
         .route_service("/setup", index)
         .merge(mcp::router(journal, local_address))
         .layer(SetResponseHeaderLayer::overriding(

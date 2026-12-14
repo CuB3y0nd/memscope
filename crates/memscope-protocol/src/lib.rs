@@ -7,6 +7,7 @@ mod experiment;
 mod finding;
 mod inspection;
 mod observation;
+mod specification;
 
 pub use check::{
     ApprovedReference, BoundReference, CheckMode, CheckOutcome, CheckPreparation,
@@ -43,3 +44,8 @@ pub use observation::{ObservationField, ObservationType, observation_enum_member
 pub use observation::{OperationInputs, OperationName, OperationStatus};
 pub use observation::{PrincipalRef, TaskAuthentication, TaskOutcome, TaskOutput};
 pub use observation::{RecallHit, RecallSlot};
+pub use specification::{
+    ApproveRuleDraft, BindingSource, ManagedRule, ProposedBinding, RuleDraft, RuleDraftRef,
+    RuleDraftSummary, RuleManagement, SaveRuleDraft, SourceAnalysis, SourceDeclaration,
+    SourceDiagnostic, SourceDocument, SourceEnvironment,
+};

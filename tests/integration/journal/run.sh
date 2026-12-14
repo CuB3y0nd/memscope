@@ -86,9 +86,10 @@ trap 'exit 130' INT
 export MEMSCOPE_READ_TOKEN="$(openssl rand -hex 18)"
 export MEMSCOPE_TEST_APPROVER="$(openssl rand -hex 18)"
 export MEMSCOPE_TEST_INVESTIGATOR="$(openssl rand -hex 18)"
+export MEMSCOPE_TEST_RULE_MANAGER="$(openssl rand -hex 18)"
 check_access="$scratch/check-access.json"
-printf '{"approver":{"principal":"test-reviewer","token":"%s"},"investigator":{"principal":"test-investigator","token":"%s"}}\n' \
-    "$MEMSCOPE_TEST_APPROVER" "$MEMSCOPE_TEST_INVESTIGATOR" >"$check_access"
+printf '{"approver":{"principal":"test-reviewer","token":"%s"},"investigator":{"principal":"test-investigator","token":"%s"},"rule_manager":{"principal":"test-rule-manager","token":"%s"}}\n' \
+    "$MEMSCOPE_TEST_APPROVER" "$MEMSCOPE_TEST_INVESTIGATOR" "$MEMSCOPE_TEST_RULE_MANAGER" >"$check_access"
 capture_file="$scratch/memscope-capture.json"
 write_capture_config() {
     uv run --no-project --no-env-file python - "$1" "$2" "$3" <<'PY'
@@ -429,5 +430,16 @@ if [[ "${1:-}" == --browser ]]; then
     MEMSCOPE_TEST_COMPARISON=$(<"$scratch/comparison/finding") pnpm --dir web test:e2e --grep 'persisted comparison'
 else
     verify_comparison
+fi
+stop_server
+
+"${compose[@]}" exec -T postgres createdb --username memscope rule_editor
+start_server rule_editor
+run_smoke queries.rule_management
+[[ $("${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -At -U memscope -d rule_editor -c \
+    "SELECT count(*) = 2 AND count(DISTINCT source_digest) = 1
+     FROM rule_bindings WHERE rule_name = 'completes'") == t ]]
+if [[ "${1:-}" == --browser ]]; then
+    MEMSCOPE_TEST_RULE_EDITOR=1 pnpm --dir web test:e2e --grep 'manages a public rule|limits rule editing'
 fi
 stop_server

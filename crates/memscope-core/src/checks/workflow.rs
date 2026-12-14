@@ -21,7 +21,7 @@ impl Journal {
         self.check_actor(token).map_err(|_| RuleError::Forbidden)?;
         let rows = sqlx::query_as::<_, (String, String, String, String, String, Option<String>, Option<i64>)>(
             "SELECT rule_id, revision::text, rule_name, source_id, subject_kind, parameter, continuous_through
-             FROM rule_bindings WHERE NOT private AND revoked_at IS NULL
+             FROM rule_bindings WHERE NOT private AND revoked_at IS NULL AND superseded_through IS NULL
              ORDER BY rule_name, rule_id LIMIT 64",
         )
         .fetch_all(&self.pool)
@@ -122,8 +122,8 @@ async fn prepare(
         subject: request.subject,
         current,
         reusable,
-        can_run: actor.can_run,
-        can_approve: actor.can_approve,
+        can_run: actor.can_run && approved.superseded_through.is_none(),
+        can_approve: actor.can_approve && approved.superseded_through.is_none(),
         attestation_allowed: approved.attestation_allowed,
         empty_reference_allowed: approved.empty_reference_allowed,
         gaps,
@@ -151,6 +151,9 @@ async fn run(
         evaluation::submission(&mut tx, actor, request.request_id, &fingerprint).await?
     {
         return Ok(existing);
+    }
+    if approved.superseded_through.is_some() {
+        return Err(RuleError::Conflict);
     }
     let current = reference::current(&mut tx, &request.rule, &request.subject).await?;
     let current_input = current.as_ref().map(|value| &value.input);

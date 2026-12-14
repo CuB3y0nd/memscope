@@ -48,7 +48,7 @@ async fn import_reference(
 }
 
 /// Serializable authorization and request failure without evidence contents.
-struct CheckError(StatusCode, &'static str);
+pub(super) struct CheckError(StatusCode, &'static str);
 
 impl From<RuleError> for CheckError {
     /// Report recoverable conflicts and capability gaps explicitly.
@@ -81,22 +81,29 @@ impl IntoResponse for CheckError {
 
 /// Retrieve the originating credential before calling a Core operation.
 fn credential(api: &Checks, headers: &HeaderMap, post: bool) -> Result<HeaderValue, CheckError> {
-    api.access
-        .check_credential(headers, post)
-        .map_err(|status| {
-            CheckError(
-                status,
-                if status == StatusCode::UNAUTHORIZED {
-                    "unauthorized"
-                } else {
-                    "invalid_origin_or_csrf"
-                },
-            )
-        })
+    check_credential(&api.access, headers, post)
+}
+
+/// Read a bearer or a same-origin, CSRF-protected browser session credential.
+pub(super) fn check_credential(
+    access: &BrowserAccess,
+    headers: &HeaderMap,
+    post: bool,
+) -> Result<HeaderValue, CheckError> {
+    access.check_credential(headers, post).map_err(|status| {
+        CheckError(
+            status,
+            if status == StatusCode::UNAUTHORIZED {
+                "unauthorized"
+            } else {
+                "invalid_origin_or_csrf"
+            },
+        )
+    })
 }
 
 /// Convert the credential's transport encoding only. Core verifies its authority.
-fn token(credential: &HeaderValue) -> &str {
+pub(super) fn token(credential: &HeaderValue) -> &str {
     credential
         .to_str()
         .ok()
