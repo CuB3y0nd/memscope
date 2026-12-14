@@ -1,6 +1,7 @@
 """Exercise sealed cold filesystem copies with native Mem0 stores."""
 
 import argparse
+import json
 import os
 import subprocess
 import time
@@ -12,8 +13,11 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.request import urlopen
 
-from memscope_runner.storage import seal_baseline
+from memscope_runner.artifacts import ArtifactStore
+from memscope_runner.storage import SealedBaseline, seal_baseline
 from replay.memory.store import Memory, connect_store
+from replay.profile import PROFILE
+from replay.protocol import MAX_FRAME_BYTES
 from runner.model import build_reference_image
 from runner.restored.acceptance import (
     comparison_journals,
@@ -208,6 +212,45 @@ def _reject_changed_native_precondition(store: Memory, native_id: str) -> None:
     )
 
 
+def _register_application(
+    scratch: Path, baseline: SealedBaseline, image: str
+) -> str:
+    """Pin the actual native baseline and ordinary Target launch before restore."""
+    startup = scratch / "startup.json"
+    startup.write_text(
+        json.dumps(
+            {"collection": _COLLECTION, "history": _HISTORY, "profile": PROFILE}
+        ),
+        encoding="utf-8",
+    )
+    contract = scratch / "task-contract.json"
+    contract.write_text(
+        json.dumps(
+            {
+                "kind": "json_lines",
+                "request_id_field": "request_id",
+                "max_frame_bytes": MAX_FRAME_BYTES,
+            }
+        ),
+        encoding="utf-8",
+    )
+    for descriptor in (startup, contract):
+        descriptor.chmod(0o400)
+    registered = ArtifactStore(scratch).register(
+        baseline,
+        image_id=image,
+        startup=startup,
+        task_contract=contract,
+        byte_limit=_BUDGET,
+    )
+    resolved = ArtifactStore(scratch).open(registered.id, byte_limit=_BUDGET)
+    assert resolved == registered
+    print(
+        "Registered and reopened the sealed state and ordinary Target launch."
+    )
+    return resolved.manifest.application.image_id
+
+
 def main() -> None:
     """Restore the same cold Mem0 state twice and compare independent writes."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -247,6 +290,8 @@ def main() -> None:
         baseline = seal_baseline(
             source, scratch / "baseline", byte_limit=_BUDGET
         )
+        if image is not None:
+            image = _register_application(scratch, baseline, image)
         with (
             baseline.clone(scratch, byte_limit=_BUDGET) as first,
             baseline.clone(Path(second_volume), byte_limit=_BUDGET) as second,
