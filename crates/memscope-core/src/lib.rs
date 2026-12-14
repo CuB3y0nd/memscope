@@ -5,6 +5,7 @@ pub mod experiments;
 
 mod checks;
 mod evidence;
+mod findings;
 mod journal;
 mod memory;
 

@@ -12,6 +12,7 @@ import {
 import { Layers3 } from "lucide-react";
 import { z } from "zod";
 import { opaqueReference } from "../journal/evidence/references";
+import { findingSelection } from "../journal/evidence/finding";
 import { journalPosition } from "../journal/evidence/schema";
 import { Workspace } from "../workspace/workspace";
 import { WorkbenchSession } from "./session";
@@ -23,6 +24,7 @@ const workspaceSearch = z.object({
     .optional(),
   kind: z.enum(["event", "memory", "run", "check"]).optional(),
   source: opaqueReference.optional(),
+  finding: findingSelection.optional().catch(undefined),
   id: opaqueReference.optional(),
   // An event reached from a check carries the saved position for its run link.
   // Preserve an invalid link separately from an omitted, live position.

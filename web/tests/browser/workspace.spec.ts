@@ -81,9 +81,7 @@ test("shows only authorized rules and clears stale status on denial", async ({
   );
   await page.goto(credentials().baseUrl);
   await signIn(page);
-  await expect(
-    page.getByText("Independent Findings are available in this deployment."),
-  ).toBeVisible();
+  await expect(page.getByText("No confirmed problems yet.")).toBeVisible();
   await expect(page.getByText(/registered rule coverage/)).toHaveCount(0);
   await page.getByRole("link", { name: "Setup" }).click();
   const rules = page.getByRole("region", { name: "Rules" });

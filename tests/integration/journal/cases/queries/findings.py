@@ -1,0 +1,103 @@
+"""Exercise the bounded Finding inbox and cross-process invalidation."""
+
+from http.client import HTTPConnection
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
+
+from fixtures.selected_checks import (
+    TERMINATION_RULE,
+    spec,
+    spec_command,
+    spec_json,
+)
+from transport.http import (
+    BASE_URL,
+    EXECUTION_SOURCE,
+    EXECUTION_TOKEN,
+    READ_TOKEN,
+    request,
+    submit,
+)
+
+from cases.queries.browser_session import browser_request, next_event
+from cases.queries.checks import identity, run_body
+
+
+def main() -> None:
+    """Read retained violations across truncation, then revoke the active rule."""
+    before = request("findings", token=READ_TOKEN)
+    assert not before["truncated"]
+    with TemporaryDirectory() as directory:
+        source = Path(directory, "completion.mspec")
+        source.write_text(TERMINATION_RULE, encoding="utf-8")
+        rule = spec(
+            "approve",
+            str(source),
+            "--rule",
+            "completes",
+            "--source",
+            EXECUTION_SOURCE,
+            "--basis",
+            "The Finding control requires task completion.",
+        )
+    events = [
+        {
+            "event_id": identity(),
+            "run_id": identity(),
+            "payload": {"kind": "task_result", "outcome": "failed"},
+        }
+        for _ in range(33)
+    ]
+    submit(events[:32], EXECUTION_TOKEN)
+    submit(events[32:], EXECUTION_TOKEN)
+    _, header = browser_request(
+        "POST", "/v1/session", 200, origin=BASE_URL, data={"token": READ_TOKEN}
+    )
+    assert header is not None
+    cookie = header.split(";", maxsplit=1)[0]
+    url = urlsplit(BASE_URL)
+    connection = HTTPConnection(url.hostname or "", url.port, timeout=8)
+    try:
+        connection.request("GET", "/v1/updates", headers={"Cookie": cookie})
+        with connection.getresponse() as stream:
+            assert stream.status == 200
+            ids = [
+                spec_json(
+                    "run",
+                    run_body(
+                        rule,
+                        {
+                            "source_id": EXECUTION_SOURCE,
+                            "event_id": event["event_id"],
+                        },
+                    ),
+                )["check_id"]
+                for event in events
+            ]
+            assert next_event(stream) == "changed"
+            inbox = request("findings", token=READ_TOKEN)
+            assert inbox["truncated"] is True
+            assert [item["check_id"] for item in inbox["findings"]] == list(
+                reversed(ids[1:])
+            )
+    finally:
+        connection.close()
+    newest = inbox["findings"][0]
+    path = f"findings/{newest['id']}/{newest['revision']}"
+    revoked = spec_command(
+        "revoke", "--rule-id", rule["id"], "--revision", rule["revision"]
+    )
+    assert revoked.returncode == 0, revoked.stderr
+    assert request("findings", token=READ_TOKEN) == before
+    assert request(path, token=READ_TOKEN) == {
+        "finding": newest,
+        "current": False,
+    }
+    print(
+        "Finding inbox passed: committed updates, bounded listing and historical revocation."
+    )
+
+
+if __name__ == "__main__":
+    main()

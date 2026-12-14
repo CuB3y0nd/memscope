@@ -18,7 +18,7 @@ use axum::{Json, Router};
 use memscope_core::{Error, Journal};
 
 use super::bearer;
-use session::BrowserAccess;
+use session::{BrowserAccess, Updates};
 
 /// Mount the Journal endpoints below `/v1` with a shared incoming body limit.
 ///
@@ -31,9 +31,10 @@ pub(super) fn router(
     journal: Journal,
     address: SocketAddr,
     read_token: &str,
-) -> Result<Router, header::InvalidHeaderValue> {
+) -> Result<(Router, Updates), header::InvalidHeaderValue> {
     let access = BrowserAccess::new(address, read_token)?;
-    Ok(Router::new()
+    let updates = access.updates.clone();
+    let router = Router::new()
         .route("/health", get(health))
         .with_state(journal.clone())
         .merge(ingest::router(journal.clone(), access.updates.clone()))
@@ -41,7 +42,8 @@ pub(super) fn router(
         .merge(checks::router(journal.clone(), access.clone()))
         .merge(session::router(journal, access))
         .fallback(|| async { StatusCode::NOT_FOUND })
-        .layer(DefaultBodyLimit::max(64 * 1024)))
+        .layer(DefaultBodyLimit::max(64 * 1024));
+    Ok((router, updates))
 }
 
 /// Map Core errors to stable HTTP status and error codes without exposing storage details.

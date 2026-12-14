@@ -87,11 +87,11 @@ def persist_termination_checks(
     return approved, sibling
 
 
-def spec(
-    *arguments: str, success: bool = True, data: WireObject | None = None
-) -> WireObject:
+def spec_command(
+    *arguments: str, data: WireObject | None = None
+) -> subprocess.CompletedProcess[str]:
     """Run the local CLI with the disposable owner DSN and no bearer tokens."""
-    result = subprocess.run(
+    return subprocess.run(
         [os.environ["MEMSCOPE_CLI"], "spec", *arguments],
         env={"DATABASE_URL": os.environ["DATABASE_URL"]},
         input=None if data is None else json.dumps(data),
@@ -100,6 +100,13 @@ def spec(
         check=False,
         timeout=15,
     )
+
+
+def spec(
+    *arguments: str, success: bool = True, data: WireObject | None = None
+) -> WireObject:
+    """Read the CLI's structured response or expected failure."""
+    result = spec_command(*arguments, data=data)
     if not success:
         assert result.returncode != 0
         return {"error": result.stderr}

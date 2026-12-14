@@ -24,13 +24,12 @@ pub(super) fn router(
     local_address: SocketAddr,
     web_dir: &Path,
     read_token: &str,
-) -> Result<Router, header::InvalidHeaderValue> {
+) -> Result<(Router, impl Future<Output = ()>), header::InvalidHeaderValue> {
     let index = ServeFile::new(web_dir.join("index.html"));
-    Ok(Router::new()
-        .nest(
-            "/v1",
-            http::router(journal.clone(), local_address, read_token)?,
-        )
+    let (http, updates) = http::router(journal.clone(), local_address, read_token)?;
+    let watched = journal.clone();
+    let app = Router::new()
+        .nest("/v1", http)
         .route_service("/workspace", index.clone())
         .route_service("/workspace/{*selection}", index.clone())
         .route_service("/setup", index)
@@ -39,7 +38,10 @@ pub(super) fn router(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
         ))
-        .fallback_service(ServeDir::new(web_dir)))
+        .fallback_service(ServeDir::new(web_dir));
+    Ok((app, async move {
+        watched.watch_findings(|| updates.notify()).await
+    }))
 }
 
 /// Extract a bearer credential or pass an empty credential to Core for rejection.

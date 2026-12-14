@@ -1,12 +1,7 @@
 import { useSettings } from "../journal/use-settings";
 import * as Tabs from "@radix-ui/react-tabs";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import {
-  ArrowRight,
-  ClipboardCheck,
-  FileSearch,
-  ScanSearch,
-} from "lucide-react";
+import { ArrowRight, ClipboardCheck, ScanSearch } from "lucide-react";
 import { lazy, Suspense, useRef } from "react";
 import { z } from "zod";
 import { Activity } from "../evidence/activity";
@@ -14,6 +9,8 @@ import { EvidenceLookup } from "../evidence/lookup";
 import type { EvidenceReference } from "../journal/evidence/references";
 
 import { Loading, ReadError, Unknown } from "../ui/status";
+import { FindingInbox } from "./findings/inbox";
+import { FindingOverview } from "./findings/overview";
 
 const viewNames = z.enum(["overview", "evidence", "verification"]);
 const Inspector = lazy(() => import("../evidence/inspector"));
@@ -26,6 +23,7 @@ export function Workspace() {
     id,
     source,
     through,
+    finding,
   } = useSearch({ from: "/workspace" });
   const navigate = useNavigate({ from: "/workspace" });
   const heading = useRef<HTMLHeadingElement>(null);
@@ -47,18 +45,12 @@ export function Workspace() {
         className="workspace-sidebar"
         aria-label="Findings and evidence lookup"
       >
-        <section className="finding-sidebar">
-          <h2>
-            <FileSearch aria-hidden="true" size={17} /> Findings
-          </h2>
-          {capabilities.isPending && <Loading>Checking availability…</Loading>}
-          {capabilities.isError && <ReadError error={capabilities.error} />}
-          {findings && (
-            <p className="text-muted">
-              Independent Findings are {findings} in this deployment.
-            </p>
-          )}
-        </section>
+        {capabilities.isPending && <Loading>Checking availability…</Loading>}
+        {capabilities.isError && <ReadError error={capabilities.error} />}
+        <FindingInbox
+          available={findings === "available"}
+          selection={finding}
+        />
         <EvidenceLookup />
       </aside>
       <section className="workspace-main" aria-labelledby="workspace-title">
@@ -71,7 +63,7 @@ export function Workspace() {
           value={view}
           onValueChange={(value) => {
             void navigate({
-              search: { view: viewNames.parse(value) },
+              search: { view: viewNames.parse(value), finding },
             });
           }}
         >
@@ -81,29 +73,33 @@ export function Workspace() {
             <Tabs.Trigger value="verification">Verification</Tabs.Trigger>
           </Tabs.List>
           <Tabs.Content className="tab-panel" value="overview">
-            <section
-              className="surface next-action"
-              aria-label="Finding overview"
-            >
-              <span className="section-icon">
-                <ScanSearch aria-hidden="true" size={24} />
-              </span>
-              <h2>Investigate recorded memory</h2>
-              {findings === "unavailable" && (
-                <p>
-                  Independent Findings are unavailable. You can inspect captured
-                  versions and the evidence recorded for a run.
-                </p>
-              )}
-              <Link
-                className="button primary"
-                to="/workspace"
-                search={{ view: "evidence" }}
+            {finding && findings === "available" ? (
+              <FindingOverview selection={finding} />
+            ) : (
+              <section
+                className="surface next-action"
+                aria-label="Finding overview"
               >
-                Browse recorded evidence{" "}
-                <ArrowRight aria-hidden="true" size={16} />
-              </Link>
-            </section>
+                <span className="section-icon">
+                  <ScanSearch aria-hidden="true" size={24} />
+                </span>
+                <h2>Investigate recorded memory</h2>
+                {findings === "unavailable" && (
+                  <p>
+                    Independent Findings are unavailable. You can inspect
+                    captured versions and the evidence recorded for a run.
+                  </p>
+                )}
+                <Link
+                  className="button primary"
+                  to="/workspace"
+                  search={{ view: "evidence" }}
+                >
+                  Browse recorded evidence{" "}
+                  <ArrowRight aria-hidden="true" size={16} />
+                </Link>
+              </section>
+            )}
           </Tabs.Content>
           <Tabs.Content className="tab-panel" value="evidence">
             <Activity registration={deployment?.capture_sources} />
@@ -158,9 +154,11 @@ export function Workspace() {
               });
             }}
             close={() => {
-              void navigate({ search: { view }, replace: true }).then(() => {
-                heading.current?.focus();
-              });
+              void navigate({ search: { view, finding }, replace: true }).then(
+                () => {
+                  heading.current?.focus();
+                },
+              );
             }}
           />
         </Suspense>

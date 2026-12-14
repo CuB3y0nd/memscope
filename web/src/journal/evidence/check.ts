@@ -5,6 +5,9 @@ import { journalPosition } from "./schema";
 const revision = z.string().regex(/^[1-9][0-9]*$/);
 const versionedRef = z.strictObject({ id: opaqueReference, revision });
 
+/** Exact immutable approval for an independent rule. */
+export const ruleReference = versionedRef;
+
 /** Exact approved declaration available to the Workspace. */
 export const checkRule = z.strictObject({
   rule: versionedRef,
