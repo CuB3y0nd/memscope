@@ -22,6 +22,9 @@ struct CaptureFile {
     backend_profile: Option<BackendProfile>,
     /// Deployment-approved identity issuer and method for the Execution Hook.
     execution_authentication: Option<AuthenticationAuthority>,
+    /// Deployment-qualified capture boundary for all memory insertions.
+    #[serde(default)]
+    complete_context_mapping: bool,
 }
 
 /// Load the deployment's source grants and optional Journal-only registration.
@@ -53,5 +56,6 @@ pub(super) fn capture_sources(
         backend_profile: capture.backend_profile,
         native_write_scope,
         execution_authentication: capture.execution_authentication,
+        complete_context_mapping: capture.complete_context_mapping,
     })
 }

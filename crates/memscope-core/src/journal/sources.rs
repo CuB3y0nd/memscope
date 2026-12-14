@@ -29,6 +29,9 @@ pub struct CaptureSources {
     pub native_write_scope: Option<NativeWriteScope>,
     /// Optional grant for the Execution Hook to report authentication at task entry.
     pub execution_authentication: Option<AuthenticationAuthority>,
+    /// Deployment qualification for a single decision invocation and exhaustive
+    /// memory mapping at the actual client boundary of the admitted workload.
+    pub complete_context_mapping: bool,
 }
 
 /// Deployment-approved authentication boundary for the registered Execution Hook.
@@ -181,8 +184,10 @@ impl CaptureSources {
         let method = authority.map(|authority| authority.method.as_str());
         sqlx::query(
             "INSERT INTO journal_sources (kind, source_id, native_write_scope, native_write_lifecycle,
-                                          authentication_issuer, authentication_method, backend_profile)
-             VALUES ('backend', $1, $3, $4, NULL, NULL, $7), ('execution', $2, NULL, NULL, $5, $6, NULL)
+                                          authentication_issuer, authentication_method, backend_profile,
+                                          complete_context_mapping)
+             VALUES ('backend', $1, $3, $4, NULL, NULL, $7, false),
+                    ('execution', $2, NULL, NULL, $5, $6, NULL, $8)
              ON CONFLICT DO NOTHING",
         )
         .bind(&self.backend.id)
@@ -192,6 +197,7 @@ impl CaptureSources {
         .bind(issuer)
         .bind(method)
         .bind(self.backend_profile.as_ref().map(sqlx::types::Json))
+        .bind(self.complete_context_mapping)
         .execute(&mut *transaction)
         .await?;
         let matches: bool = sqlx::query_scalar(
@@ -202,7 +208,8 @@ impl CaptureSources {
                      AND backend_profile IS NOT DISTINCT FROM $7)
                  OR (kind = 'execution' AND source_id = $2
                      AND authentication_issuer IS NOT DISTINCT FROM $5
-                     AND authentication_method IS NOT DISTINCT FROM $6)",
+                     AND authentication_method IS NOT DISTINCT FROM $6
+                     AND complete_context_mapping = $8)",
         )
         .bind(&self.backend.id)
         .bind(&self.execution.id)
@@ -211,6 +218,7 @@ impl CaptureSources {
         .bind(issuer)
         .bind(method)
         .bind(self.backend_profile.as_ref().map(sqlx::types::Json))
+        .bind(self.complete_context_mapping)
         .fetch_one(&mut *transaction)
         .await?;
         if !matches {

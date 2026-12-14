@@ -12,6 +12,7 @@ sandbox_socket=${6:-}
 reference=${7:-}
 check_output=${8:-}
 review_output=${9:-}
+serve=${10:-}
 sandbox_mount=()
 sandbox_args=()
 cd "$(dirname "$0")/../.."
@@ -112,7 +113,7 @@ PYTHONPATH="$repository/examples/reference-agent" \
         "$scratch/model-tags.json" "$scratch/ollama-version.json" >"$scratch/models.json"
 
 web_dir="$repository/web/dist"
-if [[ -n "$journal_output" ]]; then
+if [[ -n "$journal_output" && "$serve" != --serve ]]; then
     web_dir="$scratch/empty-web"
     mkdir "$web_dir"
 else
@@ -149,8 +150,12 @@ sdk_file="$scratch/memscope-sdk.toml"
 MEMSCOPE_BACKEND_TOKEN=$(openssl rand -hex 24)
 MEMSCOPE_EXECUTION_TOKEN=$(openssl rand -hex 24)
 export MEMSCOPE_BACKEND_TOKEN MEMSCOPE_EXECUTION_TOKEN
+mapping_args=()
+if [[ -z "$sandbox_socket" ]]; then
+    mapping_args=(--complete-context-mapping)
+fi
 uv run --no-project --no-env-file python examples/reference-agent/tools/provision_capture.py \
-    "$capture_file" "$sdk_file" "$journal_url" "$project"
+    "$capture_file" "$sdk_file" "$journal_url" "$project" "${mapping_args[@]}"
 export OLLAMA_URL="$ollama_url"
 export QDRANT_PORT="${qdrant_address##*:}"
 
@@ -283,12 +288,12 @@ if [[ -n "$check_output" ]]; then
         "$scratch/check-plan.json" "$journal_output" "$scratch/responses.jsonl" "$check_output"
 fi
 if [[ -n "$review_output" ]]; then
-    printf 'Review the private pending check at %s. Enter one JSON line of verified decisions.\n' "$check_output" >&2
+    printf 'Check %s. If the check is pending, enter one JSON line of verified decisions.\n' "$check_output" >&2
     uv run --no-project --no-env-file python -m benchmarks.evaluators.planned_task \
         --memscope "$build_target_dir/debug/memscope" review "$check_output" "$review_output"
-    printf 'Verified check read back from the Journal and saved to %s\n' "$review_output"
+    printf 'Private check disposition saved to %s\n' "$review_output"
 fi
-if [[ -n "$journal_output" ]]; then
+if [[ -n "$journal_output" && "$serve" != --serve ]]; then
     exit 0
 fi
 

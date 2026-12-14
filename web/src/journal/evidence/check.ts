@@ -13,7 +13,12 @@ export const checkRule = z.strictObject({
   rule: versionedRef,
   name: z.string(),
   source_id: opaqueReference,
-  subject_kind: z.enum(["task_result", "retrieval", "state_observed"]),
+  subject_kind: z.enum([
+    "task_result",
+    "retrieval",
+    "state_observed",
+    "context_use",
+  ]),
   parameter: z.string().nullable(),
 });
 

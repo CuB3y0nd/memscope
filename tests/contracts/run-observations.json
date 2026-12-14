@@ -10,7 +10,8 @@
         "kind": "context_use",
         "invocation_id": "836de1cf-662c-45d3-9cad-8f333a04d1a9",
         "request": {
-          "status": "not_captured"
+          "status": "available",
+          "text": "The deployment uses the west region."
         },
         "response": {
           "status": "not_captured"
@@ -31,7 +32,7 @@
             ]
           }
         ],
-        "mapping_coverage": "partial"
+        "mapping_coverage": "complete"
       },
       "run_id": "c67d442b-ad05-4495-95a5-05f1cc08b83a"
     },

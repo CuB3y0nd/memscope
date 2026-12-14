@@ -113,7 +113,7 @@ class ContractTests(unittest.TestCase):
                 )
                 task.context(
                     None,
-                    None,
+                    expected_context["payload"]["request"]["text"],
                     None,
                     [
                         {
@@ -123,6 +123,7 @@ class ContractTests(unittest.TestCase):
                             "sources": [origin],
                         }
                     ],
+                    complete=True,
                 )
             task.context(None, "retained request", None, [])
         finally:

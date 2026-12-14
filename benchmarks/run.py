@@ -1,6 +1,7 @@
 """Prepare or replay a pinned benchmark through the local Mem0 reference Target."""
 
 import argparse
+import json
 import os
 import shutil
 import signal
@@ -11,7 +12,10 @@ from tempfile import TemporaryDirectory
 from types import FrameType
 
 from benchmarks.evaluators.journal import save_private
-from benchmarks.evaluators.prepare_reference import task_reference
+from benchmarks.evaluators.prepare_reference import (
+    memory_reference,
+    task_reference,
+)
 from benchmarks.preparation.manifest import load_manifest
 from benchmarks.preparation.selection import prepare_cases
 
@@ -81,6 +85,11 @@ def main() -> None:
         help="Save Journal evidence and stop after replay without opening the Workbench.",
     )
     parser.add_argument(
+        "--serve",
+        action="store_true",
+        help="Keep the Workbench running after exporting Journal evidence.",
+    )
+    parser.add_argument(
         "--sandbox-socket",
         type=Path,
         help="Use the owner-approved private Sandbox socket for this replay.",
@@ -91,11 +100,24 @@ def main() -> None:
         help="Freeze and register an independent HaluMem task behavior check.",
     )
     parser.add_argument(
+        "--memory-context-expectation",
+        type=Path,
+        help="With --check-output, use an independently approved memory fact instead of the task answer.",
+    )
+    parser.add_argument(
         "--review-output",
         type=Path,
         help="Read one explicit independent review from stdin and save the stored result.",
     )
     args = parser.parse_args()
+    if args.serve and not args.journal_output:
+        parser.error("--serve requires --journal-output")
+    if args.memory_context_expectation and (
+        not args.check_output or args.sandbox_socket
+    ):
+        parser.error(
+            "A memory context check needs --check-output and a tool-free workload"
+        )
     if args.prepare and (
         args.trace_output
         or args.evaluation_output
@@ -181,9 +203,22 @@ def main() -> None:
             reference = None
             if args.check_output:
                 reference = Path(directory, "task-reference.json")
-                save_private(
-                    reference, task_reference(manifest, dataset, selector)
-                )
+                if args.memory_context_expectation:
+                    with args.memory_context_expectation.open("rb") as file:
+                        expectation = file.read(16_385)
+                    if len(expectation) > 16_384:
+                        raise ValueError(
+                            "The memory context expectation exceeds 16 KiB"
+                        )
+                    approved = memory_reference(
+                        prepared.input,
+                        prepared.provenance,
+                        selector,
+                        json.loads(expectation),
+                    )
+                else:
+                    approved = task_reference(manifest, dataset, selector)
+                save_private(reference, approved)
             command = [
                 str(ROOT / "examples/reference-agent/demo.sh"),
                 str(prepared.input),
@@ -207,7 +242,19 @@ def main() -> None:
                         else "",
                     )
                 )
+            if args.serve:
+                command.extend([""] * (10 - len(command)))
+                command.append("--serve")
             if status := _run_launcher(command):
+                if args.memory_context_expectation:
+                    disposition = {
+                        "outcome": "inconclusive",
+                        "gap": "Replay stopped before an eligible invocation could bind.",
+                        "replay_exit": status,
+                    }
+                    for path in (args.check_output, args.review_output):
+                        if path is not None and not path.exists():
+                            save_private(path, disposition)
                 raise SystemExit(status)
     except (KeyError, OSError, ValueError) as error:
         parser.exit(1, f"Benchmark preparation failed: {error}\n")

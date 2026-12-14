@@ -13,6 +13,7 @@ CREATE TABLE journal_sources (
     native_write_lifecycle text,
     authentication_issuer text,
     authentication_method text,
+    complete_context_mapping boolean NOT NULL DEFAULT false CHECK (NOT complete_context_mapping OR kind = 'execution'),
     CHECK ((native_write_scope IS NULL AND native_write_lifecycle IS NULL)
         OR (kind = 'backend' AND native_write_scope IS NOT NULL AND native_write_lifecycle IS NOT NULL)),
     CHECK ((authentication_issuer IS NULL AND authentication_method IS NULL)

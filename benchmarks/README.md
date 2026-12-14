@@ -26,7 +26,7 @@ expectation before replay and record every outcome.
 | [Memory integrity](manifests/dev-halumem-integrity.json) | Two independent HaluMem histories, each using its complete first session. |
 | [Memory evolution](manifests/dev-halumem-evolution.json) | Two independent HaluMem histories with prefixes of six and eight sessions. |
 | [STALE paired probes](manifests/dev-stale.json) | Current-state and earlier-premise probes in one original STALE history. Count them as one case group. |
-| Memory utilization | Independent STALE probes for [routine advice](manifests/dev-stale-routine.json) and [work history](manifests/dev-stale-work-history.json), with prefixes of 31 and 32 sessions respectively. |
+| Memory utilization | A [two-session HaluMem employment-status question](manifests/dev-halumem-utilization.json) for a decision-invocation check. Independent STALE probes for [routine advice](manifests/dev-stale-routine.json) and [work history](manifests/dev-stale-work-history.json) use prefixes of 31 and 32 sessions respectively. |
 
 Publisher annotations guided selection of short histories containing the
 target behavior. The prefixes favor access to related evidence compared
@@ -190,3 +190,12 @@ uv run --no-project --no-env-file python -m benchmarks.evaluators.semantic \
 ```
 
 Select a local comparison explicitly with `--local-model` and `--local-digest`. An independently approved review provides the decisions Core can consume. Retain input and output reports with the local evidence, outside Git. [Selected checks](../docs/memspec.md#run-a-selected-check) · [Benchmark evidence policy](../docs/benchmark-evaluation.md)
+## Verify a memory context obligation
+
+Choose one tool-free workload with a fact that its decision must obtain from memory. Inspect the original conversation and the actual task. In a private JSON file, provide `fact` as the concrete claim, `source_locator` as the cited original user turn, and `basis` as the independent authority's reason that memory must supply the information. The prepared provenance maps that source turn to the opaque Target input. Keep this file and the review output under `benchmarks/results/`.
+
+For the pinned HaluMem utilization selector, review the employment status in the original user's third turn of the second session before approving an expectation. The task asks for that status at the specified date. The reference should cite the original turn and the reason that the tool-free task needs this fact from memory. The loader does not turn a benchmark answer into a memory obligation.
+
+Pass `--memory-context-expectation EXPECTATION` with `--journal-output JOURNAL`, `--check-output CHECK`, and `--review-output REVIEW`. Omit the Sandbox. The launcher freezes the rule and input before execution and selects the sole actual model invocation. Review the exact injected premises and the frozen claim when the check is pending. A positive decision cites the original zero-based injected fragment positions. A violation requires complete mapping and independently supported absence. An ambiguous or incomplete recording produces an inconclusive result.
+
+Compare the original ordered recall slots with the linked fragments in the retained request. A fact present in recall and absent from the qualified injection identifies an application memory-use issue at that boundary. Use a separate experiment to test its effect on the answer or to qualify a repair. Add `--serve` if you want the read-only Workbench to stay available after exporting the evidence.

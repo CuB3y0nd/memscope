@@ -17,7 +17,7 @@ use super::access::CheckActor;
 use super::administration::{
     Binding, RuleAdministration, RuleError, binding, position, subject, valid_text,
 };
-use super::reference;
+use super::{context, reference};
 
 /// A check revision fixed to its exact observed event, authorization and input.
 #[derive(Serialize)]
@@ -30,6 +30,41 @@ pub(super) struct Selection {
     pub(super) through: i64,
     /// Applicable independent input, if available.
     pub(super) input: Option<RuleInputRef>,
+}
+
+/// Core-resolved coverage and text for one exact check selection.
+pub(super) struct Evidence<'a> {
+    recall_complete: bool,
+    snapshot: Option<Vec<Option<String>>>,
+    context: Option<Vec<&'a str>>,
+}
+
+impl<'a> Evidence<'a> {
+    /// Resolve context and snapshot evidence at the fixed cut. A pending
+    /// attempt also retains its initial native recall qualification.
+    pub(super) async fn read(
+        tx: &mut PgConnection,
+        selection: &Selection,
+        event: &'a Observation,
+        stored_recall: Option<bool>,
+    ) -> Result<Self, RuleError> {
+        let recall_complete = match stored_recall {
+            Some(complete) => complete,
+            None => recall_complete(tx, &selection.subject, selection.through, event).await?,
+        };
+        Ok(Self {
+            recall_complete,
+            snapshot: snapshot_texts(tx, &selection.subject, event).await?,
+            context: context::memory_texts(
+                tx,
+                &selection.subject,
+                selection.through,
+                event,
+                selection.input.as_ref(),
+            )
+            .await?,
+        })
+    }
 }
 
 /// Public registration fields and their storage identity for idempotency.
@@ -249,17 +284,8 @@ pub(super) async fn register(
     if let Some(existing) = existing {
         return Ok(existing);
     }
-    let complete = recall_complete(tx, &selection.subject, selection.through, observation).await?;
-    let snapshot = snapshot_texts(tx, &selection.subject, observation).await?;
-    let evaluation = evaluate(
-        selection,
-        approved,
-        observation,
-        data,
-        complete,
-        snapshot.as_deref(),
-        &[],
-    )?;
+    let evidence = Evidence::read(tx, selection, observation, None).await?;
+    let evaluation = evaluate(selection, approved, observation, data, &evidence, &[])?;
     let request_digest = (!evaluation.semantic_requests.is_empty())
         .then(|| fingerprint(&(selection, &evaluation.semantic_requests)))
         .transpose()?;
@@ -271,13 +297,13 @@ pub(super) async fn register(
             selection,
             approved,
             observation,
-            complete,
-            snapshot_complete(snapshot.as_deref()),
+            &evidence,
             evaluation,
         )?)
     } else {
         None
     };
+    let complete = evidence.recall_complete;
     sqlx::query(
         "INSERT INTO check_attempts
             (attempt_id, registration_id, input_id, input_revision, through, recall_complete, request_digest, result, job_id)
@@ -334,7 +360,7 @@ pub(super) async fn snapshot_texts(
 }
 
 /// A complete empty snapshot is distinct from a missing inventory or member body.
-pub(super) fn snapshot_complete(texts: Option<&[Option<String>]>) -> bool {
+fn snapshot_complete(texts: Option<&[Option<String>]>) -> bool {
     texts.is_some_and(|items| items.iter().all(Option::is_some))
 }
 
@@ -371,19 +397,30 @@ pub(super) fn gaps(
     binding: &Binding,
     observation: &Observation,
     has_input: bool,
-    recall_complete: bool,
-    snapshot_complete: bool,
+    evidence: &Evidence<'_>,
 ) -> Vec<String> {
     let mut gaps = Vec::new();
     if binding.parameter.is_some() && !has_input {
         gaps.push("No approved reference applies to this observation.".into());
     }
-    if matches!(observation.payload, ObservationEvent::Retrieval { .. }) && !recall_complete {
+    if matches!(observation.payload, ObservationEvent::Retrieval { .. })
+        && !evidence.recall_complete
+    {
         gaps.push("The complete native recall response has not been verified.".into());
     }
-    if matches!(observation.payload, ObservationEvent::StateObserved { .. }) && !snapshot_complete {
+    if matches!(observation.payload, ObservationEvent::StateObserved { .. })
+        && !snapshot_complete(evidence.snapshot.as_deref())
+    {
         gaps.push(
             "The complete snapshot and all member bodies are required for a state check.".into(),
+        );
+    }
+    if matches!(observation.payload, ObservationEvent::ContextUse { .. })
+        && evidence.context.is_none()
+    {
+        gaps.push(
+            "The selected model invocation or its complete memory mapping could not be verified."
+                .into(),
         );
     }
     if let ObservationEvent::TaskResult { output, .. } = &observation.payload
@@ -404,8 +441,7 @@ fn evaluate(
     approved: &Binding,
     observation: &Observation,
     data: Option<&ApprovedReference>,
-    recall_complete: bool,
-    snapshot: Option<&[Option<String>]>,
+    evidence: &Evidence<'_>,
     judgments: &[SemanticJudgment],
 ) -> Result<Evaluation, RuleError> {
     let rule = approved.compile()?;
@@ -416,14 +452,24 @@ fn evaluate(
             .map(|text| Some(text.as_str()))
             .collect::<Vec<_>>()
     });
-    let members = snapshot.map(|items| items.iter().map(Option::as_deref).collect::<Vec<_>>());
+    let members = evidence
+        .snapshot
+        .as_ref()
+        .map(|items| items.iter().map(Option::as_deref).collect::<Vec<_>>());
+    let fragments = evidence
+        .context
+        .as_ref()
+        .map(|items| items.iter().copied().map(Some).collect::<Vec<_>>());
+    let subject = (!matches!(&observation.payload, ObservationEvent::ContextUse { .. })
+        || evidence.context.is_some())
+    .then_some((selection.subject.source_id.as_str(), observation));
     Ok(rule.evaluate(EvaluationContext {
-        subject: Some((&selection.subject.source_id, observation)),
+        subject,
         reference: texts.as_deref().map(|items| TextSlots {
             items,
             complete: true,
         }),
-        recall_complete,
+        recall_complete: evidence.recall_complete,
         snapshot: members.as_deref().map(|items| {
             (
                 &selection.subject,
@@ -432,6 +478,10 @@ fn evaluate(
                     complete: true,
                 },
             )
+        }),
+        memory_context: fragments.as_deref().map(|items| TextSlots {
+            items,
+            complete: true,
         }),
         fact_supply_verified: approved.fact_supply_verified,
         frozen_requests: !judgments.is_empty(),
@@ -445,17 +495,10 @@ fn result(
     selection: &Selection,
     binding: &Binding,
     observation: &Observation,
-    recall_complete: bool,
-    snapshot_complete: bool,
+    evidence: &Evidence<'_>,
     evaluation: Evaluation,
 ) -> Result<CheckResult, RuleError> {
-    let mut gaps = gaps(
-        binding,
-        observation,
-        selection.input.is_some(),
-        recall_complete,
-        snapshot_complete,
-    );
+    let mut gaps = gaps(binding, observation, selection.input.is_some(), evidence);
     if evaluation
         .steps
         .contains(&memscope_spec::EvaluationStep::BudgetExhausted)
@@ -497,16 +540,9 @@ impl RuleAdministration {
             return Err(RuleError::Conflict);
         }
         let (selection, approved, event, data) = job.evidence(&mut tx, &self.actor, false).await?;
-        let snapshot = snapshot_texts(&mut tx, &selection.subject, &event).await?;
-        let evaluation = evaluate(
-            &selection,
-            &approved,
-            &event,
-            data.as_ref(),
-            job.recall_complete,
-            snapshot.as_deref(),
-            &[],
-        )?;
+        let evidence =
+            Evidence::read(&mut tx, &selection, &event, Some(job.recall_complete)).await?;
+        let evaluation = evaluate(&selection, &approved, &event, data.as_ref(), &evidence, &[])?;
         let digest = job.digest(&selection, &evaluation.semantic_requests)?;
         Ok(PendingCheck {
             job_id: job_id.to_owned(),
@@ -532,16 +568,9 @@ impl RuleAdministration {
         let job = load_job(&mut tx, job_id).await?;
         let (selection, approved, event, data) = job.evidence(&mut tx, &self.actor, true).await?;
         let job = load_job(&mut tx, job_id).await?;
-        let snapshot = snapshot_texts(&mut tx, &selection.subject, &event).await?;
-        let first = evaluate(
-            &selection,
-            &approved,
-            &event,
-            data.as_ref(),
-            job.recall_complete,
-            snapshot.as_deref(),
-            &[],
-        )?;
+        let evidence =
+            Evidence::read(&mut tx, &selection, &event, Some(job.recall_complete)).await?;
+        let first = evaluate(&selection, &approved, &event, data.as_ref(), &evidence, &[])?;
         if verified.request_sha256 != job.digest(&selection, &first.semantic_requests)?
             || verified.decisions.len() != first.semantic_requests.len()
         {
@@ -585,8 +614,7 @@ impl RuleAdministration {
             &approved,
             &event,
             data.as_ref(),
-            job.recall_complete,
-            snapshot.as_deref(),
+            &evidence,
             &judgments,
         )?;
         if !evaluation.semantic_requests.is_empty() {
@@ -597,8 +625,7 @@ impl RuleAdministration {
             &selection,
             &approved,
             &event,
-            job.recall_complete,
-            snapshot_complete(snapshot.as_deref()),
+            &evidence,
             evaluation,
         )?;
         sqlx::query("UPDATE check_attempts SET result = $2, proof = $3 WHERE attempt_id = $1")

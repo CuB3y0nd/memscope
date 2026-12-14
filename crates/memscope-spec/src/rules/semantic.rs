@@ -112,7 +112,10 @@ impl CompiledRule {
     /// reference. Static admission conveys no scope or evidence authority.
     #[must_use]
     pub fn supports_local_check(&self) -> bool {
-        if !matches!(self.subject, "TaskResult" | "Retrieval" | "StateObserved") {
+        if !matches!(
+            self.subject,
+            "TaskResult" | "Retrieval" | "StateObserved" | "ContextUse"
+        ) {
             return false;
         }
         let mut scalars = Vec::with_capacity(self.nodes.len());
@@ -183,11 +186,30 @@ impl CompiledRule {
 /// Determine whether the local evaluator can obtain this exact operand.
 fn actual_text(nodes: &[Node], id: usize) -> bool {
     if nodes[id].ty.is_text_collection() {
-        maps_recall_text(nodes, id) || maps_snapshot_text(nodes, id)
+        maps_recall_text(nodes, id) || maps_snapshot_text(nodes, id) || maps_context_text(nodes, id)
     } else {
         matches!(&nodes[id].value, Value::Call("content.text", args)
             if nodes[args[0]].path.as_deref() == Some("TaskResult.payload.output"))
     }
+}
+
+/// Recognize the actual injected fragments, excluding the full client request.
+pub(super) fn maps_context_text(nodes: &[Node], expression: usize) -> bool {
+    let Value::Collection {
+        kind: Collection::Map,
+        source,
+        slot,
+        body,
+    } = nodes[expression].value
+    else {
+        return false;
+    };
+    let Value::Call("content.text", arguments) = &nodes[body].value else {
+        return false;
+    };
+    nodes[source].path.as_deref() == Some("ContextUse.payload.memories[]")
+        && matches!(&nodes[arguments[0]].value, Value::Field(origin, path)
+            if *origin == slot && path == "ContextUse.payload.memories[].injected")
 }
 
 /// Recognize a projection over the original retrieval's exact text fields.

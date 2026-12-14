@@ -220,6 +220,9 @@ test("traces ordered duplicate recall and submitted context to the exact version
   await expect(
     detail.getByRole("group", { name: "Verified recall-to-context relation" }),
   ).toBeVisible();
+  await expect(
+    detail.getByText("The capture source reports a complete memory mapping."),
+  ).toBeVisible();
   await detail.getByRole("link", { name: "Open submitted version" }).click();
   await expect(
     detail.getByRole("heading", { name: "Observed version" }),

@@ -1,13 +1,71 @@
 """Freeze one pinned HaluMem task-behavior reference before execution."""
 
 import argparse
+import json
 from pathlib import Path
 
 from benchmarks.evaluators.journal import save_private
-from benchmarks.inputs.json_fields import text
+from benchmarks.inputs.json_fields import record, text
+from benchmarks.inputs.prepared import read_workload
 from benchmarks.loaders import halumem
 from benchmarks.preparation.manifest import Manifest, load_manifest
 from benchmarks.preparation.selection import verified_dataset
+
+
+def memory_reference(
+    workload: Path, provenance: Path, selector: str, expectation: object
+) -> dict[str, object]:
+    """Freeze an operator's memory obligation and its source turn.
+
+    The operator authorizes the concrete fact and attests why the selected
+    decision must get it from memory. A published task or answer supplies
+    neither authority. Verify that the cited original user message belongs
+    to the actual prepared history before handing the input to Core.
+    """
+    document = record(expectation)
+    if document.keys() != {"fact", "source_locator", "basis"}:
+        raise ValueError("Provide fact, source_locator and basis")
+    fact = text(document["fact"])
+    locator = text(document["source_locator"])
+    basis = text(document["basis"])
+    history, task = read_workload(workload)
+    sessions = record(
+        record(json.loads(provenance.read_text(encoding="utf-8")))["sessions"]
+    )
+    original_turns: set[str] = set()
+    for session in history.sessions:
+        sources = record(record(sessions[session.session_id])["messages"])
+        original_turns.update(
+            text(record(sources[message.message_id])["source_locator"])
+            for message in session.messages
+            if message.original_role == "user"
+        )
+    if (
+        not fact.strip()
+        or not basis.strip()
+        or len(basis.encode()) > 1024
+        or locator not in original_turns
+    ):
+        raise ValueError(
+            "The memory obligation needs a basis and a cited original user turn"
+        )
+    return {
+        "texts": [fact],
+        "source": {
+            "kind": "Benchmark",
+            "dataset_revision": history.dataset.revision,
+            "file_digest": history.dataset.digest,
+            "sample_locator": selector,
+            "annotation_locator": locator,
+            "cutoff": {
+                "session_count": task.session_count,
+                "original_time": task.original_time,
+            },
+            "conversion_version": "memory-context-1",
+        },
+        "placement": {"kind": "Planned", "slot": selector},
+        "approval_basis": basis,
+    }
 
 
 def task_reference(

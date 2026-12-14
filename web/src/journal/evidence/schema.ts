@@ -56,7 +56,7 @@ export const businessTime = z.object({
 });
 
 /** Extent of the producer's mapping for one actual request. */
-export const mappingCoverage = z.enum(["partial", "unknown"]);
+export const mappingCoverage = z.enum(["complete", "partial", "unknown"]);
 
 /**
  * Observed termination and the authorized fields captured with it.

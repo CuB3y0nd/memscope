@@ -9,7 +9,7 @@ from functools import wraps
 from typing import Protocol, cast
 
 from memscope.capture.task import SubmittedMemory
-from memscope.instrumentation.context import ContextHint
+from memscope.instrumentation.context import MAX_REQUEST_MESSAGES, ContextHint
 from memscope.instrumentation.instances import (
     Placement,
     argument,
@@ -23,7 +23,6 @@ from memscope.instrumentation.scope import TaskScope
 # Both observation roles rely on this Python client's materialized types.
 _QUALIFIED_VERSION = "0.6.5"
 _CLIENT_MODULE = "ollama._client"
-_MAX_REQUEST_MESSAGES = 256
 _MAX_TOOL_CALLS = 16
 
 
@@ -45,6 +44,7 @@ class _Invocation:
     request: dict[str, object] | None = None
     response: object = None
     memories: list[SubmittedMemory] = field(default_factory=list)
+    complete: bool = False
 
     def request_started(
         self, args: tuple[object, ...], kwargs: dict[str, object]
@@ -58,11 +58,12 @@ class _Invocation:
             and type(value) is dict
         ):
             if self.request is not None:
+                self.complete = False
                 self.scope._gap()
                 return
             self.request = value
             if self.hint is not None:
-                self.memories = self.scope._submitted_memories(
+                self.memories, self.complete = self.scope._submitted_memories(
                     self.hint, self.messages, value.get("messages")
                 )
 
@@ -70,17 +71,21 @@ class _Invocation:
         """Emit evidence only after a known native request was attempted."""
         if self.request is not None:
             messages = self.request.get("messages")
+            permitted = _permitted_messages(messages)
             self.scope._record_context(
                 self.request.get("model"),
-                self.request if _permitted_messages(messages) else None,
+                self.request if permitted else None,
                 self.response,
                 self.memories,
+                complete=self.complete
+                and permitted
+                and not self.request.get("tools"),
             )
 
 
 def _permitted_messages(messages: object) -> bool:
     """Keep the complete request only when all its messages have approved data."""
-    if type(messages) is not list or len(messages) > _MAX_REQUEST_MESSAGES:
+    if type(messages) is not list or len(messages) > MAX_REQUEST_MESSAGES:
         return False
     for message in messages:
         if type(message) is not dict:

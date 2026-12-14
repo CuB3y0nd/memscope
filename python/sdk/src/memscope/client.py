@@ -212,9 +212,14 @@ class MemScope:
 
     @contextmanager
     def context(
-        self, messages: object, *, origins: list[Origin]
+        self, messages: object, *, origins: list[Origin], complete: bool = False
     ) -> Iterator[None]:
-        """Declare actual message spans without rewriting the application request."""
+        """Declare actual message spans without rewriting the request.
+
+        Set complete only at an assembly boundary that accounts for every
+        memory insertion. The adapter verifies the actual transmitted text
+        and all declared sources before reporting this coverage.
+        """
         scope = self._current.get()
         token: Token[tuple[TaskScope, ContextHint] | None] | None = None
         if scope is not None and scope._active:
@@ -222,7 +227,9 @@ class MemScope:
                 token = self._context.set(
                     (
                         scope,
-                        ContextHint.capture(messages, origins, scope._recalls),
+                        ContextHint.capture(
+                            messages, origins, scope._recalls, complete=complete
+                        ),
                     )
                 )
             except Exception:

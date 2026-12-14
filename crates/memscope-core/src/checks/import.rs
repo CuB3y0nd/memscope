@@ -80,7 +80,10 @@ async fn commit(
                 || (task_input.is_some()
                     && (!matches!(&request.source, ImportSource::Loader(_))
                         || !approved.private
-                        || approved.subject_kind != "task_result"))
+                        || !matches!(
+                            approved.subject_kind.as_str(),
+                            "task_result" | "context_use"
+                        )))
             {
                 return Err(RuleError::Invalid);
             }

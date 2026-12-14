@@ -114,7 +114,11 @@ class ReferenceTarget:
                     )
                 previous = len(scope.context_events)
                 try:
-                    with self.sdk.context(context.messages, origins=origins):
+                    with self.sdk.context(
+                        context.messages,
+                        origins=origins,
+                        complete=self.bash is None,
+                    ):
                         yield
                 finally:
                     events = scope.context_events
