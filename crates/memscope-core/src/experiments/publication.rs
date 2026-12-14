@@ -66,6 +66,9 @@ impl ExperimentAdministration {
             .connect(origin)
             .await?;
         let mut tx = pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            .execute(&mut *tx)
+            .await?;
         let (journal_id, result, subject_kind, digest) =
             current_finding(&mut tx, id, version).await?;
         if !result.gaps.is_empty() {
@@ -83,23 +86,6 @@ impl ExperimentAdministration {
             }
         };
         verify_origin_workload(&mut tx, &result, &subject_kind, &plan).await?;
-        let same_rule: bool = sqlx::query_scalar(
-            "SELECT EXISTS (
-                 SELECT 1 FROM rule_bindings WHERE rule_id = $1 AND revision::text = $2
-                   AND rule_name = $3 AND source_digest = $4
-             )",
-        )
-        .bind(&slot.rule.id)
-        .bind(&slot.rule.revision)
-        .bind(&result.rule_name)
-        .bind(digest)
-        .fetch_one(&self.control)
-        .await?;
-        if !same_rule {
-            return Err(ExperimentError::Invalid(
-                "the comparison does not test the Finding's approved rule",
-            ));
-        }
         let input = result.input.as_ref().ok_or(ExperimentError::NotFound)?;
         let data_id = sqlx::query_scalar(
             "SELECT data_id FROM rule_inputs
@@ -124,7 +110,25 @@ impl ExperimentAdministration {
             false,
         )
         .await?;
+        tx.commit().await?;
         let mut control = arm_read(&self.control).await?;
+        let same_rule: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                 SELECT 1 FROM rule_bindings WHERE rule_id = $1 AND revision::text = $2
+                   AND rule_name = $3 AND source_digest = $4
+             )",
+        )
+        .bind(&slot.rule.id)
+        .bind(&slot.rule.revision)
+        .bind(&result.rule_name)
+        .bind(digest)
+        .fetch_one(&mut *control)
+        .await?;
+        if !same_rule {
+            return Err(ExperimentError::Invalid(
+                "the comparison does not test the Finding's approved rule",
+            ));
+        }
         let comparison_input =
             approved_reference(&mut control, &slot.rule, &slot.reference, false).await?;
         if original_input.texts != comparison_input.texts {
@@ -133,7 +137,6 @@ impl ExperimentAdministration {
             ));
         }
         control.commit().await?;
-        tx.commit().await?;
         self.admit_in_scope(
             plan,
             ExperimentScope::Finding {
@@ -200,6 +203,9 @@ impl ExperimentAdministration {
             .connect(origin)
             .await?;
         let mut tx = pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            .execute(&mut *tx)
+            .await?;
         let version = decimal_revision(revision).ok_or(ExperimentError::NotFound)?;
         let (origin_id, original, kind, _) = current_finding(&mut tx, finding_id, version).await?;
         if origin_id != *journal_id || original.check_id != *check_id {
@@ -318,17 +324,33 @@ async fn current_finding(
     id: &str,
     revision: i64,
 ) -> Result<(Uuid, CheckResult, String, Vec<u8>), ExperimentError> {
+    // Corrections and revocations take this same binding lock. Read the
+    // current revision in a new statement after any competing edit commits.
+    let rule_id: String = sqlx::query_scalar(
+        "SELECT b.rule_id FROM finding_revisions f
+         JOIN check_attempts a ON a.attempt_id = f.check_id
+         JOIN check_registrations r USING (registration_id)
+         JOIN rule_bindings b USING (rule_id)
+         WHERE f.finding_id = $1 AND f.revision = $2 AND NOT b.private
+         FOR SHARE OF b",
+    )
+    .bind(id)
+    .bind(revision)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ExperimentError::NotFound)?;
     let (journal, Json(result), kind, digest) =
         sqlx::query_as::<_, (Uuid, Json<CheckResult>, String, Vec<u8>)>(
             "SELECT c.identity, f.result, b.subject_kind, b.source_digest
              FROM public_finding_revisions f
              JOIN rule_bindings b ON b.rule_id = f.result #>> '{rule,id}'
              CROSS JOIN journal_cursor c
-             WHERE f.finding_id = $1 AND f.revision = $2 AND f.current AND c.singleton
-             FOR SHARE OF b",
+             WHERE f.finding_id = $1 AND f.revision = $2 AND b.rule_id = $3
+               AND f.current AND c.singleton",
         )
         .bind(id)
         .bind(revision)
+        .bind(rule_id)
         .fetch_optional(tx)
         .await?
         .ok_or(ExperimentError::NotFound)?;

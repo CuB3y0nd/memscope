@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from fixtures.selected_checks import spec, spec_json
+from fixtures.selected_checks import spec, spec_command, spec_json
 from transport.http import (
     EXECUTION_SOURCE,
     EXECUTION_TOKEN,
@@ -417,8 +417,20 @@ def main() -> None:
                     f"{finding['id']}/{finding['revision']}\n", encoding="utf-8"
                 )
             else:
+                with patch.dict(os.environ, {"DATABASE_URL": origin_db}):
+                    revoked = spec_command(
+                        "revoke",
+                        "--rule-id",
+                        rule["id"],
+                        "--revision",
+                        rule["revision"],
+                    )
+                    assert revoked.returncode == 0, revoked.stderr
+                assert request(path, token=READ_TOKEN)["experiments"] == [
+                    report
+                ]
+                command("publish", plan["id"], error="unavailable")
                 command("withdraw", plan["id"], report["reference"]["revision"])
-                command("publish", plan["id"], error="different retained")
                 assert request(path, token=READ_TOKEN)["experiments"] == []
                 print(
                     "Finding comparison passed: admission, scoped reads, and withdrawal."
