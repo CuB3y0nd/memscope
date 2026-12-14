@@ -7,6 +7,7 @@ import { Unknown } from "../../ui/status";
 import { CapturedValue, ContentFields, RecordedText } from "./content";
 import { EvidenceLink } from "../links";
 import { RunCheckButton } from "../../rules/run-check";
+import { NativeRecall } from "./run/recall";
 
 /** Inspect the recorded task phases without implying cause or completeness. */
 export function RunDetail({ run }: { run: RunEvidence }) {
@@ -62,48 +63,7 @@ export function RunDetail({ run }: { run: RunEvidence }) {
           </>
         )}
       </section>
-      <section aria-label="Native recall">
-        <h4>Native recall</h4>
-        {run.recalls.searches.length === 0 && (
-          <Unknown>
-            No native recall observation is available for this run.
-          </Unknown>
-        )}
-        <div className="detail-stack">
-          {run.recalls.searches.map((search) => (
-            <div key={search.event_id} className="evidence-group">
-              <p className="text-muted">Search query</p>
-              <RecordedText text={search.query} />
-              {search.hits.length === 0 && (
-                <p>The backend returned no matches.</p>
-              )}
-              <ol className="reference-list">
-                {search.hits.map((hit, index) => (
-                  <li key={index}>
-                    <span className="text-muted">Position {index + 1}</span>
-                    <p className="wrap-anywhere">{hit.text}</p>
-                    {hit.version_id ? (
-                      <EvidenceLink reference={capturedMemory(hit.version_id)}>
-                        Open observed version
-                      </EvidenceLink>
-                    ) : (
-                      <p className="text-warn">Version unverified.</p>
-                    )}
-                  </li>
-                ))}
-              </ol>
-              <EvidenceLink
-                reference={capturedEvent(search.source_id, search.event_id)}
-              >
-                Open recall event
-              </EvidenceLink>
-            </div>
-          ))}
-        </div>
-        {run.recalls.truncated && (
-          <Unknown>Older native recalls are outside this view.</Unknown>
-        )}
-      </section>
+      <NativeRecall run={run} />
       <section>
         <h4>Submitted model context</h4>
         {run.contexts.length === 0 && (
