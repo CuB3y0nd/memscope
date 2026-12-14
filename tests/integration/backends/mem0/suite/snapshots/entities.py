@@ -324,7 +324,10 @@ def verify_entity_snapshot(
             assert client.count(second.entity_store.collection_name).count == 1
             assert _scores(second) == baseline_scores
             first_recall = search_hits(first, _SCOPE, _QUESTION)
-            assert {item["text"] for item in first_recall} == {_REVISED, _OTHER}
+            assert sorted(
+                (text(item["id"]), text(item["memory"]))
+                for item in first_recall
+            ) == sorted([(ids[_LINKED], _REVISED), (ids[_OTHER], _OTHER)])
 
             second.update(ids[_OTHER], text="The spare badges moved upstairs.")
             assert search_hits(first, _SCOPE, _QUESTION) == first_recall

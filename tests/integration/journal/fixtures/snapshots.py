@@ -7,8 +7,6 @@ from pathlib import Path
 
 from transport.http import WireObject
 
-ROOT = Path(__file__).resolve().parents[4]
-
 
 def import_snapshot(
     directory: Path, manifest: WireObject, error: str | None = None
@@ -18,7 +16,7 @@ def import_snapshot(
     path.write_text(json.dumps(manifest))
     result = subprocess.run(
         [
-            os.environ.get("MEMSCOPE_CLI", str(ROOT / "target/debug/memscope")),
+            os.environ["MEMSCOPE_CLI"],
             "snapshot",
             "import",
             "--manifest",

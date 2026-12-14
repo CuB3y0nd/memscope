@@ -25,6 +25,11 @@ from runner.worker import CONTAINER_ID, OWNER_LABEL, _docker, _remove
 
 from benchmarks.inputs.json_fields import text
 from suite.native.queries import search_hits
+from suite.snapshots.replacement import (
+    Replacement,
+    read_points,
+    replace_content,
+)
 
 # The locked Qdrant release used by the native backend controls.
 _IMAGE = (
@@ -189,6 +194,40 @@ def _recall(store: Memory) -> list[tuple[str, str]]:
     ]
 
 
+def _reject_changed_native_precondition(store: Memory, native_id: str) -> None:
+    """Hold a real point's body fixed while changing protected native metadata."""
+    approved = read_points(store, _SCOPE, with_vectors=True)
+    native = store.vector_store
+    native.client.set_payload(
+        native.collection_name,
+        payload={"concurrent_metadata": "changed"},
+        points=[native_id],
+        wait=True,
+    )
+    current = read_points(store, _SCOPE, with_vectors=True)
+    assert current != approved
+    before_history = store.history(native_id)
+    try:
+        replace_content(
+            store,
+            _SCOPE,
+            approved,
+            Replacement(native_id, _TEXT, "The office opens at seven."),
+        )
+    except ValueError as error:
+        assert (
+            str(error)
+            == "The approved native point inventory changed before update"
+        )
+    else:
+        raise AssertionError("The stale replacement was not refused")
+    assert read_points(store, _SCOPE, with_vectors=True) == current
+    assert store.history(native_id) == before_history
+    print(
+        "A stale native precondition with unchanged text was refused before update."
+    )
+
+
 def main() -> None:
     """Restore the same cold Mem0 state twice and compare independent writes."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -314,6 +353,8 @@ def main() -> None:
                             _MESSAGE_SCOPE
                         )
                     ] == [_TURN]
+                    if attempt is first:
+                        _reject_changed_native_precondition(store, original[0])
                     store.update(original[0], text=replacement)
                     assert _recall(store) == [(original[0], replacement)]
             for attempt, replacement in arms:

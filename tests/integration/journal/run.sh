@@ -41,6 +41,7 @@ compose=(docker compose --env-file /dev/null --project-directory . --file deploy
 server_pid=
 first_restore_server_pid=
 comparison_servers=()
+cli_dir=
 
 stop_server() {
     if [[ -n "$server_pid" ]]; then
@@ -64,6 +65,10 @@ cleanup() {
         "$scratch/restored-capture.json" "$scratch/restored-server.log" "$scratch/snapshot-event"
     rm -rf -- "$scratch/comparison"
     rmdir -- "$scratch"
+    if [[ -n "$cli_dir" ]]; then
+        rm -f -- "$cli_dir/memscope"
+        rmdir -- "$cli_dir"
+    fi
 }
 
 stop_comparison_servers() {
@@ -149,7 +154,7 @@ start_server() {
     local log=${server_log:-"$scratch/server.log"}
     : >"$log"
     DATABASE_URL="$database_base/$database" \
-        "$cargo_target/debug/memscope" serve --listen 127.0.0.1:0 --capture-config "$capture_file" --check-access "$check_access" \
+        "$memscope_cli" serve --listen 127.0.0.1:0 --capture-config "$capture_file" --check-access "$check_access" \
         "$@" >"$log" 2>&1 &
     server_pid=$!
     for ((attempt = 0; attempt < 100; attempt++)); do
@@ -193,7 +198,7 @@ verify_comparison() {
         comparison_servers+=("$server_pid")
         endpoints+=("$MEMSCOPE_URL" "$capture")
     done
-    MEMSCOPE_URL="$origin" DATABASE_URL="$database_base/comparison_origin" MEMSCOPE_CLI="$cargo_target/debug/memscope" \
+    MEMSCOPE_URL="$origin" DATABASE_URL="$database_base/comparison_origin" \
         MEMSCOPE_CONTROL_DATABASE="$database_base/comparison_control" \
         MEMSCOPE_TREATMENT_DATABASE_URL="$database_base/comparison_treatment" \
         run_smoke queries.experiments "${endpoints[@]}"
@@ -205,6 +210,11 @@ verify_comparison() {
 
 # Use the same workspace feature set for the server and the rebuild test.
 cargo build --locked --workspace
+# Keep the serving process and later owner commands on the same build.
+cli_dir=$(mktemp -d "$cargo_target/journal-cli.XXXXXX")
+memscope_cli="$cli_dir/memscope"
+export MEMSCOPE_CLI="$memscope_cli"
+cp --reflink=auto -- "$cargo_target/debug/memscope" "$memscope_cli"
 start_postgres
 database_address=$("${compose[@]}" port postgres 5432)
 database_base="postgresql://memscope:$password@$database_address"
@@ -216,7 +226,7 @@ start_server memscope
 if [[ ${1:-} == --analyst ]]; then
     cargo test --locked -p memscope-core --test analyst_stdio
     cargo build --locked -p memscope-core --example app-server-preflight
-    DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" \
+    DATABASE_URL="$database_base/memscope" \
         run_smoke analyst.probe "$repository/deploy/analyst/compose.yaml" \
         "$cargo_target/debug/examples/app-server-preflight"
     exit
@@ -244,7 +254,7 @@ if [[ "${1:-}" == --restored-gateway || "${1:-}" == --restored-verification ]]; 
         cd "$scratch"
         env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
             MEMSCOPE_EVALUATION_DATABASE="$database_base/memscope" \
-            MEMSCOPE_RESTORED_DATABASE="$database_base/restored" MEMSCOPE_CLI="$cargo_target/debug/memscope" \
+            MEMSCOPE_RESTORED_DATABASE="$database_base/restored" \
             MEMSCOPE_CHECK_TARGET_DIR="$repository/target" \
             MEMSCOPE_URL="$first_origin" MEMSCOPE_RESTORED_URL="$MEMSCOPE_URL" \
             MEMSCOPE_RESTORED_READ_TOKEN="$restored_read_token" \
@@ -267,7 +277,7 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark ]]; t
         (
             cd "$scratch"
             env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
-                DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" \
+                DATABASE_URL="$database_base/memscope" \
                 MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
                 PYTHONPATH="$repository/tests/integration/journal:$repository/examples/reference-agent:$repository/examples/reference-agent/tools:$repository/tests/integration:$repository/tests/integration/backends/mem0:$repository" \
                 uv run --project "$repository/examples/reference-agent" --locked --no-env-file \
@@ -311,11 +321,11 @@ if [[ "${1:-}" == --browser ]]; then
     export MEMSCOPE_TEST_RUN_CHECK_FILE="$scratch/run-check-event"
     export MEMSCOPE_TEST_SNAPSHOT_EVENT="$scratch/snapshot-event"
 fi
-DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" run_smoke queries.checks
-DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" run_smoke queries.findings
-DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" run_smoke queries.snapshot_checks
-DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" run_smoke queries.memory_context
-DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" run_smoke queries.continuous_checks
+DATABASE_URL="$database_base/memscope" run_smoke queries.checks
+DATABASE_URL="$database_base/memscope" run_smoke queries.findings
+DATABASE_URL="$database_base/memscope" run_smoke queries.snapshot_checks
+DATABASE_URL="$database_base/memscope" run_smoke queries.memory_context
+DATABASE_URL="$database_base/memscope" run_smoke queries.continuous_checks
 if [[ "${1:-}" == --browser ]]; then
     MEMSCOPE_TEST_CHECK=$(<"$MEMSCOPE_TEST_CHECK_FILE") MEMSCOPE_TEST_RUN_CHECK=$(<"$MEMSCOPE_TEST_RUN_CHECK_FILE") pnpm --dir web test:e2e --grep 'persisted check|approved reference from an observed task|persisted finding'
     MEMSCOPE_TEST_SNAPSHOT=$(<"$MEMSCOPE_TEST_SNAPSHOT_EVENT") pnpm --dir web test:e2e --grep 'checks an approved state snapshot'
@@ -350,8 +360,8 @@ stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope transitions
 registration="$scratch/memscope-native-write.json"
-"$cargo_target/debug/memscope" native-write-scope prepare version-collection --output "$registration"
-if "$cargo_target/debug/memscope" native-write-scope prepare version-collection --output "$registration" 2>/dev/null; then
+"$memscope_cli" native-write-scope prepare version-collection --output "$registration"
+if "$memscope_cli" native-write-scope prepare version-collection --output "$registration" 2>/dev/null; then
     printf '%s\n' 'An existing native write registration was overwritten.' >&2
     exit 1
 fi
@@ -366,7 +376,7 @@ start_server transitions --native-write-registration "$registration"
 stop_server
 
 recreated="$scratch/recreated-registration.json"
-"$cargo_target/debug/memscope" native-write-scope prepare version-collection --output "$recreated"
+"$memscope_cli" native-write-scope prepare version-collection --output "$recreated"
 if start_server transitions --native-write-registration "$recreated" >/dev/null; then
     printf '%s\n' 'The Journal unexpectedly accepted a recreated native scope.' >&2
     exit 1

@@ -61,6 +61,8 @@ Run the snapshot verification procedure twice with the same prepared input, refe
 
 Both arms verify the frozen workload, native profile, and baseline file identities. Compare the reported plan, baseline, and previous-point digests across arms and require distinct observed runs and native scopes. The treatment verifies the exact previous text in the restored scope, runs one Mem0 update, keeps the other points unchanged, and checks its SQLite history. Both arms seal their own task-entry artifacts and record the ordinary task. The treatment must show one actual mutation. The native update and the verified task-entry snapshot are obtained before dispatch. Journal receipt order can differ across sources. The control must show none. Evaluate state, task behavior, and any uncovered effects separately. This procedure qualifies the native path for a development comparison using a single writer. It grants no application authority and covers no materialized sparse index or separate entity index.
 
+The treatment rechecks the complete point inventory before calling Mem0 update. A changed payload or vector invalidates this precondition even if the target's text is unchanged. The cold-copy control changes real protected metadata and verifies rejection before any new native history entry. This check relies on exclusive access through the update.
+
 ## Check native baseline restoration
 
 From the repository root, restore a quiescent baseline twice on disposable storage. This command also checks the native entity index that Mem0 can use to rank recall results.
