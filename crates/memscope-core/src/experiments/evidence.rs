@@ -289,6 +289,7 @@ mod tests {
             "comparison_sha256": "a".repeat(64),
             "baseline_sha256": "b".repeat(64),
             "image_sha256": format!("sha256:{}", "c".repeat(64)),
+            "behavior_goal": "preservation",
             "control": arm("a", "1f7d8bda-4f86-40a1-822e-9621a2450854"),
             "treatment": arm("d", "82e2cef0-431d-4b1c-9eb6-9e9203e34047")
         }))

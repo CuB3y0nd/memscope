@@ -8,6 +8,17 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use super::{AttemptCompletion, CaptureEnd};
+
+/// Which behavior the owner approves this paired experiment to verify.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BehaviorGoal {
+    /// Both copies should satisfy an independently approved normal task.
+    Preservation,
+    /// The original task should violate the rule in control and satisfy it after treatment.
+    Recovery,
+}
+
 /// One fixed pair and its approved verification inputs.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -20,6 +31,8 @@ pub struct ExperimentPlan {
     pub baseline_sha256: String,
     /// Digest of the immutable application image.
     pub image_sha256: String,
+    /// Expected control behavior frozen before either task executes.
+    pub behavior_goal: BehaviorGoal,
     /// Exact scoped control inputs.
     pub control: ArmPlan,
     /// Exact scoped treatment inputs.
@@ -142,7 +155,7 @@ pub struct ArmVerification {
     pub run_id: String,
     /// Actual before-task checkpoint decision.
     pub state: CheckEvidence,
-    /// Actual normal task decision.
+    /// Actual task decision under the frozen behavior goal.
     pub behavior: CheckEvidence,
     /// Independent record of each source's ending evidence at the binding cut.
     pub capture: CaptureEnd,
@@ -157,12 +170,14 @@ impl ArmVerification {
     }
 }
 
-/// Decision for this bounded repair and normal-regression verification.
+/// Decision for a bounded state repair and paired behavior comparison.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VerificationOutcome {
-    /// The control reproduced the state violation, treatment repaired it, and both normal tasks passed.
+    /// State repair and the admitted behavior goal both held.
     Passed,
+    /// The treatment passed and the original behavior violation did not recur in control.
+    ControlNotReproduced,
     /// All checks are decisive and at least one did not match its expected outcome.
     NotMet,
     /// One or more required checks is missing or undecidable.
@@ -182,10 +197,11 @@ pub struct ExperimentVerification {
     pub outcome: VerificationOutcome,
 }
 
-/// Require the original violation, state correction and two normal results.
+/// Require the original state violation, state correction and the frozen behavior goal.
 ///
 /// Missing and undecidable checks cannot support acceptance.
 pub fn verdict(
+    goal: BehaviorGoal,
     control: Option<&ArmVerification>,
     treatment: Option<&ArmVerification>,
 ) -> VerificationOutcome {
@@ -206,10 +222,17 @@ pub fn verdict(
             !check.gaps.is_empty() || matches!(check.outcome, Inconclusive | NotApplicable)
         })
     {
-        VerificationOutcome::Inconclusive
-    } else if checks.map(|check| check.outcome) == [Violated, Satisfied, Satisfied, Satisfied] {
-        VerificationOutcome::Passed
-    } else {
-        VerificationOutcome::NotMet
+        return VerificationOutcome::Inconclusive;
+    }
+    if control.state.outcome != Violated
+        || treatment.state.outcome != Satisfied
+        || treatment.behavior.outcome != Satisfied
+    {
+        return VerificationOutcome::NotMet;
+    }
+    match (goal, control.behavior.outcome) {
+        (BehaviorGoal::Preservation, Violated) => VerificationOutcome::NotMet,
+        (BehaviorGoal::Recovery, Satisfied) => VerificationOutcome::ControlNotReproduced,
+        _ => VerificationOutcome::Passed,
     }
 }

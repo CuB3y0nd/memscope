@@ -96,11 +96,13 @@ The normal benchmark launcher can mount this specific capability read-only and p
 
 Use two previously reviewed, sealed task-entry checkpoints from the
 [native state comparison](../tests/integration/backends/mem0/README.md#compare-one-native-content-replacement).
-The private plan keeps the original HaluMem normal question, upstream source
-locator, independent answer, and approved state reference outside the Target.
-Set `question`, `reference` (task requirement followed by the publisher answer),
-`source_task`, `admitted_input` with its companion provenance, `dataset_file`,
-`dataset_sha256`, and `state_reference_file`. Set `workload_sha256` and
+The private plan keeps the published question, upstream source locator,
+independent answer, and approved state reference outside the Target. Set
+`behavior_goal` to `preservation` for a normal task at the same published
+history cutoff. Set `question`, `reference` (task requirement followed by the publisher answer),
+`source_task`, `admitted_input`, `provenance_sha256` for its companion
+source mapping, `dataset_file`, `dataset_sha256`, and `state_reference_file`.
+Set `workload_sha256` and
 `records` to the approved native history digest and complete inventory count.
 For each arm in `checkpoints`, provide the absolute `directory`, its manifest
 `sha256`, plus the SHA-256 of the original `state-check.json` and `review.json`
@@ -140,6 +142,29 @@ status for an inconclusive or failed screen. A passing development screen establ
 reproduced the state violation, treatment met the state rule, and both arms
 met the normal task rule. Formal Worker authority, broader coverage,
 regression and authorization to apply a Patch remain separate gates.
+
+### Compare the original task
+
+Set `behavior_goal` to `recovery` and use the exact publisher question from
+the approved workload. The launcher verifies the source task identity,
+wording, reference answer, and history cutoff against the approved input,
+source mapping, and publisher dataset before either arm starts.
+Both arms use the same task, model, and independent rule. A recovery pass
+requires an actual control answer that violates the behavior rule and an
+actual treatment answer that satisfies it. The same state and capture
+requirements apply to both goals.
+
+With the expected state checks and both endings verified, two satisfactory
+answers yield `control_not_reproduced`.
+If the treatment violates the rule, Core retains `not_met` and the actual
+check results. An unresolved check or missing capture leaves the comparison
+`inconclusive`. The command exits successfully only for `passed`.
+
+Read the native recall and actual submitted context in each arm's private
+`journal.json` before attributing any answer difference to the memory edit.
+A single paired comparison measures the observed behavior for that setup.
+Keep the separate normal-task result and run approved repetitions for a
+formal recovery claim.
 
 ## Check cold native storage
 
