@@ -105,7 +105,8 @@ def test_requires_same_published_history_and_cutoff(tmp_path: Path) -> None:
             }
         )
 
-    dataset.write_text(dataset.read_text().replace("Retired.", "Working."))
+    published = dataset.read_text()
+    dataset.write_text(published.replace("Retired.", "Working."))
     substituted = sha256(dataset.read_bytes()).hexdigest()
     provenance.write_text(original_provenance.replace(raw_digest, substituted))
     with pytest.raises(ValueError, match="approved dataset"):
@@ -120,5 +121,24 @@ def test_requires_same_published_history_and_cutoff(tmp_path: Path) -> None:
                     "Task requirement: What is their employment status?",
                     "Working.",
                 ],
+            }
+        )
+
+    row = json.loads(published)
+    questions = row["sessions"][0]["questions"]
+    questions.append({**questions[1], "answer": "Working."})
+    dataset.write_text(json.dumps(row) + "\n")
+    ambiguous = sha256(dataset.read_bytes()).hexdigest()
+    provenance.write_text(original_provenance.replace(raw_digest, ambiguous))
+    workload.write_text(workload.read_text().replace(raw_digest, ambiguous))
+    with pytest.raises(ValueError, match="ambiguous at the approved cutoff"):
+        verify_task(
+            {
+                **recovery,
+                "dataset_sha256": ambiguous,
+                "provenance_sha256": sha256(
+                    provenance.read_bytes()
+                ).hexdigest(),
+                "workload_sha256": sha256(workload.read_bytes()).hexdigest(),
             }
         )
