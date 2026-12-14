@@ -141,6 +141,8 @@ def replace_content(
     """Call native update once and confirm the expected vector and SQLite effects.
 
     The caller owns the quiescent restore and has already verified the baseline.
+    Recheck the complete point inventory at the write boundary. The caller must
+    hold exclusive native access through the update.
     Reject this qualification when a separate entity index would also need proof.
     Any mismatch or exception stops the attempt before the task is submitted.
     """
@@ -157,6 +159,10 @@ def replace_content(
         for row in items(store.history(native_id))
     }
     _dense_vector(before[native_id])
+    if read_points(store, scope, with_vectors=True) != before:
+        raise ValueError(
+            "The approved native point inventory changed before update"
+        )
     store.update(native_id, text=replacement.content)
     after = read_points(store, scope, with_vectors=True)
     if bodies(after) != expected or any(
