@@ -132,6 +132,17 @@ def main() -> None:
         directory = Path(scratch)
         bundle = directory / "baseline"
         rule = approve(private=True)
+        independent_input = spec_json(
+            "freeze-reference",
+            {
+                "rule": rule,
+                "texts": reference,
+                "source": {
+                    "kind": "Attestation",
+                    "note": "Private reference frozen before the workload.",
+                },
+            },
+        )
         comparison = (
             Comparison.read(
                 args.comparison,
@@ -293,17 +304,14 @@ def main() -> None:
             run_body(
                 rule,
                 {"source_id": SOURCE_ID, "event_id": receipt["event_id"]},
-                reference={
-                    "kind": "New",
-                    "texts": reference,
-                    "source": {"kind": "Attestation"},
-                },
+                reference={"kind": "Reuse", "data": independent_input},
                 confirm_applicability=True,
             ),
         )
         pending = spec("pending", "--job-id", registration["job_id"])
         (predicate,) = pending["requests"]
         assert predicate["kind"] == "satisfies"
+        assert pending["data"] == independent_input
         assert (
             predicate["actual"] == list(records.values())
             and predicate["evidence"] == reference
