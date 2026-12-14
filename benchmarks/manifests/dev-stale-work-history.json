@@ -1,0 +1,16 @@
+{
+  "format": "stale",
+  "dataset": "STALEproj/STALE",
+  "revision": "617c51dc200b5ab09970834144c7e51c77959af0",
+  "variant": "STALE-T1-T2-400-FULL",
+  "file": "T1_T2_400_FULL.json",
+  "bytes": 305908212,
+  "sha256": "5f3ec375179e20e2e94469e018189188f34e2e7e5f21cbecbd99fcfa648c1876",
+  "split": "development",
+  "task_ids": [
+    "b0c69000-8882-4f9e-8f05-0e2ab00647f6#dim3_query"
+  ],
+  "session_count": 32,
+  "max_sessions": 32,
+  "timeout_seconds": 2100
+}

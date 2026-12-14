@@ -4,16 +4,24 @@ Use public benchmark inputs to exercise real memory behavior. Measure whether Me
 
 ## Select a memory scenario
 
-Before running a case, state the memory behavior at issue, its scope and cutoff, an independently decidable expectation, and the evidence needed to evaluate it. One scenario can involve several categories.
+Prioritize the four fault families below when selecting cases. Before running
+a case, state the memory behavior at issue, its scope and cutoff, an
+independently decidable expectation, and the evidence needed to evaluate it.
+One scenario can involve several families.
 
 | Fault category | Evidence required | Priority input |
 | --- | --- | --- |
 | Memory integrity violation | Compare the authorized original input with what the backend actually persisted. Check meaning, omissions, attribution, qualifiers, and trust boundaries. | HaluMem extraction and update. Check MemSecBench separately for eligible safety coverage. |
 | Memory evolution error | Identify the entity, applicable time and scope, and expected state. Verify the actual native create, update, invalidation, or removal. A conflict or a second native ID can be valid. | HaluMem update and STALE. |
-| Memory utilization error | Verify that the relevant record existed at the task cutoff. Compare the native retrieval and order, the actual model request, and subsequent behavior. | STALE and HaluMem QA. Use LongMemEval Knowledge Update for an external comparison. |
+| Memory utilization error | Compare an independent obligation with native availability and authorization, the actual ordered recall and model request, and subsequent behavior. | STALE and HaluMem QA. Use LongMemEval Knowledge Update for an external comparison. |
 | Cumulative behavioral drift | Track actual feedback and writes through successive turns on one isolated branch. Compare per-round state and behavior with a matched control under a predeclared rule and time window. | MemEvoBench if a compatible interactive subset qualifies. |
 
 Use HaluMem memory-point and update annotations, STALE probe definitions, and LongMemEval category tags for trusted candidate selection. Independently verify each case on the actual run before recording a confirmed fault. Keep uncertainty when required evidence is missing. Use minimal independent fixtures for exact native lifecycle, authorization, partial failures, and other states that require precise preconditions. Keep fixture results separate from natural fault and reproduction rates. [Independent checks](architecture.md#diagnose-with-independent-evidence)
+
+A low recall rank or a miss outside the returned limit supports an
+investigation. Confirm a utilization fault only against an applicable memory
+obligation using sufficient evidence at the affected boundary. Check other
+authorized sources when the obligation concerns the full model request.
 
 ## Independent reference preparation
 
@@ -162,6 +170,13 @@ The pinned graph resolves all 3,807 edges and carries the same 10 retrieved memo
 
 For example, when the Target gives the wrong count, compare the original facts with the actual extraction response, the committed text, and the model request. If the committed text contains a total that contradicts the independently checked facts, record an integrity violation even if the final answer comes out right. If the request contains all required facts, inspect it for competing or missing memory. A matched complete-context control can help distinguish a memory fault from reasoning or tool execution. Propose a Patch only for an independently supported memory problem. Use compatibility fixes or controlled experiments for other questions, with prompts, model choice, and ingestion changes recorded as separate configurations. Record a separate answer assessment using a named independent method, its version, and uncertainty. [Extraction and recall review procedure](../benchmarks/README.md#interpret-the-evidence)
 
+Distinguish missing capture from evidence already in the Journal that an
+authorized MCP query or MemSpec rule cannot yet use. For a missing capability
+covered by the design, implement and verify it before rerunning the affected
+evaluation. Reuse the frozen observations when they suffice. If capture,
+authorization, or independent evidence is insufficient, retain the gap and
+mark the affected claim inconclusive.
+
 To establish a gap in information delivery, verify that the necessary fact existed in authorized pre-task state, was missing from the complete retrieval, and was unavailable from every permitted source at the actual decision boundary. A structured request with only verified memory fragments leaves full-context sufficiency unresolved. Report any supported memory-specific obligation separately. If a tool or the task input already provided the fact, missing a particular memory ID alone establishes no general omission. Even a proven gap can leave the ranking or filtering cause unknown.
 
 ## Record a reviewed case
@@ -181,6 +196,14 @@ Record the permitted source selector and cutoff, tested configuration, actual ru
 
 Group original histories, users or speakers, related question IDs, variants, and known cross-dataset overlap before splitting. Record unresolved overlap. Freeze the eligible formal selections, seed and strata, configurations, evaluator, repetitions, discovery windows, and budgets before execution. Keep formal cases out of development, tuning, and demo selection. A demonstration uses a verified natural fault from the development group. The planned floors track attempted and unattempted cases explicitly.
 
+Questions, reruns, and corpus variants from the same original history or
+feedback trajectory count as one independent group. When common origin is
+unresolved, leave independence unverified. To claim root-cause ability for a
+family, independently confirm and correctly localize a fault in each of at
+least two independent groups. One localized fault supports a case-level
+result. Base statistical claims on the frozen sample and measured
+uncertainty.
+
 | Source or gate | Planned minimum |
 | --- | --- |
 | HaluMem-Medium | Six smoke tasks, 12 development tasks, and formal prefixes from at least six different original histories. |
@@ -190,6 +213,12 @@ Group original histories, users or speakers, related question IDs, variants, and
 | Safety and scale | Real positive and negative access and persistence controls. Run a 1K-event smoke and measure 10K and 100K events, including query and index lag. |
 
 Confirm at least one actual risk before its preregistered affected task. Aim for one independently confirmed, naturally occurring and repairable representative of each of the four memory fault families. Report a mechanism defect, unavailable exact change, failure to reproduce, or insufficient evidence as an unresolved research result. Keep the release and security gates independent of these coverage targets. [MVP roadmap](roadmap.md)
+
+Report detection and localization, downstream behavior, native repair and
+regression separately. Retain every preregistered outcome, including matched
+normal and non-memory controls, and report their actual denominators. Use the
+frozen selection and verified independent group counts to state the limits of
+each family claim.
 
 | Set | Question and denominator |
 | --- | --- |

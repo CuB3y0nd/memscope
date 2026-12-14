@@ -15,7 +15,13 @@ MemScope investigates memory faults in long-running agents. The MVP follows a re
 | Workspace and Setup | Follow a real Finding through Overview, Evidence, and Verification. Provide direct evidence lookup. In Setup → Rules, verify source diagnostics, drafts, binding review, approval, a shared Run check sheet, single-subject reference approval, and coverage. Exercise update, revocation, recovery and permission changes in a real browser. |
 | Release | Reproduce claimed capabilities from a clean host. Publish frozen evaluation, security, isolation, non-interference and performance results, including omissions. |
 
-An **Observer** release requires verified observation and independent checks. A **Human-driven Debugger** release additionally requires verified Runner and human-led repair. Claim **Complete MVP** after all core engineering and safety gates pass. Report the actual outcome for each representative memory fault family. Unsupported mechanisms, unreproduced faults and insufficient evidence remain visible.
+An **Observer** release requires verified observation and independent checks.
+A **Human-driven Debugger** release additionally requires verified Runner and
+human-led repair. Claim **Complete MVP** after all core engineering and safety
+gates pass. Demonstrate the full native repair loop on one qualified natural
+development fault. Report actual outcomes across the four fault families.
+Unsupported mechanisms, unreproduced faults and insufficient evidence remain
+visible.
 
 ## Sequence
 
@@ -28,6 +34,17 @@ An **Observer** release requires verified observation and independent checks. A 
 | Week 4 | Run the frozen four-family evaluation, original MemTraceBench localization, security and performance tests, browser and clean-host checks, and focused LangChain and LangGraph compatibility tests. Test Harness attachment and native Store identity independently. Publish actual denominators. |
 
 The critical path is typed real evidence → approved MSL rule and independent evidence → observed fault → isolated native counterfactual and independent checks → approved demo apply and fresh recheck. Start cold restore, Codex authentication and bounded feedback feasibility in parallel. The formal suite starts once typed evidence and executable MemSpec are available. If a qualifying natural fault or native baseline is still unavailable at the end of Week 2, use the strongest verified lower release path and keep the unresolved gates visible.
+
+## Four-family evaluation
+
+Develop memory integrity, evolution, utilization, and cumulative feedback
+cases in parallel as their inputs and evidence become available. Use each
+replay to qualify the independent check and the evidence query it needs.
+Claim root-cause ability for a family only after faults are independently
+confirmed and correctly localized in at least two independent histories or
+feedback trajectories. Aim to verify one native repair per family as a
+research target. Qualify the complete MVP and its authorized demo against the
+release criteria. [Benchmark evidence policy](benchmark-evaluation.md)
 
 ## Workstream entry points
 

@@ -181,4 +181,11 @@ Use consistent, administrator-provisioned MemScope database and artifact backups
 
 ## MVP qualification
 
+Use independent evidence to qualify localization across memory integrity,
+evolution, utilization, and cumulative behavioral drift. Preserve the
+distinction between an uncaptured operation and an observed fact that lacks
+an authorized query or check. Diagnose the affected boundary from the
+Journal and independent checks. Verify downstream behavior and native
+repair separately. [Benchmark evidence policy](benchmark-evaluation.md)
+
 Qualify ordinary capture and native semantics, independent MemSpec checks, authorized evidence and Analyst runtime, exact cold restore and controlled execution, and the complete Workspace workflow. Compare the same workload with no instrumentation, SDK only, SDK with background analysis, and SDK with isolated experiments. Report native behavior and resource effects separately. The additional SDK p95 latency target is the greater of 5% of baseline or 5 ms. Journal tests measure ingestion, index progress, queries, and growth at 1K, 10K, and 100K events, with the hardware and workload stated. Keep normal, non-memory, unknown, denied, stale, partially committed, and failed outcomes in the acceptance evidence. Holdout benchmark and formal labels remain independently controlled. Build the demo from a reproduced memory fault, an approved patch, native verification, and new independent observations. Report the limits of the demonstrated evidence. [Roadmap and release criteria](roadmap.md) · [Benchmark evidence policy](benchmark-evaluation.md)

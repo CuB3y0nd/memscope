@@ -316,7 +316,10 @@ An independently supported fault in memory integrity, evolution, use, or cumulat
 
 **Memory Debugging Case Suite**
 
-Development and evaluation records that bind source case identifiers to real executions, independent outcomes, and supported causes.
+Development and evaluation records that bind source case identifiers to real
+executions, independent outcomes, and supported causes. Related questions
+and reruns from the same original history or feedback trajectory share one
+group, including known reuse across benchmarks.
 
 **Fault Localization Set**
 

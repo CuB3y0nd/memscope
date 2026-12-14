@@ -15,6 +15,23 @@ curl --fail --location \
 
 The launcher checks the file size and SHA-256. The loader selects the original consecutive session prefix through the question's session and preserves source text, roles, and session times. The pinned task's question has no separate source timestamp. The prepared input uses opaque identifiers. The source selectors and hidden memory and answer annotations stay on the trusted side.
 
+## Development cases
+
+These selections identify inputs to investigate. Freeze the independent
+expectation before replay and record every outcome.
+[Benchmark evidence policy](../docs/benchmark-evaluation.md#select-a-memory-scenario)
+
+| Manifest | Development input |
+| --- | --- |
+| [Memory integrity](manifests/dev-halumem-integrity.json) | Two independent HaluMem histories, each using its complete first session. |
+| [Memory evolution](manifests/dev-halumem-evolution.json) | Two independent HaluMem histories with prefixes of six and eight sessions. |
+| [STALE paired probes](manifests/dev-stale.json) | Current-state and earlier-premise probes in one original STALE history. Count them as one case group. |
+| Memory utilization | Independent STALE probes for [routine advice](manifests/dev-stale-routine.json) and [work history](manifests/dev-stale-work-history.json), with prefixes of 31 and 32 sessions respectively. |
+
+Publisher annotations guided selection of short histories containing the
+target behavior. The prefixes favor access to related evidence compared
+with longer histories. Report their results as scoped development evidence.
+
 ## Prepare a split or run a task
 
 From the repository root, prepare the pinned case in a new output directory. This step checks the source file and exports the input without running the model.
@@ -27,6 +44,10 @@ uv run --no-project --no-env-file python -m benchmarks.run \
 ```
 
 The case directory contains prepared `input.json` and separate `provenance.json`. The preparation writes the matching labels under `evaluation/`. The launcher gives the Reference Target only the prepared task through its JSON Lines entry. Keep the full preparation directory private.
+
+Use `--prepare` to prepare every selector in the manifest. For a native
+replay from a manifest with multiple selectors, pass the exact publisher
+selector using `--task` and give each attempt new output paths.
 
 To run the case, first start local Ollama with the pinned models. The launcher starts the reference Target and disposable storage. [Setup and Workbench inspection](../examples/reference-agent/README.md)
 
