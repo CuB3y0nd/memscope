@@ -1,6 +1,6 @@
 //! Workbench check requests delegate authorization and admission to Core.
 
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -8,7 +8,7 @@ use axum::{Json, Router};
 use memscope_core::{Journal, RuleError};
 use memscope_protocol::{
     CheckPreparation, CheckRegistration, CheckRule, ImportReference, ImportedReference,
-    PrepareCheck, RunCheck,
+    PrepareCheck, RuleExplanation, RuleRef, RunCheck,
 };
 
 use super::session::BrowserAccess;
@@ -26,6 +26,7 @@ struct Checks {
 pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
     Router::new()
         .route("/specifications", get(rules))
+        .route("/specifications/{id}/{revision}", get(rule_explanation))
         .route("/specifications/inputs", post(import_reference))
         .route("/checks/prepare", post(prepare))
         .route("/checks", post(run))
@@ -110,6 +111,21 @@ async fn rules(
 ) -> Result<Json<Vec<CheckRule>>, CheckError> {
     let credential = credential(&api, &headers, false)?;
     Ok(Json(api.journal.check_rules(token(&credential)).await?))
+}
+
+/// Explain one approved revision using the same read authority as the rule list.
+async fn rule_explanation(
+    State(api): State<Checks>,
+    Path((id, revision)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<RuleExplanation>, CheckError> {
+    let credential = credential(&api, &headers, false)?;
+    let rule = RuleRef { id, revision };
+    Ok(Json(
+        api.journal
+            .rule_explanation(token(&credential), &rule)
+            .await?,
+    ))
 }
 
 /// Resolve actual preparation without registering a check.

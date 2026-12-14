@@ -583,6 +583,21 @@ rule task_behavior(reference: Collection<String>) {
         row["rule"] != hidden
         for row in request("specifications", token=READ_TOKEN)
     )
+    rule_path = f"specifications/{rule['id']}/{rule['revision']}"
+    explanation = request(rule_path, token=READ_TOKEN)
+    assert (
+        "require event.payload.outcome == TaskOutcome.Completed"
+        in (explanation["declaration"])
+    )
+    assert "rule task_behavior" not in explanation["declaration"]
+    assert explanation["criteria"] == []
+    request(rule_path, 401)
+    request(f"specifications/{rule['id']}/999", 404, token=READ_TOKEN)
+    request(
+        f"specifications/{hidden['id']}/{hidden['revision']}",
+        404,
+        token=READ_TOKEN,
+    )
     request(
         "checks/prepare",
         404,

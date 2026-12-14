@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{CheckOutcome, JournalPosition, RuleRef};
+use crate::{CheckOutcome, JournalPosition, RuleExplanation, RuleRef, TaskOutcome};
 
 /// Which behavior the owner approves this paired experiment to verify.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -49,6 +49,10 @@ pub struct ExperimentCheck {
     pub rule: RuleRef,
     /// Name of the approved declaration.
     pub rule_name: String,
+    /// The declaration and authored conditions frozen for this comparison.
+    pub explanation: RuleExplanation,
+    /// Facts established by the subject observation, without private arm content.
+    pub observed: ComparedObservation,
     /// Inclusive knowledge boundary for this check in its arm Journal.
     pub through: JournalPosition,
     /// Required decision under the frozen plan.
@@ -57,6 +61,22 @@ pub struct ExperimentCheck {
     pub actual: CheckOutcome,
     /// Evidence limits retained with the check.
     pub gaps: Vec<String>,
+}
+
+/// What was checked in a public comparison, independently of the rule verdict.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ComparedObservation {
+    /// A complete, identified snapshot at task entry.
+    MemorySnapshot {
+        /// Number of recorded members in that exact snapshot.
+        memories: usize,
+    },
+    /// The original or regression task's observed termination.
+    TaskResult {
+        /// How this attempt ended. The separate check establishes correctness.
+        outcome: TaskOutcome,
+    },
 }
 
 /// An approved view of the comparison's retained arm evidence.

@@ -41,6 +41,8 @@ impl CompileEnvironment {
 pub struct CompiledRule {
     /// Spelling in the source file.
     name: String,
+    /// Extent of this declaration. Other declarations may have different grants.
+    span: std::ops::Range<usize>,
     /// Narrowed event variant.
     subject: &'static str,
     /// Only `Collection<String>` is legal for a declared independent input.
@@ -81,6 +83,24 @@ impl CompiledRule {
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Locate this declaration in the exact source passed to the compiler.
+    #[must_use]
+    pub fn source_span(&self) -> std::ops::Range<usize> {
+        self.span.clone()
+    }
+
+    /// Human-authored criteria resolved by this declaration, in stable order.
+    pub fn criteria(&self) -> impl Iterator<Item = &str> {
+        self.nodes
+            .iter()
+            .filter_map(|node| match &node.value {
+                Value::Criterion(_, text) => Some(text.as_ref()),
+                _ => None,
+            })
+            .collect::<BTreeSet<_>>()
+            .into_iter()
     }
 
     /// Return the event type required by this declaration.

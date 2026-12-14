@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { checkResult, ruleReference } from "./check";
+import { checkResult, ruleExplanation, ruleReference } from "./check";
 import { opaqueReference } from "./references";
-import { journalPosition } from "./schema";
+import { journalPosition, taskResult } from "./schema";
 
 const outcome = checkResult.shape.outcome;
 
@@ -9,6 +9,17 @@ const experimentCheck = z.strictObject({
   check_id: opaqueReference,
   rule: ruleReference,
   rule_name: z.string(),
+  explanation: ruleExplanation,
+  observed: z.discriminatedUnion("kind", [
+    z.strictObject({
+      kind: z.literal("memory_snapshot"),
+      memories: z.int().nonnegative(),
+    }),
+    z.strictObject({
+      kind: z.literal("task_result"),
+      outcome: taskResult.shape.outcome,
+    }),
+  ]),
   through: journalPosition,
   expected: outcome,
   actual: outcome,
@@ -46,3 +57,6 @@ export const findingExperiments = z.strictObject({
 
 /** Sealed comparison returned by Core. */
 export type ExperimentReport = z.infer<typeof comparison>;
+
+/** Safe facts and independent verdict for one check published in a comparison. */
+export type ExperimentCheck = z.infer<typeof experimentCheck>;

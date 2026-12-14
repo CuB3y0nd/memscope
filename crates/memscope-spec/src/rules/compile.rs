@@ -66,6 +66,7 @@ pub fn compile_source(source: &str) -> Result<Vec<CompiledRule>, SourceError> {
                 };
                 let compiled = CompiledRule {
                     name: rule.name.text.to_owned(),
+                    span: rule.span.clone(),
                     subject,
                     parameter: rule.parameter.map(|name| name.text.to_owned()),
                     source_digest: digest,

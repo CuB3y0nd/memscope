@@ -184,6 +184,8 @@ Every path in the table starts with `/v1`. Pass the read token as a bearer crede
 | `GET /runs/{source_id}/{run_id}` | Reads entry, native recall, context, tool operations, result, and capture coverage for a run in the named Execution Hook source. Optional `through` selects an inclusive Journal position. |
 | `GET /findings` | Lists up to 32 independently confirmed public rule violations for the current binding and input of each subject. `truncated` indicates additional matches. |
 | `GET /findings/{id}/{revision}` | Opens one immutable Finding revision as `finding` alongside `current`, the applicability of its approved rule and input at read time. |
+| `GET /findings/{id}/{revision}/experiments` | Lists comparisons published for this exact Finding. Each check includes the approved rule, the recorded memory count or task termination, the required and observed decisions, and known gaps. |
+| `GET /specifications/{id}/{revision}` | Reads the exact public approved rule declaration and the authored criteria it resolves. An unknown or held revision returns 404. |
 | `GET /sources/{source_id}/coverage` | Reads retained capture and delivery reports for an authorized source at an inclusive Journal boundary. |
 | `GET /settings` | Reports supported workflows and authorized `capture_sources` with the registered source IDs and optional qualified profile. |
 | `GET /memory-versions/{version_id}/uses` | Pages verified uses of the exact version in descending Journal order. |
@@ -212,6 +214,13 @@ Every path in the table starts with `/v1`. Pass the read token as a bearer crede
 Positions and boundaries are decimal strings to preserve PostgreSQL integer precision in JavaScript. They order what the Journal knew. Native occurrence order and a business fact’s effective time need independent evidence. Pages accept `limit` from 1 to 100 with a default of 20. Pass `next_cursor` as `after` for the same resource, parameters, and listener session. Refresh to establish a new boundary, including after server restart. [HTTP transport](../crates/memscope-server/src/transport/http/mod.rs) · [Journal integration tests](../tests/integration/journal/)
 
 A public result with outcome `violated` creates a Finding revision in the same transaction as the check. The rule and subject identify the investigation. The Finding identifies an exact approved rule, result, and event at the check’s recorded Journal position. Corrections and revocation take superseded violations out of the current inbox. Their exact references remain readable under the same grants as the historical check. Pending, satisfied, inconclusive, inapplicable, and private results create no inbox entries. A violation establishes the result of the approved check. Claims about cause have a separate evidence requirement. An authenticated Workbench receives a payload-free invalidation after a public Finding changes and reads the durable result again.
+
+A Finding reports the kind of observation checked and whether an approved
+comparison is currently published for that revision. The comparison shares
+the exact checked declarations and confirmed observations of state or
+termination under the owner’s publication. Arm bodies and independent
+inputs stay in their owning Journals. From the Finding, authorized readers
+can open the original observation and any retained memory in its snapshot.
 
 `GET /v1/findings/{id}/{revision}/experiments` reads up to eight explicitly
 published comparisons for an exact authorized Finding. A known Finding with

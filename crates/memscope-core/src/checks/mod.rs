@@ -5,6 +5,7 @@ mod administration;
 mod context;
 mod continuous;
 mod evaluation;
+mod explanation;
 mod import;
 mod planned;
 mod reference;
@@ -13,6 +14,7 @@ mod workflow;
 pub use access::{CheckAccess, CheckActor, CheckCredential};
 pub use administration::{RuleAdministration, RuleApproval, RuleError};
 pub use evaluation::{PendingCheck, VerifiedCheck, VerifiedDecision};
+pub(crate) use explanation::visible_rule;
 pub(crate) use planned::correlated_start;
 pub(crate) use reference::approved as approved_reference;
 

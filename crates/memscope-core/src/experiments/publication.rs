@@ -1,8 +1,9 @@
 //! Seal comparison summaries for one public Finding without granting arm access.
 
 use memscope_protocol::{
-    BehaviorGoal, CheckOutcome, CheckResult, ExperimentArm, ExperimentCheck, ExperimentRef,
-    ExperimentReport, FindingExperiments, RuleInputDataRef, VerificationOutcome,
+    BehaviorGoal, CheckOutcome, CheckResult, ComparedObservation, ExperimentArm, ExperimentCheck,
+    ExperimentRef, ExperimentReport, FindingExperiments, Observation, ObservationEvent,
+    RuleInputDataRef, VerificationOutcome,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -14,7 +15,7 @@ use super::{
     ExperimentAdministration, ExperimentAdmission, ExperimentError, ExperimentPlan,
     ExperimentScope, evidence, journal_scope, same_scope, verification,
 };
-use crate::checks::{approved_reference, correlated_start};
+use crate::checks::{approved_reference, correlated_start, visible_rule};
 use crate::{Error, Journal};
 
 /// Bound the comparison history returned with one Finding revision.
@@ -497,12 +498,18 @@ async fn visible_arm(
         (None, None) => None,
         _ => return Err(ExperimentError::NotFound),
     };
+    let missing_report = retained
+        .capture
+        .report_issues
+        .contains(&CaptureReportIssue::MissingFrame);
     let capture_gaps = retained
         .capture
         .report_issues
         .iter()
         .map(|issue| match issue {
-            CaptureReportIssue::MissingFrame => "No capture completion report arrived.".to_owned(),
+            CaptureReportIssue::MissingFrame => {
+                "The run did not confirm that recording had finished.".to_owned()
+            }
             CaptureReportIssue::InvalidFrame => {
                 "The capture completion report was invalid.".to_owned()
             }
@@ -511,13 +518,14 @@ async fn visible_arm(
             }
         })
         .chain(
-            ["Backend Adapter", "Execution Hook"]
+            ["Memory backend", "Agent execution"]
                 .into_iter()
                 .zip(&retained.capture.sources)
                 .flat_map(|(role, source)| {
                     source
                         .gaps
                         .iter()
+                        .filter(move |gap| !missing_report || **gap != CaptureEndGap::MissingReport)
                         .map(move |gap| format!("{role}: {}", capture_gap(*gap)))
                 }),
         )
@@ -542,7 +550,7 @@ fn capture_gap(gap: CaptureEndGap) -> &'static str {
     }
 }
 
-/// Match the original independent decision and carry no input or content reference.
+/// Project the original public rule and confirmed subject without copying arm bodies.
 async fn visible_check(
     tx: &mut PgConnection,
     plan: &CheckPlan,
@@ -555,14 +563,25 @@ async fn visible_check(
     if current != *retained {
         return Err(ExperimentError::NotFound);
     }
-    let rule_name = sqlx::query_scalar("SELECT rule_name FROM rule_bindings WHERE rule_id = $1")
-        .bind(&plan.rule.id)
-        .fetch_one(tx)
-        .await?;
+    let (rule_name, explanation) = visible_rule(tx, &plan.rule).await?;
+    let (_, value) = evidence::observation(tx, &current.subject, &current, scope).await?;
+    let observation: Observation = serde_json::from_value(value)?;
+    let observed = match observation.payload {
+        ObservationEvent::StateObserved {
+            members: Some(members),
+            ..
+        } => ComparedObservation::MemorySnapshot {
+            memories: members.len(),
+        },
+        ObservationEvent::TaskResult { outcome, .. } => ComparedObservation::TaskResult { outcome },
+        _ => return Err(ExperimentError::NotFound),
+    };
     Ok(ExperimentCheck {
         check_id: current.check_id,
         rule: plan.rule.clone(),
         rule_name,
+        explanation,
+        observed,
         through: current.through,
         expected,
         actual: current.outcome,

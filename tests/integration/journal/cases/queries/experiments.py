@@ -308,7 +308,9 @@ def main() -> None:
             for item in request("findings", token=READ_TOKEN)["findings"]
             if item["check_id"] == result["check_id"]
         )
-        path = f"findings/{finding['id']}/{finding['revision']}/experiments"
+        finding_path = f"findings/{finding['id']}/{finding['revision']}"
+        path = f"{finding_path}/experiments"
+        assert finding["has_comparison"] is False
         assert request(path, token=READ_TOKEN)["experiments"] == []
         request(path, 401)
         request(f"findings/{identity()}/1/experiments", 404, token=READ_TOKEN)
@@ -405,8 +407,31 @@ def main() -> None:
             assert report["outcome"] == "inconclusive"
             assert report["control"]["state"]["actual"] == "violated"
             assert report["treatment"]["state"]["actual"] == "satisfied"
+            for arm in ("control", "treatment"):
+                state = report[arm]["state"]
+                assert state["observed"] == {
+                    "kind": "memory_snapshot",
+                    "memories": 1,
+                }
+                assert (
+                    "rule effective_state"
+                    in state["explanation"]["declaration"]
+                )
+                assert (
+                    "Preserve current facts"
+                    in state["explanation"]["criteria"][0]
+                )
+                assert report[arm]["behavior"]["observed"] == {
+                    "kind": "task_result",
+                    "outcome": "completed",
+                }
+            published = json.dumps(report)
+            assert _STALE not in published and _CURRENT not in published
             assert report["control"]["capture_gaps"]
             assert request(path, token=READ_TOKEN)["experiments"] == [report]
+            assert request(finding_path, token=READ_TOKEN)["finding"][
+                "has_comparison"
+            ]
             request(
                 f"checks/{report['treatment']['state']['check_id']}",
                 404,
@@ -432,6 +457,9 @@ def main() -> None:
                 command("publish", plan["id"], error="unavailable")
                 command("withdraw", plan["id"], report["reference"]["revision"])
                 assert request(path, token=READ_TOKEN)["experiments"] == []
+                assert not request(finding_path, token=READ_TOKEN)["finding"][
+                    "has_comparison"
+                ]
                 print(
                     "Finding comparison passed: admission, scoped reads, and withdrawal."
                 )

@@ -15,6 +15,16 @@ pub struct RuleRef {
     pub revision: String,
 }
 
+/// The approved declaration and its authored criteria, without independent inputs.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuleExplanation {
+    /// Exact bytes of the declaration within its frozen specification.
+    pub declaration: String,
+    /// Resolved criterion texts used by this declaration.
+    pub criteria: Vec<String>,
+}
+
 /// Approved independent data that may be bound to more than one subject.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]

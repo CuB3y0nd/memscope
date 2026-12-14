@@ -46,6 +46,8 @@ pub(crate) enum Declaration<'source> {
 /// A rule ready for subject, name, and expression resolution.
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) struct Rule<'source> {
+    /// Exact extent of the declaration in the approved file.
+    pub(crate) span: std::ops::Range<usize>,
     /// Name of the declared rule.
     pub(crate) name: Token<'source>,
     /// Optional independent input, always of type `Collection<String>`.

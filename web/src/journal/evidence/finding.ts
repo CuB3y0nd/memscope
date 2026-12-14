@@ -11,6 +11,8 @@ const finding = z.strictObject({
   check_id: opaqueReference,
   rule: ruleReference,
   rule_name: z.string(),
+  subject_kind: z.string(),
+  has_comparison: z.boolean(),
   subject: eventReference,
   through: journalPosition,
   checked_at: z.string(),
@@ -18,6 +20,9 @@ const finding = z.strictObject({
 
 /** Read one immutable Finding and whether its supporting check still applies. */
 export const findingDetail = z.strictObject({ finding, current: z.boolean() });
+
+/** A Finding and whether its check still applies in the current view. */
+export type FindingDetail = z.infer<typeof findingDetail>;
 
 /** The bounded list of currently applicable public violations. */
 export const findingInbox = z.strictObject({

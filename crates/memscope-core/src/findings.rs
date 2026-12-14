@@ -3,14 +3,25 @@
 use std::time::Duration;
 
 use memscope_protocol::{CheckOutcome, CheckResult, Finding, FindingDetail, FindingInbox};
-use sqlx::PgConnection;
 use sqlx::postgres::PgListener;
 use sqlx::types::Json;
+use sqlx::{FromRow, PgConnection, QueryBuilder};
 
 use crate::{Error, Journal};
 
 /// Keep a bounded inbox and fetch one more row to distinguish a complete list.
 const INBOX_LIMIT: u16 = 32;
+
+/// Select only visible checks and public experiment availability in the same read.
+const FINDING_QUERY: &str = "
+    SELECT f.finding_id, f.revision, f.result, f.current, b.subject_kind,
+        EXISTS (
+            SELECT 1 FROM finding_experiments e
+            WHERE e.finding_revision = f.revision AND e.withdrawn_at IS NULL
+        ) AS has_comparison
+    FROM public_finding_revisions f
+    JOIN check_registrations r ON r.registration_id = f.finding_id
+    JOIN rule_bindings b ON b.rule_id = r.rule_id";
 
 /// Admit a public rule violation in the same transaction that completes its check.
 pub(crate) async fn record(
@@ -31,17 +42,33 @@ pub(crate) async fn record(
     Ok(())
 }
 
-/// Decode a Finding's evidence from the same stored check read by its Inspector.
-fn finding((id, revision, Json(result)): (String, i64, Json<CheckResult>)) -> Finding {
-    Finding {
-        id,
-        revision: revision.to_string(),
-        check_id: result.check_id,
-        rule: result.rule,
-        rule_name: result.rule_name,
-        subject: result.subject,
-        through: result.through,
-        checked_at: result.checked_at,
+/// One authorized row with the original result and the related publication state.
+#[derive(FromRow)]
+struct FindingRow {
+    finding_id: String,
+    revision: i64,
+    result: Json<CheckResult>,
+    current: bool,
+    subject_kind: String,
+    has_comparison: bool,
+}
+
+impl FindingRow {
+    /// Preserve the original check and exact event cut in the domain response.
+    fn finding(self) -> Finding {
+        let Json(result) = self.result;
+        Finding {
+            id: self.finding_id,
+            revision: self.revision.to_string(),
+            check_id: result.check_id,
+            rule: result.rule,
+            rule_name: result.rule_name,
+            subject_kind: self.subject_kind,
+            has_comparison: self.has_comparison,
+            subject: result.subject,
+            through: result.through,
+            checked_at: result.checked_at,
+        }
     }
 }
 
@@ -54,17 +81,18 @@ impl Journal {
     /// Rejects an invalid read grant or reports a Journal storage error.
     pub async fn findings(&self, token: &str) -> Result<FindingInbox, Error> {
         self.authorize_read(token)?;
-        let mut rows = sqlx::query_as::<_, (String, i64, Json<CheckResult>)>(
-            "SELECT finding_id, revision, result FROM public_finding_revisions
-             WHERE current ORDER BY revision DESC LIMIT $1",
-        )
-        .bind(i64::from(INBOX_LIMIT) + 1)
-        .fetch_all(&self.pool)
-        .await?;
+        let mut query = QueryBuilder::new(FINDING_QUERY);
+        query
+            .push(" WHERE f.current ORDER BY f.revision DESC LIMIT ")
+            .push_bind(i64::from(INBOX_LIMIT) + 1);
+        let mut rows = query
+            .build_query_as::<FindingRow>()
+            .fetch_all(&self.pool)
+            .await?;
         let truncated = rows.len() > usize::from(INBOX_LIMIT);
         rows.truncate(usize::from(INBOX_LIMIT));
         Ok(FindingInbox {
-            findings: rows.into_iter().map(finding).collect(),
+            findings: rows.into_iter().map(FindingRow::finding).collect(),
             truncated,
         })
     }
@@ -86,19 +114,20 @@ impl Journal {
             .ok()
             .filter(|value| *value > 0 && value.to_string() == revision)
             .ok_or(Error::NotFound)?;
-        let (id, revision, check, current) =
-            sqlx::query_as::<_, (String, i64, Json<CheckResult>, bool)>(
-                "SELECT finding_id, revision, result, current FROM public_finding_revisions
-                 WHERE finding_id = $1 AND revision = $2",
-            )
-            .bind(id)
-            .bind(revision)
+        let mut query = QueryBuilder::new(FINDING_QUERY);
+        query
+            .push(" WHERE f.finding_id = ")
+            .push_bind(id)
+            .push(" AND f.revision = ")
+            .push_bind(revision);
+        let row = query
+            .build_query_as::<FindingRow>()
             .fetch_optional(&self.pool)
             .await?
             .ok_or(Error::NotFound)?;
         Ok(FindingDetail {
-            finding: finding((id, revision, check)),
-            current,
+            current: row.current,
+            finding: row.finding(),
         })
     }
 
