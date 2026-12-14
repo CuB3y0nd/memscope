@@ -257,3 +257,37 @@ def test_embedding_grant_rejects_an_invalid_provider_vector(
         assert client.post("/api/embed", json=body).status_code == 502
         assert client.post("/api/embed", json=body).status_code == 429
     assert len(posted) == len(capability.usage) == 1
+
+
+def test_reserves_each_frozen_task_once_and_denies_another_question() -> None:
+    """Meter the original and normal task without widening the model grant."""
+    questions = ("What is the label?", "Which original record remains?")
+    with (
+        provider(MODEL, DIGEST) as (port, posted),
+        answer_gateway(
+            port, MODEL, DIGEST, OPTIONS, questions=questions
+        ) as capability,
+        httpx.Client(
+            base_url="http://runner",
+            transport=httpx.HTTPTransport(uds=str(capability.address)),
+        ) as client,
+    ):
+        for question in (*questions, "What did we never approve?"):
+            body = {
+                **_request(),
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": "Answer the inventory question.",
+                    },
+                    {"role": "user", "content": question},
+                ],
+            }
+            assert client.post("/api/chat", json=body).status_code == (
+                200 if question in questions else 403
+            )
+        assert client.post("/api/chat", json=_request()).status_code == 429
+    assert [
+        json.loads(entry)["messages"][-1]["content"] for entry in posted
+    ] == list(questions)
+    assert len(capability.usage) == 2

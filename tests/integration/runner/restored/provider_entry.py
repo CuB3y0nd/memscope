@@ -229,20 +229,31 @@ def main(
                     else ()
                 ),
             ]
-            timeout = _GATEWAY_TIMEOUT if live else _CONTROL_TIMEOUT
+            timeout = (
+                _GATEWAY_TIMEOUT + (expected_tasks - 1) * 40
+                if live
+                else _CONTROL_TIMEOUT
+            )
             if checkpoint_scope:
-                if expected_tasks != 1:
+                if expected_tasks not in (1, 2):
                     raise ValueError(
-                        "The checkpoint runner expects one bounded task"
+                        "The checkpoint runner expects a bounded workload"
                     )
 
-                def read_task() -> bytes:
-                    task = sys.stdin.buffer.read(MAX_FRAME_BYTES + 1)
-                    if not task or len(task) > MAX_FRAME_BYTES:
+                def read_workload() -> bytes:
+                    frames = [
+                        sys.stdin.buffer.readline(MAX_FRAME_BYTES + 2)
+                        for _ in range(expected_tasks)
+                    ]
+                    if any(
+                        not frame.endswith(b"\n")
+                        or len(frame) > MAX_FRAME_BYTES + 1
+                        for frame in frames
+                    ) or sys.stdin.buffer.read(1):
                         raise ValueError(
-                            "The checkpoint runner expects one bounded task"
+                            "The task frames differ from the bounded workload"
                         )
-                    return task
+                    return b"".join(frames)
 
                 def publish_checkpoint() -> None:
                     checkpoint = capture_checkpoint(
@@ -256,7 +267,7 @@ def main(
 
                 result = run_after_checkpoint(
                     command,
-                    read_task,
+                    read_workload,
                     publish_checkpoint,
                     timeout,
                     forward=sys.stdout.buffer.write,

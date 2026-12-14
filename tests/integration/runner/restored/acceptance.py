@@ -118,11 +118,12 @@ def verify_restored_capture(
     live_embeddings: bool = False,
     expected_records: int | None = None,
     before_tasks: Callable[[bytes], None] | None = None,
-    request_id: str | None = None,
+    request_ids: tuple[str, ...] = (),
+    normal_question: str | None = None,
     retain_capture_completion: Callable[[dict[str, object]], None]
     | None = None,
-) -> CapturedRun:
-    """Launch one actual request and verify its exact durable evidence.
+) -> tuple[CapturedRun, ...]:
+    """Launch the approved workload and verify each actual task in order.
 
     The disposable test Journal grants writes to two sources scoped to the
     attempt. SDK delivery remains on its background threads. The adapter's
@@ -143,7 +144,8 @@ def verify_restored_capture(
         live_embeddings: Use the pinned real embedder for this exact question.
         expected_records: Number of points verified in the restored checkpoint.
         before_tasks: Verify and retain the supervisor readback before actual dispatch.
-        request_id: Owner-reserved identity for the single approved experiment task.
+        request_ids: Owner-reserved identities in exact task dispatch order.
+        normal_question: Approved follow-up normal task, if any.
         retain_capture_completion: Durable owner-side report sink called before cleanup.
 
     Returns:
@@ -151,6 +153,9 @@ def verify_restored_capture(
     """
     from transport.sdk import sdk_configuration
 
+    questions = (
+        (question,) if normal_question is None else (question, normal_question)
+    )
     answer = PROFILE["answer"]
     embedding = PROFILE["embedding"]
     grant = (
@@ -178,6 +183,7 @@ def verify_restored_capture(
                 answer["digest"],
                 dict(answer["options"]),
                 embedding=grant,
+                questions=questions,
             ) as model,
         ):
             configuration = scratch / "memscope-sdk.toml"
@@ -188,7 +194,7 @@ def verify_restored_capture(
                 history,
                 collection,
                 native_scope,
-                (question,),
+                questions,
                 canary,
                 capabilities=RestoredCapabilities(
                     model,
@@ -197,12 +203,13 @@ def verify_restored_capture(
                     live_embeddings=live_embeddings,
                     expected_records=expected_records,
                     before_tasks=before_tasks,
-                    request_id=request_id,
+                    request_ids=request_ids,
                     retain_capture_completion=retain_capture_completion,
                 ),
             )
-            (reply,) = workload.results
-        expected_calls = [EMBED, CHAT] if live_embeddings else [CHAT]
+        expected_calls = ([EMBED, CHAT] if live_embeddings else [CHAT]) * len(
+            questions
+        )
         if [call.operation for call in model.usage] != expected_calls or any(
             call.provider_status != 200 for call in model.usage
         ):
@@ -219,14 +226,21 @@ def verify_restored_capture(
                 "Real answer usage or capability removal was not verified"
             )
 
-    evidence = _verify_evidence(
-        journal, reply, question, expected_recall, workload.capture_completion
+    evidence = tuple(
+        _verify_evidence(
+            journal,
+            reply,
+            selected,
+            expected_recall if index == 0 else None,
+            workload.capture_completion,
+        )
+        for index, (reply, selected) in enumerate(
+            zip(workload.results, questions, strict=True)
+        )
     )
     print(
-        "Verified the restored application's task, original recall slot, "
-        "model context, terminal output, one metered real answer, and cleanup. "
-        f"Provider usage included {usage.input_tokens} input and "
-        f"{usage.output_tokens} output tokens."
+        f"Verified {len(evidence)} restored tasks, ordered native recall, "
+        "actual model context, terminal output, metered calls, and cleanup."
     )
     return evidence
 
@@ -255,6 +269,11 @@ def _verify_evidence(
         row
         for row in events
         if row["observation"]["payload"]["kind"] == "task_started"
+        and row["observation"]["payload"]["input"]["status"] == "available"
+        and json.loads(row["observation"]["payload"]["input"]["text"])[
+            "request_id"
+        ]
+        == reply.request_id
     ]
     assert start["source_id"] == execution_source
     start_event = start["observation"]
@@ -262,6 +281,7 @@ def _verify_evidence(
     assert recorded["request_id"] == reply.request_id
     assert recorded["question"] == question
     run_id = start_event["run_id"]
+    events = [row for row in events if row["observation"]["run_id"] == run_id]
     through = page["through"]
     run = request(
         f"runs/{execution_source}/{run_id}?through={through}",

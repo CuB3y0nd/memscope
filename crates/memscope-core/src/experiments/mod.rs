@@ -10,7 +10,7 @@ pub use delivery::{
 pub use types::{
     Arm, ArmPlan, ArmVerification, BehaviorGoal, BindArm, CheckEvidence, CheckPlan,
     ExperimentAdmission, ExperimentPlan, ExperimentVerification, JournalAdmission,
-    VerificationOutcome, verdict,
+    RegressionEvidence, RegressionPlan, VerificationOutcome, verdict,
 };
 
 use memscope_protocol::JournalPosition;
@@ -164,7 +164,7 @@ impl ExperimentAdministration {
         Ok(retained)
     }
 
-    /// Bind one admitted arm to its two real evaluated checks atomically.
+    /// Bind one admitted arm to every required evaluated check atomically.
     ///
     /// # Errors
     /// Rejects wrong scope, event, cutoff, approval, or independent input.

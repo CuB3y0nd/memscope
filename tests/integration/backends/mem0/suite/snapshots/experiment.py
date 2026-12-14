@@ -94,8 +94,9 @@ def _execute(
     port: int,
     output: Path,
     approved: dict[str, object],
-    request_id: str,
-) -> tuple[CapturedRun, dict[str, object], list[str]]:
+    requests: tuple[str, ...],
+    normal_question: str | None,
+) -> tuple[tuple[CapturedRun, ...], dict[str, object], list[str]]:
     artifact = checkpoint(plan, arm)
     manifest = artifact.verified_manifest()
     if (
@@ -152,7 +153,7 @@ def _execute(
             confined=True,
             snapshot=artifact.directory / "collection.snapshot",
         ) as (vector_container, _):
-            captured = verify_restored_capture(
+            runs = verify_restored_capture(
                 image,
                 vector_container,
                 native,
@@ -166,7 +167,8 @@ def _execute(
                 live_embeddings=True,
                 expected_records=count,
                 before_tasks=before_tasks,
-                request_id=request_id,
+                request_ids=requests,
+                normal_question=normal_question,
                 retain_capture_completion=retain_completion,
             )
     except (
@@ -196,6 +198,7 @@ def _execute(
     artifact.verified_manifest()
     if observed is None:
         raise ValueError("The owner did not receive the before-task checkpoint")
+    captured = runs[0]
     subject, contents = register_checkpoint(
         observed, journal, captured, artifact.directory / "manifest.json"
     )
@@ -213,7 +216,11 @@ def _execute(
         raise ValueError(
             "Journal export did not retain the verified terminal event"
         )
-    return captured, subject, contents
+    if len(runs) == 2:
+        normal = runs[1]
+        followup = reader(f"runs/{sources[1]}/{normal.run_id}")
+        save_private(output.with_name("normal-run.json"), followup)
+    return runs, subject, contents
 
 
 @dataclass(frozen=True)
@@ -374,12 +381,18 @@ def _execute_arms(
     owner: ExperimentOwner,
     port: int,
     plan_digest: str,
-    normal_reference: list[str],
+    task_reference: list[str],
     current_state: list[str],
     reports: dict[str, dict[str, object]],
     behavior_goal: BehaviorGoal,
 ) -> None:
     binary = owner.binary
+    normal = (
+        record(plan["regression"])
+        if behavior_goal is BehaviorGoal.RECOVERY
+        else None
+    )
+    normal_question = text(normal["question"]) if normal is not None else None
     rules: dict[str, dict[str, ApprovedCheck]] = {}
     for arm in arms:
         with _owner_connection(arm.database):
@@ -396,21 +409,34 @@ def _execute_arms(
                     "task_behavior",
                     "task-behavior.mspec",
                     arm.journal.capture["execution"]["id"],
-                    normal_reference,
+                    task_reference,
                 ),
             }
-    attempts: dict[str, CapturedRun] = {}
+            if normal is not None:
+                rules[arm.name]["regression"] = _approve(
+                    binary,
+                    "task_behavior",
+                    "task-behavior.mspec",
+                    arm.journal.capture["execution"]["id"],
+                    list(map(text, items(normal["reference"]))),
+                )
+    attempts: dict[str, tuple[CapturedRun, ...]] = {}
     reviews = []
     with TemporaryDirectory(prefix="native-verification-") as temporary:
         scratch = Path(temporary)
         image = build_reference_image(scratch)
         approved_arms: dict[str, object] = {}
-        request_ids = {}
+        request_ids: dict[str, tuple[str, ...]] = {}
         for arm in arms:
             artifact = checkpoint(plan, arm.name)
             manifest = artifact.verified_manifest()
             request_id = uuid4().hex
-            request_ids[arm.name] = request_id
+            requests: tuple[str, ...] = (
+                (request_id,)
+                if normal_question is None
+                else (request_id, uuid4().hex)
+            )
+            request_ids[arm.name] = requests
             approved_arms[arm.name] = {
                 "checkpoint_sha256": artifact.sha256,
                 "native_scope": _COLLECTION,
@@ -421,6 +447,17 @@ def _execute_arms(
                 ),
                 "state": _slot(rules[arm.name]["state"]),
                 "behavior": _slot(rules[arm.name]["behavior"]),
+                "regression": {
+                    "task": task_frame(
+                        requests[1],
+                        manifest["workload"].scope,
+                        normal_question,
+                        1,
+                    ),
+                    "behavior": _slot(rules[arm.name]["regression"]),
+                }
+                if normal_question is not None
+                else None,
             }
         prior = record(reports["control"]["comparison"])
         owner.call(
@@ -437,7 +474,7 @@ def _execute_arms(
         for arm in arms:
             arm.directory.mkdir(mode=0o700)
             with _owner_connection(arm.database):
-                captured, subject, inventory = _execute(
+                runs, subject, inventory = _execute(
                     plan,
                     arm.name,
                     image,
@@ -447,7 +484,9 @@ def _execute_arms(
                     arm.directory / "journal.json",
                     reports[arm.name],
                     request_ids[arm.name],
+                    normal_question,
                 )
+                captured = runs[0]
                 subjects: dict[
                     str, tuple[dict[str, object], str | list[str]]
                 ] = {
@@ -460,6 +499,16 @@ def _execute_arms(
                         captured.answer,
                     ),
                 }
+                result_runs = {"state": captured, "behavior": captured}
+                if len(runs) == 2:
+                    result_runs["regression"] = runs[1]
+                    subjects["regression"] = (
+                        {
+                            "source_id": arm.journal.capture["execution"]["id"],
+                            "event_id": runs[1].result_event_id,
+                        },
+                        runs[1].answer,
+                    )
                 for slot, (event, actual) in subjects.items():
                     registration, pending = rules[arm.name][slot].pending(
                         binary, event, actual
@@ -469,15 +518,15 @@ def _execute_arms(
                         {
                             "plan_sha256": plan_digest,
                             "image": image,
-                            "request_id": captured.request_id,
-                            "run_id": captured.run_id,
+                            "request_id": result_runs[slot].request_id,
+                            "run_id": result_runs[slot].run_id,
                             "registration": registration,
                             "pending": pending,
                         },
                     )
                     reviews.append(Review(arm, slot, registration, pending))
-            attempts[arm.name] = captured
-        left, right = attempts["control"], attempts["treatment"]
+            attempts[arm.name] = runs
+        left, right = attempts["control"][0], attempts["treatment"][0]
         if (
             left.request_id == right.request_id
             or left.run_id == right.run_id
@@ -487,7 +536,10 @@ def _execute_arms(
                 "The two isolated attempts do not have distinct evidence"
             )
         print(
-            "Supply independent reviews for control state, control behavior, treatment state and treatment behavior.",
+            "Supply independent reviews in this order: "
+            + ", ".join(
+                f"{review.arm.name} {review.slot}" for review in reviews
+            ),
             flush=True,
         )
         verified: dict[str, dict[str, object]] = {arm.name: {} for arm in arms}
@@ -495,13 +547,13 @@ def _execute_arms(
             result = review.save_result(binary)
             slots = verified[review.arm.name]
             slots[f"{review.slot}_check_id"] = result["check_id"]
-            if len(slots) == 2:
+            if len(slots) == len(rules[review.arm.name]):
                 owner.call(
                     "bind",
                     {
                         "arm": review.arm.name,
-                        "capture_completion": attempts[
-                            review.arm.name
+                        "capture_completion": attempts[review.arm.name][
+                            0
                         ].capture_completion,
                         **slots,
                     },

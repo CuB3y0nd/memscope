@@ -1,13 +1,15 @@
 //! Resolve exact check, input, checkpoint, and task identities in the admitted Journal.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use memscope_protocol::{CheckResult, EventRef, JournalPosition, ReferenceProvenance};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use sqlx::{PgConnection, types::Json};
 use uuid::Uuid;
 
 use super::{
-    ArmPlan, ArmVerification, BindArm, CheckEvidence, CheckPlan, ExperimentError, ExperimentPlan,
-    JournalAdmission, delivery,
+    ArmPlan, ArmVerification, BehaviorGoal, BindArm, CheckEvidence, CheckPlan, ExperimentError,
+    ExperimentPlan, JournalAdmission, RegressionEvidence, delivery,
 };
 use crate::checks::{approved_reference, correlated_start};
 
@@ -35,37 +37,78 @@ pub(super) fn validate_plan(plan: &ExperimentPlan) -> Result<(), ExperimentError
         if !digest(&arm.checkpoint_sha256)
             || arm.native_scope.trim().is_empty()
             || arm.native_scope.len() > 256
-            || arm.task.len() < 2
-            || arm
-                .task
-                .get("request_id")
-                .and_then(Value::as_str)
-                .and_then(|id| Uuid::parse_str(id).ok())
-                .is_none()
-            || serde_json::to_vec(&arm.task)?.len() > 4096
         {
             return Err(ExperimentError::Invalid(
-                "the arm has an invalid checkpoint, task or reference",
+                "the arm has an invalid checkpoint or scope",
             ));
         }
     }
-    let mut control_task = plan.control.task.clone();
-    let mut treatment_task = plan.treatment.task.clone();
-    if control_task.remove("request_id").and_then(request_id)
-        == treatment_task.remove("request_id").and_then(request_id)
-        || control_task != treatment_task
-        || plan.control.native_scope != plan.treatment.native_scope
+    if plan.control.native_scope != plan.treatment.native_scope
         || plan.control.checkpoint_sha256 == plan.treatment.checkpoint_sha256
     {
         return Err(ExperimentError::Invalid(
-            "the arms must reserve the same task on distinct checkpoints",
+            "the arms must use distinct checkpoints for one scope",
+        ));
+    }
+
+    let mut requests = BTreeSet::new();
+    validate_task_pair(&plan.control.task, &plan.treatment.task, &mut requests)?;
+    match (
+        plan.behavior_goal,
+        &plan.control.regression,
+        &plan.treatment.regression,
+    ) {
+        (BehaviorGoal::Recovery, Some(control), Some(treatment)) => {
+            validate_task_pair(&control.task, &treatment.task, &mut requests)?;
+            if task_content(&control.task) == task_content(&plan.control.task) {
+                return Err(ExperimentError::Invalid(
+                    "the normal task must differ from the recovery task",
+                ));
+            }
+        }
+        (BehaviorGoal::Preservation, None, None) => {}
+        _ => {
+            return Err(ExperimentError::Invalid(
+                "recovery requires one independently reserved normal task in each arm",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Require the same ordinary input and different reservation identities across arms.
+fn validate_task_pair(
+    control: &Map<String, Value>,
+    treatment: &Map<String, Value>,
+    requests: &mut BTreeSet<Uuid>,
+) -> Result<(), ExperimentError> {
+    for task in [control, treatment] {
+        let id = task
+            .get("request_id")
+            .and_then(Value::as_str)
+            .and_then(|value| Uuid::parse_str(value).ok())
+            .ok_or(ExperimentError::Invalid(
+                "the task request identity is invalid",
+            ))?;
+        if !requests.insert(id) || task.len() < 2 || serde_json::to_vec(task)?.len() > 4096 {
+            return Err(ExperimentError::Invalid(
+                "the task input or reservation is invalid",
+            ));
+        }
+    }
+    if task_content(control) != task_content(treatment) {
+        return Err(ExperimentError::Invalid(
+            "the arms must reserve matching task inputs",
         ));
     }
     Ok(())
 }
 
-fn request_id(value: Value) -> Option<Uuid> {
-    Uuid::parse_str(value.as_str()?).ok()
+fn task_content(task: &Map<String, Value>) -> BTreeMap<&str, &Value> {
+    task.iter()
+        .map(|(key, value)| (key.as_str(), value))
+        .filter(|(key, _)| *key != "request_id")
+        .collect()
 }
 
 /// Compare the rules and independent reference material across the two Journals.
@@ -81,12 +124,19 @@ pub(super) async fn validate_rules(
     tx: &mut PgConnection,
     plan: &ArmPlan,
     scope: &JournalAdmission,
-) -> Result<[Approval; 2], ExperimentError> {
-    let mut rules = Vec::with_capacity(2);
-    for (slot, kind, source) in [
+) -> Result<Vec<Approval>, ExperimentError> {
+    let slots = [
         (&plan.state, "state_observed", &scope.backend_source),
         (&plan.behavior, "task_result", &scope.execution_source),
-    ] {
+    ]
+    .into_iter()
+    .chain(
+        plan.regression
+            .iter()
+            .map(|regression| (&regression.behavior, "task_result", &scope.execution_source)),
+    );
+    let mut rules = Vec::with_capacity(3);
+    for (slot, kind, source) in slots {
         let (rule_name, source_digest) = sqlx::query_as(
             "SELECT rule_name, source_digest FROM rule_bindings
              WHERE rule_id = $1 AND revision::text = $2 AND subject_kind = $3
@@ -109,10 +159,7 @@ pub(super) async fn validate_rules(
             provenance: reference.source,
         });
     }
-    let [state, behavior] = rules
-        .try_into()
-        .map_err(|_| ExperimentError::Invalid("missing rule"))?;
-    Ok([state, behavior])
+    Ok(rules)
 }
 
 async fn check(
@@ -222,8 +269,74 @@ pub(super) async fn bind(
         ));
     }
 
+    let primary = task_result(tx, admitted, through, &plan.task, &behavior).await?;
+    if !(primary.start_position < snapshot_position)
+        || anchor.event_id != primary.start_event_id
+        || snapshot["through"].as_str() != Some(primary.start_position.to_string().as_str())
+    {
+        return Err(ExperimentError::Invalid(
+            "the snapshot does not match the reserved first task",
+        ));
+    }
+    let mut run_ids = vec![primary.run_id.clone()];
+    let regression = match (&plan.regression, &binding.regression_check_id) {
+        (None, None) => None,
+        (Some(normal), Some(id)) => {
+            let behavior = check(
+                tx,
+                &normal.behavior,
+                &admitted.execution_source,
+                id,
+                admitted,
+            )
+            .await?;
+            let second = task_result(tx, admitted, through, &normal.task, &behavior).await?;
+            if second.start_position <= primary.terminal_position || second.run_id == primary.run_id
+            {
+                return Err(ExperimentError::Invalid(
+                    "the normal task did not follow the first completed task",
+                ));
+            }
+            run_ids.push(second.run_id.clone());
+            Some(RegressionEvidence {
+                run_id: second.run_id,
+                behavior,
+            })
+        }
+        _ => {
+            return Err(ExperimentError::Invalid(
+                "the binding differs from the approved normal task",
+            ));
+        }
+    };
+
+    Ok(ArmVerification {
+        capture: delivery::reconcile(tx, admitted, through, &run_ids, &binding.capture_completion)
+            .await?,
+        run_id: primary.run_id,
+        state,
+        behavior,
+        regression,
+    })
+}
+
+/// Verified task order and identity from the same admitted Execution Hook.
+struct TaskBoundary {
+    run_id: String,
+    start_event_id: String,
+    start_position: i64,
+    terminal_position: i64,
+}
+
+async fn task_result(
+    tx: &mut PgConnection,
+    admitted: &JournalAdmission,
+    through: JournalPosition,
+    task: &Map<String, Value>,
+    behavior: &CheckEvidence,
+) -> Result<TaskBoundary, ExperimentError> {
     let (terminal_position, terminal) =
-        observation(tx, &behavior.subject, &behavior, admitted).await?;
+        observation(tx, &behavior.subject, behavior, admitted).await?;
     let run_id = terminal["run_id"].as_str().ok_or(ExperimentError::Invalid(
         "the actual terminal result lacks a Run",
     ))?;
@@ -232,30 +345,27 @@ pub(super) async fn bind(
         &behavior.subject,
         admitted.through.get(),
         through.get(),
-        true,
+        false,
     )
     .await?
     .ok_or(ExperimentError::Invalid(
         "the attempt lacks one correlated task start",
     ))?;
-    if !(start.position < snapshot_position && start.position < terminal_position)
+    if start.position >= terminal_position
         || terminal_position > through.get()
-        || anchor.event_id != start.event_id
-        || snapshot["through"].as_str() != Some(start.position.to_string().as_str())
         || terminal["payload"]["kind"] != "task_result"
         || terminal["payload"]["outcome"] != "completed"
-        || start.input.0 != plan.task
+        || start.input.0 != *task
     {
         return Err(ExperimentError::Invalid(
-            "the snapshot and terminal result do not match the reserved task",
+            "the result does not match the reserved completed task",
         ));
     }
-    Ok(ArmVerification {
-        capture: delivery::reconcile(tx, admitted, through, run_id, &binding.capture_completion)
-            .await?,
+    Ok(TaskBoundary {
         run_id: run_id.to_owned(),
-        state,
-        behavior,
+        start_event_id: start.event_id,
+        start_position: start.position,
+        terminal_position,
     })
 }
 
@@ -294,6 +404,13 @@ mod tests {
             "treatment": arm("d", "82e2cef0-431d-4b1c-9eb6-9e9203e34047")
         }))
         .expect("valid plan")
+    }
+
+    #[test]
+    fn a_recovery_plan_requires_normal_regression_in_both_arms() {
+        let mut plan = plan();
+        plan.behavior_goal = super::super::BehaviorGoal::Recovery;
+        assert!(validate_plan(&plan).is_err());
     }
 
     #[test]

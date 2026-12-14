@@ -39,7 +39,7 @@ pub struct ExperimentPlan {
     pub treatment: ArmPlan,
 }
 
-/// One task and its two independently approved checks in a single Journal.
+/// Ordered tasks and their independently approved checks in one Journal.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ArmPlan {
@@ -52,6 +52,18 @@ pub struct ArmPlan {
     /// State slot before the frozen task.
     pub state: CheckPlan,
     /// Behavior slot for the terminal result of the same task.
+    pub behavior: CheckPlan,
+    /// Required same-copy normal task for a behavior recovery experiment.
+    pub regression: Option<RegressionPlan>,
+}
+
+/// One independently approved normal task following the repaired task.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegressionPlan {
+    /// Exact application input reserved before either arm executes.
+    pub task: Map<String, Value>,
+    /// Independent approval for the terminal result of this normal task.
     pub behavior: CheckPlan,
 }
 
@@ -117,7 +129,7 @@ impl Arm {
     }
 }
 
-/// Submit two actual stored check IDs. Core resolves the evidence.
+/// Submit actual stored check IDs. Core resolves their evidence and ordering.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BindArm {
@@ -127,6 +139,8 @@ pub struct BindArm {
     pub state_check_id: String,
     /// Check on the actual terminal result of that same task.
     pub behavior_check_id: String,
+    /// Check on the later normal task, required under a recovery plan.
+    pub regression_check_id: Option<String>,
     /// Finite completion claims keyed by registered source, as received by the local Runner.
     pub capture_completion: AttemptCompletion,
 }
@@ -148,7 +162,7 @@ pub struct CheckEvidence {
     pub gaps: Vec<String>,
 }
 
-/// The actual task and its two immutable results.
+/// The actual tasks and their immutable results.
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ArmVerification {
     /// Actual correlated execution run.
@@ -157,8 +171,19 @@ pub struct ArmVerification {
     pub state: CheckEvidence,
     /// Actual task decision under the frozen behavior goal.
     pub behavior: CheckEvidence,
+    /// Independently verified subsequent normal task, if admitted.
+    pub regression: Option<RegressionEvidence>,
     /// Independent record of each source's ending evidence at the binding cut.
     pub capture: CaptureEnd,
+}
+
+/// Actual later execution and result of the frozen normal task.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct RegressionEvidence {
+    /// Correlated execution identity in the same restored arm.
+    pub run_id: String,
+    /// Exact terminal result checked against the separate normal obligation.
+    pub behavior: CheckEvidence,
 }
 
 impl ArmVerification {
@@ -166,6 +191,8 @@ impl ArmVerification {
     pub(super) fn matches_binding(&self, binding: &BindArm) -> Result<bool, serde_json::Error> {
         Ok(self.state.check_id == binding.state_check_id
             && self.behavior.check_id == binding.behavior_check_id
+            && self.regression.as_ref().map(|task| &task.behavior.check_id)
+                == binding.regression_check_id.as_ref()
             && self.capture.matches_claims(&binding.capture_completion)?)
     }
 }
@@ -193,7 +220,7 @@ pub struct ExperimentVerification {
     pub control: Option<ArmVerification>,
     /// Observed treatment results, if admitted.
     pub treatment: Option<ArmVerification>,
-    /// Aggregate of the four required slots.
+    /// Aggregate of every required slot in the frozen plan.
     pub outcome: VerificationOutcome,
 }
 
@@ -210,15 +237,26 @@ pub fn verdict(
     let (Some(control), Some(treatment)) = (control, treatment) else {
         return VerificationOutcome::Inconclusive;
     };
+    if goal == BehaviorGoal::Recovery
+        && (control.regression.is_none() || treatment.regression.is_none())
+    {
+        return VerificationOutcome::Inconclusive;
+    }
     let checks = [
         &control.state,
         &control.behavior,
         &treatment.state,
         &treatment.behavior,
-    ];
+    ]
+    .into_iter()
+    .chain(
+        [control, treatment]
+            .into_iter()
+            .filter_map(|arm| arm.regression.as_ref().map(|task| &task.behavior)),
+    );
     if !control.capture.complete()
         || !treatment.capture.complete()
-        || checks.iter().any(|check| {
+        || checks.into_iter().any(|check| {
             !check.gaps.is_empty() || matches!(check.outcome, Inconclusive | NotApplicable)
         })
     {
@@ -227,6 +265,11 @@ pub fn verdict(
     if control.state.outcome != Violated
         || treatment.state.outcome != Satisfied
         || treatment.behavior.outcome != Satisfied
+        || [control, treatment].into_iter().any(|arm| {
+            arm.regression
+                .as_ref()
+                .is_some_and(|task| task.behavior.outcome != Satisfied)
+        })
     {
         return VerificationOutcome::NotMet;
     }

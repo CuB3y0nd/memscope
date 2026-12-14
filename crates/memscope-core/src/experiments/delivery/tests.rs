@@ -104,12 +104,12 @@ async fn confirms_only_the_numbered_sources_and_available_content_at_the_attempt
         reports: BTreeMap::from([(BACKEND.into(), Some(claim()))]),
         issue: None,
     };
-    let missing = reconcile(&mut tx, &admitted, position(2), RUN, &completion)
+    let missing = reconcile(&mut tx, &admitted, position(2), &[RUN.into()], &completion)
         .await
         .unwrap();
     assert_eq!(missing.sources[1].gaps, [CaptureEndGap::MissingReport]);
     completion.reports.insert(EXECUTION.into(), None);
-    let unavailable = reconcile(&mut tx, &admitted, position(2), RUN, &completion)
+    let unavailable = reconcile(&mut tx, &admitted, position(2), &[RUN.into()], &completion)
         .await
         .unwrap();
     assert_eq!(
@@ -119,7 +119,7 @@ async fn confirms_only_the_numbered_sources_and_available_content_at_the_attempt
     assert!(!missing.matches_claims(&completion).unwrap());
     completion.reports.insert(EXECUTION.into(), Some(claim()));
 
-    let complete = reconcile(&mut tx, &admitted, position(2), RUN, &completion)
+    let complete = reconcile(&mut tx, &admitted, position(2), &[RUN.into()], &completion)
         .await
         .unwrap();
     assert!(complete.complete());
@@ -137,7 +137,7 @@ async fn confirms_only_the_numbered_sources_and_available_content_at_the_attempt
         .as_mut()
         .unwrap();
     execution.last_allocated_sequence = Some(ProducerSequence::try_from("1".to_owned()).unwrap());
-    let incomplete = reconcile(&mut tx, &admitted, position(2), RUN, &completion)
+    let incomplete = reconcile(&mut tx, &admitted, position(2), &[RUN.into()], &completion)
         .await
         .unwrap();
     assert_eq!(incomplete.sources[1].gaps, [CaptureEndGap::SequenceGap]);
@@ -152,14 +152,14 @@ async fn confirms_only_the_numbered_sources_and_available_content_at_the_attempt
     completion.reports.insert(EXECUTION.into(), Some(claim()));
 
     event(&mut tx, EXECUTION, 3, OTHER_EPOCH).await;
-    let foreign = reconcile(&mut tx, &admitted, position(3), RUN, &completion)
+    let foreign = reconcile(&mut tx, &admitted, position(3), &[RUN.into()], &completion)
         .await
         .unwrap();
     assert_eq!(foreign.sources[1].gaps, [CaptureEndGap::StreamMismatch]);
     completion
         .reports
         .insert("unregistered".into(), Some(claim()));
-    let unregistered = reconcile(&mut tx, &admitted, position(3), RUN, &completion)
+    let unregistered = reconcile(&mut tx, &admitted, position(3), &[RUN.into()], &completion)
         .await
         .unwrap();
     assert_eq!(
@@ -182,7 +182,7 @@ async fn confirms_only_the_numbered_sources_and_available_content_at_the_attempt
     .execute(&mut *tx)
     .await
     .unwrap();
-    let truncated = reconcile(&mut tx, &admitted, position(2), RUN, &completion)
+    let truncated = reconcile(&mut tx, &admitted, position(2), &[RUN.into()], &completion)
         .await
         .unwrap();
     assert_eq!(

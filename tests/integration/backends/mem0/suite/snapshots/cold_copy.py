@@ -257,7 +257,7 @@ def main() -> None:
                                 journal,
                             )
                         )
-                left, right = captured
+                (left,), (right,) = captured
                 assert left.request_id != right.request_id
                 assert left.run_id != right.run_id
                 assert left.producer_ids.isdisjoint(right.producer_ids)

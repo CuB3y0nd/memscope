@@ -45,7 +45,7 @@ class RestoredCapabilities:
     live_embeddings: bool = False
     expected_records: int | None = None
     before_tasks: Callable[[bytes], None] | None = None
-    request_id: str | None = None
+    request_ids: tuple[str, ...] = ()
     retain_capture_completion: Callable[[dict[str, object]], None] | None = None
 
 
@@ -121,16 +121,12 @@ def run_restored(
     history.chmod(0o777)
     (history / "history.sqlite").chmod(0o666)
     owner = f"{OWNER_LABEL}={uuid4().hex}"
-    reserved = capabilities.request_id if capabilities is not None else None
-    if reserved is not None and len(questions) != 1:
-        raise ValueError(
-            "A reserved experiment input addresses exactly one task"
-        )
-    request_ids = (
-        (reserved,)
-        if reserved is not None
-        else tuple(uuid4().hex for _ in questions)
-    )
+    reserved = capabilities.request_ids if capabilities is not None else ()
+    if reserved and (
+        len(reserved) != len(questions) or len(set(reserved)) != len(reserved)
+    ):
+        raise ValueError("Each approved task needs a distinct reserved request")
+    request_ids = reserved or tuple(uuid4().hex for _ in questions)
     requests = b"".join(
         (
             json.dumps(task_frame(request, native_scope, question, index))
@@ -140,6 +136,7 @@ def run_restored(
             zip(request_ids, questions, strict=True)
         )
     )
+    workload_timeout = _LIVE_ATTEMPT_TIMEOUT + (len(questions) - 1) * 40
     try:
         created = _docker(
             [
@@ -228,16 +225,14 @@ def run_restored(
         command = ["docker", "start", "--attach", "--interactive", container]
         if capabilities is not None and capabilities.before_tasks is not None:
             reply = _with_checkpoint(
-                command, requests, capabilities.before_tasks
+                command, requests, capabilities.before_tasks, workload_timeout
             )
         else:
             reply = subprocess.run(
                 command,
                 input=requests,
                 capture_output=True,
-                timeout=_LIVE_ATTEMPT_TIMEOUT
-                if capabilities
-                else _ATTEMPT_TIMEOUT,
+                timeout=workload_timeout if capabilities else _ATTEMPT_TIMEOUT,
                 check=True,
             ).stdout
         completion: dict[str, object] = {}
@@ -275,10 +270,13 @@ def task_frame(
 
 
 def _with_checkpoint(
-    command: list[str], requests: bytes, verify: Callable[[bytes], None]
+    command: list[str],
+    requests: bytes,
+    verify: Callable[[bytes], None],
+    timeout: int,
 ) -> bytes:
     """Accept the supervisor frame outside the guest before giving it task input."""
-    deadline = monotonic() + _LIVE_ATTEMPT_TIMEOUT
+    deadline = monotonic() + timeout
     with (
         TemporaryFile() as diagnostic,
         subprocess.Popen(
