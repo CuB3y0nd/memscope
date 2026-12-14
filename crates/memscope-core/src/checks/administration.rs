@@ -202,6 +202,8 @@ pub(super) struct Binding {
     pub(super) source_id: String,
     /// Actual observation kind.
     pub(super) subject_kind: String,
+    /// Approval's committed cutoff. Continuous subjects must follow it.
+    pub(super) approved_through: i64,
     /// Last processed Journal position for Continuous bindings only.
     pub(super) continuous_through: Option<i64>,
     /// Only the independent owner may read this binding or its evaluation.
@@ -278,12 +280,15 @@ pub(super) async fn subject(
     }
     let Json(observation) = sqlx::query_scalar(
         "SELECT observation FROM journal_events WHERE source_id = $1 AND event_id = $2
-         AND observation #>> '{payload,kind}' = $3 AND position <= $4",
+         AND observation #>> '{payload,kind}' = $3 AND position <= $4
+         AND (NOT $5 OR position > $6)",
     )
     .bind(&event.source_id)
     .bind(&event.event_id)
     .bind(&binding.subject_kind)
     .bind(through)
+    .bind(binding.mode() == CheckMode::Continuous)
+    .bind(binding.approved_through)
     .fetch_optional(tx)
     .await?
     .ok_or(RuleError::NotFound)?;

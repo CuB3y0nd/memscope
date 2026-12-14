@@ -64,6 +64,18 @@ def main() -> None:
     }
     assert rules[selected["id"]] == "selected"
     assert rules[automatic["id"]] == "continuous"
+    old_subject = {
+        "source_id": EXECUTION_SOURCE,
+        "event_id": historical["event_id"],
+    }
+    selected_before_activation = spec_json(
+        "run", run_body(selected, old_subject)
+    )
+    assert selected_before_activation["check_id"]
+    denied = spec(
+        "run", "-", success=False, data=run_body(automatic, old_subject)
+    )
+    assert "unavailable" in denied["error"]
 
     failed, complete = outcome("failed"), outcome("completed")
     submit([failed, complete], EXECUTION_TOKEN)
@@ -75,6 +87,7 @@ def main() -> None:
             item
             for item in entries
             if item["rule"]["id"] in (automatic["id"], selected["id"])
+            and item["check_id"] != selected_before_activation["check_id"]
         ]
         if findings or monotonic() >= deadline:
             break

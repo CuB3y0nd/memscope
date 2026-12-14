@@ -108,6 +108,54 @@ rule state(reference: Collection<String>) {
 }
 
 #[test]
+fn snapshot_quantifier_retains_unknown_slots() {
+    let rule = compile_source(
+        r#"
+rule excludes_expired_claim {
+    on StateObserved as event;
+    let texts = map entry in obs.memories(event.payload.snapshot) { content.text(entry.content) };
+    require all body in texts { body != "Still active." };
+}
+"#,
+    )
+    .unwrap()
+    .remove(0);
+    assert!(rule.supports_local_check());
+    let observed = serde_json::from_value(json!({
+        "event_id": "anchor",
+        "payload": {
+            "kind": "state_observed", "members": ["member"], "native_id": null,
+            "text": null,
+            "snapshot": {"native_scope": "scope", "scope_lifecycle": "lifetime", "captured_at": "2025-01-01T00:00:00Z", "through": "1", "through_event": null, "artifacts": []}
+        }
+    })).unwrap();
+    let anchor = EventRef {
+        source_id: "backend".into(),
+        event_id: "anchor".into(),
+    };
+    for (items, complete, expected) in [
+        (
+            &[Some("Still active."), None][..],
+            true,
+            CheckOutcome::Violated,
+        ),
+        (&[Some("Expired.")][..], true, CheckOutcome::Satisfied),
+        (&[Some("Expired.")][..], false, CheckOutcome::Inconclusive),
+        (&[None][..], true, CheckOutcome::Inconclusive),
+    ] {
+        let result = rule
+            .evaluate(EvaluationContext {
+                subject: Some(("backend", &observed)),
+                snapshot: Some((&anchor, TextSlots { items, complete })),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(result.outcome, expected);
+        assert!(result.semantic_requests.is_empty());
+    }
+}
+
+#[test]
 fn quantifies_independent_facts_and_reuses_only_exact_predicates() {
     let rule = compile_source(RECALL).unwrap().remove(0);
     assert!(rule.supports_local_check());

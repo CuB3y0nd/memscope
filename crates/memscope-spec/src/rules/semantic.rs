@@ -121,7 +121,7 @@ impl CompiledRule {
         let mut scalars = Vec::with_capacity(self.nodes.len());
         let mut input_collections = Vec::with_capacity(self.nodes.len());
         let mut needs_review = Vec::with_capacity(self.nodes.len());
-        for node in &self.nodes {
+        for (index, node) in self.nodes.iter().enumerate() {
             let scalar = match &node.value {
                 Value::Boolean(_)
                 | Value::Integer(_)
@@ -159,7 +159,10 @@ impl CompiledRule {
                     source,
                     body,
                     ..
-                } => input_collections[source] && scalars[body],
+                } => {
+                    maps_snapshot_text(&self.nodes, index)
+                        || (input_collections[source] && scalars[body])
+                }
                 _ => false,
             });
             scalars.push(scalar);
