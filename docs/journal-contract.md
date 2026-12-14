@@ -227,10 +227,11 @@ Search compares Unicode case-folded literal text from the registered backend sou
 
 ### Local MCP reads
 
-Connect to `/mcp` with Streamable HTTP and the local Journal read credential. The tool surface is `inspect_evidence` and `search_memories`. Both call the same authorized Core evidence operations used by HTTP.
+Connect to `/mcp` with Streamable HTTP and the local Journal read credential. Each tool calls the same authorized Core evidence operation used by HTTP.
 
 | Tool input | Evidence returned |
 | --- | --- |
+| `get_finding` with `id` and an exact decimal-string `revision` | The same historical Finding and current applicability as `GET /v1/findings/{id}/{revision}`. The offline Analyst relay admits a specific Finding revision. Its supporting Check and events require their own grant to read. |
 | `search_memories` with `query` | The exact memory and capture references that match the shared literal search, in Journal receipt order and subject to the search limit. |
 | `inspect_evidence` with an `event` reference and its `source_id` and `event_id` | Event kind, committed position, receipt time, run link, content availability, and a related extraction reference when the recorded write and extraction share an operation. |
 | `inspect_evidence` with a `memory` reference and a full MemoryRef | Original capture reference, exact version identity, retained byte count and observed native times. The local live storage supports opaque native IDs with no established generation. |

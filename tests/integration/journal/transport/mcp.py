@@ -95,6 +95,14 @@ def inspect_request(
     return {"name": "inspect_evidence", "arguments": arguments}
 
 
+def finding_request(finding_id: str, revision: str) -> WireObject:
+    """Build an exact Finding lookup for the shared MCP transport."""
+    return {
+        "name": "get_finding",
+        "arguments": {"id": finding_id, "revision": revision},
+    }
+
+
 def read_run(
     run_id: str, through: str | None = None
 ) -> tuple[WireObject, WireObject]:

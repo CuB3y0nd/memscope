@@ -9,7 +9,7 @@ use axum::http::{StatusCode, header, request::Parts};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use memscope_core::{Error, Journal};
-use memscope_protocol::{InspectEvidence, MemorySearch};
+use memscope_protocol::{FindingRef, InspectEvidence, MemorySearch};
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
 use rmcp::model::CallToolResult;
 use rmcp::service::{RequestContext, RoleServer};
@@ -125,6 +125,27 @@ fn read_result(result: Result<impl Serialize, Error>) -> Result<CallToolResult, 
 
 #[tool_router]
 impl JournalTools {
+    /// Read the same public Finding revision as HTTP under the current read grant.
+    #[tool(
+        description = "Read an exact public Finding revision and its supporting check reference.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn get_finding(
+        &self,
+        Parameters(reference): Parameters<FindingRef>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        read_result(
+            self.journal
+                .finding(read_token(&context), &reference.id, &reference.revision)
+                .await,
+        )
+    }
+
     /// Search the same observed versions as HTTP through the authorized Core query.
     #[tool(
         description = "Find exact Journal references by case-insensitive literal text without returning their bodies.",

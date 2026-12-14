@@ -45,7 +45,7 @@ def record_terminal_events(
                 "payload": {"kind": "task_result", "outcome": outcome},
             }
             for event_id, run_id, outcome in zip(
-                event_ids, runs, ("completed", "failed"), strict=True
+                event_ids, runs, ("cancelled", "failed"), strict=True
             )
         ],
         EXECUTION_TOKEN,
@@ -109,7 +109,7 @@ def persist_termination_checks(
     approved = evaluate(rule, event_ids[0])
     sibling = evaluate(rule, event_ids[1])
     held = evaluate(held_rule, event_ids[0])
-    assert approved["outcome"] == "satisfied"
+    assert approved["outcome"] == "violated"
     assert sibling["outcome"] == "violated"
     assert held["outcome"] == "violated"
     assert len({item["check_id"] for item in (approved, sibling, held)}) == 3

@@ -32,7 +32,7 @@ from transport.http import (
     WireObject,
     request,
 )
-from transport.mcp import inspect_request, rpc
+from transport.mcp import finding_request, inspect_request, rpc
 
 from cases.analyst.bridge import MAX_FRAME, EvidenceBridge
 
@@ -57,6 +57,10 @@ grep -qE '^Seccomp:[[:space:]]+2$' /proc/self/status
 awk '$2 == "/" && $4 ~ /(^|,)ro(,|$)/ { found=1 } END { exit !found }' /proc/mounts
 touch /work/probe
 if /usr/bin/nc -zw 1 192.0.2.1 443; then exit 1; fi
+# Exercise the two HTTPS origins needed by managed ChatGPT auth and model access.
+for authority in auth.openai.com chatgpt.com; do
+    if /usr/bin/nc -zw 1 "$authority" 443 >/dev/null 2>&1; then exit 1; fi
+done
 """
 
 
@@ -69,7 +73,8 @@ def verify_container(run: Sequence[str], canary: Path) -> None:
         timeout=ENTRY_TIMEOUT,
     )
     print(
-        "Analyst container passed filesystem, identity, and network checks.",
+        "Analyst container passed filesystem, identity, and network checks "
+        "including direct ChatGPT authentication and model route denials.",
         flush=True,
     )
     nested = subprocess.run(
@@ -162,6 +167,23 @@ def verify_held_check(held_id: str, missing_id: str) -> None:
     assert held["structuredContent"] == {"error": "not_found"}
 
 
+def read_finding_controls(
+    checks: TerminationChecks,
+) -> tuple[WireObject, WireObject]:
+    """Read the two public Findings and exclude the held violation."""
+    inbox = request("findings", token=READ_TOKEN)["findings"]
+    by_check = {entry["check_id"]: entry for entry in inbox}
+    assert set(by_check) == {
+        checks.approved["check_id"],
+        checks.sibling["check_id"],
+    }
+    approved = by_check[checks.approved["check_id"]]
+    sibling = by_check[checks.sibling["check_id"]]
+    assert approved["subject"] == checks.approved["subject"]
+    assert approved["through"] == checks.approved["through"]
+    return approved, sibling
+
+
 def verify_app_server(
     endpoint: Path,
     driver: Path,
@@ -171,6 +193,7 @@ def verify_app_server(
     approved_reports: tuple[list[WireObject], list[WireObject]],
     checks: TerminationChecks,
     missing_id: str,
+    findings: tuple[WireObject, WireObject],
 ) -> None:
     """Compare the App Server reads with HTTP at the exact admitted position."""
     allowed, denied = runs
@@ -193,6 +216,20 @@ def verify_app_server(
             request(f"checks/{persisted['check_id']}", token=READ_TOKEN)
             == persisted
         )
+    approved_finding, sibling_finding = findings
+    finding_refs = [
+        finding_request(item["id"], item["revision"])["arguments"]
+        for item in findings
+    ]
+    expected_finding = request(
+        f"findings/{approved_finding['id']}/{approved_finding['revision']}",
+        token=READ_TOKEN,
+    )
+    assert expected_finding == {"finding": approved_finding, "current": True}
+    assert request(
+        f"findings/{sibling_finding['id']}/{sibling_finding['revision']}",
+        token=READ_TOKEN,
+    ) == {"finding": sibling_finding, "current": True}
     expected = {
         "kind": "run",
         "run_id": allowed,
@@ -230,6 +267,7 @@ def verify_app_server(
                 sibling["check_id"],
                 checks.held["check_id"],
                 missing_id,
+                json.dumps(finding_refs),
             ],
             stdout=subprocess.PIPE,
             env={},
@@ -238,6 +276,7 @@ def verify_app_server(
         )
         evidence = json.loads(process.stdout)
         assert evidence["check"] == {"kind": "check", "result": check}
+        assert evidence["finding"] == expected_finding
         read = evidence["run"]
         assert read == expected
         for source, source_id, status, reports in zip(
@@ -270,9 +309,11 @@ def verify_app_server(
             )
 
 
-def verify_bridge(endpoint: Path, run: WireObject, check: WireObject) -> None:
+def verify_bridge(
+    endpoint: Path, run: WireObject, check: WireObject, finding: WireObject
+) -> None:
     """Deny expanded grants, altered historical positions, and oversized frames."""
-    reference = run["reference"]
+    reference = run["arguments"]["reference"]
     different_position = str(int(reference["through"]) - 1)
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(5)
@@ -286,15 +327,20 @@ def verify_bridge(endpoint: Path, run: WireObject, check: WireObject) -> None:
                     },
                     {
                         "name": "inspect_evidence",
-                        "arguments": {**run, "scope": "other"},
+                        "arguments": {**run["arguments"], "scope": "other"},
                     },
                     inspect_request(
                         {**reference, "through": different_position}
                     ),
                     inspect_request(
-                        check["reference"],
+                        check["arguments"]["reference"],
                         {"kind": "memory_text", "maximum_bytes": 1},
                     ),
+                    finding_request(
+                        finding["arguments"]["id"],
+                        str(int(finding["arguments"]["revision"]) + 1),
+                    ),
+                    {"name": "list_findings", "arguments": {}},
                 ),
                 start=1,
             ):
@@ -394,6 +440,7 @@ def main() -> None:
             f"runs/{EXECUTION_SOURCE}/{approved}", token=READ_TOKEN
         )["coverage"]["through"]
         checks = persist_termination_checks(event_ids, through)
+        findings = read_finding_controls(checks)
         late_loss = capture_report(
             producer,
             epoch,
@@ -405,8 +452,11 @@ def main() -> None:
         request("events", token=INGEST_TOKEN, gaps=[late_loss])
         allowed = inspect_request(
             {"kind": "run", "run_id": approved, "through": through}
-        )["arguments"]
+        )
         check_call = inspect_check(checks.approved["check_id"])
+        finding_call = finding_request(
+            findings[0]["id"], findings[0]["revision"]
+        )
         direct = rpc("tools/call", check_call)["result"]
         assert direct["isError"] is False
         assert direct["structuredContent"] == {
@@ -431,12 +481,13 @@ def main() -> None:
             endpoint,
             [
                 allowed,
-                check_call["arguments"],
-                inspect_check(held_id)["arguments"],
-                inspect_check(missing_id)["arguments"],
+                check_call,
+                finding_call,
+                inspect_check(held_id),
+                inspect_check(missing_id),
             ],
         ):
-            verify_bridge(endpoint, allowed, check_call["arguments"])
+            verify_bridge(endpoint, allowed, check_call, finding_call)
             verify_app_server(
                 endpoint,
                 Path(sys.argv[2]),
@@ -446,12 +497,14 @@ def main() -> None:
                 (backend_reports, execution_reports),
                 checks,
                 missing_id,
+                findings,
             )
     finally:
         canary.unlink()
     print(
-        "App Server read the approved task and exact stored check at the admitted position. "
-        "Unpinned reads, implicit subject access, the sibling task and its existing check were denied. "
+        "The offline App Server exposed no account and rejected the quota read. "
+        "App Server read the approved task, check, and Finding revision. "
+        "Unpinned reads, implicit subject access, and the existing sibling task, check, and Finding were denied. "
         "A held violation returned the same result as a missing check in HTTP, MCP and the App Server, including inside an exact relay grant."
     )
 

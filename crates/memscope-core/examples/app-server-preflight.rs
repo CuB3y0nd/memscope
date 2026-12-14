@@ -1,6 +1,7 @@
 //! Verify the offline Analyst connection without sending a model Turn.
 
 use memscope_core::analyst::{AnalystRuntime, AppServer, AppServerError};
+use memscope_protocol::FindingRef;
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, error::Error, io, path::PathBuf};
 use thiserror::Error as ThisError;
@@ -107,15 +108,18 @@ struct EvidenceFixtures {
     runs: [String; 2],
     /// The authorized Check, its sibling, a held result, and a missing result.
     checks: [String; 4],
+    /// Exact public Finding revisions for the authorized Check and its sibling.
+    findings: [FindingRef; 2],
     /// Fixed inclusive position shared by the admitted task and check.
     through: String,
 }
 
-/// Call only the existing evidence tool with one exact reference.
-async fn inspect(
+/// Call one MCP read on the isolated Thread and relay.
+async fn read_tool(
     client: &mut AppServer<ChildStdout, ChildStdin>,
     thread_id: &str,
-    reference: Value,
+    tool: &str,
+    arguments: Value,
 ) -> Result<Value, AppServerError> {
     client
         .request(
@@ -123,11 +127,26 @@ async fn inspect(
             &json!({
                 "threadId": thread_id,
                 "server": "memscope",
-                "tool": "inspect_evidence",
-                "arguments": {"reference": reference}
+                "tool": tool,
+                "arguments": arguments
             }),
         )
         .await
+}
+
+/// Inspect one exact reference and omit any content selection.
+async fn inspect(
+    client: &mut AppServer<ChildStdout, ChildStdin>,
+    thread_id: &str,
+    reference: Value,
+) -> Result<Value, AppServerError> {
+    read_tool(
+        client,
+        thread_id,
+        "inspect_evidence",
+        json!({ "reference": reference }),
+    )
+    .await
 }
 
 /// Require a successful evidence reply with structured content.
@@ -142,7 +161,7 @@ fn verified_evidence(mut reply: Value) -> Result<Value, PreflightError> {
         .ok_or_else(|| io::Error::other("App Server omitted the Journal result").into())
 }
 
-/// Verify a logged-out ephemeral Thread and return the two permitted results.
+/// Verify a logged-out ephemeral Thread and return the admitted evidence reads.
 async fn verify(
     client: &mut AppServer<ChildStdout, ChildStdin>,
     fixtures: EvidenceFixtures,
@@ -170,6 +189,13 @@ async fn verify(
     require(
         account.get("account") == Some(&Value::Null),
         "offline App Server returned unexpected account data",
+    )?;
+    require(
+        matches!(
+            client.request("account/rateLimits/read", &json!({})).await,
+            Err(AppServerError::Rejected { .. })
+        ),
+        "offline App Server did not reject an unauthenticated quota read",
     )?;
     let result = client
         .request(
@@ -209,10 +235,12 @@ async fn verify(
                 };
                 server["name"] == "memscope"
                     && server["tools"].as_object().is_some_and(|tools| {
-                        tools.len() == 1 && tools.contains_key("inspect_evidence")
+                        tools.len() == 2
+                            && tools.contains_key("inspect_evidence")
+                            && tools.contains_key("get_finding")
                     })
             }),
-        "App Server did not expose exactly the permitted Journal tool",
+        "App Server did not expose exactly the permitted Journal tools",
     )?;
     let [approved_run, outside_grant_run] = fixtures.runs;
     let [
@@ -238,6 +266,25 @@ async fn verify(
         )
         .await?,
     )?;
+    let [approved_finding, outside_grant_finding] = fixtures.findings;
+    let finding = verified_evidence(
+        read_tool(client, thread_id, "get_finding", json!(approved_finding)).await?,
+    )?;
+    require(
+        finding["finding"]["check_id"] == check["result"]["check_id"]
+            && finding["finding"]["subject"] == check["result"]["subject"]
+            && finding["finding"]["through"] == check["result"]["through"],
+        "App Server Finding did not identify the admitted Check and its subject",
+    )?;
+    denied(
+        read_tool(
+            client,
+            thread_id,
+            "get_finding",
+            json!(outside_grant_finding),
+        )
+        .await,
+    )?;
     let subject = check["result"]["subject"]
         .as_object()
         .ok_or_else(|| io::Error::other("App Server omitted the evaluated task reference"))?;
@@ -247,16 +294,7 @@ async fn verify(
         json!({"kind": "run", "run_id": outside_grant_run, "through": through}),
         json!({"kind": "check", "check_id": outside_grant_check}),
     ] {
-        match inspect(client, thread_id, reference).await {
-            Err(AppServerError::Rejected { code: -32601 }) => {}
-            Err(error) => return Err(error.into()),
-            Ok(_) => {
-                return Err(io::Error::other(
-                    "App Server read evidence outside the exact admitted grant",
-                )
-                .into());
-            }
-        }
+        denied(inspect(client, thread_id, reference).await)?;
     }
     // Both exact IDs are admitted by the fixture relay. The upstream public
     // read must deny the real held result without distinguishing its existence.
@@ -278,7 +316,18 @@ async fn verify(
             && held["structuredContent"] == json!({"error": "not_found"}),
         "App Server could distinguish a held result from a missing check",
     )?;
-    Ok(json!({"run": run, "check": check}))
+    Ok(json!({"run": run, "check": check, "finding": finding}))
+}
+
+/// Require the relay to reject a well-formed request beyond the admitted grant.
+fn denied(reply: Result<Value, AppServerError>) -> Result<(), PreflightError> {
+    match reply {
+        Err(AppServerError::Rejected { code: -32601 }) => Ok(()),
+        Err(error) => Err(error.into()),
+        Ok(_) => Err(
+            io::Error::other("App Server read evidence outside the exact admitted grant").into(),
+        ),
+    }
 }
 
 /// Run the bounded offline preflight through the product Analyst runtime.
@@ -310,15 +359,21 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let sibling_check = required("missing outside-grant check")?;
     let held_check = required("missing held check")?;
     let missing_check = required("missing nonexistent check control")?;
+    let findings: [FindingRef; 2] = serde_json::from_str(&required("missing Finding controls")?)?;
     require(arguments.next().is_none(), "unexpected preflight argument")?;
     let checks = [approved_check, sibling_check, held_check, missing_check];
     require(
         approved_run != sibling_run && checks.iter().collect::<BTreeSet<_>>().len() == checks.len(),
         "fixture runs and checks must differ",
     )?;
+    require(
+        findings[0].id != findings[1].id,
+        "fixture Findings must differ",
+    )?;
     let fixtures = EvidenceFixtures {
         runs: [approved_run, sibling_run],
         checks,
+        findings,
         through,
     };
     let evidence = AnalystRuntime::new(&image, attempt)?

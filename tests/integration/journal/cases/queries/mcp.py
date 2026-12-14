@@ -181,7 +181,10 @@ def verify_history() -> None:
     tools = {
         tool["name"]: tool for tool in rpc("tools/list")["result"]["tools"]
     }
-    assert set(tools) == {"inspect_evidence", "search_memories"}
+    assert set(tools) == {"get_finding", "inspect_evidence", "search_memories"}
+    finding_schema = tools["get_finding"]["inputSchema"]
+    assert set(finding_schema["required"]) == {"id", "revision"}
+    assert finding_schema["additionalProperties"] is False
     assert all(tool["annotations"]["readOnlyHint"] for tool in tools.values())
     schema = tools["inspect_evidence"]["inputSchema"]
     assert schema["required"] == ["reference"]
