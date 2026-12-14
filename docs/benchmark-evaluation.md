@@ -154,6 +154,50 @@ Use the smallest LongMemEval graph in the MemTraceBench Mem0 split to check whet
 The pinned graph resolves all 3,807 edges and carries the same 10 retrieved memory references into its recorded context links. The publisher assigns the `evaluation` category to both question answering and judging. Review specific operation names and approved fields before building an import allowlist. This preflight establishes structural linkage for one original execution. Native recall order, exact submitted context, independent fault attribution, and the 12-case comparison remain open. [Offline localization acceptance](https://github.com/CuB3y0nd/memscope/issues/12)
 
 
+### Prepare separated evidence for original-trace investigation
+
+The development manifest pins 12 LongMemEval-derived original graphs from the
+publisher's Mem0 split. Obtain each named artifact from that exact revision.
+Prepare one graph or the complete structural cohort on the trusted side.
+The command checks each byte count and SHA-256 before projecting the graph.
+[Artifact pins](../benchmarks/manifests/memtracebench-mem0-longmemeval.json) ·
+[Original Mem0 split](https://huggingface.co/datasets/zjunlp/MemTraceBench/tree/51cad281b122ca28e9c481eeb86869659580d715/mem0)
+
+```sh
+umask 077
+run_dir=$(mktemp -d benchmarks/results/original-traces.XXXXXX)
+uv run --no-project --no-env-file python -m benchmarks.evaluators.memtracebench \
+  benchmarks/manifests/memtracebench-mem0-longmemeval.json \
+  benchmarks/data/memtracebench "$run_dir/evidence" "$run_dir/evaluation"
+```
+
+Pass the selected evidence file alone to the investigator. Its opaque
+identifiers link captured nodes and operations within that projection. Keep
+the original graph, revision, reverse maps and annotations with the independent
+evaluator. The projection carries allowlisted operation edges and retained node
+values, including the observed question and answer. It omits judge operations,
+their outputs, golden answers and annotation rows. Repeated edges remain
+distinct, and export order carries no extra ordering guarantee.
+
+The 12 original artifacts contain 48,330 resolved edges. The projection
+retained 48,253 edges. A label-free read matched all 120 recorded retrieval
+links to the corresponding model context links. The publisher's location
+annotation resolves to an operation for eight memory fault candidates and one
+response failure candidate. The remaining three annotations concern label or judge
+errors and do not select an original operation. These are structural
+qualification results. Formal localization requires independently accepted
+causes and matched-budget predictions.
+
+In the original `longmemeval_longmemeval-f8c5f88b.json` development graph,
+inspect the `update_decision` links between versions of the same native memory.
+A targeted check for the racket purchase location returned one operation that
+removed the location. The resulting version was in the recorded retrieval and
+model context. The diagnostic process ran with no network and received only
+the investigator evidence on standard input. An independent-side comparison
+then matched its result to the publisher's original operation annotation. This
+checks a single preselected memory evolution fault. A general localization
+score still requires blind predictions and appropriate negative controls.
+
 ## Classify the recorded result
 
 1. Check that the Target received the intended input, used the declared configuration, and executed the expected operations. Reproduce and fix any in-scope setup or implementation defect before using the run as fault evidence.
