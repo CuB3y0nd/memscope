@@ -169,10 +169,9 @@ test("reads a persisted check through the authorized browser session", async ({
 
 test("runs an approved reference from an observed task", async ({ page }) => {
   const event = process.env["MEMSCOPE_TEST_RUN_CHECK"];
-  const approver = process.env["MEMSCOPE_TEST_APPROVER"];
-  test.skip(!event || !approver);
+  test.skip(!event);
   await page.goto(url("event", event, execution));
-  await signIn(page, approver);
+  await signIn(page);
   await inspector(page)
     .getByRole("button", { name: "Check this task result" })
     .click();

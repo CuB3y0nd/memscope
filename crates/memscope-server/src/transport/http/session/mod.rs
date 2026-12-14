@@ -1,7 +1,7 @@
 //! Same-origin Workbench access to the loopback Journal.
 //!
-//! The browser exchanges its read credential for a bounded, revocable session.
-//! Ingest and MCP keep their distinct bearer authentication paths.
+//! The local operator exchanges the Workbench credential for a revocable
+//! session. Ingest and MCP authenticate independently of browser sessions.
 
 mod updates;
 
@@ -38,8 +38,8 @@ pub(super) struct BrowserAccess {
     hosts: [String; 2],
     /// Allowed browser origins corresponding to the listener hosts.
     origins: [String; 2],
-    /// Internal read credential, attached only to permitted observation queries.
-    reader: HeaderValue,
+    /// Operator credential resolved server-side from authenticated sessions.
+    operator: HeaderValue,
     /// Server-side session state is lost on restart and revoked on logout.
     sessions: Arc<Mutex<HashMap<Uuid, Session>>>,
     /// Shared invalidation feed for this listener.
@@ -51,22 +51,17 @@ pub(super) struct BrowserAccess {
 struct Session {
     /// Non-secret cache boundary identifier.
     id: Uuid,
-    /// Request token required for session invalidation.
+    /// Request token required for browser POSTs and logout.
     csrf_token: Uuid,
-    /// Whether the scoped identity can manage public rules.
-    can_manage_rules: bool,
     /// Monotonic cutoff on this listener.
     #[serde(skip)]
     expires: Instant,
-    /// Original scoped credential for opt-in check operations.
-    #[serde(skip)]
-    check_credential: HeaderValue,
 }
 
 /// Journal authorization and session state required by the session API.
 #[derive(Clone)]
 struct SessionApi {
-    /// Core verifies the supplied read credential.
+    /// Core verifies the supplied operator credential.
     journal: Journal,
     /// Local origin and session store.
     access: BrowserAccess,
@@ -76,7 +71,7 @@ struct SessionApi {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Login {
-    /// Existing deployment read credential, used only for the exchange.
+    /// Local operator credential used for the exchange.
     token: String,
 }
 
@@ -90,19 +85,19 @@ impl BrowserAccess {
     ///
     /// # Errors
     ///
-    /// Rejects a read credential that cannot be represented in an HTTP header.
+    /// Rejects a credential that cannot be represented in an HTTP header.
     pub(super) fn new(
         address: SocketAddr,
-        read_token: &str,
+        operator_token: &str,
     ) -> Result<Self, header::InvalidHeaderValue> {
         let hosts = [address.to_string(), format!("localhost:{}", address.port())];
         let origins = hosts.clone().map(|host| format!("http://{host}"));
-        let mut reader = HeaderValue::from_str(&format!("Bearer {read_token}"))?;
-        reader.set_sensitive(true);
+        let mut operator = HeaderValue::from_str(&format!("Bearer {operator_token}"))?;
+        operator.set_sensitive(true);
         Ok(Self {
             hosts,
             origins,
-            reader,
+            operator,
             sessions: Arc::new(Mutex::new(HashMap::new())),
             updates: Updates::new(),
         })
@@ -143,13 +138,7 @@ impl BrowserAccess {
     }
 
     /// Issue a new session and replace a previous browser session on success.
-    fn issue(
-        &self,
-        previous: Option<Uuid>,
-        now: Instant,
-        check_credential: HeaderValue,
-        can_manage_rules: bool,
-    ) -> Option<(Uuid, Session)> {
+    fn issue(&self, previous: Option<Uuid>, now: Instant) -> Option<(Uuid, Session)> {
         let mut sessions = self.sessions.lock().ok()?;
         sessions.retain(|_, session| session.expires > now);
         if let Some(previous) = previous {
@@ -161,9 +150,7 @@ impl BrowserAccess {
         let session = Session {
             id: Uuid::new_v4(),
             csrf_token: Uuid::new_v4(),
-            can_manage_rules,
             expires: now + LIFETIME,
-            check_credential,
         };
         let cookie = Uuid::new_v4();
         sessions.insert(cookie, session.clone());
@@ -190,21 +177,19 @@ impl BrowserAccess {
             _ => false,
         }
     }
-}
-
-impl BrowserAccess {
-    /// Resolve the original scoped credential. Browser POSTs require both the
-    /// allowed Origin and current session's CSRF secret. Explicit bearer
-    /// requests use the same Core credentials without a browser session.
-    pub(super) fn check_credential(
-        &self,
-        headers: &HeaderMap,
+    /// Resolve the trusted local operator's credential for Core verification.
+    ///
+    /// Browser POSTs require the allowed Origin and current session's CSRF
+    /// secret. An explicit bearer request supplies its own credential.
+    pub(super) fn credential<'a>(
+        &'a self,
+        headers: &'a HeaderMap,
         post: bool,
-    ) -> Result<HeaderValue, StatusCode> {
+    ) -> Result<&'a HeaderValue, StatusCode> {
         if let Some(bearer) = headers.get(header::AUTHORIZATION) {
             return self
                 .same_origin(headers, false)
-                .then(|| bearer.clone())
+                .then_some(bearer)
                 .ok_or(StatusCode::FORBIDDEN);
         }
         if !self.same_origin(headers, post) {
@@ -224,7 +209,7 @@ impl BrowserAccess {
         {
             return Err(StatusCode::FORBIDDEN);
         }
-        Ok(session.check_credential)
+        Ok(&self.operator)
     }
 }
 
@@ -265,7 +250,7 @@ pub(super) async fn authorize_browser_read(
     {
         request
             .headers_mut()
-            .insert(header::AUTHORIZATION, access.reader.clone());
+            .insert(header::AUTHORIZATION, access.operator.clone());
     }
     next.run(request).await
 }
@@ -290,7 +275,7 @@ async fn session_status(State(api): State<SessionApi>, headers: HeaderMap) -> Re
     rejected(StatusCode::UNAUTHORIZED, "unauthorized")
 }
 
-/// Exchange a verified read credential for an opaque HttpOnly session.
+/// Exchange a verified operator credential for an opaque HttpOnly session.
 async fn login(
     State(api): State<SessionApi>,
     headers: HeaderMap,
@@ -299,19 +284,10 @@ async fn login(
     if !api.access.same_origin(&headers, true) {
         return rejected(StatusCode::FORBIDDEN, "invalid_origin");
     }
-    let Ok(actor) = api.journal.check_actor(&request.token) else {
+    if api.journal.authorize_read(&request.token).is_err() {
         return rejected(StatusCode::UNAUTHORIZED, "unauthorized");
-    };
-    let Ok(mut credential) = HeaderValue::from_str(&format!("Bearer {}", request.token)) else {
-        return rejected(StatusCode::UNAUTHORIZED, "unauthorized");
-    };
-    credential.set_sensitive(true);
-    let Some((cookie, session)) = api.access.issue(
-        session_cookie(&headers),
-        Instant::now(),
-        credential,
-        actor.can_manage_rules(),
-    ) else {
+    }
+    let Some((cookie, session)) = api.access.issue(session_cookie(&headers), Instant::now()) else {
         return rejected(StatusCode::SERVICE_UNAVAILABLE, "session_capacity");
     };
     let cookie = format!(

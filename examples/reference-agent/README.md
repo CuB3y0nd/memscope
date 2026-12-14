@@ -33,11 +33,11 @@ uv run --no-project --no-env-file python -m benchmarks.run \
 
 The launcher uses loopback ports 5700 for MemScope, 55432 for PostgreSQL, and 56333 for Qdrant. Copy `.env.example` to `.env` to change these ports or set `OLLAMA_URL` to another local HTTP origin. Each replay creates a separate database with its own pair of evidence sources. The Journal must bind its configured port and verify both registered sources before the Target starts. If the port is occupied, choose a free `MEMSCOPE_PORT` for this replay.
 
-By default, the launcher generates a fresh PostgreSQL password, separate ingest tokens for the Backend Adapter and Execution Hook, and a workbench read token. Compose mounts the temporary password file in PostgreSQL. The Target receives only the two ingest tokens. Use the read token printed by the launcher to open the workbench. [Source grants](../../docs/journal-contract.md#register-capture-sources)
+By default, the launcher generates a fresh PostgreSQL password, separate ingest tokens for the Backend Adapter and Execution Hook, and a Workbench token. Compose mounts the temporary password file in PostgreSQL. The Target receives only the two ingest tokens. Use the Workbench token printed by the launcher to sign in. [Source grants](../../docs/journal-contract.md#register-capture-sources)
 
 The replay supplies available original session dates to the pinned Mem0 extraction configuration. It supplies a question date to the answer step only when permitted by the workload. Native record timestamps reflect actual writes. [Historical date compatibility](../../docs/mem0-feasibility.md#retire-the-historical-date-workaround-after-qualification)
 
-1. Open [Workspace](http://127.0.0.1:5700/workspace), enter the printed **Journal read token**, and select **Open Workspace**.
+1. Open Workspace, enter the printed **Workbench token**, and select **Open Workspace**. [Open Workspace](http://127.0.0.1:5700/workspace)
 2. Open **Evidence**, select **Task result recorded** under **Recorded activity**, and choose **Open latest run** in the Inspector. Inspect the recorded task input, native recall, submitted model context, and result.
 3. Compare **Submitted model context** with **Native recall** and select **Open recall event** for the original evidence. The pinned replay sends the first returned hit. Its exact native version remains unresolved. Use **Memory search** to find recorded writes and **Copy evidence link** in the Inspector to share the selected observation.
 4. Press Ctrl+C in the launcher terminal to remove the temporary services and data. Ollama keeps the downloaded models.
@@ -75,7 +75,7 @@ Open **Tool calls** in the Run detail to inspect the actual operation. For longe
 
 ## Verify a saved trace
 
-While the example is running, use another terminal to verify the submitted fragment against the original recall slot. Enter the read token when prompted. Pass `--port PORT` for a different port.
+While the example is running, use another terminal to verify the submitted fragment against the original recall slot. Enter the Workbench token when prompted. Pass `--port PORT` for a different port.
 
 ```sh
 uv run --project examples/reference-agent --locked --no-env-file \

@@ -12,12 +12,9 @@ test("manages a public rule through draft, approval, mode replacement and revoca
   page,
 }) => {
   test.skip(!process.env["MEMSCOPE_TEST_RULE_EDITOR"]);
-  const manager = process.env["MEMSCOPE_TEST_RULE_MANAGER"];
-  if (!manager)
-    throw new Error("The Journal runner must provide the rules manager");
   const { baseUrl } = credentials();
   await page.goto(`${baseUrl}/rules`);
-  await signIn(page, manager);
+  await signIn(page);
   await page.getByRole("link", { name: "New rule" }).click();
   await expect(page.locator(".cm-editor")).toBeVisible();
   const csrfDenied = await page.request.post(
@@ -107,24 +104,20 @@ test("manages a public rule through draft, approval, mode replacement and revoca
   ).toHaveCount(0);
 });
 
-test("limits rule editing to the independent rule manager", async ({
+test("opens the rule editor after signing in to the Workbench", async ({
   page,
 }) => {
   test.skip(!process.env["MEMSCOPE_TEST_RULE_EDITOR"]);
-  const reviewer = process.env["MEMSCOPE_TEST_APPROVER"];
-  if (!reviewer)
-    throw new Error("The Journal runner must provide the reference approver");
-  await page.goto(`${credentials().baseUrl}/rules`);
-  await signIn(page, reviewer);
-  await expect(
-    page.getByRole("heading", { name: "Rules", exact: true }),
-  ).toBeVisible();
-  await expect(page.getByRole("link", { name: "New rule" })).toHaveCount(0);
-  await page.goto(`${credentials().baseUrl}/rules/edit`);
-  await expect(
-    page.getByText("Rule editing requires a rule manager account."),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("textbox", { name: "MemSpec source" }),
-  ).toHaveCount(0);
+  const { baseUrl } = credentials();
+  await page.goto(`${baseUrl}/rules/edit`);
+  await expect(page.getByLabel("Workbench access token")).toBeVisible();
+  await expect(page.locator(".cm-editor")).toHaveCount(0);
+  const denied = await page.request.get(
+    `${baseUrl}/v1/specifications/management`,
+  );
+  expect(denied.status()).toBe(401);
+
+  await signIn(page);
+  await expect(page.getByRole("heading", { name: "New rule" })).toBeVisible();
+  await expect(page.locator(".cm-editor")).toBeVisible();
 });

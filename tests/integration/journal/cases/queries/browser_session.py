@@ -52,12 +52,15 @@ def _checked(
 
 
 def main() -> None:
-    """Exercise login, separate privilege paths, and revocation over HTTP."""
+    """Exercise operator login, isolated capture credentials, and revocation."""
     session = "/v1/session"
     settings = "/v1/settings"
+    management = "/v1/specifications/management"
     login: dict[str, object] = {"token": READ_TOKEN}
     browser_request("GET", session, 401)
     browser_request("GET", settings, 401)
+    browser_request("GET", management, 401)
+    browser_request("GET", management, 403, bearer=INGEST_TOKEN)
     browser_request("GET", "/v1/updates", 401)
     browser_request("POST", session, 403, data=login)
     browser_request(
@@ -80,11 +83,32 @@ def main() -> None:
     assert READ_TOKEN.encode() not in body
     assert READ_TOKEN not in cookie_header
     credentials = json.loads(body)
+    assert set(credentials) == {"id", "csrf_token"}
     assert isinstance(credentials["id"], str)
     assert isinstance(credentials["csrf_token"], str)
     csrf = credentials["csrf_token"]
     refreshed, _ = browser_request("GET", session, 200, cookie=cookie)
     assert json.loads(refreshed) == credentials
+    browser_request("GET", management, 200, cookie=cookie)
+    document = {"version": 1, "source": ""}
+    browser_request(
+        "POST",
+        "/v1/specifications/check",
+        403,
+        cookie=cookie,
+        origin="https://other.example",
+        csrf=csrf,
+        data=document,
+    )
+    browser_request(
+        "POST",
+        "/v1/specifications/check",
+        200,
+        cookie=cookie,
+        origin=BASE_URL,
+        csrf=csrf,
+        data=document,
+    )
     configured, _ = browser_request("GET", settings, 200, cookie=cookie)
     state = json.loads(configured)
     registration = state.pop("capture_sources")
@@ -129,6 +153,7 @@ def main() -> None:
     browser_request("DELETE", session, 403, cookie=cookie, origin=BASE_URL)
     _verify_stream(cookie, csrf)
     browser_request("GET", settings, 401, cookie=cookie)
+    browser_request("GET", management, 401, cookie=cookie)
     browser_request("GET", session, 401, cookie=cookie)
     browser_request("GET", settings, 200, bearer=READ_TOKEN)
 

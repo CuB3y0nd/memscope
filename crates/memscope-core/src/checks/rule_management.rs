@@ -11,7 +11,6 @@ use uuid::Uuid;
 
 use crate::Journal;
 
-use super::access::CheckActor;
 use super::administration::{PreparedApproval, RuleApproval, RuleError, valid_text};
 use super::source;
 
@@ -21,7 +20,6 @@ struct SavedDraft {
     draft_id: Uuid,
     revision: i64,
     title: String,
-    editor: String,
     source: String,
     source_digest: String,
     compiler_environment: Json<SourceEnvironment>,
@@ -98,31 +96,30 @@ impl Journal {
     /// Analyze code without saving it or evaluating an observation.
     ///
     /// # Errors
-    /// Denies ungranted editing and rejects files beyond the compiler budget.
+    /// Rejects invalid credentials and files beyond the compiler budget.
     pub fn analyze_rule_source(
         &self,
         token: &str,
         document: &SourceDocument,
         format: bool,
     ) -> Result<SourceAnalysis, RuleError> {
-        self.rule_manager(token)?;
+        self.workbench_actor(token)?;
         source::analyze(document, format)
     }
 
-    /// List the manager's saved drafts and the actual registered binding sources.
+    /// List open local drafts and the sources registered for binding rules.
     ///
     /// # Errors
-    /// Denies ungranted editing and reports storage failures.
+    /// Rejects invalid credentials and reports storage failures.
     pub async fn rule_management(&self, token: &str) -> Result<RuleManagement, RuleError> {
-        let actor = self.rule_manager(token)?;
+        self.workbench_actor(token)?;
         let drafts = sqlx::query_as::<_, (Uuid, String, String)>(
             "SELECT draft_id, revision::text, title
              FROM (SELECT DISTINCT ON (draft_id) draft_id, revision, title, approval_id, saved_at, discarded
                    FROM rule_drafts
-                   WHERE editor = $1 ORDER BY draft_id, revision DESC) latest
+                   ORDER BY draft_id, revision DESC) latest
              WHERE approval_id IS NULL AND NOT discarded ORDER BY saved_at DESC, draft_id LIMIT 64",
         )
-        .bind(&actor.principal)
         .fetch_all(&self.pool)
         .await?
         .into_iter()
@@ -142,27 +139,25 @@ impl Journal {
         Ok(RuleManagement { drafts, sources })
     }
 
-    /// Read the latest revision of the manager's saved draft.
+    /// Read the draft's latest saved revision.
     ///
     /// # Errors
     /// Rejects unauthorized or unavailable drafts and inconsistent stored source.
     pub async fn rule_draft(&self, token: &str, id: Uuid) -> Result<RuleDraft, RuleError> {
-        let actor = self.rule_manager(token)?;
-        draft(&self.pool, id, &actor.principal)
-            .await?
-            .into_document()
+        self.workbench_actor(token)?;
+        draft(&self.pool, id).await?.into_document()
     }
 
     /// Read the source and policy at an exact public approval for review.
     ///
     /// # Errors
-    /// Denies ungranted editing, unavailable and held bindings.
+    /// Rejects invalid credentials and unavailable or held bindings.
     pub async fn managed_rule(
         &self,
         token: &str,
         rule: &RuleRef,
     ) -> Result<ManagedRule, RuleError> {
-        self.rule_manager(token)?;
+        self.workbench_actor(token)?;
         let mut connection = self.pool.acquire().await?;
         let (declaration, explanation) =
             super::explanation::visible_rule(&mut connection, rule).await?;
@@ -218,7 +213,7 @@ impl Journal {
         token: &str,
         request: SaveRuleDraft,
     ) -> Result<RuleDraft, RuleError> {
-        let actor = self.rule_manager(token)?;
+        let actor = self.workbench_actor(token)?;
         source::validate_source(&request.source)?;
         if !valid_text(&request.title, 120) {
             return Err(RuleError::Invalid);
@@ -242,13 +237,13 @@ impl Journal {
                 .fetch_optional(&mut *tx)
                 .await?
         {
-            if saved.editor != actor.principal || saved.request_digest != fingerprint {
+            if saved.request_digest != fingerprint {
                 return Err(RuleError::Conflict);
             }
             return saved.into_document();
         }
         let (id, revision) = if let Some(expected) = &request.expected {
-            let saved = draft(&mut *tx, expected.id, &actor.principal).await?;
+            let saved = draft(&mut *tx, expected.id).await?;
             if saved.reference() != *expected
                 || saved.approval_id.is_some()
                 || saved.discarded
@@ -297,9 +292,7 @@ impl Journal {
         if written.rows_affected() != 1 {
             return Err(RuleError::Conflict);
         }
-        let result = draft(&mut *tx, id, &actor.principal)
-            .await?
-            .into_document()?;
+        let result = draft(&mut *tx, id).await?.into_document()?;
         tx.commit().await?;
         Ok(result)
     }
@@ -307,20 +300,20 @@ impl Journal {
     /// Approve only the exact reviewed proposal and replace its expected predecessor atomically.
     ///
     /// # Errors
-    /// Rejects stale bytes, invalid policy, ungranted management and lost scope.
+    /// Rejects invalid credentials, stale bytes, invalid policy and lost scope.
     pub async fn approve_rule_draft(
         &self,
         token: &str,
         request: ApproveRuleDraft,
     ) -> Result<RuleRef, RuleError> {
-        let actor = self.rule_manager(token)?;
+        let actor = self.workbench_actor(token)?;
         let mut tx = self.pool.begin().await?;
         lock_revision(
             &mut tx,
             &format!("specification:draft:{}", request.draft.id),
         )
         .await?;
-        let saved = draft(&mut *tx, request.draft.id, &actor.principal).await?;
+        let saved = draft(&mut *tx, request.draft.id).await?;
         if saved.reference() != request.draft
             || saved.discarded
             || saved.predecessor() != request.replaces
@@ -362,16 +355,16 @@ impl Journal {
     /// Close an exact draft revision without activating or altering an approved binding.
     ///
     /// # Errors
-    /// Rejects ungranted, stale or already approved drafts.
+    /// Rejects invalid credentials and stale or already approved drafts.
     pub async fn discard_rule_draft(
         &self,
         token: &str,
         expected: &RuleDraftRef,
     ) -> Result<(), RuleError> {
-        let actor = self.rule_manager(token)?;
+        self.workbench_actor(token)?;
         let mut tx = self.pool.begin().await?;
         lock_revision(&mut tx, &format!("specification:draft:{}", expected.id)).await?;
-        let saved = draft(&mut *tx, expected.id, &actor.principal).await?;
+        let saved = draft(&mut *tx, expected.id).await?;
         if saved.reference() != *expected || saved.approval_id.is_some() {
             return Err(RuleError::Conflict);
         }
@@ -389,21 +382,13 @@ impl Journal {
     /// Revoke an exact public approval through the existing Core operation.
     ///
     /// # Errors
-    /// Denies ungranted management, previously ended and unknown approvals.
+    /// Rejects invalid credentials and previously ended or unknown approvals.
     pub async fn revoke_public_rule(&self, token: &str, rule: &RuleRef) -> Result<(), RuleError> {
-        let actor = self.rule_manager(token)?;
+        let actor = self.workbench_actor(token)?;
         let mut tx = self.pool.begin().await?;
         super::administration::revoke(&mut tx, &actor, rule).await?;
         tx.commit().await?;
         Ok(())
-    }
-
-    fn rule_manager(&self, token: &str) -> Result<CheckActor, RuleError> {
-        let actor = self.check_actor(token).map_err(|_| RuleError::Forbidden)?;
-        if !actor.can_manage_rules() {
-            return Err(RuleError::Forbidden);
-        }
-        Ok(actor)
     }
 }
 
@@ -416,20 +401,16 @@ async fn lock_revision(tx: &mut PgConnection, key: &str) -> Result<(), RuleError
     Ok(())
 }
 
-async fn draft<'e>(
-    executor: impl sqlx::PgExecutor<'e>,
-    id: Uuid,
-    editor: &str,
-) -> Result<SavedDraft, RuleError> {
+/// Resolve the newest revision of a public rule draft in this Journal.
+async fn draft<'e>(executor: impl sqlx::PgExecutor<'e>, id: Uuid) -> Result<SavedDraft, RuleError> {
     sqlx::query_as(
         "SELECT d.*, prior.revision AS replaces_revision, approved.revision AS approval_revision
          FROM rule_drafts d
          LEFT JOIN rule_bindings prior ON prior.rule_id = d.replaces_rule_id
          LEFT JOIN rule_bindings approved ON approved.rule_id = d.approval_id
-         WHERE d.draft_id = $1 AND d.editor = $2 ORDER BY d.revision DESC LIMIT 1",
+         WHERE d.draft_id = $1 ORDER BY d.revision DESC LIMIT 1",
     )
     .bind(id)
-    .bind(editor)
     .fetch_optional(executor)
     .await?
     .ok_or(RuleError::NotFound)

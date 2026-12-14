@@ -1,4 +1,4 @@
-//! Same-origin rule management routes. Core validates roles and immutable revisions.
+//! Local rule management routes with operator authentication and exact revisions.
 
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::HeaderMap;
@@ -11,7 +11,7 @@ use memscope_protocol::{
 };
 use uuid::Uuid;
 
-use super::checks::{CheckError, check_credential, token};
+use super::checks::{CheckError, workbench_token};
 use super::session::BrowserAccess;
 
 /// A bounded JSON envelope allows up to six bytes per escaped source byte.
@@ -43,10 +43,8 @@ async fn management(
     State(state): State<Specifications>,
     headers: HeaderMap,
 ) -> Result<Json<RuleManagement>, CheckError> {
-    let credential = check_credential(&state.access, &headers, false)?;
-    Ok(Json(
-        state.journal.rule_management(token(&credential)).await?,
-    ))
+    let token = workbench_token(&state.access, &headers, false)?;
+    Ok(Json(state.journal.rule_management(token).await?))
 }
 
 async fn read_draft(
@@ -54,10 +52,8 @@ async fn read_draft(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
 ) -> Result<Json<RuleDraft>, CheckError> {
-    let credential = check_credential(&state.access, &headers, false)?;
-    Ok(Json(
-        state.journal.rule_draft(token(&credential), id).await?,
-    ))
+    let token = workbench_token(&state.access, &headers, false)?;
+    Ok(Json(state.journal.rule_draft(token, id).await?))
 }
 
 async fn managed_rule(
@@ -65,11 +61,11 @@ async fn managed_rule(
     Path((id, revision)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Json<ManagedRule>, CheckError> {
-    let credential = check_credential(&state.access, &headers, false)?;
+    let token = workbench_token(&state.access, &headers, false)?;
     Ok(Json(
         state
             .journal
-            .managed_rule(token(&credential), &RuleRef { id, revision })
+            .managed_rule(token, &RuleRef { id, revision })
             .await?,
     ))
 }
@@ -79,12 +75,10 @@ async fn check_source(
     headers: HeaderMap,
     Json(document): Json<SourceDocument>,
 ) -> Result<Json<SourceAnalysis>, CheckError> {
-    let credential = check_credential(&state.access, &headers, true)?;
-    Ok(Json(state.journal.analyze_rule_source(
-        token(&credential),
-        &document,
-        false,
-    )?))
+    let token = workbench_token(&state.access, &headers, true)?;
+    Ok(Json(
+        state.journal.analyze_rule_source(token, &document, false)?,
+    ))
 }
 
 async fn format_source(
@@ -92,12 +86,10 @@ async fn format_source(
     headers: HeaderMap,
     Json(document): Json<SourceDocument>,
 ) -> Result<Json<SourceAnalysis>, CheckError> {
-    let credential = check_credential(&state.access, &headers, true)?;
-    Ok(Json(state.journal.analyze_rule_source(
-        token(&credential),
-        &document,
-        true,
-    )?))
+    let token = workbench_token(&state.access, &headers, true)?;
+    Ok(Json(
+        state.journal.analyze_rule_source(token, &document, true)?,
+    ))
 }
 
 async fn save_draft(
@@ -105,13 +97,8 @@ async fn save_draft(
     headers: HeaderMap,
     Json(request): Json<SaveRuleDraft>,
 ) -> Result<Json<RuleDraft>, CheckError> {
-    let credential = check_credential(&state.access, &headers, true)?;
-    Ok(Json(
-        state
-            .journal
-            .save_rule_draft(token(&credential), request)
-            .await?,
-    ))
+    let token = workbench_token(&state.access, &headers, true)?;
+    Ok(Json(state.journal.save_rule_draft(token, request).await?))
 }
 
 async fn approve(
@@ -119,11 +106,8 @@ async fn approve(
     headers: HeaderMap,
     Json(request): Json<ApproveRuleDraft>,
 ) -> Result<Json<RuleRef>, CheckError> {
-    let credential = check_credential(&state.access, &headers, true)?;
-    let approval = state
-        .journal
-        .approve_rule_draft(token(&credential), request)
-        .await?;
+    let token = workbench_token(&state.access, &headers, true)?;
+    let approval = state.journal.approve_rule_draft(token, request).await?;
     state.access.updates.notify();
     Ok(Json(approval))
 }
@@ -133,11 +117,8 @@ async fn discard_draft(
     headers: HeaderMap,
     Json(draft): Json<RuleDraftRef>,
 ) -> Result<Json<RuleDraftRef>, CheckError> {
-    let credential = check_credential(&state.access, &headers, true)?;
-    state
-        .journal
-        .discard_rule_draft(token(&credential), &draft)
-        .await?;
+    let token = workbench_token(&state.access, &headers, true)?;
+    state.journal.discard_rule_draft(token, &draft).await?;
     Ok(Json(draft))
 }
 
@@ -146,11 +127,8 @@ async fn revoke(
     headers: HeaderMap,
     Json(rule): Json<RuleRef>,
 ) -> Result<Json<RuleRef>, CheckError> {
-    let credential = check_credential(&state.access, &headers, true)?;
-    state
-        .journal
-        .revoke_public_rule(token(&credential), &rule)
-        .await?;
+    let token = workbench_token(&state.access, &headers, true)?;
+    state.journal.revoke_public_rule(token, &rule).await?;
     state.access.updates.notify();
     Ok(Json(rule))
 }

@@ -137,7 +137,7 @@ pub struct RunCheck {
     pub expected_input: Option<RuleInputRef>,
     /// Client-generated submission identity, retained when retrying.
     pub request_id: Uuid,
-    /// Only a reference approver may provide or reuse this data.
+    /// The operator explicitly approves this data for the selected observation.
     pub reference: Option<ReferenceInput>,
     /// Explicit confirmation that the reference applies to this subject.
     #[serde(default)]
@@ -222,7 +222,7 @@ pub struct CheckRule {
     pub parameter: Option<String>,
 }
 
-/// Read-only status and permissions for an actual Run check subject.
+/// Read-only preparation for checking an actual subject.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CheckPreparation {
@@ -234,10 +234,8 @@ pub struct CheckPreparation {
     pub current: Option<BoundReference>,
     /// Same-rule approved references that this caller can explicitly reuse.
     pub reusable: Vec<ApprovedReference>,
-    /// Whether this identity can submit a check.
+    /// Whether the binding accepts a check for this subject.
     pub can_run: bool,
-    /// Whether this identity can approve reference material.
-    pub can_approve: bool,
     /// Whether the approved rule accepts a personal statement.
     pub attestation_allowed: bool,
     /// Whether the approved obligation permits explicitly empty reference data.

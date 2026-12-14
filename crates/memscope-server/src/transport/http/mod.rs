@@ -27,13 +27,13 @@ use session::{BrowserAccess, Updates};
 /// credentials to Core.
 ///
 /// # Errors
-/// Rejects a read credential that is not representable in a browser auth header.
+/// Rejects an operator credential that cannot be represented in an HTTP header.
 pub(super) fn router(
     journal: Journal,
     address: SocketAddr,
-    read_token: &str,
+    operator_token: &str,
 ) -> Result<(Router, Updates), header::InvalidHeaderValue> {
-    let access = BrowserAccess::new(address, read_token)?;
+    let access = BrowserAccess::new(address, operator_token)?;
     let updates = access.updates.clone();
     let router = Router::new()
         .route("/health", get(health))

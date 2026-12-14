@@ -121,7 +121,7 @@ For Mem0, wait for both Qdrant and SQLite to reach the same verified quiescent b
 
 Run `./scripts/check journal` to compare an exact historical lookup over HTTP and MCP. The suite stores two versions of the same native memory in a disposable Journal. It checks that both transports return the earlier version and its original capture event, then compares observations and versions before and after the MCP calls.
 
-The local server uses the official Rust MCP SDK for Streamable HTTP. It verifies the Journal read credential for discovery and tool calls, checks the request origin when present, and limits request size. The tool resolves evidence through the same Core method as the HTTP exact-version endpoint. Demo credentials are scoped to the single local Journal. [MCP Rust SDK](https://github.com/modelcontextprotocol/rust-sdk)
+The local server uses the official Rust MCP SDK for Streamable HTTP. It verifies the Workbench credential for trusted local discovery and tool calls, checks the request origin when present, and limits request size. The tool resolves evidence through the same Core method as the HTTP exact-version endpoint. Demo credentials are scoped to the single local Journal. [MCP Rust SDK](https://github.com/modelcontextprotocol/rust-sdk)
 
 The replay launcher creates a distinct Journal database for each run and registers its Backend Adapter and Execution Hook separately. The Workspace Inspector displays captured structured output. Policy evaluation belongs to independently approved MemSpec checks. [Source registration](journal-contract.md#register-capture-sources) · [Independent check design](architecture.md#diagnose-with-independent-evidence)
 

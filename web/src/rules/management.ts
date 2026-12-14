@@ -1,16 +1,12 @@
-import { skipToken, useQuery } from "@tanstack/react-query";
-import { useCanManageRules } from "../app/session-context";
+import { useQuery } from "@tanstack/react-query";
 import { readJournal } from "../journal/client";
 import { ruleManagement } from "../journal/specifications";
 
-/** Only authorized managers can fetch draft summaries and real source choices. */
+/** Read the open drafts and registered binding sources for this Workbench. */
 export function useRuleManagement() {
-  const allowed = useCanManageRules();
   return useQuery({
     queryKey: ["rule-management"],
-    queryFn: allowed
-      ? ({ signal }) =>
-          readJournal("specifications/management", ruleManagement, signal)
-      : skipToken,
+    queryFn: ({ signal }) =>
+      readJournal("specifications/management", ruleManagement, signal),
   });
 }

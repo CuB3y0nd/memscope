@@ -8,7 +8,7 @@ export const draftReference = z.strictObject({
   revision: z.string().regex(/^[1-9][0-9]*$/),
 });
 
-/** Registered capture role as validated by the rule manager. */
+/** Registered capture source eligible for a rule binding. */
 const sourceKind = z.enum(["backend", "execution"]);
 
 /** The same binding choices are used for reviewing and editing public rules. */

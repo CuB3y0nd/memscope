@@ -59,7 +59,6 @@ export async function readJournal<T>(
 const session = z.object({
   id: z.string(),
   csrf_token: z.string(),
-  can_manage_rules: z.boolean(),
 });
 
 /** Session metadata kept only in memory. The actual cookie is HttpOnly. */

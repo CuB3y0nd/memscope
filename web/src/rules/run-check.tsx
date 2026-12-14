@@ -466,7 +466,7 @@ function CheckActions({
         <section className="detail-stack">
           <h3 className="font-semibold">Approved reference</h3>
           <ReferenceSummary reference={preparation.current.reference} />
-          {preparation.can_approve && !replace && (
+          {preparation.can_run && !replace && (
             <button
               type="button"
               className="button quiet self-start"
@@ -481,7 +481,7 @@ function CheckActions({
         </section>
       )}
       {hasParameter &&
-        preparation.can_approve &&
+        preparation.can_run &&
         (!preparation.current || replace || editing) && (
           <ReferenceForm
             preparation={preparation}
@@ -504,7 +504,7 @@ function CheckActions({
             : "Run check"}
         </button>
       ) : (
-        <p className="text-muted">An investigator can run this check.</p>
+        <p className="text-muted">This rule approval has been replaced.</p>
       )}
     </>
   );

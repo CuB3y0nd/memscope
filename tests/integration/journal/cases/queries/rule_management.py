@@ -1,12 +1,12 @@
 """Verify independent rule editing, exact approval, and historical check retention."""
 
-import os
 from time import monotonic, sleep
 from uuid import uuid4
 
 from transport.http import (
     EXECUTION_SOURCE,
     EXECUTION_TOKEN,
+    INGEST_TOKEN,
     READ_TOKEN,
     SOURCE_ID,
     WireObject,
@@ -14,8 +14,6 @@ from transport.http import (
     submit,
 )
 
-MANAGER = os.environ["MEMSCOPE_TEST_RULE_MANAGER"]
-REVIEWER = os.environ["MEMSCOPE_TEST_APPROVER"]
 RULE = """criterion unrelated = "This belongs to another rule.";
 
 rule completes {
@@ -80,53 +78,56 @@ def record_failure() -> WireObject:
 
 
 def verify_drafts() -> WireObject:
-    """Prove invalid source can be saved without granting authority to activate it."""
+    """Verify the operator can save invalid source while approval still requires valid code."""
     invalid = save_request(source='criterion x = "😀";\r\n?')
-    for token in (READ_TOKEN, REVIEWER):
+    for token in (INGEST_TOKEN, EXECUTION_TOKEN):
         request("specifications/drafts", 403, token=token, body=invalid)
         request("specifications/management", 403, token=token)
-    stored = request("specifications/drafts", token=MANAGER, body=invalid)
+    stored = request("specifications/drafts", token=READ_TOKEN, body=invalid)
     assert stored["source"] == invalid["source"]
     problem = stored["analysis"]["diagnostic"]
     assert problem["start"] == invalid["source"].encode().index(b"?")
     assert problem["line"] == 2
     assert no_approval(stored)
     assert (
-        request("specifications/drafts", token=MANAGER, body=invalid) == stored
+        request("specifications/drafts", token=READ_TOKEN, body=invalid)
+        == stored
     )
     request(
         "specifications/drafts",
         409,
-        token=MANAGER,
+        token=READ_TOKEN,
         body={**invalid, "title": "Changed"},
     )
     request(
-        f"specifications/drafts/{stored['draft']['id']}", 403, token=REVIEWER
+        f"specifications/drafts/{stored['draft']['id']}",
+        403,
+        token=EXECUTION_TOKEN,
     )
     request(
         "specifications/approve",
         409,
-        token=MANAGER,
+        token=READ_TOKEN,
         body={**approval(stored), "binding_digest": "0" * 64},
     )
-    info = request("specifications/management", token=MANAGER)
+    info = request("specifications/management", token=READ_TOKEN)
     assert stored["draft"] in [row["draft"] for row in info["drafts"]]
     document = {"version": 7, "source": RULE + " " * 70_000}
-    checked = request("specifications/check", token=MANAGER, body=document)
+    checked = request("specifications/check", token=READ_TOKEN, body=document)
     assert checked["version"] == 7 and checked["diagnostic"] is None
     wrong_source = save_request(expected=stored["draft"], mode="selected")
     wrong_source["binding"]["source_id"] = SOURCE_ID
-    request("specifications/drafts", 400, token=MANAGER, body=wrong_source)
+    request("specifications/drafts", 400, token=READ_TOKEN, body=wrong_source)
     reviewed: WireObject = request(
         "specifications/drafts",
-        token=MANAGER,
+        token=READ_TOKEN,
         body=save_request(expected=stored["draft"], mode="selected"),
     )
     assert reviewed["draft"]["revision"] == "2"
     request(
         "specifications/drafts",
         409,
-        token=MANAGER,
+        token=READ_TOKEN,
         body=save_request(expected=stored["draft"], mode="selected"),
     )
     assert no_approval(reviewed)
@@ -145,32 +146,35 @@ def main() -> None:
     """Replace one binding at the correct commit boundary and keep old evidence."""
     reviewed = verify_drafts()
     request(
-        "specifications/approve", 403, token=REVIEWER, body=approval(reviewed)
+        "specifications/approve",
+        403,
+        token=EXECUTION_TOKEN,
+        body=approval(reviewed),
     )
     request(
         "specifications/approve",
         409,
-        token=MANAGER,
+        token=READ_TOKEN,
         body={**approval(reviewed), "source_digest": "0" * 64},
     )
     selected = request(
-        "specifications/approve", token=MANAGER, body=approval(reviewed)
+        "specifications/approve", token=READ_TOKEN, body=approval(reviewed)
     )
     assert (
         request(
-            "specifications/approve", token=MANAGER, body=approval(reviewed)
+            "specifications/approve", token=READ_TOKEN, body=approval(reviewed)
         )
         == selected
     )
     old_path = f"specifications/{selected['id']}/{selected['revision']}"
-    managed = request(f"{old_path}/binding", token=MANAGER)
+    managed = request(f"{old_path}/binding", token=READ_TOKEN)
     assert managed["binding"]["mode"] == "selected"
     assert "unrelated" not in managed["source"]
     old_subject = record_failure()
     request(
         "checks",
         403,
-        token=MANAGER,
+        token=EXECUTION_TOKEN,
         body={
             "rule": selected,
             "subject": old_subject,
@@ -181,7 +185,7 @@ def main() -> None:
     old_check = request(
         "checks",
         202,
-        token=REVIEWER,
+        token=READ_TOKEN,
         body={
             "rule": selected,
             "subject": old_subject,
@@ -192,7 +196,7 @@ def main() -> None:
     proposals = [
         request(
             "specifications/drafts",
-            token=MANAGER,
+            token=READ_TOKEN,
             body=save_request(
                 source=managed["source"], replaces=selected, mode="continuous"
             ),
@@ -200,24 +204,27 @@ def main() -> None:
         for _ in range(2)
     ]
     continuous = request(
-        "specifications/approve", token=MANAGER, body=approval(proposals[0])
+        "specifications/approve", token=READ_TOKEN, body=approval(proposals[0])
     )
     request(
         "specifications/approve",
         409,
-        token=MANAGER,
+        token=READ_TOKEN,
         body=approval(proposals[1]),
     )
     discarded = proposals[1]["draft"]
     request(
-        "specifications/drafts/discard", 403, token=REVIEWER, body=discarded
+        "specifications/drafts/discard",
+        403,
+        token=EXECUTION_TOKEN,
+        body=discarded,
     )
-    request("specifications/drafts/discard", token=MANAGER, body=discarded)
-    request(f"specifications/drafts/{discarded['id']}", 404, token=MANAGER)
+    request("specifications/drafts/discard", token=READ_TOKEN, body=discarded)
+    request(f"specifications/drafts/{discarded['id']}", 404, token=READ_TOKEN)
     request(
         "specifications/approve",
         409,
-        token=MANAGER,
+        token=READ_TOKEN,
         body=approval(proposals[1]),
     )
     assert continuous["revision"] == "2"
@@ -231,6 +238,20 @@ def main() -> None:
         request(f"checks/{old_check['check_id']}", token=READ_TOKEN)["rule"]
         == selected
     )
+    old_selection = {"rule": selected, "subject": old_subject}
+    prepared = request("checks/prepare", token=READ_TOKEN, body=old_selection)
+    assert prepared["can_run"] is False
+    assert prepared["registration"]["check_id"] == old_check["check_id"]
+    request(
+        "checks",
+        409,
+        token=READ_TOKEN,
+        body={
+            **old_selection,
+            "expected_input": None,
+            "request_id": str(uuid4()),
+        },
+    )
     new_subject = record_failure()
     deadline = monotonic() + 6
     while True:
@@ -242,12 +263,14 @@ def main() -> None:
             break
         sleep(0.1)
     assert automatic == [new_subject]
-    request("specifications/revoke", 403, token=REVIEWER, body=continuous)
-    request("specifications/revoke", token=MANAGER, body=continuous)
-    request("specifications/revoke", token=MANAGER, body=continuous)
+    request(
+        "specifications/revoke", 403, token=EXECUTION_TOKEN, body=continuous
+    )
+    request("specifications/revoke", token=READ_TOKEN, body=continuous)
+    request("specifications/revoke", token=READ_TOKEN, body=continuous)
     assert not request("specifications", token=READ_TOKEN)
     print(
-        "Rule management passed: explicit grants, draft recovery, approval and exact mode boundary."
+        "Rule management passed: operator authorization, draft recovery, approval and exact mode boundary."
     )
 
 

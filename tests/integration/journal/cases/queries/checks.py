@@ -18,9 +18,6 @@ from transport.http import (
     submit,
 )
 
-APPROVER = os.environ["MEMSCOPE_TEST_APPROVER"]
-INVESTIGATOR = os.environ["MEMSCOPE_TEST_INVESTIGATOR"]
-
 
 def identity() -> str:
     """Generate a new distinct request, event, or task identity."""
@@ -88,14 +85,12 @@ def check_termination(rule: WireObject) -> None:
             prepared["registration"] is None
             and prepared["rule"]["parameter"] is None
         )
-        assert prepared["can_run"] is False
-        request("checks", 403, body=body, token=READ_TOKEN)
-        registered = request("checks", 202, body=body, token=INVESTIGATOR)
+        assert prepared["can_run"]
+        request("checks", 403, body=body, token=EXECUTION_TOKEN)
+        registered = request("checks", 202, body=body, token=READ_TOKEN)
         checked = read_result(registered)
         assert checked["outcome"] == expectation and checked["subject"] == event
-        assert registered == request(
-            "checks", 202, body=body, token=INVESTIGATOR
-        )
+        assert registered == request("checks", 202, body=body, token=READ_TOKEN)
         request(f"checks/{checked['check_id']}", 401, token=EXECUTION_TOKEN)
         inbox = request("findings", token=READ_TOKEN)
         if expectation == "satisfied":
@@ -122,30 +117,30 @@ def check_reference(rule: WireObject) -> None:
     """An approval is explicit, atomic, deduplicated and corrected by revision."""
     event = task(output="Located in Everton.")
     key = {"rule": rule, "subject": event}
-    first = request("checks/prepare", body=key, token=APPROVER)
+    first = request("checks/prepare", body=key, token=READ_TOKEN)
     assert first["registration"] is None and first["current"] is None
-    assert first["can_approve"] and first["rule"]["parameter"] == "reference"
+    assert first["can_run"] and first["rule"]["parameter"] == "reference"
     proposed = {
         "kind": "New",
         "texts": ["Everton.\nUse the current location.", "Everton."],
         "source": {"kind": "Attestation"},
     }
     body = run_body(rule, event, reference=proposed)
-    request("checks", 403, body=body, token=INVESTIGATOR)
-    request("checks", 400, body=body, token=APPROVER)
-    assert request("checks/prepare", body=key, token=APPROVER) == first
+    request("checks", 403, body=body, token=EXECUTION_TOKEN)
+    request("checks", 400, body=body, token=READ_TOKEN)
+    assert request("checks/prepare", body=key, token=READ_TOKEN) == first
     body["confirm_applicability"] = True
-    reg = request("checks", 202, body=body, token=APPROVER)
+    reg = request("checks", 202, body=body, token=READ_TOKEN)
     assert reg["status"] == "pending" and reg["check_id"] is None
-    assert request("checks", 202, body=body, token=APPROVER) == reg
+    assert request("checks", 202, body=body, token=READ_TOKEN) == reg
     request(
         "checks",
         409,
         body={**body, "reference": {**proposed, "texts": ["different"]}},
-        token=APPROVER,
+        token=READ_TOKEN,
     )
     assert (
-        request("checks/prepare", body=key, token=INVESTIGATOR)["current"][
+        request("checks/prepare", body=key, token=READ_TOKEN)["current"][
             "reference"
         ]["texts"]
         == proposed["texts"]
@@ -173,11 +168,11 @@ def check_reference(rule: WireObject) -> None:
         reference={**proposed, "texts": ["A corrected fact."]},
         confirm_applicability=True,
     )
-    request("checks", 409, body=edited, token=APPROVER)
+    request("checks", 409, body=edited, token=READ_TOKEN)
     edited["expected_input"] = reg["input"]
-    request("checks", 400, body=edited, token=APPROVER)
+    request("checks", 400, body=edited, token=READ_TOKEN)
     edited["replace_existing"] = True
-    replaced = request("checks", 202, body=edited, token=APPROVER)
+    replaced = request("checks", 202, body=edited, token=READ_TOKEN)
     assert replaced["id"] == reg["id"] and replaced["input"]["revision"] == "2"
     assert request(f"checks/{result['check_id']}", token=READ_TOKEN) == result
     pending = spec("pending", "--job-id", replaced["job_id"])
@@ -207,7 +202,7 @@ def check_reference(rule: WireObject) -> None:
         "expected_input": replaced["input"],
     }
     newer["reference"] = {**proposed, "texts": ["Everton."]}
-    queued = request("checks", 202, body=newer, token=APPROVER)
+    queued = request("checks", 202, body=newer, token=READ_TOKEN)
     assert queued["status"] == "pending"
     assert request("findings", token=READ_TOKEN)["findings"] == inbox[1:]
     pending = spec("pending", "--job-id", queued["job_id"])
@@ -235,7 +230,7 @@ def check_reference(rule: WireObject) -> None:
 
     missing = task(output={"answer": "Structured value"})
     unknown = request(
-        "checks", 202, body=run_body(rule, missing), token=INVESTIGATOR
+        "checks", 202, body=run_body(rule, missing), token=READ_TOKEN
     )
     assert read_result(unknown)["outcome"] == "inconclusive"
     assert read_result(unknown)["input"] is None
@@ -266,16 +261,16 @@ def check_import(rule: WireObject) -> None:
         },
         "request_id": identity(),
     }
-    request("specifications/inputs", 403, body=payload, token=INVESTIGATOR)
-    data = request("specifications/inputs", 202, body=payload, token=APPROVER)
+    request("specifications/inputs", 403, body=payload, token=EXECUTION_TOKEN)
+    data = request("specifications/inputs", 202, body=payload, token=READ_TOKEN)
     assert (
-        request("specifications/inputs", 202, body=payload, token=APPROVER)
+        request("specifications/inputs", 202, body=payload, token=READ_TOKEN)
         == data
     )
     prepared = request(
         "checks/prepare",
         body={"rule": rule, "subject": event},
-        token=INVESTIGATOR,
+        token=READ_TOKEN,
     )
     assert prepared["registration"] is None
     assert prepared["current"]["input"] == data["input"]
@@ -419,7 +414,7 @@ def check_planned_task(rule: WireObject) -> None:
 
     session = identity()
     prepared = preparation(session)
-    request("specifications/inputs", 403, body=prepared, token=APPROVER)
+    request("specifications/inputs", 403, body=prepared, token=READ_TOKEN)
     approved = spec_json("import-reference", prepared)
     assert approved == spec_json("import-reference", prepared)
     assert approved["input"] is None
@@ -440,7 +435,7 @@ def check_planned_task(rule: WireObject) -> None:
         "checks/prepare",
         404,
         body={"rule": rule, "subject": actual},
-        token=APPROVER,
+        token=READ_TOKEN,
     )
     pending = spec("pending", "--job-id", receipt["job_id"])
     assert pending["subject"] == actual and pending["data"] == approved["data"]
@@ -615,7 +610,7 @@ rule task_behavior(reference: Collection<String>) {
         "checks/prepare",
         404,
         body={"rule": hidden, "subject": subject},
-        token=APPROVER,
+        token=READ_TOKEN,
     )
     hidden_result = spec_json("run", run_body(hidden, subject))
     request(f"checks/{hidden_result['check_id']}", 404, token=READ_TOKEN)

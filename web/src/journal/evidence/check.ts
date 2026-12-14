@@ -91,7 +91,6 @@ export const checkPreparation = z.strictObject({
     .nullable(),
   reusable: z.array(approvedReference),
   can_run: z.boolean(),
-  can_approve: z.boolean(),
   attestation_allowed: z.boolean(),
   empty_reference_allowed: z.boolean(),
   gaps: z.array(z.string()),

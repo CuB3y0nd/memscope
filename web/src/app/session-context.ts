@@ -13,8 +13,3 @@ export const SessionContext = createContext<
 export function useCsrf(): string | undefined {
   return useContext(SessionContext)?.csrf_token;
 }
-
-/** Whether the deployed identity has the separate rule management grant. */
-export function useCanManageRules(): boolean {
-  return useContext(SessionContext)?.can_manage_rules === true;
-}

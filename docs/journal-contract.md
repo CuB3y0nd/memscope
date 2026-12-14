@@ -14,13 +14,13 @@ The release also requires exact content and evidence references within their own
 
 ## Prepare and run a check
 
-The local check routes authenticate the current Workbench session or an explicitly scoped bearer. Browser POSTs require the same Origin and session CSRF token. The deployment can start `memscope serve --check-access FILE` with one Journal-only JSON file containing optional `investigator` and `approver` objects. Each object contains a distinct `principal` and `token`. Keep these secrets apart from the read and ingest credentials. Use one appropriate credential to open a browser session.
+One local Workbench operator can manage public rules, run checks, and explicitly approve suitable independent reference material. These routes accept the active Workbench session or its `MEMSCOPE_READ_TOKEN` as a bearer for trusted local clients. Browser POSTs require the matching Origin and session CSRF token. Core checks the exact rule revision, observation, and authorized evidence on each request.
 
 | Operation | Contract |
 | --- | --- |
 | `GET /v1/specifications` | List visible, active approved rules and their registered source, event type and parameter. |
-| `POST /v1/checks/prepare` | Send `rule` and `subject`. Read the current applicable reference, permissions, coverage and registered status. The operation is read-only. |
-| `POST /v1/checks` | Send `rule`, `subject`, `expected_input` and `request_id`. An approver can add `reference`, `confirm_applicability: true`, and explicit `replace_existing: true` for a correction. Core derives the cut and registers work atomically. |
+| `POST /v1/checks/prepare` | Send `rule` and `subject`. Read the current applicable reference, binding availability, coverage and registered status. The operation is read-only. |
+| `POST /v1/checks` | Send `rule`, `subject`, `expected_input` and `request_id`. To approve input for the check, add `reference` and `confirm_applicability: true`. Add `replace_existing: true` to correct an existing reference. Core derives the cut and registers work atomically. |
 | `POST /v1/specifications/inputs` | Freeze the declared text array under an independently approved source and actual scope. Describe a planned slot or an explicit known-subject binding. The owner entry point accepts Benchmark provenance for held evaluation. A private benchmark task plan can include `task_input` in its Planned placement. |
 | `GET /v1/checks/{check_id}` | Read one immutable, authorized result. The response fixes the approved rule, original event, bound input revision, committed position, requirements, evidence gaps and outcome. Pending or hidden results appear unavailable. The same result is available through authorized MCP inspection. |
 
@@ -39,7 +39,7 @@ Each local Journal database serves one Target and one execution environment. Sta
 | Backend Adapter | Confirmed native mutations, retrieval, extraction operations, and backend capture gaps. The deployment can also register a qualified profile and an independently verified writer scope. |
 | Execution Hook | Task entry and terminal outcome, individual model requests and responses, tool operations, and execution capture gaps. A separately registered authority can provide task authentication evidence. |
 
-Set `MEMSCOPE_READ_TOKEN` separately on the Journal for investigation. Keep storage credentials, read access, and native write authority outside the SDK connection file. The SDK file carries credential references, and the deployment injects the underlying secrets out of band.
+Set `MEMSCOPE_READ_TOKEN` on the Journal for the trusted local Workbench operator. Keep it, the storage credentials, and native write authority outside the SDK and Analyst environments. The SDK file carries ingest credential references, and the deployment injects the underlying secrets out of band.
 
 ### Choose deployment settings
 
@@ -53,31 +53,31 @@ The benchmark launcher provisions the temporary database and credentials and use
 
 [Reference replay instructions](../examples/reference-agent/README.md#run-a-case)
 
-Use distinct source identities of 1 to 128 ASCII letters, digits, hyphens, or underscores. Supply distinct bearer credentials with at least 24 printable non-space ASCII characters. Core assigns the reporting source from the ingest credential and rejects a batch if any event falls outside that grant. In the preview, the local read credential covers both sources in its database. Release queries require the Project, Target, execution and referenced content authorization checks described in the architecture. [MVP roadmap](roadmap.md)
+Use distinct source identities of 1 to 128 ASCII letters, digits, hyphens, or underscores. Supply distinct bearer credentials with at least 24 printable non-space ASCII characters. Core assigns the reporting source from the ingest credential and rejects a batch if any event falls outside that grant. In the preview, the local operator can investigate evidence from both sources in the Journal. Release queries require the Project, Target, execution and referenced content authorization checks described in the architecture. [MVP roadmap](roadmap.md)
 
 The reference deployment supplies the Mem0 profile automatically. The reference adapter matches it to the installed release and materialized storage and provider configuration without calling Mem0. It reports the matched observation boundaries in the local trace. `GET /v1/settings` shows the authorized deployment registration and omits credentials. They describe the approved configuration. Use recorded events and resolved references to establish the evidence available for a particular task. A profile describes observation of existing calls. Side-effect-free native reads, active execution, and repair require their own qualification. [Source grants](../crates/memscope-core/src/journal/sources.rs) · [Capability model](architecture.md#capture-evidence-during-existing-target-operations)
 
 ### Open the local Workspace
 
-The browser submits the Journal read token to `POST /v1/session` on the server's own origin. The response sets a host-only, HttpOnly, SameSite=Strict cookie at `/v1`. JavaScript keeps an opaque cache identifier and the CSRF token in memory. `GET /v1/session` restores those values on refresh. One session lasts up to 12 hours and restarting the process expires its sessions. `DELETE /v1/session` requires the matching Origin and `X-CSRF-Token`. The cookie grants the preview observation reads. Ingest and MCP continue to require their own bearer credentials. This serving profile binds to local HTTP. A TLS deployment with Secure cookies requires separate configuration and acceptance.
+The browser submits the Workbench token to `POST /v1/session` on the server's own origin. The response sets a host-only, HttpOnly, SameSite=Strict cookie at `/v1`. JavaScript keeps an opaque cache identifier and the CSRF token in memory. `GET /v1/session` restores those values on refresh. One session lasts up to 12 hours and restarting the process expires its sessions. `DELETE /v1/session` requires the matching Origin and `X-CSRF-Token`. A valid session permits investigation, public rule management, and check submission. Ingest and MCP authenticate independently of browser sessions. This serving profile binds to local HTTP. A TLS deployment with Secure cookies requires separate configuration and acceptance.
 
 `GET /v1/settings` reports the workflows currently exposed by the server. Availability describes the deployment. Check the actual Journal evidence for the coverage of any source or run. `GET /v1/updates` opens an authorized browser event stream. A `changed` notice follows an accepted Journal append and may be coalesced with other notices. Reload the durable resources after a notice or reconnect. Revocation emits `session-ended` and ends the stream. No notice carries evidence, ordering, or a commitment receipt. [Workbench architecture](architecture.md#workbench)
 
 ### Manage public rules
 
-To enable editing, add a `rule_manager` entry to the file passed to `memscope serve --check-access`. Set its `principal` to a distinct deployment identity and generate a separate token of at least 24 printable non-space ASCII characters. Sign in to the Workbench with that token. The same configuration file can separately grant `investigator` and `approver` roles. The session's `can_manage_rules` reports the rule management grant. Core rechecks the actual role on every management request. Browser writes also require the matching Origin and CSRF header.
+Sign in with the Workbench token and open **Rules**. Choose **New rule** to start a draft or **Edit rule** to review a change to an active binding. Core verifies the operator credential on every management request.
 
 | Method and resource | Operation |
 | --- | --- |
-| `GET /v1/specifications/management` | Return the manager's open drafts and the registered sources from this Journal. |
+| `GET /v1/specifications/management` | Return open drafts and registered sources from this Journal. |
 | `POST /v1/specifications/check`, `POST /v1/specifications/format` | Analyze a `version` and exact UTF-8 `source` with the same compiler or formatter as the CLI. Return the version, SHA-256, compiler environment, and positioned diagnostics or formatted text. |
 | `GET /v1/specifications/drafts/{id}`, `POST /v1/specifications/drafts` | Read the latest saved document or append a draft using its expected revision and a request ID. Save invalid source as a draft. Supplying binding choices validates and freezes an exact proposal for review. |
-| `POST /v1/specifications/drafts/discard` | Close the manager's exact unapproved draft revision. |
+| `POST /v1/specifications/drafts/discard` | Close an exact unapproved draft revision. |
 | `GET /v1/specifications/{id}/{revision}/binding` | Read the public approval settings, selected declaration and referenced criteria as the basis for an edit. |
 | `POST /v1/specifications/approve` | Activate the reviewed draft only if the draft, source digest, binding digest, and expected current approval still match. A replacement closes the previous admission interval at the same committed boundary. |
 | `POST /v1/specifications/revoke` | Revoke the named current public approval and retain its historical evidence and results. |
 
-Drafts belong to their authenticated rule manager. Explicit approval creates a new immutable RuleRef. Editing only binding settings reuses the approved source artifact. Held bindings and independent reference values use their existing authorization paths. On an uncertain draft save, retry the original request ID with the same body. A stale proposal returns a conflict and requires review of the latest binding. Source checks and formatting operate on source bytes and the fixed type environment.
+Explicit approval creates a new immutable RuleRef. Editing only binding settings reuses the approved source artifact. Held evaluation is available through the database owner entry point. On an uncertain draft save, retry the original request ID with the same body. A stale proposal returns a conflict and requires review of the latest binding. Source checks and formatting operate on source bytes and the fixed type environment.
 
 ### Register a task authentication boundary
 
@@ -185,7 +185,7 @@ Use a fresh database with the current development schema. Retain any earlier Jou
 
 ## Journal API
 
-Every path in the table starts with `/v1`. Pass the read token as a bearer credential for queries and the reporting source's ingest token for the append request. The health request is public on the local listener.
+Every path in the table starts with `/v1`. Pass the Workbench token as a bearer credential for queries and the reporting source's ingest token for the append request. The health request is public on the local listener.
 
 | Operation | Arguments and result |
 | --- | --- |
@@ -263,7 +263,7 @@ Search compares Unicode case-folded literal text from the registered backend sou
 
 ### Local MCP reads
 
-Connect to `/mcp` with Streamable HTTP and the local Journal read credential. Each tool calls the same authorized Core evidence operation used by HTTP.
+From a trusted local client, connect to `/mcp` with Streamable HTTP and the Workbench token. Each tool calls the same authorized Core evidence operation used by HTTP. Analyst connects through its own scoped relay.
 
 | Tool input | Evidence returned |
 | --- | --- |

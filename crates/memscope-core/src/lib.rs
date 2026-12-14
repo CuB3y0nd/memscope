@@ -10,8 +10,7 @@ mod journal;
 mod memory;
 
 pub use checks::{
-    CheckAccess, CheckActor, CheckCredential, PendingCheck, RuleAdministration, RuleApproval,
-    RuleError, VerifiedCheck, VerifiedDecision,
+    PendingCheck, RuleAdministration, RuleApproval, RuleError, VerifiedCheck, VerifiedDecision,
 };
 pub use memscope_spec::MAX_SOURCE_BYTES as MAX_RULE_SOURCE_BYTES;
 
@@ -39,10 +38,8 @@ pub struct Journal {
     pool: PgPool,
     /// Registered grants for the Backend Adapter and Execution Hook.
     sources: Arc<CaptureSources>,
-    /// Credential required by the read interface.
+    /// Credential of the trusted local Workbench operator.
     read_token: String,
-    /// Independent local roles for check operations. Capture has separate grants.
-    check_access: CheckAccess,
     /// Per-instance key that authenticates continuation tokens.
     cursor_key: [u8; 32],
 }

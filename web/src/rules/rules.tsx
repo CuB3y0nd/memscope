@@ -1,5 +1,4 @@
 import { Link, useSearch } from "@tanstack/react-router";
-import { useCanManageRules } from "../app/session-context";
 import type { CheckRule } from "../journal/evidence/check";
 import { captureRole } from "../journal/settings";
 import { useSettings } from "../journal/use-settings";
@@ -21,7 +20,6 @@ const modes = { selected: "Selected", continuous: "Continuous" };
 /** Review an active approval and its exact specification on a dedicated page. */
 export function Rules() {
   const { rule } = useSearch({ from: "/rules" });
-  const canManage = useCanManageRules();
   const management = useRuleManagement();
   const approved = useApprovedRules();
   const bindings = approved.isSuccess ? approved.data : [];
@@ -37,11 +35,9 @@ export function Rules() {
     <main className="rules-page">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1>Rules</h1>
-        {canManage && (
-          <Link to="/rules/edit" search={{}} className="button primary">
-            New rule
-          </Link>
-        )}
+        <Link to="/rules/edit" search={{}} className="button primary">
+          New rule
+        </Link>
       </header>
       {management.isError && <ReadError error={management.error} />}
       {approved.isPending && <Loading>Loading approved rules…</Loading>}
@@ -113,22 +109,19 @@ export function Rules() {
 
 function RuleDetail({ binding }: { binding: CheckRule }) {
   const { deployment } = useSettings();
-  const canManage = useCanManageRules();
   const continuous = binding.mode === "continuous";
 
   return (
     <article className="surface" aria-labelledby="rule-title">
       <div className="section-head">
         <h2 id="rule-title">{ruleLabel(binding.name)}</h2>
-        {canManage && (
-          <Link
-            to="/rules/edit"
-            search={{ rule: binding.rule }}
-            className="button quiet"
-          >
-            Edit rule
-          </Link>
-        )}
+        <Link
+          to="/rules/edit"
+          search={{ rule: binding.rule }}
+          className="button quiet"
+        >
+          Edit rule
+        </Link>
       </div>
       <div className="section-body detail-stack">
         <section aria-labelledby="rule-binding">

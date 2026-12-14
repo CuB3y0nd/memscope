@@ -11,7 +11,7 @@ uv run --no-project --no-env-file python -m benchmarks.run \
   --manifest benchmarks/manifests/dev-halumem.json
 ```
 
-Open [Workspace](http://127.0.0.1:5700/workspace) and enter the Journal read token printed in the terminal. In **Evidence**, open a task result and follow **Open run** into the Inspector. Select a model request to inspect submitted memory and its observed source. The browser session survives refresh. Press Ctrl+C in the launcher terminal to stop the example.
+Open the Workspace and enter the Workbench token printed in the terminal. In **Evidence**, open a task result and follow **Open run** into the Inspector. Select a model request to inspect submitted memory and its observed source. The browser session survives refresh. Press Ctrl+C in the launcher terminal to stop the example. [Open Workspace](http://127.0.0.1:5700/workspace)
 
 ## Use the command line
 
@@ -29,4 +29,4 @@ Check that the server can read the Journal.
 curl --fail-with-body http://127.0.0.1:5700/v1/health
 ```
 
-To read a version, call `GET /v1/memory-versions/{version_id}` with the read token as a bearer credential. From an MCP client, connect to `http://127.0.0.1:5700/mcp` using Streamable HTTP and the same credential. Use `search_memories` to find a typed version reference, then open it with `inspect_evidence`. [Journal API fields](docs/journal-contract.md#journal-api)
+To read a version, call `GET /v1/memory-versions/{version_id}` with the Workbench token as a bearer credential. From a trusted local MCP client, connect to `http://127.0.0.1:5700/mcp` using Streamable HTTP and the same credential. Use `search_memories` to find a typed version reference, then open it with `inspect_evidence`. [Journal API fields](docs/journal-contract.md#journal-api)
