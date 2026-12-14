@@ -4,15 +4,20 @@ set -euo pipefail
 umask 077
 
 usage() {
-    printf 'Usage: %s [--snapshot | --extraction PREPARED_INPUT] [NEW_RESULTS_DIR]\n' "$0" >&2
+    printf 'Usage: %s [--snapshot | --retrieval-lifecycle | --extraction PREPARED_INPUT] [NEW_RESULTS_DIR]\n' "$0" >&2
     exit 2
 }
 
 extraction=()
 snapshot=false
+retrieval_lifecycle=false
 case ${1:-} in
     --snapshot)
         snapshot=true
+        shift
+        ;;
+    --retrieval-lifecycle)
+        retrieval_lifecycle=true
         shift
         ;;
     --extraction)
@@ -72,7 +77,7 @@ run_check() {
     fi
     env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
         MEM0_TELEMETRY=false MEM0_DIR="$scratch/mem0" PYTHONOPTIMIZE=0 \
-        PYTHONPATH="$root/tests/integration/backends/mem0:$root/examples/reference-agent:$root" \
+        PYTHONPATH="$root/tests/integration/backends/mem0:$root/tests/integration/journal:$root/examples/reference-agent:$root" \
         uv run --project examples/reference-agent --locked --no-env-file \
         "${deadline[@]}" python -m suite "$phase" --scratch "$scratch" --report "$results/$phase.json" \
         --qdrant-port "$qdrant_port" --ollama-url "${OLLAMA_URL:-http://127.0.0.1:11434}" "$@"
@@ -88,6 +93,11 @@ fi
 if [[ $snapshot == true ]]; then
     run_check snapshot --fixture-embeddings
     printf 'Native baseline restore evidence saved in %s/snapshot.json\n' "$results"
+    exit 0
+fi
+if [[ $retrieval_lifecycle == true ]]; then
+    run_check retrieval-lifecycle
+    printf 'Native retrieval lifecycle evidence saved in %s/retrieval-lifecycle.json\n' "$results"
     exit 0
 fi
 run_check capture
