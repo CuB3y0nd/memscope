@@ -137,6 +137,8 @@ An administrator submits one source file and selects a compiled declaration. Cor
 
 Core records the committed project Journal boundary atomically with approval, replacement, or revocation. Consumers use the binding's effective interval and durable progress even if projections lag. A late event enters by commit position and retains its actual business time. Enable a parameterized Continuous rule only after verifying a future independent input supply path for the approved scope. Supply outages leave registered gaps. Mode changes leave prior coverage intact and never backfill earlier events automatically. Existing Jobs retain their original `RuleRef` and require continued authority. Revocation stops new admissions and blocks work that has lost authorization. Neither mode waives required experiment or safety checks.
 
+The local Journal supports Continuous admission for approved, parameterless rules that run without semantic review. The owner passes `--mode continuous` to `memscope spec approve`. Setup shows the approved mode. The server checks matching observations in bounded batches after their Journal commit. It records results and advances progress in one transaction. It resumes from that position after a restart. Approvals that need independent input or semantic review still use Selected.
+
 One `RuleRef` and actual `EventRef` identify a logical check. Repeated selection, late evidence, and input corrections do not multiply the subject count. An unselected candidate has no outcome. `Pending` means work is registered and unfinished. If an expected event never arrives, report the missing subject in its verification slot. See [coverage in Setup](architecture.md#rules-in-setup).
 
 ## Independent input revisions

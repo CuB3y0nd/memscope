@@ -8,9 +8,9 @@ mod inspection;
 mod observation;
 
 pub use check::{
-    ApprovedReference, BoundReference, CheckOutcome, CheckPreparation, CheckRegistration,
-    CheckResult, CheckRule, CheckStatus, PrepareCheck, ReferenceInput, ReferenceProvenance,
-    ReferenceSource, RuleInputDataRef, RuleInputRef, RuleRef, RunCheck,
+    ApprovedReference, BoundReference, CheckMode, CheckOutcome, CheckPreparation,
+    CheckRegistration, CheckResult, CheckRule, CheckStatus, PrepareCheck, ReferenceInput,
+    ReferenceProvenance, ReferenceSource, RuleInputDataRef, RuleInputRef, RuleRef, RunCheck,
 };
 pub use check::{
     ImportReference, ImportSource, ImportedReference, LoaderSource, PlannedTaskInput,

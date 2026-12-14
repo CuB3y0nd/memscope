@@ -34,8 +34,9 @@ export function Rules() {
               <div>
                 <h3 className="font-semibold">{rule.name}</h3>
                 <p className="text-muted">
-                  {subjectLabels[rule.subject_kind]} · revision{" "}
-                  {rule.rule.revision}
+                  {subjectLabels[rule.subject_kind]} ·{" "}
+                  {rule.mode === "continuous" ? "Continuous" : "Selected"} ·
+                  revision {rule.rule.revision}
                 </p>
               </div>
               <RunCheckButton entry={{ rule }} />

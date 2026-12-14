@@ -4,9 +4,9 @@ use std::env;
 use std::error::Error;
 use std::path::PathBuf;
 
-use clap::Subcommand;
+use clap::{Subcommand, ValueEnum};
 use memscope_core::{RuleAdministration, RuleApproval};
-use memscope_protocol::{ReferenceSource, RuleRef};
+use memscope_protocol::{CheckMode, ReferenceSource, RuleRef};
 use serde::Deserialize;
 
 use crate::commands::input::read_json;
@@ -41,6 +41,9 @@ pub(in crate::commands) enum RuleAction {
         /// The approved scope genuinely requires the referenced facts.
         #[arg(long)]
         fact_supply: bool,
+        /// Select checks explicitly or admit matching new observations automatically.
+        #[arg(long, value_enum, default_value = "selected")]
+        mode: Mode,
     },
     /// Inspect the current authorized inputs for a Selected check.
     Prepare {
@@ -93,6 +96,24 @@ pub(in crate::commands) enum RuleAction {
     },
 }
 
+/// Command-line choice for the immutable approval mode.
+#[derive(Clone, ValueEnum)]
+pub(in crate::commands) enum Mode {
+    /// Run a check only after explicit selection or a frozen plan.
+    Selected,
+    /// Evaluate eligible matching events committed after approval.
+    Continuous,
+}
+
+impl From<Mode> for CheckMode {
+    fn from(mode: Mode) -> Self {
+        match mode {
+            Mode::Selected => Self::Selected,
+            Mode::Continuous => Self::Continuous,
+        }
+    }
+}
+
 /// Inputs kept on the owner side until the regular check selects a real subject.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -121,6 +142,7 @@ impl RuleAction {
                     allow_attestation,
                     allow_empty_reference,
                     fact_supply,
+                    mode,
                 } => {
                     if !has_source_extension(&file) || !std::fs::symlink_metadata(&file)?.is_file()
                     {
@@ -134,6 +156,7 @@ impl RuleAction {
                                 &source,
                                 &basis,
                                 RuleApproval {
+                                    mode: mode.into(),
                                     private,
                                     attestation_allowed: allow_attestation,
                                     empty_reference_allowed: allow_empty_reference,
