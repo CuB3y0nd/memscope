@@ -86,6 +86,38 @@ def verify_task(plan: dict[str, object]) -> BehaviorGoal:
             raise ValueError(
                 "The original question is ambiguous at the approved cutoff"
             )
+        if "regression" not in plan:
+            raise ValueError("Recovery requires a frozen normal task")
+        normal = record(plan["regression"])
+        normal_history, normal_session, normal_index = parse_selector(
+            text(normal["source_task"])
+        )
+        if (
+            normal_history != history_id
+            or normal_session != session
+            or normal_index == question
+            or not 0 <= normal_index < len(questions)
+        ):
+            raise ValueError(
+                "The normal task must use the same approved cutoff"
+            )
+        expected = questions[normal_index]
+        if (
+            normal["question"] != expected["question"]
+            or normal["question"] == plan["question"]
+            or normal["reference"]
+            != [
+                f"Task requirement: {expected['question']}",
+                expected["answer"],
+            ]
+        ):
+            raise ValueError(
+                "The normal task and reference differ from the published question"
+            )
+    elif plan.get("regression") is not None:
+        raise ValueError(
+            "The preservation plan already evaluates its normal task"
+        )
     return goal
 
 

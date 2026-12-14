@@ -111,7 +111,7 @@ pub struct SourceEnding {
     pub gaps: Vec<CaptureEndGap>,
 }
 
-/// Ending evidence for both sources of a local single-task attempt.
+/// Ending evidence for both sources of one local finite attempt.
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CaptureEnd {
     /// Immutable Journal cut at which both source reports were reconciled.
@@ -144,7 +144,7 @@ pub(super) async fn reconcile(
     connection: &mut PgConnection,
     admitted: &JournalAdmission,
     through: JournalPosition,
-    run_id: &str,
+    run_ids: &[String],
     completion: &AttemptCompletion,
 ) -> Result<CaptureEnd, ExperimentError> {
     let [backend, execution] = [&admitted.backend_source, &admitted.execution_source];
@@ -208,7 +208,7 @@ pub(super) async fn reconcile(
                     ending.gaps.push(CaptureEndGap::SequenceGap);
                 }
                 let (matches, incomplete_content) =
-                    evidence_limits(connection, admitted.through, through, run_id, claim).await?;
+                    evidence_limits(connection, admitted.through, through, run_ids, claim).await?;
                 if !matches {
                     ending.gaps.push(CaptureEndGap::StreamMismatch);
                 }
@@ -241,7 +241,7 @@ async fn evidence_limits(
     connection: &mut PgConnection,
     admitted: JournalPosition,
     through: JournalPosition,
-    run_id: &str,
+    run_ids: &[String],
     claim: CaptureCompletion<'_>,
 ) -> Result<(bool, bool), sqlx::Error> {
     sqlx::query_as(
@@ -251,14 +251,17 @@ async fn evidence_limits(
             WHERE source_id = $1 AND position > $4 AND position <= $5
               AND observation #>> '{payload,kind}' <> 'state_observed'
          )
-         SELECT EXISTS (
-             SELECT FROM events WHERE run_id = $6
-                 AND producer_id = $2 AND producer_epoch = $3
-                 AND producer_sequence IS NOT NULL
+         SELECT NOT EXISTS (
+             SELECT FROM unnest($6::text[]) required(run)
+             WHERE NOT EXISTS (
+                 SELECT FROM events WHERE run_id = required.run
+                     AND producer_id = $2 AND producer_epoch = $3
+                     AND producer_sequence IS NOT NULL
+             )
          ) AND NOT EXISTS (
              SELECT FROM events WHERE
                  producer_id IS DISTINCT FROM $2 OR producer_epoch IS DISTINCT FROM $3
-                 OR producer_sequence IS NULL OR (run_id IS NOT NULL AND run_id <> $6)
+                 OR producer_sequence IS NULL OR (run_id IS NOT NULL AND NOT (run_id = ANY($6)))
          ) AND NOT EXISTS (
              SELECT FROM journal_events WHERE source_id = $1 AND position <= $4
                  AND producer_id = $2 AND producer_epoch = $3
@@ -279,7 +282,7 @@ async fn evidence_limits(
     .bind(claim.producer_epoch)
     .bind(admitted.get())
     .bind(through.get())
-    .bind(run_id)
+    .bind(run_ids)
     .fetch_one(connection)
     .await
 }

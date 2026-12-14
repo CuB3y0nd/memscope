@@ -106,13 +106,15 @@ class _Gateway(UnixStreamServer):
         model: str,
         options: dict[str, int],
         embedding: EmbeddingGrant | None,
+        questions: tuple[str, ...],
     ) -> None:
         self.port = port
         self.model = model
         self.options = options
         self.usage: list[Usage] = []
         self.embedding = embedding
-        self.reserved: set[str] = set()
+        self.questions = questions
+        self.reserved: set[tuple[str, str]] = set()
         self._client: socket.socket | None = None
         self._provider: socket.socket | None = None
         self._lock = Lock()
@@ -154,13 +156,19 @@ class _Gateway(UnixStreamServer):
     ) -> None:
         """A discarded client connection does not expose its input in logs."""
 
-    def admit(self, path: str, request: object) -> bool:
+    def reservation(self, path: str, request: object) -> tuple[str, str] | None:
         """Allow only the original, tool-free direct answer wire request."""
         if path == EMBED:
-            return self.embedding is not None and request == {
-                "model": self.embedding.model,
-                "input": self.embedding.query,
-            }
+            if not isinstance(request, dict) or self.embedding is None:
+                return None
+            query = request.get("input")
+            if (
+                isinstance(query, str)
+                and query in (self.questions or (self.embedding.query,))
+                and request == {"model": self.embedding.model, "input": query}
+            ):
+                return (path, query)
+            return None
         if not isinstance(request, dict) or request.keys() != {
             "model",
             "messages",
@@ -169,10 +177,10 @@ class _Gateway(UnixStreamServer):
             "think",
             "options",
         }:
-            return False
+            return None
         messages = request["messages"]
         options = request["options"]
-        return (
+        valid = (
             request["model"] == self.model
             and request["tools"] == []
             and request["stream"] is False
@@ -195,11 +203,21 @@ class _Gateway(UnixStreamServer):
             )
         )
 
-    def forward(self, path: str, body: bytes) -> tuple[int, bytes]:
+        if not valid:
+            return None
+        question = request["messages"][-1]["content"]
+        if self.questions and question not in self.questions:
+            return None
+        return (path, question if self.questions else "")
+
+    def forward(
+        self, reservation: tuple[str, str], body: bytes
+    ) -> tuple[int, bytes]:
         """Reserve before forwarding and count failure and disconnects."""
-        if path in self.reserved:
+        path, _ = reservation
+        if reservation in self.reserved:
             return 429, b'{"error":"Model operation budget exhausted"}'
-        self.reserved.add(path)
+        self.reserved.add(reservation)
         request_id = uuid4().hex
         started = monotonic()
         provider_status = None
@@ -324,10 +342,11 @@ class _Request(BaseHTTPRequestHandler):
             self._reply(400, b'{"error":"Invalid JSON request"}')
             return
         server = cast(_Gateway, self.server)
-        if len(body) != length or not server.admit(self.path, request):
+        reservation = server.reservation(self.path, request)
+        if len(body) != length or reservation is None:
             self._reply(403, b'{"error":"Unregistered model request"}')
             return
-        self._reply(*server.forward(self.path, body))
+        self._reply(*server.forward(reservation, body))
 
 
 def _verify_model(port: int, model: str, digest: str) -> None:
@@ -359,6 +378,7 @@ def answer_gateway(
     options: dict[str, int],
     *,
     embedding: EmbeddingGrant | None = None,
+    questions: tuple[str, ...] = (),
 ) -> Iterator[ModelCapability]:
     """Bind one verified answer request to a disposable execution capability.
 
@@ -370,12 +390,27 @@ def answer_gateway(
     Signal interruption at the execution deadline. The context waits for
     usage accounting and socket removal on exit.
     """
+    if (
+        len(questions) > 2
+        or any(not question.strip() for question in questions)
+        or len(set(questions)) != len(questions)
+        or (
+            embedding is not None
+            and questions
+            and questions[0] != embedding.query
+        )
+    ):
+        raise ValueError(
+            "Expected distinct reserved questions for the restored workload"
+        )
     _verify_model(port, model, digest)
     if embedding is not None:
         _verify_model(port, embedding.model, embedding.digest)
     with TemporaryDirectory(prefix="memscope-model-") as scratch:
         address = Path(scratch) / "call.sock"
-        with _Gateway(address, port, model, options, embedding) as server:
+        with _Gateway(
+            address, port, model, options, embedding, questions
+        ) as server:
             # The private parent directory is host-only. Docker exposes only
             # this inode to the mapped non-root execution user.
             address.chmod(0o666)

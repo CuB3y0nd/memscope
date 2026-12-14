@@ -149,10 +149,21 @@ Set `behavior_goal` to `recovery` and use the exact publisher question from
 the approved workload. The launcher verifies the source task identity,
 wording, reference answer, and history cutoff against the approved input,
 source mapping, and publisher dataset before either arm starts.
-Both arms use the same task, model, and independent rule. A recovery pass
-requires an actual control answer that violates the behavior rule and an
-actual treatment answer that satisfies it. The same state and capture
-requirements apply to both goals.
+A recovery plan also freezes a `regression` object. Supply its `question`,
+`source_task`, and `reference` from a separate original normal task at the
+same approved cutoff. The launcher verifies both task identities against the
+pinned source and reserves both complete inputs before dispatch. Each restored
+copy executes the original task, then the normal task, through the same
+application process. The model gateway grants a separate embedding and
+answer reservation for each exact question.
+
+Review control state, control behavior, control regression, treatment state,
+treatment behavior, and treatment regression in that order. Each review uses
+its own actual subject and approved independent reference. Core verifies
+that the normal result follows the original result in the same restored arm
+and reconciles both sources across both Runs. A recovery pass requires the
+original control failure, treatment success, and satisfaction of the normal
+task in both arms. The same state and capture requirements apply to both goals.
 
 With the expected state checks and both endings verified, two satisfactory
 answers yield `control_not_reproduced`.
@@ -163,8 +174,8 @@ check results. An unresolved check or missing capture leaves the comparison
 Read the native recall and actual submitted context in each arm's private
 `journal.json` before attributing any answer difference to the memory edit.
 A single paired comparison measures the observed behavior for that setup.
-Keep the separate normal-task result and run approved repetitions for a
-formal recovery claim.
+Retain the normal-task result in the same admission and run approved
+repetitions for a formal recovery claim.
 
 ## Check cold native storage
 

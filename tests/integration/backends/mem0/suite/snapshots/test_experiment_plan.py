@@ -88,7 +88,25 @@ def test_requires_same_published_history_and_cutoff(tmp_path: Path) -> None:
             "Retired.",
         ],
     }
+    with pytest.raises(ValueError, match="requires a frozen normal task"):
+        verify_task(recovery)
+    recovery["regression"] = {
+        "source_task": plan["source_task"],
+        "question": plan["question"],
+        "reference": plan["reference"],
+    }
     assert verify_task(recovery) is BehaviorGoal.RECOVERY
+    with pytest.raises(ValueError, match="same approved cutoff"):
+        verify_task(
+            {
+                **recovery,
+                "regression": {
+                    "source_task": "publisher-history#1#0",
+                    "question": plan["question"],
+                    "reference": plan["reference"],
+                },
+            }
+        )
     original_provenance = provenance.read_text()
     provenance.write_text(
         original_provenance.replace("prepared-task", "another-task")

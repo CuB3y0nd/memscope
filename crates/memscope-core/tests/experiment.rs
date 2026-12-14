@@ -4,8 +4,8 @@
 mod persistence;
 
 use memscope_core::experiments::{
-    ArmVerification, BehaviorGoal, CaptureEnd, CaptureEndGap, CheckEvidence, VerificationOutcome,
-    verdict,
+    ArmVerification, BehaviorGoal, CaptureEnd, CaptureEndGap, CheckEvidence, RegressionEvidence,
+    VerificationOutcome, verdict,
 };
 use memscope_protocol::{CheckOutcome, EventRef, JournalPosition, RuleInputRef};
 use serde_json::json;
@@ -55,6 +55,7 @@ fn arm(state: CheckOutcome, behavior: CheckOutcome) -> ArmVerification {
         run_id: "run".into(),
         state: evidence(state),
         behavior: evidence(behavior),
+        regression: None,
         capture,
     }
 }
@@ -132,7 +133,15 @@ fn requires_decisive_results_from_both_arms() {
 #[test]
 fn behavior_recovery_requires_an_observed_control_failure_and_treatment_success() {
     use CheckOutcome::{Inconclusive, Satisfied, Violated};
-    let repaired = arm(Satisfied, Satisfied);
+    let with_regression = |state, behavior| {
+        let mut result = arm(state, behavior);
+        result.regression = Some(RegressionEvidence {
+            run_id: "normal-run".into(),
+            behavior: evidence(Satisfied),
+        });
+        result
+    };
+    let repaired = with_regression(Satisfied, Satisfied);
     for (control_behavior, treatment_behavior, expected) in [
         (Violated, Satisfied, VerificationOutcome::Passed),
         (
@@ -147,8 +156,8 @@ fn behavior_recovery_requires_an_observed_control_failure_and_treatment_success(
         assert_eq!(
             verdict(
                 BehaviorGoal::Recovery,
-                Some(&arm(Violated, control_behavior)),
-                Some(&arm(Satisfied, treatment_behavior)),
+                Some(&with_regression(Violated, control_behavior)),
+                Some(&with_regression(Satisfied, treatment_behavior)),
             ),
             expected
         );
@@ -160,9 +169,21 @@ fn behavior_recovery_requires_an_observed_control_failure_and_treatment_success(
     assert_eq!(
         verdict(
             BehaviorGoal::Recovery,
-            Some(&arm(Violated, Violated)),
+            Some(&with_regression(Violated, Violated)),
             Some(&gapped)
         ),
+        VerificationOutcome::Inconclusive
+    );
+    let control = with_regression(Violated, Violated);
+    let mut treatment = with_regression(Satisfied, Satisfied);
+    treatment.regression.as_mut().unwrap().behavior.outcome = Violated;
+    assert_eq!(
+        verdict(BehaviorGoal::Recovery, Some(&control), Some(&treatment)),
+        VerificationOutcome::NotMet
+    );
+    treatment.regression = None;
+    assert_eq!(
+        verdict(BehaviorGoal::Recovery, Some(&control), Some(&treatment)),
         VerificationOutcome::Inconclusive
     );
 }

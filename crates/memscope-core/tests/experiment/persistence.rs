@@ -66,6 +66,7 @@ async fn arm(pool: &PgPool, url: &str, digest_byte: &str) -> ArmPlan {
         .clone(),
         state,
         behavior,
+        regression: None,
     }
 }
 
@@ -135,7 +136,7 @@ async fn admits_identical_approved_inputs_and_retains_the_original_cut(control: 
         .unwrap();
     assert_eq!(pair.admit(plan.clone()).await.unwrap(), retained);
     let mut different = plan;
-    different.behavior_goal = BehaviorGoal::Recovery;
+    different.image_sha256 = "f".repeat(64);
     assert!(matches!(
         pair.admit(different).await,
         Err(ExperimentError::Conflict)
