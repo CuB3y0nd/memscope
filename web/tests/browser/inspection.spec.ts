@@ -198,6 +198,9 @@ test("traces ordered duplicate recall and submitted context to the exact version
   await detail.getByText("Evidence reference", { exact: true }).click();
   await expect(detail.getByText(execution, { exact: true })).toBeVisible();
   const recalled = detail.getByRole("region", { name: "Native recall" });
+  await expect(recalled.getByText("2 returned")).toHaveCount(2);
+  await expect(recalled.getByText("1 linked to model input")).toBeVisible();
+  await expect(recalled.getByText("0 linked to model input")).toBeVisible();
   const results = recalled.getByRole("list").first();
   await expect(results.getByRole("listitem")).toHaveCount(2);
   await expect(

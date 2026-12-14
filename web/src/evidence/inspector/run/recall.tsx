@@ -43,26 +43,39 @@ export function NativeRecall({ run }: { run: RunEvidence }) {
 
   return (
     <section aria-label="Native recall">
-      <h4>Native recall</h4>
+      <h4>Recall to model input</h4>
       {run.recalls.searches.length === 0 && (
         <Unknown>
           No native recall observation is available for this run.
         </Unknown>
       )}
       <div className="detail-stack">
-        {run.recalls.searches.map((search) => (
-          <div key={search.event_id} className="evidence-group">
-            <p className="text-muted">Search query</p>
-            <RecordedText text={search.query} />
-            {search.hits.length === 0 && (
-              <p>The backend returned no matches.</p>
-            )}
-            <ol className="reference-list">
-              {search.hits.map((hit, index) => {
-                const linked = requests.get(
-                  slotKey(search.source_id, search.event_id, index),
-                );
-                return (
+        {run.recalls.searches.map((search) => {
+          const slots = search.hits.map((hit, position) => ({
+            hit,
+            linked: requests.get(
+              slotKey(search.source_id, search.event_id, position),
+            ),
+          }));
+          const linkedCount = slots.filter(({ linked }) => linked).length;
+
+          return (
+            <div key={search.event_id} className="evidence-group">
+              {slots.length > 0 && (
+                <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                  <strong>{slots.length} returned</strong>
+                  <span className="text-muted">
+                    {linkedCount} linked to model input
+                  </span>
+                </p>
+              )}
+              <p className="text-muted">Search query</p>
+              <RecordedText text={search.query} />
+              {search.hits.length === 0 && (
+                <p>The backend returned no matches.</p>
+              )}
+              <ol className="reference-list">
+                {slots.map(({ hit, linked }, index) => (
                   <li key={index}>
                     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                       <span className="text-muted">Position {index + 1}</span>
@@ -94,16 +107,16 @@ export function NativeRecall({ run }: { run: RunEvidence }) {
                       <p className="text-warn">Version unverified.</p>
                     )}
                   </li>
-                );
-              })}
-            </ol>
-            <EvidenceLink
-              reference={capturedEvent(search.source_id, search.event_id)}
-            >
-              Open recall event
-            </EvidenceLink>
-          </div>
-        ))}
+                ))}
+              </ol>
+              <EvidenceLink
+                reference={capturedEvent(search.source_id, search.event_id)}
+              >
+                Open recall event
+              </EvidenceLink>
+            </div>
+          );
+        })}
       </div>
       {run.recalls.truncated && (
         <Unknown>Older native recalls are outside this view.</Unknown>

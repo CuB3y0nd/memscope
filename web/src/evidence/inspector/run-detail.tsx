@@ -22,46 +22,6 @@ export function RunDetail({ run }: { run: RunEvidence }) {
     <div className="detail-stack">
       <section>
         <h3>Recorded run</h3>
-        <dl className="details" aria-label="Capture coverage">
-          {sources.map(({ label, coverage }) => (
-            <div key={coverage.source_id}>
-              <dt>{label}</dt>
-              <dd>
-                {coverage.status === "partial"
-                  ? "Known capture gaps"
-                  : coverage.gaps.length > 0
-                    ? "Delivery could not be confirmed"
-                    : "Capture completeness unverified"}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-      <section>
-        <h4>Task started</h4>
-        {run.start === null ? (
-          <Unknown>Task start was not observed.</Unknown>
-        ) : (
-          <>
-            <CapturedValue value={run.start.input} />
-            {date && (
-              <p>
-                Business reference date <time dateTime={date}>{date}</time>
-                {!instant && timezone && ` (${timezone})`}
-              </p>
-            )}
-            {instant && (
-              <p>
-                Business reference time{" "}
-                <time dateTime={instant}>{instant}</time>
-                {timezone && ` (${timezone})`}
-              </p>
-            )}
-            <EvidenceLink reference={capturedEvent(source, run.start.event_id)}>
-              Open task start event
-            </EvidenceLink>
-          </>
-        )}
       </section>
       <NativeRecall run={run} />
       <section>
@@ -151,6 +111,49 @@ export function RunDetail({ run }: { run: RunEvidence }) {
         {run.contexts_truncated && (
           <Unknown>Older model requests are outside this view.</Unknown>
         )}
+      </section>
+      <section>
+        <h4>Task started</h4>
+        {run.start === null ? (
+          <Unknown>Task start was not observed.</Unknown>
+        ) : (
+          <>
+            <CapturedValue value={run.start.input} />
+            {date && (
+              <p>
+                Business reference date <time dateTime={date}>{date}</time>
+                {!instant && timezone && ` (${timezone})`}
+              </p>
+            )}
+            {instant && (
+              <p>
+                Business reference time{" "}
+                <time dateTime={instant}>{instant}</time>
+                {timezone && ` (${timezone})`}
+              </p>
+            )}
+            <EvidenceLink reference={capturedEvent(source, run.start.event_id)}>
+              Open task start event
+            </EvidenceLink>
+          </>
+        )}
+      </section>
+      <section>
+        <h4>Capture coverage</h4>
+        <dl className="details" aria-label="Capture coverage">
+          {sources.map(({ label, coverage }) => (
+            <div key={coverage.source_id}>
+              <dt>{label}</dt>
+              <dd>
+                {coverage.status === "partial"
+                  ? "Known capture gaps"
+                  : coverage.gaps.length > 0
+                    ? "Delivery could not be confirmed"
+                    : "Capture completeness unverified"}
+              </dd>
+            </div>
+          ))}
+        </dl>
       </section>
       {run.tools.length > 0 && (
         <section>
