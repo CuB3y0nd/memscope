@@ -10,6 +10,7 @@ use memscope_core::{ContentChunk, Error, EventPage, Journal, JournalEvent};
 use memscope_core::{MemoryUsePage, ObservedHead, ObservedVersion, RunEvidence};
 use memscope_protocol::{CaptureCoverage, CaptureCoverageQuery, CheckResult};
 use memscope_protocol::{ContentField, JournalPosition, MemorySearch, MemorySearchResults};
+use memscope_protocol::{Finding, FindingInbox};
 use serde::Deserialize;
 
 use super::session::{self, BrowserAccess};
@@ -20,6 +21,8 @@ pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
     Router::new()
         .route("/settings", get(settings))
         .route("/checks/{check_id}", get(check_result))
+        .route("/findings", get(findings))
+        .route("/findings/{id}/{revision}", get(finding))
         .route("/sources/{source_id}/coverage", get(capture_coverage))
         .route("/events", get(event_page))
         .route("/events/{source_id}/{event_id}", get(event))
@@ -54,12 +57,31 @@ async fn settings(
     Ok(Json(serde_json::json!({
         "capture_sources": sources,
         "observations": "available",
-        "findings": "unavailable",
+        "findings": "available",
         "rules": "unavailable",
         "experiments": "unavailable",
         "analyst": "unavailable",
         "apply": "unavailable",
     })))
+}
+
+/// List public violations through the same current authority as CheckResult.
+async fn findings(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+) -> Result<Json<FindingInbox>, ApiError> {
+    Ok(Json(journal.findings(bearer(&headers)).await?))
+}
+
+/// Resolve a specific Finding revision without replacing it with a newer check.
+async fn finding(
+    State(journal): State<Journal>,
+    Path((id, revision)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<Finding>, ApiError> {
+    Ok(Json(
+        journal.finding(bearer(&headers), &id, &revision).await?,
+    ))
 }
 
 /// Read an exact Selected result through the current Journal read grant.

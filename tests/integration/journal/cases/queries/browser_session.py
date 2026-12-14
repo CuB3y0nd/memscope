@@ -90,7 +90,7 @@ def main() -> None:
     assert isinstance(registration["execution_source_id"], str)
     assert state == {
         "observations": "available",
-        "findings": "unavailable",
+        "findings": "available",
         "rules": "unavailable",
         "experiments": "unavailable",
         "analyst": "unavailable",

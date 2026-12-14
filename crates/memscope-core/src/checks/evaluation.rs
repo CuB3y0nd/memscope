@@ -284,7 +284,10 @@ pub(super) async fn register(
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     ).bind(&attempt_id).bind(&registration).bind(input.map(|input| &input.id)).bind(revision)
         .bind(selection.through).bind(complete).bind(request_digest.as_ref().map(|digest| digest.as_slice()))
-        .bind(result.as_ref().map(Json)).bind(&job_id).execute(tx).await?;
+        .bind(result.as_ref().map(Json)).bind(&job_id).execute(&mut *tx).await?;
+    if let Some(result) = &result {
+        crate::findings::record(tx, result, approved.private).await?;
+    }
     Ok(Attempt {
         attempt_id,
         registration_id: registration,
@@ -604,6 +607,7 @@ impl RuleAdministration {
             .bind(Json(proof))
             .execute(&mut *tx)
             .await?;
+        crate::findings::record(&mut tx, &result, approved.private).await?;
         tx.commit().await?;
         Ok(result)
     }

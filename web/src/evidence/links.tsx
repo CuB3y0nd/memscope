@@ -17,6 +17,7 @@ export function EvidenceLink({
       to="/workspace"
       search={(current) => ({
         view: current.view ?? "evidence",
+        finding: current.finding,
         kind: reference.kind,
         id: reference.id,
         ...("source" in reference ? { source: reference.source } : {}),

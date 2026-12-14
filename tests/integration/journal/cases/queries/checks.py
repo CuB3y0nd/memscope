@@ -71,6 +71,8 @@ def read_result(registration: WireObject) -> WireObject:
 
 def check_termination(rule: WireObject) -> None:
     """Static outcomes retain their exact observed subject and current grants."""
+    request("findings", 401, token=EXECUTION_TOKEN)
+    initial = request("findings", token=READ_TOKEN)
     for native, expectation in [
         ("completed", "satisfied"),
         ("failed", "violated"),
@@ -95,6 +97,19 @@ def check_termination(rule: WireObject) -> None:
             "checks", 202, body=body, token=INVESTIGATOR
         )
         request(f"checks/{checked['check_id']}", 401, token=EXECUTION_TOKEN)
+        inbox = request("findings", token=READ_TOKEN)
+        if expectation == "satisfied":
+            assert inbox == initial
+        else:
+            finding = inbox["findings"][0]
+            assert inbox["findings"][1:] == initial["findings"]
+            assert finding["check_id"] == checked["check_id"]
+            assert finding["subject"] == event
+            assert finding["through"] == checked["through"]
+            path = f"findings/{finding['id']}/{finding['revision']}"
+            assert request(path, token=READ_TOKEN) == finding
+            request(path, 401, token=EXECUTION_TOKEN)
+            request(f"findings/{finding['id']}/999", 404, token=READ_TOKEN)
         preview = os.environ.get("MEMSCOPE_TEST_CHECK_FILE")
         if preview and expectation == "satisfied":
             Path(preview).write_text(checked["check_id"], encoding="utf-8")
@@ -162,6 +177,55 @@ def check_reference(rule: WireObject) -> None:
     replaced = request("checks", 202, body=edited, token=APPROVER)
     assert replaced["id"] == reg["id"] and replaced["input"]["revision"] == "2"
     assert request(f"checks/{result['check_id']}", token=READ_TOKEN) == result
+    pending = spec("pending", "--job-id", replaced["job_id"])
+    result = spec_json(
+        "verify",
+        {
+            "request_sha256": pending["request_sha256"],
+            "decisions": [
+                {
+                    "holds": False,
+                    "witnesses": [],
+                    "basis": "The original answer lacks the corrected fact.",
+                }
+            ],
+        },
+        "--job-id",
+        replaced["job_id"],
+    )
+    assert result["outcome"] == "violated"
+    inbox = request("findings", token=READ_TOKEN)["findings"]
+    finding = inbox[0]
+    assert finding["check_id"] == result["check_id"]
+    path = f"findings/{finding['id']}/{finding['revision']}"
+    newer = {
+        **edited,
+        "request_id": identity(),
+        "expected_input": replaced["input"],
+    }
+    newer["reference"] = {**proposed, "texts": ["Everton."]}
+    queued = request("checks", 202, body=newer, token=APPROVER)
+    assert queued["status"] == "pending"
+    assert request("findings", token=READ_TOKEN)["findings"] == inbox[1:]
+    pending = spec("pending", "--job-id", queued["job_id"])
+    confirmed = spec_json(
+        "verify",
+        {
+            "request_sha256": pending["request_sha256"],
+            "decisions": [
+                {
+                    "holds": True,
+                    "witnesses": [0],
+                    "basis": "The original answer agrees with the new reference.",
+                }
+            ],
+        },
+        "--job-id",
+        queued["job_id"],
+    )
+    assert confirmed["outcome"] == "satisfied"
+    assert request("findings", token=READ_TOKEN)["findings"] == inbox[1:]
+    assert request(path, token=READ_TOKEN) == finding
 
     missing = task(output={"answer": "Structured value"})
     unknown = request(
@@ -501,6 +565,9 @@ rule task_behavior(reference: Collection<String>) {
             *approval,
             "--private",
         )
+        hidden_termination = spec(
+            "approve", str(source), "--rule", "finishes", *approval, "--private"
+        )
     check_termination(rule)
     check_reference(behavior)
     check_import(behavior)
@@ -518,6 +585,14 @@ rule task_behavior(reference: Collection<String>) {
     )
     hidden_result = spec_json("run", run_body(hidden, subject))
     request(f"checks/{hidden_result['check_id']}", 404, token=READ_TOKEN)
+    inbox = request("findings", token=READ_TOKEN)
+    forbidden = spec_json("run", run_body(hidden_termination, task("failed")))
+    assert (
+        spec("read-check", "--check-id", forbidden["check_id"])["outcome"]
+        == "violated"
+    )
+    assert request("findings", token=READ_TOKEN) == inbox
+    request(f"findings/{forbidden['id']}/1", 404, token=READ_TOKEN)
     print(
         "Selected check admission passed: explicit approval, exact retry, corrections, private results and scoped ownership."
     )

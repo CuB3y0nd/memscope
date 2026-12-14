@@ -1,4 +1,4 @@
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Play, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useCsrf } from "../app/session-context";
@@ -223,6 +223,7 @@ function PreparedCheck({
   onDirty: (dirty: boolean) => void;
 }) {
   const csrf = useCsrf();
+  const queryClient = useQueryClient();
   const active = useRef<AbortController>(null);
   const [retry, setRetry] = useState<CheckSubmission>();
   const [busy, setBusy] = useState(false);
@@ -270,6 +271,10 @@ function PreparedCheck({
       setDraftRevision(undefined);
       onDirty(false);
       void prepared.refetch();
+      void queryClient.invalidateQueries({
+        queryKey: ["findings"],
+        exact: true,
+      });
     } catch (error) {
       if (controller.signal.aborted) return;
       if (error instanceof JournalError && error.status < 500) {

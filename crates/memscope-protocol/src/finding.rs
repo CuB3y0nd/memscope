@@ -1,0 +1,38 @@
+//! Transport-neutral read model for Findings backed by independent checks.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{EventRef, JournalPosition, RuleRef};
+
+/// One immutable Finding revision backed by a confirmed independent violation.
+/// Open the exact CheckResult for its requirements, inputs, and evidence gaps.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Finding {
+    /// Stable identity for the rule and actual subject.
+    pub id: String,
+    /// Exact positive decimal revision of the recorded violation.
+    pub revision: String,
+    /// Independently evaluated check that supports the Finding.
+    pub check_id: String,
+    /// Exact approved binding.
+    pub rule: RuleRef,
+    /// Name of its approved declaration.
+    pub rule_name: String,
+    /// Actual source-local subject of the check.
+    pub subject: EventRef,
+    /// Journal position fixed for the original check.
+    pub through: JournalPosition,
+    /// Time at which the independent check produced its result.
+    pub checked_at: String,
+}
+
+/// Bounded inbox of Findings whose rule and input still apply to their subjects.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FindingInbox {
+    /// Newest admitted revisions first.
+    pub findings: Vec<Finding>,
+    /// Additional eligible Findings exist beyond this response.
+    pub truncated: bool,
+}
