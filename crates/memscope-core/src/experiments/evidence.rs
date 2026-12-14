@@ -114,7 +114,8 @@ fn validate_task_pair(
     Ok(())
 }
 
-fn task_content(task: &Map<String, Value>) -> BTreeMap<&str, &Value> {
+/// Compare the ordinary input independently of an attempt's reserved request ID.
+pub(super) fn task_content(task: &Map<String, Value>) -> BTreeMap<&str, &Value> {
     task.iter()
         .map(|(key, value)| (key.as_str(), value))
         .filter(|(key, _)| *key != "request_id")
@@ -134,6 +135,7 @@ pub(super) async fn validate_rules(
     tx: &mut PgConnection,
     plan: &ArmPlan,
     scope: &JournalAdmission,
+    held: bool,
 ) -> Result<Vec<Approval>, ExperimentError> {
     let slots = [
         (&plan.state, "state_observed", &scope.backend_source),
@@ -150,16 +152,22 @@ pub(super) async fn validate_rules(
         let (rule_name, source_digest) = sqlx::query_as(
             "SELECT rule_name, source_digest FROM rule_bindings
              WHERE rule_id = $1 AND revision::text = $2 AND subject_kind = $3
-               AND source_id = $4 AND private AND parameter IS NOT NULL AND revoked_at IS NULL",
+               AND source_id = $4 AND private = $5 AND parameter IS NOT NULL AND revoked_at IS NULL
+               AND ($5 OR EXISTS (
+                   SELECT 1 FROM rule_input_data WHERE rule_id = $1 AND data_id = $6
+                     AND approved_for_comparison AND planned_slot IS NULL
+               ))",
         )
         .bind(&slot.rule.id)
         .bind(&slot.rule.revision)
         .bind(kind)
         .bind(source)
+        .bind(held)
+        .bind(&slot.reference.id)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(ExperimentError::Invalid(
-            "the rule is not active and private for the admitted scope",
+            "the rule or independent reference is not approved for the admitted scope",
         ))?;
         let reference = approved_reference(tx, &slot.rule, &slot.reference, false).await?;
         rules.push(Approval {
@@ -172,7 +180,7 @@ pub(super) async fn validate_rules(
     Ok(rules)
 }
 
-async fn check(
+pub(super) async fn check(
     tx: &mut PgConnection,
     plan: &CheckPlan,
     source: &str,

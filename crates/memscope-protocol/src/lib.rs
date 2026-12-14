@@ -3,6 +3,7 @@
 mod check;
 mod coverage;
 mod evidence;
+mod experiment;
 mod finding;
 mod inspection;
 mod observation;
@@ -26,6 +27,8 @@ pub use evidence::{MemorySearch, MemorySearchHit, MemorySearchResults};
 pub use evidence::{
     SnapshotArtifact, SnapshotBasis, SnapshotManifest, SnapshotReadback, SnapshotRecord,
 };
+pub use experiment::{BehaviorGoal, ExperimentArm, ExperimentCheck, ExperimentRef};
+pub use experiment::{ExperimentReport, FindingExperiments, VerificationOutcome};
 pub use finding::{Finding, FindingDetail, FindingInbox, FindingRef};
 pub use inspection::{InspectEvidence, InspectRef, InspectSection};
 pub use observation::{BusinessTime, BusinessTimeBasis, BusinessTimeFields, RequestContext};

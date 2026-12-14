@@ -65,7 +65,7 @@ test("finds literal text without putting it in a URL and shows live setup state"
     3,
   );
   await expect(runtime).toContainText(
-    "cannot start experiments or show their results",
+    "View approved comparisons from a Finding",
   );
   await expect(runtime).toContainText("Investigations are manual");
   await expect(runtime).toContainText(

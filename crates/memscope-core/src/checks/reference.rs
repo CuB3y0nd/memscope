@@ -40,6 +40,31 @@ impl RuleAdministration {
         tx.commit().await?;
         Ok(reference.data)
     }
+
+    /// Freeze independently reviewed source text for a shareable comparison.
+    /// Only an active public rule and an explicitly approved external excerpt
+    /// qualify. Ordinary check inputs and held imports have no such grant.
+    /// # Errors
+    /// Rejects an inactive or private rule, unsuitable provenance, or invalid text.
+    pub async fn freeze_comparison_reference(
+        &self,
+        rule: &RuleRef,
+        texts: Vec<String>,
+        source: ReferenceSource,
+    ) -> Result<RuleInputDataRef, RuleError> {
+        let mut tx = self.pool.begin().await?;
+        let approved = binding(&mut tx, &self.actor, rule, true).await?;
+        if approved.private || !matches!(source, ReferenceSource::Excerpt { .. }) {
+            return Err(RuleError::Forbidden);
+        }
+        let reference = approve(&mut tx, &self.actor, rule, &approved, texts, source).await?;
+        sqlx::query("UPDATE rule_input_data SET approved_for_comparison = true WHERE data_id = $1")
+            .bind(&reference.data.id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(reference.data)
+    }
 }
 
 /// Current independent binding, including the retained approved text.

@@ -213,6 +213,17 @@ Positions and boundaries are decimal strings to preserve PostgreSQL integer prec
 
 A public result with outcome `violated` creates a Finding revision in the same transaction as the check. The rule and subject identify the investigation. The Finding identifies an exact approved rule, result, and event at the check’s recorded Journal position. Corrections and revocation take superseded violations out of the current inbox. Their exact references remain readable under the same grants as the historical check. Pending, satisfied, inconclusive, inapplicable, and private results create no inbox entries. A violation establishes the result of the approved check. Claims about cause have a separate evidence requirement. An authenticated Workbench receives a payload-free invalidation after a public Finding changes and reads the durable result again.
 
+`GET /v1/findings/{id}/{revision}/experiments` reads up to eight explicitly
+published comparisons for an exact authorized Finding. A known Finding with
+no approved comparison returns an empty list. Unknown, erased, and private
+Findings return the same not-found response. Each comparison has a pinned
+identity and result revision with separate control and treatment slots. Each
+slot describes its required outcome and actual stored check and boundary.
+A missing arm is null and the result is inconclusive. An authenticated
+update causes a reread after publication or withdrawal. The origin grants
+read access to the comparison summary. Arm checks, observations, and their
+content remain in their owning Journals. [Comparison publication](runner-isolation.md#read-a-comparison-from-a-finding)
+
 Coverage reads use the current Journal boundary by default. Pass a previously returned `through` to keep the same cut when comparing evidence. To narrow a read to one inclusive sequence range, supply all four query parameters `producer_id`, `producer_epoch`, `first_sequence`, and `last_sequence`. A report that overlaps the selection keeps its original range. The status takes account of definite losses across the requested scope, even when those reports fall outside the 32 returned details. An unconfirmed acknowledgement alone leaves the status `unknown`. [Coverage integration test](../tests/integration/journal/cases/ingest/producer_coverage.py)
 
 A run response includes `coverage.through`, the inclusive Journal position shared by its task observations, resolved links, and capture reports. Pass a previously returned position as `?through=42` to read an earlier boundary. Omit `through` to read at the current boundary. A run without committed observations by the chosen position returns `not_found`, even when later events or gap reports name it. A future position returns `invalid_evidence_request`. The HTTP query rejects a malformed or repeated `through` as `invalid_page_query`. Canonical positions use decimal strings from `0` through `9223372036854775807` without signs, whitespace, or leading zeroes.
