@@ -1,0 +1,56 @@
+{
+  "dataset": "zjunlp/MemTraceBench",
+  "revision": "51cad281b122ca28e9c481eeb86869659580d715",
+  "split": "mem0",
+  "source": "LongMemEval",
+  "files": {
+    "longmemeval_longmemeval-0a995998.json": {
+      "bytes": 12462385,
+      "sha256": "d06ddacfb5144e64dbb67c8d198c90813a467489b705ed6e3581c6eb62bae01f"
+    },
+    "longmemeval_longmemeval-2ce6a0f2.json": {
+      "bytes": 11969073,
+      "sha256": "c864782eb6d97eee4e335c0303e418402fff30c9e6c91e65c0fe274c21ed1dd6"
+    },
+    "longmemeval_longmemeval-46a3abf7.json": {
+      "bytes": 12264868,
+      "sha256": "7eda5b76fab1faf7d26cc2765997b8669d6ce311f328ee22d7fce59c5cbc73bc"
+    },
+    "longmemeval_longmemeval-6e984302.json": {
+      "bytes": 11933892,
+      "sha256": "00c0a5a5223156c1bf388894fab3fef5b63b4307fe1dcfd386330221ae213ec9"
+    },
+    "longmemeval_longmemeval-70b3e69b.json": {
+      "bytes": 11763361,
+      "sha256": "abd3690213684a2d7df07058658dce87ed05330c7e956263bad42eaeb3807ce9"
+    },
+    "longmemeval_longmemeval-9ee3ecd6.json": {
+      "bytes": 11494008,
+      "sha256": "8f92f44904141a062246adee4530e654c0dea6cb0793f5a9b518bac62e7cbe7b"
+    },
+    "longmemeval_longmemeval-affe2881.json": {
+      "bytes": 12120405,
+      "sha256": "a9f7dbed0748893e6549f20a5882fc23b3a0779503f978581089dcf7cb872e47"
+    },
+    "longmemeval_longmemeval-c9f37c46.json": {
+      "bytes": 12577268,
+      "sha256": "7daef10b339e01d85a260d0f76ec9168e9442729e3038df043fa7f0d37c736af"
+    },
+    "longmemeval_longmemeval-e8a79c70.json": {
+      "bytes": 12048411,
+      "sha256": "3cd264ba9742d8b157ba5845590d5f63408c19ce7c44c734d453662005faa096"
+    },
+    "longmemeval_longmemeval-e982271f.json": {
+      "bytes": 13558809,
+      "sha256": "2af2247b893a8b127514aba23112a7cd7d6e196ebb4364cebf768537ebbd72f9"
+    },
+    "longmemeval_longmemeval-f8c5f88b.json": {
+      "bytes": 11955574,
+      "sha256": "b6502c6634209bc9e707b2930e899476e107d41b9ea6912c5ee8a95462039038"
+    },
+    "longmemeval_longmemeval-gpt4_d31cdae3.json": {
+      "bytes": 11408067,
+      "sha256": "285e48090054f2056e569f0859606f8ade6a7b25cd5585184b12accd33b16012"
+    }
+  }
+}
