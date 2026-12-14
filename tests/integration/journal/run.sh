@@ -198,7 +198,7 @@ verify_comparison() {
         comparison_servers+=("$server_pid")
         endpoints+=("$MEMSCOPE_URL" "$capture")
     done
-    MEMSCOPE_URL="$origin" DATABASE_URL="$database_base/comparison_origin" MEMSCOPE_CLI="$cargo_target/debug/memscope" \
+    MEMSCOPE_URL="$origin" DATABASE_URL="$database_base/comparison_origin" \
         MEMSCOPE_CONTROL_DATABASE="$database_base/comparison_control" \
         MEMSCOPE_TREATMENT_DATABASE_URL="$database_base/comparison_treatment" \
         run_smoke queries.experiments "${endpoints[@]}"
@@ -213,6 +213,7 @@ cargo build --locked --workspace
 # Keep the serving process and later owner commands on the same build.
 cli_dir=$(mktemp -d "$cargo_target/journal-cli.XXXXXX")
 memscope_cli="$cli_dir/memscope"
+export MEMSCOPE_CLI="$memscope_cli"
 cp --reflink=auto -- "$cargo_target/debug/memscope" "$memscope_cli"
 start_postgres
 database_address=$("${compose[@]}" port postgres 5432)
@@ -225,7 +226,7 @@ start_server memscope
 if [[ ${1:-} == --analyst ]]; then
     cargo test --locked -p memscope-core --test analyst_stdio
     cargo build --locked -p memscope-core --example app-server-preflight
-    DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$memscope_cli" \
+    DATABASE_URL="$database_base/memscope" \
         run_smoke analyst.probe "$repository/deploy/analyst/compose.yaml" \
         "$cargo_target/debug/examples/app-server-preflight"
     exit
@@ -253,7 +254,7 @@ if [[ "${1:-}" == --restored-gateway || "${1:-}" == --restored-verification ]]; 
         cd "$scratch"
         env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
             MEMSCOPE_EVALUATION_DATABASE="$database_base/memscope" \
-            MEMSCOPE_RESTORED_DATABASE="$database_base/restored" MEMSCOPE_CLI="$memscope_cli" \
+            MEMSCOPE_RESTORED_DATABASE="$database_base/restored" \
             MEMSCOPE_CHECK_TARGET_DIR="$repository/target" \
             MEMSCOPE_URL="$first_origin" MEMSCOPE_RESTORED_URL="$MEMSCOPE_URL" \
             MEMSCOPE_RESTORED_READ_TOKEN="$restored_read_token" \
@@ -276,7 +277,7 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark ]]; t
         (
             cd "$scratch"
             env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
-                DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$memscope_cli" \
+                DATABASE_URL="$database_base/memscope" \
                 MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
                 PYTHONPATH="$repository/tests/integration/journal:$repository/examples/reference-agent:$repository/examples/reference-agent/tools:$repository/tests/integration:$repository/tests/integration/backends/mem0:$repository" \
                 uv run --project "$repository/examples/reference-agent" --locked --no-env-file \
@@ -320,11 +321,11 @@ if [[ "${1:-}" == --browser ]]; then
     export MEMSCOPE_TEST_RUN_CHECK_FILE="$scratch/run-check-event"
     export MEMSCOPE_TEST_SNAPSHOT_EVENT="$scratch/snapshot-event"
 fi
-DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$memscope_cli" run_smoke queries.checks
-DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$memscope_cli" run_smoke queries.findings
-DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$memscope_cli" run_smoke queries.snapshot_checks
-DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$memscope_cli" run_smoke queries.memory_context
-DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$memscope_cli" run_smoke queries.continuous_checks
+DATABASE_URL="$database_base/memscope" run_smoke queries.checks
+DATABASE_URL="$database_base/memscope" run_smoke queries.findings
+DATABASE_URL="$database_base/memscope" run_smoke queries.snapshot_checks
+DATABASE_URL="$database_base/memscope" run_smoke queries.memory_context
+DATABASE_URL="$database_base/memscope" run_smoke queries.continuous_checks
 if [[ "${1:-}" == --browser ]]; then
     MEMSCOPE_TEST_CHECK=$(<"$MEMSCOPE_TEST_CHECK_FILE") MEMSCOPE_TEST_RUN_CHECK=$(<"$MEMSCOPE_TEST_RUN_CHECK_FILE") pnpm --dir web test:e2e --grep 'persisted check|approved reference from an observed task|persisted finding'
     MEMSCOPE_TEST_SNAPSHOT=$(<"$MEMSCOPE_TEST_SNAPSHOT_EVENT") pnpm --dir web test:e2e --grep 'checks an approved state snapshot'
