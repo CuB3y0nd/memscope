@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from fixtures.selected_checks import (
+    TerminationChecks,
     persist_termination_checks,
     record_terminal_events,
 )
@@ -143,6 +144,24 @@ def _containers_named(name: str) -> list[str]:
     return result.stdout.splitlines()
 
 
+def inspect_check(check_id: str) -> WireObject:
+    """Inspect an exact stored result without expanding its checked subject."""
+    return inspect_request({"kind": "check", "check_id": check_id})
+
+
+def verify_held_check(held_id: str, missing_id: str) -> None:
+    """Compare the direct public transports for the held and missing controls."""
+    for check_id in (held_id, missing_id):
+        assert request(f"checks/{check_id}", 404, token=READ_TOKEN) == {
+            "error": "not_found"
+        }
+    held = rpc("tools/call", inspect_check(held_id))["result"]
+    missing = rpc("tools/call", inspect_check(missing_id))["result"]
+    assert held == missing
+    assert held["isError"] is True
+    assert held["structuredContent"] == {"error": "not_found"}
+
+
 def verify_app_server(
     endpoint: Path,
     driver: Path,
@@ -150,7 +169,8 @@ def verify_app_server(
     runs: tuple[str, str],
     through: str,
     approved_reports: tuple[list[WireObject], list[WireObject]],
-    checks: tuple[WireObject, WireObject],
+    checks: TerminationChecks,
+    missing_id: str,
 ) -> None:
     """Compare the App Server reads with HTTP at the exact admitted position."""
     allowed, denied = runs
@@ -162,13 +182,13 @@ def verify_app_server(
     assert int(newest["coverage"]["through"]) > int(through)
     assert newest["coverage"]["sources"][0]["status"] == "partial"
     request(f"runs/{EXECUTION_SOURCE}/{denied}", token=READ_TOKEN)
-    check, sibling = checks
+    check, sibling = checks.approved, checks.sibling
     terminal = actual["result"]
     assert (
         terminal is not None
         and terminal["event_id"] == check["subject"]["event_id"]
     )
-    for persisted in checks:
+    for persisted in (check, sibling):
         assert (
             request(f"checks/{persisted['check_id']}", token=READ_TOKEN)
             == persisted
@@ -208,6 +228,8 @@ def verify_app_server(
                 denied,
                 check["check_id"],
                 sibling["check_id"],
+                checks.held["check_id"],
+                missing_id,
             ],
             stdout=subprocess.PIPE,
             env={},
@@ -384,23 +406,36 @@ def main() -> None:
         allowed = inspect_request(
             {"kind": "run", "run_id": approved, "through": through}
         )["arguments"]
-        check_ref = {"kind": "check", "check_id": checks[0]["check_id"]}
-        check_call = inspect_request(check_ref)
+        check_call = inspect_check(checks.approved["check_id"])
         direct = rpc("tools/call", check_call)["result"]
         assert direct["isError"] is False
         assert direct["structuredContent"] == {
             "kind": "check",
-            "result": checks[0],
+            "result": checks.approved,
         }
         rpc("tools/call", check_call, token=None, status=401)
         invalid_section = rpc(
             "tools/call",
             inspect_request(
-                check_ref, {"kind": "memory_text", "maximum_bytes": 1}
+                check_call["arguments"]["reference"],
+                {"kind": "memory_text", "maximum_bytes": 1},
             ),
         )["result"]
         assert invalid_section["isError"] is True
-        with bridge_at(endpoint, [allowed, check_call["arguments"]]):
+        held_id = checks.held["check_id"]
+        missing_id = str(uuid.uuid4())
+        verify_held_check(held_id, missing_id)
+        # Include both negative controls in the exact relay grant so that
+        # the Journal's visibility check, not the relay, must deny them.
+        with bridge_at(
+            endpoint,
+            [
+                allowed,
+                check_call["arguments"],
+                inspect_check(held_id)["arguments"],
+                inspect_check(missing_id)["arguments"],
+            ],
+        ):
             verify_bridge(endpoint, allowed, check_call["arguments"])
             verify_app_server(
                 endpoint,
@@ -410,12 +445,14 @@ def main() -> None:
                 through,
                 (backend_reports, execution_reports),
                 checks,
+                missing_id,
             )
     finally:
         canary.unlink()
     print(
         "App Server read the approved task and exact stored check at the admitted position. "
-        "Unpinned reads, implicit subject access, the sibling task and its existing check were denied."
+        "Unpinned reads, implicit subject access, the sibling task and its existing check were denied. "
+        "A held violation returned the same result as a missing check in HTTP, MCP and the App Server, including inside an exact relay grant."
     )
 
 

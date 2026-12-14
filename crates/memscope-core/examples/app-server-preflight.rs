@@ -105,8 +105,8 @@ async fn verify_settings(
 struct EvidenceFixtures {
     /// The authorized Run and its recorded sibling.
     runs: [String; 2],
-    /// The authorized Check and its recorded sibling.
-    checks: [String; 2],
+    /// The authorized Check, its sibling, a held result, and a missing result.
+    checks: [String; 4],
     /// Fixed inclusive position shared by the admitted task and check.
     through: String,
 }
@@ -215,7 +215,12 @@ async fn verify(
         "App Server did not expose exactly the permitted Journal tool",
     )?;
     let [approved_run, outside_grant_run] = fixtures.runs;
-    let [approved_check, outside_grant_check] = fixtures.checks;
+    let [
+        approved_check,
+        outside_grant_check,
+        held_check,
+        missing_check,
+    ] = fixtures.checks;
     let through = fixtures.through;
     let run = verified_evidence(
         inspect(
@@ -253,6 +258,26 @@ async fn verify(
             }
         }
     }
+    // Both exact IDs are admitted by the fixture relay. The upstream public
+    // read must deny the real held result without distinguishing its existence.
+    let held = inspect(
+        client,
+        thread_id,
+        json!({"kind": "check", "check_id": held_check}),
+    )
+    .await?;
+    let missing = inspect(
+        client,
+        thread_id,
+        json!({"kind": "check", "check_id": missing_check}),
+    )
+    .await?;
+    require(
+        held == missing
+            && held["isError"] == true
+            && held["structuredContent"] == json!({"error": "not_found"}),
+        "App Server could distinguish a held result from a missing check",
+    )?;
     Ok(json!({"run": run, "check": check}))
 }
 
@@ -283,14 +308,17 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let sibling_run = required("missing outside-grant fixture run")?;
     let approved_check = required("missing approved check")?;
     let sibling_check = required("missing outside-grant check")?;
+    let held_check = required("missing held check")?;
+    let missing_check = required("missing nonexistent check control")?;
     require(arguments.next().is_none(), "unexpected preflight argument")?;
+    let checks = [approved_check, sibling_check, held_check, missing_check];
     require(
-        approved_run != sibling_run && approved_check != sibling_check,
+        approved_run != sibling_run && checks.iter().collect::<BTreeSet<_>>().len() == checks.len(),
         "fixture runs and checks must differ",
     )?;
     let fixtures = EvidenceFixtures {
         runs: [approved_run, sibling_run],
-        checks: [approved_check, sibling_check],
+        checks,
         through,
     };
     let evidence = AnalystRuntime::new(&image, attempt)?

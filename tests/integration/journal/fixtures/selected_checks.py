@@ -1,9 +1,10 @@
-"""Persist public Selected check controls through the ordinary local CLI."""
+"""Persist Selected check controls through the ordinary local CLI."""
 
 import json
 import os
 import subprocess
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -14,6 +15,15 @@ TERMINATION_RULE = """rule completes {
     require event.payload.outcome == TaskOutcome.Completed;
 }
 """
+
+
+@dataclass(frozen=True)
+class TerminationChecks:
+    """Independent positive, sibling, and held check receipts for the probe."""
+
+    approved: WireObject
+    sibling: WireObject
+    held: WireObject
 
 
 def record_terminal_events(
@@ -40,29 +50,29 @@ def record_terminal_events(
 
 def persist_termination_checks(
     event_ids: tuple[str, str], through: str
-) -> tuple[WireObject, WireObject]:
-    """Approve one public rule and select its two already-recorded events."""
+) -> TerminationChecks:
+    """Persist public and held results against the same historical cut."""
     with TemporaryDirectory(dir=Path.cwd()) as directory:
         source = Path(directory, "termination.mspec")
         source.write_text(TERMINATION_RULE, encoding="utf-8")
-        rule = spec(
-            *[
-                "approve",
-                str(source),
-                "--rule",
-                "completes",
-                "--source",
-                EXECUTION_SOURCE,
-                "--basis",
-                "The preflight control must reach successful task termination.",
-            ]
+        approval = (
+            "approve",
+            str(source),
+            "--rule",
+            "completes",
+            "--source",
+            EXECUTION_SOURCE,
+            "--basis",
+            "The preflight control must reach successful task termination.",
         )
+        rule = spec(*approval)
+        held_rule = spec(*approval, "--private")
 
-    def evaluate(event_id: str) -> WireObject:
+    def evaluate(rule_ref: WireObject, event_id: str) -> WireObject:
         registration = spec_json(
             "run",
             {
-                "rule": rule,
+                "rule": rule_ref,
                 "subject": {
                     "source_id": EXECUTION_SOURCE,
                     "event_id": event_id,
@@ -79,12 +89,14 @@ def persist_termination_checks(
         assert result["through"] == through
         return result
 
-    approved = evaluate(event_ids[0])
-    sibling = evaluate(event_ids[1])
+    approved = evaluate(rule, event_ids[0])
+    sibling = evaluate(rule, event_ids[1])
+    held = evaluate(held_rule, event_ids[1])
     assert approved["outcome"] == "satisfied"
     assert sibling["outcome"] == "violated"
-    assert approved["check_id"] != sibling["check_id"]
-    return approved, sibling
+    assert held["outcome"] == "violated"
+    assert len({item["check_id"] for item in (approved, sibling, held)}) == 3
+    return TerminationChecks(approved, sibling, held)
 
 
 def spec(
