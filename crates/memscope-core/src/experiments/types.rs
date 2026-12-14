@@ -1,23 +1,14 @@
 //! Owner-facing plan and immutable evidence references for a paired experiment.
 
 use memscope_protocol::{
-    CheckOutcome, EventRef, JournalPosition, RuleInputDataRef, RuleInputRef, RuleRef,
+    BehaviorGoal, CheckOutcome, EventRef, JournalPosition, RuleInputDataRef, RuleInputRef, RuleRef,
+    VerificationOutcome,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use super::{AttemptCompletion, CaptureEnd};
-
-/// Which behavior the owner approves this paired experiment to verify.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BehaviorGoal {
-    /// Both copies should satisfy an independently approved normal task.
-    Preservation,
-    /// The original task should violate the rule in control and satisfy it after treatment.
-    Recovery,
-}
 
 /// One fixed pair and its approved verification inputs.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -99,6 +90,27 @@ pub struct ExperimentAdmission {
     pub control: JournalAdmission,
     /// Treatment Journal identity and cutoff.
     pub treatment: JournalAdmission,
+    /// The independently approved scope fixed before either task ran.
+    pub scope: ExperimentScope,
+}
+
+/// Visibility and exact origin authority fixed at experiment admission.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum ExperimentScope {
+    /// Held checks and their outcomes may only be read by the local owner.
+    Held,
+    /// The public origin Finding whose owner approved this comparison.
+    Finding {
+        /// Origin Journal identity, distinct from both arm Journals.
+        journal_id: Uuid,
+        /// Stable Finding identity in that Journal.
+        finding_id: String,
+        /// Exact Finding revision encoded as decimal text.
+        revision: String,
+        /// Original independently established public violation.
+        check_id: String,
+    },
 }
 
 /// Selects an already admitted Journal and its fixed expectation.
@@ -195,20 +207,6 @@ impl ArmVerification {
                 == binding.regression_check_id.as_ref()
             && self.capture.matches_claims(&binding.capture_completion)?)
     }
-}
-
-/// Decision for a bounded state repair and paired behavior comparison.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum VerificationOutcome {
-    /// State repair and the admitted behavior goal both held.
-    Passed,
-    /// The treatment passed and the original behavior violation did not recur in control.
-    ControlNotReproduced,
-    /// All checks are decisive and at least one did not match its expected outcome.
-    NotMet,
-    /// One or more required checks is missing or undecidable.
-    Inconclusive,
 }
 
 /// A retained plan and its verified arm selections.

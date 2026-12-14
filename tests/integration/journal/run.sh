@@ -40,6 +40,7 @@ printf '%s\n' "$password" >"$MEMSCOPE_POSTGRES_PASSWORD_FILE"
 compose=(docker compose --env-file /dev/null --project-directory . --file deploy/compose.yaml --project-name "$project")
 server_pid=
 first_restore_server_pid=
+comparison_servers=()
 
 stop_server() {
     if [[ -n "$server_pid" ]]; then
@@ -51,6 +52,7 @@ stop_server() {
 
 cleanup() {
     stop_server
+    stop_comparison_servers
     server_pid=$first_restore_server_pid
     stop_server
     "${compose[@]}" down --volumes
@@ -60,7 +62,17 @@ cleanup() {
         "$scratch/check-id" "$scratch/run-check-event" "$scratch/check-access.json" "$scratch/compose.log" "$scratch/config.json" \
         "$scratch/analyst-host-canary" "$scratch/analyst-journal.sock" \
         "$scratch/restored-capture.json" "$scratch/restored-server.log" "$scratch/snapshot-event"
+    rm -rf -- "$scratch/comparison"
     rmdir -- "$scratch"
+}
+
+stop_comparison_servers() {
+    local process
+    for process in "${comparison_servers[@]}"; do
+        kill "$process" 2>/dev/null || true
+        wait "$process" 2>/dev/null || true
+    done
+    comparison_servers=()
 }
 trap cleanup EXIT
 trap 'exit 143' TERM
@@ -163,6 +175,33 @@ run_smoke() (
     PYTHONPATH="$repository/tests/integration/journal:$repository${PYTHONPATH:+:$PYTHONPATH}" \
         uv run --no-project --no-env-file --python "$python_version" python -m "cases.$module" "$@"
 )
+
+verify_comparison() {
+    local origin=$MEMSCOPE_URL origin_pid=$server_pid arm database capture config_dir
+    local -a endpoints=()
+    config_dir="$scratch/comparison"
+    mkdir -- "$config_dir"
+    # The primary Workbench stays running while each disposable arm has an
+    # independent Journal and an unrelated pair of fixture credentials.
+    comparison_servers+=("$origin_pid")
+    for arm in control treatment; do
+        database="comparison_${arm}"
+        "${compose[@]}" exec -T postgres createdb --username memscope "$database"
+        capture="$config_dir/${arm}.json"
+        write_capture_config "$capture" contract-source task-source
+        capture_file="$capture" server_log="$config_dir/${arm}.log" start_server "$database"
+        comparison_servers+=("$server_pid")
+        endpoints+=("$MEMSCOPE_URL" "$capture")
+    done
+    MEMSCOPE_URL="$origin" DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" \
+        MEMSCOPE_CONTROL_DATABASE="$database_base/comparison_control" \
+        MEMSCOPE_TREATMENT_DATABASE_URL="$database_base/comparison_treatment" \
+        run_smoke queries.experiments "${endpoints[@]}"
+    comparison_servers=("${comparison_servers[@]:1}")
+    stop_comparison_servers
+    server_pid=$origin_pid
+    export MEMSCOPE_URL="$origin"
+}
 
 # Use the same workspace feature set for the server and the rebuild test.
 cargo build --locked --workspace
@@ -277,6 +316,12 @@ DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscop
 DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" run_smoke queries.snapshot_checks
 DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" run_smoke queries.memory_context
 DATABASE_URL="$database_base/memscope" MEMSCOPE_CLI="$cargo_target/debug/memscope" run_smoke queries.continuous_checks
+if [[ "${1:-}" == --browser ]]; then
+    MEMSCOPE_TEST_COMPARISON_FILE="$scratch/comparison/finding" verify_comparison
+    MEMSCOPE_TEST_COMPARISON=$(<"$scratch/comparison/finding") pnpm --dir web test:e2e --grep 'persisted comparison'
+else
+    verify_comparison
+fi
 if [[ "${1:-}" == --browser ]]; then
     MEMSCOPE_TEST_CHECK=$(<"$MEMSCOPE_TEST_CHECK_FILE") MEMSCOPE_TEST_RUN_CHECK=$(<"$MEMSCOPE_TEST_RUN_CHECK_FILE") pnpm --dir web test:e2e --grep 'persisted check|approved reference from an observed task|persisted finding'
     MEMSCOPE_TEST_SNAPSHOT=$(<"$MEMSCOPE_TEST_SNAPSHOT_EVENT") pnpm --dir web test:e2e --grep 'checks an approved state snapshot'

@@ -1,16 +1,17 @@
 import { useSettings } from "../journal/use-settings";
 import * as Tabs from "@radix-ui/react-tabs";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { ArrowRight, ClipboardCheck, ScanSearch } from "lucide-react";
+import { ArrowRight, ScanSearch } from "lucide-react";
 import { lazy, Suspense, useRef } from "react";
 import { z } from "zod";
 import { Activity } from "../evidence/activity";
 import { EvidenceLookup } from "../evidence/lookup";
 import type { EvidenceReference } from "../journal/evidence/references";
 
-import { Loading, ReadError, Unknown } from "../ui/status";
+import { Loading, ReadError } from "../ui/status";
 import { FindingInbox } from "./findings/inbox";
 import { FindingOverview } from "./findings/overview";
+import { Verification } from "./verification/verification";
 
 const viewNames = z.enum(["overview", "evidence", "verification"]);
 const Inspector = lazy(() => import("../evidence/inspector"));
@@ -37,7 +38,6 @@ export function Workspace() {
           : undefined;
   const { capabilities, deployment } = useSettings();
   const findings = deployment?.findings;
-  const experiments = deployment?.experiments;
 
   return (
     <main className={`workspace${reference ? " with-inspector" : ""}`}>
@@ -105,24 +105,9 @@ export function Workspace() {
             <Activity registration={deployment?.capture_sources} />
           </Tabs.Content>
           <Tabs.Content className="tab-panel" value="verification">
-            <section
-              className="surface next-action"
-              aria-label="Experiment verification"
-            >
-              <span className="section-icon">
-                <ClipboardCheck aria-hidden="true" size={24} />
-              </span>
-              <h2>Repair verification</h2>
-              {experiments === "unavailable" && (
-                <Unknown>
-                  This Workbench cannot run a repair comparison or show its
-                  results. Recorded evidence is still available in Evidence.
-                </Unknown>
-              )}
-              <Link className="button" to="/setup">
-                View runtime status
-              </Link>
-            </section>
+            <Verification
+              finding={findings === "available" ? finding : undefined}
+            />
           </Tabs.Content>
         </Tabs.Root>
       </section>

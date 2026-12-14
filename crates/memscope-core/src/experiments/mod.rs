@@ -2,15 +2,17 @@
 
 mod delivery;
 mod evidence;
+mod publication;
 mod types;
 
 pub use delivery::{
     AttemptCompletion, CaptureEnd, CaptureEndGap, CaptureReportIssue, ProducerEnding, SourceEnding,
 };
+pub use memscope_protocol::{BehaviorGoal, VerificationOutcome};
 pub use types::{
-    Arm, ArmPlan, ArmVerification, BehaviorGoal, BindArm, CheckEvidence, CheckPlan,
-    ExperimentAdmission, ExperimentPlan, ExperimentVerification, JournalAdmission,
-    RegressionEvidence, RegressionPlan, VerificationOutcome, verdict,
+    Arm, ArmPlan, ArmVerification, BindArm, CheckEvidence, CheckPlan, ExperimentAdmission,
+    ExperimentPlan, ExperimentScope, ExperimentVerification, JournalAdmission, RegressionEvidence,
+    RegressionPlan, verdict,
 };
 
 use memscope_protocol::JournalPosition;
@@ -83,43 +85,27 @@ impl ExperimentAdministration {
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .execute(&mut *tx)
             .await?;
-        let admission = admission(&mut tx, id).await?;
-        let rows = sqlx::query_as::<_, (String, Json<ArmVerification>)>(
-            "SELECT arm, verification FROM experiment_arms WHERE experiment_id = $1",
-        )
-        .bind(id)
-        .fetch_all(&mut *tx)
-        .await?;
+        let report = verification(&mut tx, id).await?;
         tx.commit().await?;
-        let mut control = None;
-        let mut treatment = None;
-        for (arm, Json(value)) in rows {
-            match arm.as_str() {
-                "control" => control = Some(value),
-                "treatment" => treatment = Some(value),
-                _ => return Err(ExperimentError::Invalid("unknown retained arm")),
-            }
-        }
-        Ok(ExperimentVerification {
-            outcome: verdict(
-                admission.plan.behavior_goal,
-                control.as_ref(),
-                treatment.as_ref(),
-            ),
-            admission,
-            control,
-            treatment,
-        })
+        Ok(report)
     }
 
-    /// Freeze the plan and both Journal cutoffs before dispatch.
-    ///
+    /// Freeze the held plan and both Journal cutoffs before dispatch.
     /// # Errors
-    /// Rejects wrong rules, unqualified inputs, the same Journal in both arms,
-    /// and reuse of an identity with different approval.
+    /// Rejects wrong or public rules, unqualified inputs, the same Journal in
+    /// both arms, and reuse of an identity with different approval.
     pub async fn admit(
         &self,
         plan: ExperimentPlan,
+    ) -> Result<ExperimentAdmission, ExperimentError> {
+        self.admit_in_scope(plan, ExperimentScope::Held).await
+    }
+
+    /// Freeze the comparison under the explicitly selected authority.
+    async fn admit_in_scope(
+        &self,
+        plan: ExperimentPlan,
+        scope: ExperimentScope,
     ) -> Result<ExperimentAdmission, ExperimentError> {
         evidence::validate_plan(&plan)?;
         let mut control = self.control.begin().await?;
@@ -131,8 +117,17 @@ impl ExperimentAdministration {
                 "the arms require independent Journals",
             ));
         }
-        if evidence::validate_rules(&mut control, &plan.control, &control_scope).await?
-            != evidence::validate_rules(&mut treatment, &plan.treatment, &treatment_scope).await?
+        if let ExperimentScope::Finding { journal_id, .. } = &scope
+            && [control_scope.journal_id, treatment_scope.journal_id].contains(journal_id)
+        {
+            return Err(ExperimentError::Invalid(
+                "the origin must be separate from both experiment arms",
+            ));
+        }
+        let held = matches!(scope, ExperimentScope::Held);
+        if evidence::validate_rules(&mut control, &plan.control, &control_scope, held).await?
+            != evidence::validate_rules(&mut treatment, &plan.treatment, &treatment_scope, held)
+                .await?
         {
             return Err(ExperimentError::Invalid(
                 "the arms must use equivalent approved rules and inputs",
@@ -143,6 +138,7 @@ impl ExperimentAdministration {
             plan,
             control: control_scope,
             treatment: treatment_scope,
+            scope,
         };
         sqlx::query(
             "INSERT INTO experiments (experiment_id, approval, approved_by)
@@ -154,6 +150,7 @@ impl ExperimentAdministration {
         .await?;
         let retained = admission(&mut control, id).await?;
         if retained.plan != proposed.plan
+            || retained.scope != proposed.scope
             || !same_scope(&retained.control, &proposed.control)
             || !same_scope(&retained.treatment, &proposed.treatment)
         {
@@ -163,7 +160,6 @@ impl ExperimentAdministration {
         treatment.commit().await?;
         Ok(retained)
     }
-
     /// Bind one admitted arm to every required evaluated check atomically.
     ///
     /// # Errors
@@ -221,6 +217,39 @@ impl ExperimentAdministration {
         control.commit().await?;
         Ok(verified)
     }
+}
+
+/// Read the immutable plan and both sets of already bound results at one cutoff.
+async fn verification(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+) -> Result<ExperimentVerification, ExperimentError> {
+    let admission = admission(tx, id).await?;
+    let rows = sqlx::query_as::<_, (String, Json<ArmVerification>)>(
+        "SELECT arm, verification FROM experiment_arms WHERE experiment_id = $1",
+    )
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut control = None;
+    let mut treatment = None;
+    for (arm, Json(value)) in rows {
+        match arm.as_str() {
+            "control" => control = Some(value),
+            "treatment" => treatment = Some(value),
+            _ => return Err(ExperimentError::Invalid("unknown retained arm")),
+        }
+    }
+    Ok(ExperimentVerification {
+        outcome: verdict(
+            admission.plan.behavior_goal,
+            control.as_ref(),
+            treatment.as_ref(),
+        ),
+        admission,
+        control,
+        treatment,
+    })
 }
 
 async fn admission(

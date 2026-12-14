@@ -1,0 +1,100 @@
+//! Transport-neutral results for approved read-only experiment comparisons.
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::{CheckOutcome, JournalPosition, RuleRef};
+
+/// Which behavior the owner approves this paired experiment to verify.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BehaviorGoal {
+    /// Both copies should satisfy an independently approved normal task.
+    Preservation,
+    /// The original task should violate the rule in control and satisfy it after treatment.
+    Recovery,
+}
+
+/// Decision for a bounded state repair and paired behavior comparison.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerificationOutcome {
+    /// State repair and the admitted behavior goal both held.
+    Passed,
+    /// The treatment passed and the original behavior violation did not recur in control.
+    ControlNotReproduced,
+    /// All checks are decisive and at least one did not match its expected outcome.
+    NotMet,
+    /// One or more required checks is missing or undecidable.
+    Inconclusive,
+}
+
+/// An exact sealed result in the Finding's Journal.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExperimentRef {
+    /// Retained experiment identity.
+    pub id: Uuid,
+    /// Immutable result revision encoded as decimal text.
+    pub revision: String,
+}
+
+/// One admitted check and its retained independent decision.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExperimentCheck {
+    /// Exact CheckResult identifier in the owning arm Journal.
+    pub check_id: String,
+    /// Exact immutable approved rule in the same arm Journal.
+    pub rule: RuleRef,
+    /// Name of the approved declaration.
+    pub rule_name: String,
+    /// Inclusive knowledge boundary for this check in its arm Journal.
+    pub through: JournalPosition,
+    /// Required decision under the frozen plan.
+    pub expected: CheckOutcome,
+    /// Actual independently recorded decision.
+    pub actual: CheckOutcome,
+    /// Evidence limits retained with the check.
+    pub gaps: Vec<String>,
+}
+
+/// An approved view of the comparison's retained arm evidence.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExperimentArm {
+    /// Check on the actual pre-task snapshot.
+    pub state: ExperimentCheck,
+    /// Check on the actual main task result.
+    pub behavior: ExperimentCheck,
+    /// Required later normal task when the plan tests recovery.
+    pub regression: Option<ExperimentCheck>,
+    /// Reasons the finite capture could not be fully reconciled.
+    pub capture_gaps: Vec<String>,
+}
+
+/// A sealed comparison with no grants for arm Journal resources.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExperimentReport {
+    /// Exact retained result within this authorized history.
+    pub reference: ExperimentRef,
+    /// Approved interpretation of the original and normal tasks.
+    pub goal: BehaviorGoal,
+    /// Core's decision from the recorded checks and coverage.
+    pub outcome: VerificationOutcome,
+    /// Original state and behavior. Absent if no arm was independently bound.
+    pub control: Option<ExperimentArm>,
+    /// After intervention. Absent if no arm was independently bound.
+    pub treatment: Option<ExperimentArm>,
+}
+
+/// Bounded approved comparison history within one exact Finding revision.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FindingExperiments {
+    /// Sealed results ordered by publication, newest first.
+    pub experiments: Vec<ExperimentReport>,
+    /// Additional eligible results lie outside the returned limit.
+    pub truncated: bool,
+}

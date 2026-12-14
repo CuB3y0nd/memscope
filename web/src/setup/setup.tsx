@@ -17,7 +17,7 @@ const runtimeCapabilities = [
   [
     "experiments",
     "Isolated experiments",
-    "This Workbench cannot start experiments or show their results.",
+    "View approved comparisons from a Finding. Starting experiments is unavailable.",
   ],
   [
     "analyst",

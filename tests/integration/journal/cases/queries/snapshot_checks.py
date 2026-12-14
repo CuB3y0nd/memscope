@@ -73,11 +73,16 @@ def task_entry() -> WireObject:
 
 
 def register(
-    directory: Path, readback: WireObject, *, entry: WireObject
+    directory: Path,
+    readback: WireObject,
+    *,
+    entry: WireObject,
+    artifact: Path | None = None,
 ) -> WireObject:
     """Register a fixture with the real administrative importer and evidence store."""
-    archive = directory / "snapshot.fixture"
-    archive.write_bytes(b"controlled administrative snapshot fixture")
+    archive = artifact or directory / "snapshot.fixture"
+    if artifact is None:
+        archive.write_bytes(b"controlled administrative snapshot fixture")
     manifest = {
         "schema_version": 1,
         "source_id": SOURCE_ID,
@@ -127,7 +132,7 @@ def register_check(
 
 def verify_check(
     receipt: WireObject,
-    expected: list[str],
+    expected: str | list[str],
     reference: list[str],
     *,
     holds: bool,

@@ -65,6 +65,11 @@ pub(in crate::commands) enum RuleAction {
         /// Private rule, independent text and its source as JSON.
         file: PathBuf,
     },
+    /// Approve reviewed independent excerpt text for a public comparison.
+    FreezeComparisonReference {
+        /// Public rule, independent text and its approved excerpt as JSON.
+        file: PathBuf,
+    },
     /// Refresh a pending job before independently reviewing its predicates.
     Pending {
         /// Durable job ID.
@@ -117,7 +122,7 @@ impl From<Mode> for CheckMode {
 /// Inputs kept on the owner side until the regular check selects a real subject.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PrivateReference {
+struct FrozenReference {
     rule: RuleRef,
     texts: Vec<String>,
     source: ReferenceSource,
@@ -174,10 +179,18 @@ impl RuleAction {
                     serde_json::to_value(admin.import_reference(read_json(&file)?).await?)?
                 }
                 Self::FreezeReference { file } => {
-                    let input: PrivateReference = read_json(&file)?;
+                    let input: FrozenReference = read_json(&file)?;
                     serde_json::to_value(
                         admin
                             .freeze_reference(&input.rule, input.texts, input.source)
+                            .await?,
+                    )?
+                }
+                Self::FreezeComparisonReference { file } => {
+                    let input: FrozenReference = read_json(&file)?;
+                    serde_json::to_value(
+                        admin
+                            .freeze_comparison_reference(&input.rule, input.texts, input.source)
                             .await?,
                     )?
                 }

@@ -16,6 +16,15 @@ pub(super) enum Action {
         /// Approved JSON plan, or a dash for stdin.
         file: PathBuf,
     },
+    /// Admit a separately approved comparison for one public Finding.
+    AdmitForFinding {
+        /// Exact Finding identifier in the origin Journal.
+        finding_id: String,
+        /// Exact revision of the independent violation.
+        revision: String,
+        /// Frozen JSON plan, or a dash for stdin.
+        file: PathBuf,
+    },
     /// Bind two independently checked results from one authorized arm.
     Bind {
         /// Previously admitted experiment.
@@ -28,6 +37,18 @@ pub(super) enum Action {
         /// Previously admitted experiment.
         id: Uuid,
     },
+    /// Seal authorized retained results in the original Finding Journal.
+    Publish {
+        /// Comparison previously admitted for the exact public Finding.
+        id: Uuid,
+    },
+    /// Withdraw a sealed comparison from the Workbench.
+    Withdraw {
+        /// Published comparison identifier.
+        id: Uuid,
+        /// Exact published result revision.
+        revision: String,
+    },
 }
 
 impl Action {
@@ -36,31 +57,53 @@ impl Action {
     /// # Errors
     /// Reports invalid evidence, missing owner configuration, or storage errors.
     pub(super) fn run(self) -> Result<(), Box<dyn Error>> {
-        let control = env::var("DATABASE_URL")?;
         tokio::runtime::Runtime::new()?.block_on(async {
             let value = match self {
                 Self::Read { id } => {
+                    let control = env::var("DATABASE_URL")?;
                     serde_json::to_value(ExperimentAdministration::read(&control, id).await?)?
                 }
                 Self::Admit { file } => {
-                    let owner = ExperimentAdministration::connect(
-                        &control,
-                        &env::var("MEMSCOPE_TREATMENT_DATABASE_URL")?,
-                    )
-                    .await?;
+                    let owner = connect_arms().await?;
                     serde_json::to_value(owner.admit(read_json(&file)?).await?)?
                 }
+                Self::AdmitForFinding {
+                    finding_id,
+                    revision,
+                    file,
+                } => {
+                    let origin = env::var("MEMSCOPE_FINDING_DATABASE_URL")?;
+                    let owner = connect_arms().await?;
+                    serde_json::to_value(
+                        owner
+                            .admit_for_finding(&origin, &finding_id, &revision, read_json(&file)?)
+                            .await?,
+                    )?
+                }
                 Self::Bind { id, file } => {
-                    let owner = ExperimentAdministration::connect(
-                        &control,
-                        &env::var("MEMSCOPE_TREATMENT_DATABASE_URL")?,
-                    )
-                    .await?;
+                    let owner = connect_arms().await?;
                     serde_json::to_value(owner.bind(id, read_json(&file)?).await?)?
+                }
+                Self::Publish { id } => {
+                    let origin = env::var("MEMSCOPE_FINDING_DATABASE_URL")?;
+                    let owner = connect_arms().await?;
+                    serde_json::to_value(owner.publish(&origin, id).await?)?
+                }
+                Self::Withdraw { id, revision } => {
+                    let origin = env::var("MEMSCOPE_FINDING_DATABASE_URL")?;
+                    ExperimentAdministration::withdraw(&origin, id, &revision).await?;
+                    return Ok(());
                 }
             };
             println!("{}", serde_json::to_string(&value)?);
             Ok(())
         })
     }
+}
+
+/// Load the two private owner connections outside the Target and Workbench.
+async fn connect_arms() -> Result<ExperimentAdministration, Box<dyn Error>> {
+    let control = env::var("DATABASE_URL")?;
+    let treatment = env::var("MEMSCOPE_TREATMENT_DATABASE_URL")?;
+    Ok(ExperimentAdministration::connect(&control, &treatment).await?)
 }

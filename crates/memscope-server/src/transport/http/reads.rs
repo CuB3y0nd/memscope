@@ -10,7 +10,7 @@ use memscope_core::{ContentChunk, Error, EventPage, Journal, JournalEvent};
 use memscope_core::{MemoryUsePage, ObservedHead, ObservedVersion, RunEvidence};
 use memscope_protocol::{CaptureCoverage, CaptureCoverageQuery, CheckResult};
 use memscope_protocol::{ContentField, JournalPosition, MemorySearch, MemorySearchResults};
-use memscope_protocol::{FindingDetail, FindingInbox};
+use memscope_protocol::{FindingDetail, FindingExperiments, FindingInbox};
 use serde::Deserialize;
 
 use super::session::{self, BrowserAccess};
@@ -23,6 +23,10 @@ pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
         .route("/checks/{check_id}", get(check_result))
         .route("/findings", get(findings))
         .route("/findings/{id}/{revision}", get(finding))
+        .route(
+            "/findings/{id}/{revision}/experiments",
+            get(finding_experiments),
+        )
         .route("/sources/{source_id}/coverage", get(capture_coverage))
         .route("/events", get(event_page))
         .route("/events/{source_id}/{event_id}", get(event))
@@ -81,6 +85,19 @@ async fn finding(
 ) -> Result<Json<FindingDetail>, ApiError> {
     Ok(Json(
         journal.finding(bearer(&headers), &id, &revision).await?,
+    ))
+}
+
+/// List only explicitly published comparisons under an exact authorized Finding.
+async fn finding_experiments(
+    State(journal): State<Journal>,
+    Path((id, revision)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<FindingExperiments>, ApiError> {
+    Ok(Json(
+        journal
+            .finding_experiments(bearer(&headers), &id, &revision)
+            .await?,
     ))
 }
 

@@ -232,3 +232,39 @@ the per-arm review files in the private output directory after teardown.
 The CLI reads the database record when the owner keeps the control Journal.
 The original arm Journals hold the full check bodies. Formal experiment
 admission and authorization to apply a patch remain separate steps.
+
+## Read a comparison from a Finding
+
+An administrator can admit a new comparison for an exact applicable public
+Finding. Use distinct Journals for the original Finding, control and treatment.
+Each arm uses public rules and independently approved external excerpts. Use
+`memscope spec freeze-comparison-reference FILE` in each arm to approve its
+ordered reference before execution. The Finding's rule and independent facts
+must match the comparison slot for its subject type.
+
+Use the local owner connections in `DATABASE_URL` for control,
+`MEMSCOPE_TREATMENT_DATABASE_URL` for treatment, and
+`MEMSCOPE_FINDING_DATABASE_URL` for the origin.
+
+```sh
+memscope experiment admit-for-finding FINDING_ID FINDING_REVISION PLAN
+memscope experiment bind EXPERIMENT_ID CONTROL_CHECKS
+memscope experiment bind EXPERIMENT_ID TREATMENT_CHECKS
+memscope experiment publish EXPERIMENT_ID
+```
+
+Publish reads each retained arm from its original Journal, verifies its
+approved checks and scopes, and seals the result under the original Finding
+revision. An exact retry returns the same publication. A partial comparison
+retains its missing arm and inconclusive decision. Publish after both arms
+have finished if the comparison should include both. Run a fresh comparison
+for additional results. Held evaluation stays in its owner-only workflow.
+
+Open the Finding and choose **Verification** to inspect the required and
+independent outcomes, fixed check positions, and capture gaps. Check
+identifiers belong to their arm Journals. The Workbench displays the approved
+summary through the origin session. Read access to an origin Finding carries
+no access to the arm Journals. Use
+`memscope experiment withdraw EXPERIMENT_ID EXPERIMENT_REVISION` to remove
+the published summary from the Workbench while retaining its stored result.
+Comparison publication conveys no approval for native application.
