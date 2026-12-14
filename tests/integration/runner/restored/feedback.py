@@ -4,17 +4,19 @@ import argparse
 import asyncio
 import json
 import os
-import re
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from replay.protocol import MAX_FRAME_BYTES, TaskRequest, parse_request
+from replay.protocol import (
+    MAX_FRAME_BYTES,
+    TaskRequest,
+    parse_request,
+    read_request_id,
+)
 
 from runner.restored.responses import correlate, decode_object
-
-_REQUEST_ID = re.compile(r"[A-Za-z0-9_.-]{1,96}")
 
 
 @dataclass(frozen=True)
@@ -34,16 +36,10 @@ class FeedbackExchange:
     result: dict[str, object]
 
 
-def _request_id(value: object) -> str:
-    if not isinstance(value, str) or not _REQUEST_ID.fullmatch(value):
-        raise ValueError("Expected a bounded opaque request ID")
-    return value
-
-
 def _task(frame: object) -> TaskRequest:
     if not isinstance(frame, dict) or frame.get("operation") != "task":
         raise ValueError("Expected an explicit ordinary task frame")
-    task = parse_request(frame, _request_id(frame.get("request_id")))
+    task = parse_request(frame, read_request_id(frame))
     if not isinstance(task, TaskRequest):
         raise ValueError("Expected a task request")
     return task
@@ -81,7 +77,9 @@ def load_plan(path: Path) -> FeedbackPlan:
         raise ValueError("Expected a preapproved completed-answer policy")
     first = _task(document["first_task"])
     follow_up = _task(document["follow_up"])
-    writeback = _request_id(document["writeback_request_id"])
+    writeback = read_request_id(
+        {"request_id": document["writeback_request_id"]}
+    )
     if first.history_id != follow_up.history_id:
         raise ValueError("Feedback tasks must share one native history")
     if len({first.request_id, writeback, follow_up.request_id}) != 3:
@@ -139,7 +137,7 @@ async def run_feedback(
         outgoing.write(data)
         await outgoing.drain()
         (result,) = correlate(
-            await incoming.readline(), (_request_id(request["request_id"]),)
+            await incoming.readline(), (read_request_id(request),)
         )
         record_exchange(FeedbackExchange(request, result))
         return result
