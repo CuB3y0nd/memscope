@@ -246,6 +246,15 @@ def main() -> None:
                 command.extend([""] * (10 - len(command)))
                 command.append("--serve")
             if status := _run_launcher(command):
+                if args.memory_context_expectation:
+                    disposition = {
+                        "outcome": "inconclusive",
+                        "gap": "Replay stopped before an eligible invocation could bind.",
+                        "replay_exit": status,
+                    }
+                    for path in (args.check_output, args.review_output):
+                        if path is not None and not path.exists():
+                            save_private(path, disposition)
                 raise SystemExit(status)
     except (KeyError, OSError, ValueError) as error:
         parser.exit(1, f"Benchmark preparation failed: {error}\n")

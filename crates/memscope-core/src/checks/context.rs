@@ -9,8 +9,8 @@ use super::administration::RuleError;
 
 /// Load exact mapped fragments only after all scope and delivery checks pass.
 ///
-/// This checks the app's declared memory insertion boundary. It does not
-/// decode the complete client request or attribute the model's result to it.
+/// A deployment-qualified capture source declares the exact inserted text.
+/// Core checks delivery, the selected invocation and actual recall origins.
 pub(super) async fn memory_texts<'a>(
     tx: &mut PgConnection,
     subject: &EventRef,
@@ -45,6 +45,8 @@ pub(super) async fn memory_texts<'a>(
     let verified: bool = sqlx::query_scalar(
         "SELECT EXISTS (
             SELECT 1 FROM journal_events model
+            JOIN journal_sources source ON source.source_id = model.source_id
+                AND source.complete_context_mapping
             JOIN rule_inputs input ON input.source_id = model.source_id
                 AND input.event_id = model.event_id AND input.input_id = $4 AND input.revision = $5
             JOIN rule_input_data data ON data.data_id = input.data_id

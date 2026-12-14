@@ -150,8 +150,12 @@ sdk_file="$scratch/memscope-sdk.toml"
 MEMSCOPE_BACKEND_TOKEN=$(openssl rand -hex 24)
 MEMSCOPE_EXECUTION_TOKEN=$(openssl rand -hex 24)
 export MEMSCOPE_BACKEND_TOKEN MEMSCOPE_EXECUTION_TOKEN
+mapping_args=()
+if [[ -z "$sandbox_socket" ]]; then
+    mapping_args=(--complete-context-mapping)
+fi
 uv run --no-project --no-env-file python examples/reference-agent/tools/provision_capture.py \
-    "$capture_file" "$sdk_file" "$journal_url" "$project"
+    "$capture_file" "$sdk_file" "$journal_url" "$project" "${mapping_args[@]}"
 export OLLAMA_URL="$ollama_url"
 export QDRANT_PORT="${qdrant_address##*:}"
 

@@ -11,7 +11,7 @@ from memscope.capture.task import SubmittedMemory
 _LIMIT = 8
 _ROLE_BYTES = 64
 _FRAGMENT_BYTES = 4 * 1024
-_MAX_COMPLETE_MESSAGES = 256
+MAX_REQUEST_MESSAGES = 256
 
 
 class Origin(TypedDict):
@@ -160,7 +160,7 @@ class ContextHint:
 
 def _text_messages(value: object) -> tuple[tuple[str, str], ...] | None:
     """Snapshot the entire bounded text input for exhaustive mapping."""
-    if type(value) is not list or not 0 < len(value) <= _MAX_COMPLETE_MESSAGES:
+    if type(value) is not list or not 0 < len(value) <= MAX_REQUEST_MESSAGES:
         return None
     messages = []
     for message in value:

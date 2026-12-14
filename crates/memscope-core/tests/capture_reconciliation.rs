@@ -31,6 +31,7 @@ async fn open(pool: &PgPool) -> Journal {
             backend_profile: None,
             native_write_scope: None,
             execution_authentication: None,
+            complete_context_mapping: false,
         },
         READ.into(),
     )

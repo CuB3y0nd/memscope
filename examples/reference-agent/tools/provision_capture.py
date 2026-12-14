@@ -20,6 +20,11 @@ def main() -> None:
     parser.add_argument("sdk", type=Path, help="New SDK connection file.")
     parser.add_argument("journal_url", help="Journal origin.")
     parser.add_argument("target", help="Deployment identity for this replay.")
+    parser.add_argument(
+        "--complete-context-mapping",
+        action="store_true",
+        help="Qualify the Reference Target's supported tool-free capture boundary.",
+    )
     args = parser.parse_args()
     profile_path = Path(__file__).resolve().parents[1] / "memory-profile.json"
     profile = json.loads(profile_path.read_text(encoding="utf-8"))
@@ -35,6 +40,7 @@ def main() -> None:
             "ingest_token": os.environ["MEMSCOPE_EXECUTION_TOKEN"],
         },
         "backend_profile": profile,
+        "complete_context_mapping": args.complete_context_mapping,
     }
     _private_file(args.journal, json.dumps(config) + "\n")
     sdk = "\n".join(

@@ -82,6 +82,7 @@ from pathlib import Path
 
 Path(sys.argv[1]).write_text(json.dumps({
     "journal_url": "http://127.0.0.1:5700",
+    "complete_context_mapping": sys.argv[3] == "task-source",
     "backend": {
         "id": sys.argv[2],
         "ingest_token": secrets.token_urlsafe(24),

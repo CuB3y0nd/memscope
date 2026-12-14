@@ -9,7 +9,7 @@ from functools import wraps
 from typing import Protocol, cast
 
 from memscope.capture.task import SubmittedMemory
-from memscope.instrumentation.context import ContextHint
+from memscope.instrumentation.context import MAX_REQUEST_MESSAGES, ContextHint
 from memscope.instrumentation.instances import (
     Placement,
     argument,
@@ -23,7 +23,6 @@ from memscope.instrumentation.scope import TaskScope
 # Both observation roles rely on this Python client's materialized types.
 _QUALIFIED_VERSION = "0.6.5"
 _CLIENT_MODULE = "ollama._client"
-_MAX_REQUEST_MESSAGES = 256
 _MAX_TOOL_CALLS = 16
 
 
@@ -86,7 +85,7 @@ class _Invocation:
 
 def _permitted_messages(messages: object) -> bool:
     """Keep the complete request only when all its messages have approved data."""
-    if type(messages) is not list or len(messages) > _MAX_REQUEST_MESSAGES:
+    if type(messages) is not list or len(messages) > MAX_REQUEST_MESSAGES:
         return False
     for message in messages:
         if type(message) is not dict:

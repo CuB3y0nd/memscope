@@ -25,7 +25,13 @@ RULE = (
 FACT = "The key is upstairs."
 
 
-def check_case(rule: WireObject, mode: str, expected: str) -> None:
+def check_case(
+    rule: WireObject,
+    mode: str,
+    expected: str,
+    *,
+    facts: tuple[str, ...] = (FACT,),
+) -> None:
     """Freeze the requirement before observing independent evidence for one task."""
     session, run, producer, epoch = (identity() for _ in range(4))
     task = {"request_id": identity(), "question": "Where is the key?"}
@@ -34,7 +40,7 @@ def check_case(rule: WireObject, mode: str, expected: str) -> None:
         {
             "rule": rule,
             "scope": EXECUTION_SOURCE,
-            "texts": [FACT],
+            "texts": list(facts),
             "source": {
                 "kind": "Benchmark",
                 "dataset_revision": "fixture",
@@ -177,9 +183,11 @@ def main() -> None:
         "The fixture's one model request must receive the key location from memory.",
         "--private",
         "--fact-supply",
+        "--allow-empty-reference",
     )
     check_case(rule, "present", "satisfied")
     check_case(rule, "absent", "violated")
+    check_case(rule, "partial", "inconclusive", facts=())
     for mode in (
         "partial",
         "withheld",

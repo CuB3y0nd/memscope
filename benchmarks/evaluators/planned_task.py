@@ -144,7 +144,29 @@ def register(
     """Bind the actual terminal event and retain the applicability and disposition."""
     evidence = _read(journal)
     approved = _read(plan)
+    memory_context = approved["subject_kind"] == "context_use"
+
+    def unresolved(gap: str) -> None:
+        save_private(
+            output,
+            {"binding": approved, "outcome": "inconclusive", "gap": gap},
+        )
+
+    if memory_context and evidence["run"] is None:
+        unresolved(
+            "The authorized task was not correlated with a recorded run."
+        )
+        return
     run = record(evidence["run"])
+    if memory_context and (
+        run["result"] is None
+        or record(run["result"])["outcome"] != "completed"
+        or run["start"] is None
+    ):
+        unresolved(
+            "The recorded task has no verified start and completed result."
+        )
+        return
     result = record(run["result"])
     if (
         run["source_id"] != approved["source"]
@@ -164,17 +186,10 @@ def register(
             raise ValueError(
                 "The captured answer differs from the returned text"
             )
-    if approved["subject_kind"] == "context_use":
+    if memory_context:
         contexts = list(map(record, items(run["contexts"])))
         if len(contexts) != 1 or run["contexts_truncated"]:
-            save_private(
-                output,
-                {
-                    "binding": approved,
-                    "outcome": "inconclusive",
-                    "gap": "Expected exactly one observed decision invocation.",
-                },
-            )
+            unresolved("Expected exactly one observed decision invocation.")
             return
         event = contexts[0]
     else:
@@ -206,7 +221,7 @@ def register(
         },
         "registration": receipt,
     }
-    if approved["subject_kind"] == "context_use":
+    if memory_context:
         binding = record(report["binding"])
         binding["invocation_id"] = event["invocation_id"]
     if receipt["status"] == "pending":

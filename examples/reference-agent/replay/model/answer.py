@@ -14,7 +14,7 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Literal, TypedDict
 
-from httpx import HTTPTransport, Request
+from httpx import HTTPTransport, Request, Timeout
 
 from replay.model.bash import Bash
 from replay.model.context import RequestContext, build_context
@@ -87,7 +87,7 @@ def open_model(
             transport=transport,
             trust_env=False,
             follow_redirects=False,
-            timeout=20,
+            timeout=Timeout(_MAX_SECONDS, connect=5),
             event_hooks={"request": [_local_request]},
         )
     ) as client:

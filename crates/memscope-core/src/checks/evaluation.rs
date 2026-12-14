@@ -456,8 +456,11 @@ fn evaluate(
         .context
         .as_ref()
         .map(|items| items.iter().copied().map(Some).collect::<Vec<_>>());
+    let subject = (!matches!(&observation.payload, ObservationEvent::ContextUse { .. })
+        || evidence.context.is_some())
+    .then_some((selection.subject.source_id.as_str(), observation));
     Ok(rule.evaluate(EvaluationContext {
-        subject: Some((&selection.subject.source_id, observation)),
+        subject,
         reference: texts.as_deref().map(|items| TextSlots {
             items,
             complete: true,

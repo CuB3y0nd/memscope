@@ -25,6 +25,7 @@ fn sources(backend: &str, execution: &str) -> CaptureSources {
     CaptureSources {
         native_write_scope: None,
         execution_authentication: None,
+        complete_context_mapping: false,
         backend_profile: None,
         backend: CaptureSource {
             id: backend.into(),
