@@ -13,7 +13,7 @@ MAX_FRAME = 16 * 1024
 def reply(
     message: WireObject, allowed: Sequence[WireObject]
 ) -> WireObject | None:
-    """Forward MCP discovery and exactly the admitted evidence references.
+    """Forward MCP discovery and exactly the admitted tool calls.
 
     The upstream endpoint and local read grant come from the test process. The
     Analyst cannot select a destination, supply headers, or read the grant.
@@ -38,26 +38,28 @@ def reply(
         if method == "tools/list":
             result = rpc(method, params)
             result["id"] = ident
+            tool_names = {call["name"] for call in allowed}
             result["result"]["tools"] = [
                 tool
                 for tool in result["result"]["tools"]
-                if tool["name"] == "inspect_evidence"
+                if tool["name"] in tool_names
             ]
             return result
-        if (
-            method == "tools/call"
-            and params.get("name") == "inspect_evidence"
-            and params.get("arguments") in allowed
-            and set(params) <= {"name", "arguments", "_meta"}
-        ):
+        if method == "tools/call" and set(params) <= {
+            "name",
+            "arguments",
+            "_meta",
+        }:
             # Forward only the authorized tool. App Server's client adds
             # per-Thread progress metadata that the Journal does not need.
-            result = rpc(
-                method,
-                {"name": "inspect_evidence", "arguments": params["arguments"]},
-            )
-            result["id"] = ident
-            return result
+            call = {
+                "name": params.get("name"),
+                "arguments": params.get("arguments"),
+            }
+            if call in allowed:
+                result = rpc(method, call)
+                result["id"] = ident
+                return result
     return {
         "jsonrpc": "2.0",
         "id": ident,

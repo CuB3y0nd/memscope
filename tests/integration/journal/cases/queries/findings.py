@@ -19,6 +19,7 @@ from transport.http import (
     request,
     submit,
 )
+from transport.mcp import finding_request, rpc
 
 from cases.queries.browser_session import browser_request, next_event
 from cases.queries.checks import identity, run_body
@@ -85,15 +86,37 @@ def main() -> None:
         connection.close()
     newest = inbox["findings"][0]
     path = f"findings/{newest['id']}/{newest['revision']}"
+    lookup = finding_request(newest["id"], newest["revision"])
+    result = rpc("tools/call", lookup)["result"]
+    assert result["isError"] is False
+    assert result["structuredContent"] == request(path, token=READ_TOKEN)
+    assert result["structuredContent"]["current"] is True
+    assert result["content"] == []
+    for token in (None, EXECUTION_TOKEN, "invalid"):
+        rpc("tools/call", lookup, token=token, status=401)
+
+    older = inbox["findings"][1]
+    mismatched = finding_request(newest["id"], older["revision"])
+    missing = rpc("tools/call", mismatched)["result"]
+    assert missing["isError"] is True
+    assert missing["structuredContent"] == {"error": "not_found"}
+    invalid = {"name": "get_finding", "arguments": {"id": newest["id"]}}
+    rejected = rpc("tools/call", invalid)
+    assert "error" in rejected or rejected["result"]["isError"] is True
+
     revoked = spec_command(
         "revoke", "--rule-id", rule["id"], "--revision", rule["revision"]
     )
     assert revoked.returncode == 0, revoked.stderr
     assert request("findings", token=READ_TOKEN) == before
-    assert request(path, token=READ_TOKEN) == {
+    historical = request(path, token=READ_TOKEN)
+    assert historical == {
         "finding": newest,
         "current": False,
     }
+    result = rpc("tools/call", lookup)["result"]
+    assert result["isError"] is False
+    assert result["structuredContent"] == historical
     print(
         "Finding inbox passed: committed updates, bounded listing and historical revocation."
     )

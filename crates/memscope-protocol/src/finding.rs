@@ -1,8 +1,19 @@
 //! Transport-neutral read model for Findings backed by independent checks.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{EventRef, JournalPosition, RuleRef};
+
+/// Exact request to read a public Finding under the caller's current grant.
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FindingRef {
+    /// Stable Finding identity.
+    pub id: String,
+    /// Positive canonical decimal revision. The reader must supply the exact revision.
+    pub revision: String,
+}
 
 /// One immutable Finding revision backed by a confirmed independent violation.
 /// Open the exact CheckResult for its requirements, inputs, and evidence gaps.
