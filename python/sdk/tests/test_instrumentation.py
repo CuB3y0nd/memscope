@@ -15,6 +15,7 @@ from memscope.configuration import (
     BackendSource,
     Connection,
     Destination,
+    ExecutionSource,
     Source,
 )
 
@@ -332,6 +333,112 @@ def test_memory_method_cached_during_connection_uses_the_approved_grant(
     assert [event["payload"] for event in recorded[1]] == [
         {"kind": "retrieval", "query": "after", "hits": []}
     ]
+
+
+def test_rejected_connection_releases_the_native_instances(
+    native_memory: "Memory",
+    recorded: tuple[MemScope, list[dict[str, object]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed startup does not reserve a memory client in the process."""
+    release = Event()
+
+    def reject(_: Destination) -> Connection:
+        release.wait(3)
+        raise OSError
+
+    monkeypatch.setattr("memscope.client.connect", reject)
+    sdk = MemScope()
+    try:
+        sdk.instrument(native_memory)
+        release.set()
+        assert not sdk.wait_until_ready(2)
+        assert sdk.source_of(native_memory) is None
+        authorized, _ = recorded
+        authorized.instrument(native_memory)
+        assert authorized.source_of(native_memory) == "backend", (
+            authorized.issues
+        )
+    finally:
+        release.set()
+        sdk.finish()
+
+
+def test_execution_scope_keeps_model_observation_when_memory_shares_the_client(
+    native_memory: "Memory",
+    recorded: tuple[MemScope, list[dict[str, object]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The pending memory attachment cannot claim the requested model client."""
+    from httpx import MockTransport, Request, Response
+    from ollama import Client
+
+    release = Event()
+    response_reads: list[object] = []
+
+    def connect(_: Destination) -> Connection:
+        if not release.wait(3):
+            raise OSError
+        return Connection(
+            None,
+            ExecutionSource(
+                Source("execution", "e" * 30), capture_request=True
+            ),
+        )
+
+    def send(_: Request) -> Response:
+        return Response(
+            200,
+            json={
+                "model": "test",
+                "message": {"role": "assistant", "content": "reply"},
+                "done": True,
+            },
+        )
+
+    def read(result: object) -> None:
+        response_reads.append(result)
+
+    monkeypatch.setattr("memscope.client.connect", connect)
+    monkeypatch.setattr("memscope.instrumentation.ollama._response", read)
+    sdk = MemScope()
+    with Client(
+        "http://127.0.0.1:11434", transport=MockTransport(send)
+    ) as model:
+        monkeypatch.setattr(native_memory.llm, "client", model)
+        try:
+            sdk.instrument(native_memory, model)
+            with sdk.task():
+                assert (
+                    model.chat(
+                        "test", [{"role": "user", "content": "before"}]
+                    ).message.content
+                    == "reply"
+                )
+            assert not response_reads
+            release.set()
+            assert sdk.wait_until_ready(2)
+            assert sdk.source_of(native_memory) is None
+            assert sdk.source_of(model) == "execution"
+            with sdk.task():
+                assert (
+                    model.chat(
+                        "test", [{"role": "user", "content": "after"}]
+                    ).message.content
+                    == "reply"
+                )
+        finally:
+            release.set()
+            sdk.finish()
+    assert len(response_reads) == 1
+    assert (
+        sum(
+            event["payload"]["kind"] == "context_use"
+            for event in recorded[1]
+            if isinstance(event["payload"], dict)
+        )
+        == 1
+    )
 
 
 def test_recall_preserves_the_native_order_without_inferred_versions(

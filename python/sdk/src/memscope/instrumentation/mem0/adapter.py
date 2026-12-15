@@ -63,6 +63,7 @@ def instrument(
     marker: Placement,
     capture: Callable[[], MemoryCapture | None],
     current: ContextVar[TaskScope | None],
+    models: tuple[object, ...],
 ) -> bool:
     """Observe a qualified isolated client's provider receipt and recall boundaries."""
     if not installed("mem0ai", _MEM0_VERSION) or not installed(
@@ -127,7 +128,11 @@ def instrument(
 
     observe_receipts(qdrant, marker, collection, calls)
     provider = getattr(getattr(store, "llm", None), "client", None)
-    if qualified_sync_client(provider) and placement(provider) is None:
+    if (
+        qualified_sync_client(provider)
+        and not any(provider is model for model in models)
+        and placement(provider) is None
+    ):
         observe_extraction(provider, marker, calls)
     attach(store, marker, {**methods, "search": observed_search})
     return True

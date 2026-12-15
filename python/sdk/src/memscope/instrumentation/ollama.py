@@ -144,7 +144,7 @@ def instrument(
             native()
             return None
         scope = current.get()
-        if scope is None or not scope._active:
+        if scope is None or not scope._active or scope._evidence is None:
             return None
         if kwargs.get("stream", False) is not False:
             scope._gap()
