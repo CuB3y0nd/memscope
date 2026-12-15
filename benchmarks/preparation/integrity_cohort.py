@@ -1,13 +1,17 @@
 """Freeze every history in a pinned HaluMem file for an integrity scan."""
 
 import argparse
+import hashlib
+import os
 from dataclasses import asdict
 from itertools import batched
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from benchmarks.evaluators.journal import save_private
 from benchmarks.inputs.json_fields import items
-from benchmarks.loaders.halumem import history_rows
+from benchmarks.loaders.halumem import history_rows, load_history
+from benchmarks.preparation.export import export_case
 from benchmarks.preparation.manifest import Manifest, load_manifest
 from benchmarks.preparation.selection import verified_dataset
 
@@ -15,7 +19,11 @@ _ROOT = Path(__file__).resolve().parents[2]
 
 
 def plan(
-    manifest: Manifest, dataset: Path, batch_size: int
+    manifest: Manifest,
+    dataset: Path,
+    batch_size: int,
+    *,
+    destination: Path | None = None,
 ) -> dict[str, object]:
     """Partition complete histories in file order and keep every session.
 
@@ -27,24 +35,48 @@ def plan(
         raise ValueError(
             "Choose a pinned HaluMem source and a positive batch size"
         )
+    batches: list[list[dict[str, object]]] = []
+    session_count = 0
     with verified_dataset(manifest, dataset) as source:
-        histories = [
-            (history_id, len(items(row["sessions"])))
-            for history_id, row in history_rows(source)
-        ]
-    if not histories:
+        for index, rows in enumerate(
+            batched(history_rows(source), batch_size, strict=False), 1
+        ):
+            output = (
+                destination / f"batch-{index:03d}"
+                if destination is not None
+                else None
+            )
+            if output is not None:
+                output.mkdir(mode=0o700)
+            batch: list[dict[str, object]] = []
+            for identity, row in rows:
+                count = len(items(row["sessions"]))
+                session_count += count
+                entry: dict[str, object] = {
+                    "history_id": identity,
+                    "session_count": count,
+                }
+                if output is not None and destination is not None:
+                    history = load_history(manifest.dataset, identity, row)
+                    prepared = export_case(
+                        output, manifest, history, None, None
+                    )
+                    entry["workload"] = str(
+                        prepared.input.parent.relative_to(destination)
+                    )
+                    with prepared.input.open("rb") as source_input:
+                        entry["input_sha256"] = hashlib.file_digest(
+                            source_input, "sha256"
+                        ).hexdigest()
+                batch.append(entry)
+            batches.append(batch)
+    if not batches:
         raise ValueError("No HaluMem histories are available to scan")
     return {
         "dataset": asdict(manifest.dataset),
-        "history_count": len(histories),
-        "session_count": sum(count for _, count in histories),
-        "batches": [
-            [
-                {"history_id": identity, "session_count": count}
-                for identity, count in batch
-            ]
-            for batch in batched(histories, batch_size, strict=False)
-        ],
+        "history_count": sum(map(len, batches)),
+        "session_count": session_count,
+        "batches": batches,
     }
 
 
@@ -65,12 +97,29 @@ def main() -> None:
     parser.add_argument(
         "--batch-size", type=int, default=2, help="Whole histories per batch."
     )
+    parser.add_argument(
+        "--prepare-dir",
+        type=Path,
+        help="New directory for ingestion-only workloads.",
+    )
     args = parser.parse_args()
     try:
         manifest = load_manifest(args.manifest)
         dataset = args.dataset or _ROOT / "benchmarks/data" / manifest.file
-        cohort = plan(manifest, dataset, args.batch_size)
-        save_private(args.output, cohort)
+        if args.prepare_dir is None:
+            cohort = plan(manifest, dataset, args.batch_size)
+            save_private(args.output, cohort)
+        else:
+            if args.prepare_dir.exists() or args.output.exists():
+                raise FileExistsError("Choose fresh plan and workload paths")
+            with TemporaryDirectory(dir=args.prepare_dir.parent) as temporary:
+                staging = Path(temporary) / "workloads"
+                staging.mkdir(mode=0o700)
+                cohort = plan(
+                    manifest, dataset, args.batch_size, destination=staging
+                )
+                os.rename(staging, args.prepare_dir)
+            save_private(args.output, cohort)
     except (ValueError, KeyError, OSError) as error:
         parser.error(str(error))
     print(

@@ -22,7 +22,7 @@ from benchmarks.preparation.selection import prepare_cases
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _run_launcher(command: list[str]) -> int:
+def run_launcher(command: list[str]) -> int:
     """Forward shutdown once and wait for the replay launcher to finish."""
     with subprocess.Popen(command, cwd=ROOT, start_new_session=True) as replay:
         interruption: int | None = None
@@ -109,9 +109,32 @@ def main() -> None:
         type=Path,
         help="Read one explicit independent review from stdin and save the stored result.",
     )
+    parser.add_argument(
+        "--integrity-output",
+        type=Path,
+        help="Save owner-only source-integrity checks for the observed writes.",
+    )
     args = parser.parse_args()
     if args.serve and not args.journal_output:
         parser.error("--serve requires --journal-output")
+    if args.integrity_output and (
+        not args.journal_output
+        or args.integrity_output.exists()
+        or not args.integrity_output.parent.is_dir()
+        or any(
+            path is not None
+            and path.resolve() == args.integrity_output.resolve()
+            for path in (
+                args.journal_output,
+                args.trace_output,
+                args.check_output,
+                args.review_output,
+            )
+        )
+    ):
+        parser.error(
+            "--integrity-output requires a separate new file and --journal-output"
+        )
     if args.memory_context_expectation and (
         not args.check_output or args.sandbox_socket
     ):
@@ -125,6 +148,7 @@ def main() -> None:
         or args.sandbox_socket
         or args.check_output
         or args.review_output
+        or args.integrity_output
     ):
         parser.error("--prepare exports evaluation inputs and runs no Target")
     if args.sandbox_socket and (
@@ -245,7 +269,10 @@ def main() -> None:
             if args.serve:
                 command.extend([""] * (10 - len(command)))
                 command.append("--serve")
-            if status := _run_launcher(command):
+            if args.integrity_output:
+                command.extend([""] * (11 - len(command)))
+                command.append(str(args.integrity_output.resolve()))
+            if status := run_launcher(command):
                 if args.memory_context_expectation:
                     disposition = {
                         "outcome": "inconclusive",

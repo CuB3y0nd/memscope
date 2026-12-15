@@ -34,6 +34,24 @@ The ordinary Python application, unified SDK attachment, tool-free default, and 
 
 Run inspection can verify dates, precise instants, and known timezones from exact fields of the current task's captured input. Verification works across application input shapes. Configuration, other operation inputs, and later resolution of an unavailable basis remain open in the observation contract. [Preview business time](journal-contract.md#observation-fields) · [Observation contract](https://github.com/CuB3y0nd/memscope/issues/41)
 
+### Source integrity during memory writes
+
+The first original HaluMem-Medium session produced six confirmed Mem0 writes.
+The same MemSpec rule checked each immutable write against the content of
+its actual extraction request. An independent review confirmed a valid
+personal fact and a different memory that assigned the user's family detail
+to the wrong people. The Journal saved both decisions. The Workbench opened
+the Finding and its original extraction. No answer labels entered the check.
+
+An exploratory combined Terra Low review missed the attribution error.
+Separate Terra Medium decisions agreed with the independently confirmed
+violation and classified the other five writes as supported candidates.
+Keep those candidate verdicts distinct from independently verified results.
+The expanded native preflight processed 13 original ingestion batches with
+complete extraction responses and 169 pending write checks. It qualified
+the capture and evaluation handoff for that prefix.
+[Source-integrity scan](../benchmarks/README.md#plan-a-source-integrity-scan)
+
 ### Earlier benchmark and evaluation controls
 
 These runs used the earlier application profile. They document the recorded observations and the evaluation workflow exercised at the time.
