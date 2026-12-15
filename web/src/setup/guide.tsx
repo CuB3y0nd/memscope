@@ -30,14 +30,13 @@ export function ConnectSdk({
         <div className="surface setup-guide-status">
           <p role="status" className="flex items-center gap-2 font-medium">
             <Cable size={16} aria-hidden="true" className="text-accent" />
-            {checking
-              ? "Checking SDK connection…"
-              : "Waiting for the SDK to connect"}
+            Waiting for the SDK to connect
           </p>
           <button
             className="button"
             type="button"
             disabled={checking}
+            aria-busy={checking}
             onClick={refresh}
           >
             Check SDK connection
@@ -58,8 +57,9 @@ export function ConnectSdk({
             <p>
               Set <code>MEMSCOPE_SDK_TOKEN</code> in your application’s
               environment using the SDK token supplied by your deployment. If
-              MemScope is on another host, set <code>MEMSCOPE_URL</code> to its
-              HTTPS origin.
+              your server uses a different address or port than{" "}
+              <code>http://127.0.0.1:5700</code>, set <code>MEMSCOPE_URL</code>{" "}
+              to its origin. Use HTTPS for remote servers.
             </p>
           </li>
           <li>
