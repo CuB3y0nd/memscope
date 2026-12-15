@@ -1,5 +1,6 @@
 """Verify that the ordinary process cannot handle a task before its checkpoint."""
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -57,3 +58,17 @@ def test_rejects_unexpected_reply_during_checkpoint_admission(
         pytest.raises(ValueError, match="response bytes"),
     ):
         read_checkpoint(stream, timeout=1)
+
+
+def test_retains_startup_failure_before_any_task_is_released() -> None:
+    """An early exit must not hide its diagnostic behind a missing checkpoint."""
+    from runner.restored.launch import _with_checkpoint
+
+    command = [sys.executable, "-c", "raise SystemExit('store unavailable')"]
+
+    def unexpected_frame(_: bytes) -> None:
+        pytest.fail("A failed startup must not send a checkpoint")
+
+    with pytest.raises(subprocess.CalledProcessError) as failure:
+        _with_checkpoint(command, b"private task", unexpected_frame, timeout=5)
+    assert failure.value.stderr == b"store unavailable\n"

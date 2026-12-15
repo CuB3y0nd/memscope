@@ -285,7 +285,22 @@ def _with_checkpoint(
     ):
         try:
             assert process.stdout is not None
-            verify(read_checkpoint(process.stdout, timeout=25))
+            try:
+                checkpoint = read_checkpoint(process.stdout, timeout=25)
+            except ValueError as error:
+                # The guest can exit before sending a single byte. Preserve
+                # its bounded diagnostic for the local owner in that case.
+                try:
+                    code = process.wait(timeout=0.5)
+                except subprocess.TimeoutExpired:
+                    code = None
+                if code:
+                    diagnostic.seek(0)
+                    raise subprocess.CalledProcessError(
+                        code, command, stderr=diagnostic.read(8192)
+                    ) from error
+                raise
+            verify(checkpoint)
             stdout, _ = process.communicate(
                 requests, timeout=max(0.1, deadline - monotonic())
             )

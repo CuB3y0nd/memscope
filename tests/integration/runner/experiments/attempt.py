@@ -1,0 +1,238 @@
+"""Run an independently restored copy and export its actual task evidence."""
+
+import json
+import os
+import shutil
+import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
+from urllib.parse import quote, urlencode
+
+from backends.mem0.suite.snapshots.paired import PairedSnapshot
+from benchmark_agent.profile import PROFILE
+from httpx import Client
+from journal_evidence import journal_reader, save_journal
+
+from benchmarks.evaluators.journal import save_private
+from benchmarks.inputs.json_fields import record, text
+from runner.experiments.checkpoint_evidence import (
+    ObservedCheckpoint,
+    register_checkpoint,
+    retain_checkpoint,
+)
+from runner.experiments.cold_copy import _COLLECTION, _vector_store
+from runner.restored.acceptance import (
+    AttemptJournal,
+    CapturedRun,
+    verify_restored_capture,
+)
+
+
+@contextmanager
+def owner_connection(variable: str) -> Iterator[None]:
+    """Supply only the current disposable Journal's credentials to owner commands."""
+    previous = os.environ.get("DATABASE_URL")
+    os.environ["DATABASE_URL"] = os.environ[variable]
+    try:
+        yield
+    finally:
+        if previous is None:
+            del os.environ["DATABASE_URL"]
+        else:
+            os.environ["DATABASE_URL"] = previous
+
+
+def _warm_models(port: int) -> None:
+    """Load both local models without submitting any workload content."""
+    with Client(
+        base_url=f"http://127.0.0.1:{port}", timeout=45, trust_env=False
+    ) as client:
+        # llama.cpp rejects a second load of an already resident model.
+        # Verify residency rather than swallowing unrelated HTTP errors.
+        inventory = client.get("/models").raise_for_status().json()
+        loaded = {
+            entry["id"]
+            for entry in inventory["data"]
+            if entry["status"]["value"] == "loaded"
+        }
+        for role in ("embedding", "answer"):
+            model = PROFILE[role]["name"]
+            if model not in loaded:
+                client.post(
+                    "/models/load", json={"model": model}
+                ).raise_for_status()
+
+
+@dataclass(frozen=True)
+class TaskAttempt:
+    """Owner-approved task inputs and complete native precondition for one arm.
+
+    A paired attempt serves both questions from distinct application sessions.
+    The native inventory, plan and approval material stay outside the process.
+    """
+
+    artifact: PairedSnapshot
+    workload_sha256: str
+    records: int
+    points_sha256: str
+    question: str
+    normal_question: str | None
+
+
+def execute(
+    plan: TaskAttempt,
+    arm: str,
+    image: str,
+    directory: Path,
+    journal: AttemptJournal,
+    port: int,
+    output: Path,
+    requests: tuple[str, ...],
+) -> tuple[tuple[CapturedRun, ...], dict[str, object], list[str]]:
+    """Verify the full restored state before admitting either question.
+
+    Keep the captured request, both terminal results and independent snapshot
+    readback. A failed attempt retains partial evidence and never counts as a pass.
+    """
+    artifact = plan.artifact
+    manifest = artifact.verified_manifest()
+    if (
+        manifest["workload"].history_sha256 != plan.workload_sha256
+        or manifest.get("entity_index") is not None
+    ):
+        raise ValueError(
+            "The checkpoint is outside this approved workload and native profile"
+        )
+    count = plan.records
+    if type(count) is not int or count <= 0:
+        raise ValueError(
+            "An independently verified inventory count is required"
+        )
+    attempt = directory / arm
+    native = attempt / "native"
+    native.mkdir(parents=True)
+    history = shutil.copyfile(
+        artifact.directory / "history.sqlite", native / "history.sqlite"
+    )
+    if (
+        sha256(history.read_bytes()).hexdigest()
+        != manifest["files"]["sqlite"]["sha256"]
+    ):
+        raise ValueError(
+            "The staged SQLite file differs from the approved checkpoint"
+        )
+    canary = attempt / "host-only"
+    canary.touch()
+    _warm_models(port)
+    reader = journal_reader(journal.port, journal.read_token)
+    sources = (
+        journal.capture["backend"]["id"],
+        journal.capture["execution"]["id"],
+    )
+    observed: ObservedCheckpoint | None = None
+
+    def before_tasks(raw: bytes) -> None:
+        nonlocal observed
+        observed = retain_checkpoint(
+            raw,
+            output.parent,
+            _COLLECTION,
+            manifest["workload"].scope,
+            plan.records,
+            plan.points_sha256,
+        )
+
+    def retain_completion(completion: dict[str, object]) -> None:
+        save_private(output.with_name("capture-completion.json"), completion)
+
+    try:
+        with _vector_store(
+            attempt,
+            confined=True,
+            snapshot=artifact.directory / "collection.snapshot",
+        ) as (vector_container, _):
+            runs = verify_restored_capture(
+                image,
+                vector_container,
+                native,
+                _COLLECTION,
+                manifest["workload"].scope,
+                plan.question,
+                None,
+                canary,
+                port,
+                journal,
+                live_embeddings=True,
+                expected_records=count,
+                before_tasks=before_tasks,
+                request_ids=requests,
+                normal_question=plan.normal_question,
+                retain_capture_completion=retain_completion,
+            )
+    except (
+        RuntimeError,
+        OSError,
+        AssertionError,
+        LookupError,
+        ValueError,
+        subprocess.SubprocessError,
+    ) as error:
+        failure: dict[str, object] = {
+            "error_type": type(error).__name__,
+            "detail": str(error),
+        }
+        if isinstance(error, subprocess.CalledProcessError) and isinstance(
+            error.stderr, bytes
+        ):
+            failure["stderr"] = error.stderr[-8192:].decode(errors="replace")
+        if isinstance(error, subprocess.CalledProcessError) and isinstance(
+            error.stdout, bytes
+        ):
+            failure["stdout"] = error.stdout[-8192:].decode(errors="replace")
+        save_private(output.with_name("failure.json"), failure)
+        with suppress(Exception):
+            save_journal(reader, *sources, None, output)
+        raise
+    artifact.verified_manifest()
+    if observed is None:
+        raise ValueError("The owner did not receive the before-task checkpoint")
+    captured = runs[0]
+    subject, contents = register_checkpoint(
+        observed, journal, captured, artifact.directory / "manifest.json"
+    )
+    exported = save_journal(
+        journal_reader(journal.port, journal.read_token),
+        journal.capture["backend"]["id"],
+        journal.capture["execution"]["id"],
+        captured.run_id,
+        output,
+    )
+    if (
+        exported is None
+        or exported["result"]["event_id"] != captured.result_event_id
+    ):
+        raise ValueError(
+            "Journal export did not retain the verified terminal event"
+        )
+    if len(runs) == 2:
+        normal = runs[1]
+        through = text(
+            record(json.loads(output.read_text(encoding="utf-8")))["through"]
+        )
+        source = quote(sources[1], safe="")
+        run = quote(normal.run_id, safe="")
+        followup = reader(
+            f"runs/{source}/{run}?{urlencode({'through': through})}"
+        )
+        if (
+            followup["source_id"] != sources[1]
+            or followup["result"]["event_id"] != normal.result_event_id
+        ):
+            raise ValueError(
+                "Journal export did not retain the normal task terminal"
+            )
+        save_private(output.with_name("normal-run.json"), followup)
+    return runs, subject, contents

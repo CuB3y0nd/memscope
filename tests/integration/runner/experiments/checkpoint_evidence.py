@@ -32,7 +32,8 @@ def retain_checkpoint(
     output: Path,
     collection: str,
     scope: str,
-    approved: dict[str, object],
+    count: int,
+    points_sha256: str,
 ) -> ObservedCheckpoint:
     """Keep the supervisor frame on the owner side before opening task input."""
     if len(raw) > MAX_CHECKPOINT_BYTES:
@@ -46,12 +47,11 @@ def retain_checkpoint(
         str(point.id): point for point in map(Record.model_validate, rows)
     }
     records = dict(sorted(records.items()))
-    comparison = record(approved["comparison"])
     if (
         readback["collection"] != collection
         or len(records) != len(rows)
-        or len(records) != approved["records"]
-        or points_digest(records) != comparison["task_entry_points_sha256"]
+        or len(records) != count
+        or points_digest(records) != points_sha256
         or any(
             record(point.payload).get("user_id") != scope
             or record(point.payload).get("history_id") != scope
