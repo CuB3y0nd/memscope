@@ -39,7 +39,7 @@ jobs:
         with:
           version: "0.13.5"
           cache-dependency-glob: |
-            examples/reference-agent/uv.lock
+            examples/benchmark-agent/uv.lock
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
       - name: Install the pinned package manager and Rust toolchain
         if: steps.changes.outputs.browser == 'true'

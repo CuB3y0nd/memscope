@@ -23,6 +23,14 @@ memory = sdk.instrument(memory)
 
 Here `memory` is the application's existing supported client. Pass the returned instance to the application that performs the calls. When attaching memory and model clients together, use `memory, model = sdk.instrument(memory, model)`. A qualified memory client binds to the deployment’s one registered backend. Reattachment of the same instance reuses the original attachment. Use distinct clients for memory extraction and application model requests when you need both kinds of evidence. If the backend is outside the grant, a shared client cannot establish whether a request came from the backend or the application.
 
+For native Chat Completions, pass the application's existing `OpenAI` or
+`AsyncOpenAI` instance to `sdk.instrument()`. When using OpenAI Agents SDK,
+pass the observed async client to `OpenAIChatCompletionsModel` and place the
+task scope around `Runner.run()`. Record function results in the real function
+implementation. Use one observation path per model request. The SDK base
+package installs without any model client or agent framework dependency.
+[Benchmark Agent](../../examples/benchmark-agent/README.md)
+
 ## Observe a task
 
 ```python
@@ -49,7 +57,7 @@ with sdk.task(
 
 Use `date="/reference_date"` when the application uses a calendar date. Each JSON Pointer names an actual input field. Pass a materialized JSON object or array and point to strings carrying the original date, instant, or time zone. Opaque text and numeric epoch values carry no reference time evidence in this interface. Missing values, disabled input capture, and partial input leave reference time unverified. The SDK leaves prompts, application clocks, and the backend's native timestamps alone.
 
-If a supported context builder knows the origins of the exact list submitted to the model, it may attach the mapping with `sdk.context(messages, origins=origins)`. Each origin gives a `message_index`, a half-open Python Unicode character `span`, and original retrieval objects and hit indices in `sources`. This maps evidence without altering the message. The SDK records an origin only when it can verify the actual object and slot. Requests without verified origins remain independently observable under the approved policy. A task result remains a separate observation from any individual model response. [Reference Target](../../docs/reference-agent.md)
+If a supported context builder knows the origins of the exact list submitted to the model, it may attach the mapping with `sdk.context(messages, origins=origins)`. Each origin gives a `message_index`, a half-open Python Unicode character `span`, and original retrieval objects and hit indices in `sources`. This maps evidence without altering the message. The SDK records an origin only when it can verify the actual object and slot. Requests without verified origins remain independently observable under the approved policy. A task result remains a separate observation from any individual model response. [Benchmark Agent](../../docs/benchmark-agent.md)
 
 Each recorded search has a source-local operation ID assigned at its actual
 return. The Journal event ID identifies the immutable observation and its
@@ -60,6 +68,6 @@ integrations continue to use the actual recall object for context mapping.
 
 Test actual adapter behavior on the pinned supported version and with the approved configuration. Verify original calls, arguments, results, exceptions, cancellation, and effects under ordinary use and delivery failures. Record gaps for unsupported fields and unavailable boundaries. Keep Source and Run IDs, transport retry, and queue controls inside SDK and deployment code.
 
-An installed dependency version and an observed capability are separate facts. The Mem0 adapter qualifies the installed Mem0 and Qdrant Python client together and checks the registered backend version. The deployment qualifies its Qdrant server as part of the native controls. SDK attachment makes no version probe against that server. The Ollama adapter qualifies that Python client independently for model requests and extraction. Unsupported clients remain usable and attachment issues are visible through `sdk.issues`. Recheck the affected native boundaries before declaring support for an upgrade.
+An installed dependency version and an observed capability are separate facts. The Mem0 adapter qualifies the installed Mem0 and Qdrant Python client together and checks the registered backend version. The deployment qualifies its Qdrant server as part of the native controls. SDK attachment makes no version probe against that server. The OpenAI adapter qualifies the native Python client independently for text Chat Completions and Mem0 extraction. Streaming and unqualified request shapes retain native behavior and have limited capture coverage. Unsupported clients remain usable and attachment issues are visible through `sdk.issues`. Recheck the affected native boundaries before declaring support for an upgrade.
 
 Producer sequences track capture attempts within one source and epoch. A delivery receipt proves a Journal commit. A lost acknowledgement leaves the original commit uncertain until an independent Journal read can verify it. Finite shutdown reports describe producer drain and claimed final allocation. They can coexist with known gaps and missing content. Verify the exact stream and approved execution scope before concluding coverage. [Journal coverage](../../docs/journal-contract.md#report-capture-coverage)

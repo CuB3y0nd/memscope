@@ -220,7 +220,7 @@ def main() -> None:
                     approved = task_reference(manifest, dataset, selector)
                 save_private(reference, approved)
             command = [
-                str(ROOT / "examples/reference-agent/demo.sh"),
+                str(ROOT / "examples/benchmark-agent/demo.sh"),
                 str(prepared.input),
                 str(prepared.provenance),
                 str(manifest.timeout_seconds),

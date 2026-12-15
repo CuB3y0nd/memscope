@@ -5,9 +5,9 @@ from dataclasses import dataclass
 from hashlib import md5, sha256
 from typing import cast
 
+from benchmark_agent.memory.native_collections import entity_collection_name
+from benchmark_agent.memory.store import Memory
 from qdrant_client.models import ExtendedPointId, Record
-from replay.memory.native_collections import entity_collection_name
-from replay.memory.store import Memory
 
 from benchmarks.inputs.json_fields import items, record, text
 

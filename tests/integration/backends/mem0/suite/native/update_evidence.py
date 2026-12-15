@@ -7,10 +7,10 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
+from benchmark_agent.memory.store import Memory, connect_store, open_store
 from memscope.capture.collector import Collector
 from memscope.capture.evidence.types import NativeWrite
 from qdrant_client.models import Record
-from replay.memory.store import Memory, connect_store, open_store
 
 from benchmarks.inputs.json_fields import items, record, text
 from suite.native.lifecycle import (
@@ -133,13 +133,13 @@ def capture_single_writer_update(
 
 
 def verify_update_evidence(
-    scratch: Path, ollama_url: str, qdrant_port: int
+    scratch: Path, base_url: str, qdrant_port: int
 ) -> dict[str, object]:
     """Compare a single writer with two deterministically interleaved writers.
 
     Args:
         scratch: Disposable directory for the native history database.
-        ollama_url: Origin of the pinned local models.
+        base_url: Origin of the pinned local models.
         qdrant_port: Port of the disposable Qdrant instance.
 
     Returns:
@@ -148,7 +148,7 @@ def verify_update_evidence(
     """
     history = scratch / "update-evidence.sqlite"
     with (
-        open_store(history, ollama_url, qdrant_port) as (store, collection),
+        open_store(history, base_url, qdrant_port) as (store, collection),
         closing(store),
     ):
         client = store.vector_store.client
@@ -185,7 +185,7 @@ def verify_update_evidence(
         )
         intermediate_positions: list[int] = []
         with closing(
-            connect_store(history, ollama_url, qdrant_port, collection)
+            connect_store(history, base_url, qdrant_port, collection)
         ) as other:
             other_client = other.vector_store.client
             assert other_client is not client

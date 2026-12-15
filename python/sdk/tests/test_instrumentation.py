@@ -1,7 +1,7 @@
 """Verify the integration seam through existing application calls."""
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from importlib.metadata import version
 from pathlib import Path
@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, cast
 from uuid import UUID
 
 import pytest
+from httpx2 import Client as HttpClient
+from httpx2 import MockTransport, Request, Response
 from memscope import MemScope, Origin
 from memscope.configuration import (
     BackendSource,
@@ -18,9 +20,32 @@ from memscope.configuration import (
     ExecutionSource,
     Source,
 )
+from openai import OpenAI
+from openai.types.chat import ChatCompletionMessageParam
 
 if TYPE_CHECKING:
-    from replay.memory.store import Memory
+    from benchmark_agent.memory.store import Memory
+
+
+def _openai(base_url: str, send: Callable[[Request], Response]) -> OpenAI:
+    """Use a native SDK client with a deterministic transport in local tests."""
+    return OpenAI(
+        base_url=base_url,
+        api_key="local",
+        max_retries=0,
+        http_client=HttpClient(transport=MockTransport(send), trust_env=False),
+    )
+
+
+def _reply(message: dict[str, object]) -> dict[str, object]:
+    """Construct a complete Chat Completions response to test native parsing."""
+    return {
+        "id": "chatcmpl-test",
+        "object": "chat.completion",
+        "created": 0,
+        "model": "test",
+        "choices": [{"index": 0, "finish_reason": "stop", "message": message}],
+    }
 
 
 def test_real_task_return_and_unknown_session(
@@ -56,30 +81,23 @@ def test_model_wraps_instance_once_and_captures_actual_requests(
         monkeypatch.delenv(proxy, raising=False)
         monkeypatch.delenv(proxy.lower(), raising=False)
 
-    from httpx import MockTransport, Request, Response
-    from ollama import Client
-
     sdk, events = recorded
-    requests: list[object] = []
+    requests: list[dict[str, object]] = []
 
     def send(request: Request) -> Response:
         requests.append(json.loads(request.content))
         return Response(
             200,
-            json={
-                "model": "test",
-                "message": {
+            json=_reply(
+                {
                     "role": "assistant",
                     "content": "Observed response",
                     "thinking": "private reasoning",
-                },
-                "done": True,
-            },
+                }
+            ),
         )
 
-    with Client(
-        "http://127.0.0.1:11434", transport=MockTransport(send)
-    ) as client:
+    with _openai("http://127.0.0.1:8080/v1", send) as client:
         assert sdk.instrument(client) is client
         assert sdk.instrument(client) is client
         competing = MemScope()
@@ -88,20 +106,22 @@ def test_model_wraps_instance_once_and_captures_actual_requests(
         competing.finish()
         with sdk.task(input="question", session_id="actual-session") as scope:
             for prompt in ("first", "second"):
-                reply = client.chat(
-                    "test", [{"role": "user", "content": prompt}]
+                reply = client.chat.completions.create(
+                    model="test", messages=[{"role": "user", "content": prompt}]
                 )
-                assert reply.message.thinking == "private reasoning"
-                assert reply.message.content == "Observed response"
-            client.chat(
-                "test",
-                [
+                assert (reply.choices[0].message.model_extra or {})[
+                    "thinking"
+                ] == "private reasoning"
+                assert reply.choices[0].message.content == "Observed response"
+            client.chat.completions.create(
+                model="test",
+                messages=[
                     {
                         "role": "assistant",
-                        "content": "earlier answer",
-                        "thinking": "private earlier reasoning",
+                        "content": "private earlier reasoning",
                     }
                 ],
+                extra_body={"unapproved_extension": "private"},
             )
             scope.record_result("actual task result")
     sdk.finish()
@@ -119,7 +139,7 @@ def test_model_wraps_instance_once_and_captures_actual_requests(
         assert json.loads(response["text"]) == {"content": "Observed response"}
         assert payload["memories"] == []
         assert payload["mapping_coverage"] == "unknown"
-    assert "private earlier reasoning" in json.dumps(requests[2])
+    assert requests[2]["unapproved_extension"] == "private"
     assert withheld["request"] == {"status": "not_captured"}
     assert events[-1]["payload"] == {
         "kind": "task_result",
@@ -242,17 +262,15 @@ def native_memory(
     monkeypatch.setenv("MEM0_TELEMETRY", "false")
     monkeypatch.setenv("MEM0_DIR", str(tmp_path / "mem0"))
 
-    from mem0.embeddings.ollama import OllamaEmbedding  # type: ignore[import-untyped]
+    from benchmark_agent.memory.store import connect_store
     from qdrant_client import QdrantClient
-    from replay.memory.store import connect_store
 
-    monkeypatch.setattr(OllamaEmbedding, "_ensure_model_exists", lambda _: None)
     with (
         closing(QdrantClient(":memory:")) as qdrant,
         closing(
             connect_store(
                 tmp_path / "history.sqlite",
-                "http://127.0.0.1:1",
+                "http://127.0.0.1:1/v1",
                 1,
                 "sdk-control",
                 qdrant=qdrant,
@@ -370,9 +388,6 @@ def test_execution_scope_needs_a_separate_client_when_memory_is_unobserved(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A shared provider cannot claim model use without its native call scope."""
-    from httpx import MockTransport, Request, Response
-    from ollama import Client
-
     release = Event()
     response_reads: list[object] = []
 
@@ -389,30 +404,27 @@ def test_execution_scope_needs_a_separate_client_when_memory_is_unobserved(
     def send(_: Request) -> Response:
         return Response(
             200,
-            json={
-                "model": "test",
-                "message": {"role": "assistant", "content": "reply"},
-                "done": True,
-            },
+            json=_reply({"role": "assistant", "content": "reply"}),
         )
 
     def read(result: object) -> None:
         response_reads.append(result)
 
     monkeypatch.setattr("memscope.client.connect", connect)
-    monkeypatch.setattr("memscope.instrumentation.ollama._response", read)
+    monkeypatch.setattr("memscope.instrumentation.openai_chat._response", read)
     sdk = MemScope()
-    with Client(
-        "http://127.0.0.1:11434", transport=MockTransport(send)
-    ) as model:
+    with _openai("http://127.0.0.1:8080/v1", send) as model:
         monkeypatch.setattr(native_memory.llm, "client", model)
         try:
             sdk.instrument(native_memory, model)
             with sdk.task():
                 assert (
-                    model.chat(
-                        "test", [{"role": "user", "content": "before"}]
-                    ).message.content
+                    model.chat.completions.create(
+                        model="test",
+                        messages=[{"role": "user", "content": "before"}],
+                    )
+                    .choices[0]
+                    .message.content
                     == "reply"
                 )
             assert not response_reads
@@ -425,9 +437,12 @@ def test_execution_scope_needs_a_separate_client_when_memory_is_unobserved(
             )
             with sdk.task():
                 assert (
-                    model.chat(
-                        "test", [{"role": "user", "content": "after"}]
-                    ).message.content
+                    model.chat.completions.create(
+                        model="test",
+                        messages=[{"role": "user", "content": "after"}],
+                    )
+                    .choices[0]
+                    .message.content
                     == "reply"
                 )
         finally:
@@ -548,11 +563,8 @@ def test_context_origin_requires_the_original_native_slot(
     recorded: tuple[MemScope, list[dict[str, object]]],
 ) -> None:
     """Keep the actual model request when a recall result changes in place."""
-    from httpx import MockTransport, Request, Response
-    from ollama import Client
-
     sdk, events = recorded
-    requests: list[object] = []
+    requests: list[dict[str, object]] = []
     hits: list[dict[str, object]] = []
 
     def send(request: Request) -> Response:
@@ -561,14 +573,10 @@ def test_context_origin_requires_the_original_native_slot(
             hits[0]["memory"] = "changed after the request was serialized"
         return Response(
             200,
-            json={
-                "model": "test",
-                "message": {"role": "assistant", "content": "answer"},
-                "done": True,
-            },
+            json=_reply({"role": "assistant", "content": "answer"}),
         )
 
-    with Client("http://127.0.0.1:1", transport=MockTransport(send)) as client:
+    with _openai("http://127.0.0.1:1/v1", send) as client:
         memory, model = sdk.instrument(native_memory, client)
         for text in ("first memory", "second memory"):
             memory.add(text, user_id="test-user", infer=False)
@@ -609,7 +617,17 @@ def test_context_origin_requires_the_original_native_slot(
                     hits.reverse()
                 if change == "edit_after":
                     hits[0]["memory"] = "different materialized text"
-                assert model.chat("test", messages).message.content == "answer"
+                assert (
+                    model.chat.completions.create(
+                        model="test",
+                        messages=cast(
+                            "list[ChatCompletionMessageParam]", messages
+                        ),
+                    )
+                    .choices[0]
+                    .message.content
+                    == "answer"
+                )
 
     sdk.finish()
     observations = [
@@ -669,30 +687,25 @@ def test_shared_provider_does_not_publish_native_extraction_as_model_context(
     for proxy in ("ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY"):
         monkeypatch.delenv(proxy, raising=False)
         monkeypatch.delenv(proxy.lower(), raising=False)
-    from httpx import MockTransport, Request, Response
-    from ollama import Client
 
     sdk, events = recorded
-    requests: list[object] = []
+    requests: list[dict[str, object]] = []
 
     def send(request: Request) -> Response:
         requests.append(json.loads(request.content))
         return Response(
             200,
-            json={
-                "model": "test",
-                "message": {
+            json=_reply(
+                {
                     "role": "assistant",
                     "content": '{"memory": []}'
                     if len(requests) == 1
                     else "answer",
-                },
-                "done": True,
-                "done_reason": "stop",
-            },
+                }
+            ),
         )
 
-    with Client("http://127.0.0.1:1", transport=MockTransport(send)) as client:
+    with _openai("http://127.0.0.1:1/v1", send) as client:
         native_memory.llm.client = client
         model, memory = sdk.instrument(client, native_memory)
         assert model is client and memory is native_memory
@@ -703,10 +716,11 @@ def test_shared_provider_does_not_publish_native_extraction_as_model_context(
             memory.add(
                 "memory input", user_id="test-user", run_id="actual-session"
             )
-            response = model.chat(
-                "test", [{"role": "user", "content": "answer this"}]
+            response = model.chat.completions.create(
+                model="test",
+                messages=[{"role": "user", "content": "answer this"}],
             )
-            assert response.message.content == "answer"
+            assert response.choices[0].message.content == "answer"
             scope.record_result("done")
         completion = sdk.finish()
     assert len(requests) == 2

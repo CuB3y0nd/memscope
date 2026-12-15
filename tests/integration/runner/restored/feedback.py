@@ -9,7 +9,7 @@ from contextlib import suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from replay.protocol import (
+from benchmark_agent.protocol import (
     MAX_FRAME_BYTES,
     TaskRequest,
     parse_request,

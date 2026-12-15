@@ -6,10 +6,11 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from ollama import Client
-from replay.memory.store import connect_store, open_store
-from replay.profile import PROFILE
+from benchmark_agent.memory.store import connect_store, open_store
+from benchmark_agent.model.inventory import verify_models
+from benchmark_agent.profile import PROFILE, model_url
 
+from benchmarks.inputs.json_fields import record, text
 from benchmarks.inputs.prepared import read_workload
 from suite.native import lifecycle
 from suite.native.reset import verify_reset
@@ -20,22 +21,6 @@ from suite.observations.capture import verify_capture
 from suite.observations.continuation import verify_continuation
 from suite.observations.extraction import probe_extraction
 from suite.snapshots.verification import verify_snapshot
-
-
-def local_model_url(value: str) -> str:
-    """Require a direct loopback Ollama endpoint."""
-    url = urlsplit(value)
-    if (
-        url.scheme != "http"
-        or url.netloc != f"127.0.0.1:{url.port}"
-        or url.path not in ("", "/")
-        or url.query
-        or url.fragment
-    ):
-        raise argparse.ArgumentTypeError(
-            "Use an Ollama endpoint such as http://127.0.0.1:11434"
-        )
-    return value
 
 
 def restrict_connections(ports: set[int]) -> list[object]:
@@ -51,33 +36,22 @@ def restrict_connections(ports: set[int]) -> list[object]:
         ):
             blocked.append(address)
             raise PermissionError(
-                "Native controls allow only the local Qdrant and Ollama ports"
+                "Native controls allow only the local Qdrant and llama.cpp ports"
             )
 
     sys.addaudithook(audit)
     return blocked
 
 
-def verify_models(ollama_url: str) -> dict[str, str]:
-    """Check the local extraction and embedding digests against the replay profile."""
-    installed = {
-        model.model: model.digest
-        for model in Client(
-            host=ollama_url, trust_env=False, follow_redirects=False
-        )
-        .list()
-        .models
+def _native_models(base_url: str) -> dict[str, str]:
+    """Verify the two real Mem0 model artifacts without sending data."""
+    inventory = verify_models(
+        base_url, (PROFILE["extraction"], PROFILE["embedding"])
+    )
+    return {
+        name: text(digest)
+        for name, digest in record(inventory["model_digests"]).items()
     }
-    required = {
-        PROFILE["extraction"]["tag"]: PROFILE["extraction"]["digest"],
-        PROFILE["embedding"]["tag"]: PROFILE["embedding"]["digest"],
-    }
-    for tag, digest in required.items():
-        if installed.get(tag) != digest:
-            raise ValueError(
-                f"Install the pinned local Ollama model {tag} with digest {digest}"
-            )
-    return required
 
 
 def main() -> None:
@@ -109,7 +83,9 @@ def main() -> None:
     parser.add_argument("--scratch", required=True, type=Path)
     parser.add_argument("--report", required=True, type=Path)
     parser.add_argument("--qdrant-port", required=True, type=int)
-    parser.add_argument("--ollama-url", required=True, type=local_model_url)
+    parser.add_argument(
+        "--model-url", dest="base_url", required=True, type=model_url
+    )
     args = parser.parse_args()
     if (args.stage == "extraction") != (args.input is not None):
         parser.error(
@@ -117,19 +93,19 @@ def main() -> None:
         )
     if args.fixture_embeddings and args.stage != "snapshot":
         parser.error("--fixture-embeddings is only accepted for snapshot")
-    ollama_port = urlsplit(args.ollama_url).port
-    assert ollama_port is not None
+    model_port = urlsplit(args.base_url).port
+    assert model_port is not None
     allowed_ports = {args.qdrant_port}
     if not args.fixture_embeddings and args.stage != "retrieval-lifecycle":
-        allowed_ports.add(ollama_port)
+        allowed_ports.add(model_port)
     blocked = restrict_connections(allowed_ports)
 
     if args.input is not None:
         history, task = read_workload(args.input)
-        models = verify_models(args.ollama_url)
+        models = _native_models(args.base_url)
         with open_store(
             args.scratch / "extraction.sqlite",
-            args.ollama_url,
+            args.base_url,
             args.qdrant_port,
         ) as (store, _):
             probe_extraction(store, history, task, models, args.report)
@@ -138,39 +114,39 @@ def main() -> None:
 
     checks: dict[str, object]
     if args.stage == "capture":
-        models = verify_models(args.ollama_url)
+        models = _native_models(args.base_url)
         with open_store(
-            args.scratch / "capture.sqlite", args.ollama_url, args.qdrant_port
+            args.scratch / "capture.sqlite", args.base_url, args.qdrant_port
         ) as (store, collection):
             checks = verify_capture(store, collection)
         checks["model_digests"] = models
     elif args.stage == "reset":
-        verify_models(args.ollama_url)
-        checks = verify_reset(args.scratch, args.ollama_url, args.qdrant_port)
+        _native_models(args.base_url)
+        checks = verify_reset(args.scratch, args.base_url, args.qdrant_port)
     elif args.stage == "retention":
         checks = verify_retention(args.scratch)
     elif args.stage == "retrieval-lifecycle":
         checks = verify_retrieval_lifecycle(
-            args.scratch, args.ollama_url, args.qdrant_port
+            args.scratch, args.base_url, args.qdrant_port
         )
     elif args.stage == "snapshot":
         if not args.fixture_embeddings:
-            verify_models(args.ollama_url)
+            _native_models(args.base_url)
         checks = verify_snapshot(
             args.scratch,
-            args.ollama_url,
+            args.base_url,
             args.qdrant_port,
             fixture_embeddings=args.fixture_embeddings,
         )
     elif args.stage == "continuation":
-        verify_models(args.ollama_url)
+        _native_models(args.base_url)
         checks = verify_continuation(
-            args.scratch, args.ollama_url, args.qdrant_port
+            args.scratch, args.base_url, args.qdrant_port
         )
     else:
         store = connect_store(
             args.scratch / "lifecycle.sqlite",
-            args.ollama_url,
+            args.base_url,
             args.qdrant_port,
             "native_lifecycle",
         )
@@ -179,7 +155,7 @@ def main() -> None:
         )
         if args.stage == "update":
             checks["version_transition"] = verify_update_evidence(
-                args.scratch, args.ollama_url, args.qdrant_port
+                args.scratch, args.base_url, args.qdrant_port
             )
 
     assert not blocked, f"Unexpected connection attempts: {blocked}"

@@ -8,10 +8,13 @@ import socket
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from threading import Thread
 
 import pytest
 
@@ -19,9 +22,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture
-def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """Run the repository launcher with disposable stand-ins for its services."""
-    launcher = tmp_path / "examples/reference-agent/demo.sh"
+    launcher = tmp_path / "examples/benchmark-agent/demo.sh"
     launcher.parent.mkdir(parents=True)
     shutil.copy2(ROOT / launcher.relative_to(tmp_path), launcher)
     for relative in (
@@ -29,30 +32,61 @@ def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "tools/provision_capture.py",
         "tools/check_sandbox.py",
         "tools/journal_evidence.py",
-        "tools/model_preflight.py",
-        "replay/profile.py",
+        "benchmark_agent/model/inventory.py",
+        "benchmark_agent/profile.py",
         "memory-profile.json",
     ):
         destination = launcher.parent / relative
-        destination.parent.mkdir(exist_ok=True)
+        destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / destination.relative_to(tmp_path), destination)
-    (launcher.parent / "model-profile.json").write_text(
-        json.dumps(
+    profiles = {}
+    inventory = []
+    for role in ("answer", "extraction", "embedding"):
+        artifact = tmp_path / f"{role}.gguf"
+        artifact.write_bytes(role.encode())
+        profiles[role] = {
+            "name": role,
+            "file": artifact.name,
+            "sha256": sha256(role.encode()).hexdigest(),
+            "context_tokens": 4096,
+            **(
+                {"dimensions": 1024}
+                if role == "embedding"
+                else {"max_tokens": 1024}
+                if role == "extraction"
+                else {
+                    "options": {"temperature": 0, "max_tokens": 16, "seed": 42}
+                }
+            ),
+        }
+        extra = (
+            ["--embeddings", "--pooling", "last"]
+            if role == "embedding"
+            else ["--reasoning", "off"]
+        )
+        inventory.append(
             {
-                "answer": {"tag": "fixture", "digest": "a" * 64, "options": {}},
-                "extraction": {
-                    "tag": "fixture",
-                    "digest": "a" * 64,
-                    "max_tokens": 1024,
-                },
-                "embedding": {
-                    "tag": "vectors",
-                    "digest": "b" * 64,
-                    "dimensions": 1024,
+                "id": role,
+                "owned_by": "llamacpp",
+                "status": {
+                    "args": [
+                        "--model",
+                        str(artifact),
+                        "--ctx-size",
+                        "4096",
+                        "--parallel",
+                        "1",
+                        "--no-context-shift",
+                        "--no-cache-prompt",
+                        "--cache-ram",
+                        "0",
+                        *extra,
+                    ]
                 },
             }
-        ),
-        encoding="utf-8",
+        )
+    (launcher.parent / "model-profile.json").write_text(
+        json.dumps(profiles), encoding="utf-8"
     )
     adapter = (
         tmp_path / "python/sdk/src/memscope/instrumentation/mem0/adapter.py"
@@ -107,41 +141,10 @@ esac
 """,
     )
     executable(commands / "uv", 'exec "$TEST_PYTHON" "${@:5}"\n')
-    monkeypatch.setenv(
-        "TEST_INVENTORY",
-        json.dumps(
-            {
-                "models": [
-                    {
-                        "name": "fixture",
-                        "digest": "a" * 64,
-                        "details": {
-                            "quantization_level": "Q4_K_M",
-                            "embedding_length": 4096,
-                        },
-                    },
-                    {
-                        "name": "vectors",
-                        "digest": "b" * 64,
-                        "details": {
-                            "quantization_level": "Q8_0",
-                            "embedding_length": 1024,
-                        },
-                    },
-                    {"name": "unrelated", "digest": "private"},
-                ]
-            }
-        ),
-    )
+    monkeypatch.setenv("TEST_INVENTORY", json.dumps({"data": inventory}))
     executable(
         commands / "curl",
         """case "${@: -1}" in
-    */api/version)
-        printf '%s\n' '{"version":"0.40.19"}'
-        exit "${TEST_VERSION_STATUS:-0}" ;;
-    */api/tags)
-        printf '%s\n' "$TEST_INVENTORY"
-        exit "${TEST_TAGS_STATUS:-0}" ;;
     */v1/health)
         if [[ ${TEST_JOURNAL_PORT_OCCUPIED:-} == 1 ]]; then
             exec "$TEST_REAL_CURL" "$@"
@@ -152,7 +155,7 @@ esac
     executable(
         commands / "docker",
         """case " $* " in
-    *" config "*) printf '{"x-demo":{"port":%s,"ollama_url":"http://127.0.0.1:11434"}}\n' "$TEST_JOURNAL_PORT" ;;
+    *" config "*) printf '{"x-demo":{"port":%s,"model_url":"http://127.0.0.1:%s/v1"}}\n' "$TEST_JOURNAL_PORT" "$TEST_MODEL_PORT" ;;
     *" port postgres "*) printf '%s\n' '127.0.0.1:55432' ;;
     *" port qdrant "*) printf '%s\n' '127.0.0.1:56333' ;;
     *" build --iidfile "*)
@@ -328,7 +331,25 @@ with HTTPServer(("127.0.0.1", int(os.environ["TEST_JOURNAL_PORT"])), ReplayJourn
     monkeypatch.setenv("TEST_REAL_CURL", real_curl)
     monkeypatch.setenv("PYTHONPATH", str(ROOT))
     monkeypatch.delenv("CARGO_TARGET_DIR", raising=False)
-    return launcher
+
+    class ModelInventory(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            assert self.path == "/v1/models"
+            result = os.environ["TEST_INVENTORY"].encode()
+            self.send_response(int(os.environ.get("TEST_MODEL_STATUS", "200")))
+            self.send_header("Content-Length", str(len(result)))
+            self.end_headers()
+            self.wfile.write(result)
+
+    with HTTPServer(("127.0.0.1", 0), ModelInventory) as model_server:
+        monkeypatch.setenv("TEST_MODEL_PORT", str(model_server.server_port))
+        worker = Thread(target=model_server.serve_forever)
+        worker.start()
+        try:
+            yield launcher
+        finally:
+            model_server.shutdown()
+            worker.join()
 
 
 def test_replay_does_not_start_target_when_journal_port_is_taken(
@@ -445,12 +466,12 @@ def test_replay_requires_both_registered_sources_and_read_access(
 @pytest.mark.parametrize(
     ("change", "error"),
     [
-        ("dimension", "Embedding dimensions differ"),
-        ("digest", "digest differs"),
-        ("missing", "Local model missing"),
-        ("duplicate", "Duplicate model"),
-        ("shape", "Invalid Ollama model inventory"),
-        ("unavailable", "Ollama model inventory unavailable"),
+        ("context", "Context configuration differs"),
+        ("digest", "hash differs"),
+        ("missing", "Expected one llama.cpp preset"),
+        ("duplicate", "Expected one llama.cpp preset"),
+        ("shape", "Invalid llama.cpp model inventory"),
+        ("unavailable", "HTTP 503"),
     ],
 )
 def test_replay_rejects_incompatible_inventory_before_start(
@@ -462,19 +483,20 @@ def test_replay_rejects_incompatible_inventory_before_start(
 ) -> None:
     """Reject conflicting or unverified model identities before ingestion."""
     inventory = json.loads(os.environ["TEST_INVENTORY"])
-    models = inventory["models"]
-    if change == "dimension":
-        models[1]["details"]["embedding_length"] = 768
+    models = inventory["data"]
+    if change == "context":
+        arguments = models[0]["status"]["args"]
+        arguments[arguments.index("--ctx-size") + 1] = "768"
     elif change == "digest":
-        models[1]["digest"] = "unqualified"
+        (tmp_path / "answer.gguf").write_bytes(b"changed")
     elif change == "missing":
-        models.pop(1)
+        models.pop(0)
     elif change == "shape":
-        models.insert(0, None)
+        inventory["data"] = {"items": models}
     elif change == "unavailable":
-        monkeypatch.setenv("TEST_TAGS_STATUS", "28")
+        monkeypatch.setenv("TEST_MODEL_STATUS", "503")
     else:
-        models.insert(0, {"name": "vectors", "digest": "unqualified"})
+        models.append(models[0])
     monkeypatch.setenv("TEST_INVENTORY", json.dumps(inventory))
     monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", "0")
     result = subprocess.run(
@@ -489,45 +511,6 @@ def test_replay_rejects_incompatible_inventory_before_start(
     assert "Traceback" not in result.stderr
     assert not (tmp_path / "target-started").exists()
     assert not list((tmp_path / "scratch").iterdir())
-
-
-def test_replay_keeps_unavailable_model_metadata_unknown(
-    demo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Keep verified identities when the server supplies only partial details."""
-    inventory = json.loads(os.environ["TEST_INVENTORY"])
-    del inventory["models"][1]["details"]
-    inventory["models"][0]["details"]["quantization_level"] = "unknown"
-    monkeypatch.setenv("TEST_INVENTORY", json.dumps(inventory))
-    monkeypatch.setenv("TEST_VERSION_STATUS", "28")
-    monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", "0")
-    monkeypatch.setenv("TEST_TARGET_STATUS", "0")
-    monkeypatch.setenv("TEST_TRACE", '{"runtime": {}}')
-    provenance = tmp_path / "provenance.json"
-    provenance.write_text("{}", encoding="utf-8")
-    trace = tmp_path / "trace.json"
-    result = subprocess.run(
-        [
-            "bash",
-            str(demo),
-            str(_prepared_workload(tmp_path)),
-            str(provenance),
-            "30",
-            str(trace),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr
-    runtime = json.loads(trace.read_text(encoding="utf-8"))["runtime"]
-    assert runtime["model_digests"]["vectors"] == "b" * 64
-    assert runtime["ollama_preflight"] == {
-        "server_version": None,
-        "quantization": {"fixture": None, "vectors": None},
-        "embedding_dimensions": None,
-    }
 
 
 @pytest.mark.parametrize("approved", [True, False])
@@ -725,7 +708,7 @@ def test_trace_export_preserves_replay_outcome(
 
     trace = {
         "journal_delivery_confirmed": delivery_confirmed,
-        "runtime": {"sqlite": "fixture-version", "ollama": "0.6.5"},
+        "runtime": {"sqlite": "fixture-version", "openai": "3.69.1"},
     }
     monkeypatch.setenv("TEST_TARGET_STATUS", str(target_status))
     monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", str(cleanup_status))
@@ -766,16 +749,12 @@ def test_trace_export_preserves_replay_outcome(
             "workload": {"dataset": "fixture"},
             "runtime": {
                 "sqlite": "fixture-version",
-                "ollama": "0.6.5",
+                "openai": "3.69.1",
                 "model_digests": {
-                    "fixture": "a" * 64,
-                    "vectors": "b" * 64,
+                    role: sha256(role.encode()).hexdigest()
+                    for role in ("answer", "embedding", "extraction")
                 },
-                "ollama_preflight": {
-                    "server_version": "0.40.19",
-                    "quantization": {"fixture": "Q4_K_M", "vectors": "Q8_0"},
-                    "embedding_dimensions": 1024,
-                },
+                "model_runtime": "llama.cpp",
                 "image": "fixture-image",
                 "task_transport": "jsonl",
                 "request_count": 2,

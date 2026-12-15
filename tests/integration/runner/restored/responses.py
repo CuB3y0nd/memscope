@@ -2,7 +2,7 @@
 
 import json
 
-from replay.protocol import MAX_FRAME_BYTES
+from benchmark_agent.protocol import MAX_FRAME_BYTES
 
 MAX_COMPLETION_BYTES = 8192
 

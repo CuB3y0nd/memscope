@@ -14,7 +14,7 @@ DOCUMENTATION = {
     "README.md",
     "SECURITY.md",
     "benchmarks/README.md",
-    "examples/reference-agent/README.md",
+    "examples/benchmark-agent/README.md",
     "python/sdk/README.md",
     "tests/integration/backends/mem0/README.md",
     "tests/integration/frameworks/README.md",
@@ -88,7 +88,7 @@ def select_checks(paths: list[str]) -> set[str]:
             path.startswith(
                 (
                     "benchmarks/",
-                    "examples/reference-agent/",
+                    "examples/benchmark-agent/",
                     "python/sdk/",
                     "python/runner/",
                     "tests/benchmarks/",

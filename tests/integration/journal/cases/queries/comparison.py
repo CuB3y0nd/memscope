@@ -7,10 +7,8 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Literal
 
-from httpx import Client
-from model_preflight import inventory
+from benchmark_agent.memory.store import Memory
 from qdrant_client.models import Record
-from replay.memory.store import Memory
 from suite.snapshots.paired import PairedSnapshot, WorkloadBinding, capture_pair
 from suite.snapshots.replacement import (
     Replacement,
@@ -71,7 +69,7 @@ class Comparison:
         before: dict[str, Record],
         bundle: Path,
         port: int,
-        ollama: str,
+        base_url: str,
     ) -> tuple[dict[str, Record], dict[str, object]]:
         """Verify the frozen precondition and seal the actual state before dispatch."""
         self.replacement.expected_after(bodies(before))
@@ -80,7 +78,7 @@ class Comparison:
             if arm == "treatment"
             else before
         )
-        capture_pair(store, bundle, binding, port, ollama_url=ollama)
+        capture_pair(store, bundle, binding, port, base_url=base_url)
         return after, {
             "arm": arm,
             "plan_sha256": self.digest,
@@ -126,14 +124,3 @@ class Comparison:
                 "The captured mutation does not match the approved standalone update"
             )
         return text(observed["event_id"])
-
-
-def verify_models(ollama: str, scratch: Path) -> dict[str, object]:
-    """Verify the installed Ollama model digests before opening the frozen state."""
-    paths = {key: scratch / f"ollama-{key}.json" for key in ("tags", "version")}
-    with Client(base_url=ollama, timeout=5, trust_env=False) as client:
-        for endpoint, path in paths.items():
-            response = client.get(f"/api/{endpoint}")
-            response.raise_for_status()
-            path.write_bytes(response.content)
-    return inventory(paths["tags"], paths["version"])

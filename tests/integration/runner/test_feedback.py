@@ -23,7 +23,7 @@ _PLAN = """{
 _TRANSPORT = """
 import sys
 
-from replay.protocol import IngestRequest, serve
+from benchmark_agent.protocol import IngestRequest, serve
 
 stored = None
 

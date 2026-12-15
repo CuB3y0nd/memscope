@@ -32,7 +32,7 @@ The independent owner can explicitly reuse one prepared task reference after Cor
 
 ## Register capture sources
 
-Each local Journal database serves one Target and one execution environment. Start the server with the private registration using `memscope serve --capture-config FILE`. In that file, `sdk.token` is an independently generated SDK token. Set `sdk.sources` to `backend`, `execution`, or `both`. Backend enrollment requires a qualified `backend_profile`. The separate `execution_capture` flags `input`, `output`, and `request` default to false and control task/tool input, task/tool output, and model request/response content respectively. The Journal enforces these limits for inline content and attachments. The deployment gives the application only its SDK token and Journal origin. [SDK setup](../python/sdk/README.md#connect-the-sdk) · [Reference launcher](../examples/reference-agent/demo.sh)
+Each local Journal database serves one Target and one execution environment. Start the server with the private registration using `memscope serve --capture-config FILE`. In that file, `sdk.token` is an independently generated SDK token. Set `sdk.sources` to `backend`, `execution`, or `both`. Backend enrollment requires a qualified `backend_profile`. The separate `execution_capture` flags `input`, `output`, and `request` default to false and control task/tool input, task/tool output, and model request/response content respectively. The Journal enforces these limits for inline content and attachments. The deployment gives the application only its SDK token and Journal origin. [SDK setup](../python/sdk/README.md#connect-the-sdk) · [Reference launcher](../examples/benchmark-agent/demo.sh)
 
 | Source | Allowed evidence |
 | --- | --- |
@@ -53,9 +53,9 @@ The benchmark launcher provisions the temporary database and credentials and use
 | --- | --- |
 | Journal startup | `memscope serve` listens on `127.0.0.1:5700` and serves `web/dist`. Use `--listen` and `--web-dir` for different local values. |
 | Journal credentials | Supply `DATABASE_URL` and `MEMSCOPE_READ_TOKEN` from the deployment's secret configuration. The benchmark launcher supplies these automatically. |
-| Reference replay overrides | The optional root `.env` selects the Workbench, PostgreSQL, and Qdrant ports and the local Ollama URL. The launcher passes the discovered native endpoints and an SDK token and Journal origin to the Target. |
+| Reference replay overrides | The optional root `.env` selects the Workbench, PostgreSQL, and Qdrant ports and the local llama.cpp URL. The launcher passes the discovered native endpoints and an SDK token and Journal origin to the Target. |
 
-[Reference replay instructions](../examples/reference-agent/README.md#run-a-case)
+[Reference replay instructions](../examples/benchmark-agent/README.md#run-a-case)
 
 Use distinct source identities of 1 to 128 ASCII letters, digits, hyphens, or underscores. Supply distinct bearer credentials with at least 24 printable non-space ASCII characters. Core assigns the reporting source from the ingest credential and rejects a batch if any event falls outside that grant. In the preview, the local operator can investigate evidence from both sources in the Journal. Release queries require the Project, Target, execution and referenced content authorization checks described in the architecture. [MVP roadmap](roadmap.md)
 
@@ -148,7 +148,7 @@ An ingest receipt acknowledges a committed Journal record. The Target supplies t
 | `task_started` | `input` carries authorized entry evidence with its capture status. Reference application requests can carry the real prepared question and request correlation in the permitted input. Use correlation to locate the associated task within an authorized execution, separately from business identity. |
 | `context_use` | `invocation_id` identifies one observed model request. A new request has a distinct identity. `request` and `response` describe visible client evidence, with the model when observed. `memories` carries actual injected fragments and reported recall sources. Core checks each source, task, session, retrieval event and slot before returning a verified link. `mapping_coverage` reports whether the adapter captured a declared complete mapping, some mappings, or unknown coverage. A complete mapping requires a qualified assembly boundary and an unchanged actual text request. Core separately verifies the planned invocation, coverage and sources for a memory check. |
 
-The Journal deployment may qualify an Execution Hook for the single-decision memory check through `complete_context_mapping`. Enable this only for a verified application path with one actual decision invocation and exhaustive memory assembly capture. The tool-free Reference Target provisioner grants it for that path. The ingest credential and the producer's mapping flag alone confer no such qualification.
+The Journal deployment may qualify an Execution Hook for the single-decision memory check through `complete_context_mapping`. Enable this only for a verified application path with one actual decision invocation and exhaustive memory assembly capture. The tool-free Benchmark Agent provisioner grants it for that path. The ingest credential and the producer's mapping flag alone confer no such qualification.
 | `task_result` | `outcome` records normal return, failure, or cancellation at the actual terminal boundary. `output` carries the captured JSON value when available. Independent checks assess correctness. |
 
 The Journal stores each captured write or snapshot body once as a verified content object owned by that event's `memory_body` field. The version projection contains identity and position only. Authorized event and version reads and search use that same object. Retrying an event compares the retained body too. Deleting a native record preserves the historical object. This storage field is internal and cannot be submitted as a chunk attachment.

@@ -2,7 +2,7 @@
 
 ## Run the local preview
 
-Install the pinned Rust and Node.js versions, pnpm, Docker with Compose, and uv. Download the pinned HaluMem-Medium source file and pull the local Ollama models listed in the example setup. [Example prerequisites](examples/reference-agent/README.md#before-you-begin)
+Install the pinned Rust and Node.js versions, pnpm, Docker with Compose, and uv. Download the pinned HaluMem-Medium source file and start llama.cpp with the pinned local models from the example setup. [Example prerequisites](examples/benchmark-agent/README.md#before-you-begin)
 
 Run the example from the repository root.
 

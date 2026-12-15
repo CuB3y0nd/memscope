@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from unittest.mock import patch
 
+from benchmark_agent.memory.store import Memory
 from memscope import MemScope
 from memscope.configuration import (
     BackendSource,
@@ -13,7 +14,6 @@ from memscope.configuration import (
     ExecutionSource,
     Source,
 )
-from replay.memory.store import Memory
 
 from benchmarks.inputs.json_fields import items, record
 

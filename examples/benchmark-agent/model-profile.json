@@ -1,0 +1,23 @@
+{
+  "extraction": {
+    "name": "qwen3-4b-instruct",
+    "file": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    "sha256": "85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9",
+    "context_tokens": 16384,
+    "max_tokens": 1024
+  },
+  "embedding": {
+    "name": "qwen3-embedding-0.6b",
+    "file": "Qwen3-Embedding-0.6B-Q8_0.gguf",
+    "sha256": "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439",
+    "context_tokens": 4096,
+    "dimensions": 1024
+  },
+  "answer": {
+    "name": "qwen3.5-9b",
+    "file": "Qwen3.5-9B-Q4_K_M.gguf",
+    "sha256": "02d45dc1cf451ba2475ac33b301c2dd8f985abe4c182ce04a1f2f5bf0260278d",
+    "context_tokens": 4096,
+    "options": {"temperature": 0, "max_tokens": 256, "seed": 42}
+  }
+}

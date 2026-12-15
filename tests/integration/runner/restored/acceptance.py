@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from replay.profile import PROFILE
+from benchmark_agent.profile import PROFILE
 
 from runner.gateway import CHAT, EMBED, EmbeddingGrant, answer_gateway
 from runner.restored.capture_socket import CAPTURE_ORIGIN, capture_gateway
@@ -112,7 +112,7 @@ def verify_restored_capture(
     question: str,
     expected_recall: tuple[str, str] | None,
     canary: Path,
-    ollama_port: int,
+    model_port: int,
     journal: AttemptJournal,
     *,
     live_embeddings: bool = False,
@@ -139,7 +139,7 @@ def verify_restored_capture(
         question: Exact task text sent through the ordinary application entry.
         expected_recall: Optional exact native ID and text read from the approved seed.
         canary: Host-only file whose absence the confined Target checks.
-        ollama_port: Loopback port for the pinned local answer model.
+        model_port: Loopback port for the pinned local answer model.
         journal: The attempt's disposable Journal and scoped grants.
         live_embeddings: Use the pinned real embedder for this exact question.
         expected_records: Number of points verified in the restored checkpoint.
@@ -158,16 +158,7 @@ def verify_restored_capture(
     )
     answer = PROFILE["answer"]
     embedding = PROFILE["embedding"]
-    grant = (
-        EmbeddingGrant(
-            embedding["tag"],
-            embedding["digest"],
-            embedding["dimensions"],
-            question,
-        )
-        if live_embeddings
-        else None
-    )
+    grant = EmbeddingGrant(embedding, question) if live_embeddings else None
     with TemporaryDirectory(prefix="restored-qualify-") as directory:
         scratch = Path(directory)
         authorized = frozenset(
@@ -183,10 +174,8 @@ def verify_restored_capture(
             ) as capture,
             sdk_environment(CAPTURE_ORIGIN, capture=journal.capture),
             answer_gateway(
-                ollama_port,
-                answer["tag"],
-                answer["digest"],
-                dict(answer["options"]),
+                model_port,
+                answer,
                 embedding=grant,
                 questions=questions,
             ) as model,
@@ -311,7 +300,7 @@ def _verify_evidence(
     client_request = context["observation"]["payload"]["request"]
     assert client_request["status"] == "available"
     model_request = json.loads(client_request["text"])
-    assert model_request["model"] == PROFILE["answer"]["tag"]
+    assert model_request["model"] == PROFILE["answer"]["name"]
     assert model_request["messages"][-1] == {
         "role": "user",
         "content": question,

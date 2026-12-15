@@ -4,7 +4,7 @@ import json
 from contextlib import nullcontext
 from pathlib import Path
 
-from replay.memory.store import open_store
+from benchmark_agent.memory.store import open_store
 
 from benchmarks.inputs.json_fields import items, record
 from suite.observations.extraction import (
@@ -46,10 +46,10 @@ def _prompt(response: ExtractionResponse) -> str:
 
 
 def _append(
-    history: Path, ollama_url: str, qdrant_port: int, *, capture: bool
+    history: Path, base_url: str, qdrant_port: int, *, capture: bool
 ) -> tuple[list[ExtractionResponse], list[list[str]]]:
     results: list[list[str]] = []
-    with open_store(history, ollama_url, qdrant_port) as (store, _):
+    with open_store(history, base_url, qdrant_port) as (store, _):
         observation = (
             observe_native(store) if capture else nullcontext(Captured())
         )
@@ -93,13 +93,13 @@ def _append(
 
 
 def verify_continuation(
-    scratch: Path, ollama_url: str, qdrant_port: int
+    scratch: Path, base_url: str, qdrant_port: int
 ) -> dict[str, object]:
     """Check follow-up extraction with and without write observation.
 
     Args:
         scratch: Private directory for the disposable SQLite histories.
-        ollama_url: Verified local Ollama endpoint.
+        base_url: Verified local llama.cpp endpoint.
         qdrant_port: Loopback port of the suite's disposable Qdrant service.
 
     Returns:
@@ -107,12 +107,12 @@ def verify_continuation(
     """
     control, control_results = _append(
         scratch / "continuation-control.sqlite",
-        ollama_url,
+        base_url,
         qdrant_port,
         capture=False,
     )
     observed, observed_results = _append(
-        scratch / "continuation.sqlite", ollama_url, qdrant_port, capture=True
+        scratch / "continuation.sqlite", base_url, qdrant_port, capture=True
     )
     assert len(control) == len(observed) == 2
     assert [reply.request for reply in observed] == [

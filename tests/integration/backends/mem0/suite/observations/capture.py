@@ -3,8 +3,8 @@
 from collections.abc import Callable
 from unittest.mock import patch
 
+from benchmark_agent.memory.store import Memory
 from qdrant_client.models import UpdateResult
-from replay.memory.store import Memory
 
 from benchmarks.inputs.json_fields import items, record, text
 from suite.native.lifecycle import (

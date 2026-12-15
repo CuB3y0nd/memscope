@@ -1,23 +1,40 @@
-"""Deterministic model input for tests of the real native storage boundary."""
+"""Deterministic embeddings for precise native storage controls."""
 
-from replay.profile import PROFILE
+from types import SimpleNamespace
+
+from benchmark_agent.profile import PROFILE
 
 
 class FixedEmbeddingClient:
-    """Return the pinned dimension without introducing generation variance."""
+    """Accept native OpenAI embedding calls with reproducible vectors."""
 
-    def __init__(self, *, host: str) -> None:
-        """Accept the configured origin without opening a provider connection."""
+    def __init__(self, *, api_key: str, base_url: str) -> None:
+        """Expose the embeddings resource without opening a connection."""
+        self.embeddings = SimpleNamespace(create=self.create)
 
-    def embed(
-        self, *, model: str, input: str | list[str]
-    ) -> dict[str, list[list[float]]]:
-        """Supply the same supported vector for a request and its replay."""
-        assert model == PROFILE["embedding"]["tag"]
-        values = [input] if isinstance(input, str) else input
-        vector = [1.0] + [0.0] * (PROFILE["embedding"]["dimensions"] - 1)
-        return {"embeddings": [vector for _ in values]}
+    def create(
+        self,
+        *,
+        model: str,
+        input: list[str],
+        encoding_format: str,
+        dimensions: int,
+    ) -> SimpleNamespace:
+        """Return one native-shaped record per input at the pinned dimension."""
+        assert model == PROFILE["embedding"]["name"]
+        assert (
+            encoding_format == "float"
+            and dimensions == PROFILE["embedding"]["dimensions"]
+        )
+        return SimpleNamespace(
+            data=[
+                SimpleNamespace(
+                    index=index, embedding=self.vector(text, dimensions)
+                )
+                for index, text in enumerate(input)
+            ]
+        )
 
-    def list(self) -> dict[str, list[dict[str, str]]]:
-        """Declare the pinned embedder used by the native storage control."""
-        return {"models": [{"name": PROFILE["embedding"]["tag"]}]}
+    def vector(self, text: str, dimensions: int) -> list[float]:
+        """Use a fixed vector for identical and distinct input strings."""
+        return [1.0] + [0.0] * (dimensions - 1)

@@ -172,7 +172,7 @@ def verify_checkpoints(plan: dict[str, object]) -> dict[str, dict[str, object]]:
     original = before["workload"]
     if (
         original != after["workload"]
-        or original.embedding_source != "ollama"
+        or original.embedding_source != "llama.cpp"
         or before["runtime"] != after["runtime"]
         or before["index"] != after["index"]
         or any(

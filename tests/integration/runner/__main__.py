@@ -17,7 +17,7 @@ def main() -> None:
     """Select an offline, model gateway, or Sandbox qualification."""
     parser = argparse.ArgumentParser(description=__doc__)
     check = parser.add_mutually_exclusive_group()
-    check.add_argument("--model", metavar="OLLAMA_PORT", type=int)
+    check.add_argument("--model", metavar="LLAMA_PORT", type=int)
     check.add_argument("--model-deadline", action="store_true")
     check.add_argument(
         "--sandbox", nargs=3, metavar=("RUNSC", "ROOTFS", "CGROUP_ROOT")

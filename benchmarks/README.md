@@ -43,13 +43,13 @@ uv run --no-project --no-env-file python -m benchmarks.run \
   --prepare benchmarks/results/prepared-halumem
 ```
 
-The case directory contains prepared `input.json` and separate `provenance.json`. The preparation writes the matching labels under `evaluation/`. The launcher gives the Reference Target only the prepared task through its JSON Lines entry. Keep the full preparation directory private.
+The case directory contains prepared `input.json` and separate `provenance.json`. The preparation writes the matching labels under `evaluation/`. The launcher gives the Benchmark Agent only the prepared task through its JSON Lines entry. Keep the full preparation directory private.
 
 Use `--prepare` to prepare every selector in the manifest. For a native
 replay from a manifest with multiple selectors, pass the exact publisher
 selector using `--task` and give each attempt new output paths.
 
-To run the case, first start local Ollama with the pinned models. The launcher starts the reference Target and disposable storage. [Setup and Workbench inspection](../examples/reference-agent/README.md)
+To run the case, first start local llama.cpp with the pinned models. The launcher starts the benchmark agent and disposable storage. [Setup and Workbench inspection](../examples/benchmark-agent/README.md)
 
 ```sh
 uv run --no-project --no-env-file python -m benchmarks.run \
@@ -85,11 +85,11 @@ The manifest pins one scenario and two original probes. The first asks about the
 
 The development manifest permits 31 native session additions and one probe per independently writable attempt, with up to 2,100 seconds of Target runtime per probe. The budget followed an earlier development trial in which some extraction ran on the CPU. Treat earlier timing and task outcomes as evidence for their exact application and model profile. Keep the model, context window, time mapping, tool profile, and input fixed when checking the revised execution. Reuse a quiescent baseline after verifying restore and isolation. Trace writes, ordered recall, and actual context. Stop on a failed restore, exhausted budget, or insufficient Coverage, and report the blocked boundary. [Delivery milestones](../docs/roadmap.md)
 
-Pass `--journal-output` with a new local file for a batch replay. The launcher uses a disposable Journal and exports its committed events before teardown, including when the Target times out. Use `--trace-output` and `--evaluation-output` to keep the Target trace and independently held labels in separate paths. A missing trace can leave the exported Run empty while committed events remain available. [Replay and evidence export](../examples/reference-agent/README.md#export-evidence-in-batch-mode)
+Pass `--journal-output` with a new local file for a batch replay. The launcher uses a disposable Journal and exports its committed events before teardown, including when the Target times out. Use `--trace-output` and `--evaluation-output` to keep the Target trace and independently held labels in separate paths. A missing trace can leave the exported Run empty while committed events remain available. [Replay and evidence export](../examples/benchmark-agent/README.md#export-evidence-in-batch-mode)
 
 ## Interpret the evidence
 
-Before the replay, record the selected task, original turns, required facts and their time qualifiers, and the native recall limit. Save the Journal evidence while the replay is running and perform the review separately from the Target. [Export the Journal](../examples/reference-agent/README.md#verify-a-saved-trace)
+Before the replay, record the selected task, original turns, required facts and their time qualifiers, and the native recall limit. Save the Journal evidence while the replay is running and perform the review separately from the Target. [Export the Journal](../examples/benchmark-agent/README.md#verify-a-saved-trace)
 
 1. Compare the original turns with the confirmed writes from the corresponding source sessions.
 2. Check what native recall returned and what each actual model request included. Use a verified invocation for a decision-specific obligation. Keep uncertainty when the relevant call or input is unavailable.
@@ -101,7 +101,7 @@ Assign a scoped outcome from actual evidence and independently established expec
 
 Before running a pinned task, save one source fact from the original dataset in a private JSON file. Set `source_locator` to the original turn's locator. In `fact`, include any speaker, time, or condition needed for the fact to be correct. Keep the file with the evaluator.
 
-Save the replay trace and the Journal export from the same run. Run the review on the evaluator side with a private output location. [Save the trace and Journal export](../examples/reference-agent/README.md#verify-a-saved-trace)
+Save the replay trace and the Journal export from the same run. Run the review on the evaluator side with a private output location. [Save the trace and Journal export](../examples/benchmark-agent/README.md#verify-a-saved-trace)
 
 ```sh
 umask 077
@@ -118,7 +118,7 @@ Incomplete evidence or a candidate without a matching write leaves the finding i
 
 ### Follow a reviewed fact through recall
 
-Use the same private source fact, replay trace, Journal export, and candidate IDs as in the extraction review. Supply a direct Reference Target replay with qualified recall capture. The review reads saved evidence and adds no calls to the Target.
+Use the same private source fact, replay trace, Journal export, and candidate IDs as in the extraction review. Supply a direct Benchmark Agent replay with qualified recall capture. The review reads saved evidence and adds no calls to the Target.
 
 ```sh
 umask 077
@@ -143,7 +143,7 @@ These review outcomes describe the selected historical versions. Equivalent cont
 
 ## Compare Target configurations
 
-The local replay is tool-free. For a controlled comparison with a separately qualified executor, use the same application and freeze the eligible questions, original history prefixes, model, Mem0 configuration, reference dates, prompts, retrieval policy, and independent scoring. Declare tool availability and call limits, and record actual calls, results, and later model requests. Compare outcomes using the same authorization and evaluation logic. Keep adaptations separate from official benchmark results. [Reference Target design](../docs/reference-agent.md)
+The local replay is tool-free. For a controlled comparison with a separately qualified executor, use the same application and freeze the eligible questions, original history prefixes, model, Mem0 configuration, reference dates, prompts, retrieval policy, and independent scoring. Declare tool availability and call limits, and record actual calls, results, and later model requests. Compare outcomes using the same authorization and evaluation logic. Keep adaptations separate from official benchmark results. [Benchmark Agent design](../docs/benchmark-agent.md)
 
 ## Measure model feasibility
 

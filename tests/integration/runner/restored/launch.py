@@ -184,6 +184,8 @@ def run_restored(
                 "--env",
                 "MEM0_DIR=/work",
                 "--env",
+                "TMPDIR=/work",
+                "--env",
                 "MEM0_TELEMETRY=false",
                 *[
                     item

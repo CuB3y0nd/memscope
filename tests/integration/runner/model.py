@@ -1,4 +1,4 @@
-"""Verify the model capability against the pinned local Ollama provider."""
+"""Verify the model capability against the pinned local llama.cpp router."""
 
 import json
 import os
@@ -7,14 +7,11 @@ import subprocess
 from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import cast
 
-from runner.fixture.entry import (
-    DEADLINE_DIGEST,
-    DEADLINE_MODEL,
-    DEADLINE_OPTIONS,
-)
-from runner.fixture.provider import PendingResponse, provider
+from benchmark_agent.profile import PROFILE
+
+from runner.fixture.entry import DEADLINE_MODEL
+from runner.fixture.provider import PendingResponse, answer_profile, provider
 from runner.gateway import answer_gateway
 from runner.worker import run_fixture
 
@@ -26,7 +23,7 @@ def build_reference_image(scratch: Path) -> str:
     """Build from the locked Reference Target and return a local image ID."""
     context = scratch / "reference"
     for directory in (
-        "examples/reference-agent/replay",
+        "examples/benchmark-agent/benchmark_agent",
         "python/sdk",
     ):
         shutil.copytree(
@@ -37,11 +34,11 @@ def build_reference_image(scratch: Path) -> str:
             ),
         )
     for file in (
-        "examples/reference-agent/pyproject.toml",
-        "examples/reference-agent/uv.lock",
-        "examples/reference-agent/model-profile.json",
-        "examples/reference-agent/memory-profile.json",
-        "examples/reference-agent/run.py",
+        "examples/benchmark-agent/pyproject.toml",
+        "examples/benchmark-agent/uv.lock",
+        "examples/benchmark-agent/model-profile.json",
+        "examples/benchmark-agent/memory-profile.json",
+        "examples/benchmark-agent/run.py",
     ):
         destination = context / file
         shutil.copyfile(ROOT / file, destination)
@@ -56,7 +53,7 @@ def build_reference_image(scratch: Path) -> str:
             "--iidfile",
             str(identity),
             "-f",
-            str(ROOT / "deploy/containers/reference-agent.Dockerfile"),
+            str(ROOT / "deploy/containers/benchmark-agent.Dockerfile"),
             str(context),
         ],
         check=True,
@@ -95,19 +92,12 @@ def _build(scratch: Path) -> str:
 def verify_model_gateway(port: int) -> None:
     """Run the one-call preflight and report observed provider usage and cleanup."""
     if not 1 <= port <= 65535:
-        raise ValueError("Expected a local Ollama TCP port")
+        raise ValueError("Expected a local llama.cpp TCP port")
     os.environ["MEMSCOPE_RUNNER_PROBE_CREDENTIAL"] = "host-only control"
-    profile = json.loads(
-        (ROOT / "examples/reference-agent/model-profile.json").read_bytes()
-    )["answer"]
+    profile = PROFILE["answer"]
     with TemporaryDirectory(prefix="memscope-runner-model-") as scratch:
         image = _build(Path(scratch))
-        with answer_gateway(
-            port,
-            str(profile["tag"]),
-            str(profile["digest"]),
-            cast(dict[str, int], profile["options"]),
-        ) as capability:
+        with answer_gateway(port, profile) as capability:
             attempt = run_fixture(
                 image,
                 "gateway",
@@ -128,7 +118,7 @@ def verify_model_gateway(port: int) -> None:
                 "usage": [asdict(call) for call in usage],
                 "container_cleanup": "verified",
                 "socket_cleanup": "verified",
-                "model_digest": profile["digest"],
+                "model_digest": profile["sha256"],
             }
         )
     )
@@ -163,13 +153,11 @@ def verify_model_deadline(image: str) -> None:
     """Interrupt one deliberately stalled HTTP reply from an offline client."""
     pending = PendingResponse()
     with (
-        provider(DEADLINE_MODEL, DEADLINE_DIGEST, pending=pending) as (
+        provider(DEADLINE_MODEL, pending=pending) as (
             port,
             posted,
         ),
-        answer_gateway(
-            port, DEADLINE_MODEL, DEADLINE_DIGEST, DEADLINE_OPTIONS
-        ) as capability,
+        answer_gateway(port, answer_profile(DEADLINE_MODEL)) as capability,
     ):
         attempt = run_fixture(
             image,

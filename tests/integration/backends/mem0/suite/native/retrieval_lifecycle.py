@@ -6,11 +6,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
 
+from benchmark_agent.memory.store import Memory, open_store
 from fixtures.authentication import authenticated_caller
 from memscope import MemScope, TaskAuthentication
 from qdrant_client import QdrantClient
 from qdrant_client.models import PointStruct, QueryResponse, ScoredPoint
-from replay.memory.store import Memory, open_store
 
 from benchmarks.inputs.json_fields import items, record
 from suite.native.lifecycle import ORIGINAL, QUESTION, add_record
@@ -66,7 +66,7 @@ def _search(
 
 
 def verify_retrieval_lifecycle(
-    scratch: Path, ollama_url: str, qdrant_port: int
+    scratch: Path, base_url: str, qdrant_port: int
 ) -> dict[str, object]:
     """Compare unchanged public hits from two distinct native point lifetimes.
 
@@ -77,8 +77,8 @@ def verify_retrieval_lifecycle(
     """
     caller = authenticated_caller(scratch)
     with (
-        patch("mem0.embeddings.ollama.Client", FixedEmbeddingClient),
-        open_store(scratch / "retrieval.sqlite", ollama_url, qdrant_port) as (
+        patch("mem0.embeddings.openai.OpenAI", FixedEmbeddingClient),
+        open_store(scratch / "retrieval.sqlite", base_url, qdrant_port) as (
             store,
             collection,
         ),

@@ -1,11 +1,7 @@
 """Observe the provider calls Mem0 already makes during extraction."""
 
 import re
-from collections.abc import Callable
-from contextlib import suppress
 from contextvars import ContextVar
-from functools import wraps
-from typing import cast
 
 from memscope.capture.evidence.types import (
     CapturedText,
@@ -13,9 +9,13 @@ from memscope.capture.evidence.types import (
     OperationStatus,
     capture_text,
 )
-from memscope.instrumentation.instances import Placement, argument, attach
+from memscope.instrumentation.instances import Placement
 from memscope.instrumentation.mem0.operation import MemoryCall
-from memscope.instrumentation.ollama import response_message
+from memscope.instrumentation.openai_chat import (
+    ChatObservation,
+    observe_chat,
+    response_message,
+)
 
 _SECTIONS = (
     "Last k Messages",
@@ -84,56 +84,35 @@ def observe_extraction(
     marker: Placement,
     calls: ContextVar[MemoryCall | None],
 ) -> None:
-    """Observe the pinned Mem0 extraction client's already materialized messages."""
-    native = cast("Callable[..., object]", getattr(client, "chat", None))
+    """Observe the existing extraction request separately from task model use."""
 
-    def capture(
-        call: MemoryCall,
-        status: OperationStatus,
-        messages: object,
-        response: object = None,
-    ) -> None:
-        with suppress(Exception):
-            if call.session_id is None:
+    def observe(arguments: dict[str, object]) -> ChatObservation | None:
+        call = calls.get()
+        if call is None:
+            return None
+
+        def capture(
+            body: dict[str, object] | None,
+            response: object,
+            status: OperationStatus,
+        ) -> None:
+            if call.session_id is None or body is None:
                 call.record_gap()
                 return
-            message = response_message(response)
+            message, truncated = response_message(response)
             text = message.get("content") if message is not None else None
             call.collector.record_extraction(
                 operation_id=call.operation_id,
                 session_id=call.session_id,
                 run_id=call.run_id,
                 status=status,
-                inputs=_extraction_inputs(messages),
+                inputs=_extraction_inputs(body.get("messages")),
                 output=capture_text(
                     text if type(text) is str else None,
-                    truncated=message is not None
-                    and vars(response).get("done_reason") == "length",
+                    truncated=truncated,
                 ),
             )
 
-    @wraps(native)
-    def observe(*args: object, **kwargs: object) -> object:
-        call = calls.get()
-        try:
-            response = native(*args, **kwargs)
-        except KeyboardInterrupt:
-            if call is not None:
-                capture(
-                    call, "cancelled", argument(args, kwargs, 1, "messages")
-                )
-            raise
-        except Exception:
-            if call is not None:
-                capture(call, "failed", argument(args, kwargs, 1, "messages"))
-            raise
-        if call is not None:
-            capture(
-                call,
-                "returned",
-                argument(args, kwargs, 1, "messages"),
-                response,
-            )
-        return response
+        return ChatObservation(capture)
 
-    attach(client, marker, {"chat": observe})
+    observe_chat(client, marker, observe)
