@@ -69,6 +69,9 @@ Codex account. Review the returned basis against the original Journal
 evidence before recording a verified violation. The candidate files keep
 provider usage and stay in the ignored results directory.
 
+Use `python -m benchmarks.evaluators.integrity_report PLAN REPLAY_DIRECTORY` to
+read the aggregate coverage and check counts during or after the scan.
+
 ## Prepare a split or run a task
 
 From the repository root, prepare the pinned case in a new output directory. This step checks the source file and exports the input without running the model.
