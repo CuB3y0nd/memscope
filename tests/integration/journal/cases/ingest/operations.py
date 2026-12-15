@@ -74,6 +74,7 @@ def verify_incomplete_extraction(operation: WireObject) -> None:
         **operation,
         "event_id": str(uuid.uuid4()),
         "operation_id": str(uuid.uuid4()),
+        "producer_epoch": str(uuid.uuid4()),
         "session_id": "incomplete-extraction",
         "payload": {
             **payload,
@@ -112,9 +113,18 @@ def verify_late_extraction(operation: WireObject, write: WireObject) -> None:
     scope = {
         "operation_id": str(uuid.uuid4()),
         "session_id": "late-extraction",
+        "producer_epoch": str(uuid.uuid4()),
     }
     operation = {**operation, **scope, "event_id": str(uuid.uuid4())}
-    write = {**write, **scope, "event_id": str(uuid.uuid4())}
+    write = {
+        **write,
+        **scope,
+        "event_id": str(uuid.uuid4()),
+        "payload": {
+            **write["payload"],
+            "extraction_event_id": operation["event_id"],
+        },
+    }
     submit([write])
     call = inspect_request(event_reference(SOURCE_ID, write["event_id"]))
     path = f"events/{SOURCE_ID}/{write['event_id']}"
@@ -132,9 +142,12 @@ def verify_late_extraction(operation: WireObject, write: WireObject) -> None:
 
 
 def extraction_links() -> None:
-    """Preserve empty evidence and link only same-session confirmed writes."""
+    """Resolve the original extraction only within the verified producer scope."""
     path = FIXTURE.with_name("extraction-observations.json")
     operation, write = json.loads(path.read_text())["events"]
+    operation.update(producer_epoch=str(uuid.uuid4()), sequence="2")
+    write.update(producer_epoch=operation["producer_epoch"], sequence="5")
+    write["payload"]["extraction_event_id"] = operation["event_id"]
 
     def read(event: dict[str, object]) -> dict[str, object]:
         row: dict[str, object] = request(
@@ -164,10 +177,36 @@ def extraction_links() -> None:
         **write,
         "event_id": str(uuid.uuid4()),
         "session_id": "other-session",
+        "sequence": "3",
     }
     submit([wrong_session])
     assert "operation_event_id" not in read(wrong_session)
     assert "related_extraction" not in inspect(wrong_session)
+    unknown_origin = {
+        **write,
+        "event_id": str(uuid.uuid4()),
+        "sequence": "4",
+        "payload": {
+            **write["payload"],
+            "extraction_event_id": str(uuid.uuid4()),
+        },
+    }
+    submit([unknown_origin])
+    assert "operation_event_id" not in read(unknown_origin)
+    before_extraction = {
+        **write,
+        "event_id": str(uuid.uuid4()),
+        "sequence": "1",
+    }
+    submit([before_extraction])
+    assert "operation_event_id" not in read(before_extraction)
+    wrong_epoch = {
+        **write,
+        "event_id": str(uuid.uuid4()),
+        "producer_epoch": str(uuid.uuid4()),
+    }
+    submit([wrong_epoch])
+    assert "operation_event_id" not in read(wrong_epoch)
     assert read(operation)["operation_writes"] == {
         "writes": [],
         "truncated": False,

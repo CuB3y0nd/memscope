@@ -65,10 +65,14 @@ const payload = z.union([
         change: z.enum(["write", "delete"]),
         text: z.string().nullable(),
         native_times: nativeRecordTimes.optional(),
+        extraction_event_id: z.uuid().optional(),
       })
       .refine(
-        ({ change, text, native_times }) =>
-          change === "write" || (text === null && native_times === undefined),
+        ({ change, text, native_times, extraction_event_id }) =>
+          change === "write" ||
+          (text === null &&
+            native_times === undefined &&
+            extraction_event_id === undefined),
       ),
     z.object({
       kind: z.literal("state_observed"),

@@ -21,6 +21,7 @@ from memscope.instrumentation.instances import (
 from memscope.instrumentation.scope import TaskScope
 
 _QUALIFIED_VERSION = "3.69.1"
+_HTTPX_VERSION = "2.18.1"
 _MAX_REQUEST_BYTES = 256 * 1024
 _MAX_TOOL_CALLS = 16
 _REQUEST_FIELDS = frozenset(
@@ -63,11 +64,17 @@ class _Chat(Protocol):
     completions: _Completions
 
 
+class _Transport(Protocol):
+    """The pinned HTTP client boundary after request hooks and preparation."""
+
+    _send_single_request: Callable[[object], object]
+
+
 class _Client(Protocol):
-    """The pinned client methods used by the per-instance observer."""
+    """The pinned OpenAI client methods used by the per-instance observer."""
 
     chat: _Chat
-    _build_request: _Sender
+    _client: _Transport
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +106,7 @@ class _Call:
     observation: ChatObservation
     body: _Body | None = None
     ambiguous: bool = False
+    confirmed: bool = False
 
     def observe(self, request: object) -> None:
         """Inspect only materialized Chat Completions JSON, without reading I/O."""
@@ -126,7 +134,9 @@ class _Call:
         """Coalesce identical native retry bodies into one operation receipt."""
         with suppress(Exception):
             self.observation.finish(
-                None if self.ambiguous else self.body, response, status
+                self.body if self.confirmed and not self.ambiguous else None,
+                response,
+                status,
             )
 
 
@@ -145,33 +155,56 @@ def observe_chat(
     client: object,
     marker: Placement,
     receipt: Callable[[dict[str, object]], ChatObservation | None],
-) -> None:
+) -> bool:
     """Attach one observer to a locally qualified instance's completion calls.
 
-    The native builder applies the client's wire conversion and extra fields.
+    Capture the HTTP request after native preparation and request hooks, once
+    the transport has returned a response. A local failure before sending
+    cannot establish submitted context.
     The native completion method runs exactly once and keeps its result,
     exceptions, cancellations, retries, and lazy response handling.
     """
+    if not installed("httpx2", _HTTPX_VERSION):
+        return False
+    from httpx2 import AsyncClient, Client
+
     native = cast(_Client, client)
+    transport = native._client
+    async_client = concrete(client, "openai", "AsyncOpenAI")
+    send = transport._send_single_request
+    expected = (
+        AsyncClient._send_single_request
+        if async_client
+        else Client._send_single_request
+    )
+    if getattr(send, "__func__", None) is not expected:
+        return False
     resource = native.chat.completions
     create = resource.create
-    build = native._build_request
     current: ContextVar[_Call | None] = ContextVar(
         "memscope_openai_completion", default=None
     )
 
-    @wraps(build)
-    def build_request(*args: object, **kwargs: object) -> object:
-        request = build(*args, **kwargs)
-        if (call := current.get()) is not None:
+    def observe_request(request: object) -> _Call | None:
+        call = current.get()
+        if call is not None:
             try:
                 call.observe(request)
             except Exception:
                 call.ambiguous = True
-        return request
+        return call
 
-    if concrete(client, "openai", "AsyncOpenAI"):
+    if async_client:
         native_async = cast("Callable[..., Awaitable[object]]", create)
+        send_async = cast("Callable[[object], Awaitable[object]]", send)
+
+        @wraps(send)
+        async def submitted_async(request: object) -> object:
+            call = observe_request(request)
+            response = await send_async(request)
+            if call is not None:
+                call.confirmed = True
+            return response
 
         @wraps(create)
         async def create_async(*args: object, **kwargs: object) -> object:
@@ -191,7 +224,16 @@ def observe_chat(
                 current.reset(token)
 
         observed: _Sender = create_async
+        submitted: Callable[[object], object] = submitted_async
     else:
+
+        @wraps(send)
+        def submitted_sync(request: object) -> object:
+            call = observe_request(request)
+            response = send(request)
+            if call is not None:
+                call.confirmed = True
+            return response
 
         @wraps(create)
         def create_sync(*args: object, **kwargs: object) -> object:
@@ -211,9 +253,12 @@ def observe_chat(
                 current.reset(token)
 
         observed = create_sync
+        submitted = submitted_sync
 
     attach(resource, marker, {"create": observed})
-    attach(client, marker, {"_build_request": build_request})
+    attach(transport, marker, {"_send_single_request": submitted})
+    attach(client, marker, {})
+    return True
 
 
 def _failure(error: BaseException) -> OperationStatus:
@@ -304,8 +349,7 @@ def instrument(
 
         return ChatObservation(record, observe)
 
-    observe_chat(client, marker, capture)
-    return True
+    return observe_chat(client, marker, capture)
 
 
 def _permitted(body: _Body) -> bool:

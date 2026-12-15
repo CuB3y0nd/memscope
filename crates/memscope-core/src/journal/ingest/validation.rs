@@ -102,18 +102,25 @@ pub(super) fn valid(event: &Observation) -> bool {
                 text: body,
                 native_times,
                 native_write,
+                extraction_event_id,
             } => match change {
                 MutationKind::Delete => {
                     text(native_id, 128)
                         && body.is_none()
                         && native_times.is_none()
                         && native_write.is_none()
+                        && extraction_event_id.is_none()
                 }
                 MutationKind::Write => {
                     text(native_id, 128)
                         && body
                             .as_deref()
                             .is_some_and(|body| text(body, MAX_CAPTURED_CONTENT_BYTES))
+                        && extraction_event_id.as_deref().is_none_or(|origin| {
+                            valid_event_id(origin)
+                                && origin != event.event_id
+                                && event.session_id.is_some()
+                        })
                         && native_write.as_ref().is_none_or(|evidence| {
                             transitions::valid_write(
                                 evidence,

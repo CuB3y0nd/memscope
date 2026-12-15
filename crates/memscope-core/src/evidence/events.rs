@@ -172,6 +172,12 @@ impl Journal {
                         AND operation.observation #>> '{payload,kind}' = 'operation'
                         AND operation.observation #>> '{payload,name}' = 'extract'
                         AND operation.observation ->> 'session_id' = e.observation ->> 'session_id'
+                        AND (e.observation #>> '{payload,extraction_event_id}' IS NULL
+                             OR (operation.event_id = e.observation #>> '{payload,extraction_event_id}'
+                                 AND operation.observation #>> '{payload,status}' = 'returned'
+                                 AND operation.producer_id = e.producer_id
+                                 AND operation.producer_epoch = e.producer_epoch
+                                 AND operation.producer_sequence < e.producer_sequence))
                         AND operation.position <= boundary.through) AS operation_event_id,
                      (SELECT failure.event_id FROM journal_events failure
                       WHERE $2::text IS NOT NULL AND e.observation #>> '{payload,kind}' = 'mutation'
@@ -197,6 +203,12 @@ impl Journal {
                                  AND writes.run_id IS NOT DISTINCT FROM e.run_id
                                  AND writes.observed_version_id IS NOT NULL
                                  AND writes.observation ->> 'session_id' = e.observation ->> 'session_id'
+                                 AND (writes.observation #>> '{payload,extraction_event_id}' IS NULL
+                                      OR (e.event_id = writes.observation #>> '{payload,extraction_event_id}'
+                                          AND e.observation #>> '{payload,status}' = 'returned'
+                                          AND writes.producer_id = e.producer_id
+                                          AND writes.producer_epoch = e.producer_epoch
+                                          AND e.producer_sequence < writes.producer_sequence))
                                  AND writes.position <= boundary.through
                                ORDER BY writes.position LIMIT $7
                              ) link), '[]') END AS operation_writes,

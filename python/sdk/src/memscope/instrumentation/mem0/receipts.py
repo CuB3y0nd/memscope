@@ -41,7 +41,13 @@ def observe_receipts(
     """
     from qdrant_client.models import PointIdsList, PointStruct, UpdateResult
 
-    def write(call: MemoryCall, point: object, payload: object) -> None:
+    def write(
+        call: MemoryCall,
+        point: object,
+        payload: object,
+        *,
+        from_insert: bool = False,
+    ) -> None:
         native_id = point_identity(point)
         if native_id is None or type(payload) is not dict:
             call.record_gap()
@@ -50,6 +56,15 @@ def observe_receipts(
         if not bounded_text(text, MAX_MEMORY_TEXT_BYTES):
             call.record_gap()
             return
+        extracted = call.extracted_writes
+        extraction_event_id = (
+            extracted.event_id
+            if from_insert
+            and extracted is not None
+            and extracted.requests == 1
+            and extracted.inserting
+            else None
+        )
         call.collector.record_write(
             native_id,
             text,
@@ -58,6 +73,7 @@ def observe_receipts(
             created_at=payload.get("created_at"),
             updated_at=payload.get("updated_at"),
             operation_id=call.operation_id,
+            extraction_event_id=extraction_event_id,
         )
 
     def delete(call: MemoryCall, selection: object) -> None:
@@ -90,7 +106,7 @@ def observe_receipts(
             if type(point) is not PointStruct:
                 call.record_gap()
                 return
-            write(call, point.id, point.payload)
+            write(call, point.id, point.payload, from_insert=True)
 
     def set_payload(call: MemoryCall, points: object, payload: object) -> None:
         if (

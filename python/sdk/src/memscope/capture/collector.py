@@ -183,6 +183,7 @@ class Collector:
         updated_at: object = None,
         operation_id: str,
         native_write: NativeWrite | None = None,
+        extraction_event_id: str | None = None,
     ) -> str | None:
         """Capture one native write once its commit is confirmed.
 
@@ -199,6 +200,8 @@ class Collector:
                 write, independent of session availability.
             native_write: Commit evidence within an authorized isolated scope.
                 Supply it with the observed operation ID and session.
+            extraction_event_id: Direct extraction observed by a qualified
+                native write pipeline using the same source and session.
 
         Returns:
             The queued event ID, or None when validation or enqueueing fails.
@@ -208,6 +211,10 @@ class Collector:
             or not bounded_text(text, MAX_MEMORY_TEXT_BYTES)
             or (session_id is not None and not bounded_text(session_id, 128))
             or not event_id(operation_id)
+            or (
+                extraction_event_id is not None
+                and not event_id(extraction_event_id)
+            )
         ):
             self.record_gap(session_id=session_id, run_id=run_id)
             return None
@@ -228,6 +235,8 @@ class Collector:
             payload["native_times"] = times
         if native_write is not None:
             payload["native_write"] = native_write
+        if extraction_event_id is not None:
+            payload["extraction_event_id"] = extraction_event_id
         return self.offer(
             payload, session_id, operation_id=operation_id, run_id=run_id
         )

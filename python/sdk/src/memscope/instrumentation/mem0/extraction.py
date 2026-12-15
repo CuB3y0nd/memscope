@@ -90,6 +90,9 @@ def observe_extraction(
         call = calls.get()
         if call is None:
             return None
+        extracted = call.extracted_writes
+        if extracted is not None:
+            extracted.requests += 1
 
         def capture(
             body: dict[str, object] | None,
@@ -101,7 +104,7 @@ def observe_extraction(
                 return
             message, truncated = response_message(response)
             text = message.get("content") if message is not None else None
-            call.collector.record_extraction(
+            identity = call.collector.record_extraction(
                 operation_id=call.operation_id,
                 session_id=call.session_id,
                 run_id=call.run_id,
@@ -112,6 +115,14 @@ def observe_extraction(
                     truncated=truncated,
                 ),
             )
+            if (
+                extracted is not None
+                and extracted.requests == 1
+                and status == "returned"
+                and type(text) is str
+                and not truncated
+            ):
+                extracted.event_id = identity
 
         return ChatObservation(capture)
 

@@ -29,6 +29,7 @@ from memscope.instrumentation.instances import (
 )
 from memscope.instrumentation.mem0.extraction import observe_extraction
 from memscope.instrumentation.mem0.operation import (
+    ExtractedWrites,
     MemoryCall,
     MemoryCapture,
     active_task,
@@ -141,8 +142,66 @@ def instrument(
 
     if not any(provider is model for model in models):
         attach_extraction()
+    add_vectors = getattr(store, "_add_to_vector_store", None)
+    persist = getattr(vector, "insert", None)
+    if (
+        callable(add_vectors)
+        and callable(persist)
+        and placement(vector) is None
+        and getattr(add_vectors, "__func__", None)
+        is getattr(type(store), "_add_to_vector_store", None)
+        and getattr(persist, "__func__", None)
+        is getattr(type(vector), "insert", None)
+    ):
+        methods["_add_to_vector_store"] = _observe_additive_writes(
+            add_vectors, calls
+        )
+        attach(
+            vector, marker, {"insert": _observe_vector_insert(persist, calls)}
+        )
     attach(store, marker, {**methods, "search": observed_search})
     return attach_extraction
+
+
+def _observe_additive_writes(
+    native: Callable[..., object], calls: ContextVar[MemoryCall | None]
+) -> Callable[..., object]:
+    """Qualify the pinned infer=True method that persists one extraction's output."""
+
+    @wraps(native)
+    def observe(*args: object, **kwargs: object) -> object:
+        call = calls.get()
+        if call is None or argument(args, kwargs, 3, "infer") is not True:
+            return native(*args, **kwargs)
+        previous = call.extracted_writes
+        call.extracted_writes = ExtractedWrites()
+        try:
+            return native(*args, **kwargs)
+        finally:
+            call.extracted_writes = previous
+
+    return observe
+
+
+def _observe_vector_insert(
+    native: Callable[..., object], calls: ContextVar[MemoryCall | None]
+) -> Callable[..., object]:
+    """Recognize the vector insert phase without intercepting other writes."""
+
+    @wraps(native)
+    def observe(*args: object, **kwargs: object) -> object:
+        call = calls.get()
+        extracted = call.extracted_writes if call is not None else None
+        if extracted is None:
+            return native(*args, **kwargs)
+        previous = extracted.inserting
+        extracted.inserting = True
+        try:
+            return native(*args, **kwargs)
+        finally:
+            extracted.inserting = previous
+
+    return observe
 
 
 def _mutation_call(
