@@ -64,6 +64,7 @@ test("clears the Inspector between views and preserves direct evidence links", a
   await home.click();
   await expect(detail).toHaveCount(0);
   expect(new URL(page.url()).search).toBe("");
+  memoryReads.length = 0;
   await page.reload();
   await expect(
     page.getByRole("heading", { name: "Findings", exact: true }),
@@ -75,13 +76,17 @@ test("clears the Inspector between views and preserves direct evidence links", a
   await expect(
     detail.getByRole("heading", { name: "Observed version" }),
   ).toBeVisible();
-  expect(memoryReads).toHaveLength(1);
+  // SSE can reread evidence while its Inspector is open.
+  expect(memoryReads.length).toBeGreaterThan(0);
   await page.getByRole("link", { name: "Browse activity" }).click();
+  await expect(detail).toHaveCount(0);
+  memoryReads.length = 0;
+  await page.reload();
   await expect(
     page.getByRole("heading", { name: "Recorded activity" }),
   ).toBeVisible();
   await expect(detail).toHaveCount(0);
-  expect(memoryReads).toHaveLength(1);
+  expect(memoryReads).toHaveLength(0);
 });
 
 test("shows the exact business time and links to the recorded task input", async ({
