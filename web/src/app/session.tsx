@@ -20,6 +20,7 @@ import {
   openSession,
   type Session,
 } from "../journal/client";
+import { Loading } from "../ui/status";
 import { SessionContext } from "./session-context";
 import { WorkbenchNavigation } from "./navigation";
 
@@ -83,8 +84,8 @@ export function WorkbenchSession({ children }: { children: ReactNode }) {
 
   if (access.state === "checking")
     return (
-      <main className="login-screen" role="status">
-        Checking your Journal session…
+      <main className="login-screen">
+        <Loading>Checking your Journal session…</Loading>
       </main>
     );
 
