@@ -17,6 +17,8 @@ The launcher checks the file size and SHA-256. The loader selects the original c
 
 ## Development cases
 
+For a prospective task without a publisher answer or a MemSpec rule, follow the [isolated comparison procedure](../docs/experiments/prospective-comparison.md). [Observed limitations](../docs/experiments/semantic-fidelity.md)
+
 These selections identify inputs to investigate. Freeze the independent
 expectation before replay and record every outcome.
 [Benchmark evidence policy](../docs/benchmark-evaluation.md#select-a-memory-scenario)

@@ -1,5 +1,7 @@
 # Development status and acceptance
 
+The [experimental native comparison](experiments/semantic-fidelity.md) verified isolated edits and traceable negative results. Neither candidate demonstrated behavioral recovery. The prototype remains separate from the release status below.
+
 This page records what the development preview has verified and what remains for release. A local replay can create real Mem0 observations in PostgreSQL and show them in the preview browser UI. Each result applies to its recorded workload and configuration. [Architecture](architecture.md) · [Preview Journal API](journal-contract.md) · [Release criteria](roadmap.md#release-criteria) · [Benchmark evaluation](benchmark-evaluation.md)
 
 ## Verified local development
