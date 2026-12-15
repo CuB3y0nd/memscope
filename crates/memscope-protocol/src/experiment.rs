@@ -1,9 +1,10 @@
 //! Transport-neutral results for approved read-only experiment comparisons.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{CheckOutcome, JournalPosition, RuleExplanation, RuleRef, TaskOutcome};
+use crate::{CheckOutcome, FindingRef, JournalPosition, RuleExplanation, RuleRef, TaskOutcome};
 
 /// Which behavior the owner approves this paired experiment to verify.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -29,11 +30,22 @@ pub enum VerificationOutcome {
     Inconclusive,
 }
 
+/// Select one published comparison within its exact public Finding revision.
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct GetExperiment {
+    /// Required parent scope of the comparison.
+    pub finding: FindingRef,
+    /// Exact publication to review.
+    pub experiment: ExperimentRef,
+}
+
 /// An exact sealed result in the Finding's Journal.
-#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExperimentRef {
     /// Retained experiment identity.
+    #[schemars(with = "String", extend("format" = "uuid"))]
     pub id: Uuid,
     /// Immutable result revision encoded as decimal text.
     pub revision: String,
@@ -107,6 +119,48 @@ pub struct ExperimentReport {
     pub control: Option<ExperimentArm>,
     /// After intervention. Absent if no arm was independently bound.
     pub treatment: Option<ExperimentArm>,
+}
+
+/// A sealed comparison and the applicability of its original Finding at read time.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExperimentDetail {
+    /// Public Finding revision that authorized this publication.
+    pub finding: FindingRef,
+    /// Whether the original Finding still applies, independent of the experiment outcome.
+    pub finding_current: bool,
+    /// The published evidence aligned by verification slot, without any live state claim.
+    pub isolated_experiment: ExperimentReview,
+}
+
+/// The two sides of one obligation or capture report. A missing arm stays absent.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExperimentPair<T> {
+    /// Original copy without the intervention.
+    pub control: Option<T>,
+    /// Independent copy with the intervention.
+    pub treatment: Option<T>,
+}
+
+/// Compare the same obligation across both arms without inferring a new verdict.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExperimentReview {
+    /// Exact authorized result.
+    pub reference: ExperimentRef,
+    /// Determines whether behavior tests recovery or preservation.
+    pub goal: BehaviorGoal,
+    /// Retained decision over all required slots and coverage.
+    pub outcome: VerificationOutcome,
+    /// Actual task-entry memory checks.
+    pub state: ExperimentPair<ExperimentCheck>,
+    /// Main task checks under the admitted goal.
+    pub behavior: ExperimentPair<ExperimentCheck>,
+    /// Later normal task checks. Only recovery requires this slot.
+    pub regression: Option<ExperimentPair<ExperimentCheck>>,
+    /// Empty means no reported gap. Null means that arm is missing.
+    pub capture_gaps: ExperimentPair<Vec<String>>,
 }
 
 /// Bounded approved comparison history within one exact Finding revision.

@@ -20,6 +20,7 @@ from transport.http import (
     request,
     submit,
 )
+from transport.mcp import rpc
 
 from cases.queries.checks import identity, run_body
 from cases.queries.snapshot_checks import (
@@ -250,6 +251,60 @@ def command(
     return value
 
 
+def verify_publication(
+    finding: WireObject, report: WireObject, held_id: str
+) -> WireObject:
+    """Require an exact public parent and an independent publication grant."""
+    parent = {"id": finding["id"], "revision": finding["revision"]}
+    reference = report["reference"]
+    arguments = {"finding": parent, "experiment": reference}
+    lookup = {"name": "get_experiment", "arguments": arguments}
+    for token in (None, EXECUTION_TOKEN, "invalid"):
+        rpc("tools/call", lookup, token=token, status=401)
+    result = rpc("tools/call", lookup)["result"]
+    assert result["isError"] is False and result["content"] == []
+    paired = {
+        key: {arm: report[arm][key] for arm in ("control", "treatment")}
+        for key in ("state", "behavior", "capture_gaps")
+    }
+    assert result["structuredContent"] == {
+        "finding": parent,
+        "finding_current": True,
+        "isolated_experiment": {
+            "reference": reference,
+            "goal": "preservation",
+            "outcome": "inconclusive",
+            "regression": None,
+            **paired,
+        },
+    }
+    unknown = {**arguments, "experiment": {**reference, "id": identity()}}
+    missing = rpc("tools/call", {**lookup, "arguments": unknown})["result"]
+    assert missing["isError"] is True
+    assert missing["structuredContent"] == {"error": "not_found"}
+    for key, value in arguments.items():
+        for change in (
+            {"id": identity()},
+            {"revision": str(int(value["revision"]) + 1)},
+            {"revision": "0" + value["revision"]},
+        ):
+            other = {**arguments, key: {**value, **change}}
+            denied = rpc("tools/call", {**lookup, "arguments": other})
+            assert denied["result"] == missing
+    held = {**arguments, "experiment": {**reference, "id": held_id}}
+    assert rpc("tools/call", {**lookup, "arguments": held})["result"] == missing
+    for invalid in (
+        {"experiment": reference},
+        {**arguments, "experiment": {"id": reference["id"]}},
+        {**arguments, "experiment": {**reference, "revision": 1}},
+        {**arguments, "finding": {**parent, "latest": True}},
+        {**arguments, "outcome": "passed"},
+    ):
+        rejected = rpc("tools/call", {**lookup, "arguments": invalid})
+        assert "error" in rejected or rejected["result"]["isError"] is True
+    return lookup
+
+
 def main() -> None:
     """Exercise actual stored decisions, cross-Journal denial, and withdrawal."""
     origin_db = os.environ["DATABASE_URL"]
@@ -432,6 +487,7 @@ def main() -> None:
             assert _STALE not in published and _CURRENT not in published
             assert report["control"]["capture_gaps"]
             assert request(path, token=READ_TOKEN)["experiments"] == [report]
+            lookup = verify_publication(finding, report, held["id"])
             assert request(finding_path, token=READ_TOKEN)["finding"][
                 "has_comparison"
             ]
@@ -457,9 +513,20 @@ def main() -> None:
                 assert request(path, token=READ_TOKEN)["experiments"] == [
                     report
                 ]
+                historical = rpc("tools/call", lookup)["result"][
+                    "structuredContent"
+                ]
+                assert historical["finding_current"] is False
+                assert (
+                    historical["isolated_experiment"]["reference"]
+                    == report["reference"]
+                )
                 command("publish", plan["id"], error="unavailable")
                 command("withdraw", plan["id"], report["reference"]["revision"])
                 assert request(path, token=READ_TOKEN)["experiments"] == []
+                withdrawn = rpc("tools/call", lookup)["result"]
+                assert withdrawn["isError"] is True
+                assert withdrawn["structuredContent"] == {"error": "not_found"}
                 assert not request(finding_path, token=READ_TOKEN)["finding"][
                     "has_comparison"
                 ]

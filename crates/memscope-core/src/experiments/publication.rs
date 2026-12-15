@@ -2,8 +2,9 @@
 
 use memscope_protocol::{
     BehaviorGoal, CheckOutcome, CheckResult, ComparedObservation, ExperimentArm, ExperimentCheck,
-    ExperimentRef, ExperimentReport, FindingExperiments, Observation, ObservationEvent,
-    RuleInputDataRef, VerificationOutcome,
+    ExperimentDetail, ExperimentPair, ExperimentRef, ExperimentReport, ExperimentReview,
+    FindingExperiments, GetExperiment, Observation, ObservationEvent, RuleInputDataRef,
+    VerificationOutcome,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -43,6 +44,45 @@ impl PublishedComparison {
             outcome: self.outcome,
             control: self.control,
             treatment: self.treatment,
+        }
+    }
+
+    /// Align the published checks by slot. Absence of an entire arm is different
+    /// from a present arm with no capture gaps or a plan without a regression.
+    fn review(self, reference: ExperimentRef) -> ExperimentReview {
+        let split = |arm: Option<ExperimentArm>| {
+            arm.map(|arm| {
+                (
+                    Some(arm.state),
+                    Some(arm.behavior),
+                    arm.regression,
+                    Some(arm.capture_gaps),
+                )
+            })
+            .unwrap_or_default()
+        };
+        let (state, behavior, regression, gaps) = split(self.control);
+        let (new_state, new_behavior, new_regression, new_gaps) = split(self.treatment);
+        ExperimentReview {
+            reference,
+            goal: self.goal,
+            outcome: self.outcome,
+            state: ExperimentPair {
+                control: state,
+                treatment: new_state,
+            },
+            behavior: ExperimentPair {
+                control: behavior,
+                treatment: new_behavior,
+            },
+            regression: (self.goal == BehaviorGoal::Recovery).then_some(ExperimentPair {
+                control: regression,
+                treatment: new_regression,
+            }),
+            capture_gaps: ExperimentPair {
+                control: gaps,
+                treatment: new_gaps,
+            },
         }
     }
 }
@@ -264,6 +304,46 @@ impl ExperimentAdministration {
 }
 
 impl Journal {
+    /// Read one exact publication, even when it has left the bounded history page.
+    /// Resolve visibility and current applicability in one statement. A historical
+    /// Finding can retain its comparison after its rule is revoked.
+    ///
+    /// # Errors
+    /// Rejects an invalid grant. Missing, private, mismatched and withdrawn
+    /// publications share the same not-found response.
+    pub async fn experiment(
+        &self,
+        token: &str,
+        request: GetExperiment,
+    ) -> Result<ExperimentDetail, Error> {
+        self.authorize_read(token)?;
+        let GetExperiment {
+            finding,
+            experiment,
+        } = request;
+        let parent = decimal_revision(&finding.revision).ok_or(Error::NotFound)?;
+        let revision = decimal_revision(&experiment.revision).ok_or(Error::NotFound)?;
+        let (finding_current, Json(report)) =
+            sqlx::query_as::<_, (bool, Json<PublishedComparison>)>(
+                "SELECT f.current, e.report FROM public_finding_revisions f
+                 JOIN finding_experiments e ON e.finding_revision = f.revision
+                 WHERE f.finding_id = $1 AND f.revision = $2
+                   AND e.experiment_id = $3 AND e.revision = $4 AND e.withdrawn_at IS NULL",
+            )
+            .bind(&finding.id)
+            .bind(parent)
+            .bind(experiment.id)
+            .bind(revision)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or(Error::NotFound)?;
+        Ok(ExperimentDetail {
+            finding,
+            finding_current,
+            isolated_experiment: report.review(experiment),
+        })
+    }
+
     /// Read authorized sealed results at the exact Finding revision.
     /// The same transaction snapshot resolves the public Finding and its
     /// publications. Empty is distinct from a missing or private Finding.
@@ -587,4 +667,68 @@ async fn visible_check(
         actual: current.outcome,
         gaps: current.gaps,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use memscope_protocol::{RuleExplanation, RuleRef, TaskOutcome};
+
+    #[test]
+    fn a_missing_control_preserves_treatment_evidence_and_the_recovery_slot() {
+        let check = |id: &str, observed, actual| ExperimentCheck {
+            check_id: id.into(),
+            rule: RuleRef {
+                id: id.into(),
+                revision: "1".into(),
+            },
+            rule_name: id.into(),
+            explanation: RuleExplanation {
+                declaration: id.into(),
+                criteria: vec![],
+            },
+            observed,
+            through: "17".to_owned().try_into().unwrap(),
+            expected: CheckOutcome::Satisfied,
+            actual,
+            gaps: vec![],
+        };
+        let task = || ComparedObservation::TaskResult {
+            outcome: TaskOutcome::Completed,
+        };
+        let report = PublishedComparison {
+            goal: BehaviorGoal::Recovery,
+            outcome: VerificationOutcome::Inconclusive,
+            control: None,
+            treatment: Some(ExperimentArm {
+                state: check(
+                    "state",
+                    ComparedObservation::MemorySnapshot { memories: 1 },
+                    CheckOutcome::Satisfied,
+                ),
+                behavior: check("original", task(), CheckOutcome::Violated),
+                regression: Some(check("normal", task(), CheckOutcome::Satisfied)),
+                capture_gaps: vec![],
+            }),
+        };
+        let review = report.review(ExperimentRef {
+            id: Uuid::new_v4(),
+            revision: "3".into(),
+        });
+        assert_eq!(review.outcome, VerificationOutcome::Inconclusive);
+        assert_eq!(review.capture_gaps.control, None);
+        assert_eq!(review.capture_gaps.treatment, Some(vec![]));
+        assert!(review.state.control.is_none() && review.behavior.control.is_none());
+        assert_eq!(
+            review.state.treatment.unwrap().actual,
+            CheckOutcome::Satisfied
+        );
+        assert_eq!(
+            review.behavior.treatment.unwrap().actual,
+            CheckOutcome::Violated
+        );
+        let normal = review.regression.unwrap();
+        assert_eq!(normal.control, None);
+        assert_eq!(normal.treatment.unwrap().check_id, "normal");
+    }
 }

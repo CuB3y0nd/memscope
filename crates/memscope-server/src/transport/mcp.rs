@@ -9,7 +9,7 @@ use axum::http::{StatusCode, header, request::Parts};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use memscope_core::{Error, Journal};
-use memscope_protocol::{FindingRef, InspectEvidence, MemorySearch};
+use memscope_protocol::{FindingRef, GetExperiment, InspectEvidence, MemorySearch};
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
 use rmcp::model::CallToolResult;
 use rmcp::service::{RequestContext, RoleServer};
@@ -144,6 +144,23 @@ impl JournalTools {
                 .finding(read_token(&context), &reference.id, &reference.revision)
                 .await,
         )
+    }
+
+    /// Review a sealed comparison under its own exact publication and parent scope.
+    #[tool(
+        description = "Read a published isolated experiment for exact Finding and experiment revisions. finding_current tracks the original Finding. Report state, task, regression and gaps separately. Passing applies only to the tested goal. Production repair requires separate authorization and fresh evidence.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn get_experiment(
+        &self,
+        Parameters(args): Parameters<GetExperiment>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        read_result(self.journal.experiment(read_token(&context), args).await)
     }
 
     /// Search the same observed versions as HTTP through the authorized Core query.
