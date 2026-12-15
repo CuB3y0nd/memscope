@@ -23,31 +23,15 @@ export function Activity({
       return readJournal(`events?${args.toString()}`, eventPage, signal);
     },
   });
+  const next = page.isSuccess ? page.data.next_cursor : null;
   return (
     <section className="surface activity-panel" aria-label="Recorded activity">
-      <div className="section-head">
-        <div>
-          <h2>Recorded activity</h2>
-          <p>Recent tasks and memory operations</p>
-        </div>
-        <button
-          className="button quiet"
-          onClick={() => {
-            if (cursor) setCursor(undefined);
-            else void page.refetch();
-          }}
-        >
-          {cursor ? "Latest activity" : "Refresh"}
-        </button>
-      </div>
       {page.isPending && <Loading>Loading activity…</Loading>}
       {page.isError && <ReadError error={page.error} />}
       {page.isSuccess && (
         <>
           {page.data.events.length === 0 && (
-            <Unknown>
-              The Journal has no recorded activity in this view.
-            </Unknown>
+            <Unknown>No observations recorded yet.</Unknown>
           )}
           {page.data.events.length > 0 && (
             <div className="table-scroll">
@@ -91,19 +75,31 @@ export function Activity({
               </table>
             </div>
           )}
-          {page.data.next_cursor && (
-            <div className="section-foot">
-              <button
-                className="button"
-                onClick={() => {
-                  setCursor(page.data.next_cursor ?? undefined);
-                }}
-              >
-                Older observations
-              </button>
-            </div>
-          )}
         </>
+      )}
+      {(cursor || next) && (
+        <div className="section-foot">
+          {cursor && (
+            <button
+              className="button"
+              onClick={() => {
+                setCursor(undefined);
+              }}
+            >
+              Latest activity
+            </button>
+          )}
+          {next && (
+            <button
+              className="button"
+              onClick={() => {
+                setCursor(next);
+              }}
+            >
+              Older observations
+            </button>
+          )}
+        </div>
       )}
     </section>
   );

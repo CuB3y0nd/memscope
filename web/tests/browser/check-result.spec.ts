@@ -1,6 +1,11 @@
 import { expect, test } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { z } from "zod";
 import observations from "../../../tests/contracts/run-observations.json" with { type: "json" };
-import { checkResult } from "../../src/journal/evidence/check";
+import {
+  checkRegistration,
+  checkResult,
+} from "../../src/journal/evidence/check";
 import { runEvidence } from "../../src/journal/evidence/run";
 import {
   eventFixture,
@@ -170,6 +175,10 @@ test("reads a persisted check through the authorized browser session", async ({
 test("runs an approved reference from an observed task", async ({ page }) => {
   const event = process.env["MEMSCOPE_TEST_RUN_CHECK"];
   test.skip(!event);
+  const cli = process.env["MEMSCOPE_CLI"];
+  const databaseUrl = process.env["DATABASE_URL"];
+  if (!cli || !databaseUrl)
+    throw new Error("The review control needs its disposable Journal");
   await page.goto(url("event", event, execution));
   await signIn(page);
   await inspector(page)
@@ -181,13 +190,62 @@ test("runs an approved reference from an observed task", async ({ page }) => {
     .getByLabel("Reference", { exact: true })
     .fill("First line.\nSecond line.");
   await sheet.getByRole("button", { name: "Add another reference" }).click();
-  await sheet.getByLabel("Reference 2", { exact: true }).fill("Another fact.");
+  await sheet
+    .getByLabel("Reference 2", { exact: true })
+    .fill("The text ends with Second line.");
+  const submission = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/v1/checks") &&
+      response.request().method() === "POST",
+  );
   await sheet.getByRole("button", { name: "Approve reference & run" }).click();
+  const { job_id } = checkRegistration.parse(await (await submission).json());
+  if (!job_id)
+    throw new Error("The semantic control did not register a review job");
   await expect(
     sheet.getByText("Registered. Awaiting independent review."),
   ).toBeVisible();
   await expect(sheet.getByText("First line. Second line.")).toBeVisible();
-  await expect(sheet.getByText("Another fact.", { exact: true })).toBeVisible();
+  await expect(
+    sheet.getByText("The text ends with Second line.", { exact: true }),
+  ).toBeVisible();
+  const options = {
+    env: { DATABASE_URL: databaseUrl },
+    encoding: "utf8",
+    timeout: 8000,
+  } as const;
+  const pending = execFileSync(
+    cli,
+    ["spec", "pending", "--job-id", job_id],
+    options,
+  );
+  const { request_sha256 } = z
+    .object({ request_sha256: z.string() })
+    .parse(JSON.parse(pending));
+  // The recorded answer matches the approved text. A pass must wake the
+  // open sheet even though it creates no Finding.
+  const reviewed = execFileSync(
+    cli,
+    ["spec", "verify", "-", "--job-id", job_id],
+    {
+      ...options,
+      input: JSON.stringify({
+        request_sha256,
+        decisions: [
+          {
+            holds: true,
+            witnesses: [0],
+            basis: "The observed answer matches the approved two-line text.",
+          },
+        ],
+      }),
+    },
+  );
+  const result = checkResult.parse(JSON.parse(reviewed));
+  expect(result.outcome).toBe("satisfied");
+  const resultLink = sheet.getByRole("link", { name: "Open check result" });
+  await expect(resultLink).toBeVisible();
+  await expect(resultLink).toHaveAttribute("href", new RegExp(result.check_id));
   await sheet.getByRole("button", { name: "Close Run check" }).click();
   await inspector(page)
     .getByRole("button", { name: "Check this task result" })
@@ -196,9 +254,7 @@ test("runs an approved reference from an observed task", async ({ page }) => {
   await expect(
     sheet.getByText("Approved reference", { exact: true }),
   ).toBeVisible();
-  await expect(
-    sheet.getByText("Registered. Awaiting independent review."),
-  ).toBeVisible();
+  await expect(resultLink).toBeVisible();
 });
 
 test("checks an approved state snapshot", async ({ page }) => {

@@ -8,13 +8,13 @@ import { ruleLabel } from "../../rules/approval";
 import { ApprovedRule } from "../../rules/explanation";
 
 /** Explain a confirmed check and link the same Finding to investigation and verification. */
-export function FindingOverview({ detail }: { detail: FindingDetail }) {
+export function FindingSummary({ detail }: { detail: FindingDetail }) {
   const { finding, current } = detail;
   const selection = findingPath(finding);
   return (
     <section
       className="surface investigation-panel"
-      aria-label="Finding overview"
+      aria-label="Finding summary"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="detail-stack">
@@ -31,7 +31,7 @@ export function FindingOverview({ detail }: { detail: FindingDetail }) {
         {finding.has_comparison && (
           <Link
             className="button primary"
-            to="/workspace"
+            to="/workbench"
             search={{ view: "verification", finding: selection }}
           >
             View comparison
@@ -46,7 +46,7 @@ export function FindingOverview({ detail }: { detail: FindingDetail }) {
       <div className="flex flex-wrap gap-x-5 gap-y-2">
         <Link
           className="evidence-link"
-          to="/workspace"
+          to="/workbench"
           search={{ view: "evidence", finding: selection }}
         >
           See the evidence

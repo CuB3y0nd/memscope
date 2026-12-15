@@ -105,47 +105,42 @@
     @apply fixed right-4 bottom-4 z-10 max-w-[min(23rem,calc(100vw-2rem))] rounded border border-rule bg-surface px-3 py-2 text-sm text-muted;
   }
 
-  .workspace {
-    @apply grid min-h-svh grid-cols-[minmax(236px,272px)_minmax(0,1fr)];
+  .workbench {
+    @apply grid min-h-svh grid-cols-[minmax(0,1fr)];
   }
 
-  .workspace.with-inspector {
-    @apply grid-cols-[minmax(224px,264px)_minmax(0,1fr)_minmax(328px,368px)];
+  .workbench.with-inspector {
+    @apply grid-cols-[minmax(0,1fr)_minmax(300px,348px)];
   }
 
-  .workspace-sidebar {
-    @apply min-w-0 border-e border-rule bg-[#f9fbfb];
+  .workbench-content {
+    @apply mx-auto flex w-full max-w-[76rem] min-w-0 flex-col gap-5 px-8 py-7 max-sm:px-4;
   }
 
-  .finding-sidebar,
+  .workbench-header {
+    @apply flex flex-wrap items-center justify-between gap-3;
+  }
+
+  .workbench-header h1 {
+    @apply max-w-[38ch] leading-tight;
+  }
+
+  .workbench-actions,
+  .findings-filters {
+    @apply flex flex-wrap items-center gap-2;
+  }
+
   .lookup {
-    @apply flex flex-col gap-4 p-5;
+    @apply flex flex-col gap-4 rounded-lg border border-rule bg-surface p-5;
   }
 
-  .finding-sidebar {
-    @apply border-b border-rule;
-  }
-
-  .finding-sidebar h2,
   .lookup h2,
   .setup-section h2 {
     @apply flex items-center gap-2;
   }
 
-  .workspace-main {
-    @apply min-w-0;
-  }
-
-  .workspace-title {
-    @apply flex flex-wrap items-baseline justify-between gap-3 px-7 pt-6 max-sm:px-4;
-  }
-
-  .workspace-title h1 {
-    @apply max-w-[38ch] text-2xl leading-tight;
-  }
-
   .tabs {
-    @apply mt-4 flex flex-wrap gap-1 border-b border-rule px-7 max-sm:px-4;
+    @apply flex flex-wrap gap-1 border-b border-rule;
   }
 
   .tabs button {
@@ -157,7 +152,7 @@
   }
 
   .tab-panel {
-    @apply p-7 max-sm:p-4;
+    @apply pt-5;
   }
 
   .surface {
@@ -225,55 +220,36 @@
     @apply space-y-1;
   }
 
-  .workspace.workspace-home {
-    @apply grid-cols-[minmax(0,1fr)];
+  .findings {
+    @apply flex min-w-0 flex-col gap-3;
   }
 
-  .workspace.workspace-home.with-inspector {
-    @apply grid-cols-[minmax(0,1fr)_minmax(300px,348px)];
-  }
-
-  .findings-home {
-    @apply mx-auto flex w-full max-w-[76rem] min-w-0 flex-col gap-4 px-8 py-7 max-sm:px-4;
-  }
-
-  .findings-home-header,
-  .findings-home-actions,
-  .findings-home-filters {
-    @apply flex flex-wrap items-center gap-2;
-  }
-
-  .findings-home-header {
-    @apply justify-between gap-3;
-  }
-
-  .findings-home-lookup,
-  .findings-home-table {
+  .findings-table {
     @apply min-w-0 rounded-lg border border-rule bg-surface;
   }
 
-  .findings-home-table table {
+  .findings-table table {
     @apply w-full table-fixed border-collapse text-start text-[13px];
   }
 
-  .findings-home-table th,
-  .findings-home-table td {
+  .findings-table th,
+  .findings-table td {
     @apply border-b border-rule px-3 py-3 text-start align-top wrap-anywhere max-sm:px-2;
   }
 
-  .findings-home-table th {
+  .findings-table th {
     @apply bg-canvas font-medium text-muted;
   }
 
-  .findings-home-table th:first-child {
+  .findings-table th:first-child {
     @apply w-[48%] rounded-ss-lg;
   }
 
-  .findings-home-table th:last-child {
+  .findings-table th:last-child {
     @apply w-[26%] rounded-se-lg;
   }
 
-  .findings-home-table tr:last-child td {
+  .findings-table tr:last-child td {
     @apply border-b-0;
   }
 
@@ -281,7 +257,7 @@
     @apply font-medium hover:text-accent hover:underline;
   }
 
-  .finding-home-links {
+  .finding-links {
     @apply flex flex-wrap items-baseline gap-x-3 gap-y-1 max-sm:flex-col;
   }
 
@@ -642,25 +618,12 @@
   }
 
   @media (max-width: 1200px) {
-    .workspace.with-inspector,
-    .workspace {
-      @apply grid-cols-[minmax(216px,245px)_minmax(0,1fr)];
-    }
-
-    .workspace.with-inspector .inspector {
-      @apply col-start-2 row-start-2 static border-s-0 border-t;
-    }
-
-    .workspace.with-inspector .workspace-sidebar {
-      @apply row-span-2;
-    }
-
-    .workspace.workspace-home.with-inspector {
+    .workbench.with-inspector {
       @apply grid-cols-[minmax(0,1fr)];
     }
 
-    .workspace.workspace-home.with-inspector .inspector {
-      @apply col-start-1;
+    .workbench.with-inspector .inspector {
+      @apply static border-s-0 border-t;
     }
   }
 
@@ -685,27 +648,9 @@
       @apply col-start-2 row-start-1 mt-0;
     }
 
-    .workspace,
-    .workspace.with-inspector,
     .setup-grid,
     .rules-layout {
       @apply grid-cols-[minmax(0,1fr)];
-    }
-
-    .workspace-sidebar {
-      @apply border-e-0 border-t;
-    }
-
-    .workspace-main {
-      @apply row-start-1;
-    }
-
-    .workspace.with-inspector .workspace-sidebar {
-      @apply row-start-3 row-span-1;
-    }
-
-    .workspace.with-inspector .inspector {
-      @apply col-start-1 row-start-2;
     }
   }
 }

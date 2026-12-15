@@ -1,4 +1,4 @@
-//! Authenticated invalidation signals for connected Workspaces.
+//! Authenticated invalidation signals for connected Workbench clients.
 
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::{BrowserAccess, MAX_SESSIONS, SessionApi, rejected, session_cookie};
 
-/// Coalesced wakeups for committed appends and session changes.
+/// Coalesced wakeups for committed Workbench changes and session revocations.
 #[derive(Clone)]
 pub(in crate::transport) struct Updates {
     /// A unit notification conveys no objects, positions, or credentials.
@@ -32,7 +32,7 @@ impl Updates {
         }
     }
 
-    /// Wake subscribers after committing evidence or revoking a session.
+    /// Wake subscribers after a committed public change or a session revocation.
     pub(in crate::transport) fn notify(&self) {
         self.changed.send_replace(());
     }

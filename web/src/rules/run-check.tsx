@@ -187,7 +187,7 @@ function RunCheckSheet({
             {events.isSuccess && observations.length === 0 && (
               <p className="text-muted">
                 No recent recordings match this rule. Open the recording you
-                want to check from Workspace.
+                want to check from the Workbench.
               </p>
             )}
             <ul className="reference-list">
@@ -379,19 +379,7 @@ function PreparedCheck({
       {latest && (
         <section className="detail-stack" aria-label="Check status">
           {latest.status === "pending" && (
-            <>
-              <p role="status">Registered. Awaiting independent review.</p>
-              <button
-                type="button"
-                className="button quiet self-start"
-                disabled={prepared.isFetching}
-                onClick={() => {
-                  void prepared.refetch();
-                }}
-              >
-                Refresh check status
-              </button>
-            </>
+            <p role="status">Registered. Awaiting independent review.</p>
           )}
           {latest.job_id && latest.status === "pending" && (
             <details>

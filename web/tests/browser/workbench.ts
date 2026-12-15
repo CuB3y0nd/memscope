@@ -19,28 +19,28 @@ export function credentials() {
   return { baseUrl, token };
 }
 
-/** Open the evidence workspace or a specific authorized reference. */
+/** Open recorded activity with an optional authorized Inspector selection. */
 export function url(
   kind?: "memory" | "event" | "run" | "check",
   id?: string,
   registeredSource?: string,
 ) {
-  const args = new URLSearchParams({ view: "evidence" });
+  const args = new URLSearchParams({ view: "activity" });
   if (kind && id) {
     args.set("kind", kind);
     args.set("id", id);
   }
   if (registeredSource) args.set("source", registeredSource);
-  return `${credentials().baseUrl}/workspace?${args.toString()}`;
+  return `${credentials().baseUrl}/workbench?${args.toString()}`;
 }
 
 /** Open an authenticated browser session using the Journal access form. */
 export async function signIn(page: Page, token = credentials().token) {
   await page.getByLabel("Workbench access token").fill(token);
-  await page.getByRole("button", { name: "Open Workspace" }).click();
+  await page.getByRole("button", { name: "Open Workbench" }).click();
 }
 
-/** Locate the mounted Inspector for the current workspace. */
+/** Locate the mounted Inspector for the current Workbench view. */
 export function inspector(page: Page) {
   return page.getByRole("complementary", { name: "Evidence Inspector" });
 }

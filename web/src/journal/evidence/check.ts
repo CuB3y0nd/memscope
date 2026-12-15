@@ -17,7 +17,7 @@ export const ruleExplanation = z.strictObject({
 /** Public rule explanation as returned by Core. */
 export type RuleExplanation = z.infer<typeof ruleExplanation>;
 
-/** Exact approved declaration available to the Workspace. */
+/** Exact approved declaration available to the Workbench. */
 export const checkRule = z.strictObject({
   rule: versionedRef,
   name: z.string(),
