@@ -86,14 +86,19 @@ trap 'exit 130' INT
 export MEMSCOPE_READ_TOKEN="$(openssl rand -hex 18)"
 capture_file="$scratch/memscope-capture.json"
 write_capture_config() {
-    uv run --no-project --no-env-file python - "$1" "$2" "$3" <<'PY'
+    uv run --no-project --no-env-file python - "$1" "$2" "$3" "${4:-both}" <<'PY'
 import json
 import secrets
 import sys
 from pathlib import Path
 
 Path(sys.argv[1]).write_text(json.dumps({
-    "journal_url": "http://127.0.0.1:5700",
+    "sdk": {
+        "token": secrets.token_urlsafe(24),
+        "sources": sys.argv[4],
+    },
+    "execution_capture": dict.fromkeys(("input", "output", "request"), sys.argv[4] == "both"),
+    "backend_profile": json.loads(Path("examples/reference-agent/memory-profile.json").read_text()),
     "complete_context_mapping": sys.argv[3] == "task-source",
     "backend": {
         "id": sys.argv[2],
@@ -300,6 +305,7 @@ run_smoke queries.mcp
 run_smoke queries.browser_session
 run_smoke queries.non_interference
 if [[ "${1:-}" == --browser ]]; then
+    PYTHONPATH="$repository/python/sdk/src" run_smoke queries.setup connect
     pnpm --dir web test:e2e
 fi
 run_smoke queries.run_coverage
@@ -437,3 +443,18 @@ if [[ "${1:-}" == --browser ]]; then
     MEMSCOPE_TEST_RULE_EDITOR=1 pnpm --dir web test:e2e --grep 'manages a public rule|opens the rule editor after signing in'
 fi
 stop_server
+
+if [[ "${1:-}" == --browser ]]; then
+    "${compose[@]}" exec -T postgres createdb --username memscope sdk_backend
+    write_capture_config "$capture_file" contract-source task-source backend
+    start_server sdk_backend
+    PYTHONPATH="$repository/python/sdk/src" run_smoke queries.setup verify-backend
+    stop_server
+
+    "${compose[@]}" exec -T postgres createdb --username memscope sdk_setup
+    write_capture_config "$capture_file" contract-source task-source execution
+    start_server sdk_setup
+    PYTHONPATH="$repository/python/sdk/src" DATABASE_URL="$database_base/sdk_setup" run_smoke queries.setup
+    MEMSCOPE_TEST_SETUP_CAPTURE="$capture_file" pnpm --dir web test:e2e --grep 'opens Setup after the SDK connects'
+    stop_server
+fi

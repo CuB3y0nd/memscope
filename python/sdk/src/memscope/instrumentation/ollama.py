@@ -1,7 +1,7 @@
 """Observe actual Ollama request and return boundaries for the locked client."""
 
 import inspect
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -123,6 +123,7 @@ def instrument(
     marker: Placement,
     current: ContextVar[TaskScope | None],
     context_hint: ContextVar[tuple[TaskScope, ContextHint] | None],
+    can_attribute: Callable[[], bool],
 ) -> bool:
     """Attach a private request observer to one qualified transport instance."""
     if not installed("ollama", _QUALIFIED_VERSION):
@@ -144,7 +145,12 @@ def instrument(
             native()
             return None
         scope = current.get()
-        if scope is None or not scope._active:
+        if (
+            scope is None
+            or not scope._active
+            or scope._evidence is None
+            or not can_attribute()
+        ):
             return None
         if kwargs.get("stream", False) is not False:
             scope._gap()

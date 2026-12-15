@@ -1,10 +1,11 @@
 //! Registration and ingest grants for the local Target's observation sources.
 
-use memscope_protocol::{Observation, ObservationEvent, TaskAuthentication};
+use memscope_protocol::{ExecutionCapture, Observation, ObservationEvent, TaskAuthentication};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use subtle::ConstantTimeEq;
 
+use super::sdk::SdkRegistration;
 use crate::{BackendProfile, Error, NativeWriteScope};
 
 /// A source identity and the credential issued to its producer.
@@ -19,6 +20,10 @@ pub struct CaptureSource {
 
 /// The two source grants within one local Target and execution environment.
 pub struct CaptureSources {
+    /// Optional SDK connection grant issued by the deployment.
+    pub sdk: Option<SdkRegistration>,
+    /// Approved execution content, independent of SDK enrollment.
+    pub execution_capture: ExecutionCapture,
     /// Source authorized to report native writes and recalls.
     pub backend: CaptureSource,
     /// Source authorized to report task entry, model context, and task outcomes.
@@ -156,14 +161,27 @@ impl CaptureSources {
         }
         let backend = &self.backend.ingest_token;
         let execution = &self.execution.ingest_token;
+        let valid_token = |token: &str| {
+            (24..=4096).contains(&token.len()) && token.bytes().all(|byte| byte.is_ascii_graphic())
+        };
         if backend == execution
             || [backend.as_str(), execution.as_str(), read_token]
                 .into_iter()
-                .any(|token| token.len() < 24 || token.bytes().any(|byte| !byte.is_ascii_graphic()))
+                .any(|token| !valid_token(token))
             || backend == read_token
             || execution == read_token
         {
             return Err(Error::Unauthorized);
+        }
+        if let Some(sdk) = &self.sdk {
+            if !valid_token(&sdk.token)
+                || [backend.as_str(), execution.as_str(), read_token].contains(&sdk.token.as_str())
+            {
+                return Err(Error::Unauthorized);
+            }
+            if sdk.backend() && self.backend_profile.is_none() {
+                return Err(Error::InvalidSource);
+            }
         }
         Ok(())
     }

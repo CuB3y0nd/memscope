@@ -3,13 +3,22 @@
 import json
 from collections.abc import Iterator
 from contextlib import closing
+from copy import copy
 from importlib.metadata import version
 from pathlib import Path
+from threading import Event
 from typing import TYPE_CHECKING, cast
 from uuid import UUID
 
 import pytest
 from memscope import MemScope, Origin
+from memscope.configuration import (
+    BackendSource,
+    Connection,
+    Destination,
+    ExecutionSource,
+    Source,
+)
 
 if TYPE_CHECKING:
     from replay.memory.store import Memory
@@ -285,6 +294,162 @@ def test_unqualified_distribution_keeps_backend_uninstrumented(
     assert result["results"][0]["memory"] == "real write"
     sdk.finish()
     assert not events
+
+
+def test_memory_method_cached_during_connection_uses_the_approved_grant(
+    native_memory: "Memory",
+    recorded: tuple[MemScope, list[dict[str, object]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Attach native methods once and only capture calls made after approval."""
+    release = Event()
+
+    def connect(_: Destination) -> Connection:
+        if not release.wait(3):
+            raise OSError
+        return Connection(
+            BackendSource(Source("backend", "m" * 30), "mem0", "2.2.1"), None
+        )
+
+    monkeypatch.setattr("memscope.client.connect", connect)
+    first, competing = MemScope(), MemScope()
+    try:
+        assert first.instrument(native_memory) is native_memory
+        search = native_memory.search
+        assert competing.instrument(native_memory) is native_memory
+        assert native_memory.search is search
+        search("before", filters={"user_id": "test-user"})
+        assert not recorded[1]
+        release.set()
+        assert first.wait_until_ready(2)
+        assert competing.wait_until_ready(2)
+        assert first.source_of(native_memory) == "backend"
+        assert competing.source_of(native_memory) is None
+        search("after", filters={"user_id": "test-user"})
+    finally:
+        release.set()
+        first.finish()
+        competing.finish()
+
+    assert [event["payload"] for event in recorded[1]] == [
+        {"kind": "retrieval", "query": "after", "hits": []}
+    ]
+
+
+def test_rejected_connection_releases_the_native_instances(
+    native_memory: "Memory",
+    recorded: tuple[MemScope, list[dict[str, object]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed startup does not reserve a memory client in the process."""
+    release = Event()
+
+    def reject(_: Destination) -> Connection:
+        release.wait(3)
+        raise OSError
+
+    monkeypatch.setattr("memscope.client.connect", reject)
+    sdk = MemScope()
+    try:
+        sdk.instrument(native_memory)
+        release.set()
+        assert not sdk.wait_until_ready(2)
+        assert sdk.source_of(native_memory) is None
+        authorized, _ = recorded
+        authorized.instrument(native_memory)
+        assert authorized.source_of(native_memory) == "backend", (
+            authorized.issues
+        )
+    finally:
+        release.set()
+        sdk.finish()
+
+
+@pytest.mark.parametrize("ambiguous", [False, True])
+def test_execution_scope_needs_a_separate_client_when_memory_is_unobserved(
+    native_memory: "Memory",
+    recorded: tuple[MemScope, list[dict[str, object]]],
+    monkeypatch: pytest.MonkeyPatch,
+    ambiguous: bool,
+) -> None:
+    """A shared provider cannot claim model use without its native call scope."""
+    from httpx import MockTransport, Request, Response
+    from ollama import Client
+
+    release = Event()
+    response_reads: list[object] = []
+
+    def connect(_: Destination) -> Connection:
+        if not release.wait(3):
+            raise OSError
+        return Connection(
+            None,
+            ExecutionSource(
+                Source("execution", "e" * 30), capture_request=True
+            ),
+        )
+
+    def send(_: Request) -> Response:
+        return Response(
+            200,
+            json={
+                "model": "test",
+                "message": {"role": "assistant", "content": "reply"},
+                "done": True,
+            },
+        )
+
+    def read(result: object) -> None:
+        response_reads.append(result)
+
+    monkeypatch.setattr("memscope.client.connect", connect)
+    monkeypatch.setattr("memscope.instrumentation.ollama._response", read)
+    sdk = MemScope()
+    with Client(
+        "http://127.0.0.1:11434", transport=MockTransport(send)
+    ) as model:
+        monkeypatch.setattr(native_memory.llm, "client", model)
+        stores = (
+            (native_memory, copy(native_memory))
+            if ambiguous
+            else (native_memory,)
+        )
+        try:
+            sdk.instrument(model, *stores)
+            with sdk.task():
+                assert (
+                    model.chat(
+                        "test", [{"role": "user", "content": "before"}]
+                    ).message.content
+                    == "reply"
+                )
+            assert not response_reads
+            release.set()
+            assert sdk.wait_until_ready(2)
+            assert all(sdk.source_of(memory) is None for memory in stores)
+            assert sdk.source_of(model) is None
+            assert any(
+                "separate application model" in issue for issue in sdk.issues
+            )
+            with sdk.task():
+                assert (
+                    model.chat(
+                        "test", [{"role": "user", "content": "after"}]
+                    ).message.content
+                    == "reply"
+                )
+        finally:
+            release.set()
+            sdk.finish()
+    assert not response_reads
+    assert (
+        sum(
+            event["payload"]["kind"] == "context_use"
+            for event in recorded[1]
+            if isinstance(event["payload"], dict)
+        )
+        == 0
+    )
 
 
 def test_recall_preserves_the_native_order_without_inferred_versions(

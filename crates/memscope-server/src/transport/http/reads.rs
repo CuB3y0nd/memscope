@@ -57,7 +57,7 @@ async fn settings(
     State(journal): State<Journal>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let sources = journal.registered_sources(bearer(&headers))?;
+    let sources = journal.registered_sources(bearer(&headers)).await?;
     Ok(Json(serde_json::json!({
         "capture_sources": sources,
         "observations": "available",

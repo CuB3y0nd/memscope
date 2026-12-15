@@ -3,17 +3,21 @@
 use std::fs;
 use std::path::Path;
 
+use memscope_core::SdkRegistration;
 use memscope_core::{AuthenticationAuthority, BackendProfile, NativeWriteScope};
 use memscope_core::{CaptureSource, CaptureSources};
+use memscope_protocol::ExecutionCapture;
 use serde::Deserialize;
 
-/// Connection file distributed by the deployment to the Journal and SDK.
+/// Capture registration kept by the Journal deployment.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CaptureFile {
-    /// Origin used by the producer's background delivery workers.
-    #[serde(rename = "journal_url")]
-    _journal_url: String,
+    /// Startup credential and approved source scope.
+    sdk: Option<SdkRegistration>,
+    /// Content the execution source may report independently of enrollment.
+    #[serde(default)]
+    execution_capture: ExecutionCapture,
     /// Backend Adapter identity and credential.
     backend: CaptureSource,
     /// Execution Hook identity and credential.
@@ -51,6 +55,8 @@ pub(super) fn capture_sources(
         )
         .transpose()?;
     Ok(CaptureSources {
+        sdk: capture.sdk,
+        execution_capture: capture.execution_capture,
         backend: capture.backend,
         execution: capture.execution,
         backend_profile: capture.backend_profile,

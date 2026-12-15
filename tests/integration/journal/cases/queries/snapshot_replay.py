@@ -38,7 +38,7 @@ from transport.http import (
     WireObject,
     request,
 )
-from transport.sdk import sdk_configuration
+from transport.sdk import sdk_environment
 
 from benchmarks.application import requests
 from benchmarks.evaluators.journal import save_private
@@ -154,9 +154,10 @@ def main() -> None:
         )
         provider = verify_models(ollama, directory)
         ingested = {}
-        with sdk_configuration(directory):
+        with sdk_environment():
             if comparison is None:
                 ingestion = MemScope()
+                assert ingestion.wait_until_ready(3), ingestion.issues
                 try:
                     with (
                         open_store(
@@ -188,6 +189,7 @@ def main() -> None:
             # A configured backend source binds to one live instance per SDK.
             # Reopen the model client with the restored instance's capture scope.
             execution = MemScope()
+            assert execution.wait_until_ready(3), execution.issues
             try:
                 with (
                     restore_pair(

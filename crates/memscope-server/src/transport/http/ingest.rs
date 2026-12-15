@@ -1,7 +1,8 @@
 //! HTTP ingest restricted to the source's reporting credential.
 
 use axum::extract::State;
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, header};
+use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::{Json, Router};
 use memscope_core::{Journal, Receipt};
@@ -10,10 +11,11 @@ use memscope_protocol::EventBatch;
 use super::session::Updates;
 use super::{ApiError, bearer};
 
-/// Mount the observation write route independently of browser session access.
+/// Mount SDK reporting routes independently of browser session access.
 pub(super) fn router(journal: Journal, updates: Updates) -> Router {
     Router::new()
         .route("/events", post(append))
+        .route("/sdk/connect", post(connect_sdk))
         .with_state(Ingest { journal, updates })
 }
 
@@ -24,6 +26,16 @@ struct Ingest {
     journal: Journal,
     /// Coalesces reader wakeups independently of observation durability.
     updates: Updates,
+}
+
+/// Exchange a deployment token only for its approved SDK grants.
+async fn connect_sdk(
+    State(ingest): State<Ingest>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, ApiError> {
+    let connection = ingest.journal.connect_sdk(bearer(&headers)).await?;
+    ingest.updates.notify();
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(connection)))
 }
 
 /// Submit a bounded batch to Core under the reporting source's ingest credential.

@@ -52,8 +52,10 @@ test("finds literal text without putting it in a URL and shows live setup state"
     "aria-current",
     "page",
   );
-  await expect(page.getByRole("heading", { name: "Connection" })).toBeVisible();
-  await expect(page.getByText("Journal connection verified")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "SDK activity" }),
+  ).toBeVisible();
+  await expect(page.getByText("SDK connection verified")).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Backend capture" }),
   ).toBeVisible();
@@ -73,7 +75,9 @@ test("finds literal text without putting it in a URL and shows live setup state"
   await expect(
     page.getByRole("heading", { name: "Rules", exact: true }),
   ).toHaveCount(0);
-  const runtime = page.getByRole("region", { name: "Runtime & Limits" });
+  const runtime = page.getByRole("region", { name: "Diagnostics" });
+  await expect(runtime.getByText("Storage", { exact: true })).toBeVisible();
+  await expect(runtime.getByText("Reachable", { exact: true })).toBeVisible();
   await expect(runtime.getByText("Available", { exact: true })).toHaveCount(2);
   await expect(runtime.getByText("Unavailable", { exact: true })).toHaveCount(
     3,

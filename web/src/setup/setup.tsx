@@ -9,6 +9,7 @@ import { EvidenceLink } from "../evidence/links";
 import { eventTitle } from "../evidence/event-title";
 import { Loading, ReadError, Unknown } from "../ui/status";
 import { CaptureCoverage } from "./capture-coverage";
+import { SdkExamplesPanel } from "./integration/examples-panel";
 
 const runtimeCapabilities = [
   ["observations", "Observation"],
@@ -30,7 +31,7 @@ const runtimeCapabilities = [
   ],
 ] as const;
 
-/** Report the observed Journal connection and distinct deployment capabilities. */
+/** Show recorded SDK activity and diagnostics for the configured deployment. */
 export function Setup() {
   const status = useQuery({
     queryKey: ["health"],
@@ -53,23 +54,35 @@ export function Setup() {
         <section className="surface setup-section">
           <div className="section-head">
             <h2>
-              <Cable aria-hidden="true" size={18} /> Connection
+              <Cable aria-hidden="true" size={18} /> SDK activity
             </h2>
           </div>
           <div className="section-body detail-stack">
-            {status.isPending && (
-              <Loading>Checking Journal connection…</Loading>
-            )}
-            {status.isError && <ReadError error={status.error} />}
-            {status.isSuccess && (
-              <p className="text-accent font-semibold">
-                Journal connection verified
-              </p>
-            )}
+            <p className="font-semibold text-accent">SDK connection verified</p>
             {capabilities.isPending && (
               <Loading>Loading registered sources…</Loading>
             )}
             {capabilities.isError && <ReadError error={capabilities.error} />}
+            {registered && (
+              <dl className="details">
+                <div>
+                  <dt>Memory backend</dt>
+                  <dd>
+                    {registered.backend_connection_confirmed
+                      ? "Connection confirmed"
+                      : "Connection unconfirmed"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Agent execution</dt>
+                  <dd>
+                    {registered.execution_connection_confirmed
+                      ? "Connection confirmed"
+                      : "Connection unconfirmed"}
+                  </dd>
+                </div>
+              </dl>
+            )}
             {registered && (
               <details className="content-field">
                 <summary>Connection details</summary>
@@ -90,28 +103,13 @@ export function Setup() {
                 )}
               </details>
             )}
-            {registered && (
-              <details>
-                <summary>Connect a Python application</summary>
-                <p>
-                  Use the deployment's <code>memscope-sdk.toml</code> and
-                  separate ingest credentials.
-                </p>
-                <pre>
-                  <code>{`from memscope import MemScope
-
-sdk = MemScope()
-memory = sdk.instrument(memory)`}</code>
-                </pre>
-              </details>
-            )}
             {recent.isPending && (
               <Loading>Checking for captured evidence…</Loading>
             )}
             {recent.isError && <ReadError error={recent.error} />}
             {latest && (
               <div>
-                <p className="text-muted">Latest observed event</p>
+                <p className="text-muted">Latest Journal entry</p>
                 <EvidenceLink
                   reference={capturedEvent(
                     latest.source_id,
@@ -128,7 +126,7 @@ memory = sdk.instrument(memory)`}</code>
               </div>
             )}
             {recent.isSuccess && !latest && (
-              <Unknown>No captured observations found.</Unknown>
+              <Unknown>No observations recorded yet.</Unknown>
             )}
             {registered && (
               <>
@@ -142,15 +140,16 @@ memory = sdk.instrument(memory)`}</code>
                 />
               </>
             )}
+            <SdkExamplesPanel />
           </div>
         </section>
         <section
           className="surface setup-section"
-          aria-labelledby="runtime-title"
+          aria-labelledby="diagnostics-title"
         >
           <div className="section-head">
-            <h2 id="runtime-title">
-              <Gauge aria-hidden="true" size={18} /> Runtime &amp; Limits
+            <h2 id="diagnostics-title">
+              <Gauge aria-hidden="true" size={18} /> Diagnostics
             </h2>
           </div>
           <div className="section-body">
@@ -158,9 +157,26 @@ memory = sdk.instrument(memory)`}</code>
               <Loading>Checking runtime availability…</Loading>
             )}
             {capabilities.isError && <ReadError error={capabilities.error} />}
-            {deployment && (
-              <dl className="capabilities">
-                {runtimeCapabilities.map(([key, label, unavailable]) => (
+            <dl className="capabilities">
+              <div>
+                <dt>Storage</dt>
+                <dd className={status.isSuccess ? "text-accent" : "text-muted"}>
+                  {status.isPending ? (
+                    <Loading>Checking storage…</Loading>
+                  ) : status.isSuccess ? (
+                    "Reachable"
+                  ) : (
+                    "Unverified"
+                  )}
+                </dd>
+                {status.isError && (
+                  <dd className="col-span-full">
+                    <ReadError error={status.error} />
+                  </dd>
+                )}
+              </div>
+              {deployment &&
+                runtimeCapabilities.map(([key, label, unavailable]) => (
                   <div key={key}>
                     <dt>{label}</dt>
                     <dd
@@ -181,8 +197,7 @@ memory = sdk.instrument(memory)`}</code>
                     )}
                   </div>
                 ))}
-              </dl>
-            )}
+            </dl>
           </div>
         </section>
       </div>

@@ -1,9 +1,11 @@
 //! Journal setup, source grants and admission of observations.
 
 mod capabilities;
+mod capture_policy;
 pub(super) mod coverage;
 mod error;
 pub(super) mod ingest;
+mod sdk;
 pub(super) mod sources;
 
 pub use capabilities::{BackendObservation, BackendProfile, RegisteredSources};
@@ -11,6 +13,7 @@ pub use coverage::{CaptureCompletion, CaptureReconciliation};
 pub(crate) use coverage::{decimal_count, reconcile_stream, valid_stream_id};
 pub use error::Error;
 pub use ingest::Receipt;
+pub use sdk::SdkRegistration;
 pub use sources::{AuthenticationAuthority, CaptureSource, CaptureSources};
 
 use std::sync::Arc;

@@ -151,7 +151,7 @@ def verify_restored_capture(
     Returns:
         Correlated request, Run and observed model input for this attempt.
     """
-    from transport.sdk import sdk_configuration
+    from transport.sdk import sdk_environment
 
     questions = (
         (question,) if normal_question is None else (question, normal_question)
@@ -175,8 +175,13 @@ def verify_restored_capture(
             for role in ("backend", "execution")
         )
         with (
-            capture_gateway(scratch, journal.port, authorized) as capture,
-            sdk_configuration(scratch, CAPTURE_ORIGIN, capture=journal.capture),
+            capture_gateway(
+                scratch,
+                journal.port,
+                authorized,
+                f"Bearer {journal.capture['sdk']['token']}",
+            ) as capture,
+            sdk_environment(CAPTURE_ORIGIN, capture=journal.capture),
             answer_gateway(
                 ollama_port,
                 answer["tag"],
@@ -186,8 +191,6 @@ def verify_restored_capture(
                 questions=questions,
             ) as model,
         ):
-            configuration = scratch / "memscope-sdk.toml"
-            configuration.chmod(0o444)
             workload = run_restored(
                 image,
                 vector_container,
@@ -199,7 +202,6 @@ def verify_restored_capture(
                 capabilities=RestoredCapabilities(
                     model,
                     capture,
-                    configuration,
                     live_embeddings=live_embeddings,
                     expected_records=expected_records,
                     before_tasks=before_tasks,

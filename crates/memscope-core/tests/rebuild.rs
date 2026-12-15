@@ -23,6 +23,12 @@ fn fixture_id(number: u8) -> String {
 
 fn sources(backend: &str, execution: &str) -> CaptureSources {
     CaptureSources {
+        sdk: None,
+        execution_capture: memscope_protocol::ExecutionCapture {
+            input: true,
+            output: true,
+            request: true,
+        },
         native_write_scope: None,
         execution_authentication: None,
         complete_context_mapping: false,

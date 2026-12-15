@@ -20,6 +20,12 @@ async fn open(pool: &PgPool) -> Journal {
     Journal::open(
         pool.connect_options().to_url_lossy().as_str(),
         CaptureSources {
+            sdk: None,
+            execution_capture: memscope_protocol::ExecutionCapture {
+                input: true,
+                output: true,
+                request: true,
+            },
             backend: CaptureSource {
                 id: BACKEND.into(),
                 ingest_token: WRITE.into(),

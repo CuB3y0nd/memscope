@@ -53,6 +53,10 @@
   mark {
     @apply bg-[#fff1bc] text-ink;
   }
+
+  :not(pre) > code {
+    @apply rounded-sm bg-accent/10 px-1 py-0.5 font-mono text-[0.92em] text-accent wrap-anywhere;
+  }
 }
 
 @layer components {
@@ -472,6 +476,90 @@
 
   .setup-grid {
     @apply mt-5 grid grid-cols-[1.2fr_1fr] items-start gap-4;
+  }
+
+  .setup-guide {
+    @apply mx-auto flex w-full max-w-[52rem] flex-col gap-5;
+  }
+
+  .setup-guide-status {
+    @apply flex flex-wrap items-center justify-between gap-3 p-4;
+  }
+
+  .setup-guide-steps {
+    @apply grid grid-cols-3 gap-1 border-b border-rule px-2 pt-2 sm:px-4;
+  }
+
+  .setup-guide-steps button {
+    @apply flex min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-t border-b-2 border-transparent px-1 py-2 text-sm font-medium text-muted hover:bg-canvas sm:gap-2 sm:px-3;
+  }
+
+  .setup-guide-steps button span {
+    @apply grid size-5 shrink-0 place-items-center rounded-full border border-rule text-xs;
+  }
+
+  .setup-guide-steps button[data-state="active"] {
+    @apply border-accent bg-accent-bg text-accent;
+  }
+
+  .setup-guide-step {
+    @apply flex min-w-0 flex-col gap-4 p-4 sm:p-5;
+  }
+
+  .setup-guide-actions {
+    @apply flex flex-wrap items-center justify-end gap-2;
+  }
+
+  .setup-examples-tabs {
+    @apply flex flex-wrap items-center gap-1 rounded-md bg-canvas p-1;
+  }
+
+  .setup-examples-tabs button {
+    @apply cursor-pointer rounded px-2 py-1.5 text-sm font-medium text-muted hover:text-ink;
+  }
+
+  .setup-examples-tabs button[data-state="active"] {
+    @apply bg-surface text-accent shadow-xs;
+  }
+
+  .sdk-example {
+    @apply mt-4 min-w-0;
+  }
+
+  .sdk-example .content-field > p {
+    @apply mb-3;
+  }
+
+  .setup-snippet {
+    @apply grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded border border-rule bg-[#f7f9fa] px-3 py-2;
+  }
+
+  .setup-snippet pre {
+    @apply m-0 min-w-0 overflow-x-auto py-1 font-mono text-[12px] leading-5;
+  }
+
+  .setup-snippet[data-single-line="true"] {
+    @apply items-center;
+  }
+
+  .setup-snippet[data-single-line="false"] {
+    @apply max-sm:grid-cols-1 max-sm:gap-1;
+  }
+
+  .setup-snippet[data-single-line="false"] button {
+    @apply max-sm:row-start-1 max-sm:justify-self-end;
+  }
+
+  .setup-snippet .token.keyword {
+    @apply font-medium text-[#754184];
+  }
+
+  .setup-snippet .token:is(.function, .decorator, .class-name) {
+    @apply text-accent;
+  }
+
+  .setup-snippet .token:is(.parameter, .builtin, .string) {
+    @apply text-[#245a91];
   }
 
   .rules-layout {

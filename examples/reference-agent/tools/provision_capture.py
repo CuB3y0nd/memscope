@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import secrets
 from pathlib import Path
 
 
@@ -14,11 +15,9 @@ def _private_file(path: Path, content: str) -> None:
 
 
 def main() -> None:
-    """Pair the Journal's private registration with SDK credential references."""
+    """Register separate source grants and the Target's SDK token."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("journal", type=Path, help="New Journal registration.")
-    parser.add_argument("sdk", type=Path, help="New SDK connection file.")
-    parser.add_argument("journal_url", help="Journal origin.")
     parser.add_argument("target", help="Deployment identity for this replay.")
     parser.add_argument(
         "--complete-context-mapping",
@@ -30,41 +29,25 @@ def main() -> None:
     profile = json.loads(profile_path.read_text(encoding="utf-8"))
     backend, execution = f"{args.target}-backend", f"{args.target}-execution"
     config = {
-        "journal_url": args.journal_url,
+        "sdk": {
+            "token": os.environ["MEMSCOPE_SDK_TOKEN"],
+            "sources": "both",
+        },
+        "execution_capture": dict.fromkeys(
+            ("input", "output", "request"), True
+        ),
         "backend": {
             "id": backend,
-            "ingest_token": os.environ["MEMSCOPE_BACKEND_TOKEN"],
+            "ingest_token": secrets.token_urlsafe(32),
         },
         "execution": {
             "id": execution,
-            "ingest_token": os.environ["MEMSCOPE_EXECUTION_TOKEN"],
+            "ingest_token": secrets.token_urlsafe(32),
         },
         "backend_profile": profile,
         "complete_context_mapping": args.complete_context_mapping,
     }
     _private_file(args.journal, json.dumps(config) + "\n")
-    sdk = "\n".join(
-        (
-            "version = 1",
-            f"journal_url = {json.dumps(args.journal_url)}",
-            f"target = {json.dumps(args.target)}",
-            "",
-            "[execution]",
-            f"id = {json.dumps(execution)}",
-            'token_env = "MEMSCOPE_EXECUTION_TOKEN"',
-            "capture_input = true",
-            "capture_output = true",
-            "capture_request = true",
-            "",
-            "[backends.primary]",
-            f"id = {json.dumps(backend)}",
-            'token_env = "MEMSCOPE_BACKEND_TOKEN"',
-            f"adapter = {json.dumps(profile['adapter'])}",
-            f"version = {json.dumps(profile['version'])}",
-            "",
-        )
-    )
-    _private_file(args.sdk, sdk)
 
 
 if __name__ == "__main__":

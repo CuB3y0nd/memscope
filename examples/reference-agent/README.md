@@ -2,7 +2,7 @@
 
 Run the local preview on an original HaluMem-Medium history prefix using Mem0, Qdrant, SQLite, and Ollama. The ordinary Python application receives bounded JSON Lines requests. It ingests the prepared history, retrieves native memory, assembles model context, and returns the actual application outcome. Use the Journal to trace submitted memory fragments back to their original native recall slots. Browse confirmed writes separately. [Workloads and evidence policy](../../docs/benchmark-evaluation.md)
 
-The launcher prepares a private SDK connection file with references to separately injected ingest tokens. The SDK observes supported existing memory and model clients and tracks the task at the application's entry. Keep the prepared history and task separate from hidden evaluator files. [SDK setup](../../python/sdk/README.md) · [Source registration](../../docs/journal-contract.md#register-capture-sources)
+The launcher registers the sources in the Journal and injects one SDK token into the application. The startup exchange supplies its approved write grants. The SDK observes supported existing memory and model clients and tracks the task at the application's entry. Keep the prepared history and task separate from hidden evaluator files. [SDK setup](../../python/sdk/README.md) · [Source registration](../../docs/journal-contract.md#register-capture-sources)
 
 ## Before you begin
 
@@ -33,7 +33,7 @@ uv run --no-project --no-env-file python -m benchmarks.run \
 
 The launcher uses loopback ports 5700 for MemScope, 55432 for PostgreSQL, and 56333 for Qdrant. Copy `.env.example` to `.env` to change these ports or set `OLLAMA_URL` to another local HTTP origin. Each replay creates a separate database with its own pair of evidence sources. The Journal must bind its configured port and verify both registered sources before the Target starts. If the port is occupied, choose a free `MEMSCOPE_PORT` for this replay.
 
-By default, the launcher generates a fresh PostgreSQL password, separate ingest tokens for the Backend Adapter and Execution Hook, and a Workbench token. Compose mounts the temporary password file in PostgreSQL. The Target receives only the two ingest tokens. Use the Workbench token printed by the launcher to sign in. [Source grants](../../docs/journal-contract.md#register-capture-sources)
+By default, the launcher generates a fresh PostgreSQL password, separate ingest tokens for the Backend Adapter and Execution Hook, an SDK token, and a Workbench token. Compose mounts the temporary password file in PostgreSQL. The Target starts with the SDK token and Journal origin. Use the Workbench token printed by the launcher to sign in. [Source grants](../../docs/journal-contract.md#register-capture-sources)
 
 The replay supplies available original session dates to the pinned Mem0 extraction configuration. It supplies a question date to the answer step only when permitted by the workload. Native record timestamps reflect actual writes. [Historical date compatibility](../../docs/mem0-feasibility.md#retire-the-historical-date-workaround-after-qualification)
 

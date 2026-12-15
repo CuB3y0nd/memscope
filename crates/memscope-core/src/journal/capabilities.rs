@@ -62,6 +62,10 @@ pub struct RegisteredSources {
     pub backend_source_id: String,
     /// Source registered to report task and execution observations.
     pub execution_source_id: String,
+    /// A memory source grant has been verified by the Journal.
+    pub backend_connection_confirmed: bool,
+    /// An execution source grant has been verified by the Journal.
+    pub execution_connection_confirmed: bool,
     /// Deployment's approved backend profile, if supplied.
     pub backend_profile: Option<BackendProfile>,
     /// Registered authority for authentication evidence at the task entry, when qualified.
@@ -73,15 +77,26 @@ impl Journal {
     /// Report the registered source identities and deployment qualification.
     ///
     /// This describes the currently configured source, independently of the
-    /// evidence a historical task made available.
+    /// evidence a historical task made available. Connection confirmation
+    /// records successful contact and does not establish ongoing liveness.
     ///
     /// # Errors
-    /// Returns an authorization error if the caller lacks Journal read access.
-    pub fn registered_sources(&self, token: &str) -> Result<RegisteredSources, Error> {
+    /// Rejects unauthorized reads and reports storage errors separately.
+    pub async fn registered_sources(&self, token: &str) -> Result<RegisteredSources, Error> {
         self.authorize_read(token)?;
+        let (backend_connection_confirmed, execution_connection_confirmed) =
+            sqlx::query_as::<_, (bool, bool)>(
+                "SELECT backend.connection_confirmed, execution.connection_confirmed
+                   FROM journal_sources backend CROSS JOIN journal_sources execution
+                   WHERE backend.kind = 'backend' AND execution.kind = 'execution'",
+            )
+            .fetch_one(&self.pool)
+            .await?;
         Ok(RegisteredSources {
             backend_source_id: self.sources.backend.id.clone(),
             execution_source_id: self.sources.execution.id.clone(),
+            backend_connection_confirmed,
+            execution_connection_confirmed,
             backend_profile: self.sources.backend_profile.clone(),
             execution_authentication: self.sources.execution_authentication.clone(),
         })

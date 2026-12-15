@@ -14,6 +14,7 @@ import httpx
 from runner.restored.capture_socket import capture_gateway
 
 AUTH = "Bearer backend-fixture-token"
+SDK_AUTH = "Bearer sdk-fixture-token"
 
 
 class Journal(BaseHTTPRequestHandler):
@@ -27,8 +28,14 @@ class Journal(BaseHTTPRequestHandler):
         self.captured.append(
             (self.path, self.headers.get("Authorization"), data)
         )
+        result = (
+            b'{"backend":null,"execution":null}'
+            if self.path == "/v1/sdk/connect"
+            else b""
+        )
         self.send_response(200)
         self.end_headers()
+        self.wfile.write(result)
 
 
 @contextmanager
@@ -51,7 +58,7 @@ def test_attempt_only_posts_reach_journal(tmp_path: Path) -> None:
     body = b'{"schema_version":1,"events":[]}'
     with (
         journal() as port,
-        capture_gateway(tmp_path, port, frozenset({AUTH})) as address,
+        capture_gateway(tmp_path, port, frozenset({AUTH}), SDK_AUTH) as address,
         httpx.Client(
             base_url="http://runner",
             transport=httpx.HTTPTransport(uds=str(address)),
@@ -87,6 +94,18 @@ def test_attempt_only_posts_reach_journal(tmp_path: Path) -> None:
             ).status_code
             == 400
         )
+        assert (
+            client.post(
+                "/v1/sdk/connect", headers={"Authorization": AUTH}
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                "/v1/events", headers={"Authorization": SDK_AUTH}, content=body
+            ).status_code
+            == 403
+        )
         assert not Journal.captured
         assert (
             client.post(
@@ -94,7 +113,15 @@ def test_attempt_only_posts_reach_journal(tmp_path: Path) -> None:
             ).status_code
             == 200
         )
-        assert Journal.captured == [("/v1/events", AUTH, body)]
+        confirmed = client.post(
+            "/v1/sdk/connect", headers={"Authorization": SDK_AUTH}
+        )
+        assert confirmed.status_code == 200
+        assert confirmed.json() == {"backend": None, "execution": None}
+        assert Journal.captured == [
+            ("/v1/events", AUTH, body),
+            ("/v1/sdk/connect", SDK_AUTH, b""),
+        ]
     assert not address.exists()
 
 
@@ -102,7 +129,9 @@ def test_shutdown_bounds_a_slow_capture_frame(tmp_path: Path) -> None:
     """An active guest that stalls a body cannot hold teardown open."""
     transmitting = Event()
     with journal() as port, closing(socket.socket(socket.AF_UNIX)) as peer:
-        with capture_gateway(tmp_path, port, frozenset({AUTH})) as address:
+        with capture_gateway(
+            tmp_path, port, frozenset({AUTH}), SDK_AUTH
+        ) as address:
             peer.connect(str(address))
             peer.sendall(
                 b"POST /v1/events HTTP/1.1\r\nContent-Length: 128\r\n"

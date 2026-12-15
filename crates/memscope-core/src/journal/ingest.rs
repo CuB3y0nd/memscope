@@ -9,7 +9,7 @@ use sqlx::postgres::PgPool;
 use sqlx::{PgConnection, types::Json};
 
 use self::validation::valid;
-use super::coverage;
+use super::{capture_policy, coverage, sources::SourceKind};
 use crate::evidence::content;
 use crate::{Error, Journal};
 
@@ -38,6 +38,11 @@ impl Journal {
     /// partial commit. Storage errors are reported separately.
     pub async fn append(&self, token: &str, batch: EventBatch) -> Result<Vec<Receipt>, Error> {
         let (kind, source_id) = self.sources.ingest(token)?;
+        if matches!(kind, SourceKind::Execution)
+            && !capture_policy::allows_execution(self.sources.execution_capture, &batch)
+        {
+            return Err(Error::Unauthorized);
+        }
         if batch.events.iter().any(|event| {
             !kind.allows(&event.payload)
                 || !self.sources.allows_write_scope(&event.payload)

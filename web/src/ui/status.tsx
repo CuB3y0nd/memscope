@@ -1,4 +1,4 @@
-import { AlertCircle, CircleHelp, LoaderCircle } from "lucide-react";
+import { AlertCircle, CircleHelp } from "lucide-react";
 import type { ReactNode } from "react";
 import { JournalError } from "../journal/client";
 
@@ -15,12 +15,12 @@ export function ReadError({ error }: { error: Error }) {
   );
 }
 
-/** Announce a pending authorized read. */
+/** Announce a pending read without inserting a visible placeholder. */
 export function Loading({ children }: { children: ReactNode }) {
   return (
-    <p className="notice" role="status">
-      <LoaderCircle aria-hidden="true" size={17} /> {children}
-    </p>
+    <span className="sr-only" role="status">
+      {children}
+    </span>
   );
 }
 

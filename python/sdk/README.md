@@ -6,30 +6,11 @@ Install the local package with `uv add --editable PATH_TO_MEMSCOPE/python/sdk`. 
 
 ## Connect the SDK
 
-Save the deployment-provided configuration as `memscope-sdk.toml` in the application's working directory, or set `MEMSCOPE_CONFIG` to its location. Use the registered Target and source IDs. Set the separately issued ingest tokens in the named environment variables. Treat the file as connection and scope metadata. Keep rule source, independent inputs and approvals outside the Target. Capture works without any installed rules. [Register capture sources](../../docs/journal-contract.md#register-capture-sources)
+Set `MEMSCOPE_SDK_TOKEN` in the application's environment using the SDK token issued by the deployment. The SDK defaults to `http://127.0.0.1:5700`. Set `MEMSCOPE_URL` for a different origin. Use HTTPS for non-loopback connections. If your application already manages its configuration and secrets, pass `MemScope(url=origin, token=token)`. [Register capture sources](../../docs/journal-contract.md#register-capture-sources)
 
-If the application changes into a workspace it doesn't control, set `MEMSCOPE_CONFIG` to the absolute path supplied by the deployment before initializing the SDK.
+At startup the SDK makes one background request for its approved source grants and field policy. The Journal verifies the deployment token and returns only the allowed backend or execution grants. Workbench opens Setup after contact is confirmed. `sdk.status` reports `connecting`, `connected`, or `unavailable`. `sdk.issues` reports connection and attachment problems without credential values.
 
-```toml
-version = 1
-journal_url = "http://127.0.0.1:5700"
-target = "reference-target"
-
-[execution]
-id = "reference-target-execution"
-token_env = "MEMSCOPE_EXECUTION_TOKEN"
-capture_input = true
-capture_output = true
-capture_request = true
-
-[backends.primary]
-id = "reference-target-backend"
-token_env = "MEMSCOPE_BACKEND_TOKEN"
-adapter = "mem0"
-version = "2.2.1"
-```
-
-Keep tokens outside configuration files, application inputs, prompts, and source control. Enable capture flags only for approved fields. Omitted flags leave those fields uncaptured. `sdk.status` reports whether local configuration was resolved, and `sdk.issues` reports attachment or configuration problems. Verify actual delivery from the Journal.
+Keep rules, independent inputs, and approvals outside the application. Awaiting approval leaves the usual application calls usable. A finite workload that needs to start with capture active can call `sdk.wait_until_ready(timeout=2)` before serving its first request and verify its expected attachments. Check actual observation delivery separately in Workbench.
 
 ## Instrument an existing application
 
@@ -40,7 +21,7 @@ sdk = MemScope()
 memory = sdk.instrument(memory)
 ```
 
-Here `memory` is the application's existing supported client. Pass the returned instance to the application that performs the calls. When attaching memory and model clients together, use `memory, model = sdk.instrument(memory, model)`. A uniquely matching backend source binds automatically. To resolve an ambiguous backend, attach that client individually with its configured alias, as in `sdk.instrument(memory, name="primary")`. Reattachment of the same observed instance reuses the original attachment.
+Here `memory` is the application's existing supported client. Pass the returned instance to the application that performs the calls. When attaching memory and model clients together, use `memory, model = sdk.instrument(memory, model)`. A qualified memory client binds to the deployment’s one registered backend. Reattachment of the same instance reuses the original attachment. Use distinct clients for memory extraction and application model requests when you need both kinds of evidence. If the backend is outside the grant, a shared client cannot establish whether a request came from the backend or the application.
 
 ## Observe a task
 
