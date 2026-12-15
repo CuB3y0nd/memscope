@@ -25,6 +25,29 @@ test("opens Setup automatically when the application first sends evidence", asyn
   ).toBeVisible();
   await page.reload();
   await expect(page.getByText("Waiting for the first SDK event")).toBeVisible();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const install = "uv add --editable /path/to/memscope/python/sdk";
+  const task = [
+    "@sdk.task(input=lambda question: question)",
+    "def answer(question: str) -> str:",
+    "    return application.answer(question)",
+  ].join("\n");
+  await expect(page.locator(".setup-snippet code .token.parameter")).toHaveText(
+    "--editable",
+  );
+  await expect(
+    page
+      .locator(".setup-snippet code .token.keyword")
+      .getByText("def", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Copy install command" }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(install);
+  await page.getByRole("button", { name: "Copy task handler" }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(task);
   await expect(page.getByRole("heading", { name: "Diagnostics" })).toHaveCount(
     0,
   );

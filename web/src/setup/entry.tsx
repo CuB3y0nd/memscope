@@ -1,9 +1,13 @@
 import { Navigate } from "@tanstack/react-router";
+import { lazy, Suspense } from "react";
 import { useSettings } from "../journal/use-settings";
 import { Loading, ReadError } from "../ui/status";
-import { ConnectSdk } from "./guide";
 import { Setup } from "./setup";
 import { useAppCapture } from "./connection";
+
+const ConnectSdk = lazy(async () => ({
+  default: (await import("./guide")).ConnectSdk,
+}));
 
 /** Open the connection guide on the first visit to an as-yet unobserved deployment. */
 export function SetupEntry() {
@@ -50,11 +54,19 @@ function SetupGate({ guide }: { guide: boolean }) {
   if (!guide) return <Navigate to="/setup/connect" replace />;
 
   return (
-    <ConnectSdk
-      checking={capture.isFetching}
-      refresh={() => {
-        void capture.refetch();
-      }}
-    />
+    <Suspense
+      fallback={
+        <main className="setup">
+          <Loading>Loading SDK guide…</Loading>
+        </main>
+      }
+    >
+      <ConnectSdk
+        checking={capture.isFetching}
+        refresh={() => {
+          void capture.refetch();
+        }}
+      />
+    </Suspense>
   );
 }
