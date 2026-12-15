@@ -1,5 +1,5 @@
-import { Cable, Copy } from "lucide-react";
-import { useState } from "react";
+import { Cable } from "lucide-react";
+import { SetupSnippet } from "./snippet";
 
 const install = "uv add --editable /path/to/memscope/python/sdk";
 const attach = `from memscope import MemScope
@@ -50,7 +50,11 @@ export function ConnectSdk({
               Run this from your application project. Replace the path with your
               MemScope checkout.
             </p>
-            <Snippet label="install command" source={install} />
+            <SetupSnippet
+              label="install command"
+              source={install}
+              language="bash"
+            />
             <p>
               Put the deployment-provided <code>memscope-sdk.toml</code> in the
               app’s working directory, or set <code>MEMSCOPE_CONFIG</code> to
@@ -63,12 +67,20 @@ export function ConnectSdk({
             <p>
               Initialize MemScope at startup using your existing memory client.
             </p>
-            <Snippet label="client attachment" source={attach} />
+            <SetupSnippet
+              label="client attachment"
+              source={attach}
+              language="python"
+            />
             <p>
               Wrap the function that handles a task. Adapt the example to your
               handler.
             </p>
-            <Snippet label="task handler" source={task} />
+            <SetupSnippet
+              label="task handler"
+              source={task}
+              language="python"
+            />
           </li>
           <li>
             <h2>3. Run a normal task</h2>
@@ -80,40 +92,5 @@ export function ConnectSdk({
         </ol>
       </section>
     </main>
-  );
-}
-
-function Snippet({ label, source }: { label: string; source: string }) {
-  const [feedback, setFeedback] = useState("");
-  return (
-    <div className="setup-snippet">
-      <pre className="mono">
-        <code>{source}</code>
-      </pre>
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          className="button quiet"
-          type="button"
-          aria-label={`Copy ${label}`}
-          onClick={() => {
-            void (async () => {
-              try {
-                await navigator.clipboard.writeText(source);
-                setFeedback("Copied");
-              } catch {
-                setFeedback("Select and copy the snippet.");
-              }
-            })();
-          }}
-        >
-          <Copy size={14} aria-hidden="true" /> Copy
-        </button>
-        {feedback && (
-          <p role="status" className="text-muted text-sm">
-            {feedback}
-          </p>
-        )}
-      </div>
-    </div>
   );
 }
