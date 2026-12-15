@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { z } from "zod";
 import observations from "../../../tests/contracts/observations.json" with { type: "json" };
 import {
+  credentials,
   eventFixture,
   execution,
   inspector,
@@ -61,8 +63,16 @@ test("fails closed for a foreign reference and locks on revoked access", async (
   await expect(
     inspector(page).getByRole("heading", { name: "Memory write" }),
   ).toBeVisible();
-  await page.context().clearCookies();
-  await page.getByRole("button", { name: "Refresh" }).click();
+  const origin = credentials().baseUrl;
+  const session = await page.request.get(`${origin}/v1/session`);
+  expect(session.ok()).toBe(true);
+  const { csrf_token } = z
+    .object({ csrf_token: z.string() })
+    .parse(await session.json());
+  const revoked = await page.request.delete(`${origin}/v1/session`, {
+    headers: { Origin: origin, "X-CSRF-Token": csrf_token },
+  });
+  expect(revoked.status()).toBe(204);
   await expect(page.getByLabel("Workbench access token")).toBeVisible();
   await expect(inspector(page)).toHaveCount(0);
   expect(new URL(page.url()).searchParams.has("id")).toBe(false);

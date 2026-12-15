@@ -42,7 +42,7 @@ pub(super) fn router(
         ))
         .fallback_service(ServeDir::new(web_dir));
     Ok((app, async move {
-        watched.watch_findings(|| updates.notify()).await
+        watched.watch_workbench_updates(|| updates.notify()).await
     }))
 }
 

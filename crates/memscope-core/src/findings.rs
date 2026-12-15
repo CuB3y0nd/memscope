@@ -1,9 +1,6 @@
 //! Admission and authorized reads for independently established problems.
 
-use std::time::Duration;
-
 use memscope_protocol::{CheckOutcome, CheckResult, Finding, FindingDetail, FindingInbox};
-use sqlx::postgres::PgListener;
 use sqlx::types::Json;
 use sqlx::{FromRow, PgConnection, QueryBuilder};
 
@@ -129,22 +126,5 @@ impl Journal {
             current: row.current,
             finding: row.finding(),
         })
-    }
-
-    /// Wake a trusted local subscriber after committed public Finding changes.
-    /// Subscriptions carry no evidence and a reconnect forces a fresh authorized read.
-    /// Dropping the future stops the subscription.
-    pub async fn watch_findings(&self, changed: impl Fn()) {
-        loop {
-            if let Ok(mut listener) = PgListener::connect_with(&self.pool).await
-                && listener.listen("memscope_findings_changed").await.is_ok()
-            {
-                changed();
-                while listener.try_recv().await.is_ok() {
-                    changed();
-                }
-            }
-            tokio::time::sleep(Duration::from_secs(2)).await;
-        }
     }
 }

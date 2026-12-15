@@ -379,19 +379,7 @@ function PreparedCheck({
       {latest && (
         <section className="detail-stack" aria-label="Check status">
           {latest.status === "pending" && (
-            <>
-              <p role="status">Registered. Awaiting independent review.</p>
-              <button
-                type="button"
-                className="button quiet self-start"
-                disabled={prepared.isFetching}
-                onClick={() => {
-                  void prepared.refetch();
-                }}
-              >
-                Refresh check status
-              </button>
-            </>
+            <p role="status">Registered. Awaiting independent review.</p>
           )}
           {latest.job_id && latest.status === "pending" && (
             <details>
