@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from threading import Event, Lock, Thread
 from typing import Literal, overload
+from weakref import WeakKeyDictionary, WeakSet
 
 from memscope.capture.collector import Collector
 from memscope.capture.completion import ProducerCompletion
@@ -54,7 +55,9 @@ class MemScope:
         self._backend: object | None = None
         self._backend_capture: MemoryCapture | None = None
         self._backend_extraction: Callable[[], None] | None = None
-        self._memory_provider: object = None
+        self._model_stores: WeakKeyDictionary[object, WeakSet[object]] = (
+            WeakKeyDictionary()
+        )
         self._pending_attachments: list[Placement] = []
         self._lock = Lock()
         self._settled = Event()
@@ -193,13 +196,16 @@ class MemScope:
             stores = {
                 id(component): component
                 for component in components
-                if mem0.supports(component) and placement(component) is None
+                if mem0.supports(component)
             }
-            if len(stores) == 1 and self._memory_provider is None:
-                self._memory_provider = mem0.extraction_client(
-                    next(iter(stores.values()))
-                )
-            if len(stores) > 1:
+            for store in stores.values():
+                provider = mem0.extraction_client(store)
+                if openai_chat.supports(provider):
+                    self._model_stores.setdefault(provider, WeakSet()).add(
+                        store
+                    )
+            unbound = sum(placement(store) is None for store in stores.values())
+            if unbound > 1:
                 self._issues.append(
                     "Several memory instances match the registered backend."
                 )
@@ -213,7 +219,7 @@ class MemScope:
             for component in components:
                 if not any(component is model for model in models):
                     self._instrument(
-                        component, allow_backend=len(stores) <= 1, models=models
+                        component, allow_backend=unbound <= 1, models=models
                     )
 
     def _instrument(
@@ -332,32 +338,31 @@ class MemScope:
                 self._backend_extraction,
                 None,
             )
-            if connection is not None and self._memory_provider is not None:
+            if connection is not None:
                 if (
                     extraction is not None
                     and self._backend_capture is not None
                     and connection.execution is None
                 ):
                     extraction()
-                provider = (
-                    placement(self._memory_provider)
-                    if openai_chat.supports(self._memory_provider)
-                    else None
-                )
-                if (
-                    provider is not None
-                    and provider.role == "model"
-                    and not self._can_observe_model(self._memory_provider)
+                if any(
+                    (model_placement := placement(provider)) is not None
+                    and model_placement.owner is self
+                    and model_placement.role == "model"
+                    and not self._can_observe_model(provider)
+                    for provider in tuple(self._model_stores)
                 ):
                     self._issues.append(
                         "Use a separate application model client to observe execution without the memory backend."
                     )
 
     def _can_observe_model(self, component: object) -> bool:
-        """A shared provider requires an active native call boundary for attribution."""
-        return (
-            component is not self._memory_provider
-            or self._backend_capture is not None
+        """Capture a shared provider only when its native callers are observed."""
+        stores = self._model_stores.get(component)
+        return not stores or (
+            self._backend_capture is not None
+            and len(stores) == 1
+            and self._backend in stores
         )
 
     def _start_backend(self, connection: Connection) -> None:
