@@ -70,7 +70,7 @@ test("starts a tab without the previous evidence selection and preserves direct 
   ]);
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Investigate recorded memory" }),
+    page.getByRole("heading", { name: "Findings", exact: true }),
   ).toBeVisible();
   await expect(detail).toHaveCount(0);
   expect(memoryReads).toHaveLength(0);
@@ -80,7 +80,7 @@ test("starts a tab without the previous evidence selection and preserves direct 
     detail.getByRole("heading", { name: "Observed version" }),
   ).toBeVisible();
   expect(memoryReads).toHaveLength(1);
-  await page.getByRole("link", { name: "Browse recorded evidence" }).click();
+  await page.getByRole("link", { name: "Browse activity" }).click();
   await expect(page.getByRole("tab", { name: "Evidence" })).toHaveAttribute(
     "aria-selected",
     "true",

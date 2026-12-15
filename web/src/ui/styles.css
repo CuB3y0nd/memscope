@@ -57,15 +57,19 @@
 
 @layer components {
   .app-session {
-    @apply min-h-svh;
+    @apply grid min-h-svh grid-cols-[12rem_minmax(0,1fr)];
   }
 
   .product-header {
-    @apply flex min-h-14 items-center gap-7 border-b border-rule bg-surface px-5 pe-36 max-sm:gap-3 max-sm:px-3 max-sm:pe-24;
+    @apply sticky top-0 flex h-svh flex-col gap-6 self-start border-e border-rule bg-surface p-3;
+  }
+
+  .app-content {
+    @apply min-w-0;
   }
 
   .product-brand {
-    @apply flex items-center gap-2 text-lg font-semibold whitespace-nowrap;
+    @apply flex items-center gap-2 px-2 py-1 text-lg font-semibold whitespace-nowrap;
   }
 
   .product-brand svg {
@@ -73,20 +77,24 @@
   }
 
   .product-nav {
-    @apply flex min-h-14 gap-1;
+    @apply flex flex-col gap-1;
   }
 
   .product-nav a {
-    @apply flex items-center rounded-none border-b-2 border-transparent px-3 font-medium text-muted max-sm:px-1.5;
+    @apply flex min-h-10 items-center gap-2 rounded-md border-s-2 border-transparent px-2 font-medium text-muted hover:bg-canvas;
   }
 
   .product-nav a[aria-current="page"],
   .product-nav a[data-status="active"] {
-    @apply border-accent text-accent;
+    @apply border-accent bg-accent-bg text-accent;
   }
 
   .session-actions {
-    @apply absolute top-2.5 right-5 flex items-center gap-2 max-sm:right-2;
+    @apply mt-auto grid gap-2 text-sm;
+  }
+
+  .session-actions .button {
+    @apply justify-start;
   }
 
   .updates-status {
@@ -94,7 +102,7 @@
   }
 
   .workspace {
-    @apply grid min-h-[calc(100svh-57px)] grid-cols-[minmax(236px,272px)_minmax(0,1fr)];
+    @apply grid min-h-svh grid-cols-[minmax(236px,272px)_minmax(0,1fr)];
   }
 
   .workspace.with-inspector {
@@ -213,19 +221,66 @@
     @apply space-y-1;
   }
 
-  .next-action {
-    @apply flex max-w-[670px] flex-col items-start gap-4 p-7 max-sm:p-4;
+  .workspace.workspace-home {
+    @apply grid-cols-[minmax(0,1fr)];
   }
 
-  .next-action h2 {
-    @apply text-xl font-semibold;
+  .workspace.workspace-home.with-inspector {
+    @apply grid-cols-[minmax(0,1fr)_minmax(300px,348px)];
   }
 
-  .next-action > p {
-    @apply max-w-[42ch] text-muted;
+  .findings-home {
+    @apply mx-auto flex w-full max-w-[76rem] min-w-0 flex-col gap-4 px-8 py-7 max-sm:px-4;
   }
 
-  .section-icon,
+  .findings-home-header,
+  .findings-home-actions,
+  .findings-home-filters {
+    @apply flex flex-wrap items-center gap-2;
+  }
+
+  .findings-home-header {
+    @apply justify-between gap-3;
+  }
+
+  .findings-home-lookup,
+  .findings-home-table {
+    @apply min-w-0 rounded-lg border border-rule bg-surface;
+  }
+
+  .findings-home-table table {
+    @apply w-full table-fixed border-collapse text-start text-[13px];
+  }
+
+  .findings-home-table th,
+  .findings-home-table td {
+    @apply border-b border-rule px-3 py-3 text-start align-top wrap-anywhere max-sm:px-2;
+  }
+
+  .findings-home-table th {
+    @apply bg-canvas font-medium text-muted;
+  }
+
+  .findings-home-table th:first-child {
+    @apply w-[48%] rounded-ss-lg;
+  }
+
+  .findings-home-table th:last-child {
+    @apply w-[26%] rounded-se-lg;
+  }
+
+  .findings-home-table tr:last-child td {
+    @apply border-b-0;
+  }
+
+  .finding-open {
+    @apply font-medium hover:text-accent hover:underline;
+  }
+
+  .finding-home-links {
+    @apply flex flex-wrap items-baseline gap-x-3 gap-y-1 max-sm:flex-col;
+  }
+
   .login-icon {
     @apply grid size-12 place-items-center rounded-xl bg-accent-bg text-accent;
   }
@@ -498,7 +553,7 @@
     @apply grid grid-cols-2 gap-4 max-md:grid-cols-1;
   }
 
-  @media (max-width: 1020px) {
+  @media (max-width: 1200px) {
     .workspace.with-inspector,
     .workspace {
       @apply grid-cols-[minmax(216px,245px)_minmax(0,1fr)];
@@ -511,9 +566,37 @@
     .workspace.with-inspector .workspace-sidebar {
       @apply row-span-2;
     }
+
+    .workspace.workspace-home.with-inspector {
+      @apply grid-cols-[minmax(0,1fr)];
+    }
+
+    .workspace.workspace-home.with-inspector .inspector {
+      @apply col-start-1;
+    }
   }
 
   @media (max-width: 640px) {
+    .app-session {
+      @apply block;
+    }
+
+    .product-header {
+      @apply static grid h-auto grid-cols-[minmax(0,1fr)_auto] gap-1 border-e-0 border-b px-2 py-1;
+    }
+
+    .product-nav {
+      @apply col-span-2 row-start-2 flex-row;
+    }
+
+    .product-nav a {
+      @apply border-s-0 border-b-2;
+    }
+
+    .session-actions {
+      @apply col-start-2 row-start-1 mt-0;
+    }
+
     .workspace,
     .workspace.with-inspector,
     .setup-grid,
@@ -535,20 +618,6 @@
 
     .workspace.with-inspector .inspector {
       @apply col-start-1 row-start-2;
-    }
-  }
-
-  @media (max-width: 420px) {
-    .product-header {
-      @apply flex-wrap gap-y-0 pe-3 pt-2;
-    }
-
-    .product-brand {
-      @apply min-h-9 pe-24;
-    }
-
-    .product-nav {
-      @apply min-h-10 w-full;
     }
   }
 }

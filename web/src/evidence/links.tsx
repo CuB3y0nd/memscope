@@ -7,16 +7,18 @@ import type { EvidenceReference } from "../journal/evidence/references";
 export function EvidenceLink({
   reference,
   children,
+  fallbackView = "evidence",
 }: {
   reference: EvidenceReference;
   children: ReactNode;
+  fallbackView?: "overview" | "evidence";
 }) {
   return (
     <Link
       className="evidence-link"
       to="/workspace"
       search={(current) => ({
-        view: current.view ?? "evidence",
+        view: current.view ?? fallbackView,
         finding: current.finding,
         kind: reference.kind,
         id: reference.id,
