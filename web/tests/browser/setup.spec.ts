@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { delimiter, dirname, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -255,4 +256,31 @@ test("opens Setup after the SDK connects without submitting a task", async ({
   await expect(
     page.getByRole("heading", { name: "Diagnostics" }),
   ).toBeVisible();
+
+  await page.getByRole("link", { name: "Overview", exact: true }).click();
+  await page.getByRole("link", { name: "Browse activity" }).click();
+  const activity = page.getByRole("region", { name: "Recorded activity" });
+  await expect(activity.getByRole("table")).toBeVisible();
+  const eventId = randomUUID();
+  const newObservation = activity
+    .getByRole("link")
+    .and(page.locator(`a[href*="${eventId}"]`));
+  await expect(newObservation).toHaveCount(0);
+  const appended = await request.post(eventsUrl, {
+    headers: ingest,
+    data: {
+      schema_version: 1,
+      events: [
+        {
+          event_id: eventId,
+          producer_id: randomUUID(),
+          producer_epoch: randomUUID(),
+          run_id: randomUUID(),
+          payload: { kind: "task_result", outcome: "completed" },
+        },
+      ],
+    },
+  });
+  expect(appended.ok()).toBe(true);
+  await expect(newObservation).toHaveText("Task result recorded");
 });

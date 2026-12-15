@@ -10,7 +10,7 @@ use memscope_core::Journal;
 
 use crate::transport;
 
-/// Open the Journal with its configured source grants and serve the local Workspace.
+/// Open the Journal with its configured source grants and serve the local Workbench.
 ///
 /// The runtime reads `DATABASE_URL` and `MEMSCOPE_READ_TOKEN` from the deployment
 /// environment. The latter is the local operator credential. The caller supplies

@@ -52,7 +52,7 @@ pub(in crate::commands) enum RuleAction {
     },
     /// Register an authorized check and any explicit reference approval.
     Run {
-        /// The same JSON request as the Workspace submission.
+        /// The same JSON request as the Workbench submission.
         file: PathBuf,
     },
     /// Freeze independent material and optionally bind it to an observed subject.

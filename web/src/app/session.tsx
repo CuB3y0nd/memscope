@@ -61,7 +61,7 @@ export function WorkbenchSession({ children }: { children: ReactNode }) {
   const endSession = useCallback(
     (message?: string) => {
       const { pathname } = router.state.location;
-      if (pathname === "/workspace" || pathname === "/rules") {
+      if (pathname === "/workbench" || pathname === "/rules") {
         void router.navigate({ to: pathname, search: {}, replace: true });
       } else if (pathname === "/rules/edit") {
         void router.navigate({
@@ -162,7 +162,7 @@ function AccessForm({
         <span className="login-icon">
           <LockKeyhole size={22} aria-hidden="true" />
         </span>
-        <h1>Open the Workspace</h1>
+        <h1>Open the Workbench</h1>
         <form className="flex flex-col gap-3" onSubmit={submit}>
           <label className="field">
             <span>Workbench access token</span>
@@ -174,7 +174,7 @@ function AccessForm({
             </p>
           )}
           <button className="button primary" disabled={opening} type="submit">
-            {opening ? "Opening…" : "Open Workspace"}
+            {opening ? "Opening…" : "Open Workbench"}
           </button>
         </form>
         {message && (

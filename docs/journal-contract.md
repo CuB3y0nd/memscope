@@ -61,11 +61,13 @@ Use distinct source identities of 1 to 128 ASCII letters, digits, hyphens, or un
 
 The reference deployment supplies the Mem0 profile automatically. The reference adapter matches it to the installed release and materialized storage and provider configuration without calling Mem0. It reports the matched observation boundaries in the local trace. `GET /v1/settings` shows the authorized deployment registration and omits credentials. They describe the approved configuration. Use recorded events and resolved references to establish the evidence available for a particular task. A profile describes observation of existing calls. Side-effect-free native reads, active execution, and repair require their own qualification. [Source grants](../crates/memscope-core/src/journal/sources.rs) · [Capability model](architecture.md#capture-evidence-during-existing-target-operations)
 
-### Open the local Workspace
+### Open the local Workbench
+
+Use `/workbench` for Overview and follow authorized evidence links to open the Inspector. Use **Browse activity** to inspect observations outside an investigation.
 
 The browser submits the Workbench token to `POST /v1/session` on the server's own origin. The response sets a host-only, HttpOnly, SameSite=Strict cookie at `/v1`. JavaScript keeps an opaque cache identifier and the CSRF token in memory. `GET /v1/session` restores those values on refresh. One session lasts up to 12 hours and restarting the process expires its sessions. `DELETE /v1/session` requires the matching Origin and `X-CSRF-Token`. A valid session permits investigation, public rule management, and check submission. Ingest and MCP authenticate independently of browser sessions. This serving profile binds to local HTTP. A TLS deployment with Secure cookies requires separate configuration and acceptance.
 
-`GET /v1/settings` reports the workflows currently exposed by the server. Availability describes the deployment. Check the actual Journal evidence for the coverage of any source or run. `GET /v1/updates` opens an authorized browser event stream. A `changed` notice follows an accepted Journal append or SDK connection confirmation and may be coalesced with other notices. Reload the durable resources after a notice or reconnect. Revocation emits `session-ended` and ends the stream. The notice only signals that a resource may need to be refreshed. [Workbench architecture](architecture.md#workbench)
+`GET /v1/settings` reports the workflows currently exposed by the server. Availability describes the deployment. Check actual Journal evidence for the coverage of any source or run. `GET /v1/updates` opens an authorized browser event stream. A `changed` notice follows an accepted Journal append, SDK connection confirmation, or a committed public check or Finding change. The Workbench rereads durable resources after a notice or reconnect. Revocation emits `session-ended` and ends the stream. Notifications can coalesce and carry no evidence. [Workbench architecture](architecture.md#workbench)
 
 ### Manage public rules
 
@@ -137,7 +139,7 @@ An ingest receipt acknowledges a committed Journal record. The Target supplies t
 | `authentication` | Optional task-start envelope evidence. `principal.issuer` scopes the identity, `principal.subject` contains the subject identifier established by the Target, and `method` records how the Target authenticated it. Subject identifiers can use up to 128 UTF-8 bytes and must exclude control characters. The task-start event itself is the immutable authentication evidence reference. |
 | `operation_id` | A source-local UUID for one actual operation. Operation, Retrieval and every Mutation require it. It must differ from the event ID. Confirmed changes and a subsequent failure of the same native call share one operation ID. [Observation contract](https://github.com/CuB3y0nd/memscope/issues/41) |
 | `request_context.business_time` | Captured reference time with a `date` (`YYYY-MM-DD`) or precise `instant` (an RFC 3339 timestamp with an explicit offset), an optional known `timezone` (an IANA zone or UTC offset), and the source and event reference in `basis`. `basis.fields` maps each supplied value to a JSON Pointer in the original input. The Run projection confirms the time when those pointers resolve to matching and consistent values in the complete authorized input of the same task start. |
-| `payload.kind` | The type of observed operation. It determines validation and what the Workspace can show. |
+| `payload.kind` | The type of observed operation. It determines validation and what the Workbench can show. |
 
 | Event kind | Payload fields and what they establish |
 | --- | --- |

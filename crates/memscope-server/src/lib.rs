@@ -1,4 +1,4 @@
-//! Runtime assembly and HTTP and MCP transports for the local Workspace.
+//! Runtime assembly and HTTP and MCP transports for the local Workbench.
 
 mod runtime;
 mod transport;

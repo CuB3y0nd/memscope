@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable, Iterator
 from contextlib import closing
+from copy import copy
 from importlib.metadata import version
 from pathlib import Path
 from threading import Event
@@ -421,10 +422,12 @@ def test_rejected_connection_releases_the_native_instances(
         sdk.finish()
 
 
+@pytest.mark.parametrize("ambiguous", [False, True])
 def test_execution_scope_needs_a_separate_client_when_memory_is_unobserved(
     native_memory: "Memory",
     recorded: tuple[MemScope, list[dict[str, object]]],
     monkeypatch: pytest.MonkeyPatch,
+    ambiguous: bool,
 ) -> None:
     """A shared provider cannot claim model use without its native call scope."""
     release = Event()
@@ -454,8 +457,13 @@ def test_execution_scope_needs_a_separate_client_when_memory_is_unobserved(
     sdk = MemScope()
     with _openai("http://127.0.0.1:8080/v1", send) as model:
         monkeypatch.setattr(native_memory.llm, "client", model)
+        stores = (
+            (native_memory, copy(native_memory))
+            if ambiguous
+            else (native_memory,)
+        )
         try:
-            sdk.instrument(native_memory, model)
+            sdk.instrument(model, *stores)
             with sdk.task():
                 assert (
                     model.chat.completions.create(
@@ -469,7 +477,7 @@ def test_execution_scope_needs_a_separate_client_when_memory_is_unobserved(
             assert not response_reads
             release.set()
             assert sdk.wait_until_ready(2)
-            assert sdk.source_of(native_memory) is None
+            assert all(sdk.source_of(memory) is None for memory in stores)
             assert sdk.source_of(model) is None
             assert any(
                 "separate application model" in issue for issue in sdk.issues

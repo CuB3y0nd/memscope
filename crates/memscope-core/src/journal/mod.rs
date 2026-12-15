@@ -7,6 +7,7 @@ mod error;
 pub(super) mod ingest;
 mod sdk;
 pub(super) mod sources;
+mod updates;
 
 pub use capabilities::{BackendObservation, BackendProfile, RegisteredSources};
 pub use coverage::{CaptureCompletion, CaptureReconciliation};

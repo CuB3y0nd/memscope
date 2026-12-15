@@ -328,7 +328,10 @@ DATABASE_URL="$database_base/memscope" run_smoke queries.snapshot_checks
 DATABASE_URL="$database_base/memscope" run_smoke queries.memory_context
 DATABASE_URL="$database_base/memscope" run_smoke queries.continuous_checks
 if [[ "${1:-}" == --browser ]]; then
-    MEMSCOPE_TEST_CHECK=$(<"$MEMSCOPE_TEST_CHECK_FILE") MEMSCOPE_TEST_RUN_CHECK=$(<"$MEMSCOPE_TEST_RUN_CHECK_FILE") pnpm --dir web test:e2e --grep 'persisted check|approved reference from an observed task|persisted finding'
+    DATABASE_URL="$database_base/memscope" \
+        MEMSCOPE_TEST_CHECK=$(<"$MEMSCOPE_TEST_CHECK_FILE") \
+        MEMSCOPE_TEST_RUN_CHECK=$(<"$MEMSCOPE_TEST_RUN_CHECK_FILE") \
+        pnpm --dir web test:e2e --grep 'persisted check|approved reference from an observed task|persisted finding'
     MEMSCOPE_TEST_SNAPSHOT=$(<"$MEMSCOPE_TEST_SNAPSHOT_EVENT") pnpm --dir web test:e2e --grep 'checks an approved state snapshot'
     rm -f -- "$MEMSCOPE_TEST_SNAPSHOT_EVENT"
     rm -f -- "$MEMSCOPE_TEST_CHECK_FILE"

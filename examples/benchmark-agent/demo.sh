@@ -306,6 +306,6 @@ if [[ -n "$journal_output" && "$serve" != --serve ]]; then
     exit 0
 fi
 
-printf 'Open %s/workspace and enter this Workbench token.\n%s\n' "$journal_url" "$MEMSCOPE_READ_TOKEN"
+printf 'Open %s/workbench and enter this Workbench token.\n%s\n' "$journal_url" "$MEMSCOPE_READ_TOKEN"
 printf 'Press Ctrl+C to stop the demo and discard its temporary data.\n'
 wait "$server_pid"

@@ -22,7 +22,7 @@ WHERE NOT b.private;
 -- The authenticated Workbench stream forwards only a payload-free wakeup after commit.
 CREATE FUNCTION notify_finding_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    PERFORM pg_notify('memscope_findings_changed', '');
+    PERFORM pg_notify('memscope_workbench_changed', '');
     RETURN NULL;
 END
 $$;
@@ -48,7 +48,7 @@ BEGIN
             COALESCE(NEW.event_id, OLD.event_id)
         )
     ) THEN
-        PERFORM pg_notify('memscope_findings_changed', '');
+        PERFORM pg_notify('memscope_workbench_changed', '');
     END IF;
     RETURN NULL;
 END

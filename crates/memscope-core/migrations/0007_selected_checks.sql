@@ -128,6 +128,24 @@ CREATE TABLE check_attempts (
     UNIQUE NULLS NOT DISTINCT (registration_id, input_id, input_revision)
 );
 
+-- Wake authorized Workbench readers on commit, including checks that pass.
+-- The channel carries no check identities, and private work never signals it.
+CREATE FUNCTION notify_public_check_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM check_registrations r JOIN rule_bindings b USING (rule_id)
+        WHERE r.registration_id = NEW.registration_id AND NOT b.private
+    ) THEN
+        PERFORM pg_notify('memscope_workbench_changed', '');
+    END IF;
+    RETURN NULL;
+END
+$$;
+
+CREATE TRIGGER notify_public_check_attempt
+AFTER INSERT OR UPDATE OF result ON check_attempts FOR EACH ROW
+EXECUTE FUNCTION notify_public_check_change();
+
 -- Retry records store a normalized fingerprint and a durable reference.
 CREATE TABLE check_submissions (
     actor text NOT NULL,

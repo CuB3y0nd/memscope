@@ -1,11 +1,10 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Activity, Search } from "lucide-react";
-import { useState, type Ref } from "react";
-import { EvidenceLookup } from "../../evidence/lookup";
-import { findingPath } from "../../journal/evidence/finding";
+import { useState } from "react";
+import { readJournal } from "../../journal/client";
+import { findingInbox, findingPath } from "../../journal/evidence/finding";
 import { ruleLabel } from "../../rules/approval";
 import { Loading, ReadError } from "../../ui/status";
-import { useFindingInbox } from "./inbox";
 import { findingTitle } from "./subject";
 
 const checkedTime: Intl.DateTimeFormatOptions = {
@@ -13,20 +12,21 @@ const checkedTime: Intl.DateTimeFormatOptions = {
   timeStyle: "short",
 };
 
-/** Lead with public findings while keeping memory lookup available without a finding. */
-export function FindingsHome({
+/** List confirmed findings and link to their exact investigations. */
+export function FindingList({
   available,
   error,
-  heading,
 }: {
   available: boolean | undefined;
   error: Error | null;
-  heading: Ref<HTMLHeadingElement>;
 }) {
-  const inbox = useFindingInbox(available === true);
+  const inbox = useQuery({
+    enabled: available === true,
+    queryKey: ["findings"],
+    queryFn: ({ signal }) => readJournal("findings", findingInbox, signal),
+  });
   const [query, setQuery] = useState("");
   const [rule, setRule] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
   const items = inbox.data?.findings ?? [];
   const rules = [...new Set(items.map((item) => item.rule_name))].sort();
   const activeRule = rules.includes(rule) ? rule : "";
@@ -39,40 +39,8 @@ export function FindingsHome({
   );
 
   return (
-    <section className="findings-home" aria-labelledby="findings-title">
-      <div className="findings-home-header">
-        <h1 id="findings-title" ref={heading} tabIndex={-1}>
-          Findings
-        </h1>
-        <div className="findings-home-actions">
-          <Link
-            className="button quiet"
-            to="/workspace"
-            search={{ view: "evidence" }}
-          >
-            <Activity size={16} aria-hidden="true" /> Browse activity
-          </Link>
-          <button
-            type="button"
-            className="button"
-            aria-expanded={searchOpen}
-            aria-controls="home-memory-search"
-            onClick={() => {
-              setSearchOpen(!searchOpen);
-            }}
-          >
-            <Search size={16} aria-hidden="true" />{" "}
-            {searchOpen ? "Close memory search" : "Search memory"}
-          </button>
-        </div>
-      </div>
-      <div
-        id="home-memory-search"
-        className="findings-home-lookup"
-        hidden={!searchOpen}
-      >
-        <EvidenceLookup fallbackView="overview" />
-      </div>
+    <section className="findings" aria-labelledby="findings-title">
+      <h2 id="findings-title">Findings</h2>
       {error && <ReadError error={error} />}
       {!error && available === undefined && (
         <Loading>Checking availability…</Loading>
@@ -87,7 +55,7 @@ export function FindingsHome({
       )}
       {available && inbox.isSuccess && items.length > 0 && (
         <>
-          <div className="findings-home-filters">
+          <div className="findings-filters">
             <label className="field">
               <span className="sr-only">Search findings</span>
               <input
@@ -121,7 +89,7 @@ export function FindingsHome({
               No listed findings match these filters.
             </p>
           ) : (
-            <div className="findings-home-table">
+            <div className="findings-table">
               <table aria-label="Confirmed findings">
                 <thead>
                   <tr>
@@ -136,18 +104,18 @@ export function FindingsHome({
                     return (
                       <tr key={finding}>
                         <td>
-                          <div className="finding-home-links">
+                          <div className="finding-links">
                             <Link
                               className="finding-open"
-                              to="/workspace"
-                              search={{ view: "overview", finding }}
+                              to="/workbench"
+                              search={{ finding }}
                             >
                               {findingTitle(item.subject_kind)}
                             </Link>
                             {item.has_comparison && (
                               <Link
                                 className="evidence-link"
-                                to="/workspace"
+                                to="/workbench"
                                 search={{ view: "verification", finding }}
                               >
                                 View comparison

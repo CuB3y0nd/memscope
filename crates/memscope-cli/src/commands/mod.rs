@@ -1,4 +1,4 @@
-//! Command-line arguments and dispatch for the local Workspace.
+//! Command-line arguments and dispatch for the local Workbench.
 
 mod experiment;
 mod input;
@@ -23,12 +23,12 @@ struct Cli {
 /// Operations exposed by the local executable.
 #[derive(Subcommand)]
 enum Command {
-    /// Start the local Journal and Workspace.
+    /// Start the local Journal and Workbench.
     Serve {
-        /// Loopback address and port for the Journal and Workspace.
+        /// Loopback address and port for the Journal and Workbench.
         #[arg(long, default_value = "127.0.0.1:5700")]
         listen: SocketAddr,
-        /// Directory containing the built Workspace.
+        /// Directory containing the built Workbench.
         #[arg(long, default_value = "web/dist", value_name = "DIR")]
         web_dir: PathBuf,
         /// Deployment file with the backend and execution grants.
