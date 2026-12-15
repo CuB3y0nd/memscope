@@ -9,6 +9,7 @@ import { EvidenceLink } from "../evidence/links";
 import { eventTitle } from "../evidence/event-title";
 import { Loading, ReadError, Unknown } from "../ui/status";
 import { CaptureCoverage } from "./capture-coverage";
+import { SdkExamplesPanel } from "./integration/examples-panel";
 
 const runtimeCapabilities = [
   ["observations", "Observation"],
@@ -139,6 +140,7 @@ export function Setup() {
                 />
               </>
             )}
+            <SdkExamplesPanel />
           </div>
         </section>
         <section

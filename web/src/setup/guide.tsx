@@ -1,16 +1,21 @@
+import * as Tabs from "@radix-ui/react-tabs";
 import { Cable } from "lucide-react";
+import { useRef, useState } from "react";
+import { SdkExamples } from "./integration/examples";
+import type { Integration } from "./integration/samples";
 import { SetupSnippet } from "./snippet";
 
 const install = "uv add --editable /path/to/memscope/python/sdk";
-const attach = `from memscope import MemScope
 
-sdk = MemScope()
-memory = sdk.instrument(memory)`;
-const task = `@sdk.task(input=lambda question: question)
-def answer(question: str) -> str:
-    return application.answer(question)`;
+const steps = [
+  { id: "install", label: "Install" },
+  { id: "integrate", label: "Integrate" },
+  { id: "connect", label: "Connect" },
+] as const;
 
-/** Show how to attach the SDK and wait for an authorized connection. */
+type Step = (typeof steps)[number]["id"];
+
+/** Guide first-time SDK setup and wait for an authorized connection. */
 export function ConnectSdk({
   checking,
   refresh,
@@ -18,6 +23,14 @@ export function ConnectSdk({
   checking: boolean;
   refresh: () => void;
 }) {
+  const [step, setStep] = useState<Step>("install");
+  const [example, setExample] = useState<Integration>("memory");
+  const controls = useRef<Partial<Record<Step, HTMLButtonElement | null>>>({});
+  const goTo = (next: Step) => {
+    setStep(next);
+    controls.current[next]?.focus();
+  };
+
   return (
     <main className="setup">
       <section className="setup-guide">
@@ -42,9 +55,31 @@ export function ConnectSdk({
             Check SDK connection
           </button>
         </div>
-        <ol className="surface setup-guide-steps">
-          <li>
-            <h2>1. Install and configure</h2>
+        <Tabs.Root
+          value={step}
+          activationMode="manual"
+          onValueChange={(value) => {
+            const next = steps.find(({ id }) => id === value);
+            if (next) setStep(next.id);
+          }}
+          className="surface"
+        >
+          <Tabs.List className="setup-guide-steps" aria-label="SDK setup steps">
+            {steps.map(({ id, label }, index) => (
+              <Tabs.Trigger
+                key={id}
+                value={id}
+                ref={(button) => {
+                  controls.current[id] = button;
+                }}
+              >
+                <span aria-hidden="true">{index + 1}</span>
+                {label}
+              </Tabs.Trigger>
+            ))}
+          </Tabs.List>
+          <Tabs.Content className="setup-guide-step" value="install">
+            <h2>Install and configure the SDK</h2>
             <p>
               For Python, run this from your application project and replace the
               path with your MemScope checkout.
@@ -61,34 +96,61 @@ export function ConnectSdk({
               <code>http://127.0.0.1:5700</code>, set <code>MEMSCOPE_URL</code>{" "}
               to its origin. Use HTTPS for remote servers.
             </p>
-          </li>
-          <li>
-            <h2>2. Attach to your application</h2>
-            <p>
-              Initialize MemScope at startup using your existing memory client.
-            </p>
-            <SetupSnippet
-              label="client attachment"
-              source={attach}
-              language="python"
-            />
-            <p>
-              To trace a task from input to result, wrap your existing handler.
-            </p>
-            <SetupSnippet
-              label="task handler"
-              source={task}
-              language="python"
-            />
-          </li>
-          <li>
-            <h2>3. Start your application</h2>
+            <div className="setup-guide-actions">
+              <button
+                className="button primary"
+                type="button"
+                onClick={() => {
+                  goTo("integrate");
+                }}
+              >
+                Choose an integration
+              </button>
+            </div>
+          </Tabs.Content>
+          <Tabs.Content className="setup-guide-step" value="integrate">
+            <h2>Attach to your application</h2>
+            <SdkExamples selected={example} onSelect={setExample} />
+            <div className="setup-guide-actions">
+              <button
+                className="button"
+                type="button"
+                onClick={() => {
+                  goTo("install");
+                }}
+              >
+                Back to installation
+              </button>
+              <button
+                className="button primary"
+                type="button"
+                onClick={() => {
+                  goTo("connect");
+                }}
+              >
+                Continue to connection
+              </button>
+            </div>
+          </Tabs.Content>
+          <Tabs.Content className="setup-guide-step" value="connect">
+            <h2>Start your application</h2>
             <p>
               The SDK checks its connection at startup. Setup opens
               automatically once the connection is confirmed.
             </p>
-          </li>
-        </ol>
+            <div className="setup-guide-actions">
+              <button
+                className="button"
+                type="button"
+                onClick={() => {
+                  goTo("integrate");
+                }}
+              >
+                Back to examples
+              </button>
+            </div>
+          </Tabs.Content>
+        </Tabs.Root>
       </section>
     </main>
   );
