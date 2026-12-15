@@ -6,15 +6,16 @@ from tempfile import TemporaryDirectory
 from fixtures.authentication import authenticated_caller
 from memscope import MemScope
 from transport.http import EXECUTION_SOURCE, READ_TOKEN, request
-from transport.sdk import sdk_configuration
+from transport.sdk import sdk_environment
 
 
 def verify() -> None:
     """Verify that the SDK records only the caller admitted by the socket."""
     with TemporaryDirectory() as temporary:
         root = Path(temporary)
-        with sdk_configuration(root):
+        with sdk_environment():
             sdk = MemScope()
+            assert sdk.wait_until_ready(3), sdk.issues
             try:
                 authentication = authenticated_caller(root)
                 for principal in (None, authentication):

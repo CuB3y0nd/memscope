@@ -1,9 +1,14 @@
 """Send frozen observations to the Journal HTTP API."""
 
+import json
 import urllib.request
 from collections.abc import Callable
 from http.client import HTTPMessage
 from typing import IO
+
+from memscope.configuration import Connection, Destination
+
+_MAX_CONNECTION_BYTES = 16 * 1024
 
 
 class _FixedOrigin(urllib.request.HTTPRedirectHandler):
@@ -53,20 +58,24 @@ def http_delivery(base_url: str, token: str) -> Callable[[bytes], bool]:
     return send
 
 
-def check_connection(base_url: str, source_id: str, token: str) -> bool:
-    """Confirm one source grant at its configured Journal without sending evidence.
+def connect(destination: Destination) -> Connection:
+    """Exchange a deployment token for the approved source grants once.
 
-    Perform one bounded POST. Return True only after the Journal acknowledges
-    this source. HTTP and network errors propagate to the background caller.
+    Read only the bounded response from the configured origin. HTTP and
+    network errors propagate to the background caller.
     """
     request = urllib.request.Request(
-        f"{base_url.rstrip('/')}/v1/sources/{source_id}/connection",
+        f"{destination.url.rstrip('/')}/v1/sdk/connect",
+        data=b"",
         method="POST",
-        headers={"Authorization": f"Bearer {token}"},
+        headers={"Authorization": f"Bearer {destination.token}"},
     )
     with _journal_opener().open(request, timeout=2) as response:
         status: object = response.status
-        return status == 204
+        data: bytes = response.read(_MAX_CONNECTION_BYTES + 1)
+    if status != 200 or len(data) > _MAX_CONNECTION_BYTES:
+        raise ValueError("Invalid SDK connection response")
+    return Connection.from_response(json.loads(data))
 
 
 def _journal_opener() -> urllib.request.OpenerDirector:

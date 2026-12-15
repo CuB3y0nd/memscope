@@ -4,31 +4,18 @@ import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from memscope import MemScope
+from memscope.configuration import (
+    BackendSource,
+    Connection,
+    ExecutionSource,
+    Source,
+)
 from replay.memory.store import Memory
 
 from benchmarks.inputs.json_fields import items, record
-
-_CONFIG = """
-version = 1
-journal_url = "http://127.0.0.1:5700"
-target = "native-control"
-[backends.memory]
-id = "native-backend"
-token_env = "MEMSCOPE_TEST_BACKEND_GRANT"
-adapter = "mem0"
-version = "2.2.1"
-"""
-
-_EXECUTION = """
-[execution]
-id = "native-execution"
-token_env = "MEMSCOPE_TEST_EXECUTION_GRANT"
-"""
 
 
 @dataclass
@@ -75,35 +62,30 @@ def observe_target(
 ) -> Iterator[tuple[MemScope, Captured]]:
     """Exercise native and optional authenticated task capture with one SDK."""
     captured = Captured()
-    with TemporaryDirectory(prefix="memscope-native-credentials-") as directory:
-        config = Path(directory, "memscope-sdk.toml")
-        config.write_text(
-            _CONFIG + (_EXECUTION if execution else ""), encoding="utf-8"
+    approved = Connection(
+        BackendSource(Source("native-backend", "b" * 30), "mem0", "2.2.1"),
+        ExecutionSource(Source("native-execution", "e" * 30))
+        if execution
+        else None,
+    )
+    with (
+        patch("memscope.client.connect", return_value=approved),
+        patch("memscope.client.http_delivery", return_value=captured.send),
+    ):
+        sdk = MemScope(url="http://127.0.0.1:5700", token="a" * 30)
+        assert sdk.instrument(store) is store
+        assert sdk.wait_until_ready(2), sdk.issues
+        assert sdk.source_of(store) == "native-backend", sdk.issues
+    try:
+        yield sdk, captured
+    finally:
+        completions = sdk.finish()
+        expected = (
+            {"native-backend", "native-execution"}
+            if execution
+            else {"native-backend"}
         )
-        with (
-            patch.dict(
-                "os.environ",
-                {
-                    "MEMSCOPE_CONFIG": str(config),
-                    "MEMSCOPE_TEST_BACKEND_GRANT": "fixture-grant-for-native-controls",
-                    "MEMSCOPE_TEST_EXECUTION_GRANT": "fixture-grant-for-native-execution",
-                },
-            ),
-            patch("memscope.client.http_delivery", return_value=captured.send),
-        ):
-            sdk = MemScope()
-            assert sdk.instrument(store) is store
-            assert sdk.source_of(store) == "native-backend", sdk.issues
-        try:
-            yield sdk, captured
-        finally:
-            completions = sdk.finish()
-            expected = (
-                {"native-backend", "native-execution"}
-                if execution
-                else {"native-backend"}
-            )
-            captured.drained = completions.keys() == expected and all(
-                completion is not None and completion.delivery == "drained"
-                for completion in completions.values()
-            )
+        captured.drained = completions.keys() == expected and all(
+            completion is not None and completion.delivery == "drained"
+            for completion in completions.values()
+        )

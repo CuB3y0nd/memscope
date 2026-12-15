@@ -107,6 +107,7 @@ def main() -> int:
             model = resources.enter_context(
                 open_model(ollama, model_socket=args.model_socket)
             )
+            sdk.wait_until_ready(2.0)
             target = ReferenceTarget(
                 store,
                 model,

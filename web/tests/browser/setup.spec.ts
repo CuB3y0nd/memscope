@@ -15,9 +15,10 @@ test("opens Setup after the SDK connects without submitting a task", async ({
   test.skip(!configPath);
   if (!configPath) return;
   const { baseUrl, token } = credentials();
-  const { execution } = z
+  const { execution, sdk } = z
     .object({
       execution: z.object({ id: z.string(), ingest_token: z.string() }),
+      sdk: z.object({ token: z.string() }),
     })
     .parse(JSON.parse(await readFile(configPath, "utf8")));
 
@@ -64,16 +65,25 @@ test("opens Setup after the SDK connects without submitting a task", async ({
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
 
-  const connection = `${baseUrl}/v1/sources/${execution.id}/connection`;
-  for (const [url, credential] of [
-    [connection, token],
-    [`${baseUrl}/v1/sources/wrong-source/connection`, execution.ingest_token],
-  ] as const) {
-    const denied = await request.post(url, {
+  const connection = `${baseUrl}/v1/sdk/connect`;
+  const eventsUrl = `${baseUrl}/v1/events`;
+  for (const credential of [token, execution.ingest_token]) {
+    const denied = await request.post(connection, {
       headers: { Authorization: `Bearer ${credential}` },
     });
     expect(denied.status()).toBe(401);
   }
+  const sdkHeaders = { Authorization: `Bearer ${sdk.token}` };
+  expect(
+    (
+      await request.get(`${baseUrl}/v1/settings`, { headers: sdkHeaders })
+    ).status(),
+  ).toBe(401);
+  expect(
+    (
+      await request.post(eventsUrl, { headers: sdkHeaders, data: taskStart })
+    ).status(),
+  ).toBe(401);
   await page.getByRole("button", { name: "Check SDK connection" }).click();
   await expect(page.getByText("Waiting for the SDK to connect")).toBeVisible();
 
@@ -123,9 +133,41 @@ test("opens Setup after the SDK connects without submitting a task", async ({
     await (await request.get(observationsUrl, { headers })).json(),
   ).toEqual(before);
 
-  const response = await request.post(`${baseUrl}/v1/events`, {
-    headers: { Authorization: `Bearer ${execution.ingest_token}` },
-    data: taskStart,
+  const grant = await request.post(connection, { headers: sdkHeaders });
+  expect(grant.ok()).toBe(true);
+  expect(grant.headers()["cache-control"]).toBe("no-store");
+  const scoped = z
+    .object({
+      backend: z.null(),
+      execution: z.object({
+        source: z.object({ id: z.string(), ingest_token: z.string() }),
+        capture: z.object({
+          input: z.literal(false),
+          output: z.literal(false),
+          request: z.literal(false),
+        }),
+      }),
+    })
+    .parse(await grant.json());
+  expect(scoped.execution.source.id).toBe(execution.id);
+  expect(scoped.execution.source.ingest_token === execution.ingest_token).toBe(
+    true,
+  );
+
+  const ingest = {
+    Authorization: `Bearer ${scoped.execution.source.ingest_token}`,
+  };
+  expect(
+    (
+      await request.post(eventsUrl, { headers: ingest, data: taskStart })
+    ).status(),
+  ).toBe(401);
+  const permitted = taskStart.events.filter(
+    ({ payload }) => payload.input.status === "not_captured",
+  );
+  const response = await request.post(eventsUrl, {
+    headers: ingest,
+    data: { ...taskStart, events: permitted },
   });
   expect(response.ok()).toBe(true);
   await expect(page).toHaveURL(`${baseUrl}/setup`);

@@ -23,6 +23,7 @@ fn fixture_id(number: u8) -> String {
 
 fn sources(backend: &str, execution: &str) -> CaptureSources {
     CaptureSources {
+        sdk: None,
         native_write_scope: None,
         execution_authentication: None,
         complete_context_mapping: false,

@@ -3,8 +3,6 @@
 import hashlib
 import json
 import uuid
-from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from memscope import MemScope
 from memscope.capture.collector import Collector
@@ -22,7 +20,7 @@ from transport.http import (
     request,
 )
 from transport.mcp import event_reference, inspect_request, rpc
-from transport.sdk import sdk_configuration
+from transport.sdk import sdk_environment
 
 
 def attachment(
@@ -122,8 +120,9 @@ def verify_sdk() -> None:
     tool_output = "Actual result 🧪\n" * 650
     assert len(text.encode()) > 64 * 1024
     assert 8192 < len(tool_output.encode()) <= 16 * 1024
-    with TemporaryDirectory() as directory, sdk_configuration(Path(directory)):
+    with sdk_environment():
         sdk = MemScope()
+        assert sdk.wait_until_ready(3), sdk.issues
         try:
             with sdk.task(session_id=session) as capture:
                 capture.record_tool(

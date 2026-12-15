@@ -4,19 +4,26 @@ from collections import deque
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
-from threading import Thread
+from threading import Event, Lock, Thread
 from typing import Literal, overload
 
 from memscope.capture.collector import Collector
 from memscope.capture.completion import ProducerCompletion
 from memscope.capture.task import TaskEvidence
-from memscope.configuration import BackendSource, Connection, Source
-from memscope.delivery import check_connection, http_delivery
+from memscope.configuration import (
+    BackendSource,
+    Connection,
+    Destination,
+    Source,
+)
+from memscope.delivery import connect, http_delivery
 from memscope.instrumentation import ollama
 from memscope.instrumentation.context import ContextHint, Origin
 from memscope.instrumentation.instances import Placement, placement
 from memscope.instrumentation.mem0 import adapter as mem0
 from memscope.instrumentation.scope import TaskEntry, TaskScope
+
+_MAX_PENDING_COMPONENTS = 16
 
 
 class MemScope:
@@ -27,12 +34,23 @@ class MemScope:
     Only background workers contact the configured Journal origin.
     """
 
-    def __init__(self) -> None:
-        """Resolve settings and schedule one background check for execution."""
+    def __init__(
+        self, *, url: str | None = None, token: str | None = None
+    ) -> None:
+        """Start one background connection to the configured Journal.
+
+        Args:
+            url: Override MEMSCOPE_URL or the loopback default.
+            token: Override MEMSCOPE_SDK_TOKEN with a deployment-issued SDK token.
+        """
         self._connection: Connection | None = None
+        self._destination: Destination | None = None
         self._issues: deque[str] = deque(maxlen=16)
         self._collectors: dict[str, Collector] = {}
-        self._backends: dict[str, object] = {}
+        self._backend: object | None = None
+        self._pending: list[tuple[object, ...]] = []
+        self._lock = Lock()
+        self._settled = Event()
         self._current: ContextVar[TaskScope | None] = ContextVar(
             "memscope_task", default=None
         )
@@ -40,36 +58,75 @@ class MemScope:
             ContextVar("memscope_context", default=None)
         )
         self._closed = False
-        try:
-            self._connection = Connection.load()
-            if self._connection.execution is not None:
-                source = self._connection.execution.source
-                self._collector(source)
-                self._check_connection(source)
-        except OSError, ValueError:
-            self._issues.append("SDK configuration is unavailable or invalid.")
-        except RuntimeError:
-            self._issues.append("The execution capture worker is unavailable.")
         self.task = TaskEntry(self._current, self._task_evidence)
+        try:
+            self._destination = Destination.resolve(url, token)
+            Thread(
+                target=self._connect, args=(self._destination,), daemon=True
+            ).start()
+        except ValueError:
+            self._issues.append(
+                "The SDK URL or token is unavailable or invalid."
+            )
+            self._settled.set()
+        except RuntimeError:
+            self._issues.append("The SDK connection worker could not start.")
+            self._settled.set()
 
     @property
-    def status(self) -> Literal["configured", "unavailable"]:
-        """Report if local observation settings were successfully resolved."""
-        return "configured" if self._connection is not None else "unavailable"
+    def status(self) -> Literal["connecting", "connected", "unavailable"]:
+        """Report connection negotiation separately from observation delivery."""
+        if self._closed:
+            return "unavailable"
+        if not self._settled.is_set():
+            return "connecting"
+        return "connected" if self._connection is not None else "unavailable"
 
     @property
     def issues(self) -> tuple[str, ...]:
         """Return bounded, credential-free configuration and adapter issues."""
-        return tuple(self._issues)
+        with self._lock:
+            return tuple(self._issues)
 
-    @property
-    def backend_sources(self) -> tuple[str, ...]:
-        """Return the registered Backend Adapter identities for this client."""
-        if self._connection is None:
-            return ()
-        return tuple(
-            binding.source.id for binding in self._connection.backends.values()
-        )
+    def wait_until_ready(self, timeout: float) -> bool:
+        """Wait at application startup for the connection and pending attachments.
+
+        Finite workloads may use a bounded startup wait before admitting their
+        first operation. A successful connection does not prove capture coverage.
+        Ordinary Target operations never wait for this signal.
+        """
+        return self._settled.wait(timeout) and self.status == "connected"
+
+    def _connect(self, destination: Destination) -> None:
+        """Publish the approved grants and finish deferred instance attachment."""
+        try:
+            connection = connect(destination)
+            grants = (
+                connection.backend.source if connection.backend else None,
+                connection.execution.source if connection.execution else None,
+            )
+            if any(
+                source is not None and source.token == destination.token
+                for source in grants
+            ):
+                raise ValueError("SDK token cannot be a source grant")
+            with self._lock:
+                if self._closed:
+                    return
+                if connection.execution is not None:
+                    self._collector(connection.execution.source)
+                self._connection = connection
+                for components in self._pending:
+                    self._instrument_components(components)
+        except Exception:
+            with self._lock:
+                self._issues.append(
+                    "The SDK connection could not be confirmed."
+                )
+        finally:
+            with self._lock:
+                self._pending.clear()
+                self._settled.set()
 
     @property
     def execution_source(self) -> str | None:
@@ -89,9 +146,7 @@ class MemScope:
         )
 
     @overload
-    def instrument[T](
-        self, component: T, /, *, name: str | None = None
-    ) -> T: ...
+    def instrument[T](self, component: T, /) -> T: ...
 
     @overload
     def instrument[T, U](self, first: T, second: U, /) -> tuple[T, U]: ...
@@ -101,64 +156,54 @@ class MemScope:
         self, first: object, second: object, third: object, /, *rest: object
     ) -> tuple[object, ...]: ...
 
-    def instrument(
-        self, *components: object, name: str | None = None
-    ) -> object:
-        """Instrument qualified instances while preserving their native identity.
+    def instrument(self, *components: object) -> object:
+        """Observe qualified instances and return them with native identity.
 
-        Pass a configured name when one memory instance has ambiguous possible
-        sources. A multi-instance call preserves order and matches each
-        instance independently. Unsupported clients pass through unchanged.
+        When the SDK is connecting, remember the requested attachments without
+        holding up application startup. Earlier calls may go unobserved.
+        Unqualified or unavailable instrumentation preserves native behavior.
 
         Raises:
-            ValueError: No components were supplied, or a name was supplied for
-                multiple components.
+            ValueError: No instances were supplied.
         """
-        if not components or (name is not None and len(components) != 1):
-            raise ValueError("Supply components and name at most one component")
-        if self._connection is not None and not self._closed:
-            targets = [
-                self._backend_for(component, name) for component in components
-            ]
-            for index, (component, binding) in enumerate(
-                zip(components, targets, strict=True)
-            ):
-                # Two new objects cannot obtain the same source by type alone.
-                if binding is not None and any(
-                    other is not component and targets[other_index] == binding
-                    for other_index, other in enumerate(components)
-                    if other_index != index
-                ):
-                    self._issues.append(
-                        "Several instances match one backend source."
-                    )
-                    continue
-                self._instrument(component, binding, allow_model=name is None)
+        if not components:
+            raise ValueError("Supply at least one instance")
+        with self._lock:
+            if not self._closed:
+                if self._connection is not None:
+                    self._instrument_components(components)
+                elif not self._settled.is_set():
+                    count = sum(len(group) for group in self._pending)
+                    if count + len(components) <= _MAX_PENDING_COMPONENTS:
+                        self._pending.append(components)
+                    else:
+                        self._issues.append(
+                            "Too many instances awaiting SDK connection."
+                        )
         return components[0] if len(components) == 1 else components
 
-    def _backend_for(
-        self, component: object, name: str | None
-    ) -> BackendSource | None:
-        """Pick a unique deployment registration for a qualified memory type."""
-        if (
-            self._connection is None
-            or not mem0.supports(component)
-            or placement(component) is not None
-        ):
-            return None
-        candidates = [
-            binding
-            for alias, binding in self._connection.backends.items()
-            if (name is None or name == alias) and mem0.accepts_source(binding)
-        ]
-        return candidates[0] if len(candidates) == 1 else None
+    def _instrument_components(self, components: tuple[object, ...]) -> None:
+        """Attach to one qualified backend and any supported model clients."""
+        binding = self._connection.backend if self._connection else None
+        if binding is not None and not mem0.accepts_source(binding):
+            binding = None
+        stores = {
+            id(component)
+            for component in components
+            if mem0.supports(component) and placement(component) is None
+        }
+        if len(stores) > 1:
+            self._issues.append(
+                "Several memory instances match the registered backend."
+            )
+            binding = None
+        for component in components:
+            self._instrument(component, binding)
 
     def _instrument(
         self,
         component: object,
         binding: BackendSource | None,
-        *,
-        allow_model: bool,
     ) -> None:
         """Bind exact qualified implementations to their existing source grant."""
         execution = self._connection.execution if self._connection else None
@@ -170,7 +215,7 @@ class MemScope:
                 if (
                     current is not None
                     or binding is None
-                    or binding.source.id in self._backends
+                    or self._backend is not None
                 ):
                     self._issues.append(
                         "Memory instance has no unique unbound source."
@@ -182,14 +227,9 @@ class MemScope:
                     self._collector(binding.source),
                     self._current,
                 ):
-                    self._backends[binding.source.id] = component
-                    self._check_connection(binding.source)
+                    self._backend = component
                     return
-            elif (
-                ollama.supports(component)
-                and allow_model
-                and execution is not None
-            ):
+            elif ollama.supports(component) and execution is not None:
                 current = placement(component)
                 if (
                     current is not None
@@ -246,10 +286,12 @@ class MemScope:
 
     def finish(self) -> dict[str, ProducerCompletion | None]:
         """Drain finite workers after application observation has stopped."""
-        self._closed = True
-        return {
-            source: queue.finish() for source, queue in self._collectors.items()
-        }
+        with self._lock:
+            self._closed = True
+            self._pending.clear()
+            self._settled.set()
+            collectors = tuple(self._collectors.items())
+        return {source: queue.finish() for source, queue in collectors}
 
     def _task_evidence(self, session: str | None) -> TaskEvidence | None:
         """Open the existing execution queue when an actual task is observed."""
@@ -265,29 +307,10 @@ class MemScope:
         """Start the source's background worker when capture first uses it."""
         existing = self._collectors.get(source.id)
         if existing is None:
-            if self._connection is None:
-                raise RuntimeError("Observation configuration is unavailable")
+            if self._destination is None:
+                raise RuntimeError("SDK destination is unavailable")
             existing = Collector(
-                http_delivery(self._connection.journal_url, source.token)
+                http_delivery(self._destination.url, source.token)
             )
             self._collectors[source.id] = existing
         return existing
-
-    def _check_connection(self, source: Source) -> None:
-        """Check one enabled source without waiting or sharing the capture queue."""
-        if self._connection is None:
-            return
-        origin = self._connection.journal_url
-
-        def confirm() -> None:
-            try:
-                if check_connection(origin, source.id, source.token):
-                    return
-            except Exception:
-                pass
-            self._issues.append("The SDK connection could not be confirmed.")
-
-        try:
-            Thread(target=confirm, daemon=True).start()
-        except RuntimeError:
-            self._issues.append("The SDK connection check could not start.")

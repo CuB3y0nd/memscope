@@ -56,11 +56,10 @@ export function ConnectSdk({
               language="bash"
             />
             <p>
-              Use the <code>memscope-sdk.toml</code> supplied by your deployment
-              to tell the SDK where to send activity and which sources to use.
-              Put it in the app’s working directory or point{" "}
-              <code>MEMSCOPE_CONFIG</code> to it. Set the source tokens in the
-              app’s environment using the names listed in the file.
+              Set <code>MEMSCOPE_SDK_TOKEN</code> in your application’s
+              environment using the SDK token supplied by your deployment. If
+              MemScope is on another host, set <code>MEMSCOPE_URL</code> to its
+              HTTPS origin.
             </p>
           </li>
           <li>

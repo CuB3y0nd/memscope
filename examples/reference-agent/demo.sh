@@ -154,16 +154,14 @@ export MEMSCOPE_READ_TOKEN="${MEMSCOPE_READ_TOKEN:-$(openssl rand -hex 18)}"
 listen="127.0.0.1:$port"
 journal_url="http://$listen"
 capture_file="$scratch/memscope-capture.json"
-sdk_file="$scratch/memscope-sdk.toml"
-MEMSCOPE_BACKEND_TOKEN=$(openssl rand -hex 24)
-MEMSCOPE_EXECUTION_TOKEN=$(openssl rand -hex 24)
-export MEMSCOPE_BACKEND_TOKEN MEMSCOPE_EXECUTION_TOKEN
+export MEMSCOPE_SDK_TOKEN="$(openssl rand -hex 24)"
+export MEMSCOPE_URL="$journal_url"
 mapping_args=()
 if [[ -z "$sandbox_socket" ]]; then
     mapping_args=(--complete-context-mapping)
 fi
 uv run --no-project --no-env-file python examples/reference-agent/tools/provision_capture.py \
-    "$capture_file" "$sdk_file" "$journal_url" "$project" "${mapping_args[@]}"
+    "$capture_file" "$project" "${mapping_args[@]}"
 export OLLAMA_URL="$ollama_url"
 export QDRANT_PORT="${qdrant_address##*:}"
 
@@ -219,8 +217,7 @@ timeout --foreground --kill-after=5s "$budget" \
     --tmpfs /tmp:rw,nodev,nosuid,size=512m \
     --env HOME=/tmp --env MEM0_DIR=/tmp/mem0 --env MEM0_TELEMETRY=false \
     --env OLLAMA_URL --env QDRANT_PORT \
-    --env MEMSCOPE_BACKEND_TOKEN --env MEMSCOPE_EXECUTION_TOKEN \
-    --mount "type=bind,source=$sdk_file,target=/opt/target/memscope-sdk.toml,readonly" \
+    --env MEMSCOPE_URL --env MEMSCOPE_SDK_TOKEN \
     --mount "type=bind,source=$scratch/output,target=/output" \
     "${sandbox_mount[@]}" \
     "$(<"$scratch/image")" --trace-output /output/trace.json "${sandbox_args[@]}" \
