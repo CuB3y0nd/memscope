@@ -90,21 +90,6 @@ export function Setup() {
                 )}
               </details>
             )}
-            {registered && (
-              <details>
-                <summary>Connect a Python application</summary>
-                <p>
-                  Use the deployment's <code>memscope-sdk.toml</code> and
-                  separate ingest credentials.
-                </p>
-                <pre>
-                  <code>{`from memscope import MemScope
-
-sdk = MemScope()
-memory = sdk.instrument(memory)`}</code>
-                </pre>
-              </details>
-            )}
             {recent.isPending && (
               <Loading>Checking for captured evidence…</Loading>
             )}

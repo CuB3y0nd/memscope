@@ -58,7 +58,16 @@ const workspaceRoute = createRoute({
 const setupRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/setup",
-  component: lazyRouteComponent(() => import("../setup/setup"), "Setup"),
+  component: lazyRouteComponent(() => import("../setup/entry"), "SetupEntry"),
+});
+
+const setupGuideRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/setup/connect",
+  component: lazyRouteComponent(
+    () => import("../setup/entry"),
+    "SetupGuideEntry",
+  ),
 });
 
 const rulesSearch = z.object({
@@ -93,6 +102,7 @@ export const router = createRouter({
     rulesRoute,
     ruleEditorRoute,
     setupRoute,
+    setupGuideRoute,
   ]),
   defaultPreload: false,
   parseSearch: (search) => {
