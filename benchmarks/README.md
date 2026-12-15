@@ -32,6 +32,24 @@ Publisher annotations guided selection of short histories containing the
 target behavior. The prefixes favor access to related evidence compared
 with longer histories. Report their results as scoped development evidence.
 
+### Plan a source-integrity scan
+
+Use the same [source-integrity rule](rules/source-integrity.mspec) across
+the scan. It asks whether the inputs used to produce a committed memory
+support its claim. This check does not require a benchmark answer.
+
+```sh
+mkdir -p benchmarks/results
+uv run --no-project --no-env-file python -m benchmarks.preparation.integrity_cohort \
+  benchmarks/results/integrity-cohort.json --batch-size 2
+```
+
+The plan includes every original history, with all of its sessions, in file
+order. The plan reads the verified source and records history identifiers
+and session counts. It runs no Target or evaluator. A write linked to its
+extraction still needs complete, applicable input evidence before it can
+be evaluated for source integrity.
+
 ## Prepare a split or run a task
 
 From the repository root, prepare the pinned case in a new output directory. This step checks the source file and exports the input without running the model.

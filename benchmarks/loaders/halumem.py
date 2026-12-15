@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Iterator
 from datetime import datetime
 from typing import BinaryIO
 
@@ -28,13 +29,8 @@ def parse_selector(selector: str) -> TaskSelector:
     return match[1], int(match[2]), int(match[3])
 
 
-def read_rows(source: BinaryIO, history_ids: set[str]) -> dict[str, SourceRow]:
-    """Read the selected original rows and reject ambiguous source identities.
-
-    Parse the verified JSONL one record at a time. Keep only the requested rows
-    in memory and fail if any requested identity is absent.
-    """
-    rows: dict[str, SourceRow] = {}
+def history_rows(source: BinaryIO) -> Iterator[tuple[str, SourceRow]]:
+    """Yield original histories in file order, rejecting ambiguous identities."""
     seen: set[str] = set()
     for line in source:
         row = record(json.loads(line))
@@ -44,8 +40,16 @@ def read_rows(source: BinaryIO, history_ids: set[str]) -> dict[str, SourceRow]:
                 "HaluMem has empty or duplicate original history IDs"
             )
         seen.add(history_id)
-        if history_id in history_ids:
-            rows[history_id] = row
+        yield history_id, row
+
+
+def read_rows(source: BinaryIO, history_ids: set[str]) -> dict[str, SourceRow]:
+    """Read selected original rows while checking the full file for duplicates."""
+    rows = {
+        history_id: row
+        for history_id, row in history_rows(source)
+        if history_id in history_ids
+    }
     if missing := history_ids - rows.keys():
         raise ValueError(f"HaluMem history not found: {min(missing)}")
     return rows
