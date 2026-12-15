@@ -7,7 +7,14 @@ from tempfile import TemporaryDirectory
 
 from fixtures.snapshots import import_snapshot
 from memscope import MemScope
-from transport.http import EXECUTION_SOURCE, FIXTURE, SOURCE_ID
+from transport.http import (
+    CAPTURE,
+    EXECUTION_SOURCE,
+    FIXTURE,
+    READ_TOKEN,
+    SOURCE_ID,
+    request,
+)
 from transport.sdk import sdk_environment
 
 
@@ -46,8 +53,20 @@ def connect() -> None:
             sdk.finish()
 
 
+def verify_backend_scope() -> None:
+    """Prove a backend-only SDK cannot obtain the execution grant."""
+    grant = request("sdk/connect", token=CAPTURE["sdk"]["token"], body={})
+    assert grant["backend"]["source"]["id"] == SOURCE_ID
+    assert grant["execution"] is None
+    sources = request("settings", token=READ_TOKEN)["capture_sources"]
+    assert sources["backend_connection_confirmed"] is True
+    assert sources["execution_connection_confirmed"] is False
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["connect"]:
         connect()
+    elif sys.argv[1:] == ["verify-backend"]:
+        verify_backend_scope()
     else:
         seed()

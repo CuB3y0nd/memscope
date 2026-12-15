@@ -5,6 +5,7 @@ import { delimiter, dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
 import taskStart from "../../../tests/contracts/task-start-observations.json" with { type: "json" };
+import runObservations from "../../../tests/contracts/run-observations.json" with { type: "json" };
 import { credentials, signIn } from "./workbench";
 
 test("opens Setup after the SDK connects without submitting a task", async ({
@@ -157,11 +158,30 @@ test("opens Setup after the SDK connects without submitting a task", async ({
   const ingest = {
     Authorization: `Bearer ${scoped.execution.source.ingest_token}`,
   };
-  expect(
-    (
-      await request.post(eventsUrl, { headers: ingest, data: taskStart })
-    ).status(),
-  ).toBe(401);
+  for (const denied of [
+    taskStart,
+    { schema_version: 1, events: [runObservations.events[0]] },
+    { schema_version: 1, events: [runObservations.events[1]] },
+    {
+      schema_version: 1,
+      events: [],
+      contents: [
+        {
+          kind: "chunk",
+          event_id: "2637fbb8-f067-4f22-88b8-f3f88b7a8a3e",
+          field: "tool_output",
+          index: 0,
+          text: "Content blocked by policy",
+        },
+      ],
+    },
+  ]) {
+    expect(
+      (
+        await request.post(eventsUrl, { headers: ingest, data: denied })
+      ).status(),
+    ).toBe(401);
+  }
   const permitted = taskStart.events.filter(
     ({ payload }) => payload.input.status === "not_captured",
   );

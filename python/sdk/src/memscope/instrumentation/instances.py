@@ -5,9 +5,13 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from importlib import import_module
 from importlib.metadata import PackageNotFoundError, version
+from threading import Lock
 from typing import Literal
 
 _MARKER = "_memscope_instrumentation"
+# Native instances may be passed to more than one SDK. Serialize attachment
+# ownership checks and wrapper installation across their connection workers.
+attachment_lock = Lock()
 native_memory_call: ContextVar[Callable[[], None] | None] = ContextVar(
     "memscope_native_memory_call", default=None
 )
@@ -18,7 +22,6 @@ class Placement:
     """Record the observing owner and registered source for one instance."""
 
     owner: object
-    source: str
     role: Literal["memory", "model"]
 
 

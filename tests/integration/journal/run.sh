@@ -96,8 +96,8 @@ Path(sys.argv[1]).write_text(json.dumps({
     "sdk": {
         "token": secrets.token_urlsafe(24),
         "sources": sys.argv[4],
-        "capture": dict.fromkeys(("input", "output", "request"), sys.argv[4] == "both"),
     },
+    "execution_capture": dict.fromkeys(("input", "output", "request"), sys.argv[4] == "both"),
     "backend_profile": json.loads(Path("examples/reference-agent/memory-profile.json").read_text()),
     "complete_context_mapping": sys.argv[3] == "task-source",
     "backend": {
@@ -305,6 +305,7 @@ run_smoke queries.mcp
 run_smoke queries.browser_session
 run_smoke queries.non_interference
 if [[ "${1:-}" == --browser ]]; then
+    PYTHONPATH="$repository/python/sdk/src" run_smoke queries.setup connect
     pnpm --dir web test:e2e
 fi
 run_smoke queries.run_coverage
@@ -444,6 +445,12 @@ fi
 stop_server
 
 if [[ "${1:-}" == --browser ]]; then
+    "${compose[@]}" exec -T postgres createdb --username memscope sdk_backend
+    write_capture_config "$capture_file" contract-source task-source backend
+    start_server sdk_backend
+    PYTHONPATH="$repository/python/sdk/src" run_smoke queries.setup verify-backend
+    stop_server
+
     "${compose[@]}" exec -T postgres createdb --username memscope sdk_setup
     write_capture_config "$capture_file" contract-source task-source execution
     start_server sdk_setup

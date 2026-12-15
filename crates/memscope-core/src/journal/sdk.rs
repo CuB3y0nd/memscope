@@ -1,8 +1,6 @@
 //! Resolve a deployment's SDK token to existing source grants.
 
-use memscope_protocol::{ContentField, ContentRecord, EventBatch, ExecutionCapture};
-use memscope_protocol::{ObservationEvent, OperationInputs, SdkBackend, SdkConnection};
-use memscope_protocol::{SdkExecution, SdkSource};
+use memscope_protocol::{SdkBackend, SdkConnection, SdkExecution, SdkSource};
 use serde::Deserialize;
 
 use super::sources::{CaptureSource, authorize};
@@ -24,8 +22,6 @@ pub struct SdkRegistration {
     /// Credential accepted only by the SDK connection operation.
     pub(super) token: String,
     sources: Sources,
-    #[serde(default)]
-    capture: ExecutionCapture,
 }
 
 impl SdkRegistration {
@@ -36,44 +32,6 @@ impl SdkRegistration {
 
     fn execution(&self) -> bool {
         matches!(self.sources, Sources::Execution | Sources::Both)
-    }
-
-    /// Enforce the approved execution fields on both inline and chunked evidence.
-    pub(super) fn allows_execution(&self, batch: &EventBatch) -> bool {
-        batch.events.iter().all(|event| match &event.payload {
-            ObservationEvent::TaskStarted { input } => self.capture.input || input.text().is_none(),
-            ObservationEvent::TaskResult { output, .. } => self.capture.output || output.is_none(),
-            ObservationEvent::ContextUse {
-                request,
-                response,
-                memories,
-                ..
-            } => {
-                self.capture.request
-                    || (request.text().is_none()
-                        && response.text().is_none()
-                        && memories.is_empty())
-            }
-            ObservationEvent::Operation {
-                inputs: OperationInputs::Tool { arguments, .. },
-                output,
-                ..
-            } => {
-                (self.capture.input || arguments.text().is_none())
-                    && (self.capture.output || output.text().is_none())
-            }
-            _ => true,
-        }) && batch.contents.iter().all(|content| {
-            let field = match content {
-                ContentRecord::Manifest(manifest) => manifest.field,
-                ContentRecord::Chunk(chunk) => chunk.field,
-            };
-            match field {
-                ContentField::TaskOutput | ContentField::ToolOutput => self.capture.output,
-                ContentField::ModelRequest | ContentField::ModelResponse => self.capture.request,
-                _ => false,
-            }
-        })
     }
 }
 
@@ -104,7 +62,7 @@ impl Journal {
         };
         let execution = registration.execution().then(|| SdkExecution {
             source: source_grant(&self.sources.execution),
-            capture: registration.capture,
+            capture: self.sources.execution_capture,
         });
         sqlx::query(
             "UPDATE journal_sources SET connection_confirmed = true

@@ -9,16 +9,27 @@ from memscope.instrumentation.scope import TaskScope
 
 
 @dataclass(frozen=True, slots=True)
+class MemoryCapture:
+    """The registered backend and active collector selected at call entry."""
+
+    source: str
+    collector: Collector
+
+
+@dataclass(frozen=True, slots=True)
 class MemoryCall:
     """Actual native memory operation's context, when available."""
 
     operation_id: str
     session_id: str | None
     run_id: str | None
+    collector: Collector
 
-    def record_gap(self, collector: Collector) -> None:
+    def record_gap(self) -> None:
         """Report missing evidence under this native operation's real scope."""
-        record_gap(collector, session_id=self.session_id, run_id=self.run_id)
+        record_gap(
+            self.collector, session_id=self.session_id, run_id=self.run_id
+        )
 
 
 def active_task(current: ContextVar[TaskScope | None]) -> TaskScope | None:

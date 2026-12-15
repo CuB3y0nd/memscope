@@ -30,6 +30,7 @@ from memscope.instrumentation.instances import (
 from memscope.instrumentation.mem0.extraction import observe_extraction
 from memscope.instrumentation.mem0.operation import (
     MemoryCall,
+    MemoryCapture,
     active_task,
     record_gap,
 )
@@ -60,7 +61,7 @@ def accepts_source(binding: BackendSource) -> bool:
 def instrument(
     store: object,
     marker: Placement,
-    collector: Collector,
+    capture: Callable[[], MemoryCapture | None],
     current: ContextVar[TaskScope | None],
 ) -> bool:
     """Observe a qualified isolated client's provider receipt and recall boundaries."""
@@ -85,7 +86,7 @@ def instrument(
     )
     methods = {
         name: _mutation_call(
-            name, getattr(store, name), calls, current, collector
+            name, getattr(store, name), calls, current, capture
         )
         for name in ("add", "update", "delete")
     }
@@ -94,6 +95,10 @@ def instrument(
     @wraps(search)
     def observed_search(*args: object, **kwargs: object) -> object:
         """Observe the actual returned order and leave the result object intact."""
+        binding = capture()
+        if binding is None:
+            return search(*args, **kwargs)
+        collector = binding.collector
         scope = active_task(current)
 
         def gap() -> None:
@@ -113,17 +118,17 @@ def instrument(
             if not bounded_text(
                 query, MAX_RECALL_QUERY_BYTES
             ) or not _observe_recall(
-                collector, marker.source, query, result, scope
+                collector, binding.source, query, result, scope
             ):
                 gap()
         except Exception:
             gap()
         return result
 
-    observe_receipts(qdrant, marker, collection, collector, calls)
+    observe_receipts(qdrant, marker, collection, calls)
     provider = getattr(getattr(store, "llm", None), "client", None)
     if qualified_sync_client(provider) and placement(provider) is None:
-        observe_extraction(provider, marker, collector, calls)
+        observe_extraction(provider, marker, calls)
     attach(store, marker, {**methods, "search": observed_search})
     return True
 
@@ -133,12 +138,16 @@ def _mutation_call(
     native: Callable[..., object],
     calls: ContextVar[MemoryCall | None],
     current: ContextVar[TaskScope | None],
-    collector: Collector,
+    capture: Callable[[], MemoryCapture | None],
 ) -> Callable[..., object]:
     """Provide actual call scope while forwarding the original invocation once."""
 
     @wraps(native)
     def observe(*args: object, **kwargs: object) -> object:
+        binding = capture()
+        if binding is None:
+            return native(*args, **kwargs)
+        collector = binding.collector
         scope = active_task(current)
         native_session = kwargs.get("run_id")
         session = (
@@ -152,9 +161,10 @@ def _mutation_call(
             str(uuid.uuid4()),
             session,
             scope.run_id if scope is not None else None,
+            collector,
         )
         token = calls.set(call)
-        marker = native_memory_call.set(lambda: call.record_gap(collector))
+        marker = native_memory_call.set(call.record_gap)
         try:
             return native(*args, **kwargs)
         except (Exception, asyncio.CancelledError) as error:

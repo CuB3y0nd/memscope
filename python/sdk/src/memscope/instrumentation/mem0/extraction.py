@@ -7,7 +7,6 @@ from contextvars import ContextVar
 from functools import wraps
 from typing import cast
 
-from memscope.capture.collector import Collector
 from memscope.capture.evidence.types import (
     CapturedText,
     ExtractionInputs,
@@ -83,7 +82,6 @@ def _extraction_inputs(messages: object) -> ExtractionInputs:
 def observe_extraction(
     client: object,
     marker: Placement,
-    collector: Collector,
     calls: ContextVar[MemoryCall | None],
 ) -> None:
     """Observe the pinned Mem0 extraction client's already materialized messages."""
@@ -97,11 +95,11 @@ def observe_extraction(
     ) -> None:
         with suppress(Exception):
             if call.session_id is None:
-                call.record_gap(collector)
+                call.record_gap()
                 return
             message = response_message(response)
             text = message.get("content") if message is not None else None
-            collector.record_extraction(
+            call.collector.record_extraction(
                 operation_id=call.operation_id,
                 session_id=call.session_id,
                 run_id=call.run_id,

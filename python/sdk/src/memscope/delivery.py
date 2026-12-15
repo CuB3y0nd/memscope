@@ -8,7 +8,8 @@ from typing import IO
 
 from memscope.configuration import Connection, Destination
 
-_MAX_CONNECTION_BYTES = 16 * 1024
+# Two maximum length grants can double in size when escaped as JSON.
+_MAX_CONNECTION_BYTES = 20 * 1024
 
 
 class _FixedOrigin(urllib.request.HTTPRedirectHandler):

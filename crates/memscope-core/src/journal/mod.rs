@@ -1,6 +1,7 @@
 //! Journal setup, source grants and admission of observations.
 
 mod capabilities;
+mod capture_policy;
 pub(super) mod coverage;
 mod error;
 pub(super) mod ingest;
