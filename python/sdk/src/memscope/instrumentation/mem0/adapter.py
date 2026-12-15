@@ -58,21 +58,26 @@ def accepts_source(binding: BackendSource) -> bool:
     return binding.adapter == "mem0" and binding.version == _MEM0_VERSION
 
 
+def extraction_client(store: object) -> object:
+    """Return the existing provider owned by a qualified native memory client."""
+    return getattr(getattr(store, "llm", None), "client", None)
+
+
 def instrument(
     store: object,
     marker: Placement,
     capture: Callable[[], MemoryCapture | None],
     current: ContextVar[TaskScope | None],
     models: tuple[object, ...],
-) -> bool:
-    """Observe a qualified isolated client's provider receipt and recall boundaries."""
+) -> Callable[[], None] | None:
+    """Install native observations and return the potential extraction attachment."""
     if not installed("mem0ai", _MEM0_VERSION) or not installed(
         "qdrant-client", _QDRANT_CLIENT_VERSION
     ):
-        return False
+        return None
     vector = getattr(store, "vector_store", None)
     if not concrete(vector, "mem0.vector_stores.qdrant", "Qdrant"):
-        return False
+        return None
     qdrant = getattr(vector, "client", None)
     collection = getattr(vector, "collection_name", None)
     if (
@@ -80,7 +85,7 @@ def instrument(
         or placement(qdrant) is not None
         or not bounded_text(collection, _MAX_COLLECTION_NAME_BYTES)
     ):
-        return False
+        return None
 
     calls: ContextVar[MemoryCall | None] = ContextVar(
         "memscope_memory_operation", default=None
@@ -127,15 +132,17 @@ def instrument(
         return result
 
     observe_receipts(qdrant, marker, collection, calls)
-    provider = getattr(getattr(store, "llm", None), "client", None)
-    if (
-        qualified_sync_client(provider)
-        and not any(provider is model for model in models)
-        and placement(provider) is None
-    ):
-        observe_extraction(provider, marker, calls)
+    provider = extraction_client(store)
+
+    def attach_extraction() -> None:
+        """Attach extraction only if the provider is qualified and unclaimed."""
+        if qualified_sync_client(provider) and placement(provider) is None:
+            observe_extraction(provider, marker, calls)
+
+    if not any(provider is model for model in models):
+        attach_extraction()
     attach(store, marker, {**methods, "search": observed_search})
-    return True
+    return attach_extraction
 
 
 def _mutation_call(

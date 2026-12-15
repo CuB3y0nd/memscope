@@ -21,7 +21,7 @@ sdk = MemScope()
 memory = sdk.instrument(memory)
 ```
 
-Here `memory` is the application's existing supported client. Pass the returned instance to the application that performs the calls. When attaching memory and model clients together, use `memory, model = sdk.instrument(memory, model)`. A qualified memory client binds to the deployment’s one registered backend. Reattachment of the same instance reuses the original attachment.
+Here `memory` is the application's existing supported client. Pass the returned instance to the application that performs the calls. When attaching memory and model clients together, use `memory, model = sdk.instrument(memory, model)`. A qualified memory client binds to the deployment’s one registered backend. Reattachment of the same instance reuses the original attachment. Use distinct clients for memory extraction and application model requests when you need both kinds of evidence. If the backend is outside the grant, a shared client cannot establish whether a request came from the backend or the application.
 
 ## Observe a task
 
