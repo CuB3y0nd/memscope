@@ -73,8 +73,8 @@ def run_arm(
     """Exercise three appends followed by recall and the original task.
 
     Use the same controlled turns and pinned Target in both arms. The relay
-    refuses every delivery attempt for the first write of the middle append
-    in the failure arm. All native calls and other observations proceed.
+    refuses every delivery attempt for the first confirmed write before the
+    final append in the fault arm. Mem0 decides which adds produce writes.
     """
     from benchmark_agent.application import BenchmarkAgent
     from benchmark_agent.memory.store import open_store
@@ -94,18 +94,21 @@ def run_arm(
         ),
     )
     operations: list[str] = []
+    appends: list[object] = []
     rejected: str | None = None
 
     def choose(event: WireObject, attempt: int) -> Fault:
         nonlocal rejected
-        if event["payload"]["kind"] == "operation" and attempt == 1:
+        payload = event["payload"]
+        if payload["kind"] == "operation" and attempt == 1:
             operations.append(event["operation_id"])
         if (
             reject_delivery
             and rejected is None
-            and event["payload"]["kind"] == "mutation"
-            and len(operations) == 2
-            and event["operation_id"] == operations[1]
+            and payload["kind"] == "mutation"
+            and payload["change"] == "write"
+            and len(operations) < len(history.sessions)
+            and event["operation_id"] in operations
         ):
             rejected = event["event_id"]
         return "unavailable" if event["event_id"] == rejected else "forward"
@@ -130,7 +133,7 @@ def run_arm(
                 historical_dates=True,
             )
             for index, session in enumerate(history.sessions):
-                runtime.run(
+                returned = runtime.run(
                     target.handle(
                         IngestRequest(
                             f"append-{index}",
@@ -146,6 +149,7 @@ def run_arm(
                         )
                     )
                 )
+                appends.append(returned["added"])
             question: dict[str, object] = {
                 "request_id": "question",
                 "operation": "task",
@@ -176,9 +180,6 @@ def run_arm(
     backend = completion[SOURCE_ID]
     execution = completion[EXECUTION_SOURCE]
     assert backend is not None and execution is not None
-    assert (backend.delivery == "drained") == (not reject_delivery)
-    assert execution.delivery == "drained"
-    assert len(operations) == len(set(operations)) == 3
     by_kind: dict[str, list[WireObject]] = {}
     reports: list[WireObject] = []
     failed = None
@@ -201,6 +202,16 @@ def run_arm(
         else:
             assert first.receipts
     writes = by_kind["mutation"]
+    assert (rejected is not None) == reject_delivery, (
+        f"Expected one confirmed write before the final add for fault "
+        f"injection. Native writes per add: {appends!r}. Observed "
+        f"{len(operations)} extractions and {len(writes)} writes."
+    )
+    assert backend.delivery == ("incomplete" if reject_delivery else "drained")
+    assert backend.known_lost == backend.unsettled == 0
+    assert backend.unconfirmed == int(reject_delivery)
+    assert execution.delivery == "drained"
+    assert len(operations) == len(set(operations)) == len(history.sessions)
     assert all(
         event["session_id"] == session_id
         for event in by_kind["operation"] + writes
@@ -302,7 +313,15 @@ def verify() -> None:
     differences = [field for field in control if control[field] != trial[field]]
     assert not differences, f"Native or task evidence differed: {differences}"
     print("Passed continued Mem0 delivery check.")
-    print(json.dumps({"appends": 3, "missing_observations": 1, **trial}))
+    print(
+        json.dumps(
+            {
+                "appends": len(history.sessions),
+                "missing_observations": 1,
+                **trial,
+            }
+        )
+    )
 
 
 if __name__ == "__main__":

@@ -53,7 +53,7 @@ Run the controlled continued-session check from the repository root with the pin
 ./scripts/check journal --continued-delivery
 ```
 
-The check sends three successive adds in one native session. A loopback relay refuses all attempts to deliver one confirmed write from the second add. Compare the normal and failure runs. Check that the Journal records a gap scoped to the affected session, later extraction remains readable, and the original task completes. The paired control tests delivery behavior separately from benchmark evaluation. [Set up llama.cpp](../examples/benchmark-agent/README.md#before-you-begin) · [Journal contract](journal-contract.md#observation-fields)
+The check sends three successive adds in one native session. A loopback relay refuses all attempts to deliver the first confirmed write before the final add. Each add follows Mem0's native extraction behavior, which may produce no writes. Compare the normal and failure runs. Check that the Journal records a gap scoped to the affected session, later extraction remains readable, and the original task completes. The paired control tests delivery behavior separately from benchmark evaluation. [Set up llama.cpp](../examples/benchmark-agent/README.md#before-you-begin) · [Journal contract](journal-contract.md#observation-fields)
 
 The replay records confirmed writes and actual recalls through its Backend Adapter source. A separate Execution Hook source records model context and the task result. The Inspector shows available model request evidence from the Journal. The single-record deletion observer uses the existing Qdrant completion receipt. If SQLite history fails afterward, the confirmed vector deletion remains usable evidence and the original exception reaches the caller.
 
