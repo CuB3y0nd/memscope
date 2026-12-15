@@ -1,43 +1,21 @@
-"""Request an independent candidate from an explicit Codex subscription run."""
+"""Review a single frozen predicate using the approved Terra profile."""
 
-import json
-import os
-import subprocess
 from dataclasses import dataclass
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Literal
 
 from benchmarks.evaluators.semantic.prompt import SCHEMA, SYSTEM, predicate_text
+from benchmarks.evaluators.semantic.subscription import (
+    MAX_INPUT_BYTES as MAX_INPUT_BYTES,
+)
+from benchmarks.evaluators.semantic.subscription import run_turn
 from benchmarks.evaluators.semantic.terra import MODEL
-from benchmarks.inputs.json_fields import integer, items, record, text
+from benchmarks.inputs.json_fields import items, record, text
 
-_MAX_EVENT_BYTES = 512 * 1024
-MAX_INPUT_BYTES = 128 * 1024
-_TURN_SECONDS = 90
 _SCHEMA = {
     **SCHEMA,
     "properties": {**record(SCHEMA["properties"]), "basis": {"type": "string"}},
     "required": [*items(SCHEMA["required"]), "basis"],
 }
-_PROVIDER_ENVIRONMENT = (
-    "PATH",
-    "HOME",
-    "XDG_CONFIG_HOME",
-    "XDG_DATA_HOME",
-    "XDG_RUNTIME_DIR",
-    "DBUS_SESSION_BUS_ADDRESS",
-    "LANG",
-    "LC_ALL",
-    "HTTPS_PROXY",
-    "HTTP_PROXY",
-    "ALL_PROXY",
-    "NO_PROXY",
-    "https_proxy",
-    "http_proxy",
-    "all_proxy",
-    "no_proxy",
-)
 
 
 @dataclass(frozen=True)
@@ -49,119 +27,19 @@ class CodexSubscriptionReview:
     def decide(self, predicate: object) -> tuple[object, dict[str, object]]:
         """Send only the predicate, check the output boundary and retain usage."""
         evidence, _ = predicate_text(predicate, max_bytes=MAX_INPUT_BYTES)
-        environment = {
-            key: os.environ[key]
-            for key in _PROVIDER_ENVIRONMENT
-            if key in os.environ
-        }
-        with TemporaryDirectory(prefix="memscope-semantic-") as directory:
-            work = Path(directory)
-            schema = work / "decision.json"
-            schema.write_text(json.dumps(_SCHEMA), encoding="utf-8")
-            instructions = work / "instructions.txt"
-            instructions.write_text(
-                SYSTEM
-                + " Include a one- or two-sentence basis. For the least-supported "
-                "assertion, identify the subject it attaches to in the written "
-                "claim and the subject it attaches to in the source. A condition "
-                "about a different person or entity cannot support that written "
-                "assertion. Check the full claim, then use the supplied output schema.",
-                encoding="utf-8",
-            )
-            events = work / "events.jsonl"
-            with events.open("wb") as output:
-                call = subprocess.run(
-                    [
-                        "codex",
-                        "--ask-for-approval",
-                        "never",
-                        "exec",
-                        "--ignore-user-config",
-                        "--sandbox",
-                        "read-only",
-                        "--skip-git-repo-check",
-                        "--ephemeral",
-                        "--disable",
-                        "shell_tool",
-                        "--disable",
-                        "shell_snapshot",
-                        "--disable",
-                        "hooks",
-                        "--disable",
-                        "tool_suggest",
-                        "-c",
-                        'web_search="disabled"',
-                        "-c",
-                        "project_doc_max_bytes=0",
-                        "-c",
-                        "skills.include_instructions=false",
-                        "-c",
-                        f"model_instructions_file={json.dumps(str(instructions))}",
-                        "-c",
-                        f'model_reasoning_effort="{self.reasoning}"',
-                        "--model",
-                        MODEL,
-                        "--output-schema",
-                        str(schema),
-                        "--json",
-                        "-",
-                    ],
-                    cwd=work,
-                    env=environment,
-                    input=(
-                        "Evaluate the following entailment data.\n" + evidence
-                    ).encode(),
-                    stdout=output,
-                    stderr=subprocess.DEVNULL,
-                    check=False,
-                    timeout=_TURN_SECONDS,
-                )
-            if call.returncode:
-                raise ValueError("The dedicated Codex Terra turn failed")
-            with events.open("rb") as data:
-                captured = data.read(_MAX_EVENT_BYTES + 1)
-            if len(captured) > _MAX_EVENT_BYTES:
-                raise ValueError(
-                    "Codex evaluation events exceed the capture limit"
-                )
-        answer, usage = _decision(captured)
-        return answer, {**usage, "reasoning": self.reasoning}
-
-
-def _decision(events: bytes) -> tuple[object, dict[str, object]]:
-    """Accept one completed agent response from a turn with no tool calls."""
-    message = None
-    usage = None
-    for line in events.splitlines():
-        event = record(json.loads(line))
-        kind = event["type"]
-        if kind in ("error", "turn.failed"):
-            raise ValueError("The Codex attempt did not complete cleanly")
-        if kind in ("item.started", "item.updated", "item.completed"):
-            item = record(event["item"])
-            if item["type"] not in ("reasoning", "agent_message"):
-                raise ValueError(
-                    f"Unexpected semantic turn item type: {item['type']}"
-                )
-            if kind == "item.completed" and item["type"] == "agent_message":
-                if message is not None or not isinstance(item["text"], str):
-                    raise ValueError("Expected one structured Codex response")
-                message = json.loads(item["text"])
-        elif kind == "turn.completed":
-            if usage is not None:
-                raise ValueError("Expected one completed semantic turn")
-            usage = record(event["usage"])
-    if message is None or usage is None:
-        raise ValueError("Codex response or token accounting is unavailable")
-    decision = record(message)
-    basis = text(decision.pop("basis"))
-    if not basis.strip() or len(basis.encode()) > 2048:
-        raise ValueError("Codex did not supply a bounded basis")
-    return decision, {
-        "method": "codex_subscription",
-        "requested_model": MODEL,
-        "input_tokens": integer(usage["input_tokens"]),
-        "cached_input_tokens": integer(usage["cached_input_tokens"]),
-        "output_tokens": integer(usage["output_tokens"]),
-        "basis": basis,
-    }
+        decision, usage = run_turn(
+            MODEL,
+            self.reasoning,
+            SYSTEM
+            + " Include a one- or two-sentence basis. For the least-supported "
+            "assertion, identify the subject it attaches to in the written "
+            "claim and the subject it attaches to in the source. A condition "
+            "about a different person or entity cannot support that written "
+            "assertion. Check the full claim, then use the supplied output schema.",
+            "Evaluate the following entailment data.\n" + evidence,
+            _SCHEMA,
+        )
+        basis = text(decision.pop("basis"))
+        if not basis.strip() or len(basis.encode()) > 2048:
+            raise ValueError("Codex did not supply a bounded basis")
+        return decision, {**usage, "basis": basis}
