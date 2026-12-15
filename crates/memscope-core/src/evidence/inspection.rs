@@ -130,7 +130,7 @@ pub struct TerminalEvidence {
     pub contents: Vec<ContentSummary>,
 }
 
-/// Bounded matching references from the same literal search used by Workspace.
+/// Bounded matching references from the same literal search used by Workbench.
 #[derive(Serialize)]
 pub struct EvidenceMatches {
     /// Matching records in Journal receipt order without their bodies.

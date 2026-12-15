@@ -10,49 +10,26 @@ import {
 } from "@tanstack/react-router";
 import { z } from "zod";
 import { ruleReference } from "../journal/evidence/check";
-import { opaqueReference } from "../journal/evidence/references";
-import { findingSelection } from "../journal/evidence/finding";
-import { journalPosition } from "../journal/evidence/schema";
-import { Workspace } from "../workspace/workspace";
+import { readWorkbenchSearch } from "../workbench/location";
+import { Workbench } from "../workbench/workbench";
 import { WorkbenchSession } from "./session";
-
-const workspaceSearch = z.object({
-  view: z
-    .enum(["overview", "evidence", "verification"])
-    .catch("overview")
-    .optional(),
-  kind: z.enum(["event", "memory", "run", "check"]).optional(),
-  source: opaqueReference.optional(),
-  finding: findingSelection.optional().catch(undefined),
-  id: opaqueReference.optional(),
-  // An event reached from a check carries the saved position for its run link.
-  // Preserve an invalid link separately from an omitted, live position.
-  through: journalPosition.nullable().optional().catch(null),
-});
 
 const rootRoute = createRootRoute({
   component: App,
-  notFoundComponent: () => <Navigate to="/workspace" replace />,
+  notFoundComponent: () => <Navigate to="/workbench" replace />,
 });
 
 const initialRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  component: () => <Navigate to="/workspace" replace />,
+  component: () => <Navigate to="/workbench" replace />,
 });
 
-const workspaceRoute = createRoute({
+const workbenchRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/workspace",
-  validateSearch: (search: Record<string, unknown>) => {
-    const result = workspaceSearch.safeParse(
-      search["kind"] === "run" || search["kind"] === "event"
-        ? search
-        : { ...search, through: undefined },
-    );
-    return result.success ? result.data : {};
-  },
-  component: Workspace,
+  path: "/workbench",
+  validateSearch: readWorkbenchSearch,
+  component: Workbench,
 });
 
 const setupRoute = createRoute({
@@ -98,7 +75,7 @@ const ruleEditorRoute = createRoute({
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
     initialRoute,
-    workspaceRoute,
+    workbenchRoute,
     rulesRoute,
     ruleEditorRoute,
     setupRoute,

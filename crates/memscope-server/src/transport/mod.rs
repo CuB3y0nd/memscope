@@ -30,8 +30,7 @@ pub(super) fn router(
     let watched = journal.clone();
     let app = Router::new()
         .nest("/v1", http)
-        .route_service("/workspace", index.clone())
-        .route_service("/workspace/{*selection}", index.clone())
+        .route_service("/workbench", index.clone())
         .route_service("/rules", index.clone())
         .route_service("/rules/edit", index.clone())
         .route_service("/setup", index.clone())

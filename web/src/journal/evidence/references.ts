@@ -12,7 +12,7 @@ export const opaqueReference = z
     return true;
   });
 
-/** One authorized object that the Workspace Inspector can select. */
+/** One authorized object that the Workbench Inspector can select. */
 export type EvidenceReference =
   | { kind: "memory"; id: string }
   | { kind: "check"; id: string }

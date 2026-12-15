@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { FolderOpen, Layers3, Settings, ShieldCheck } from "lucide-react";
+import { Home, Layers3, Settings, ShieldCheck } from "lucide-react";
 
 /** Workbench destinations available in every signed-in view. */
 export function WorkbenchNavigation() {
@@ -10,8 +10,8 @@ export function WorkbenchNavigation() {
         MemScope
       </span>
       <nav aria-label="Workbench" className="product-nav">
-        <Link to="/workspace" search={{}}>
-          <FolderOpen size={16} aria-hidden="true" /> Workspace
+        <Link to="/workbench" search={{}}>
+          <Home size={16} aria-hidden="true" /> Overview
         </Link>
         <Link to="/rules" search={{}}>
           <ShieldCheck size={16} aria-hidden="true" /> Rules

@@ -37,7 +37,7 @@ test("denies bad access, retains an HttpOnly session after reload, and signs out
   ).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(
-    page.getByRole("heading", { name: "Open the Workspace" }),
+    page.getByRole("heading", { name: "Open the Workbench" }),
   ).toBeVisible();
   await expect(inspector(page)).toHaveCount(0);
   expect(new URL(page.url()).searchParams.has("id")).toBe(false);

@@ -187,7 +187,7 @@ function RunCheckSheet({
             {events.isSuccess && observations.length === 0 && (
               <p className="text-muted">
                 No recent recordings match this rule. Open the recording you
-                want to check from Workspace.
+                want to check from the Workbench.
               </p>
             )}
             <ul className="reference-list">

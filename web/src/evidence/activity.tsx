@@ -25,11 +25,7 @@ export function Activity({
   });
   return (
     <section className="surface activity-panel" aria-label="Recorded activity">
-      <div className="section-head">
-        <div>
-          <h2>Recorded activity</h2>
-          <p>Recent tasks and memory operations</p>
-        </div>
+      <div className="section-head justify-end">
         <button
           className="button quiet"
           onClick={() => {
@@ -45,9 +41,7 @@ export function Activity({
       {page.isSuccess && (
         <>
           {page.data.events.length === 0 && (
-            <Unknown>
-              The Journal has no recorded activity in this view.
-            </Unknown>
+            <Unknown>No observations recorded yet.</Unknown>
           )}
           {page.data.events.length > 0 && (
             <div className="table-scroll">

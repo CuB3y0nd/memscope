@@ -18,7 +18,7 @@ import {
   url,
 } from "./workbench";
 
-test("starts a tab without the previous evidence selection and preserves direct links", async ({
+test("clears the Inspector between views and preserves direct evidence links", async ({
   page,
 }) => {
   const run = runFixture.parse(runObservations.events[0]);
@@ -31,16 +31,14 @@ test("starts a tab without the previous evidence selection and preserves direct 
     detail.getByRole("button", { name: "Return to latest" }),
   ).toBeVisible();
 
-  await page.getByRole("tab", { name: "Verification" }).click();
+  const home = page.getByRole("link", { name: "Overview", exact: true });
+  await home.click();
   await expect(detail).toHaveCount(0);
-  expect([...new URL(page.url()).searchParams.entries()]).toEqual([
-    ["view", "verification"],
-  ]);
+  expect(new URL(page.url()).search).toBe("");
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Repair verification" }),
+    page.getByRole("heading", { name: "Overview", level: 1 }),
   ).toBeVisible();
-  await expect(page.getByText(/Choose a Finding to see/)).toBeVisible();
   await expect(detail).toHaveCount(0);
 
   await page.goBack();
@@ -53,7 +51,7 @@ test("starts a tab without the previous evidence selection and preserves direct 
     detail.getByRole("heading", { name: "Observed version" }),
   ).toBeVisible();
   const selected = new URL(page.url());
-  selected.searchParams.set("view", "overview");
+  selected.searchParams.delete("view");
   const memoryReads: string[] = [];
   const memoryId = selected.searchParams.get("id");
   if (!memoryId) throw new Error("The submitted version link lacks an ID");
@@ -63,11 +61,9 @@ test("starts a tab without the previous evidence selection and preserves direct 
       memoryReads.push(request.url());
   });
 
-  await page.getByRole("tab", { name: "Overview" }).click();
+  await home.click();
   await expect(detail).toHaveCount(0);
-  expect([...new URL(page.url()).searchParams.entries()]).toEqual([
-    ["view", "overview"],
-  ]);
+  expect(new URL(page.url()).search).toBe("");
   await page.reload();
   await expect(
     page.getByRole("heading", { name: "Findings", exact: true }),
@@ -81,10 +77,9 @@ test("starts a tab without the previous evidence selection and preserves direct 
   ).toBeVisible();
   expect(memoryReads).toHaveLength(1);
   await page.getByRole("link", { name: "Browse activity" }).click();
-  await expect(page.getByRole("tab", { name: "Evidence" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  await expect(
+    page.getByRole("heading", { name: "Recorded activity" }),
+  ).toBeVisible();
   await expect(detail).toHaveCount(0);
   expect(memoryReads).toHaveLength(1);
 });
@@ -176,7 +171,9 @@ test("opens retained versions after deletion and keeps the current state uncerta
   ).toBeVisible();
   await detail.getByRole("button", { name: "Close Inspector" }).click();
   await expect(detail).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Workspace" })).toBeFocused();
+  await expect(
+    page.getByRole("heading", { name: "Recorded activity" }),
+  ).toBeFocused();
 });
 
 test("traces ordered duplicate recall and submitted context to the exact version", async ({

@@ -11,16 +11,34 @@ import {
   url,
 } from "./workbench";
 
-test("finds literal text without putting it in a URL and shows live setup state", async ({
+test("browses activity and literal memory search from the Overview", async ({
   page,
 }) => {
   await page.goto(credentials().baseUrl);
   await signIn(page);
   const nav = page.getByRole("navigation", { name: "Workbench" });
-  await expect(nav.getByRole("link", { name: "Workspace" })).toHaveAttribute(
-    "aria-current",
-    "page",
+  const overview = nav.getByRole("link", { name: "Overview" });
+  await expect(overview).toHaveAttribute("aria-current", "page");
+  const title = page.getByRole("heading", { level: 1 });
+  const findings = page.getByRole("region", { name: "Findings" });
+  await expect(title).toHaveText("Overview");
+  await expect(findings).toBeVisible();
+  const homeHeading = await title.boundingBox();
+
+  await page.getByRole("link", { name: "Browse activity" }).click();
+  await expect(title).toHaveText("Recorded activity");
+  await expect(
+    page.getByRole("region", { name: "Recorded activity" }),
+  ).toBeVisible();
+  expect((await title.boundingBox())?.x).toBe(homeHeading?.x);
+  await expect(findings).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Memory search" })).toHaveCount(
+    0,
   );
+  await expect(page.getByRole("tablist")).toHaveCount(0);
+
+  await overview.click();
+  await expect(title).toHaveText("Overview");
   const openSearch = page.getByRole("button", { name: "Search memory" });
   await openSearch.click();
   await expect(
@@ -165,25 +183,18 @@ test("shows only authorized rules and clears stale status on denial", async ({
   await expect(rules.getByRole("region", { name: "Binding" })).toHaveCount(0);
 });
 
-test("shows one Inspector at desktop and narrow widths and supports keyboard tabs", async ({
-  page,
-}) => {
+test("shows one Inspector at desktop and narrow widths", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const first = eventFixture.parse(observations.events[0]);
   await page.goto(url("event", first.event_id, source));
   await signIn(page);
   const detail = inspector(page);
+  await expect(
+    detail.getByRole("heading", { name: "Memory write" }),
+  ).toBeVisible();
   await expect(detail).toHaveCount(1);
-  const evidenceTab = page.getByRole("tab", { name: "Evidence" });
-  await evidenceTab.focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("tab", { name: "Verification" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  await expect(detail).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 760 });
-  await page.goBack();
+  await page.reload();
   await expect(
     detail.getByRole("heading", { name: "Memory write" }),
   ).toBeVisible();

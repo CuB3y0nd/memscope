@@ -1,4 +1,4 @@
-//! Authenticated invalidation signals for connected Workspaces.
+//! Authenticated invalidation signals for connected Workbench clients.
 
 use std::convert::Infallible;
 use std::sync::Arc;
