@@ -36,7 +36,7 @@ export function SetupSnippet({
 
   return (
     <div className="setup-snippet" data-single-line={!source.includes("\n")}>
-      <pre className="mono">
+      <pre>
         <code>{highlighted}</code>
       </pre>
       <button

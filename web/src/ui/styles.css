@@ -491,11 +491,11 @@
   }
 
   .setup-snippet {
-    @apply grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded border border-rule bg-canvas px-3 py-2;
+    @apply grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded border border-rule bg-[#f7f9fa] px-3 py-2;
   }
 
   .setup-snippet pre {
-    @apply m-0 min-w-0 overflow-x-auto py-1;
+    @apply m-0 min-w-0 overflow-x-auto py-1 font-mono text-[12px] leading-5;
   }
 
   .setup-snippet[data-single-line="true"] {
@@ -503,7 +503,7 @@
   }
 
   .setup-snippet .token.keyword {
-    @apply font-semibold text-accent;
+    @apply font-medium text-[#754184];
   }
 
   .setup-snippet .token:is(.function, .decorator, .class-name) {
@@ -511,7 +511,7 @@
   }
 
   .setup-snippet .token:is(.parameter, .builtin, .string) {
-    @apply text-warn;
+    @apply text-[#245a91];
   }
 
   .rules-layout {
