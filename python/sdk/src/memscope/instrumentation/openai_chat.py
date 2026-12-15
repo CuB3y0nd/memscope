@@ -49,7 +49,7 @@ _MESSAGE_FIELDS = frozenset({"role", "content", "tool_calls", "tool_call_id"})
 
 type _Sender = Callable[..., object]
 type _Body = dict[str, object]
-type _Receipt = Callable[[_Body | None, object, OperationStatus], None]
+type _Receipt = Callable[[SubmittedChat | None, object, OperationStatus], None]
 
 
 class _Completions(Protocol):
@@ -75,6 +75,14 @@ class _Client(Protocol):
 
     chat: _Chat
     _client: _Transport
+
+
+@dataclass(frozen=True, slots=True)
+class SubmittedChat:
+    """Materialized provider request retained only after a transport response."""
+
+    body: _Body
+    text: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,7 +112,7 @@ class _Call:
     """Keep bounded bytes from one already built native completion request."""
 
     observation: ChatObservation
-    body: _Body | None = None
+    request: SubmittedChat | None = None
     ambiguous: bool = False
     confirmed: bool = False
 
@@ -118,26 +126,35 @@ class _Call:
         if not isinstance(content, bytes) or len(content) > _MAX_REQUEST_BYTES:
             self.ambiguous = True
             return
-        value = json.loads(content)
+        raw = content.decode("utf-8")
+        value = json.loads(raw, object_pairs_hook=_unique_fields)
         if (
             type(value) is not dict
             or value.get("stream", False) is not False
-            or (self.body is not None and value != self.body)
+            or (self.request is not None and raw != self.request.text)
         ):
             self.ambiguous = True
             return
-        if self.body is None and self.observation.requested is not None:
+        if self.request is None and self.observation.requested is not None:
             self.observation.requested(value)
-        self.body = value
+        self.request = SubmittedChat(value, raw)
 
     def finish(self, response: object, status: OperationStatus) -> None:
         """Coalesce identical native retry bodies into one operation receipt."""
         with suppress(Exception):
             self.observation.finish(
-                self.body if self.confirmed and not self.ambiguous else None,
+                self.request if self.confirmed and not self.ambiguous else None,
                 response,
                 status,
             )
+
+
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Reject ambiguous JSON keys before deriving evidence from the request."""
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Ambiguous provider request")
+    return fields
 
 
 def _call(
@@ -327,18 +344,21 @@ def instrument(
 
         def observe(body: _Body) -> None:
             nonlocal memories, complete, permitted
-            permitted = _permitted(body)
+            permitted = permitted_text_request(body)
             if permitted and hint is not None:
                 memories, complete = scope._submitted_memories(
                     hint, arguments.get("messages"), body.get("messages")
                 )
 
         def record(
-            body: _Body | None, result: object, status: OperationStatus
+            request: SubmittedChat | None,
+            result: object,
+            status: OperationStatus,
         ) -> None:
-            if body is None:
+            if request is None:
                 scope._gap()
                 return
+            body = request.body
             scope._record_context(
                 body.get("model"),
                 body if permitted else None,
@@ -352,7 +372,7 @@ def instrument(
     return observe_chat(client, marker, capture)
 
 
-def _permitted(body: _Body) -> bool:
+def permitted_text_request(body: _Body) -> bool:
     """Retain only known text and function-call request shapes."""
     messages = body.get("messages")
     return (

@@ -55,6 +55,31 @@ def read_rows(source: BinaryIO, history_ids: set[str]) -> dict[str, SourceRow]:
     return rows
 
 
+def load_history(
+    dataset: DatasetRef,
+    history_id: str,
+    row: SourceRow,
+    count: int | None = None,
+) -> History:
+    """Normalize the original history in publisher order.
+
+    A task loader separately establishes its temporal cutoff. An
+    ingestion-only workload preserves the published order and does not
+    infer a different order from overlapping timestamps.
+    """
+    sessions = items(row["sessions"])
+    if not sessions or (count is not None and not 1 <= count <= len(sessions)):
+        raise ValueError("HaluMem history has no sessions at this cutoff")
+    return History(
+        dataset,
+        history_id,
+        tuple(
+            _load_session(history_id, index, record(session))
+            for index, session in enumerate(sessions[:count])
+        ),
+    )
+
+
 def load_case(
     dataset: DatasetRef,
     row: SourceRow,
@@ -92,10 +117,8 @@ def load_case(
         raise ValueError("HaluMem question contains no text")
 
     prefix = list(map(record, sessions[:session_count]))
-    normalized = tuple(
-        _load_session(history_id, index, session)
-        for index, session in enumerate(prefix)
-    )
+    history = load_history(dataset, history_id, row, session_count)
+    normalized = history.sessions
     for left, right in zip(normalized, normalized[1:], strict=False):
         left_end = _published_time(text(left.original_end_time))
         right_start = _published_time(text(right.original_time))
@@ -112,7 +135,6 @@ def load_case(
                 "HaluMem question cutoff overlaps the next session"
             )
 
-    history = History(dataset, history_id, normalized)
     task = TaskInput(
         f"{history_id}#{session_index}#{question_index}",
         history_id,

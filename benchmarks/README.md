@@ -44,11 +44,33 @@ uv run --no-project --no-env-file python -m benchmarks.preparation.integrity_coh
   benchmarks/results/integrity-cohort.json --batch-size 2
 ```
 
-The plan includes every original history, with all of its sessions, in file
-order. The plan reads the verified source and records history identifiers
-and session counts. It runs no Target or evaluator. A write linked to its
-extraction still needs complete, applicable input evidence before it can
-be evaluated for source integrity.
+The plan includes every original history and session in publisher order.
+Add `--prepare-dir benchmarks/results/integrity-workloads` to write
+ingestion-only workloads. Each input retains the published messages, roles
+and dates. The plan pins the prepared content and stores original locators
+on the owner side.
+
+Start the pinned llama.cpp profile, then run the scan with a fresh output
+directory. Use `--batch` for a bounded pilot with the same workload.
+
+```sh
+uv run --no-project --no-env-file python -m benchmarks.integrity_scan \
+  benchmarks/results/integrity-cohort.json \
+  benchmarks/results/integrity-workloads \
+  benchmarks/results/integrity-replay \
+  --seconds-per-history 3600
+```
+
+Each completed history has its own native store, Journal export, and ordered
+check records. A failed replay retains its partial evidence and stops the scan.
+Add `--approve-codex-egress` to send each complete public predicate for a
+separate GPT-6.1 Terra Medium candidate evaluation using the local signed-in
+Codex account. Review the returned basis against the original Journal
+evidence before recording a verified violation. The candidate files keep
+provider usage and stay in the ignored results directory.
+
+Use `python -m benchmarks.evaluators.integrity_report PLAN REPLAY_DIRECTORY` to
+read the aggregate coverage and check counts during or after the scan.
 
 ## Prepare a split or run a task
 

@@ -1,6 +1,6 @@
 """Typed text, operation, recall, and write evidence from existing boundaries."""
 
-from typing import Literal, Required, TypedDict
+from typing import Literal, NotRequired, Required, TypedDict
 
 
 class TextFragment(TypedDict):
@@ -30,17 +30,19 @@ type OperationStatus = Literal["returned", "failed", "cancelled"]
 
 
 class ExtractionInputs(TypedDict):
-    """Three input roles at one native extraction boundary.
+    """Input evidence from one native extraction boundary.
 
     Attributes:
         new_messages: Newly submitted material in the extraction input.
         recent_messages: Earlier conversation included by the backend.
         existing_memories: Native memory included as extraction context.
+        request: Actual submitted request when the adapter captures it.
     """
 
     new_messages: CapturedText
     recent_messages: CapturedText
     existing_memories: CapturedText
+    request: NotRequired[CapturedText]
 
 
 def capture_text(value: str | None, *, truncated: bool = False) -> CapturedText:

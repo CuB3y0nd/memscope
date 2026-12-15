@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.inputs.prepared import read_workload
+from benchmarks.application import requests
+from benchmarks.inputs.prepared import read_prepared, read_workload
 from benchmarks.inputs.schema import source_datetime
 from benchmarks.preparation.integrity_cohort import plan
 from benchmarks.preparation.manifest import Manifest, load_manifest
@@ -130,6 +131,18 @@ def test_integrity_plan_keeps_every_history_and_session(tmp_path: Path) -> None:
         [{"history_id": HISTORY, "session_count": 2}],
         [{"history_id": "another", "session_count": 1}],
     ]
+    workloads = tmp_path / "workloads"
+    workloads.mkdir()
+    plan(manifest, tmp_path / FILENAME, batch_size=1, destination=workloads)
+    (first,) = sorted((workloads / "batch-001").glob("*/input.json"))
+    history, task = read_prepared(first)
+    assert task is None
+    assert len(history.sessions) == 2
+    assert [frame["operation"] for frame in requests(first)] == [
+        "ingest",
+        "ingest",
+    ]
+    assert "private answer" not in first.read_text(encoding="utf-8")
 
 
 def test_mount_preserves_the_whole_prefix_and_excludes_source_labels(

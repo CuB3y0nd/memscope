@@ -492,12 +492,14 @@ def test_interrupted_launcher_waits_for_cleanup(
     command = [
         sys.executable,
         "-c",
-        "import sys; from benchmarks.run import _run_launcher; "
-        "raise SystemExit(_run_launcher(sys.argv[1:]))",
+        "import sys; from benchmarks.run import run_launcher; "
+        "raise SystemExit(run_launcher(sys.argv[1:]))",
         str(demo),
         str(workload),
         str(provenance),
         "5",
+        "",
+        str(tmp_path / "cancelled-journal.json"),
     ]
     with subprocess.Popen(
         command,
@@ -522,4 +524,5 @@ def test_interrupted_launcher_waits_for_cleanup(
     assert launcher.returncode == 128 + signum, stderr
     assert "Traceback" not in stderr
     assert (tmp_path / "cleaned-up").exists()
+    assert (tmp_path / "cancelled-journal.json").read_text() == "saved Journal"
     assert not list((tmp_path / "scratch").iterdir())

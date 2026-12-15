@@ -67,6 +67,9 @@ pub struct ExtractionInputs {
     pub recent_messages: CapturedText,
     /// Previously stored memories included by the backend in the request.
     pub existing_memories: CapturedText,
+    /// Complete submitted model request when the adapter can capture it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request: Option<CapturedText>,
 }
 
 /// Native action attempted by the backend. The action alone proves no commit.

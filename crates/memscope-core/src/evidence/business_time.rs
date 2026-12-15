@@ -68,7 +68,7 @@ fn components(time: &BusinessTime) -> [(Option<&str>, Option<&str>); 3] {
 }
 
 /// Require a real calendar date in `YYYY-MM-DD` form.
-fn valid_date(value: &str) -> bool {
+pub(crate) fn valid_date(value: &str) -> bool {
     value.len() == 10
         && !value.starts_with("0000")
         && value.bytes().enumerate().all(|(index, byte)| match index {

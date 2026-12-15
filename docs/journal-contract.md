@@ -284,6 +284,12 @@ For a historical task inspection, pass `through` in the run reference, for examp
 
 To investigate a persisted memory, open its `captured_by` event and inspect the related extraction. A qualified native write can carry `extraction_event_id`, the direct extraction associated with that committed result. The Journal resolves the explicit reference at the read boundary within the same source, producer epoch, operation, session and run. The producer sequence must place the extraction before the write, even if the write arrived first. When only the enclosing operation is known, the related extraction establishes operation membership. A source-integrity check additionally requires complete and applicable premises for the typed claim.
 
+The extraction can own a `model_request` attachment under `inputs.request`
+for the provider request as submitted. It uses the same chunk manifest and
+event authorization as existing recorded content. The resolver uses only
+complete, still-available content at the selected check basis. Field
+summaries provide the inspection view of individual fragments.
+
 To expand one field through its owning event, provide a section of kind `event_content` with `field`, zero-based `index` and `maximum_bytes`. An oversized chunk returns `content_budget_exceeded`. To read the start of a version's frozen text, use `memory_text` with `maximum_bytes`. It returns a UTF-8 bounded excerpt and a truncation flag. Select from 1 to 8192 bytes. Inspecting metadata and searching omit bodies. An invalid combination of reference and section returns `invalid_evidence_request`. An unknown or inexact reference returns `not_found`. [MCP transport](../crates/memscope-server/src/transport/mcp.rs) · [HTTP and MCP verification](../tests/integration/journal/cases/queries/mcp.py)
 
 An extraction's content summaries cover inline and attached fields. Read a captured inline field at index `0` through the same event and field authorization as an attached chunk. Use the summary to distinguish available bytes from a captured prefix. A captured empty field is readable as an empty string. A field without recorded content has no readable slot.

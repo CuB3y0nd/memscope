@@ -19,6 +19,7 @@ const operation = z.object({
     new_messages: capturedText,
     recent_messages: capturedText,
     existing_memories: capturedText,
+    request: capturedText.optional(),
   }),
   output: capturedText,
 });

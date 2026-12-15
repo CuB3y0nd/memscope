@@ -187,6 +187,7 @@ fn extraction_fields(
                 ContentField::ExtractionExistingMemories,
                 Some(&inputs.existing_memories),
             ),
+            (ContentField::ModelRequest, inputs.request.as_ref()),
             (
                 ContentField::ExtractionResponse,
                 matches!(status, OperationStatus::Returned).then_some(output),
@@ -530,9 +531,13 @@ impl Journal {
             }
         };
         sqlx::query_scalar::<_, Option<String>>(
-            "SELECT observation #>> ARRAY['payload', $3, 'text']
+            "SELECT CASE WHEN observation #>> '{payload,kind}' = 'context_use'
+                         THEN observation #>> ARRAY['payload', $3, 'text']
+                         ELSE observation #>> '{payload,inputs,request,text}' END
              FROM journal_events WHERE source_id = $1 AND event_id = $2
-               AND observation #>> '{payload,kind}' = 'context_use'",
+               AND (observation #>> '{payload,kind}' = 'context_use'
+                    OR ($3 = 'request' AND observation #>> '{payload,kind}' = 'operation'
+                        AND observation #>> '{payload,name}' = 'extract'))",
         )
         .bind(source)
         .bind(event)

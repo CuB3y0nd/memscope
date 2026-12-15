@@ -13,6 +13,7 @@ reference=${7:-}
 check_output=${8:-}
 review_output=${9:-}
 serve=${10:-}
+integrity_output=${11:-}
 sandbox_mount=()
 sandbox_args=()
 cd "$(dirname "$0")/../.."
@@ -34,16 +35,26 @@ printf '%s\n' "$database_password" >"$password_file"
 server_pid=
 target_pid=
 cli_dir=
+journal_ready=false
 compose() {
     MEMSCOPE_POSTGRES_PASSWORD_FILE="$password_file" \
         docker compose --project-directory . --file deploy/compose.yaml --project-name "$project" "$@"
 }
+
+export_evidence() {
+    uv run --no-project --no-env-file python examples/benchmark-agent/tools/export_journal.py \
+        "$capture_file" "$scratch/output/trace.json" "$journal_output" --port "$port"
+}
+
 cleanup() {
     local replay_status=$? compose_status=0 scratch_status=0
     docker rm --force "$project-target" >/dev/null 2>&1 || true
     if [[ -n "$target_pid" ]]; then
         kill "$target_pid" 2>/dev/null || true
         wait "$target_pid" 2>/dev/null || true
+    fi
+    if (( replay_status != 0 )) && [[ $journal_ready == true && -n "$journal_output" && ! -e "$journal_output" ]]; then
+        export_evidence || printf 'Could not export the partial Journal evidence.\n' >&2
     fi
     if [[ -n "$server_pid" ]]; then
         kill "$server_pid" 2>/dev/null || true
@@ -180,11 +191,17 @@ if ! wait_for_journal_listener; then
 fi
 uv run --no-project --no-env-file python examples/benchmark-agent/tools/check_journal.py \
     "$capture_file" --port "$port"
+journal_ready=true
 if [[ -n "$check_output" ]]; then
     uv run --no-project --no-env-file python -m benchmarks.evaluators.planned_task \
         --memscope "$memscope_cli" freeze \
         "$capture_file" "$reference" "$provenance" "$input" \
         "$scratch/requests.jsonl" "$scratch/check-plan.json"
+fi
+if [[ -n "$integrity_output" ]]; then
+    uv run --no-project --no-env-file python -m benchmarks.evaluators.source_integrity \
+        --memscope "$memscope_cli" freeze \
+        "$capture_file" "$scratch/integrity-approval.json"
 fi
 
 mkdir "$scratch/output"
@@ -254,8 +271,7 @@ fi
 
 journal_status=0
 if [[ -n "$journal_output" ]]; then
-    uv run --no-project --no-env-file python examples/benchmark-agent/tools/export_journal.py \
-        "$capture_file" "$scratch/output/trace.json" "$journal_output" --port "$port" || journal_status=$?
+    export_evidence || journal_status=$?
     if (( journal_status == 0 )); then
         printf 'Journal evidence saved to %s\n' "$journal_output"
     fi
@@ -280,6 +296,11 @@ if [[ -n "$review_output" ]]; then
     uv run --no-project --no-env-file python -m benchmarks.evaluators.planned_task \
         --memscope "$memscope_cli" review "$check_output" "$review_output"
     printf 'Private check disposition saved to %s\n' "$review_output"
+fi
+if [[ -n "$integrity_output" ]]; then
+    uv run --no-project --no-env-file python -m benchmarks.evaluators.source_integrity \
+        --memscope "$memscope_cli" register \
+        "$scratch/integrity-approval.json" "$journal_output" "$integrity_output"
 fi
 if [[ -n "$journal_output" && "$serve" != --serve ]]; then
     exit 0

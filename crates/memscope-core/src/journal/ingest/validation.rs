@@ -81,6 +81,7 @@ pub(super) fn valid(event: &Observation) -> bool {
                                 ]
                                 .into_iter()
                                 .all(valid_fragment)
+                                && inputs.request.as_ref().is_none_or(valid_fragment)
                         }
                         (
                             OperationName::Tool,

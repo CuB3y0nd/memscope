@@ -55,7 +55,15 @@ def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
             ),
         }
         extra = (
-            ["--embeddings", "--pooling", "last"]
+            [
+                "--embeddings",
+                "--pooling",
+                "last",
+                "--batch-size",
+                "4096",
+                "--ubatch-size",
+                "4096",
+            ]
             if role == "embedding"
             else ["--reasoning", "off"]
         )

@@ -10,7 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub use compile::compile_source;
-pub use evaluate::{Evaluation, EvaluationContext, EvaluationError, EvaluationStep, TextSlots};
+pub use evaluate::{
+    Evaluation, EvaluationContext, EvaluationError, EvaluationStep, MutationEvidence, TextSlots,
+};
 pub use semantic::{SemanticJudgment, SemanticRequest, SemanticText};
 use types::Type;
 

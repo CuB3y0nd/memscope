@@ -1,4 +1,4 @@
-"""Read one prepared task and its allowed history prefix."""
+"""Read source-normalized inputs admitted to the Benchmark Agent."""
 
 import json
 from pathlib import Path
@@ -33,10 +33,35 @@ def read_workload(path: Path) -> tuple[History, TaskInput]:
         KeyError: If a required field is missing.
         OSError: If the workload file cannot be read.
     """
+    history, task = read_prepared(path)
+    if task is None:
+        raise ValueError("The prepared input does not contain a task")
+    return history, task
+
+
+def read_prepared(path: Path) -> tuple[History, TaskInput | None]:
+    """Read an ingestion history and the optional task at its exact cutoff."""
     with path.open(encoding="utf-8") as source:
         workload = record(json.load(source))
     raw_history = record(workload["history"])
     dataset = record(raw_history["dataset"])
+    sessions = tuple(
+        _session(record(value)) for value in items(raw_history["sessions"])
+    )
+    if not sessions:
+        raise ValueError("Prepared history contains no sessions")
+    history = History(
+        DatasetRef(
+            text(dataset["name"]),
+            text(dataset["revision"]),
+            text(dataset["variant"]),
+            text(dataset["digest"]),
+        ),
+        text(raw_history["history_id"]),
+        sessions,
+    )
+    if "task" not in workload:
+        return history, None
     raw_task = record(workload["task"])
     task = TaskInput(
         text(raw_task["task_id"]),
@@ -45,25 +70,10 @@ def read_workload(path: Path) -> tuple[History, TaskInput]:
         optional_text(raw_task["original_time"]),
         integer(raw_task["session_count"]),
     )
-    sessions = tuple(
-        _session(record(value)) for value in items(raw_history["sessions"])
-    )
-    if (
-        task.history_id != raw_history["history_id"]
-        or task.session_count != len(sessions)
-        or not sessions
+    if task.history_id != history.history_id or task.session_count != len(
+        sessions
     ):
         raise ValueError("Prepared task and history prefix do not match")
-    history = History(
-        DatasetRef(
-            text(dataset["name"]),
-            text(dataset["revision"]),
-            text(dataset["variant"]),
-            text(dataset["digest"]),
-        ),
-        task.history_id,
-        sessions,
-    )
     return history, task
 
 

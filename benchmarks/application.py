@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from benchmarks.inputs.json_fields import record
-from benchmarks.inputs.prepared import read_workload
+from benchmarks.inputs.prepared import read_prepared
 from benchmarks.inputs.schema import (
     History,
     Message,
@@ -57,14 +57,16 @@ def ingestion_requests(history: History) -> Iterator[dict[str, object]]:
 
 
 def requests(path: Path) -> Iterator[dict[str, object]]:
-    """Build finite session input and one task at the frozen history cutoff.
+    """Build finite session input and the task, if the workload requests one.
 
     Preserve one native add per source session unless consecutive messages
     require distinct reference dates. Extend the same native session across
     those batches so the original order remains visible to the application.
     """
-    history, task = read_workload(path)
+    history, task = read_prepared(path)
     yield from ingestion_requests(history)
+    if task is None:
+        return
     frame: dict[str, object] = {
         "request_id": str(uuid4()),
         "operation": "task",

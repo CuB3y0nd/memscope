@@ -250,6 +250,7 @@ class Collector:
         status: OperationStatus,
         inputs: ExtractionInputs,
         output: CapturedText,
+        request: CapturedText | None = None,
     ) -> str | None:
         """Capture an observed extraction at its return or failure boundary.
 
@@ -262,6 +263,8 @@ class Collector:
                 existing memory passed to the extraction.
             output: Captured result fragment or a missing-text status. A failed
                 or cancelled call requires a missing-text status.
+            request: Exact provider request when the adapter verified capture.
+                The request is retained in the operation's own content slots.
 
         Returns:
             The queued extraction event ID, or None if the evidence could not
@@ -277,6 +280,7 @@ class Collector:
             )
             or set(inputs)
             != {"new_messages", "recent_messages", "existing_memories"}
+            or (request is not None and not valid_capture(request))
             or not all(
                 valid_capture(fragment)
                 for fragment in (
@@ -319,6 +323,8 @@ class Collector:
             )
             return {"status": "not_captured"}
 
+        # Give the exact source evidence the budget before optional previews.
+        request_capture = capture("model_request", request) if request else None
         captured: ExtractionInputs = {
             "new_messages": capture(
                 "extraction_new_messages", inputs["new_messages"]
@@ -330,6 +336,8 @@ class Collector:
                 "extraction_existing_memories", inputs["existing_memories"]
             ),
         }
+        if request_capture is not None:
+            captured["request"] = request_capture
         response = capture("extraction_response", output)
         return self._offer(
             {
