@@ -41,8 +41,15 @@ def _verify_model(entry: dict[str, object], model: Model) -> None:
     ):
         raise ValueError(f"Context configuration differs for {model['name']}")
     if "dimensions" in model:
-        if "--embeddings" not in arguments or option("--pooling") != "last":
-            raise ValueError("The embedding preset must use last-token pooling")
+        if (
+            "--embeddings" not in arguments
+            or option("--pooling") != "last"
+            or option("--batch-size") != str(model["context_tokens"])
+            or option("--ubatch-size") != str(model["context_tokens"])
+        ):
+            raise ValueError(
+                "The embedding preset must process the full context with last-token pooling"
+            )
     elif option("--reasoning") != "off":
         raise ValueError(f"Reasoning settings differ for {model['name']}")
     verify_gguf(Path(option("--model")), model)

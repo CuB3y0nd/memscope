@@ -36,14 +36,18 @@ def main() -> int:
                         "The model directory must be a single line"
                     )
                 verify_gguf(path, model)
-                settings = (
-                    "embeddings = true\npooling = last\nn-gpu-layers = 0"
-                    if model is PROFILE["embedding"]
-                    else "reasoning = off"
-                )
+                context = model["context_tokens"]
+                if model is PROFILE["embedding"]:
+                    # Embed the entire original batch within one microbatch.
+                    settings = (
+                        "embeddings = true\npooling = last\nn-gpu-layers = 0\n"
+                        f"batch-size = {context}\nubatch-size = {context}"
+                    )
+                else:
+                    settings = "reasoning = off"
                 sections.append(
                     f"[{model['name']}]\nmodel = {path}\n"
-                    f"ctx-size = {model['context_tokens']}\n{settings}"
+                    f"ctx-size = {context}\n{settings}"
                 )
             preset = workspace / "models.ini"
             preset.write_text("\n\n".join(sections) + "\n", encoding="utf-8")

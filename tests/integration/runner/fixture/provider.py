@@ -96,7 +96,15 @@ def provider(
             entries = []
             for alias, path in model_files.items():
                 extra = (
-                    ["--embeddings", "--pooling", "last"]
+                    [
+                        "--embeddings",
+                        "--pooling",
+                        "last",
+                        "--batch-size",
+                        "128",
+                        "--ubatch-size",
+                        "128",
+                    ]
                     if alias == embedding_model
                     else ["--reasoning", "off"]
                 )
