@@ -20,7 +20,7 @@ from transport.http import (
     request,
 )
 from transport.relay import Fault, delivery_relay
-from transport.sdk import sdk_configuration
+from transport.sdk import sdk_environment
 
 from benchmarks.inputs.json_fields import items, record
 from benchmarks.inputs.schema import (
@@ -113,12 +113,12 @@ def run_arm(
     qdrant_port = int(os.environ["QDRANT_PORT"])
     with (
         delivery_relay(BASE_URL, choose) as (url, attempts),
-        TemporaryDirectory() as connection,
-        sdk_configuration(Path(connection), url),
+        sdk_environment(url),
         open_store(scratch, ollama, qdrant_port) as (store, _),
         open_model(ollama) as model,
     ):
         sdk = MemScope()
+        assert sdk.wait_until_ready(3), sdk.issues
         try:
             target = ReferenceTarget(store, model, sdk, historical_dates=True)
             for index, session in enumerate(history.sessions):

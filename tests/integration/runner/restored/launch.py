@@ -10,7 +10,7 @@ from time import monotonic
 from uuid import uuid4
 
 from runner.gateway import MODEL_SOCKET, ModelCapability
-from runner.restored.capture_socket import CAPTURE_SOCKET
+from runner.restored.capture_socket import CAPTURE_ORIGIN, CAPTURE_SOCKET
 from runner.restored.checkpoint import read_checkpoint
 from runner.restored.responses import correlate, split_capture_completion
 from runner.worker import (
@@ -41,7 +41,6 @@ class RestoredCapabilities:
 
     model: ModelCapability
     capture: Path
-    configuration: Path
     live_embeddings: bool = False
     expected_records: int | None = None
     before_tasks: Callable[[bytes], None] | None = None
@@ -95,12 +94,10 @@ def run_restored(
         raise ValueError("Expected a verified image, native copy and workload")
     extra_mounts: list[str] = []
     if capabilities is not None:
-        # Only the ambient test-write grants named in this generated SDK
-        # config enter the guest. Credentials never appear in Docker argv.
+        # The application receives only the attempt's SDK token.
         for mount, destination in (
             (capabilities.model.address, MODEL_SOCKET),
             (capabilities.capture, CAPTURE_SOCKET),
-            (capabilities.configuration, "/qualification/memscope-sdk.toml"),
         ):
             if not mount.is_absolute() or "," in str(mount):
                 raise ValueError("Expected an exact restricted mount path")
@@ -110,11 +107,9 @@ def run_restored(
         extra_mounts.extend(
             (
                 "--env",
-                "MEMSCOPE_CONFIG=/qualification/memscope-sdk.toml",
+                f"MEMSCOPE_URL={CAPTURE_ORIGIN}",
                 "--env",
-                "TEST_EXECUTION_TOKEN",
-                "--env",
-                "TEST_BACKEND_TOKEN",
+                "MEMSCOPE_SDK_TOKEN",
             )
         )
     # Only this disposable mount is writable by the mapped guest identity.

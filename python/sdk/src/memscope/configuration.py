@@ -1,18 +1,39 @@
-"""Resolve deployment-owned observation sources and credential references."""
+"""Resolve the SDK destination and validate approved source grants."""
 
 import os
 import re
-import tomllib
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import cast
 from urllib.parse import urlsplit
 
 from memscope.capture.evidence.fields import bounded_text
 
-_MAX_CONFIG_BYTES = 32 * 1024
 _SOURCE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
-_ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z_0-9]{0,127}")
+
+
+@dataclass(frozen=True)
+class Destination:
+    """The fixed origin and bootstrap credential supplied to the SDK."""
+
+    url: str
+    token: str = field(repr=False)
+
+    @classmethod
+    def resolve(cls, url: str | None, token: str | None) -> Destination:
+        """Use explicit arguments or the application environment.
+
+        Raises:
+            ValueError: The origin or SDK token is invalid or unavailable.
+        """
+        origin = (
+            os.environ.get("MEMSCOPE_URL", "http://127.0.0.1:5700")
+            if url is None
+            else url
+        )
+        secret = (
+            os.environ.get("MEMSCOPE_SDK_TOKEN") if token is None else token
+        )
+        return cls(_origin(origin), _token(secret))
 
 
 @dataclass(frozen=True)
@@ -35,7 +56,7 @@ class ExecutionSource:
 
 @dataclass(frozen=True)
 class BackendSource:
-    """A configured backend alias with a qualified adapter and version."""
+    """One backend grant paired with its qualified adapter and version."""
 
     source: Source
     adapter: str
@@ -44,63 +65,57 @@ class BackendSource:
 
 @dataclass(frozen=True)
 class Connection:
-    """The observation configuration assigned to one registered Target."""
+    """The source-specific grants authorized by the Journal."""
 
-    journal_url: str
-    target: str
+    backend: BackendSource | None
     execution: ExecutionSource | None
-    backends: dict[str, BackendSource]
 
     @classmethod
-    def load(cls) -> Connection:
-        """Read the selected TOML file and resolve its credential references.
-
-        `MEMSCOPE_CONFIG` selects an explicit file. The application working
-        directory provides `memscope-sdk.toml` when the variable is unset.
+    def from_response(cls, value: object) -> Connection:
+        """Reject malformed or duplicate grants before installing observers.
 
         Raises:
-            OSError: The selected file cannot be read.
-            ValueError: Declarations, credentials, or their assignments are invalid.
+            ValueError: The server supplied an invalid capture contract.
         """
-        selected = os.environ.get("MEMSCOPE_CONFIG")
-        path = Path("memscope-sdk.toml" if selected is None else selected)
-        with path.open("rb") as stream:
-            data = stream.read(_MAX_CONFIG_BYTES + 1)
-        if len(data) > _MAX_CONFIG_BYTES:
-            raise ValueError("SDK configuration exceeds its size limit")
-        raw = _table(
-            tomllib.loads(data.decode("utf-8")),
-            {"version", "journal_url", "target", "execution", "backends"},
+        payload = _record(value, {"backend", "execution"})
+        backend = (
+            _backend(payload["backend"])
+            if payload["backend"] is not None
+            else None
         )
-        schema = raw.get("version")
-        target = raw.get("target")
-        if type(schema) is not int or schema != 1 or not _identifier(target):
-            raise ValueError("Invalid SDK configuration version or Target")
-        journal_url = _origin(raw.get("journal_url"))
-        execution = _execution(raw["execution"]) if "execution" in raw else None
-        backends = _backends(raw.get("backends", {}))
-        sources = [backend.source for backend in backends.values()]
-        if execution is not None:
-            sources.append(execution.source)
-        if (
-            not sources
-            or len({source.id for source in sources}) != len(sources)
-            or len({source.token for source in sources}) != len(sources)
+        execution = (
+            _execution(payload["execution"])
+            if payload["execution"] is not None
+            else None
+        )
+        if (backend is None and execution is None) or (
+            backend is not None
+            and execution is not None
+            and (
+                backend.source.id == execution.source.id
+                or backend.source.token == execution.source.token
+            )
         ):
-            raise ValueError("Sources require distinct identities and grants")
-        return cls(journal_url, cast("str", target), execution, backends)
+            raise ValueError("Invalid source grants")
+        return cls(backend, execution)
 
 
-def _table(raw: object, fields: set[str] | None = None) -> dict[str, object]:
-    """Validate a materialized declaration against its owned field names."""
-    if type(raw) is not dict or (fields is not None and set(raw) - fields):
-        raise ValueError("Invalid SDK configuration section")
-    return cast("dict[str, object]", raw)
+def _record(value: object, fields: set[str]) -> dict[str, object]:
+    """Require the complete current response shape at each boundary."""
+    if type(value) is not dict or set(value) != fields:
+        raise ValueError("Invalid SDK connection response")
+    return cast("dict[str, object]", value)
 
 
-def _identifier(value: object) -> bool:
-    """Check a local registration name without inferring backend identity."""
-    return type(value) is str and _SOURCE_ID.fullmatch(value) is not None
+def _token(value: object) -> str:
+    """Validate an opaque credential without revealing its value."""
+    if (
+        type(value) is not str
+        or not 24 <= len(value) <= 4096
+        or not all("!" <= character <= "~" for character in value)
+    ):
+        raise ValueError("Invalid SDK credential")
+    return value
 
 
 def _origin(value: object) -> str:
@@ -125,67 +140,43 @@ def _origin(value: object) -> str:
     return value
 
 
-def _source(table: dict[str, object]) -> Source:
-    """Resolve one opaque grant without putting its value in diagnostics."""
-    identity, env = table.get("id"), table.get("token_env")
-    if (
-        not _identifier(identity)
-        or type(env) is not str
-        or not _ENV_NAME.fullmatch(env)
-    ):
-        raise ValueError("Invalid capture source or credential reference")
-    token = os.environ.get(env)
-    if (
-        token is None
-        or not 24 <= len(token) <= 4096
-        or not all("!" <= character <= "~" for character in token)
-    ):
-        raise ValueError("Capture source credential is unavailable or invalid")
-    return Source(cast("str", identity), token)
+def _source(value: object) -> Source:
+    """Read one server-issued write grant."""
+    table = _record(value, {"id", "ingest_token"})
+    source = table["id"]
+    if type(source) is not str or _SOURCE_ID.fullmatch(source) is None:
+        raise ValueError("Invalid capture source")
+    return Source(source, _token(table["ingest_token"]))
 
 
-def _enabled(table: dict[str, object], field_name: str) -> bool:
-    """Read an explicit capture permission with a deny-by-default policy."""
-    value = table.get(field_name, False)
-    if type(value) is not bool:
+def _execution(value: object) -> ExecutionSource:
+    """Read the execution grant and the independently approved field policy."""
+    table = _record(value, {"source", "capture"})
+    policy = _record(table["capture"], {"input", "output", "request"})
+    capture_input, capture_output, capture_request = (
+        policy["input"],
+        policy["output"],
+        policy["request"],
+    )
+    if (
+        type(capture_input) is not bool
+        or type(capture_output) is not bool
+        or type(capture_request) is not bool
+    ):
         raise ValueError("Invalid execution capture policy")
-    return value
-
-
-def _execution(raw: object) -> ExecutionSource:
-    """Read the execution source grant and its approved content fields."""
-    table = _table(
-        raw,
-        {
-            "id",
-            "token_env",
-            "capture_input",
-            "capture_output",
-            "capture_request",
-        },
-    )
     return ExecutionSource(
-        _source(table),
-        _enabled(table, "capture_input"),
-        _enabled(table, "capture_output"),
-        _enabled(table, "capture_request"),
+        _source(table["source"]), capture_input, capture_output, capture_request
     )
 
 
-def _backends(raw: object) -> dict[str, BackendSource]:
-    """Read explicitly registered backend aliases and adapter versions."""
-    tables = _table(raw)
-    if len(tables) > 16:
-        raise ValueError("Too many backend aliases")
-    backends: dict[str, BackendSource] = {}
-    for alias, raw_backend in tables.items():
-        if not _identifier(alias):
-            raise ValueError("Invalid backend alias")
-        table = _table(raw_backend, {"id", "token_env", "adapter", "version"})
-        adapter, version = table.get("adapter"), table.get("version")
-        if not _identifier(adapter) or not bounded_text(version, 128):
-            raise ValueError("Invalid adapter name or version")
-        backends[alias] = BackendSource(
-            _source(table), cast("str", adapter), version
-        )
-    return backends
+def _backend(value: object) -> BackendSource:
+    """Read a qualified backend without trusting client-supplied identity."""
+    table = _record(value, {"source", "adapter", "version"})
+    adapter, version = table["adapter"], table["version"]
+    if (
+        type(adapter) is not str
+        or _SOURCE_ID.fullmatch(adapter) is None
+        or not bounded_text(version, 128)
+    ):
+        raise ValueError("Invalid adapter qualification")
+    return BackendSource(_source(table["source"]), adapter, version)

@@ -177,19 +177,19 @@ esac
     )
     executable(
         commands / "simulate-target",
-        """sdk_mounted=
+        """sdk_token_forwarded=
+sdk_origin_forwarded=
 output_mounted=
 sandbox_mounted=
 for argument in "$@"; do
     case "$argument" in
-        type=bind,source=*,target=/opt/target/memscope-sdk.toml,readonly)
-            sdk_path=${argument#type=bind,source=}
-            sdk_path=${sdk_path%,target=/opt/target/memscope-sdk.toml,readonly}
-            [[ -f "$sdk_path" && -n "$MEMSCOPE_BACKEND_TOKEN" && -n "$MEMSCOPE_EXECUTION_TOKEN" ]]
-            if grep -q -e "$MEMSCOPE_BACKEND_TOKEN" -e "$MEMSCOPE_EXECUTION_TOKEN" "$sdk_path"; then
-                exit 9
-            fi
-            sdk_mounted=1
+        MEMSCOPE_SDK_TOKEN)
+            [[ -n "$MEMSCOPE_SDK_TOKEN" ]]
+            sdk_token_forwarded=1
+            ;;
+        MEMSCOPE_URL)
+            [[ "$MEMSCOPE_URL" == "http://127.0.0.1:$TEST_JOURNAL_PORT" ]]
+            sdk_origin_forwarded=1
             ;;
         type=bind,source=*,target=/output)
             trace_dir=${argument#type=bind,source=}
@@ -208,7 +208,7 @@ for argument in "$@"; do
         type=bind,*) exit 10 ;;
     esac
 done
-[[ -n "$sdk_mounted" && -n "$output_mounted" ]]
+[[ -n "$sdk_token_forwarded" && -n "$sdk_origin_forwarded" && -n "$output_mounted" ]]
 if [[ -n ${TEST_SANDBOX_SOCKET:-} ]]; then
     [[ -n "$sandbox_mounted" && " $* " == *" --sandbox-socket /opt/target/sandbox.sock "* ]]
 else

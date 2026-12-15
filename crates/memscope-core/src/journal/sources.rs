@@ -5,31 +5,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use subtle::ConstantTimeEq;
 
-use crate::{BackendProfile, Error, Journal, NativeWriteScope};
-
-impl Journal {
-    /// Confirm that an SDK reached the Journal with its own source grant.
-    ///
-    /// This updates onboarding state without reserving an observation position.
-    ///
-    /// # Errors
-    /// Rejects a credential that cannot report for the requested source.
-    /// Returns a storage error if the confirmation cannot be saved.
-    pub async fn confirm_sdk_connection(&self, token: &str, source: &str) -> Result<(), Error> {
-        let (_, authorized) = self.sources.ingest(token)?;
-        if source != authorized {
-            return Err(Error::Unauthorized);
-        }
-        sqlx::query(
-            "UPDATE journal_sources SET connection_confirmed = true
-               WHERE source_id = $1 AND NOT connection_confirmed",
-        )
-        .bind(source)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-}
+use super::sdk::SdkRegistration;
+use crate::{BackendProfile, Error, NativeWriteScope};
 
 /// A source identity and the credential issued to its producer.
 #[derive(Deserialize)]
@@ -43,6 +20,8 @@ pub struct CaptureSource {
 
 /// The two source grants within one local Target and execution environment.
 pub struct CaptureSources {
+    /// Optional SDK connection grant issued by the deployment.
+    pub sdk: Option<SdkRegistration>,
     /// Source authorized to report native writes and recalls.
     pub backend: CaptureSource,
     /// Source authorized to report task entry, model context, and task outcomes.
@@ -188,6 +167,17 @@ impl CaptureSources {
             || execution == read_token
         {
             return Err(Error::Unauthorized);
+        }
+        if let Some(sdk) = &self.sdk {
+            if !(24..=4096).contains(&sdk.token.len())
+                || !sdk.token.bytes().all(|byte| byte.is_ascii_graphic())
+                || [backend.as_str(), execution.as_str(), read_token].contains(&sdk.token.as_str())
+            {
+                return Err(Error::Unauthorized);
+            }
+            if sdk.backend() && self.backend_profile.is_none() {
+                return Err(Error::InvalidSource);
+            }
         }
         Ok(())
     }

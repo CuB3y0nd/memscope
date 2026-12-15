@@ -20,6 +20,7 @@ async fn open(pool: &PgPool) -> Journal {
     Journal::open(
         pool.connect_options().to_url_lossy().as_str(),
         CaptureSources {
+            sdk: None,
             backend: CaptureSource {
                 id: BACKEND.into(),
                 ingest_token: WRITE.into(),

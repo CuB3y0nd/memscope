@@ -32,16 +32,18 @@ The independent owner can explicitly reuse one prepared task reference after Cor
 
 ## Register capture sources
 
-Each local Journal database serves one Target and one execution environment. Start the local server with the deployment-owned source registration using `memscope serve --capture-config FILE`. The Journal binds the approved identities on first start and checks them on reopening. Provide the application with `memscope-sdk.toml` or point `MEMSCOPE_CONFIG` to its SDK connection file. It contains the authorized server and Target, backend aliases and qualified adapter versions, execution source, capture settings, and environment-variable names for source tokens. The launcher prepares both files and gives the Target only the SDK configuration and scoped ingest grants. [SDK configuration](../python/sdk/README.md#connect-the-sdk) · [Reference launcher](../examples/reference-agent/demo.sh)
+Each local Journal database serves one Target and one execution environment. Start the server with the private registration using `memscope serve --capture-config FILE`. In that file, `sdk.token` is an independently generated SDK token. Set `sdk.sources` to `backend`, `execution`, or `both`. Backend enrollment requires a qualified `backend_profile`. The `sdk.capture` flags `input`, `output`, and `request` default to false and control task/tool input, task/tool output, and model request/response content respectively. The Journal enforces these limits for inline content and attachments. The deployment gives the application only its SDK token and Journal origin. [SDK setup](../python/sdk/README.md#connect-the-sdk) · [Reference launcher](../examples/reference-agent/demo.sh)
 
 | Source | Allowed evidence |
 | --- | --- |
 | Backend Adapter | Confirmed native mutations, retrieval, extraction operations, and backend capture gaps. The deployment can also register a qualified profile and an independently verified writer scope. |
 | Execution Hook | Task entry and terminal outcome, individual model requests and responses, tool operations, and execution capture gaps. A separately registered authority can provide task authentication evidence. |
 
-Set `MEMSCOPE_READ_TOKEN` on the Journal for the trusted local Workbench operator. Keep it, the storage credentials, and native write authority outside the SDK and Analyst environments. The SDK file carries ingest credential references, and the deployment injects the underlying secrets out of band.
+Set `MEMSCOPE_READ_TOKEN` on the Journal for the Workbench operator. Keep it, storage credentials, and native write authority outside the SDK environment.
 
-`POST /v1/sources/{source_id}/connection` verifies the exact source's ingest bearer and returns `204` after confirming contact. It accepts an empty request and leaves the observation timeline and its cursor untouched. `GET /v1/settings` exposes the two connection confirmations to the Workbench operator. Successful live evidence admission can also confirm contact. The confirmed state records past contact; check actual evidence and coverage separately.
+`POST /v1/sdk/connect` accepts the deployment's SDK bearer and an empty request. The response includes nullable `backend` and `execution` grants. Each included grant has a `source` with an ID and its own write-only credential. Backend grants carry the qualified adapter and version. Execution grants carry the approved capture flags. The response is private and sent with `Cache-Control: no-store`. The SDK token authorizes only this exchange. Source write grants authorize only their own ingest.
+
+The exchange confirms contact without adding observations or advancing the Journal cursor. `GET /v1/settings` exposes connection confirmation to the operator separately from capture evidence. Successful live observation admission can also confirm earlier contact.
 
 ### Choose deployment settings
 
@@ -51,7 +53,7 @@ The benchmark launcher provisions the temporary database and credentials and use
 | --- | --- |
 | Journal startup | `memscope serve` listens on `127.0.0.1:5700` and serves `web/dist`. Use `--listen` and `--web-dir` for different local values. |
 | Journal credentials | Supply `DATABASE_URL` and `MEMSCOPE_READ_TOKEN` from the deployment's secret configuration. The benchmark launcher supplies these automatically. |
-| Reference replay overrides | The optional root `.env` selects the Workbench, PostgreSQL, and Qdrant ports and the local Ollama URL. The launcher passes the discovered native endpoints and SDK connection configuration to the Target. |
+| Reference replay overrides | The optional root `.env` selects the Workbench, PostgreSQL, and Qdrant ports and the local Ollama URL. The launcher passes the discovered native endpoints and an SDK token and Journal origin to the Target. |
 
 [Reference replay instructions](../examples/reference-agent/README.md#run-a-case)
 

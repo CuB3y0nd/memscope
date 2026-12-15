@@ -1,23 +1,14 @@
 """Prepare an imported snapshot for the first-connection browser control."""
 
 import json
-import os
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from time import monotonic, sleep
 
 from fixtures.snapshots import import_snapshot
 from memscope import MemScope
-from transport.http import (
-    BASE_URL,
-    EXECUTION_SOURCE,
-    EXECUTION_TOKEN,
-    FIXTURE,
-    READ_TOKEN,
-    SOURCE_ID,
-    request,
-)
+from transport.http import EXECUTION_SOURCE, FIXTURE, SOURCE_ID
+from transport.sdk import sdk_environment
 
 
 def seed() -> None:
@@ -46,29 +37,11 @@ def seed() -> None:
 
 def connect() -> None:
     """Start the actual SDK without invoking a task or a memory client."""
-    with TemporaryDirectory() as scratch:
-        config = Path(scratch) / "memscope-sdk.toml"
-        config.write_text(
-            f"version = 1\njournal_url = {json.dumps(BASE_URL)}\n"
-            'target = "connection-test"\n[execution]\n'
-            f"id = {json.dumps(EXECUTION_SOURCE)}\n"
-            'token_env = "TEST_EXECUTION_GRANT"\n',
-            encoding="utf-8",
-        )
-        os.environ["MEMSCOPE_CONFIG"] = str(config)
-        os.environ["TEST_EXECUTION_GRANT"] = EXECUTION_TOKEN
+    with sdk_environment():
         sdk = MemScope()
         try:
-            assert sdk.status == "configured"
-            deadline = monotonic() + 5
-            while monotonic() < deadline:
-                sources = request("settings", token=READ_TOKEN)[
-                    "capture_sources"
-                ]
-                if sources["execution_connection_confirmed"]:
-                    return
-                sleep(0.05)
-            raise AssertionError(f"SDK did not reach the Journal: {sdk.issues}")
+            assert sdk.wait_until_ready(3), sdk.issues
+            assert sdk.execution_source == EXECUTION_SOURCE
         finally:
             sdk.finish()
 

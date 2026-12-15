@@ -47,12 +47,16 @@ def delivery_relay(
             pass
 
         def do_POST(self) -> None:
-            if self.path != "/v1/events":
+            if self.path not in ("/v1/events", "/v1/sdk/connect"):
                 self.send_error(404)
                 return
 
             body = self.rfile.read(int(self.headers["Content-Length"]))
-            packet = json.loads(body)
+            packet = (
+                json.loads(body)
+                if self.path == "/v1/events"
+                else {"events": []}
+            )
             events = packet["events"]
             gaps = packet.get("gaps", [])
             with lock:

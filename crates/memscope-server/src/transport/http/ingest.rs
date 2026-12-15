@@ -1,7 +1,8 @@
 //! HTTP ingest restricted to the source's reporting credential.
 
-use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::State;
+use axum::http::{HeaderMap, header};
+use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::{Json, Router};
 use memscope_core::{Journal, Receipt};
@@ -14,7 +15,7 @@ use super::{ApiError, bearer};
 pub(super) fn router(journal: Journal, updates: Updates) -> Router {
     Router::new()
         .route("/events", post(append))
-        .route("/sources/{source_id}/connection", post(confirm_connection))
+        .route("/sdk/connect", post(connect_sdk))
         .with_state(Ingest { journal, updates })
 }
 
@@ -27,18 +28,14 @@ struct Ingest {
     updates: Updates,
 }
 
-/// Confirm the caller's own reporting source and wake authorized browser readers.
-async fn confirm_connection(
+/// Exchange a deployment token only for its approved SDK grants.
+async fn connect_sdk(
     State(ingest): State<Ingest>,
     headers: HeaderMap,
-    Path(source_id): Path<String>,
-) -> Result<StatusCode, ApiError> {
-    ingest
-        .journal
-        .confirm_sdk_connection(bearer(&headers), &source_id)
-        .await?;
+) -> Result<impl IntoResponse, ApiError> {
+    let connection = ingest.journal.connect_sdk(bearer(&headers)).await?;
     ingest.updates.notify();
-    Ok(StatusCode::NO_CONTENT)
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(connection)))
 }
 
 /// Submit a bounded batch to Core under the reporting source's ingest credential.

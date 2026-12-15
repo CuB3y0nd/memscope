@@ -15,6 +15,8 @@ import httpx
 CAPTURE_SOCKET = "/run/memscope-capture.sock"
 CAPTURE_ORIGIN = "http://127.0.0.1:5701"
 _EVENTS = "/v1/events"
+_CONNECT = "/v1/sdk/connect"
+_MAX_CONNECTION = 16 * 1024
 _MAX_BATCH = 64 * 1024
 _FRAME_SECONDS = 2.0
 
@@ -36,7 +38,7 @@ def _frame_deadline(connection: socket.socket) -> Iterator[None]:
 
 
 class _CaptureRequest(BaseHTTPRequestHandler):
-    """Accept one framed SDK batch and return only the commit status."""
+    """Relay bounded SDK connection and ingest requests."""
 
     timeout = 1
 
@@ -56,7 +58,7 @@ class _CaptureRequest(BaseHTTPRequestHandler):
         """Check destination and framing before passing the unchanged bytes."""
         server = cast("_CaptureServer | _GuestServer", self.server)
         token = self.headers.get_all("Authorization", [])
-        if self.path != _EVENTS or len(token) != 1:
+        if self.path not in (_EVENTS, _CONNECT) or len(token) != 1:
             self._status(403)
             return
         sizes = self.headers.get_all("Content-Length", [])
@@ -65,7 +67,8 @@ class _CaptureRequest(BaseHTTPRequestHandler):
             or not sizes[0].isascii()
             or not sizes[0].isdecimal()
             or len(sizes[0]) > len(str(_MAX_BATCH))
-            or not 0 < int(sizes[0]) <= _MAX_BATCH
+            or int(sizes[0]) > _MAX_BATCH
+            or (int(sizes[0]) == 0) != (self.path == _CONNECT)
             or self.headers.get("Transfer-Encoding") is not None
         ):
             self._status(400)
@@ -74,40 +77,57 @@ class _CaptureRequest(BaseHTTPRequestHandler):
         if len(data) != int(sizes[0]):
             self._status(400)
             return
-        self._status(server.forward(token[0], data))
+        status, response = server.forward(self.path, token[0], data)
+        self._status(status, response)
 
-    def _status(self, code: int) -> None:
-        """Respond without reserving bytes for provider or Journal details."""
+    def _status(self, code: int, body: bytes = b"") -> None:
+        """Return a status and only the approved SDK connection response."""
         self.send_response_only(code)
-        self.send_header("Content-Length", "0")
+        self.send_header("Content-Length", str(len(body)))
+        if body:
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
         self.end_headers()
+        if body:
+            self.wfile.write(body)
 
 
 class _CaptureServer(UnixStreamServer):
     """Hold the fixed host-side Journal destination and per-attempt grants."""
 
     def __init__(
-        self, address: Path, port: int, authorizations: frozenset[str]
+        self,
+        address: Path,
+        port: int,
+        authorizations: frozenset[str],
+        connection_authorization: str,
     ) -> None:
         self.port = port
         self.authorizations = authorizations
+        self.connection_authorization = connection_authorization
         super().__init__(str(address), _CaptureRequest)
 
-    def forward(self, authorization: str, data: bytes) -> int:
-        """Deliver only approved writes to the disposable localhost Journal."""
-        if authorization not in self.authorizations:
-            return 403
+    def forward(
+        self, path: str, authorization: str, data: bytes
+    ) -> tuple[int, bytes]:
+        """Forward exact attempt credentials to their fixed Journal operation."""
+        if path == _CONNECT:
+            allowed = authorization == self.connection_authorization
+        else:
+            allowed = path == _EVENTS and authorization in self.authorizations
+        if not allowed:
+            return 403, b""
         try:
             with closing(
                 HTTPConnection("127.0.0.1", self.port, timeout=1)
             ) as client:
                 client.connect()
                 if client.sock is None:
-                    return 502
+                    return 502, b""
                 with _frame_deadline(client.sock):
                     client.request(
                         "POST",
-                        _EVENTS,
+                        path,
                         data,
                         {
                             "Authorization": authorization,
@@ -115,9 +135,16 @@ class _CaptureServer(UnixStreamServer):
                         },
                     )
                     with client.getresponse() as result:
-                        return result.status
+                        body = (
+                            result.read(_MAX_CONNECTION + 1)
+                            if path == _CONNECT and result.status == 200
+                            else b""
+                        )
+                        if len(body) > _MAX_CONNECTION:
+                            return 502, b""
+                        return result.status, body
         except OSError, HTTPException:
-            return 502
+            return 502, b""
 
     def handle_error(
         self,
@@ -130,7 +157,9 @@ class _CaptureServer(UnixStreamServer):
 class _GuestServer(HTTPServer):
     """Give the unmodified SDK its expected loopback HTTP ingest origin."""
 
-    def __init__(self, forward: Callable[[str, bytes], int]) -> None:
+    def __init__(
+        self, forward: Callable[[str, str, bytes], tuple[int, bytes]]
+    ) -> None:
         self.forward = forward
         super().__init__(("127.0.0.1", 5701), _CaptureRequest)
 
@@ -140,19 +169,21 @@ def capture_gateway(
     directory: Path,
     journal_port: int,
     authorizations: frozenset[str],
+    connection_authorization: str,
 ) -> Iterator[Path]:
-    """Open a disposable local capability for only these ingest bearers.
+    """Open a private socket for this attempt's SDK connection and writes.
 
-    The owner holds direct access to the socket's private parent directory.
-    The trusted launcher mounts only the socket inode inside an isolated
-    worker. No other upstream URL, Journal reads, or response body is exposed.
+    The launcher mounts only the socket in the isolated worker. The relay
+    forwards neither Journal reads nor writes with the SDK connection token.
     """
     if not 1 <= journal_port <= 65535 or not authorizations:
         raise ValueError(
             "A fixed loopback Journal and write grants are required"
         )
     address = directory / "capture.sock"
-    with _CaptureServer(address, journal_port, authorizations) as relay:
+    with _CaptureServer(
+        address, journal_port, authorizations, connection_authorization
+    ) as relay:
         address.chmod(0o666)
         worker = Thread(target=relay.serve_forever)
         worker.start()
@@ -174,15 +205,27 @@ def guest_capture() -> Iterator[None]:
         timeout=1,
     ) as client:
 
-        def forward(authorization: str, data: bytes) -> int:
+        def forward(
+            path: str, authorization: str, data: bytes
+        ) -> tuple[int, bytes]:
             try:
-                return client.post(
-                    _EVENTS,
+                with client.stream(
+                    "POST",
+                    path,
                     content=data,
                     headers={"Authorization": authorization},
-                ).status_code
+                ) as response:
+                    body = bytearray()
+                    if path == _CONNECT and response.status_code == 200:
+                        for piece in response.iter_raw(
+                            chunk_size=_MAX_CONNECTION
+                        ):
+                            body.extend(piece)
+                            if len(body) > _MAX_CONNECTION:
+                                return 502, b""
+                    return response.status_code, bytes(body)
             except httpx.TransportError:
-                return 502
+                return 502, b""
 
         with _GuestServer(forward) as relay:
             worker = Thread(target=relay.serve_forever)

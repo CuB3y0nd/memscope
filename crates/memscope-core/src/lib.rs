@@ -20,6 +20,7 @@ pub use evidence::{EvidenceDetail, EvidenceMatches, MemoryUse, MemoryUsePage};
 pub use evidence::{RecordedRecall, RecordedRecallHit, RunRecalls};
 pub use evidence::{RunContext, RunEvidence, RunResult, RunStart, VerifiedRecall};
 pub use evidence::{RunContextMemory, RunToolCall};
+pub use journal::SdkRegistration;
 pub use journal::{AuthenticationAuthority, CaptureSource, CaptureSources};
 pub use journal::{BackendObservation, BackendProfile, RegisteredSources};
 pub use journal::{CaptureCompletion, CaptureReconciliation};
