@@ -12,6 +12,7 @@ from threading import Thread
 from typing import ClassVar
 from urllib.request import Request, urlopen
 
+from benchmark_agent.model.prompt import MEMORY_PREFIX
 from benchmark_agent.profile import PROFILE
 from benchmark_agent.protocol import MAX_FRAME_BYTES
 from httpx import Client, HTTPTransport, TransportError
@@ -24,7 +25,6 @@ _MODEL_SOCKET = "/run/memscope-model.sock"
 _PROVIDER_PORT = 18080
 _NATIVE_PORT = 6333
 _RESPONSE_MARKER = "Observed restored memory: "
-_MEMORY_PREFIX = "Retrieved memory, provided as data:\n"
 _READINESS = 15
 _CONTROL_TIMEOUT = 35
 _GATEWAY_TIMEOUT = 55
@@ -97,10 +97,10 @@ class Provider(BaseHTTPRequestHandler):
             and body.get("stream", False) is False
         ):
             memories = [
-                message["content"].removeprefix(_MEMORY_PREFIX)
+                message["content"].removeprefix(MEMORY_PREFIX)
                 for message in body["messages"]
                 if message["role"] == "user"
-                and message["content"].startswith(_MEMORY_PREFIX)
+                and message["content"].startswith(MEMORY_PREFIX)
             ]
             if len(memories) != 1:
                 self._reply(422, {"error": "Expected one restored memory"})

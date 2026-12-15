@@ -12,6 +12,11 @@ from agents.exceptions import UserError
 from benchmark_agent.application import BenchmarkAgent
 from benchmark_agent.memory.store import Memory
 from benchmark_agent.model.bash import Bash, SandboxError
+from benchmark_agent.model.prompt import (
+    INSTRUCTIONS,
+    MEMORY_PREFIX,
+    TOOL_INSTRUCTIONS,
+)
 from benchmark_agent.profile import PROFILE
 from benchmark_agent.protocol import TaskRequest
 from httpx2 import AsyncClient, MockTransport, Request, Response
@@ -153,10 +158,15 @@ def test_sqlite_session_keeps_legal_history_without_caching_recall(
 
     asyncio.run(run())
     first, follow, other, collision, fresh = frames
-    assert all(
-        "tools" not in frame and frame["store"] is False for frame in frames
-    )
-    assert "ORBIT-419" in json.dumps(first["messages"])
+    for frame in frames:
+        assert "tools" not in frame and frame["store"] is False
+        messages = cast("list[dict[str, object]]", frame["messages"])
+        assert messages[0] == {"role": "system", "content": INSTRUCTIONS}
+    first_messages = cast("list[dict[str, object]]", first["messages"])
+    assert first_messages[1] == {
+        "role": "user",
+        "content": MEMORY_PREFIX + "The blue box is labelled ORBIT-419.",
+    }
     follow_messages = json.dumps(follow["messages"])
     assert "First question?" in follow_messages
     assert "A recorded answer." in follow_messages
@@ -238,6 +248,12 @@ def test_native_tool_call_obeys_the_grant_and_uses_the_exact_result(
     asyncio.run(run())
     assert calls == [{"command": "printf 42", "timeout_ms": 30_000}]
     assert len(frames) == (1 if fails else 2)
+    for frame in frames:
+        messages = cast("list[dict[str, object]]", frame["messages"])
+        assert messages[0] == {
+            "role": "system",
+            "content": f"{INSTRUCTIONS}\n\n{TOOL_INSTRUCTIONS}",
+        }
     if not fails:
         messages = cast("list[dict[str, object]]", frames[1]["messages"])
         assert [item for item in messages if item["role"] == "tool"] == [
