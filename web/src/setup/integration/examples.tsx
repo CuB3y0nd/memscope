@@ -55,9 +55,8 @@ export function SdkExamples({
       </Tabs.Content>
       <Tabs.Content className="sdk-example detail-stack" value="openai">
         <p>
-          Keep your existing OpenAI client and model. The task scope records
-          completion, and <code>record_context()</code> captures the approved
-          request fields and response text at the actual client call.
+          Attach your OpenAI client alongside Mem0. The SDK observes approved
+          text Chat Completions and records how the task ends.
         </p>
         <SetupSnippet
           label="OpenAI Python example"
@@ -65,17 +64,16 @@ export function SdkExamples({
           language="python"
         />
         <p className="text-muted">
-          For a local Llama deployment, point <code>OPENAI_BASE_URL</code> at
-          its OpenAI-compatible endpoint. This hook records request evidence
-          with unverified memory origins.
+          For llama.cpp, set <code>OPENAI_BASE_URL</code> to the local{" "}
+          <code>/v1</code> URL. Use <code>sdk.context()</code> if your
+          application can identify the exact recall slots it inserts.
         </p>
       </Tabs.Content>
       <Tabs.Content className="sdk-example detail-stack" value="agents">
         <p>
-          Wrap your existing <code>Runner.run()</code> entry point. The task
-          decorator records the approved input and observes the return, error,
-          or cancellation. Your agent keeps its existing model, tools, and
-          instructions.
+          Pass the observed client to <code>OpenAIChatCompletionsModel</code>{" "}
+          and wrap your <code>Runner.run()</code> entry. The client records each
+          observed model request. The task decorator records the outcome.
         </p>
         <SetupSnippet
           label="OpenAI Agents SDK example"
@@ -83,9 +81,8 @@ export function SdkExamples({
           language="python"
         />
         <p className="text-muted">
-          Record model requests at the provider call and tool activity at the
-          actual tool function. The task decorator alone observes the task
-          boundary.
+          Record tool activity at the actual tool function. This example
+          disables the Agents SDK cloud trace export for its run.
         </p>
       </Tabs.Content>
       <Tabs.Content className="sdk-example detail-stack" value="hooks">
@@ -111,8 +108,9 @@ export function SdkExamples({
           <summary>Memory origins</summary>
           <p>
             <code>sdk.context(messages, origins=origins)</code> supplies exact
-            message spans and recall slots to a qualified model adapter. With a
-            manual OpenAI request hook, verified origin mapping is unavailable.
+            message spans and recall slots to the qualified model adapter. The
+            SDK checks those spans against the actual request before linking
+            them.
           </p>
         </details>
         <details className="content-field">
