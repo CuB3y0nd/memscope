@@ -37,27 +37,52 @@ test("opens Setup after the SDK connects without submitting a task", async ({
   ).toBeVisible();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const install = "uv add --editable /path/to/memscope/python/sdk";
-  const task = [
-    "@sdk.task(input=lambda question: question)",
-    "def answer(question: str) -> str:",
-    "    return application.answer(question)",
-  ].join("\n");
   await expect(page.locator(".setup-snippet code .token.parameter")).toHaveText(
     "--editable",
   );
-  await expect(
-    page
-      .locator(".setup-snippet code .token.keyword")
-      .getByText("def", { exact: true }),
-  ).toBeVisible();
   await page.getByRole("button", { name: "Copy install command" }).click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(install);
-  await page.getByRole("button", { name: "Copy task handler" }).click();
+  await page.getByRole("button", { name: "Choose an integration" }).click();
+  const integrations = page.getByRole("tablist", {
+    name: "Python integrations",
+  });
+  await expect(
+    integrations.getByRole("tab", { name: "Memory only" }),
+  ).toHaveAttribute("aria-selected", "true");
+  const openAi = integrations.getByRole("tab", { name: "OpenAI Python" });
+  await openAi.click();
+  await expect(page.locator(".setup-snippet code")).toContainText(
+    "client.chat.completions.create(",
+  );
+  await expect(page.locator(".setup-snippet code")).toContainText(
+    "task.record_context(request, model=reply.model, response=text)",
+  );
+  await page
+    .getByRole("button", { name: "Copy OpenAI Python example" })
+    .click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe(task);
+    .toContain("from openai import OpenAI");
+  await integrations.getByRole("tab", { name: "OpenAI Agents SDK" }).click();
+  await expect(page.locator(".setup-snippet code")).toContainText(
+    "await Runner.run(agent, question)",
+  );
+  await integrations.getByRole("tab", { name: "Task hooks" }).click();
+  const toolCall =
+    'task.record_tool("lookup_order", arguments=arguments, result=result)';
+  await expect(
+    page.locator(".setup-snippet code").filter({ hasText: toolCall }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Continue to connection" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Start your application" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Back to examples" }).click();
+  await expect(
+    integrations.getByRole("tab", { name: "Task hooks" }),
+  ).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("heading", { name: "Diagnostics" })).toHaveCount(
     0,
   );
@@ -215,6 +240,11 @@ test("opens Setup after the SDK connects without submitting a task", async ({
   await expect(
     page.getByRole("heading", { name: "Diagnostics" }),
   ).toBeVisible();
+  await page.getByText("SDK examples", { exact: true }).click();
+  await page.getByRole("tab", { name: "OpenAI Agents SDK" }).click();
+  await expect(page.locator(".setup-snippet code")).toContainText(
+    "await Runner.run(agent, question)",
+  );
   await expect(page.getByText("Task started", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Connect the SDK" }),
