@@ -27,6 +27,7 @@ export const checkRule = z.strictObject({
     "retrieval",
     "state_observed",
     "context_use",
+    "mutation",
   ]),
   parameter: z.string().nullable(),
   mode: z.enum(["selected", "continuous"]),

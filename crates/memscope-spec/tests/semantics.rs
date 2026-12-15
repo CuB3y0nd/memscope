@@ -2,7 +2,8 @@
 
 use memscope_protocol::{CheckOutcome, EventRef, Observation};
 use memscope_spec::{
-    EvaluationContext, SemanticJudgment, SemanticRequest, SemanticText, TextSlots, compile_source,
+    EvaluationContext, MutationEvidence, SemanticJudgment, SemanticRequest, SemanticText,
+    TextSlots, compile_source,
 };
 use serde_json::json;
 
@@ -19,6 +20,67 @@ rule recall_coverage(reference: Collection<String>) {
 
 const MEMORY_CONTEXT: &str =
     include_str!("../../../benchmarks/rules/memory-context-sufficiency.mspec");
+
+#[test]
+fn source_integrity_uses_only_the_committed_result_and_its_direct_input_slots() {
+    let rule = compile_source(include_str!(
+        "../../../benchmarks/rules/source-integrity.mspec"
+    ))
+    .unwrap()
+    .remove(0);
+    assert!(rule.supports_local_check());
+    let event: Observation = serde_json::from_value(json!({
+        "event_id": "selected-write",
+        "payload": {"kind": "mutation", "native_id": "id", "change": "write"},
+    }))
+    .unwrap();
+    let origin = [
+        Some("A first source."),
+        Some("A first source."),
+        Some("A later source."),
+    ];
+    let context = EvaluationContext {
+        subject: Some(("backend", &event)),
+        mutation: Some(MutationEvidence {
+            claim: "An unqualified claim.",
+            inputs: TextSlots {
+                items: &origin,
+                complete: true,
+            },
+        }),
+        ..Default::default()
+    };
+    let pending = rule.evaluate(EvaluationContext { ..context }).unwrap();
+    assert_eq!(
+        pending.semantic_requests,
+        [SemanticRequest::Entails {
+            premises: SemanticText::Collection(
+                origin.map(|text| text.unwrap().to_owned()).to_vec()
+            ),
+            claim: "An unqualified claim.".into(),
+        }],
+    );
+    let decision = [SemanticJudgment {
+        request: pending.semantic_requests[0].clone(),
+        holds: Some(false),
+    }];
+    let verified = rule
+        .evaluate(EvaluationContext {
+            judgments: &decision,
+            ..context
+        })
+        .unwrap();
+    assert_eq!(verified.outcome, CheckOutcome::Violated);
+    let unresolved = rule
+        .evaluate(EvaluationContext {
+            mutation: None,
+            judgments: &decision,
+            ..context
+        })
+        .unwrap();
+    assert_eq!(unresolved.outcome, CheckOutcome::Inconclusive);
+    assert!(unresolved.semantic_requests.is_empty());
+}
 
 #[test]
 fn memory_context_resolves_injected_fragments_but_not_structured_requests() {

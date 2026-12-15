@@ -30,6 +30,7 @@ const checkActions = {
   retrieval: "Check this recall",
   state_observed: "Check this snapshot",
   context_use: "Check this model request",
+  mutation: "Check this memory write",
 };
 
 /** Prepare a check from its actual evidence or from an approved rule's details. */
@@ -104,7 +105,9 @@ function RunCheckSheet({
     events.data?.events.filter(
       (event) =>
         event.source_id === rule?.source_id &&
-        event.observation.payload.kind === rule.subject_kind,
+        event.observation.payload.kind === rule.subject_kind &&
+        (event.observation.payload.kind !== "mutation" ||
+          event.observation.payload.change === "write"),
     ) ?? [];
   const selected = observations.find(
     (event) => event.observation.event_id === eventId,

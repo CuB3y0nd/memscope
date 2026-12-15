@@ -124,6 +124,22 @@ test("follows extraction through a confirmed write and back to the operation", a
   page,
 }) => {
   const operation = eventFixture.parse(extractionObservations.events[0]);
+  const write = eventFixture.parse(extractionObservations.events[1]);
+  const ruleRef = { id: "4ff8a493-ae9a-4bad-a43f-d334f8af6509", revision: "1" };
+  await page.route("**/v1/specifications", (route) =>
+    route.fulfill({
+      json: [
+        {
+          rule: ruleRef,
+          name: "source_integrity",
+          source_id: source,
+          subject_kind: "mutation",
+          parameter: null,
+          mode: "selected",
+        },
+      ],
+    }),
+  );
   await page.goto(url("event", operation.event_id, source));
   await signIn(page);
   const detail = inspector(page);
@@ -147,6 +163,15 @@ test("follows extraction through a confirmed write and back to the operation", a
     detail.getByText("The notebook is in the east locker.", { exact: true }),
   ).toBeVisible();
   await detail.getByRole("link", { name: "Open capture event" }).click();
+  const preparation = page.waitForRequest((request) =>
+    request.url().endsWith("/v1/checks/prepare"),
+  );
+  await detail.getByRole("button", { name: "Check this memory write" }).click();
+  expect((await preparation).postDataJSON()).toEqual({
+    rule: ruleRef,
+    subject: { source_id: source, event_id: write.event_id },
+  });
+  await page.getByRole("button", { name: "Close Run check" }).click();
   await detail.getByRole("link", { name: "Open extraction" }).click();
   await expect(
     detail.getByRole("heading", { name: "Confirmed writes" }),

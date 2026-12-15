@@ -3,6 +3,8 @@ export function findingTitle(subject: string): string {
   switch (subject) {
     case "state_observed":
       return "Stored memory conflicts with a rule";
+    case "mutation":
+      return "A memory write conflicts with a rule";
     case "retrieval":
       return "Recalled memory conflicts with a rule";
     case "context_use":

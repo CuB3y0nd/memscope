@@ -18,7 +18,7 @@ use super::access::CheckActor;
 use super::administration::{
     Binding, RuleAdministration, RuleError, binding, position, subject, valid_text,
 };
-use super::{context, reference};
+use super::{context, mutation, reference};
 
 /// A check revision fixed to its exact observed event, authorization and input.
 #[derive(Serialize)]
@@ -38,6 +38,7 @@ pub(super) struct Evidence<'a> {
     recall_complete: bool,
     snapshot: Option<Vec<Option<String>>>,
     context: Option<Vec<&'a str>>,
+    mutation: Option<mutation::DirectInputs>,
 }
 
 impl<'a> Evidence<'a> {
@@ -56,6 +57,7 @@ impl<'a> Evidence<'a> {
         Ok(Self {
             recall_complete,
             snapshot: snapshot_texts(tx, &selection.subject, event).await?,
+            mutation: mutation::read(tx, &selection.subject, selection.through, event).await?,
             context: context::memory_texts(
                 tx,
                 &selection.subject,
@@ -425,6 +427,18 @@ pub(super) fn gaps(
                 .into(),
         );
     }
+    if matches!(
+        observation.payload,
+        ObservationEvent::Mutation {
+            change: memscope_protocol::MutationKind::Write,
+            ..
+        }
+    ) && evidence.mutation.is_none()
+    {
+        gaps.push(
+            "The recorded memory or its complete direct inputs could not be verified.".into(),
+        );
+    }
     if let ObservationEvent::TaskResult { output, .. } = &observation.payload
         && binding.parameter.is_some()
         && output
@@ -462,6 +476,14 @@ fn evaluate(
         .context
         .as_ref()
         .map(|items| items.iter().copied().map(Some).collect::<Vec<_>>());
+    let mutation = evidence.mutation.as_ref().map(|evidence| {
+        let slots = evidence
+            .slots
+            .iter()
+            .map(|text| Some(text.as_str()))
+            .collect::<Vec<_>>();
+        (&evidence.claim, slots)
+    });
     let subject = (!matches!(&observation.payload, ObservationEvent::ContextUse { .. })
         || evidence.context.is_some())
     .then_some((selection.subject.source_id.as_str(), observation));
@@ -485,6 +507,15 @@ fn evaluate(
             items,
             complete: true,
         }),
+        mutation: mutation
+            .as_ref()
+            .map(|(claim, items)| memscope_spec::MutationEvidence {
+                claim,
+                inputs: TextSlots {
+                    items,
+                    complete: true,
+                },
+            }),
         fact_supply_verified: approved.fact_supply_verified,
         frozen_requests: !judgments.is_empty(),
         judgments,

@@ -7,6 +7,7 @@ mod continuous;
 mod evaluation;
 mod explanation;
 mod import;
+mod mutation;
 mod planned;
 mod reference;
 mod rule_management;

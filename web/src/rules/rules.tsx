@@ -13,6 +13,7 @@ const subjects = {
   retrieval: "Recalled memories",
   state_observed: "Memory snapshots",
   context_use: "Memory sent to the model",
+  mutation: "Memory writes",
 };
 
 const modes = { selected: "Selected", continuous: "Continuous" };

@@ -112,6 +112,14 @@ For a rule on `Mutation`, use `semantic.entails` only for qualified extraction o
 
 A confirmed unsupported claim can violate this rule even when it does not contradict a source. A faithful extraction can still repeat a false source. Check corrections against independent facts at the applicable time and retention obligations across the relevant state. A complete empty `after` has no new claims to check. Whether deletion was permitted is a separate question.
 
+The local Selected workflow resolves a confirmed Mem0 write through its
+immutable version and verified extraction reference. It qualifies the stock
+additive prompt and reads the complete submitted request. The semantic
+predicate keeps the original ordered data sections and the observed date.
+Customized prompts, ambiguous section boundaries, and missing or partial
+request content leave the write inconclusive. Each committed claim has its
+own semantic decision. [Source-integrity scan](../benchmarks/README.md#plan-a-source-integrity-scan)
+
 ### Required information in a snapshot
 
 For a rule on `StateObserved`, project `map memory in obs.memories(e.payload.snapshot) { content.text(memory.content) }`. Use `all fact in reference { semantic.entails(premises: texts, claim: fact) }` for independently required facts. A registered `StateObserved` manifest has one anchor event, including when batches arrive separately. Check its authorized scope, consistent native boundary, and completion. A complete empty snapshot can establish an omission given a verified obligation. A partial snapshot cannot. Late batches can revise the check for that anchor. A claim about the present requires fresh evidence.

@@ -4,7 +4,7 @@ CREATE TABLE rule_bindings (
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
     previous_rule_id text UNIQUE REFERENCES rule_bindings (rule_id),
     source_id text NOT NULL REFERENCES journal_sources (source_id),
-    subject_kind text NOT NULL CHECK (subject_kind IN ('task_result', 'retrieval', 'state_observed', 'context_use')),
+    subject_kind text NOT NULL CHECK (subject_kind IN ('task_result', 'retrieval', 'state_observed', 'context_use', 'mutation')),
     parameter text,
     rule_name text NOT NULL,
     rule_source text NOT NULL,

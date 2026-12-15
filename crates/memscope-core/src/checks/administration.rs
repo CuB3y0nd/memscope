@@ -289,6 +289,7 @@ pub(super) async fn revoke(
 /// Actual Journal kind and capture role for a supported declaration.
 pub(super) fn subject_scope(subject: &str) -> Option<(&'static str, &'static str)> {
     match subject {
+        "Mutation" => Some(("mutation", "backend")),
         "Retrieval" => Some(("retrieval", "backend")),
         "StateObserved" => Some(("state_observed", "backend")),
         "ContextUse" => Some(("context_use", "execution")),

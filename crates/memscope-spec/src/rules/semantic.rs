@@ -114,7 +114,7 @@ impl CompiledRule {
     pub fn supports_local_check(&self) -> bool {
         if !matches!(
             self.subject,
-            "TaskResult" | "Retrieval" | "StateObserved" | "ContextUse"
+            "TaskResult" | "Retrieval" | "StateObserved" | "ContextUse" | "Mutation"
         ) {
             return false;
         }
@@ -134,10 +134,14 @@ impl CompiledRule {
                 ),
                 Value::Call("content.text", args) => {
                     self.nodes[args[0]].path.as_deref() == Some("TaskResult.payload.output")
+                        || mutation_content(&self.nodes, args[0]).is_some()
                 }
                 Value::Call("semantic.entails", args) => {
-                    actual_text(&self.nodes, args[0])
-                        && matches!(self.nodes[args[1]].value, Value::Element(_))
+                    (actual_text(&self.nodes, args[0])
+                        && matches!(self.nodes[args[1]].value, Value::Element(_)))
+                        || matches!(&self.nodes[args[1]].value, Value::Call("content.text", content)
+                            if mutation_content(&self.nodes, content[0])
+                                .is_some_and(|slot| mutation_input(&self.nodes, args[0]) == Some(slot)))
                 }
                 Value::Call("semantic.satisfies", args) => {
                     (self.subject == "TaskResult" || maps_snapshot_text(&self.nodes, args[0]))
@@ -154,6 +158,7 @@ impl CompiledRule {
             };
             input_collections.push(match node.value {
                 Value::Parameter => true,
+                Value::Field(..) => mutation_collection(&self.nodes, index).is_some(),
                 Value::Collection {
                     kind: Collection::Map,
                     source,
@@ -184,6 +189,44 @@ impl CompiledRule {
             .chain(self.requirements.iter().copied())
             .all(|id| scalars[id])
     }
+}
+
+/// The two collections supported by the confirmed-write projection.
+pub(super) enum MutationCollection {
+    /// The actual mutation's single reported native change.
+    Changes,
+    /// The after slots of a particular bound change.
+    After(usize),
+}
+
+/// Resolve the typed field view and retain the parent binding for after slots.
+pub(super) fn mutation_collection(nodes: &[Node], id: usize) -> Option<MutationCollection> {
+    let Value::Field(parent, _) = &nodes[id].value else {
+        return None;
+    };
+    match nodes[id].path.as_deref()? {
+        "Mutation.payload.changes[]" => Some(MutationCollection::Changes),
+        "Mutation.payload.changes[].after[]" => Some(MutationCollection::After(*parent)),
+        _ => None,
+    }
+}
+
+/// Obtain the exact bound after slot owning the selected content.
+pub(super) fn mutation_content(nodes: &[Node], id: usize) -> Option<usize> {
+    let Value::Field(parent, _) = &nodes[id].value else {
+        return None;
+    };
+    (nodes[id].path.as_deref() == Some("Mutation.payload.changes[].after[].content"))
+        .then_some(*parent)
+}
+
+/// Obtain the actual after slot passed to the direct-input primitive.
+pub(super) fn mutation_input(nodes: &[Node], id: usize) -> Option<usize> {
+    let Value::Call("obs.inputs", args) = &nodes[id].value else {
+        return None;
+    };
+    (nodes[args[0]].path.as_deref() == Some("Mutation.payload.changes[].after[]"))
+        .then_some(args[0])
 }
 
 /// Determine whether the local evaluator can obtain this exact operand.

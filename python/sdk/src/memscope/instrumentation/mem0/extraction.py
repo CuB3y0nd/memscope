@@ -13,7 +13,9 @@ from memscope.instrumentation.instances import Placement
 from memscope.instrumentation.mem0.operation import MemoryCall
 from memscope.instrumentation.openai_chat import (
     ChatObservation,
+    SubmittedChat,
     observe_chat,
+    permitted_text_request,
     response_message,
 )
 
@@ -95,11 +97,11 @@ def observe_extraction(
             extracted.requests += 1
 
         def capture(
-            body: dict[str, object] | None,
+            request: SubmittedChat | None,
             response: object,
             status: OperationStatus,
         ) -> None:
-            if call.session_id is None or body is None:
+            if call.session_id is None or request is None:
                 call.record_gap()
                 return
             message, truncated = response_message(response)
@@ -109,7 +111,12 @@ def observe_extraction(
                 session_id=call.session_id,
                 run_id=call.run_id,
                 status=status,
-                inputs=_extraction_inputs(body.get("messages")),
+                inputs=_extraction_inputs(request.body.get("messages")),
+                request=capture_text(
+                    request.text
+                    if permitted_text_request(request.body)
+                    else None
+                ),
                 output=capture_text(
                     text if type(text) is str else None,
                     truncated=truncated,

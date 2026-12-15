@@ -160,6 +160,10 @@ export default function Inspector({
                   evidence.data.value.observation.payload.kind ===
                     "context_use" ||
                   (evidence.data.value.observation.payload.kind ===
+                    "mutation" &&
+                    evidence.data.value.observation.payload.change ===
+                      "write") ||
+                  (evidence.data.value.observation.payload.kind ===
                     "state_observed" &&
                     evidence.data.value.observation.payload.members !==
                       undefined)) && (
