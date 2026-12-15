@@ -85,8 +85,29 @@ test("opens Setup after the SDK connects without submitting a task", async ({
       await request.post(eventsUrl, { headers: sdkHeaders, data: taskStart })
     ).status(),
   ).toBe(401);
-  await page.getByRole("button", { name: "Check SDK connection" }).click();
-  await expect(page.getByText("Waiting for the SDK to connect")).toBeVisible();
+  const check = page.getByRole("button", { name: "Check SDK connection" });
+  const waiting = page.getByText("Waiting for the SDK to connect");
+  const position = await waiting.boundingBox();
+  let resume = () => {};
+  const hold = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  await page.route(
+    `${baseUrl}/v1/settings`,
+    async (route) => {
+      await hold;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await check.click();
+    await expect(check).toHaveAttribute("aria-busy", "true");
+    expect(await waiting.boundingBox()).toEqual(position);
+  } finally {
+    resume();
+  }
+  await expect(check).toHaveAttribute("aria-busy", "false");
 
   const headers = { Authorization: `Bearer ${token}` };
   const observationsUrl = `${baseUrl}/v1/events?include_runs=true`;
