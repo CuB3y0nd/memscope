@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 from httpx2 import Client, MockTransport, Response
 
-from suite.observations import extraction
-from suite.observations.observer import Captured
+from backends.mem0.suite.observations import extraction
+from backends.mem0.suite.observations.observer import Captured
 
 
 @pytest.mark.parametrize(

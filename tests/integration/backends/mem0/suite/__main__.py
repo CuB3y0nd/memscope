@@ -10,17 +10,19 @@ from benchmark_agent.memory.store import connect_store, open_store
 from benchmark_agent.model.inventory import verify_models
 from benchmark_agent.profile import PROFILE, model_url
 
+from backends.mem0.suite.native import lifecycle
+from backends.mem0.suite.native.reset import verify_reset
+from backends.mem0.suite.native.retention import verify_retention
+from backends.mem0.suite.native.retrieval_lifecycle import (
+    verify_retrieval_lifecycle,
+)
+from backends.mem0.suite.native.update_evidence import verify_update_evidence
+from backends.mem0.suite.observations.capture import verify_capture
+from backends.mem0.suite.observations.continuation import verify_continuation
+from backends.mem0.suite.observations.extraction import probe_extraction
+from backends.mem0.suite.snapshots.verification import verify_snapshot
 from benchmarks.inputs.json_fields import record, text
 from benchmarks.inputs.prepared import read_workload
-from suite.native import lifecycle
-from suite.native.reset import verify_reset
-from suite.native.retention import verify_retention
-from suite.native.retrieval_lifecycle import verify_retrieval_lifecycle
-from suite.native.update_evidence import verify_update_evidence
-from suite.observations.capture import verify_capture
-from suite.observations.continuation import verify_continuation
-from suite.observations.extraction import probe_extraction
-from suite.snapshots.verification import verify_snapshot
 
 
 def restrict_connections(ports: set[int]) -> list[object]:

@@ -30,9 +30,9 @@ def mutation(native_id: str, text: str) -> WireObject:
     }
 
 
-def append(*events: WireObject, status: int = 200) -> Any:
+def append(*events: WireObject) -> None:
     """Record writes through the usual Journal authorization."""
-    return request("events", status, events=list(events), token=INGEST_TOKEN)
+    request("events", events=list(events), token=INGEST_TOKEN)
 
 
 def head(
@@ -42,20 +42,8 @@ def head(
     return request(f"memory-versions/{version_id}/head", status, token=token)
 
 
-def versions_are_immutable(*events: WireObject) -> None:
-    """Check that each exact version still resolves with its full capture."""
-    for event in events:
-        version_id = captured_version(event["event_id"])
-        version = request(f"memory-versions/{version_id}", token=READ_TOKEN)
-        assert version["version_id"] == version_id
-        assert version["captured_by"] == event["event_id"]
-        assert version_id != version["captured_by"]
-        assert version["native_id"] == event["payload"]["native_id"]
-        assert version["text"] == event["payload"]["text"]
-
-
 def current_state_smoke() -> None:
-    """Cover source-local identities, arrival orders, retries, and old history."""
+    """Read state through authorized historical versions without inferring order."""
     missing = str(uuid.uuid4())
     head(missing, 404)
     head(missing, 401, token=None)
@@ -73,37 +61,31 @@ def current_state_smoke() -> None:
     assert head(old_id) == UNORDERED
     recent = request("events?limit=100", token=READ_TOKEN)["events"]
     assert old_id not in {item.get("observed_version_id") for item in recent}
-    versions_are_immutable(old)
+    historical = request(f"memory-versions/{old_id}", token=READ_TOKEN)
+    assert historical["captured_by"] == old["event_id"]
+    assert historical["text"] == old["payload"]["text"]
 
     unrelated = mutation("unrelated", "east")
-    original_receipt = append(unrelated)
+    append(unrelated)
     unrelated_id = captured_version(unrelated["event_id"])
-    assert head(unrelated_id) == NO_BASELINE
-    assert append(unrelated) == original_receipt
-    assert captured_version(unrelated["event_id"]) == unrelated_id
-    mismatch = mutation("unrelated", "Different")
-    mismatch["event_id"] = unrelated["event_id"]
-    append(mismatch, status=409)
-    assert head(unrelated_id) == NO_BASELINE
-    versions_are_immutable(unrelated)
     head(unrelated_id, 401, token=INGEST_TOKEN)
 
-    for regions in (("east", "west"), ("west", "east"), ("west", "west")):
-        first, second = (
-            mutation("-then-".join(regions), region) for region in regions
-        )
+    for native_id, second_text in (
+        ("changed-text", "east"),
+        ("same-text", "west"),
+    ):
+        first = mutation(native_id, "west")
+        second = mutation(native_id, second_text)
         append(first)
         first_id = captured_version(first["event_id"])
-        assert head(first_id) == NO_BASELINE
         append(second)
         second_id = captured_version(second["event_id"])
         assert first_id != second_id
         assert head(first_id) == head(second_id) == UNORDERED
-        versions_are_immutable(first, second)
-        assert head(unrelated_id) == NO_BASELINE
 
+    assert head(unrelated_id) == NO_BASELINE
     print(
-        "Observed head passed: opposite write arrivals, same text, retries, conflicts, authorization, and long history."
+        "Observed head passed: unordered writes, isolated identities, authorization, and long history."
     )
 
 

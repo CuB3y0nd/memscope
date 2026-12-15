@@ -28,7 +28,7 @@ from pydantic import TypeAdapter
 from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, Modifier, VectorParams
 
-from suite.snapshots.scope import verify_visible_scope
+from backends.mem0.suite.snapshots.scope import verify_visible_scope
 
 _MANIFEST = "manifest.json"
 _VECTORS = "collection.snapshot"

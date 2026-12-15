@@ -45,6 +45,12 @@ def verify_run_queries() -> None:
     )
     partial_id = starts["events"][1]["run_id"]
 
+    protected_run = inspect_request({"kind": "run", "run_id": run_id})
+    protected_path = f"runs/{EXECUTION_SOURCE}/{run_id}"
+    for token in (None, INGEST_TOKEN, EXECUTION_TOKEN, "invalid"):
+        request(protected_path, 401, token=token)
+        rpc("tools/call", protected_run, token=token, status=401)
+
     for identity in (run_id, partial_id):
         call = inspect_request({"kind": "run", "run_id": identity})
         path = f"runs/{EXECUTION_SOURCE}/{identity}"
@@ -71,9 +77,6 @@ def verify_run_queries() -> None:
             assert "output" not in run["result"]
         else:
             assert not run["contexts"] and run["result"] is None
-        for token in (None, INGEST_TOKEN, EXECUTION_TOKEN, "invalid"):
-            request(path, 401, token=token)
-            rpc("tools/call", call, token=token, status=401)
 
     missing = str(uuid.uuid4())
     request(f"runs/{EXECUTION_SOURCE}/{missing}", 404, token=READ_TOKEN)

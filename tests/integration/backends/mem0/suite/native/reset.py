@@ -5,8 +5,8 @@ from unittest.mock import patch
 
 from benchmark_agent.memory.store import Memory, connect_store, open_store
 
-from suite.native import lifecycle
-from suite.native.queries import search_hits
+from backends.mem0.suite.native import lifecycle
+from backends.mem0.suite.native.queries import search_hits
 
 QUESTION = lifecycle.QUESTION
 SCOPES = (lifecycle.HISTORY, lifecycle.OTHER_HISTORY)

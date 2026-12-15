@@ -6,12 +6,12 @@ from pathlib import Path
 
 from benchmark_agent.memory.store import open_store
 
-from benchmarks.inputs.json_fields import items, record
-from suite.observations.extraction import (
+from backends.mem0.suite.observations.extraction import (
     ExtractionResponse,
     observe_extraction_responses,
 )
-from suite.observations.observer import Captured, observe_native
+from backends.mem0.suite.observations.observer import Captured, observe_native
+from benchmarks.inputs.json_fields import items, record
 
 CONVERSATION = "continued-conversation"
 PREVIOUS_LOCATION = "ZEBRA-731"

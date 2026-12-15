@@ -5,9 +5,10 @@ from enum import StrEnum
 from hashlib import file_digest, sha256
 from pathlib import Path
 
+from backends.mem0.suite.snapshots.paired import PairedSnapshot
+
 from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.loaders.halumem import parse_selector, read_rows
-from suite.snapshots.paired import PairedSnapshot
 
 
 class BehaviorGoal(StrEnum):

@@ -77,9 +77,9 @@ run_check() {
     fi
     env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
         MEM0_TELEMETRY=false MEM0_DIR="$scratch/mem0" PYTHONOPTIMIZE=0 \
-        PYTHONPATH="$root/tests/integration/backends/mem0:$root/tests/integration/journal:$root/examples/benchmark-agent:$root" \
+        PYTHONPATH="$root/tests/integration:$root/tests/integration/journal:$root/examples/benchmark-agent:$root" \
         uv run --project examples/benchmark-agent --locked --no-env-file \
-        "${deadline[@]}" python -m suite "$phase" --scratch "$scratch" --report "$results/$phase.json" \
+        "${deadline[@]}" python -m backends.mem0.suite "$phase" --scratch "$scratch" --report "$results/$phase.json" \
         --qdrant-port "$qdrant_port" --model-url "${MEMSCOPE_MODEL_URL:-http://127.0.0.1:8080/v1}" "$@"
 }
 

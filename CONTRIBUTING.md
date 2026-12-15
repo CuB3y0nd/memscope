@@ -32,7 +32,7 @@ Keep MemScope-owned package and contract identifiers at their initial versions u
 
 Review a change by tracing one real request from its entry to its result and evidence. Check that authorization, side effects, and failure behavior are visible at their owning boundaries. Adding a backend should primarily change its adapter and qualification tests. Extend shared contracts when the new behavior has meaning beyond one integration.
 
-Place tests of public Rust behavior in the owning crate's `tests/` directory. Keep tests of private invariants beside their implementation. In Python and Web suites, group cases by the behavior they exercise. Share fixture and environment setup when multiple suites use it and keep each case's expected behavior visible in its assertions.
+Place package tests with their owning code. Keep shared protocol fixtures and cross-component acceptance in the repository root's `tests/` directory. Test observable behavior at the narrowest entry point that can detect a regression. Exercise real integration seams for outcomes that depend on wiring, authorization, native state, or isolation. Share setup where cases need the same conditions.
 
 Document exported and nontrivial internal interfaces in English. Cover inputs, results, defaults, errors, and side effects where they affect callers. Describe evidence and authorization boundaries at the interface that enforces them. Use Rustdoc for Rust, Google-style docstrings for Python, and JSDoc for TypeScript exports. A short description is enough for a simple contract. Use the [project checks](#contribute-to-memscope) to validate documentation coverage, format, and links.
 

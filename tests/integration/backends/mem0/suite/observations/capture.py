@@ -6,18 +6,20 @@ from unittest.mock import patch
 from benchmark_agent.memory.store import Memory
 from qdrant_client.models import UpdateResult
 
-from benchmarks.inputs.json_fields import items, record, text
-from suite.native.lifecycle import (
+from backends.mem0.suite.native.lifecycle import (
     HISTORY,
     ORIGINAL,
     QUESTION,
     UPDATED,
     history_events,
 )
-from suite.native.queries import search_hits
-from suite.native.vector_order import point_versions
-from suite.observations.extraction import observe_extraction_responses
-from suite.observations.observer import observe_native
+from backends.mem0.suite.native.queries import search_hits
+from backends.mem0.suite.native.vector_order import point_versions
+from backends.mem0.suite.observations.extraction import (
+    observe_extraction_responses,
+)
+from backends.mem0.suite.observations.observer import observe_native
+from benchmarks.inputs.json_fields import items, record, text
 
 
 def verify_capture(store: Memory, collection: str) -> dict[str, object]:

@@ -18,6 +18,23 @@ from uuid import uuid4
 from benchmark_agent.profile import PROFILE
 from httpx import Client
 from journal_evidence import journal_reader, save_journal
+
+from benchmarks.evaluators.journal import save_private, spec
+from benchmarks.evaluators.review import persist_review
+from benchmarks.inputs.json_fields import items, record, text
+from runner.experiments.checkpoint_evidence import (
+    ObservedCheckpoint,
+    register_checkpoint,
+    retain_checkpoint,
+)
+from runner.experiments.cold_copy import _COLLECTION, _vector_store
+from runner.experiments.experiment_plan import (
+    BehaviorGoal,
+    checkpoint,
+    state_reference,
+    verify_checkpoints,
+    verify_task,
+)
 from runner.model import ROOT, build_reference_image
 from runner.restored.acceptance import (
     AttemptJournal,
@@ -26,23 +43,6 @@ from runner.restored.acceptance import (
     verify_restored_capture,
 )
 from runner.restored.launch import task_frame
-
-from benchmarks.evaluators.journal import save_private, spec
-from benchmarks.evaluators.review import persist_review
-from benchmarks.inputs.json_fields import items, record, text
-from suite.snapshots.checkpoint_evidence import (
-    ObservedCheckpoint,
-    register_checkpoint,
-    retain_checkpoint,
-)
-from suite.snapshots.cold_copy import _COLLECTION, _vector_store
-from suite.snapshots.experiment_plan import (
-    BehaviorGoal,
-    checkpoint,
-    state_reference,
-    verify_checkpoints,
-    verify_task,
-)
 
 
 @contextmanager

@@ -17,7 +17,6 @@ DOCUMENTATION = {
     "examples/benchmark-agent/README.md",
     "python/sdk/README.md",
     "tests/integration/backends/mem0/README.md",
-    "tests/integration/frameworks/README.md",
 }
 
 
@@ -91,9 +90,7 @@ def select_checks(paths: list[str]) -> set[str]:
                     "examples/benchmark-agent/",
                     "python/sdk/",
                     "python/runner/",
-                    "tests/benchmarks/",
                     "tests/integration/backends/",
-                    "tests/integration/frameworks/",
                 )
             )
             or path == "ruff.toml"

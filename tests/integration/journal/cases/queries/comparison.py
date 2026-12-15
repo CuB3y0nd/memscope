@@ -7,15 +7,19 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Literal
 
-from benchmark_agent.memory.store import Memory
-from qdrant_client.models import Record
-from suite.snapshots.paired import PairedSnapshot, WorkloadBinding, capture_pair
-from suite.snapshots.replacement import (
+from backends.mem0.suite.snapshots.paired import (
+    PairedSnapshot,
+    WorkloadBinding,
+    capture_pair,
+)
+from backends.mem0.suite.snapshots.replacement import (
     Replacement,
     bodies,
     points_digest,
     replace_content,
 )
+from benchmark_agent.memory.store import Memory
+from qdrant_client.models import Record
 
 from benchmarks.inputs.json_fields import record, text
 

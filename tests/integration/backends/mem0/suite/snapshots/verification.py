@@ -16,22 +16,25 @@ from benchmark_agent.profile import PROFILE
 from qdrant_client.http.exceptions import ResponseHandlingException
 from qdrant_client.models import Distance, VectorParams, VectorStructOutput
 
-from benchmarks.inputs.json_fields import items, record
-from suite.native import lifecycle
-from suite.native.queries import search_hits
-from suite.native.vector_order import (
+from backends.mem0.suite.native import lifecycle
+from backends.mem0.suite.native.queries import search_hits
+from backends.mem0.suite.native.vector_order import (
     completed_positions,
     observe_receipts,
     point_versions,
 )
-from suite.observations.model import FixedEmbeddingClient
-from suite.snapshots.entities import embedding_offset, verify_entity_snapshot
-from suite.snapshots.paired import (
+from backends.mem0.suite.observations.model import FixedEmbeddingClient
+from backends.mem0.suite.snapshots.entities import (
+    embedding_offset,
+    verify_entity_snapshot,
+)
+from backends.mem0.suite.snapshots.paired import (
     PairedSnapshot,
     WorkloadBinding,
     capture_pair,
     restore_pair,
 )
+from benchmarks.inputs.json_fields import items, record
 
 _SCOPE = lifecycle.HISTORY
 _SESSION = "native-session"

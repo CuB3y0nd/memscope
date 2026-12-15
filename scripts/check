@@ -33,17 +33,19 @@ check_python_types() {
 }
 
 check_python() {
+    local integration="$PWD/tests/integration"
+    local example="$PWD/examples/benchmark-agent"
+    local test_path="$example:$example/tools:$integration:$integration/journal:$PWD/python/runner/src"
+
     ruff_python check
     ruff_python format --check
     uv lock --check --project examples/benchmark-agent
-    PYTHONPATH="$PWD/python/runner/src" check_python_types examples/benchmark-agent \
-        python/sdk python/runner benchmarks tests/benchmarks examples/benchmark-agent \
-        tests/integration/backends/mem0/suite tests/integration/journal \
-        tests/integration/runner \
-        scripts/ci tests/ci
-    PYTHONPATH="$PWD/examples/benchmark-agent:$PWD/examples/benchmark-agent/tools:$PWD/tests/integration:$PWD/tests/integration/journal:$PWD/tests/integration/backends/mem0:$PWD/python/runner/src" \
+    PYTHONPATH="$test_path" check_python_types examples/benchmark-agent \
+        python/sdk python/runner benchmarks examples/benchmark-agent tests/integration scripts/ci
+    PYTHONPATH="$test_path" \
         uv run --project examples/benchmark-agent --locked --no-env-file --group dev \
-        python -m pytest -q python/sdk/tests python/runner/tests tests/benchmarks examples/benchmark-agent/tests tests/integration/backends/mem0/suite tests/integration/journal tests/integration/runner tests/ci
+        python -m pytest -q python/sdk/tests python/runner/tests benchmarks/tests \
+        examples/benchmark-agent/tests tests/integration scripts/ci/tests
 }
 
 check_cold_copy() (
@@ -52,8 +54,9 @@ check_cold_copy() (
     trap 'rm -rf -- "$scratch"' EXIT
     env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
         MEM0_TELEMETRY=false MEM0_DIR="$scratch" \
-        PYTHONPATH="$PWD/examples/benchmark-agent:$PWD/tests/integration:$PWD/tests/integration/backends/mem0:$PWD/python/runner/src" \
-        uv run --project examples/benchmark-agent --locked --no-env-file python -m suite.snapshots.cold_copy "$@"
+        PYTHONPATH="$PWD/examples/benchmark-agent:$PWD/tests/integration:$PWD/python/runner/src" \
+        uv run --project examples/benchmark-agent --locked --no-env-file \
+        python -m runner.experiments.cold_copy "$@"
 )
 
 usage() {
