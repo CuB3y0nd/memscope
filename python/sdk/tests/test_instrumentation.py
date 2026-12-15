@@ -364,12 +364,12 @@ def test_rejected_connection_releases_the_native_instances(
         sdk.finish()
 
 
-def test_execution_scope_keeps_model_observation_when_memory_shares_the_client(
+def test_execution_scope_needs_a_separate_client_when_memory_is_unobserved(
     native_memory: "Memory",
     recorded: tuple[MemScope, list[dict[str, object]]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The pending memory attachment cannot claim the requested model client."""
+    """A shared provider cannot claim model use without its native call scope."""
     from httpx import MockTransport, Request, Response
     from ollama import Client
 
@@ -419,7 +419,10 @@ def test_execution_scope_keeps_model_observation_when_memory_shares_the_client(
             release.set()
             assert sdk.wait_until_ready(2)
             assert sdk.source_of(native_memory) is None
-            assert sdk.source_of(model) == "execution"
+            assert sdk.source_of(model) is None
+            assert any(
+                "separate application model" in issue for issue in sdk.issues
+            )
             with sdk.task():
                 assert (
                     model.chat(
@@ -430,14 +433,14 @@ def test_execution_scope_keeps_model_observation_when_memory_shares_the_client(
         finally:
             release.set()
             sdk.finish()
-    assert len(response_reads) == 1
+    assert not response_reads
     assert (
         sum(
             event["payload"]["kind"] == "context_use"
             for event in recorded[1]
             if isinstance(event["payload"], dict)
         )
-        == 1
+        == 0
     )
 
 

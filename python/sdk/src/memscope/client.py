@@ -1,7 +1,7 @@
 """Configure and instrument the application's existing observation boundaries."""
 
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from threading import Event, Lock, Thread
@@ -53,6 +53,8 @@ class MemScope:
         self._collectors: dict[str, Collector] = {}
         self._backend: object | None = None
         self._backend_capture: MemoryCapture | None = None
+        self._backend_extraction: Callable[[], None] | None = None
+        self._memory_provider: object = None
         self._pending_attachments: list[Placement] = []
         self._lock = Lock()
         self._settled = Event()
@@ -147,7 +149,11 @@ class MemScope:
         if registered is None or registered.owner is not self:
             return None
         if registered.role == "model":
-            return self.execution_source
+            return (
+                self.execution_source
+                if self._can_observe_model(component)
+                else None
+            )
         binding = self._memory_capture()
         return binding.source if binding else None
 
@@ -185,10 +191,14 @@ class MemScope:
         """Attach to one locally qualified backend and supported model clients."""
         with attachment_lock:
             stores = {
-                id(component)
+                id(component): component
                 for component in components
                 if mem0.supports(component) and placement(component) is None
             }
+            if len(stores) == 1 and self._memory_provider is None:
+                self._memory_provider = mem0.extraction_client(
+                    next(iter(stores.values()))
+                )
             if len(stores) > 1:
                 self._issues.append(
                     "Several memory instances match the registered backend."
@@ -245,15 +255,20 @@ class MemScope:
                     )
                     return
                 marker = Placement(self, "memory", pending)
-                if mem0.instrument(
+                extraction = mem0.instrument(
                     component,
                     marker,
                     self._memory_capture,
                     self._current,
-                    models,
-                ):
+                    ()
+                    if self._connection is not None
+                    and self._connection.execution is None
+                    else models,
+                )
+                if extraction is not None:
                     if pending:
                         self._pending_attachments.append(marker)
+                        self._backend_extraction = extraction
                     self._backend = component
                     if self._connection is not None:
                         self._start_backend(self._connection)
@@ -276,7 +291,11 @@ class MemScope:
                     return
                 marker = Placement(self, "model", pending)
                 if current is None and ollama.instrument(
-                    component, marker, self._current, self._context
+                    component,
+                    marker,
+                    self._current,
+                    self._context,
+                    lambda: self._can_observe_model(component),
                 ):
                     if pending:
                         self._pending_attachments.append(marker)
@@ -309,6 +328,37 @@ class MemScope:
                     if marker.role == "memory":
                         self._backend = None
             self._pending_attachments.clear()
+            extraction, self._backend_extraction = (
+                self._backend_extraction,
+                None,
+            )
+            if connection is not None and self._memory_provider is not None:
+                if (
+                    extraction is not None
+                    and self._backend_capture is not None
+                    and connection.execution is None
+                ):
+                    extraction()
+                provider = (
+                    placement(self._memory_provider)
+                    if ollama.supports(self._memory_provider)
+                    else None
+                )
+                if (
+                    provider is not None
+                    and provider.role == "model"
+                    and not self._can_observe_model(self._memory_provider)
+                ):
+                    self._issues.append(
+                        "Use a separate application model client to observe execution without the memory backend."
+                    )
+
+    def _can_observe_model(self, component: object) -> bool:
+        """A shared provider requires an active native call boundary for attribution."""
+        return (
+            component is not self._memory_provider
+            or self._backend_capture is not None
+        )
 
     def _start_backend(self, connection: Connection) -> None:
         """Activate an installed backend only when its local adapter is approved."""
