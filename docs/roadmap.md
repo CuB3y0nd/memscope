@@ -1,5 +1,7 @@
 # MVP roadmap
 
+On the experimental branch, follow the [repair-first sequence and exit criteria](memory-debugging.md#scope-and-sequence). The release criteria below track the frozen comparison on `master`. Experimental results do not close its rule or release requirements.
+
 MemScope investigates memory faults in long-running agents. The MVP follows a real memory observation through an independent check, an isolated native repair comparison, and an authorized demo application with a fresh recheck. The only fully supported Target profile is Mem0 OSS with Qdrant, SQLite, and llama.cpp. [Architecture](architecture.md) · [Verified development status](development.md) · [MVP tracker](https://github.com/CuB3y0nd/memscope/issues/1)
 
 ## Release criteria

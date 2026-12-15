@@ -1,5 +1,7 @@
 # MemScope architecture
 
+This branch tests [memory debugging without a rule language](memory-debugging.md). [ADR 0008](adr/0008-test-evidence-led-memory-debugging.md) defines the experiment. MemSpec, binding and Rules sections below document the comparison implementation. The observation, authority and isolation boundaries still apply.
+
 MemScope helps engineers investigate the integrity, evolution, and use of persistent agent memory, including behavior that drifts as the agent accumulates experience. The MVP follows a fault from the Target's actual operations through independent checks, isolated native experiments, and separately authorized repair. This document describes the intended design. Consult development status and the Journal contract for verified behavior and runnable interfaces. [Development status](development.md) · [Current Journal contract](journal-contract.md) · [Roadmap](roadmap.md) · [Glossary](../GLOSSARY.md)
 
 ## System boundaries

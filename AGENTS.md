@@ -2,6 +2,8 @@
 
 Read and follow [CONTRIBUTING.md](CONTRIBUTING.md) before changing the repository.
 
+On this prototype follow the [evidence-led experiment](docs/memory-debugging.md) and [ADR 0008](docs/adr/0008-test-evidence-led-memory-debugging.md). MemSpec requirements below describe the frozen comparison. Keep the experimental path independent of it.
+
 ## Project constraints
 
 - **MVP scope.** Select cases for a defined memory behavior. Confirm faults from actual observations and approved independent checks. Use [MemSpec](docs/memspec.md) for single-file rules. Keep rule approval, independent inputs, and historical read permissions outside the Target. Use the [benchmark evidence policy](docs/benchmark-evaluation.md) for case selection, fault attribution, and evaluation.

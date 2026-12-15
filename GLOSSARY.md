@@ -128,6 +128,14 @@ The observed terminal **Target** outcome and captured output or business evidenc
 
 The common representation of actual memory operations and the identity, context, and task evidence needed to interpret them.
 
+**Semantic Distortion**
+
+A change in meaning that can support a materially different conclusion from the actual source. Loss of a condition, misplaced attribution and an unjustified increase in certainty are examples.
+
+**Evidence Citation**
+
+A reference to a particular occurrence of a passage in authorized historical evidence. A citation identifies what a reviewer inspected. A **Memory Derivation** requires separate evidence of an actual input relationship.
+
 **Observed Fact**
 
 A claim about an actual occurrence supported by evidence from the relevant operation boundary.
@@ -257,6 +265,10 @@ A frozen plan and the resulting isolated **Executions**. It defines the **Baseli
 **Experiment Arm**
 
 One intervention condition for a declared **Workload**, such as the native state control or Patch treatment. Repetitions have independent **Executions**.
+
+**Behavioral Probe**
+
+A neutral task used to test whether a suspected memory problem can affect behavior. A reproduced risk alone does not establish past harm.
 
 **Workload**
 
