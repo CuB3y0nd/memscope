@@ -8,6 +8,8 @@ Development and demonstration use the application's JSON Lines task entry. The a
 
 Trusted preparation supplies HaluMem-Medium and STALE history, task dates where permitted, and the original conversation up to the declared cutoff. Historical ingestion preserves original messages, order, role, speaker, and known time. Static question answering stays separate from writing back a generated answer. Initial memory supplied by a protocol requires qualified exact native creation. For interactive workloads, preserve one arm's native state across steps and write back only the real answers or feedback that its approved protocol permits. A new arm, repetition, or attempt starts from its own restored baseline. [Benchmark evidence policy](benchmark-evaluation.md#prepare-a-real-workload)
 
+The qualified restore starts at the end of historical ingestion with a fresh task session. Within an attempt, SQLiteSession retains only that history and session's conversation. Restoring a baseline that includes an ongoing task conversation also requires capturing and admitting its session database.
+
 ## Observe application boundaries
 
 Attach the SDK to supported existing clients before handing them to application code. A Backend Adapter observes native reads and confirmed changes. An Execution Hook begins a task after the application's authentication boundary, captures actual requests and tool operations, and records the application's return, exception, or cancellation. The SDK observes the native OpenAI client and the application task and tool boundaries. It has no dependency on the Agents SDK. Cloud tracing is disabled in the example. [Python SDK](../python/sdk/README.md) · [Capture ADR](adr/0001-observe-at-target-boundaries.md)

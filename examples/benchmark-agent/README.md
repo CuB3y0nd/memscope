@@ -30,6 +30,8 @@ uv run --no-project --no-env-file python -m benchmarks.run \
 
 The launcher uses loopback ports 5700 for MemScope, 55432 for PostgreSQL, and 56333 for Qdrant. Copy `.env.example` to `.env` to change these ports or set `MEMSCOPE_MODEL_URL` to another loopback HTTP URL ending in `/v1`. Each replay creates a separate database with its own pair of evidence sources. The Journal must bind its configured port and verify both registered sources before the Target starts. If the port is occupied, choose a free `MEMSCOPE_PORT` for this replay.
 
+The development manifest allows eight minutes for the original history and one task on a local machine. Three extraction calls in the pinned case each submitted about eight thousand prompt tokens in the verified run. The router disables cross-request prompt caching, and the application has a separate per-task deadline.
+
 By default, the launcher generates a fresh PostgreSQL password, separate ingest tokens for the Backend Adapter and Execution Hook, an SDK token, and a Workbench token. Compose mounts the temporary password file in PostgreSQL. The Target starts with the SDK token and Journal origin. Use the Workbench token printed by the launcher to sign in. [Source grants](../../docs/journal-contract.md#register-capture-sources)
 
 The replay supplies available original session dates to the pinned Mem0 extraction configuration. It supplies a question date to the answer step only when permitted by the workload. Native record timestamps reflect actual writes. [Historical date compatibility](../../docs/mem0-feasibility.md#retire-the-historical-date-workaround-after-qualification)

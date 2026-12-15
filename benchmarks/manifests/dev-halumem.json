@@ -9,5 +9,5 @@
   "split": "development",
   "task_ids": ["2f1f897e-d67f-dbc5-6a7b-b7634a9e294f#1#2"],
   "max_sessions": 2,
-  "timeout_seconds": 300
+  "timeout_seconds": 480
 }
