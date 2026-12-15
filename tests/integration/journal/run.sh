@@ -11,7 +11,7 @@ if [[ "$cargo_target" != /* ]]; then
 fi
 python_version=$(<.python-version)
 usage() {
-    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication|--restored-gateway LLAMA_PORT|--restored-verification LLAMA_PORT PLAN OUTPUT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
+    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication|--restored-gateway LLAMA_PORT|--restored-verification LLAMA_PORT PLAN OUTPUT|--capture-history INPUT OUTPUT|--prepare-repair PLAN OUTPUT|--repair-probe LLAMA_PORT PLAN PREPARED VARIANT OUTPUT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
     exit 2
 }
 
@@ -25,6 +25,12 @@ case "${1-}" in
         ;;
     --restored-verification)
         [[ $# -eq 4 && $2 =~ ^[0-9]{1,5}$ && $3 == /* && $4 == /* ]] || usage
+        ;;
+    --repair-probe)
+        [[ $# -eq 6 && $2 =~ ^[0-9]{1,5}$ && $3 == /* && $4 == /* && $5 =~ ^(original|variant)$ && $6 == /* ]] || usage
+        ;;
+    --capture-history|--prepare-repair)
+        [[ $# -eq 3 && $2 == /* && $3 == /* ]] || usage
         ;;
     --snapshot-benchmark)
         [[ $# -ge 4 && $2 == /* && $3 == /* && $4 == /* ]] || usage
@@ -235,7 +241,7 @@ if [[ "${1:-}" == --task-authentication ]]; then
     PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.authenticated_replay
     exit
 fi
-if [[ "${1:-}" == --restored-gateway || "${1:-}" == --restored-verification ]]; then
+if [[ "${1:-}" == --restored-gateway || "${1:-}" == --restored-verification || "${1:-}" == --repair-probe ]]; then
     first_origin=$MEMSCOPE_URL
     first_restore_server_pid=$server_pid
     server_pid=
@@ -249,6 +255,9 @@ if [[ "${1:-}" == --restored-gateway || "${1:-}" == --restored-verification ]]; 
     if [[ $1 == --restored-verification ]]; then
         module=runner.experiments.experiment
         args=("$2" "$3" "$4")
+    elif [[ $1 == --repair-probe ]]; then
+        module=runner.probes.compare
+        args=("${@:2}")
     fi
     (
         cd "$scratch"
@@ -265,7 +274,7 @@ if [[ "${1:-}" == --restored-gateway || "${1:-}" == --restored-verification ]]; 
     )
     exit
 fi
-if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark ]]; then
+if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark || "${1:-}" == --capture-history || "${1:-}" == --prepare-repair ]]; then
     export MEMSCOPE_QDRANT_PORT=0
     "${compose[@]}" up --detach qdrant
     qdrant_address=$("${compose[@]}" port qdrant 6333)
@@ -273,7 +282,13 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark ]]; t
     curl --noproxy '*' --fail --silent --output /dev/null \
         --retry-all-errors --retry 20 --retry-delay 1 --max-time 2 \
         "http://127.0.0.1:$QDRANT_PORT/readyz"
-    if [[ $1 == --snapshot-benchmark ]]; then
+    if [[ $1 != --continued-delivery ]]; then
+        module=cases.queries.snapshot_replay
+        if [[ $1 == --capture-history ]]; then
+            module=runner.probes.history
+        elif [[ $1 == --prepare-repair ]]; then
+            module=runner.probes.intervention
+        fi
         (
             cd "$scratch"
             env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
@@ -281,7 +296,7 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark ]]; t
                 MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
                 PYTHONPATH="$repository/tests/integration/journal:$repository/examples/benchmark-agent:$repository/examples/benchmark-agent/tools:$repository/tests/integration:$repository" \
                 uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
-                python -m cases.queries.snapshot_replay "${@:2}"
+                python -m "$module" "${@:2}"
         )
         exit
     fi
