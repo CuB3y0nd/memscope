@@ -32,8 +32,10 @@ def main() -> None:
         "sdk": {
             "token": os.environ["MEMSCOPE_SDK_TOKEN"],
             "sources": "both",
-            "capture": {"input": True, "output": True, "request": True},
         },
+        "execution_capture": dict.fromkeys(
+            ("input", "output", "request"), True
+        ),
         "backend": {
             "id": backend,
             "ingest_token": secrets.token_urlsafe(32),

@@ -5,7 +5,7 @@ import inspect
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from contextvars import ContextVar, Token
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import wraps
 from types import AsyncGeneratorType, GeneratorType, TracebackType
 from typing import cast, overload
@@ -278,7 +278,7 @@ class _Boundary:
             return _Boundary(self._current, self._evidence, _Fields())
         available = self._evidence(None)
         if available is None:
-            return _Boundary(self._current, self._evidence, _Fields())
+            return _Boundary(self._current, lambda _: None, _Fields())
         missing = False
 
         def read(value: object) -> object:
@@ -300,8 +300,14 @@ class _Boundary:
             self._fields.output,
         )
         if missing:
-            self._mark_gap()
-        return _Boundary(self._current, self._evidence, resolved)
+            with suppress(Exception):
+                available.collector.record_gap()
+
+        # Keep the same negotiated policy across selector evaluation and entry.
+        def evidence(session: str | None) -> TaskEvidence:
+            return replace(available, session_id=session)
+
+        return _Boundary(self._current, evidence, resolved)
 
     def _record_return(self, scope: TaskScope, result: object) -> None:
         """Use an approved result selector or the materialized native string."""

@@ -5,11 +5,18 @@ from collections.abc import Iterator
 from contextlib import closing
 from importlib.metadata import version
 from pathlib import Path
+from threading import Event
 from typing import TYPE_CHECKING, cast
 from uuid import UUID
 
 import pytest
 from memscope import MemScope, Origin
+from memscope.configuration import (
+    BackendSource,
+    Connection,
+    Destination,
+    Source,
+)
 
 if TYPE_CHECKING:
     from replay.memory.store import Memory
@@ -285,6 +292,46 @@ def test_unqualified_distribution_keeps_backend_uninstrumented(
     assert result["results"][0]["memory"] == "real write"
     sdk.finish()
     assert not events
+
+
+def test_memory_method_cached_during_connection_uses_the_approved_grant(
+    native_memory: "Memory",
+    recorded: tuple[MemScope, list[dict[str, object]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Attach native methods once and only capture calls made after approval."""
+    release = Event()
+
+    def connect(_: Destination) -> Connection:
+        if not release.wait(3):
+            raise OSError
+        return Connection(
+            BackendSource(Source("backend", "m" * 30), "mem0", "2.2.1"), None
+        )
+
+    monkeypatch.setattr("memscope.client.connect", connect)
+    first, competing = MemScope(), MemScope()
+    try:
+        assert first.instrument(native_memory) is native_memory
+        search = native_memory.search
+        assert competing.instrument(native_memory) is native_memory
+        assert native_memory.search is search
+        search("before", filters={"user_id": "test-user"})
+        assert not recorded[1]
+        release.set()
+        assert first.wait_until_ready(2)
+        assert competing.wait_until_ready(2)
+        assert first.source_of(native_memory) == "backend"
+        assert competing.source_of(native_memory) is None
+        search("after", filters={"user_id": "test-user"})
+    finally:
+        release.set()
+        first.finish()
+        competing.finish()
+
+    assert [event["payload"] for event in recorded[1]] == [
+        {"kind": "retrieval", "query": "after", "hits": []}
+    ]
 
 
 def test_recall_preserves_the_native_order_without_inferred_versions(

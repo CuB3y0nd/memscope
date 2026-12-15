@@ -32,7 +32,7 @@ The independent owner can explicitly reuse one prepared task reference after Cor
 
 ## Register capture sources
 
-Each local Journal database serves one Target and one execution environment. Start the server with the private registration using `memscope serve --capture-config FILE`. In that file, `sdk.token` is an independently generated SDK token. Set `sdk.sources` to `backend`, `execution`, or `both`. Backend enrollment requires a qualified `backend_profile`. The `sdk.capture` flags `input`, `output`, and `request` default to false and control task/tool input, task/tool output, and model request/response content respectively. The Journal enforces these limits for inline content and attachments. The deployment gives the application only its SDK token and Journal origin. [SDK setup](../python/sdk/README.md#connect-the-sdk) · [Reference launcher](../examples/reference-agent/demo.sh)
+Each local Journal database serves one Target and one execution environment. Start the server with the private registration using `memscope serve --capture-config FILE`. In that file, `sdk.token` is an independently generated SDK token. Set `sdk.sources` to `backend`, `execution`, or `both`. Backend enrollment requires a qualified `backend_profile`. The separate `execution_capture` flags `input`, `output`, and `request` default to false and control task/tool input, task/tool output, and model request/response content respectively. The Journal enforces these limits for inline content and attachments. The deployment gives the application only its SDK token and Journal origin. [SDK setup](../python/sdk/README.md#connect-the-sdk) · [Reference launcher](../examples/reference-agent/demo.sh)
 
 | Source | Allowed evidence |
 | --- | --- |
@@ -43,7 +43,7 @@ Set `MEMSCOPE_READ_TOKEN` on the Journal for the Workbench operator. Keep it, st
 
 `POST /v1/sdk/connect` accepts the deployment's SDK bearer and an empty request. The response includes nullable `backend` and `execution` grants. Each included grant has a `source` with an ID and its own write-only credential. Backend grants carry the qualified adapter and version. Execution grants carry the approved capture flags. The response is private and sent with `Cache-Control: no-store`. The SDK token authorizes only this exchange. Source write grants authorize only their own ingest.
 
-The exchange confirms contact without adding observations or advancing the Journal cursor. `GET /v1/settings` exposes connection confirmation to the operator separately from capture evidence. Successful live observation admission can also confirm earlier contact.
+The exchange confirms contact without adding observations or advancing the Journal cursor. `GET /v1/settings` exposes connection confirmation to the operator separately from capture evidence.
 
 ### Choose deployment settings
 

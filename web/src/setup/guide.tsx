@@ -73,8 +73,7 @@ export function ConnectSdk({
               language="python"
             />
             <p>
-              Wrap the function that handles a task. Adapt the example to your
-              handler.
+              To trace a task from input to result, wrap your existing handler.
             </p>
             <SetupSnippet
               label="task handler"

@@ -6,7 +6,6 @@ from contextvars import ContextVar
 from functools import wraps
 from typing import cast
 
-from memscope.capture.collector import Collector
 from memscope.capture.evidence.fields import (
     MAX_MEMORY_TEXT_BYTES,
     MAX_NATIVE_ID_BYTES,
@@ -32,7 +31,6 @@ def observe_receipts(
     client: object,
     marker: Placement,
     collection: str,
-    collector: Collector,
     calls: ContextVar[MemoryCall | None],
 ) -> None:
     """Observe completed writes without issuing any reads or retrying writes.
@@ -46,13 +44,13 @@ def observe_receipts(
     def write(call: MemoryCall, point: object, payload: object) -> None:
         native_id = point_identity(point)
         if native_id is None or type(payload) is not dict:
-            call.record_gap(collector)
+            call.record_gap()
             return
         text = payload.get("data")
         if not bounded_text(text, MAX_MEMORY_TEXT_BYTES):
-            call.record_gap(collector)
+            call.record_gap()
             return
-        collector.record_write(
+        call.collector.record_write(
             native_id,
             text,
             session_id=call.session_id,
@@ -68,14 +66,14 @@ def observe_receipts(
             type(points) is not list
             or not 0 < len(points) <= _MAX_RECEIPT_POINTS
         ):
-            call.record_gap(collector)
+            call.record_gap()
             return
         for point in points:
             native_id = point_identity(point)
             if native_id is None:
-                call.record_gap(collector)
+                call.record_gap()
                 continue
-            collector.record_deletion(
+            call.collector.record_deletion(
                 native_id,
                 operation_id=call.operation_id,
                 session_id=call.session_id,
@@ -86,11 +84,11 @@ def observe_receipts(
         if (
             type(points) is not list and type(points) is not tuple
         ) or not 0 < len(points) <= _MAX_RECEIPT_POINTS:
-            call.record_gap(collector)
+            call.record_gap()
             return
         for point in points:
             if type(point) is not PointStruct:
-                call.record_gap(collector)
+                call.record_gap()
                 return
             write(call, point.id, point.payload)
 
@@ -99,7 +97,7 @@ def observe_receipts(
             type(points) is not list
             or not 0 < len(points) <= _MAX_RECEIPT_POINTS
         ):
-            call.record_gap(collector)
+            call.record_gap()
             return
         for point in points:
             write(call, point, payload)
@@ -119,7 +117,7 @@ def observe_receipts(
                 result = native(*args, **kwargs)
             except BaseException:
                 if call is not None and in_scope:
-                    call.record_gap(collector)
+                    call.record_gap()
                 raise
             if call is None or not in_scope:
                 return result
@@ -134,7 +132,7 @@ def observe_receipts(
                     or type(result) is not UpdateResult
                     or result.status.value != "completed"
                 ):
-                    call.record_gap(collector)
+                    call.record_gap()
                 elif name == "delete":
                     delete(call, argument(args, kwargs, 1, "points_selector"))
                 elif name == "upsert":
@@ -146,7 +144,7 @@ def observe_receipts(
                         argument(args, kwargs, 1, "payload"),
                     )
             except Exception:
-                call.record_gap(collector)
+                call.record_gap()
             return result
 
         return observe

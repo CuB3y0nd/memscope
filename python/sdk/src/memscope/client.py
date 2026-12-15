@@ -11,7 +11,6 @@ from memscope.capture.collector import Collector
 from memscope.capture.completion import ProducerCompletion
 from memscope.capture.task import TaskEvidence
 from memscope.configuration import (
-    BackendSource,
     Connection,
     Destination,
     Source,
@@ -19,11 +18,14 @@ from memscope.configuration import (
 from memscope.delivery import connect, http_delivery
 from memscope.instrumentation import ollama
 from memscope.instrumentation.context import ContextHint, Origin
-from memscope.instrumentation.instances import Placement, placement
+from memscope.instrumentation.instances import (
+    Placement,
+    attachment_lock,
+    placement,
+)
 from memscope.instrumentation.mem0 import adapter as mem0
+from memscope.instrumentation.mem0.operation import MemoryCapture
 from memscope.instrumentation.scope import TaskEntry, TaskScope
-
-_MAX_PENDING_COMPONENTS = 16
 
 
 class MemScope:
@@ -48,7 +50,7 @@ class MemScope:
         self._issues: deque[str] = deque(maxlen=16)
         self._collectors: dict[str, Collector] = {}
         self._backend: object | None = None
-        self._pending: list[tuple[object, ...]] = []
+        self._backend_capture: MemoryCapture | None = None
         self._lock = Lock()
         self._settled = Event()
         self._current: ContextVar[TaskScope | None] = ContextVar(
@@ -89,7 +91,7 @@ class MemScope:
             return tuple(self._issues)
 
     def wait_until_ready(self, timeout: float) -> bool:
-        """Wait at application startup for the connection and pending attachments.
+        """Wait at application startup for the negotiated capture grants.
 
         Finite workloads may use a bounded startup wait before admitting their
         first operation. A successful connection does not prove capture coverage.
@@ -115,18 +117,16 @@ class MemScope:
                     return
                 if connection.execution is not None:
                     self._collector(connection.execution.source)
+                if self._backend is not None:
+                    self._start_backend(connection)
                 self._connection = connection
-                for components in self._pending:
-                    self._instrument_components(components)
         except Exception:
             with self._lock:
                 self._issues.append(
                     "The SDK connection could not be confirmed."
                 )
         finally:
-            with self._lock:
-                self._pending.clear()
-                self._settled.set()
+            self._settled.set()
 
     @property
     def execution_source(self) -> str | None:
@@ -139,11 +139,12 @@ class MemScope:
         if not (mem0.supports(component) or ollama.supports(component)):
             return None
         registered = placement(component)
-        return (
-            registered.source
-            if registered is not None and registered.owner is self
-            else None
-        )
+        if registered is None or registered.owner is not self:
+            return None
+        if registered.role == "model":
+            return self.execution_source
+        binding = self._memory_capture()
+        return binding.source if binding else None
 
     @overload
     def instrument[T](self, component: T, /) -> T: ...
@@ -159,9 +160,9 @@ class MemScope:
     def instrument(self, *components: object) -> object:
         """Observe qualified instances and return them with native identity.
 
-        When the SDK is connecting, remember the requested attachments without
-        holding up application startup. Earlier calls may go unobserved.
-        Unqualified or unavailable instrumentation preserves native behavior.
+        Install locally qualified wrappers before returning the instances.
+        Until the background connection succeeds, they forward native calls
+        without capturing evidence.
 
         Raises:
             ValueError: No instances were supplied.
@@ -169,44 +170,29 @@ class MemScope:
         if not components:
             raise ValueError("Supply at least one instance")
         with self._lock:
-            if not self._closed:
-                if self._connection is not None:
-                    self._instrument_components(components)
-                elif not self._settled.is_set():
-                    count = sum(len(group) for group in self._pending)
-                    if count + len(components) <= _MAX_PENDING_COMPONENTS:
-                        self._pending.append(components)
-                    else:
-                        self._issues.append(
-                            "Too many instances awaiting SDK connection."
-                        )
+            if not self._closed and (
+                self._connection is not None or not self._settled.is_set()
+            ):
+                self._instrument_components(components)
         return components[0] if len(components) == 1 else components
 
     def _instrument_components(self, components: tuple[object, ...]) -> None:
-        """Attach to one qualified backend and any supported model clients."""
-        binding = self._connection.backend if self._connection else None
-        if binding is not None and not mem0.accepts_source(binding):
-            binding = None
-        stores = {
-            id(component)
-            for component in components
-            if mem0.supports(component) and placement(component) is None
-        }
-        if len(stores) > 1:
-            self._issues.append(
-                "Several memory instances match the registered backend."
-            )
-            binding = None
-        for component in components:
-            self._instrument(component, binding)
+        """Attach to one locally qualified backend and supported model clients."""
+        with attachment_lock:
+            stores = {
+                id(component)
+                for component in components
+                if mem0.supports(component) and placement(component) is None
+            }
+            if len(stores) > 1:
+                self._issues.append(
+                    "Several memory instances match the registered backend."
+                )
+            for component in components:
+                self._instrument(component, allow_backend=len(stores) <= 1)
 
-    def _instrument(
-        self,
-        component: object,
-        binding: BackendSource | None,
-    ) -> None:
-        """Bind exact qualified implementations to their existing source grant."""
-        execution = self._connection.execution if self._connection else None
+    def _instrument(self, component: object, *, allow_backend: bool) -> None:
+        """Install a locally verified wrapper that uses only active grants."""
         try:
             if mem0.supports(component):
                 current = placement(component)
@@ -214,22 +200,32 @@ class MemScope:
                     return
                 if (
                     current is not None
-                    or binding is None
+                    or not allow_backend
                     or self._backend is not None
                 ):
                     self._issues.append(
                         "Memory instance has no unique unbound source."
                     )
                     return
+                if self._connection is not None and (
+                    self._connection.backend is None
+                    or not mem0.accepts_source(self._connection.backend)
+                ):
+                    self._issues.append(
+                        "The Journal did not approve this memory adapter."
+                    )
+                    return
                 if mem0.instrument(
                     component,
-                    Placement(self, binding.source.id, "memory"),
-                    self._collector(binding.source),
+                    Placement(self, "memory"),
+                    self._memory_capture,
                     self._current,
                 ):
                     self._backend = component
+                    if self._connection is not None:
+                        self._start_backend(self._connection)
                     return
-            elif ollama.supports(component) and execution is not None:
+            elif ollama.supports(component):
                 current = placement(component)
                 if (
                     current is not None
@@ -237,9 +233,17 @@ class MemScope:
                     and current.role == "model"
                 ):
                     return
+                if (
+                    self._connection is not None
+                    and self._connection.execution is None
+                ):
+                    self._issues.append(
+                        "The Journal did not approve execution capture."
+                    )
+                    return
                 if current is None and ollama.instrument(
                     component,
-                    Placement(self, execution.source.id, "model"),
+                    Placement(self, "model"),
                     self._current,
                     self._context,
                 ):
@@ -253,6 +257,26 @@ class MemScope:
         scope = self._current.get()
         if scope is not None:
             scope._gap()
+
+    def _start_backend(self, connection: Connection) -> None:
+        """Activate an installed backend only when its local adapter is approved."""
+        binding = connection.backend
+        if binding is None or not mem0.accepts_source(binding):
+            self._issues.append(
+                "The Journal did not approve this memory adapter."
+            )
+            return
+        self._backend_capture = MemoryCapture(
+            binding.source.id, self._collector(binding.source)
+        )
+
+    def _memory_capture(self) -> MemoryCapture | None:
+        """Freeze the active registration at the original native call boundary."""
+        return (
+            self._backend_capture
+            if self._settled.is_set() and not self._closed
+            else None
+        )
 
     @contextmanager
     def context(
@@ -288,7 +312,6 @@ class MemScope:
         """Drain finite workers after application observation has stopped."""
         with self._lock:
             self._closed = True
-            self._pending.clear()
             self._settled.set()
             collectors = tuple(self._collectors.items())
         return {source: queue.finish() for source, queue in collectors}
@@ -296,7 +319,7 @@ class MemScope:
     def _task_evidence(self, session: str | None) -> TaskEvidence | None:
         """Open the existing execution queue when an actual task is observed."""
         execution = self._connection.execution if self._connection else None
-        if self._closed or execution is None:
+        if self._closed or not self._settled.is_set() or execution is None:
             return None
         collector = self._collectors.get(execution.source.id)
         return (

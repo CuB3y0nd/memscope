@@ -16,7 +16,7 @@ CAPTURE_SOCKET = "/run/memscope-capture.sock"
 CAPTURE_ORIGIN = "http://127.0.0.1:5701"
 _EVENTS = "/v1/events"
 _CONNECT = "/v1/sdk/connect"
-_MAX_CONNECTION = 16 * 1024
+_MAX_CONNECTION = 20 * 1024
 _MAX_BATCH = 64 * 1024
 _FRAME_SECONDS = 2.0
 
