@@ -41,8 +41,7 @@ function SetupGate({ guide }: { guide: boolean }) {
   }
   if (!sources)
     return (
-      <main className="setup detail-stack">
-        <h1>Setup</h1>
+      <main className="setup">
         <Loading>Checking SDK connection…</Loading>
       </main>
     );

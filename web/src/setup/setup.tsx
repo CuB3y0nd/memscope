@@ -159,11 +159,13 @@ export function Setup() {
               <div>
                 <dt>Storage</dt>
                 <dd className={status.isSuccess ? "text-accent" : "text-muted"}>
-                  {status.isPending
-                    ? "Checking…"
-                    : status.isSuccess
-                      ? "Reachable"
-                      : "Unverified"}
+                  {status.isPending ? (
+                    <Loading>Checking storage…</Loading>
+                  ) : status.isSuccess ? (
+                    "Reachable"
+                  ) : (
+                    "Unverified"
+                  )}
                 </dd>
                 {status.isError && (
                   <dd className="col-span-full">
