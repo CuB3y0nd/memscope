@@ -6,13 +6,13 @@ from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
+from backends.mem0.suite.snapshots.replacement import bodies, points_digest
 from fixtures.snapshots import import_snapshot
 from qdrant_client.models import Record
-from runner.restored.acceptance import AttemptJournal, CapturedRun
-from runner.restored.checkpoint import CHECKPOINT_FILE, MAX_CHECKPOINT_BYTES
 
 from benchmarks.inputs.json_fields import items, record, text
-from suite.snapshots.replacement import bodies, points_digest
+from runner.restored.acceptance import AttemptJournal, CapturedRun
+from runner.restored.checkpoint import CHECKPOINT_FILE, MAX_CHECKPOINT_BYTES
 
 
 @dataclass(frozen=True)

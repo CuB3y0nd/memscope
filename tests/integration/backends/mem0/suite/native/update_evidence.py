@@ -12,19 +12,19 @@ from memscope.capture.collector import Collector
 from memscope.capture.evidence.types import NativeWrite
 from qdrant_client.models import Record
 
-from benchmarks.inputs.json_fields import items, record, text
-from suite.native.lifecycle import (
+from backends.mem0.suite.native.lifecycle import (
     CONTROL,
     HISTORY,
     ORIGINAL,
     UPDATED,
     add_record,
 )
-from suite.native.vector_order import (
+from backends.mem0.suite.native.vector_order import (
     completed_positions,
     observe_receipts,
     point_versions,
 )
+from benchmarks.inputs.json_fields import items, record, text
 
 
 def _observe_update(

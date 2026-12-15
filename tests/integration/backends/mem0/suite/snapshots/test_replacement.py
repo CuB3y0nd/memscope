@@ -5,7 +5,10 @@ from hashlib import md5
 import pytest
 from qdrant_client.models import Record
 
-from suite.snapshots.replacement import Replacement, require_fresh_dense_index
+from backends.mem0.suite.snapshots.replacement import (
+    Replacement,
+    require_fresh_dense_index,
+)
 
 
 def test_only_the_approved_record_can_change() -> None:

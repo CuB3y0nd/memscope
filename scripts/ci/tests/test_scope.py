@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-CLASSIFIER = Path(__file__).resolve().parents[2] / "scripts/ci/scope.py"
+CLASSIFIER = Path(__file__).resolve().parents[1] / "scope.py"
 ALL_CHECKS = {"rust", "python", "browser"}
 
 
@@ -66,7 +66,6 @@ def selected_checks(repo: Path, base: str) -> set[str]:
         (("benchmarks/manifests/dev-halumem.json",), {"python"}),
         (("examples/benchmark-agent/uv.lock",), {"python"}),
         (("python/runner/src/memscope_runner/storage.py",), {"python"}),
-        (("tests/integration/frameworks/README.md",), set()),
         (("tests/integration/backends/mem0/run.sh",), {"python"}),
         (("tests/integration/backends/mem0/README.md",), set()),
         (("web/pnpm-lock.yaml",), {"browser"}),

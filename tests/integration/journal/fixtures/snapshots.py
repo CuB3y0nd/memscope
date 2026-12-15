@@ -4,8 +4,10 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from transport.http import WireObject
+if TYPE_CHECKING:
+    from transport.http import WireObject
 
 
 def import_snapshot(

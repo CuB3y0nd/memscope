@@ -5,14 +5,14 @@ from pathlib import Path
 
 from benchmark_agent.memory.store import Memory
 
-from benchmarks.inputs.json_fields import integer, items, record, text
-from suite.native.queries import search_hits
-from suite.native.vector_order import (
+from backends.mem0.suite.native.queries import search_hits
+from backends.mem0.suite.native.vector_order import (
     completed_positions,
     observe_receipts,
     point_versions,
 )
-from suite.observations.observer import observe_native
+from backends.mem0.suite.observations.observer import observe_native
+from benchmarks.inputs.json_fields import integer, items, record, text
 
 HISTORY = "control-history"
 OTHER_HISTORY = "other-history"

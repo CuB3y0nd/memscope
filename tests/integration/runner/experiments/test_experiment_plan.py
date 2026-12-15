@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from suite.snapshots.experiment_plan import BehaviorGoal, verify_task
+from runner.experiments.experiment_plan import BehaviorGoal, verify_task
 
 
 def test_requires_same_published_history_and_cutoff(tmp_path: Path) -> None:

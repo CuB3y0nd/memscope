@@ -13,11 +13,20 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.request import urlopen
 
+from backends.mem0.suite.native.queries import search_hits
+from backends.mem0.suite.observations.model import FixedEmbeddingClient
+from backends.mem0.suite.snapshots.replacement import (
+    Replacement,
+    read_points,
+    replace_content,
+)
 from benchmark_agent.memory.store import Memory, connect_store
 from benchmark_agent.profile import PROFILE
 from benchmark_agent.protocol import MAX_FRAME_BYTES
 from memscope_runner.artifacts import ArtifactStore
 from memscope_runner.storage import SealedBaseline, seal_baseline
+
+from benchmarks.inputs.json_fields import text
 from runner.model import build_reference_image
 from runner.restored.acceptance import (
     comparison_journals,
@@ -25,15 +34,6 @@ from runner.restored.acceptance import (
 )
 from runner.restored.launch import run_restored
 from runner.worker import CONTAINER_ID, OWNER_LABEL, _docker, _remove
-
-from benchmarks.inputs.json_fields import text
-from suite.native.queries import search_hits
-from suite.observations.model import FixedEmbeddingClient
-from suite.snapshots.replacement import (
-    Replacement,
-    read_points,
-    replace_content,
-)
 
 # The locked Qdrant release used by the native backend controls.
 _IMAGE = (

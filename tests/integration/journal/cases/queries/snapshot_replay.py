@@ -12,6 +12,16 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
+from backends.mem0.suite.snapshots.paired import (
+    PairedSnapshot,
+    WorkloadBinding,
+    capture_pair,
+    restore_pair,
+)
+from backends.mem0.suite.snapshots.replacement import (
+    bodies,
+    read_points,
+)
 from benchmark_agent.application import BenchmarkAgent
 from benchmark_agent.ingestion import ingest
 from benchmark_agent.memory.store import open_store
@@ -24,16 +34,6 @@ from fixtures.snapshots import import_snapshot
 from journal_evidence import journal_reader, save_journal
 from memscope import MemScope
 from openai import APITimeoutError
-from suite.snapshots.paired import (
-    PairedSnapshot,
-    WorkloadBinding,
-    capture_pair,
-    restore_pair,
-)
-from suite.snapshots.replacement import (
-    bodies,
-    read_points,
-)
 from transport.http import (
     BASE_URL,
     EXECUTION_SOURCE,

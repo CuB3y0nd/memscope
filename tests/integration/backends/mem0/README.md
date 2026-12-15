@@ -10,7 +10,7 @@ Use these controls to check exact native writes, scoped recall, restart persiste
 The suite groups native operations and retention in `suite/native`, adapter
 and model observation controls in `suite/observations`, and native snapshot
 and restore checks in `suite/snapshots`. The command below runs the stages
-through the same `python -m suite` entry point.
+through the same `./scripts/check mem0` entry point.
 
 ## Run the controls
 

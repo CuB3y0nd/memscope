@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from suite.snapshots.cold_copy import _vector_store
+from runner.experiments.cold_copy import _vector_store
 
 _CONTAINER = "b" * 64
 

@@ -12,11 +12,11 @@ from memscope import MemScope, TaskAuthentication
 from qdrant_client import QdrantClient
 from qdrant_client.models import PointStruct, QueryResponse, ScoredPoint
 
+from backends.mem0.suite.native.lifecycle import ORIGINAL, QUESTION, add_record
+from backends.mem0.suite.native.queries import search_hits
+from backends.mem0.suite.observations.model import FixedEmbeddingClient
+from backends.mem0.suite.observations.observer import observe_target
 from benchmarks.inputs.json_fields import items, record
-from suite.native.lifecycle import ORIGINAL, QUESTION, add_record
-from suite.native.queries import search_hits
-from suite.observations.model import FixedEmbeddingClient
-from suite.observations.observer import observe_target
 
 
 @dataclass(frozen=True)
