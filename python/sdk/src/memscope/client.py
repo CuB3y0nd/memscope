@@ -27,6 +27,8 @@ from memscope.instrumentation.mem0 import adapter as mem0
 from memscope.instrumentation.mem0.operation import MemoryCapture
 from memscope.instrumentation.scope import TaskEntry, TaskScope
 
+_MAX_PENDING_ATTACHMENTS = 16
+
 
 class MemScope:
     """Observe existing clients and tasks with deployment-owned write grants.
@@ -51,6 +53,7 @@ class MemScope:
         self._collectors: dict[str, Collector] = {}
         self._backend: object | None = None
         self._backend_capture: MemoryCapture | None = None
+        self._pending_attachments: list[Placement] = []
         self._lock = Lock()
         self._settled = Event()
         self._current: ContextVar[TaskScope | None] = ContextVar(
@@ -119,14 +122,16 @@ class MemScope:
                     self._collector(connection.execution.source)
                 if self._backend is not None:
                     self._start_backend(connection)
+                self._resolve_attachments(connection)
                 self._connection = connection
+                self._settled.set()
         except Exception:
             with self._lock:
+                self._resolve_attachments(None)
                 self._issues.append(
                     "The SDK connection could not be confirmed."
                 )
-        finally:
-            self._settled.set()
+                self._settled.set()
 
     @property
     def execution_source(self) -> str | None:
@@ -188,11 +193,35 @@ class MemScope:
                 self._issues.append(
                     "Several memory instances match the registered backend."
                 )
+            models = tuple(
+                component
+                for component in components
+                if ollama.supports(component)
+            )
+            for component in models:
+                self._instrument(component, allow_backend=False, models=models)
             for component in components:
-                self._instrument(component, allow_backend=len(stores) <= 1)
+                if not any(component is model for model in models):
+                    self._instrument(
+                        component, allow_backend=len(stores) <= 1, models=models
+                    )
 
-    def _instrument(self, component: object, *, allow_backend: bool) -> None:
-        """Install a locally verified wrapper that uses only active grants."""
+    def _instrument(
+        self,
+        component: object,
+        *,
+        allow_backend: bool,
+        models: tuple[object, ...],
+    ) -> None:
+        """Install locally verified wrappers that are inert until grants are active."""
+        pending = self._connection is None
+        if (
+            pending
+            and len(self._pending_attachments) >= _MAX_PENDING_ATTACHMENTS
+        ):
+            self._issues.append("Too many instances awaiting SDK connection.")
+            return
+        marker: Placement | None = None
         try:
             if mem0.supports(component):
                 current = placement(component)
@@ -215,12 +244,16 @@ class MemScope:
                         "The Journal did not approve this memory adapter."
                     )
                     return
+                marker = Placement(self, "memory", pending)
                 if mem0.instrument(
                     component,
-                    Placement(self, "memory"),
+                    marker,
                     self._memory_capture,
                     self._current,
+                    models,
                 ):
+                    if pending:
+                        self._pending_attachments.append(marker)
                     self._backend = component
                     if self._connection is not None:
                         self._start_backend(self._connection)
@@ -241,14 +274,16 @@ class MemScope:
                         "The Journal did not approve execution capture."
                     )
                     return
+                marker = Placement(self, "model", pending)
                 if current is None and ollama.instrument(
-                    component,
-                    Placement(self, "model"),
-                    self._current,
-                    self._context,
+                    component, marker, self._current, self._context
                 ):
+                    if pending:
+                        self._pending_attachments.append(marker)
                     return
         except Exception:
+            if marker is not None:
+                marker.release()
             self._issues.append("The adapter could not observe this instance.")
             return
         self._issues.append(
@@ -257,6 +292,23 @@ class MemScope:
         scope = self._current.get()
         if scope is not None:
             scope._gap()
+
+    def _resolve_attachments(self, connection: Connection | None) -> None:
+        """Release provisional placements without a negotiated source grant."""
+        with attachment_lock:
+            for marker in self._pending_attachments:
+                approved = connection is not None and (
+                    self._backend_capture is not None
+                    if marker.role == "memory"
+                    else connection.execution is not None
+                )
+                if approved:
+                    marker.approve()
+                else:
+                    marker.release()
+                    if marker.role == "memory":
+                        self._backend = None
+            self._pending_attachments.clear()
 
     def _start_backend(self, connection: Connection) -> None:
         """Activate an installed backend only when its local adapter is approved."""
@@ -312,6 +364,7 @@ class MemScope:
         """Drain finite workers after application observation has stopped."""
         with self._lock:
             self._closed = True
+            self._resolve_attachments(None)
             self._settled.set()
             collectors = tuple(self._collectors.items())
         return {source: queue.finish() for source, queue in collectors}
