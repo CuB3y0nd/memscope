@@ -73,6 +73,45 @@ def test_real_task_return_and_unknown_session(
     assert events[0]["run_id"] == events[1]["run_id"]
 
 
+def test_locally_rejected_model_request_has_no_submission(
+    recorded: tuple[MemScope, list[dict[str, object]]],
+) -> None:
+    """Keep the native failure and withhold evidence before HTTP dispatch."""
+    sdk, events = recorded
+    rejected = ValueError("request rejected by local hook")
+
+    def deny(_: Request) -> None:
+        raise rejected
+
+    def send(_: Request) -> Response:
+        pytest.fail("The local request hook should reject before transport")
+
+    with HttpClient(
+        transport=MockTransport(send),
+        event_hooks={"request": [deny]},
+        trust_env=False,
+    ) as transport:
+        with OpenAI(
+            base_url="http://127.0.0.1:8080/v1",
+            api_key="local",
+            max_retries=0,
+            http_client=transport,
+        ) as client:
+            assert sdk.instrument(client) is client
+            with pytest.raises(ValueError) as failure, sdk.task():
+                client.chat.completions.create(
+                    model="test", messages=[{"role": "user", "content": "test"}]
+                )
+            assert failure.value is rejected
+    sdk.finish()
+    assert [
+        cast("dict[str, object]", event["payload"])["kind"] for event in events
+    ] == [
+        "task_started",
+        "task_result",
+    ]
+
+
 def test_model_wraps_instance_once_and_captures_actual_requests(
     recorded: tuple[MemScope, list[dict[str, object]]],
     monkeypatch: pytest.MonkeyPatch,
@@ -684,6 +723,53 @@ def test_context_origin_requires_the_original_native_slot(
     else:
         assert context["memories"] == []
         assert context["mapping_coverage"] == "unknown"
+
+
+def test_write_source_is_the_extraction_that_produced_it(
+    recorded: tuple[MemScope, list[dict[str, object]]],
+    native_memory: "Memory",
+) -> None:
+    """Distinguish an inferred write from a manual write with identical text."""
+    sdk, events = recorded
+    fact = "The user's preferred tea is oolong."
+    requests = 0
+
+    def send(_: Request) -> Response:
+        nonlocal requests
+        requests += 1
+        return Response(
+            200,
+            json=_reply(
+                {
+                    "role": "assistant",
+                    "content": json.dumps({"memory": [{"text": fact}]}),
+                }
+            ),
+        )
+
+    with _openai("http://127.0.0.1:1/v1", send) as client:
+        native_memory.llm.client = client
+        assert sdk.instrument(native_memory) is native_memory
+        assert sdk.source_of(native_memory) == "backend", sdk.issues
+        native_memory.add(
+            "I prefer oolong tea.", user_id="test-user", run_id="session"
+        )
+        native_memory.add(
+            fact, user_id="test-user", run_id="session", infer=False
+        )
+        assert sdk.finish()["backend"] is not None
+
+    payloads = [cast("dict[str, object]", event["payload"]) for event in events]
+    [extraction] = [
+        event
+        for event, payload in zip(events, payloads, strict=True)
+        if payload["kind"] == "operation" and payload.get("name") == "extract"
+    ]
+    writes = [payload for payload in payloads if payload["kind"] == "mutation"]
+    assert requests == 1
+    assert len(writes) == 2
+    assert writes[0]["extraction_event_id"] == extraction["event_id"]
+    assert "extraction_event_id" not in writes[1]
 
 
 def test_shared_provider_does_not_publish_native_extraction_as_model_context(

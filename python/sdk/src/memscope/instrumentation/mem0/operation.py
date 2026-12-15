@@ -16,7 +16,16 @@ class MemoryCapture:
     collector: Collector
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
+class ExtractedWrites:
+    """Track extraction only inside the qualified additive vector pipeline."""
+
+    requests: int = 0
+    event_id: str | None = None
+    inserting: bool = False
+
+
+@dataclass(slots=True)
 class MemoryCall:
     """Actual native memory operation's context, when available."""
 
@@ -24,6 +33,7 @@ class MemoryCall:
     session_id: str | None
     run_id: str | None
     collector: Collector
+    extracted_writes: ExtractedWrites | None = None
 
     def record_gap(self) -> None:
         """Report missing evidence under this native operation's real scope."""

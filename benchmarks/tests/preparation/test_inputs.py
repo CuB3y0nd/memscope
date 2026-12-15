@@ -8,6 +8,7 @@ import pytest
 
 from benchmarks.inputs.prepared import read_workload
 from benchmarks.inputs.schema import source_datetime
+from benchmarks.preparation.integrity_cohort import plan
 from benchmarks.preparation.manifest import Manifest, load_manifest
 from benchmarks.preparation.selection import prepare_cases
 
@@ -112,6 +113,23 @@ def _pinned_fixture(
         encoding="utf-8",
     )
     return load_manifest(manifest)
+
+
+def test_integrity_plan_keeps_every_history_and_session(tmp_path: Path) -> None:
+    """Include histories without selected questions and preserve source order."""
+    second = {**_source(_session(4, "another history")), "uuid": "another"}
+    manifest = _pinned_fixture(
+        tmp_path,
+        (_source(_session(4, "text"), _session(5, "later text")), second),
+        max_sessions=1,
+    )
+    cohort = plan(manifest, tmp_path / FILENAME, batch_size=1)
+    assert cohort["session_count"] == 3
+    assert cohort["history_count"] == 2
+    assert cohort["batches"] == [
+        [{"history_id": HISTORY, "session_count": 2}],
+        [{"history_id": "another", "session_count": 1}],
+    ]
 
 
 def test_mount_preserves_the_whole_prefix_and_excludes_source_labels(

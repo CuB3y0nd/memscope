@@ -100,6 +100,9 @@ pub enum ObservationEvent {
         /// Native commit evidence from a registered write scope.
         #[serde(skip_serializing_if = "Option::is_none")]
         native_write: Option<NativeWrite>,
+        /// Extraction supplying this write, as observed at a qualified native boundary.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        extraction_event_id: Option<String>,
     },
     /// A record or inventory anchor from an approved native snapshot.
     StateObserved {
