@@ -30,7 +30,7 @@ const runtimeCapabilities = [
   ],
 ] as const;
 
-/** Report the observed Journal connection and distinct deployment capabilities. */
+/** Show recorded SDK activity and diagnostics for the configured deployment. */
 export function Setup() {
   const status = useQuery({
     queryKey: ["health"],
@@ -53,19 +53,11 @@ export function Setup() {
         <section className="surface setup-section">
           <div className="section-head">
             <h2>
-              <Cable aria-hidden="true" size={18} /> Connection
+              <Cable aria-hidden="true" size={18} /> SDK activity
             </h2>
           </div>
           <div className="section-body detail-stack">
-            {status.isPending && (
-              <Loading>Checking Journal connection…</Loading>
-            )}
-            {status.isError && <ReadError error={status.error} />}
-            {status.isSuccess && (
-              <p className="text-accent font-semibold">
-                Journal connection verified
-              </p>
-            )}
+            <p className="font-semibold text-accent">SDK activity recorded</p>
             {capabilities.isPending && (
               <Loading>Loading registered sources…</Loading>
             )}
@@ -131,11 +123,11 @@ export function Setup() {
         </section>
         <section
           className="surface setup-section"
-          aria-labelledby="runtime-title"
+          aria-labelledby="diagnostics-title"
         >
           <div className="section-head">
-            <h2 id="runtime-title">
-              <Gauge aria-hidden="true" size={18} /> Runtime &amp; Limits
+            <h2 id="diagnostics-title">
+              <Gauge aria-hidden="true" size={18} /> Diagnostics
             </h2>
           </div>
           <div className="section-body">
@@ -143,9 +135,24 @@ export function Setup() {
               <Loading>Checking runtime availability…</Loading>
             )}
             {capabilities.isError && <ReadError error={capabilities.error} />}
-            {deployment && (
-              <dl className="capabilities">
-                {runtimeCapabilities.map(([key, label, unavailable]) => (
+            <dl className="capabilities">
+              <div>
+                <dt>Storage</dt>
+                <dd className={status.isSuccess ? "text-accent" : "text-muted"}>
+                  {status.isPending
+                    ? "Checking…"
+                    : status.isSuccess
+                      ? "Reachable"
+                      : "Unverified"}
+                </dd>
+                {status.isError && (
+                  <dd className="col-span-full">
+                    <ReadError error={status.error} />
+                  </dd>
+                )}
+              </div>
+              {deployment &&
+                runtimeCapabilities.map(([key, label, unavailable]) => (
                   <div key={key}>
                     <dt>{label}</dt>
                     <dd
@@ -166,8 +173,7 @@ export function Setup() {
                     )}
                   </div>
                 ))}
-              </dl>
-            )}
+            </dl>
           </div>
         </section>
       </div>

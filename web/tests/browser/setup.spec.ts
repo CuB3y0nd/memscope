@@ -25,9 +25,9 @@ test("opens Setup automatically when the application first sends evidence", asyn
   ).toBeVisible();
   await page.reload();
   await expect(page.getByText("Waiting for the first SDK event")).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "Runtime & Limits" }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Diagnostics" })).toHaveCount(
+    0,
+  );
   await page.setViewportSize({ width: 390, height: 800 });
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
@@ -40,8 +40,9 @@ test("opens Setup automatically when the application first sends evidence", asyn
   expect(response.ok()).toBe(true);
   await expect(page).toHaveURL(`${baseUrl}/setup`);
   await expect(
-    page.getByRole("heading", { name: "Runtime & Limits" }),
+    page.getByRole("heading", { name: "Diagnostics" }),
   ).toBeVisible();
+  await expect(page.getByText("SDK activity recorded")).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Connect the SDK" }),
   ).toHaveCount(0);
@@ -49,6 +50,6 @@ test("opens Setup automatically when the application first sends evidence", asyn
   await page.goto(`${baseUrl}/setup/connect`);
   await expect(page).toHaveURL(`${baseUrl}/setup`);
   await expect(
-    page.getByRole("heading", { name: "Runtime & Limits" }),
+    page.getByRole("heading", { name: "Diagnostics" }),
   ).toBeVisible();
 });

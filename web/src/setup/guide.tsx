@@ -28,23 +28,19 @@ export function ConnectSdk({
           </p>
         </header>
         <div className="surface setup-guide-status">
-          <div>
-            <p className="flex items-center gap-2 font-medium text-accent">
-              <Cable size={16} aria-hidden="true" /> Journal reachable
-            </p>
-            <p role="status" className="mt-1 text-muted">
-              {checking
-                ? "Checking for app activity…"
-                : "Waiting for the first SDK event"}
-            </p>
-          </div>
+          <p role="status" className="flex items-center gap-2 font-medium">
+            <Cable size={16} aria-hidden="true" className="text-accent" />
+            {checking
+              ? "Checking for SDK activity…"
+              : "Waiting for the first SDK event"}
+          </p>
           <button
             className="button"
             type="button"
             disabled={checking}
             onClick={refresh}
           >
-            Refresh observations
+            Check for SDK events
           </button>
         </div>
         <ol className="surface setup-guide-steps">
@@ -77,8 +73,8 @@ export function ConnectSdk({
           <li>
             <h2>3. Run a normal task</h2>
             <p>
-              Setup opens automatically when the Journal records an SDK event
-              from your application.
+              Setup opens automatically when MemScope receives an SDK event from
+              your application.
             </p>
           </li>
         </ol>

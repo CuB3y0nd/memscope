@@ -149,7 +149,7 @@ Opening a Finding leads to its investigation. Overview presents the approved con
 
 Setup opens a dedicated SDK guide until the Journal records application activity with a producer identity from either registered capture source. The guide shows the installation, application attachment, and first-task steps. It rereads authorized events after Journal updates and opens Setup automatically once activity is recorded. A health check verifies reachability. A locally imported snapshot shows state at its own boundary. Capture completeness is reported separately in Setup.
 
-After a capture is recorded, Setup groups Connection and Runtime & Limits. Connection shows recent events and the observed capture coverage. Runtime & Limits reports available recovery, business time, tool, isolation, and resource capabilities. The Web interface relies on Core for permitted actions and rejection reasons.
+After a capture is recorded, Setup groups SDK activity and Diagnostics. SDK activity shows recent events and capture coverage. Diagnostics reports storage reachability and available recovery, business time, tool, isolation, and resource capabilities. The Web interface relies on Core for permitted actions and rejection reasons.
 
 Use React, strict TypeScript, Vite, pnpm, Tailwind CSS, shadcn/ui with Radix, TanStack Router, and TanStack Query. Keep local evidence graphs bounded, with labeled edges and an accessible list. Use SVG and CSS by default. Use a single graph path. Verify focus and keyboard access, primary investigation and approval flows, and a narrow and projector-readable layout with real browser tests.
 
