@@ -41,6 +41,8 @@ Each local Journal database serves one Target and one execution environment. Sta
 
 Set `MEMSCOPE_READ_TOKEN` on the Journal for the trusted local Workbench operator. Keep it, the storage credentials, and native write authority outside the SDK and Analyst environments. The SDK file carries ingest credential references, and the deployment injects the underlying secrets out of band.
 
+`POST /v1/sources/{source_id}/connection` verifies the exact source's ingest bearer and returns `204` after confirming contact. It accepts an empty request and leaves the observation timeline and its cursor untouched. `GET /v1/settings` exposes the two connection confirmations to the Workbench operator. Successful live evidence admission can also confirm contact. The confirmed state records past contact; check actual evidence and coverage separately.
+
 ### Choose deployment settings
 
 The benchmark launcher provisions the temporary database and credentials and uses loopback defaults. Use these settings when deploying the Journal directly or changing a benchmark runtime.
@@ -61,7 +63,7 @@ The reference deployment supplies the Mem0 profile automatically. The reference 
 
 The browser submits the Workbench token to `POST /v1/session` on the server's own origin. The response sets a host-only, HttpOnly, SameSite=Strict cookie at `/v1`. JavaScript keeps an opaque cache identifier and the CSRF token in memory. `GET /v1/session` restores those values on refresh. One session lasts up to 12 hours and restarting the process expires its sessions. `DELETE /v1/session` requires the matching Origin and `X-CSRF-Token`. A valid session permits investigation, public rule management, and check submission. Ingest and MCP authenticate independently of browser sessions. This serving profile binds to local HTTP. A TLS deployment with Secure cookies requires separate configuration and acceptance.
 
-`GET /v1/settings` reports the workflows currently exposed by the server. Availability describes the deployment. Check the actual Journal evidence for the coverage of any source or run. `GET /v1/updates` opens an authorized browser event stream. A `changed` notice follows an accepted Journal append and may be coalesced with other notices. Reload the durable resources after a notice or reconnect. Revocation emits `session-ended` and ends the stream. No notice carries evidence, ordering, or a commitment receipt. [Workbench architecture](architecture.md#workbench)
+`GET /v1/settings` reports the workflows currently exposed by the server. Availability describes the deployment. Check the actual Journal evidence for the coverage of any source or run. `GET /v1/updates` opens an authorized browser event stream. A `changed` notice follows an accepted Journal append or SDK connection confirmation and may be coalesced with other notices. Reload the durable resources after a notice or reconnect. Revocation emits `session-ended` and ends the stream. The notice only signals that a resource may need to be refreshed. [Workbench architecture](architecture.md#workbench)
 
 ### Manage public rules
 

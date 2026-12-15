@@ -8,6 +8,7 @@ INSERT INTO journal_cursor (singleton, position) VALUES (true, 0);
 CREATE TABLE journal_sources (
     kind text PRIMARY KEY CHECK (kind IN ('backend', 'execution')),
     source_id text NOT NULL UNIQUE CHECK (source_id <> ''),
+    connection_confirmed boolean NOT NULL DEFAULT false,
     backend_profile jsonb CHECK (backend_profile IS NULL OR kind = 'backend'),
     native_write_scope text,
     native_write_lifecycle text,

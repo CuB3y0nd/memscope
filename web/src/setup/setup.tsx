@@ -57,11 +57,31 @@ export function Setup() {
             </h2>
           </div>
           <div className="section-body detail-stack">
-            <p className="font-semibold text-accent">SDK activity recorded</p>
+            <p className="font-semibold text-accent">SDK connection verified</p>
             {capabilities.isPending && (
               <Loading>Loading registered sources…</Loading>
             )}
             {capabilities.isError && <ReadError error={capabilities.error} />}
+            {registered && (
+              <dl className="details">
+                <div>
+                  <dt>Memory backend</dt>
+                  <dd>
+                    {registered.backend_connection_confirmed
+                      ? "Connection confirmed"
+                      : "Connection unconfirmed"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Agent execution</dt>
+                  <dd>
+                    {registered.execution_connection_confirmed
+                      ? "Connection confirmed"
+                      : "Connection unconfirmed"}
+                  </dd>
+                </div>
+              </dl>
+            )}
             {registered && (
               <details className="content-field">
                 <summary>Connection details</summary>
@@ -88,7 +108,7 @@ export function Setup() {
             {recent.isError && <ReadError error={recent.error} />}
             {latest && (
               <div>
-                <p className="text-muted">Latest observed event</p>
+                <p className="text-muted">Latest Journal entry</p>
                 <EvidenceLink
                   reference={capturedEvent(
                     latest.source_id,
@@ -105,7 +125,7 @@ export function Setup() {
               </div>
             )}
             {recent.isSuccess && !latest && (
-              <Unknown>No captured observations found.</Unknown>
+              <Unknown>No observations recorded yet.</Unknown>
             )}
             {registered && (
               <>

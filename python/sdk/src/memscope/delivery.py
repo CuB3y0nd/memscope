@@ -35,9 +35,7 @@ def http_delivery(base_url: str, token: str) -> Callable[[bytes], bool]:
         two-second request timeout. Network and HTTP failures propagate to the
         Collector's retry loop.
     """
-    opener = urllib.request.build_opener(
-        urllib.request.ProxyHandler({}), _FixedOrigin()
-    )
+    opener = _journal_opener()
 
     def send(body: bytes) -> bool:
         request = urllib.request.Request(
@@ -53,3 +51,26 @@ def http_delivery(base_url: str, token: str) -> Callable[[bytes], bool]:
             return isinstance(status, int) and status == 200
 
     return send
+
+
+def check_connection(base_url: str, source_id: str, token: str) -> bool:
+    """Confirm one source grant at its configured Journal without sending evidence.
+
+    Perform one bounded POST. Return True only after the Journal acknowledges
+    this source. HTTP and network errors propagate to the background caller.
+    """
+    request = urllib.request.Request(
+        f"{base_url.rstrip('/')}/v1/sources/{source_id}/connection",
+        method="POST",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    with _journal_opener().open(request, timeout=2) as response:
+        status: object = response.status
+        return status == 204
+
+
+def _journal_opener() -> urllib.request.OpenerDirector:
+    """Keep source credentials on the configured origin for all SDK requests."""
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), _FixedOrigin()
+    )

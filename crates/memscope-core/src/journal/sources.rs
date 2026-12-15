@@ -5,7 +5,31 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use subtle::ConstantTimeEq;
 
-use crate::{BackendProfile, Error, NativeWriteScope};
+use crate::{BackendProfile, Error, Journal, NativeWriteScope};
+
+impl Journal {
+    /// Confirm that an SDK reached the Journal with its own source grant.
+    ///
+    /// This updates onboarding state without reserving an observation position.
+    ///
+    /// # Errors
+    /// Rejects a credential that cannot report for the requested source.
+    /// Returns a storage error if the confirmation cannot be saved.
+    pub async fn confirm_sdk_connection(&self, token: &str, source: &str) -> Result<(), Error> {
+        let (_, authorized) = self.sources.ingest(token)?;
+        if source != authorized {
+            return Err(Error::Unauthorized);
+        }
+        sqlx::query(
+            "UPDATE journal_sources SET connection_confirmed = true
+               WHERE source_id = $1 AND NOT connection_confirmed",
+        )
+        .bind(source)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+}
 
 /// A source identity and the credential issued to its producer.
 #[derive(Deserialize)]

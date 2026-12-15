@@ -55,7 +55,7 @@ test("finds literal text without putting it in a URL and shows live setup state"
   await expect(
     page.getByRole("heading", { name: "SDK activity" }),
   ).toBeVisible();
-  await expect(page.getByText("SDK activity recorded")).toBeVisible();
+  await expect(page.getByText("SDK connection verified")).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Backend capture" }),
   ).toBeVisible();

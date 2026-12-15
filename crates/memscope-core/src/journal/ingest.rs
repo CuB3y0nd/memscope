@@ -87,6 +87,11 @@ pub(crate) async fn append_observations(
             Ok((event, value))
         })
         .collect::<Result<Vec<_>, Error>>()?;
+    let app_contact = events.iter().any(|(event, _)| {
+        event.producer_id.is_some()
+            && event.producer_epoch.is_some()
+            && !matches!(event.payload, ObservationEvent::StateObserved { .. })
+    });
     let mut transaction = pool.begin().await?;
     // Serialize cursor allocation with the conflict checks so a later batch
     // cannot commit an observation in a range another batch just reported lost.
@@ -203,10 +208,18 @@ pub(crate) async fn append_observations(
     for report in gaps {
         coverage::append_report(&mut transaction, source_id, report, &mut position).await?;
     }
-    sqlx::query("UPDATE journal_cursor SET position = $1")
-        .bind(position)
-        .execute(&mut *transaction)
-        .await?;
+    sqlx::query(
+        "WITH confirmed AS (
+            UPDATE journal_sources SET connection_confirmed = true
+             WHERE source_id = $2 AND NOT connection_confirmed AND $3
+        )
+        UPDATE journal_cursor SET position = $1",
+    )
+    .bind(position)
+    .bind(source_id)
+    .bind(app_contact)
+    .execute(&mut *transaction)
+    .await?;
     transaction.commit().await?;
     Ok(receipts)
 }

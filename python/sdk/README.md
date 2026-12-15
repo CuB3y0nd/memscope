@@ -6,9 +6,9 @@ Install the local package with `uv add --editable PATH_TO_MEMSCOPE/python/sdk`. 
 
 ## Connect the SDK
 
-Save the deployment-provided configuration as `memscope-sdk.toml` in the application's working directory, or set `MEMSCOPE_CONFIG` to its location. Use the registered Target and source IDs. Set the separately issued ingest tokens in the named environment variables. Treat the file as connection and scope metadata. Keep rule source, independent inputs and approvals outside the Target. Capture works without any installed rules. [Register capture sources](../../docs/journal-contract.md#register-capture-sources)
+The deployment supplies `memscope-sdk.toml` so the SDK knows where to send observations, which application and sources they belong to, and which parts of a task it may record. The file names the environment variable for each source's write token. Supply the token values separately in the application environment. [Register capture sources](../../docs/journal-contract.md#register-capture-sources)
 
-If the application changes into a workspace it doesn't control, set `MEMSCOPE_CONFIG` to the absolute path supplied by the deployment before initializing the SDK.
+Save the file in the application's working directory, or set `MEMSCOPE_CONFIG` to its absolute path before initializing the SDK. Use the explicit path if the application changes its working directory. Capture works without any installed rules. Keep rules, independent inputs, and approvals outside the application.
 
 ```toml
 version = 1
@@ -29,7 +29,7 @@ adapter = "mem0"
 version = "2.2.1"
 ```
 
-Keep tokens outside configuration files, application inputs, prompts, and source control. Enable capture flags only for approved fields. Omitted flags leave those fields uncaptured. `sdk.status` reports whether local configuration was resolved, and `sdk.issues` reports attachment or configuration problems. Verify actual delivery from the Journal.
+Keep tokens outside configuration files, application inputs, prompts, and source control. Enable capture flags only for approved fields. Omitted flags leave those fields uncaptured. The SDK checks the configured Journal in the background when execution capture starts or a backend attaches. Workbench opens Setup on the first confirmed connection. `sdk.status` reports whether local configuration was resolved, and `sdk.issues` reports attachment, configuration, or connection problems. Verify actual observation delivery separately in Workbench.
 
 ## Instrument an existing application
 
