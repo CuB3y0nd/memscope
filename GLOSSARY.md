@@ -288,9 +288,9 @@ A new **Check Result** on observed state or later actual behavior after **Patch 
 
 ## Workbench
 
-**Workspace**
+**Overview**
 
-The Finding-first investigation surface. It presents Overview, Evidence, and Verification and offers an authorized evidence lookup before a Finding exists.
+The Workbench home. It lists confirmed **Findings** and provides access to recorded activity and memory search. An individual Finding opens its own Summary, Evidence, and Verification tabs.
 
 **Inspector**
 
@@ -298,7 +298,11 @@ The shared view that resolves an authorized exact reference and shows its suppor
 
 **Setup**
 
-The Workbench surface for connection evidence, rule drafts and bindings, check selection and coverage, and runtime capabilities and limits.
+The Workbench page for SDK connection, capture coverage, and runtime diagnostics.
+
+**Rules**
+
+The Workbench page where the operator manages MemSpec drafts and bindings and reviews check modes and coverage.
 
 ## Benchmark evaluation
 

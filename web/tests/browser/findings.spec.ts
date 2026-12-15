@@ -11,15 +11,16 @@ test("opens a persisted finding and its original independent check", async ({
   const inbox = page.getByRole("region", { name: "Findings" });
   await expect(inbox.getByRole("link", { name: title })).toHaveCount(1);
   await inbox.getByRole("link", { name: title }).click();
+  const finding = new URL(page.url()).searchParams.get("finding");
 
-  const overview = page.getByRole("region", { name: "Finding overview" });
+  const summary = page.getByRole("region", { name: "Finding summary" });
   await expect(
-    overview.getByRole("heading", { name: "Confirmed rule violation" }),
+    summary.getByRole("heading", { name: "Confirmed rule violation" }),
   ).toBeVisible();
   await expect(
-    overview.getByText(/require event.payload.outcome/),
+    summary.getByText(/require event.payload.outcome/),
   ).toBeVisible();
-  await overview.getByRole("link", { name: "Open check result" }).click();
+  await summary.getByRole("link", { name: "Open check result" }).click();
   const detail = inspector(page);
   await expect(detail.getByRole("heading", { name: "Violated" })).toBeVisible();
   const checkEvent = detail.getByRole("link", { name: "Open observed event" });
@@ -29,7 +30,7 @@ test("opens a persisted finding and its original independent check", async ({
   ).searchParams;
   expect(checkSubject.get("through")).toMatch(/^[1-9][0-9]*$/);
 
-  await overview.getByRole("link", { name: "See the evidence" }).click();
+  await summary.getByRole("link", { name: "See the evidence" }).click();
   const evidence = page.getByRole("region", { name: "Finding evidence" });
   const observedEvent = evidence.getByRole("link", {
     name: "Open checked observation",
@@ -47,6 +48,21 @@ test("opens a persisted finding and its original independent check", async ({
   ).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  await expect(
+    detail.getByRole("heading", { name: "Task result recorded" }),
+  ).toBeVisible();
+
+  await page.getByRole("tab", { name: "Evidence" }).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByRole("tab", { name: "Summary" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(summary).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("finding")).toBe(finding);
+  await expect(inbox).toHaveCount(0);
+  await expect(detail).toHaveCount(0);
+  await page.goBack();
   await expect(
     detail.getByRole("heading", { name: "Task result recorded" }),
   ).toBeVisible();

@@ -237,7 +237,8 @@ def check_reference(rule: WireObject) -> None:
     browser = os.environ.get("MEMSCOPE_TEST_RUN_CHECK_FILE")
     if browser:
         Path(browser).write_text(
-            task(output="Original text answer.")["event_id"], encoding="utf-8"
+            task(output="First line.\nSecond line.")["event_id"],
+            encoding="utf-8",
         )
 
 

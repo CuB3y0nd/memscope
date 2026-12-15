@@ -35,7 +35,7 @@ Mem0 uses this SQLite window as context for a later extraction in the same nativ
 
 Mem0 2.2.1 sets the window size in its SQLite eviction and extraction code. Configure the Target's own context policy independently when the application supplies more history. A larger model context or a larger vector search result limit addresses a different boundary. [Pinned Mem0 configuration](https://github.com/mem0ai/mem0/blob/v2.2.1/mem0/configs/base.py#L29-L57) · [Mem0 batch retention issue](https://github.com/mem0ai/mem0/issues/5661)
 
-Under **Recorded activity** in Workspace, inspect an available **Memory extraction** observation. The captured inputs identify the new messages, recent conversation, and existing memories available at the model client boundary. The response shows what the extractor returned. Verified write references resolve the historical versions associated with the operation. Use the captured inputs to distinguish missing recent context from a fact supplied by a prior memory. A field marked unavailable cannot support that distinction. [Journal operation contract](journal-contract.md#observation-fields)
+In the Workbench, select **Browse activity** and open a **Memory extraction** observation. The captured inputs identify the new messages, recent conversation, and existing memories available at the model client boundary. The response shows what the extractor returned. Verified write references resolve the historical versions associated with the operation. Use the captured inputs to distinguish missing recent context from a fact supplied by a prior memory. A field marked unavailable cannot support that distinction. [Journal operation contract](journal-contract.md#observation-fields)
 
 ## Real observations in the Journal
 
@@ -123,7 +123,7 @@ Run `./scripts/check journal` to compare an exact historical lookup over HTTP an
 
 The local server uses the official Rust MCP SDK for Streamable HTTP. It verifies the Workbench credential for trusted local discovery and tool calls, checks the request origin when present, and limits request size. The tool resolves evidence through the same Core method as the HTTP exact-version endpoint. Demo credentials are scoped to the single local Journal. [MCP Rust SDK](https://github.com/modelcontextprotocol/rust-sdk)
 
-The replay launcher creates a distinct Journal database for each run and registers its Backend Adapter and Execution Hook separately. The Workspace Inspector displays captured structured output. Policy evaluation belongs to independently approved MemSpec checks. [Source registration](journal-contract.md#register-capture-sources) · [Independent check design](architecture.md#diagnose-with-independent-evidence)
+The replay launcher creates a distinct Journal database for each run and registers its Backend Adapter and Execution Hook separately. The Workbench Inspector displays captured structured output. Policy evaluation belongs to independently approved MemSpec checks. [Source registration](journal-contract.md#register-capture-sources) · [Independent check design](architecture.md#diagnose-with-independent-evidence)
 
 ## Remaining capture qualification
 

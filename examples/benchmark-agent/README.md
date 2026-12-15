@@ -36,8 +36,8 @@ By default, the launcher generates a fresh PostgreSQL password, separate ingest 
 
 The replay supplies available original session dates to the pinned Mem0 extraction configuration. It supplies a question date to the answer step only when permitted by the workload. Native record timestamps reflect actual writes. [Historical date compatibility](../../docs/mem0-feasibility.md#retire-the-historical-date-workaround-after-qualification)
 
-1. Open Workspace, enter the printed **Workbench token**, and select **Open Workspace**. [Open Workspace](http://127.0.0.1:5700/workspace)
-2. Open **Evidence**, select **Task result recorded** under **Recorded activity**, and choose **Open latest run** in the Inspector. Inspect the recorded task input, native recall, submitted model context, and result.
+1. Open the Workbench, enter the printed **Workbench token**, and select **Open Workbench**. [Open Workbench](http://127.0.0.1:5700/workbench)
+2. Select **Browse activity**, open **Task result recorded**, and choose **Open latest run** in the Inspector. Inspect the recorded task input, native recall, submitted model context, and result.
 3. Compare **Submitted model context** with **Native recall** and select **Open recall event** for the original evidence. The pinned replay sends the first returned hit. Its exact native version remains unresolved. Use **Memory search** to find recorded writes and **Copy evidence link** in the Inspector to share the selected observation.
 4. Press Ctrl+C in the launcher terminal to remove the temporary services and data. Stop the model router separately when no other local run needs it.
 

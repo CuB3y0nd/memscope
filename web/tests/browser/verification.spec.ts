@@ -32,7 +32,7 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
   await inbox
     .getByRole("link", { name: "Stored memory conflicts with a rule" })
     .click();
-  const overview = page.getByRole("region", { name: "Finding overview" });
+  const overview = page.getByRole("region", { name: "Finding summary" });
   await overview.getByRole("link", { name: "View comparison" }).click();
   expect(new URL(page.url()).searchParams.get("finding")).toBe(finding);
 
