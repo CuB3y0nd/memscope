@@ -1,6 +1,7 @@
 """Verify configuration selection and source-scoped capture grants."""
 
 from pathlib import Path
+from threading import Event
 
 import pytest
 from memscope import MemScope
@@ -64,6 +65,35 @@ def test_invalid_explicit_selection_never_falls_back(
     assert sdk.instrument(original) is original
     assert task() is original
     assert not sdk.finish()
+
+
+def test_startup_checks_once_without_waiting_for_the_journal(
+    recorded: tuple[MemScope, list[dict[str, object]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep an outstanding connection check off the capture path."""
+    started, release, completed = Event(), Event(), Event()
+    calls: list[tuple[str, str, str]] = []
+
+    def confirm(origin: str, source: str, token: str) -> bool:
+        calls.append((origin, source, token))
+        started.set()
+        result = release.wait(2)
+        completed.set()
+        return result
+
+    monkeypatch.setattr("memscope.client.check_connection", confirm)
+    sdk = MemScope()
+    try:
+        assert started.wait(2)
+        assert not completed.is_set()
+        assert sdk.status == "configured"
+        assert calls == [("http://127.0.0.1:5700", "execution", "e" * 30)]
+        assert not recorded[1]
+    finally:
+        release.set()
+        assert completed.wait(2)
+        sdk.finish()
 
 
 @pytest.mark.parametrize(

@@ -441,7 +441,7 @@ stop_server
 if [[ "${1:-}" == --browser ]]; then
     "${compose[@]}" exec -T postgres createdb --username memscope sdk_setup
     start_server sdk_setup
-    DATABASE_URL="$database_base/sdk_setup" run_smoke queries.setup
-    MEMSCOPE_TEST_SETUP_CAPTURE="$capture_file" pnpm --dir web test:e2e --grep 'opens Setup automatically'
+    PYTHONPATH="$repository/python/sdk/src" DATABASE_URL="$database_base/sdk_setup" run_smoke queries.setup
+    MEMSCOPE_TEST_SETUP_CAPTURE="$capture_file" pnpm --dir web test:e2e --grep 'opens Setup after the SDK connects'
     stop_server
 fi

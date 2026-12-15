@@ -1,19 +1,24 @@
 import { expect, test } from "@playwright/test";
+import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { delimiter, dirname, resolve } from "node:path";
+import { promisify } from "node:util";
 import { z } from "zod";
 import taskStart from "../../../tests/contracts/task-start-observations.json" with { type: "json" };
 import { credentials, signIn } from "./workbench";
 
-test("opens Setup automatically when the application first sends evidence", async ({
+test("opens Setup after the SDK connects without submitting a task", async ({
   page,
   request,
 }) => {
   const configPath = process.env["MEMSCOPE_TEST_SETUP_CAPTURE"];
   test.skip(!configPath);
   if (!configPath) return;
-  const { baseUrl } = credentials();
+  const { baseUrl, token } = credentials();
   const { execution } = z
-    .object({ execution: z.object({ ingest_token: z.string() }) })
+    .object({
+      execution: z.object({ id: z.string(), ingest_token: z.string() }),
+    })
     .parse(JSON.parse(await readFile(configPath, "utf8")));
 
   await page.goto(`${baseUrl}/setup`);
@@ -24,7 +29,10 @@ test("opens Setup automatically when the application first sends evidence", asyn
     page.getByRole("heading", { name: "Connect the SDK" }),
   ).toBeVisible();
   await page.reload();
-  await expect(page.getByText("Waiting for the first SDK event")).toBeVisible();
+  await expect(page.getByText("Waiting for the SDK to connect")).toBeVisible();
+  await expect(
+    page.getByText("For Python, run this", { exact: false }),
+  ).toBeVisible();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const install = "uv add --editable /path/to/memscope/python/sdk";
   const task = [
@@ -56,6 +64,65 @@ test("opens Setup automatically when the application first sends evidence", asyn
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
 
+  const connection = `${baseUrl}/v1/sources/${execution.id}/connection`;
+  for (const [url, credential] of [
+    [connection, token],
+    [`${baseUrl}/v1/sources/wrong-source/connection`, execution.ingest_token],
+  ] as const) {
+    const denied = await request.post(url, {
+      headers: { Authorization: `Bearer ${credential}` },
+    });
+    expect(denied.status()).toBe(401);
+  }
+  await page.getByRole("button", { name: "Check SDK connection" }).click();
+  await expect(page.getByText("Waiting for the SDK to connect")).toBeVisible();
+
+  const headers = { Authorization: `Bearer ${token}` };
+  const observationsUrl = `${baseUrl}/v1/events?include_runs=true`;
+  const before: unknown = await (
+    await request.get(observationsUrl, { headers })
+  ).json();
+  const repository = resolve("..");
+  const version = (
+    await readFile(resolve(repository, ".python-version"), "utf8")
+  ).trim();
+  await promisify(execFile)(
+    "uv",
+    [
+      "run",
+      "--no-project",
+      "--no-env-file",
+      "--python",
+      version,
+      "python",
+      "-m",
+      "cases.queries.setup",
+      "connect",
+    ],
+    {
+      cwd: dirname(configPath),
+      env: {
+        ...process.env,
+        PYTHONPATH: [
+          resolve(repository, "tests/integration/journal"),
+          resolve(repository, "python/sdk/src"),
+        ].join(delimiter),
+      },
+      timeout: 10_000,
+    },
+  );
+  await expect(page).toHaveURL(`${baseUrl}/setup`);
+  await expect(page.getByText("SDK connection verified")).toBeVisible();
+  await expect(
+    page.getByText("Connection confirmed", { exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByText("Connection unconfirmed", { exact: true }),
+  ).toHaveCount(1);
+  expect(
+    await (await request.get(observationsUrl, { headers })).json(),
+  ).toEqual(before);
+
   const response = await request.post(`${baseUrl}/v1/events`, {
     headers: { Authorization: `Bearer ${execution.ingest_token}` },
     data: taskStart,
@@ -65,7 +132,7 @@ test("opens Setup automatically when the application first sends evidence", asyn
   await expect(
     page.getByRole("heading", { name: "Diagnostics" }),
   ).toBeVisible();
-  await expect(page.getByText("SDK activity recorded")).toBeVisible();
+  await expect(page.getByText("Task started", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Connect the SDK" }),
   ).toHaveCount(0);

@@ -10,7 +10,7 @@ const task = `@sdk.task(input=lambda question: question)
 def answer(question: str) -> str:
     return application.answer(question)`;
 
-/** Show the existing Python attachment steps and wait for an actual app observation. */
+/** Show how to attach the SDK and wait for an authorized connection. */
 export function ConnectSdk({
   checking,
   refresh,
@@ -24,15 +24,15 @@ export function ConnectSdk({
         <header className="detail-stack">
           <h1>Connect the SDK</h1>
           <p className="text-muted">
-            Add MemScope to your existing Python application.
+            See how your application stores, retrieves, and uses memory.
           </p>
         </header>
         <div className="surface setup-guide-status">
           <p role="status" className="flex items-center gap-2 font-medium">
             <Cable size={16} aria-hidden="true" className="text-accent" />
             {checking
-              ? "Checking for SDK activity…"
-              : "Waiting for the first SDK event"}
+              ? "Checking SDK connection…"
+              : "Waiting for the SDK to connect"}
           </p>
           <button
             className="button"
@@ -40,15 +40,15 @@ export function ConnectSdk({
             disabled={checking}
             onClick={refresh}
           >
-            Check for SDK events
+            Check SDK connection
           </button>
         </div>
         <ol className="surface setup-guide-steps">
           <li>
             <h2>1. Install and configure</h2>
             <p>
-              Run this from your application project. Replace the path with your
-              MemScope checkout.
+              For Python, run this from your application project and replace the
+              path with your MemScope checkout.
             </p>
             <SetupSnippet
               label="install command"
@@ -56,10 +56,11 @@ export function ConnectSdk({
               language="bash"
             />
             <p>
-              Put the deployment-provided <code>memscope-sdk.toml</code> in the
-              app’s working directory, or set <code>MEMSCOPE_CONFIG</code> to
-              its path. Set the two ingest tokens in the app environment under
-              the names in that file.
+              Use the <code>memscope-sdk.toml</code> supplied by your deployment
+              to tell the SDK where to send activity and which sources to use.
+              Put it in the app’s working directory or point{" "}
+              <code>MEMSCOPE_CONFIG</code> to it. Set the source tokens in the
+              app’s environment using the names listed in the file.
             </p>
           </li>
           <li>
@@ -83,10 +84,10 @@ export function ConnectSdk({
             />
           </li>
           <li>
-            <h2>3. Run a normal task</h2>
+            <h2>3. Start your application</h2>
             <p>
-              Setup opens automatically when MemScope receives an SDK event from
-              your application.
+              The SDK checks its connection at startup. Setup opens
+              automatically once the connection is confirmed.
             </p>
           </li>
         </ol>

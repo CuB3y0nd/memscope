@@ -6,6 +6,8 @@ const availability = z.enum(["available", "unavailable"]);
 export const captureSources = z.object({
   backend_source_id: z.string(),
   execution_source_id: z.string(),
+  backend_connection_confirmed: z.boolean(),
+  execution_connection_confirmed: z.boolean(),
   backend_profile: z
     .object({
       adapter: z.string(),

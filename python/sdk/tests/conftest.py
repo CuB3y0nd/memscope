@@ -56,6 +56,10 @@ def recorded(
         return send
 
     monkeypatch.setattr("memscope.client.http_delivery", sink)
+    monkeypatch.setattr(
+        "memscope.client.check_connection",
+        lambda _origin, _source_id, _token: True,
+    )
     sdk = MemScope()
     yield sdk, events
     assert sdk.finish()["execution"] is not None

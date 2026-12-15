@@ -4,13 +4,14 @@ from collections import deque
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
+from threading import Thread
 from typing import Literal, overload
 
 from memscope.capture.collector import Collector
 from memscope.capture.completion import ProducerCompletion
 from memscope.capture.task import TaskEvidence
 from memscope.configuration import BackendSource, Connection, Source
-from memscope.delivery import http_delivery
+from memscope.delivery import check_connection, http_delivery
 from memscope.instrumentation import ollama
 from memscope.instrumentation.context import ContextHint, Origin
 from memscope.instrumentation.instances import Placement, placement
@@ -23,11 +24,11 @@ class MemScope:
 
     Missing or invalid configuration leaves application calls usable. Check
     `status` and `issues` to diagnose connection and adapter availability.
-    Only background delivery workers use the configured Journal origin.
+    Only background workers contact the configured Journal origin.
     """
 
     def __init__(self) -> None:
-        """Resolve approved settings without sending a network request."""
+        """Resolve settings and schedule one background check for execution."""
         self._connection: Connection | None = None
         self._issues: deque[str] = deque(maxlen=16)
         self._collectors: dict[str, Collector] = {}
@@ -42,7 +43,9 @@ class MemScope:
         try:
             self._connection = Connection.load()
             if self._connection.execution is not None:
-                self._collector(self._connection.execution.source)
+                source = self._connection.execution.source
+                self._collector(source)
+                self._check_connection(source)
         except OSError, ValueError:
             self._issues.append("SDK configuration is unavailable or invalid.")
         except RuntimeError:
@@ -180,6 +183,7 @@ class MemScope:
                     self._current,
                 ):
                     self._backends[binding.source.id] = component
+                    self._check_connection(binding.source)
                     return
             elif (
                 ollama.supports(component)
@@ -268,3 +272,22 @@ class MemScope:
             )
             self._collectors[source.id] = existing
         return existing
+
+    def _check_connection(self, source: Source) -> None:
+        """Check one enabled source without waiting or sharing the capture queue."""
+        if self._connection is None:
+            return
+        origin = self._connection.journal_url
+
+        def confirm() -> None:
+            try:
+                if check_connection(origin, source.id, source.token):
+                    return
+            except Exception:
+                pass
+            self._issues.append("The SDK connection could not be confirmed.")
+
+        try:
+            Thread(target=confirm, daemon=True).start()
+        except RuntimeError:
+            self._issues.append("The SDK connection check could not start.")

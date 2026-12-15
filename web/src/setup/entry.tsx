@@ -3,39 +3,35 @@ import { lazy, Suspense } from "react";
 import { useSettings } from "../journal/use-settings";
 import { Loading, ReadError } from "../ui/status";
 import { Setup } from "./setup";
-import { useAppCapture } from "./connection";
 
 const ConnectSdk = lazy(async () => ({
   default: (await import("./guide")).ConnectSdk,
 }));
 
-/** Open the connection guide on the first visit to an as-yet unobserved deployment. */
+/** Open the connection guide until a registered source reaches the Journal. */
 export function SetupEntry() {
   return <SetupGate guide={false} />;
 }
 
-/** Provide a directly reloadable guide until a registered app delivers evidence. */
+/** Provide a directly reloadable guide until a connection is confirmed. */
 export function SetupGuideEntry() {
   return <SetupGate guide />;
 }
 
 function SetupGate({ guide }: { guide: boolean }) {
   const { capabilities, deployment } = useSettings();
-  const capture = useAppCapture(deployment?.capture_sources);
-  const error = capabilities.error ?? capture.error;
+  const sources = deployment?.capture_sources;
 
-  if (error) {
+  if (capabilities.isError) {
     return (
       <main className="setup detail-stack">
         <h1>Setup</h1>
-        <ReadError error={error} />
+        <ReadError error={capabilities.error} />
         <button
           className="button self-start"
           type="button"
           onClick={() => {
-            void (capabilities.isError
-              ? capabilities.refetch()
-              : capture.refetch());
+            void capabilities.refetch();
           }}
         >
           Try again
@@ -43,14 +39,18 @@ function SetupGate({ guide }: { guide: boolean }) {
       </main>
     );
   }
-  if (!capture.isSuccess)
+  if (!sources)
     return (
       <main className="setup detail-stack">
         <h1>Setup</h1>
-        <Loading>Checking for captured application activity…</Loading>
+        <Loading>Checking SDK connection…</Loading>
       </main>
     );
-  if (capture.data) return guide ? <Navigate to="/setup" replace /> : <Setup />;
+  if (
+    sources.backend_connection_confirmed ||
+    sources.execution_connection_confirmed
+  )
+    return guide ? <Navigate to="/setup" replace /> : <Setup />;
   if (!guide) return <Navigate to="/setup/connect" replace />;
 
   return (
@@ -62,9 +62,9 @@ function SetupGate({ guide }: { guide: boolean }) {
       }
     >
       <ConnectSdk
-        checking={capture.isFetching}
+        checking={capabilities.isFetching}
         refresh={() => {
-          void capture.refetch();
+          void capabilities.refetch();
         }}
       />
     </Suspense>
