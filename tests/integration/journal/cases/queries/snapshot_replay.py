@@ -1,6 +1,7 @@
 """Check a real benchmark inventory on a separately restored Mem0 copy."""
 
 import argparse
+import asyncio
 import json
 import os
 import shutil
@@ -11,15 +12,18 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
+from benchmark_agent.application import BenchmarkAgent
+from benchmark_agent.ingestion import ingest
+from benchmark_agent.memory.store import open_store
+from benchmark_agent.model.client import answer_client
+from benchmark_agent.model.inventory import verify_models
+from benchmark_agent.profile import model_url
+from benchmark_agent.protocol import IngestRequest, parse_request
 from fixtures.selected_checks import spec, spec_json
 from fixtures.snapshots import import_snapshot
-from httpx import ReadTimeout
 from journal_evidence import journal_reader, save_journal
 from memscope import MemScope
-from replay.application import ReferenceTarget
-from replay.memory.store import open_store
-from replay.model.answer import open_model
-from replay.protocol import parse_request
+from openai import APITimeoutError
 from suite.snapshots.paired import (
     PairedSnapshot,
     WorkloadBinding,
@@ -46,7 +50,7 @@ from benchmarks.evaluators.review import persist_review
 from benchmarks.inputs.json_fields import items, record
 from benchmarks.inputs.prepared import read_workload
 from cases.queries.checks import identity, run_body
-from cases.queries.comparison import Comparison, verify_models
+from cases.queries.comparison import Comparison
 from cases.queries.snapshot_checks import approve
 
 
@@ -115,7 +119,7 @@ def main() -> None:
         and all(isinstance(text, str) for text in reference)
     )
     port = int(os.environ["QDRANT_PORT"])
-    ollama = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
+    base_url = model_url()
     history, _ = read_workload(workload_path)
     frames = list(requests(workload_path))
     inputs = [
@@ -126,7 +130,7 @@ def main() -> None:
         "original_history_prefix",
         history.history_id,
         tuple(session.session_id for session in history.sessions),
-        "ollama",
+        "llama.cpp",
     )
     with TemporaryDirectory() as scratch:
         directory = Path(scratch)
@@ -152,7 +156,7 @@ def main() -> None:
             if args.comparison is not None
             else None
         )
-        provider = verify_models(ollama, directory)
+        provider = verify_models(base_url)
         ingested = {}
         with sdk_environment():
             if comparison is None:
@@ -161,21 +165,19 @@ def main() -> None:
                 try:
                     with (
                         open_store(
-                            directory / "source.sqlite", ollama, port
+                            directory / "source.sqlite", base_url, port
                         ) as (
                             source,
                             _,
                         ),
-                        open_model(ollama) as model,
                     ):
-                        target = ReferenceTarget(
-                            source, model, ingestion, historical_dates=True
-                        )
-                        assert target.backend_source == SOURCE_ID
+                        assert ingestion.instrument(source) is source
+                        assert ingestion.source_of(source) == SOURCE_ID
                         for frame in inputs[:-1]:
-                            target.handle(frame)
+                            assert isinstance(frame, IngestRequest)
+                            ingest(source, frame)
                         artifact = capture_pair(
-                            source, bundle, binding, port, ollama_url=ollama
+                            source, bundle, binding, port, base_url=base_url
                         )
                 finally:
                     ingested = ingestion.finish()
@@ -196,15 +198,20 @@ def main() -> None:
                         artifact,
                         binding,
                         scratch=directory,
-                        ollama_url=ollama,
+                        base_url=base_url,
                         qdrant_port=port,
                     ) as restored,
-                    open_model(ollama) as model,
+                    asyncio.Runner() as runtime,
                 ):
-                    target = ReferenceTarget(
-                        restored, model, execution, historical_dates=True
+                    model = answer_client(base_url)
+                    target = BenchmarkAgent(
+                        restored,
+                        model,
+                        execution,
+                        directory / "sessions.sqlite",
+                        historical_dates=True,
                     )
-                    assert target.backend_source == SOURCE_ID
+                    assert execution.source_of(restored) == SOURCE_ID
                     assert execution.source_of(model) == EXECUTION_SOURCE
                     collection = restored.vector_store.collection_name
                     before = read_points(
@@ -221,17 +228,19 @@ def main() -> None:
                             before,
                             bundle,
                             port,
-                            ollama,
+                            base_url,
                         )
                     records = bodies(after)
                     captured_at = datetime.now(UTC).isoformat()
                     assert records
                     try:
-                        target.handle(inputs[-1])
-                    except ReadTimeout:
+                        runtime.run(target.handle(inputs[-1]))
+                    except APITimeoutError:
                         # A downstream answer can time out after the application
                         # records task entry. Verify the terminal event separately.
                         pass
+                    finally:
+                        runtime.run(model.close())
                     assert (
                         read_points(
                             restored,

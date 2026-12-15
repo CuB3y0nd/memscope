@@ -57,6 +57,7 @@ class ContextHint:
     messages: object
     insertions: tuple[_Insertion, ...]
     declared: tuple[tuple[str, str], ...] | None = None
+    complete: bool = False
 
     @classmethod
     def capture(
@@ -112,30 +113,47 @@ class ContextHint:
                             message, role, index, span, fragment, sources
                         )
                     )
-        declared_messages = (
-            _text_messages(messages)
-            if complete and len(insertions) == len(origins)
-            else None
+        return cls(
+            messages,
+            tuple(insertions),
+            _text_messages(messages),
+            complete and len(insertions) == len(origins),
         )
-        return cls(messages, tuple(insertions), declared_messages)
 
     def submitted(
         self, original: object, submitted: object
     ) -> tuple[list[SubmittedMemory], bool]:
         """Verify actual spans and qualify the explicitly exhaustive text mapping."""
         if original is not self.messages:
-            return [], False
+            # Frameworks can serialize the declared prefix into fresh objects.
+            # Match every plain message in that prefix, in order and at the
+            # actual client boundary. The full request may still be incomplete.
+            if (
+                self.declared is None
+                or _text_messages(self.messages) != self.declared
+            ):
+                return [], False
+            end = max(
+                (item.index + 1 for item in self.insertions),
+                default=len(self.declared),
+            )
+            prefix = self.declared[:end]
+            if not _matches_prefix(original, prefix) or not _matches_prefix(
+                submitted, prefix
+            ):
+                return [], False
         memories: list[SubmittedMemory] = []
         complete = (
-            self.declared is not None
+            self.complete
+            and self.declared is not None
             and _text_messages(original) == self.declared
             and _text_messages(submitted) == self.declared
         )
         for item in self.insertions:
             if (
-                type(original) is not list
-                or item.index >= len(original)
-                or original[item.index] is not item.message
+                type(self.messages) is not list
+                or item.index >= len(self.messages)
+                or self.messages[item.index] is not item.message
                 or _text_at(original, item.index, item.span, item.role)
                 != item.text
                 or _text_at(submitted, item.index, item.span, item.role)
@@ -156,6 +174,16 @@ class ContextHint:
                     }
                 )
         return memories, complete and len(memories) == len(self.insertions)
+
+
+def _matches_prefix(
+    value: object, declared: tuple[tuple[str, str], ...]
+) -> bool:
+    """Match a qualified text prefix without interpreting later tool messages."""
+    return (
+        type(value) is list
+        and _text_messages(value[: len(declared)]) == declared
+    )
 
 
 def _text_messages(value: object) -> tuple[tuple[str, str], ...] | None:

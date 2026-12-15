@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from typing import Literal
 from unittest.mock import patch
 
+from benchmark_agent.profile import PROFILE
 from qdrant_client import QdrantClient
 from qdrant_client.models import (
     Filter,
@@ -12,7 +13,6 @@ from qdrant_client.models import (
     UpdateResult,
     UpdateStatus,
 )
-from replay.profile import PROFILE
 
 
 @contextmanager

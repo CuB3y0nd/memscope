@@ -11,7 +11,7 @@ if [[ "$cargo_target" != /* ]]; then
 fi
 python_version=$(<.python-version)
 usage() {
-    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication|--restored-gateway OLLAMA_PORT|--restored-verification OLLAMA_PORT PLAN OUTPUT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
+    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication|--restored-gateway LLAMA_PORT|--restored-verification LLAMA_PORT PLAN OUTPUT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
     exit 2
 }
 
@@ -98,7 +98,7 @@ Path(sys.argv[1]).write_text(json.dumps({
         "sources": sys.argv[4],
     },
     "execution_capture": dict.fromkeys(("input", "output", "request"), sys.argv[4] == "both"),
-    "backend_profile": json.loads(Path("examples/reference-agent/memory-profile.json").read_text()),
+    "backend_profile": json.loads(Path("examples/benchmark-agent/memory-profile.json").read_text()),
     "complete_context_mapping": sys.argv[3] == "task-source",
     "backend": {
         "id": sys.argv[2],
@@ -259,8 +259,8 @@ if [[ "${1:-}" == --restored-gateway || "${1:-}" == --restored-verification ]]; 
             MEMSCOPE_URL="$first_origin" MEMSCOPE_RESTORED_URL="$MEMSCOPE_URL" \
             MEMSCOPE_RESTORED_READ_TOKEN="$restored_read_token" \
             MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
-            PYTHONPATH="$repository/tests/integration/journal:$repository/examples/reference-agent:$repository/examples/reference-agent/tools:$repository/tests/integration:$repository/tests/integration/backends/mem0:$repository/python/runner/src:$repository" \
-            uv run --project "$repository/examples/reference-agent" --locked --no-env-file \
+            PYTHONPATH="$repository/tests/integration/journal:$repository/examples/benchmark-agent:$repository/examples/benchmark-agent/tools:$repository/tests/integration:$repository/tests/integration/backends/mem0:$repository/python/runner/src:$repository" \
+            uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
             python -m "$module" "${args[@]}"
     )
     exit
@@ -279,8 +279,8 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark ]]; t
             env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
                 DATABASE_URL="$database_base/memscope" \
                 MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
-                PYTHONPATH="$repository/tests/integration/journal:$repository/examples/reference-agent:$repository/examples/reference-agent/tools:$repository/tests/integration:$repository/tests/integration/backends/mem0:$repository" \
-                uv run --project "$repository/examples/reference-agent" --locked --no-env-file \
+                PYTHONPATH="$repository/tests/integration/journal:$repository/examples/benchmark-agent:$repository/examples/benchmark-agent/tools:$repository/tests/integration:$repository/tests/integration/backends/mem0:$repository" \
+                uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
                 python -m cases.queries.snapshot_replay "${@:2}"
         )
         exit
@@ -289,8 +289,8 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark ]]; t
         cd "$scratch"
         env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
             MEM0_TELEMETRY=false PYTHONOPTIMIZE=0 \
-            PYTHONPATH="$repository/tests/integration/journal:$repository/examples/reference-agent:$repository" \
-            uv run --project "$repository/examples/reference-agent" --locked --no-env-file \
+            PYTHONPATH="$repository/tests/integration/journal:$repository/examples/benchmark-agent:$repository" \
+            uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
             python -m cases.ingest.continued_delivery
     )
     exit

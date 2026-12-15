@@ -17,7 +17,7 @@ from memscope.configuration import (
     Source,
 )
 from memscope.delivery import connect, http_delivery
-from memscope.instrumentation import ollama
+from memscope.instrumentation import openai_chat
 from memscope.instrumentation.context import ContextHint, Origin
 from memscope.instrumentation.instances import (
     Placement,
@@ -146,7 +146,7 @@ class MemScope:
 
     def source_of(self, component: object) -> str | None:
         """Return the source actually attached to this component by this SDK."""
-        if not (mem0.supports(component) or ollama.supports(component)):
+        if not (mem0.supports(component) or openai_chat.supports(component)):
             return None
         registered = placement(component)
         if registered is None or registered.owner is not self:
@@ -200,7 +200,7 @@ class MemScope:
             }
             for store in stores.values():
                 provider = mem0.extraction_client(store)
-                if ollama.supports(provider):
+                if openai_chat.supports(provider):
                     self._model_stores.setdefault(provider, WeakSet()).add(
                         store
                     )
@@ -212,7 +212,7 @@ class MemScope:
             models = tuple(
                 component
                 for component in components
-                if ollama.supports(component)
+                if openai_chat.supports(component)
             )
             for component in models:
                 self._instrument(component, allow_backend=False, models=models)
@@ -279,7 +279,7 @@ class MemScope:
                     if self._connection is not None:
                         self._start_backend(self._connection)
                     return
-            elif ollama.supports(component):
+            elif openai_chat.supports(component):
                 current = placement(component)
                 if (
                     current is not None
@@ -296,7 +296,7 @@ class MemScope:
                     )
                     return
                 marker = Placement(self, "model", pending)
-                if current is None and ollama.instrument(
+                if current is None and openai_chat.instrument(
                     component,
                     marker,
                     self._current,

@@ -17,16 +17,16 @@ from typing import Literal, NotRequired, TypedDict
 from urllib.parse import quote
 
 import httpx
-from pydantic import TypeAdapter
-from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, Modifier, VectorParams
-from replay.memory.native_collections import (
+from benchmark_agent.memory.native_collections import (
     disposable_collections,
     entity_collection_name,
     remove_native_resource,
 )
-from replay.memory.store import Memory, connect_store
-from replay.profile import PROFILE
+from benchmark_agent.memory.store import Memory, connect_store
+from benchmark_agent.profile import PROFILE
+from pydantic import TypeAdapter
+from qdrant_client import QdrantClient
+from qdrant_client.models import Distance, Modifier, VectorParams
 
 from suite.snapshots.scope import verify_visible_scope
 
@@ -51,7 +51,7 @@ class WorkloadBinding:
     ingestion_policy: str
     scope: str
     session_ids: tuple[str, ...]
-    embedding_source: Literal["ollama", "fixture"]
+    embedding_source: Literal["llama.cpp", "fixture"]
 
     def __post_init__(self) -> None:
         """Reject incomplete workload bindings at the caller boundary."""
@@ -213,7 +213,7 @@ def _capture_vectors(
     return identity
 
 
-def _check_source_configuration(store: Memory, ollama_url: str) -> None:
+def _check_source_configuration(store: Memory, base_url: str) -> None:
     """Require the reference adapter and actual model settings used at capture."""
     if type(store) is not Memory or version("mem0ai") != "2.2.1":
         raise ValueError("Baseline requires the approved Mem0 configuration")
@@ -221,8 +221,8 @@ def _check_source_configuration(store: Memory, ollama_url: str) -> None:
     embedding = store.embedding_model.config
     vector = store.config.vector_store
     if (
-        store.config.llm.provider != "ollama"
-        or store.config.embedder.provider != "ollama"
+        store.config.llm.provider != "openai"
+        or store.config.embedder.provider != "openai"
         or vector.provider != "qdrant"
         or vector.config.embedding_model_dims
         != PROFILE["embedding"]["dimensions"]
@@ -231,13 +231,13 @@ def _check_source_configuration(store: Memory, ollama_url: str) -> None:
         or type(store.db).__name__ != "SQLiteManager"
         or store.reranker is not None
         or store.custom_instructions is not None
-        or extraction.model != PROFILE["extraction"]["tag"]
+        or extraction.model != PROFILE["extraction"]["name"]
         or extraction.max_tokens != PROFILE["extraction"]["max_tokens"]
         or extraction.temperature != 0
-        or extraction.ollama_base_url != ollama_url
-        or embedding.model != PROFILE["embedding"]["tag"]
+        or extraction.openai_base_url != base_url
+        or embedding.model != PROFILE["embedding"]["name"]
         or embedding.embedding_dims != PROFILE["embedding"]["dimensions"]
-        or embedding.ollama_base_url != ollama_url
+        or embedding.openai_base_url != base_url
     ):
         raise ValueError("Baseline requires the approved Mem0 configuration")
 
@@ -269,7 +269,7 @@ def capture_pair(
     workload: WorkloadBinding,
     qdrant_port: int,
     *,
-    ollama_url: str,
+    base_url: str,
 ) -> PairedSnapshot:
     """Seal the Qdrant collections and SQLite backup as one local artifact.
 
@@ -281,7 +281,7 @@ def capture_pair(
     complete. On failure, discard the partial artifact and propagate the
     original error.
     """
-    _check_source_configuration(store, ollama_url)
+    _check_source_configuration(store, base_url)
     if store.db.db_path == ":memory:":
         raise ValueError("Baseline preparation requires a native SQLite file")
     history = Path(store.db.db_path).resolve(strict=True)
@@ -396,7 +396,7 @@ def restore_pair(
     expected: WorkloadBinding,
     *,
     scratch: Path,
-    ollama_url: str,
+    base_url: str,
     qdrant_port: int,
 ) -> Iterator[Memory]:
     """Open one disposable writable native copy of the approved artifact.
@@ -475,7 +475,7 @@ def restore_pair(
                     else None,
                 )
                 store = connect_store(
-                    history, ollama_url, qdrant_port, collection, qdrant=qdrant
+                    history, base_url, qdrant_port, collection, qdrant=qdrant
                 )
                 with closing(store):
                     if (

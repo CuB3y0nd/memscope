@@ -16,12 +16,12 @@ Each capture observes an existing call boundary. The read-back operations run on
 
 ## Mem0 operations and capture coverage
 
-The development preview profile declares `extract`, `write`, and `recall` on synchronous Mem0 OSS 2.2.1. The Backend Adapter owns **Extract** because Mem0 calls the extraction model inside `Memory.add(infer=True)`. The response records what the model returned. Separate Qdrant completion receipts confirm which records Mem0 wrote. The pinned extraction path adds records with new IDs. The adapter also captures the ordered results from the replay's scoped `Memory.search()`. The Execution Hook owns task boundaries and the actual memory sent to the application's answer model. If the application calls a model to extract facts before passing them to Mem0, that model call belongs at an Execution Hook boundary. [Reference profile](../examples/reference-agent/memory-profile.json) · [Adapter boundaries](../examples/reference-agent/replay/memory/store.py) · [Execution Hook boundaries](../examples/reference-agent/run.py) · [Mem0 extraction algorithm](https://docs.mem0.ai/migration/oss-v2-to-v3#extraction-single-pass-add-only)
+The development preview profile declares `extract`, `write`, and `recall` on synchronous Mem0 OSS 2.2.1. The Backend Adapter owns **Extract** because Mem0 calls the extraction model inside `Memory.add(infer=True)`. The response records what the model returned. Separate Qdrant completion receipts confirm which records Mem0 wrote. The pinned extraction path adds records with new IDs. The adapter also captures the ordered results from the replay's scoped `Memory.search()`. The Execution Hook owns task boundaries and the actual memory sent to the application's answer model. If the application calls a model to extract facts before passing them to Mem0, that model call belongs at an Execution Hook boundary. [Reference profile](../examples/benchmark-agent/memory-profile.json) · [Adapter boundaries](../examples/benchmark-agent/benchmark_agent/memory/store.py) · [Execution Hook boundaries](../examples/benchmark-agent/run.py) · [Mem0 extraction algorithm](https://docs.mem0.ai/migration/oss-v2-to-v3#extraction-single-pass-add-only)
 
 | Additional Mem0 OSS operation | Behavior in 2.2.1 |
 | --- | --- |
 | `add(infer=False)` | Embeds and stores the supplied non-system messages directly, without fact extraction. `add(memory_type="procedural_memory", agent_id=...)` uses a separate model summarization path. [Pinned add implementation](https://github.com/mem0ai/mem0/blob/v2.2.1/mem0/memory/main.py#L852-L916) |
-| `get(memory_id)`, `get_all(filters=..., top_k=...)`, `history(memory_id)` | Read a record by ID, list a bounded set of records under a user, agent, or run filter, or read SQLite changes by ID. All three invoke Mem0 telemetry, which the reference launcher disables. [Pinned record reads](https://github.com/mem0ai/mem0/blob/v2.2.1/mem0/memory/main.py#L1222-L1340) · [Pinned history read](https://github.com/mem0ai/mem0/blob/v2.2.1/mem0/memory/main.py#L1960-L1973) · [Reference launcher](../examples/reference-agent/demo.sh) |
+| `get(memory_id)`, `get_all(filters=..., top_k=...)`, `history(memory_id)` | Read a record by ID, list a bounded set of records under a user, agent, or run filter, or read SQLite changes by ID. All three invoke Mem0 telemetry, which the reference launcher disables. [Pinned record reads](https://github.com/mem0ai/mem0/blob/v2.2.1/mem0/memory/main.py#L1222-L1340) · [Pinned history read](https://github.com/mem0ai/mem0/blob/v2.2.1/mem0/memory/main.py#L1960-L1973) · [Reference launcher](../examples/benchmark-agent/demo.sh) |
 | `update(memory_id, ...)`, `delete(memory_id)` | Update text, metadata, or expiration in place, or remove one record. Qdrant changes precede SQLite history writes and any applicable entity-index maintenance. [Pinned mutation implementation](https://github.com/mem0ai/mem0/blob/v2.2.1/mem0/memory/main.py#L2052-L2142) |
 | `delete_all(user_id=..., agent_id=..., run_id=...)`, `reset()` | Scoped bulk deletion requires at least one ID and deletes records individually, so failure can leave a partial deletion. It records per-record deletion history. Reset clears SQLite history and recent messages first, then recreates the Qdrant collection across all its scopes and attempts to reset the entity store if initialized. [Pinned bulk deletion](https://github.com/mem0ai/mem0/blob/v2.2.1/mem0/memory/main.py#L1904-L1958) · [Pinned reset](https://github.com/mem0ai/mem0/blob/v2.2.1/mem0/memory/main.py#L2144-L2174) · [SQLite reset](https://github.com/mem0ai/mem0/blob/v2.2.1/mem0/memory/storage.py#L326-L339) |
 
@@ -31,7 +31,7 @@ The isolated native controls exercise raw adds, read-back, update, delete, and r
 
 ## Interpret the recent-message window
 
-Mem0 uses this SQLite window as context for a later extraction in the same native scope. A new batch supplies its own turns to extraction before truncation. The reference replay assigns a distinct native scope to each prepared session, writes that session once, and answers through a vector search. This retention limit can affect a Target that adds turns to the same scope more than once. Use a same-scope native control to investigate that path. Treat the window as partial evidence when a turn is absent. [Reference ingestion and recall](../examples/reference-agent/replay/memory/store.py) · [Native retention check](../tests/integration/backends/mem0/suite/native/retention.py)
+Mem0 uses this SQLite window as context for a later extraction in the same native scope. A new batch supplies its own turns to extraction before truncation. The reference replay assigns a distinct native scope to each prepared session, writes that session once, and answers through a vector search. This retention limit can affect a Target that adds turns to the same scope more than once. Use a same-scope native control to investigate that path. Treat the window as partial evidence when a turn is absent. [Reference ingestion and recall](../examples/benchmark-agent/benchmark_agent/memory/store.py) · [Native retention check](../tests/integration/backends/mem0/suite/native/retention.py)
 
 Mem0 2.2.1 sets the window size in its SQLite eviction and extraction code. Configure the Target's own context policy independently when the application supplies more history. A larger model context or a larger vector search result limit addresses a different boundary. [Pinned Mem0 configuration](https://github.com/mem0ai/mem0/blob/v2.2.1/mem0/configs/base.py#L29-L57) · [Mem0 batch retention issue](https://github.com/mem0ai/mem0/issues/5661)
 
@@ -39,7 +39,7 @@ Under **Recorded activity** in Workspace, inspect an available **Memory extracti
 
 ## Real observations in the Journal
 
-The implemented HaluMem development replay ingests the allowed source sessions through Mem0, Qdrant, and the pinned local Qwen models. Inspect the recorded extraction, ordered recall, actual model request, and task result to locate the earliest evidenced difference from an independent expectation. [Replay a case](../examples/reference-agent/README.md) · [Verified runs and limits](development.md#verified-local-development)
+The implemented HaluMem development replay ingests the allowed source sessions through Mem0, Qdrant, and the pinned local Qwen models. Inspect the recorded extraction, ordered recall, actual model request, and task result to locate the earliest evidenced difference from an independent expectation. [Replay a case](../examples/benchmark-agent/README.md) · [Verified runs and limits](development.md#verified-local-development)
 
 The Journal smoke test delivered a recall before its capture event and showed an unresolved slot until the capture arrived. Repeating an identical batch preserved the original positions. Reusing an event ID with different evidence rejected the whole batch. After a later version arrived, the earlier reference still returned its original text and write event. The test also checked separate read and ingest credentials and lookup under the wrong source. [Journal smoke test](../tests/integration/journal/cases/ingest/observations.py)
 
@@ -47,13 +47,13 @@ The Target reports incomplete Journal delivery after the task finishes if eviden
 
 ### Check delivery during a continued conversation
 
-Run the controlled continued-session check from the repository root with the pinned local Ollama models available and Docker running.
+Run the controlled continued-session check from the repository root with the pinned local llama.cpp models available and Docker running.
 
 ```sh
 ./scripts/check journal --continued-delivery
 ```
 
-The check sends three successive adds in one native session. A loopback relay refuses all attempts to deliver one confirmed write from the second add. Compare the normal and failure runs. Check that the Journal records a gap scoped to the affected session, later extraction remains readable, and the original task completes. The paired control tests delivery behavior separately from benchmark evaluation. [Set up Ollama](../examples/reference-agent/README.md#before-you-begin) · [Journal contract](journal-contract.md#observation-fields)
+The check sends three successive adds in one native session. A loopback relay refuses all attempts to deliver the first confirmed write before the final add. Each add follows Mem0's native extraction behavior, which may produce no writes. Compare the normal and failure runs. Check that the Journal records a gap scoped to the affected session, later extraction remains readable, and the original task completes. The paired control tests delivery behavior separately from benchmark evaluation. [Set up llama.cpp](../examples/benchmark-agent/README.md#before-you-begin) · [Journal contract](journal-contract.md#observation-fields)
 
 The replay records confirmed writes and actual recalls through its Backend Adapter source. A separate Execution Hook source records model context and the task result. The Inspector shows available model request evidence from the Journal. The single-record deletion observer uses the existing Qdrant completion receipt. If SQLite history fails afterward, the confirmed vector deletion remains usable evidence and the original exception reaches the caller.
 
@@ -63,13 +63,13 @@ The pinned integration observes a confirmed same-ID update at Qdrant's completed
 
 ## Trace the recorded model answer
 
-The replay records the selected text at the Ollama client's HTTP request boundary and links it to the exact recall slot. It records the structured answer separately. In the workbench, the model context and the result each open their own source event. The Journal serves both events from its stored evidence.
+The replay records the selected text at the native OpenAI Chat Completions request boundary and links it to the exact recall slot. It records the structured answer separately. In the workbench, the model context and the result each open their own source event. The Journal serves both events from its stored evidence.
 
 The preview v1 batch carries observations and capture-gap reports as separate records. **Recorded activity** shows task start, context and result events alongside memory observations. The standard event list defaults to memory observations. Coverage queries read the retained gap reports. The preview stores the recorded result as Target-owned evidence. Recreate a disposable development database if it predates the current initial migration. [Journal API and event fields](journal-contract.md)
 
 The Journal smoke test resolved a recall that arrived after the context event. Claims with a different session, native ID, slot, or text stayed unverified. A duplicate recall slot with a missing version retained only its recall link.
 
-The inspector reports missing request or result evidence separately. The recorded model answer establishes what the model returned. The benchmark evaluator supplies the separate reference answer. [Inspect a replay](../examples/reference-agent/README.md#run-a-case)
+The inspector reports missing request or result evidence separately. The recorded model answer establishes what the model returned. The benchmark evaluator supplies the separate reference answer. [Inspect a replay](../examples/benchmark-agent/README.md#run-a-case)
 
 The version Inspector uses verified links to find recorded uses in reverse. In the Journal smoke test, a context event appeared under the old version only after the matching recall arrived. A later version with the same native ID and text had an empty use list. The query kept the 100 newest uses in Journal order and listed a retried event once. [Journal API](journal-contract.md#journal-api)
 

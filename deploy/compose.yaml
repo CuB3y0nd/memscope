@@ -1,6 +1,6 @@
 x-demo:
   port: ${MEMSCOPE_PORT:-5700}
-  ollama_url: ${OLLAMA_URL:-http://127.0.0.1:11434}
+  model_url: ${MEMSCOPE_MODEL_URL:-http://127.0.0.1:8080/v1}
 
 services:
   postgres:

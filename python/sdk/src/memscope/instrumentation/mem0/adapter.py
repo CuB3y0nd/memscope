@@ -38,7 +38,7 @@ from memscope.instrumentation.mem0.receipts import (
     observe_receipts,
     point_identity,
 )
-from memscope.instrumentation.ollama import qualified_sync_client
+from memscope.instrumentation.openai_chat import qualified_sync_client
 from memscope.instrumentation.scope import TaskScope
 
 # This pair was qualified together. The installed distributions and the binding

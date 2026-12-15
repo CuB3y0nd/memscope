@@ -13,11 +13,11 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.request import urlopen
 
+from benchmark_agent.memory.store import Memory, connect_store
+from benchmark_agent.profile import PROFILE
+from benchmark_agent.protocol import MAX_FRAME_BYTES
 from memscope_runner.artifacts import ArtifactStore
 from memscope_runner.storage import SealedBaseline, seal_baseline
-from replay.memory.store import Memory, connect_store
-from replay.profile import PROFILE
-from replay.protocol import MAX_FRAME_BYTES
 from runner.model import build_reference_image
 from runner.restored.acceptance import (
     comparison_journals,
@@ -86,36 +86,48 @@ def _vector_store(
     )
     owner = f"{OWNER_LABEL}={uuid.uuid4().hex}"
     try:
-        created = _docker(
-            [
-                "create",
-                "--label",
-                owner,
-                "--name",
-                name,
-                *network,
-                "--env",
-                "QDRANT__TELEMETRY_DISABLED=true",
-                "--env",
-                "QDRANT__STORAGE__WAL__WAL_CAPACITY_MB=1",
-                "--mount",
-                f"type=bind,source={storage},target=/qdrant/storage",
-                *snapshot_mount,
-                _IMAGE,
-                *snapshot_args,
-            ],
-            timeout=_NATIVE_TIMEOUT,
-        )
-        container = created.stdout.decode().strip()
-        if not CONTAINER_ID.fullmatch(container):
-            raise RuntimeError("Docker did not return a Qdrant container ID")
-        try:
-            _docker(["start", container], timeout=_NATIVE_TIMEOUT)
-        except subprocess.CalledProcessError as error:
-            diagnostic = error.stderr.decode(errors="replace").strip()
-            raise RuntimeError(
-                f"Unable to start the disposable Qdrant instance: {diagnostic}"
-            ) from error
+        # RootlessKit can race with another loopback port allocation.
+        for retry in range(3):
+            created = _docker(
+                [
+                    "create",
+                    "--label",
+                    owner,
+                    "--name",
+                    name,
+                    *network,
+                    "--env",
+                    "QDRANT__TELEMETRY_DISABLED=true",
+                    "--env",
+                    "QDRANT__STORAGE__WAL__WAL_CAPACITY_MB=1",
+                    "--mount",
+                    f"type=bind,source={storage},target=/qdrant/storage",
+                    *snapshot_mount,
+                    _IMAGE,
+                    *snapshot_args,
+                ],
+                timeout=_NATIVE_TIMEOUT,
+            )
+            container = created.stdout.decode().strip()
+            if not CONTAINER_ID.fullmatch(container):
+                raise RuntimeError(
+                    "Docker did not return a Qdrant container ID"
+                )
+            try:
+                _docker(["start", container], timeout=_NATIVE_TIMEOUT)
+            except subprocess.CalledProcessError as error:
+                diagnostic = error.stderr.decode(errors="replace").strip()
+                if (
+                    confined
+                    or retry == 2
+                    or "address already in use" not in diagnostic
+                ):
+                    raise RuntimeError(
+                        f"Unable to start the disposable Qdrant instance: {diagnostic}"
+                    ) from error
+                _remove(owner)
+            else:
+                break
         try:
             if confined:
                 yield container, None
@@ -156,7 +168,7 @@ def _memory(state: Path) -> Iterator[Memory]:
         closing(
             connect_store(
                 history / _SQLITE,
-                "http://127.0.0.1:1",
+                "http://127.0.0.1:1/v1",
                 _require_port(port),
                 _COLLECTION,
             )
@@ -256,7 +268,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--application", action="store_true")
-    mode.add_argument("--live-answer", type=int, metavar="OLLAMA_PORT")
+    mode.add_argument("--live-answer", type=int, metavar="LLAMA_PORT")
     args = parser.parse_args()
     build = Path(
         os.environ.get("MEMSCOPE_CHECK_TARGET_DIR", "target")
@@ -265,7 +277,7 @@ def main() -> None:
     with (
         TemporaryDirectory(prefix="memscope-cold-check-", dir=build) as volume,
         TemporaryDirectory(prefix="memscope-cold-check-") as second_volume,
-        patch("mem0.embeddings.ollama.Client", FixedEmbeddingClient),
+        patch("mem0.embeddings.openai.OpenAI", FixedEmbeddingClient),
     ):
         scratch = Path(volume)
         image = (

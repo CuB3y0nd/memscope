@@ -4,7 +4,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from httpx import Client, MockTransport, Response
+from httpx2 import Client, MockTransport, Response
 
 from suite.observations import extraction
 from suite.observations.observer import Captured
@@ -13,16 +13,19 @@ from suite.observations.observer import Captured
 @pytest.mark.parametrize(
     ("counts", "expected"),
     [
-        ({"prompt_eval_count": 11503, "eval_count": 1024}, (11503, 1024)),
+        ({"prompt_tokens": 11503, "completion_tokens": 1024}, (11503, 1024)),
         ({}, (None, None)),
-        ({"prompt_eval_count": True, "eval_count": 1024}, (None, 1024)),
+        ({"prompt_tokens": True, "completion_tokens": 1024}, (None, 1024)),
     ],
 )
 def test_preserves_completion_evidence_when_content_is_missing(
     counts: dict[str, object], expected: tuple[int | None, int | None]
 ) -> None:
     """Keep completion evidence even when the model returns no text."""
-    body = {"done_reason": "length", "message": {"content": None}, **counts}
+    body = {
+        "choices": [{"finish_reason": "length", "message": {"content": None}}],
+        "usage": counts,
+    }
     with Client(
         transport=MockTransport(lambda _: Response(200, json=body))
     ) as client:
@@ -30,7 +33,10 @@ def test_preserves_completion_evidence_when_content_is_missing(
             llm=SimpleNamespace(client=SimpleNamespace(_client=client))
         )
         with extraction.observe_extraction_responses(store) as responses:
-            assert client.post("http://127.0.0.1/api/chat").json() == body
+            assert (
+                client.post("http://127.0.0.1/v1/chat/completions").json()
+                == body
+            )
         [observed] = responses
         summary = observed.summary()
         assert summary["finish"] == "length"
@@ -51,7 +57,7 @@ def test_observes_only_the_opted_in_request_body(
     body = b'{"messages":[{"role":"user","content":"Follow-up turn"}]}'
     native_content = '{"memory": []}'
     response_content = json.dumps(
-        {"message": {"content": native_content}}
+        {"choices": [{"message": {"content": native_content}}]}
     ).encode()
     with Client(
         transport=MockTransport(
@@ -64,7 +70,9 @@ def test_observes_only_the_opted_in_request_body(
         with extraction.observe_extraction_responses(
             store, include_request=include_request
         ) as evidence:
-            response = client.post("http://127.0.0.1/api/chat", content=body)
+            response = client.post(
+                "http://127.0.0.1/v1/chat/completions", content=body
+            )
         [reply] = evidence
         assert response.status_code == reply.http_status == status
         assert response.content == response_content

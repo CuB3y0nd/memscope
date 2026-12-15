@@ -3,7 +3,7 @@
 from pathlib import Path
 from unittest.mock import patch
 
-from replay.memory.store import Memory, connect_store, open_store
+from benchmark_agent.memory.store import Memory, connect_store, open_store
 
 from suite.native import lifecycle
 from suite.native.queries import search_hits
@@ -35,11 +35,11 @@ def _expect_cleared(store: Memory, identities: dict[str, str]) -> None:
 
 
 def _observe_partial_reset(
-    scratch: Path, ollama_url: str, qdrant_port: int
+    scratch: Path, base_url: str, qdrant_port: int
 ) -> None:
     # Fail the actual collection deletion after Mem0 has reset its SQLite data.
     history = scratch / "partial-reset.sqlite"
-    with open_store(history, ollama_url, qdrant_port) as (store, _):
+    with open_store(history, base_url, qdrant_port) as (store, _):
         scope = lifecycle.HISTORY
         native_id = _seed(store, scope)
         failure = OSError("Controlled collection reset failure")
@@ -60,13 +60,13 @@ def _observe_partial_reset(
 
 
 def verify_reset(
-    scratch: Path, ollama_url: str, qdrant_port: int
+    scratch: Path, base_url: str, qdrant_port: int
 ) -> dict[str, object]:
     """Measure successful reset, isolation, reuse, and partial failure.
 
     Args:
         scratch: Private directory for the disposable SQLite histories.
-        ollama_url: Verified local Ollama endpoint for embeddings.
+        base_url: Verified local llama.cpp endpoint for embeddings.
         qdrant_port: Loopback port of the suite's disposable Qdrant service.
 
     Returns:
@@ -75,15 +75,15 @@ def verify_reset(
     history = scratch / "reset.sqlite"
     control_history = scratch / "reset-control.sqlite"
     with (
-        open_store(history, ollama_url, qdrant_port) as (store, collection),
-        open_store(control_history, ollama_url, qdrant_port) as (control, _),
+        open_store(history, base_url, qdrant_port) as (store, collection),
+        open_store(control_history, base_url, qdrant_port) as (control, _),
     ):
         identities = {scope: _seed(store, scope) for scope in SCOPES}
         control_id = _seed(control, lifecycle.HISTORY)
         store.reset()
         _expect_cleared(store, identities)
 
-        reopened = connect_store(history, ollama_url, qdrant_port, collection)
+        reopened = connect_store(history, base_url, qdrant_port, collection)
         try:
             _expect_cleared(reopened, identities)
             fresh_id = _seed(reopened, lifecycle.HISTORY)
@@ -102,7 +102,7 @@ def verify_reset(
             for hit in search_hits(control, lifecycle.HISTORY, QUESTION)
         ] == [control_id]
 
-    _observe_partial_reset(scratch, ollama_url, qdrant_port)
+    _observe_partial_reset(scratch, base_url, qdrant_port)
     return {
         "cleared_history_scopes": len(identities),
         "old_points_absent": True,

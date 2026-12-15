@@ -11,10 +11,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from benchmark_agent.memory.store import Memory, connect_store, open_store
+from benchmark_agent.profile import PROFILE
 from qdrant_client.http.exceptions import ResponseHandlingException
 from qdrant_client.models import Distance, VectorParams, VectorStructOutput
-from replay.memory.store import Memory, connect_store, open_store
-from replay.profile import PROFILE
 
 from benchmarks.inputs.json_fields import items, record
 from suite.native import lifecycle
@@ -24,6 +24,7 @@ from suite.native.vector_order import (
     observe_receipts,
     point_versions,
 )
+from suite.observations.model import FixedEmbeddingClient
 from suite.snapshots.entities import embedding_offset, verify_entity_snapshot
 from suite.snapshots.paired import (
     PairedSnapshot,
@@ -80,29 +81,12 @@ def _backup_history(source: Path, destination: Path) -> None:
         live.backup(backup)
 
 
-class _FixtureEmbeddingClient:
-    """Serve a controlled vector at the model client's public boundary."""
+class _FixtureEmbeddingClient(FixedEmbeddingClient):
+    """Keep controlled semantic distances for the native entity checks."""
 
-    def __init__(self, *, host: str) -> None:
-        """Accept the configured provider origin without opening a connection."""
-
-    def embed(
-        self, *, model: str, input: str | list[str]
-    ) -> dict[str, list[list[float]]]:
-        """Return fixed-dimension vectors for single and batched requests."""
-        assert model == PROFILE["embedding"]["tag"]
-        values = [input] if isinstance(input, str) else input
-        return {
-            "embeddings": [
-                [1.0, embedding_offset(value)]
-                + [0.0] * (PROFILE["embedding"]["dimensions"] - 2)
-                for value in values
-            ]
-        }
-
-    def list(self) -> dict[str, list[dict[str, str]]]:
-        """Declare the one embedding model supported by this control."""
-        return {"models": [{"name": PROFILE["embedding"]["tag"]}]}
+    def vector(self, text: str, dimensions: int) -> list[float]:
+        """Use the same known offset when capturing and restoring the state."""
+        return [1.0, embedding_offset(text)] + [0.0] * (dimensions - 2)
 
 
 def _assert_recall(store: Memory, native_id: str, expected: str) -> None:
@@ -154,7 +138,7 @@ def _binding(fixture_embeddings: bool) -> WorkloadBinding:
         ingestion_policy="native-direct-add-with-explicit-session-message",
         scope=_SCOPE,
         session_ids=(_SESSION,),
-        embedding_source="fixture" if fixture_embeddings else "ollama",
+        embedding_source="fixture" if fixture_embeddings else "llama.cpp",
     )
 
 
@@ -183,14 +167,14 @@ def _verify_rejections(
     workload: WorkloadBinding,
     scratch: Path,
     restore_dir: Path,
-    ollama_url: str,
+    base_url: str,
     qdrant_port: int,
 ) -> None:
     """Exercise admission guards and failure after a native upload."""
     restore = partial(
         restore_pair,
         scratch=restore_dir,
-        ollama_url=ollama_url,
+        base_url=base_url,
         qdrant_port=qdrant_port,
     )
     for wrong in (
@@ -200,7 +184,7 @@ def _verify_rejections(
         replace(workload, ingestion_policy="different-batching"),
         replace(
             workload,
-            embedding_source="ollama"
+            embedding_source="llama.cpp"
             if workload.embedding_source == "fixture"
             else "fixture",
         ),
@@ -236,7 +220,7 @@ def _verify_reopened_payload_indexes(
     source: Memory,
     scratch: Path,
     workload: WorkloadBinding,
-    ollama_url: str,
+    base_url: str,
     qdrant_port: int,
 ) -> None:
     """Reject a restore if Mem0 rebuilds a missing index when reopening it."""
@@ -249,7 +233,7 @@ def _verify_reopened_payload_indexes(
         scratch / "missing-payload-index",
         workload,
         qdrant_port,
-        ollama_url=ollama_url,
+        base_url=base_url,
     )
     collections_before = {
         item.name for item in client.get_collections().collections
@@ -261,7 +245,7 @@ def _verify_reopened_payload_indexes(
             artifact,
             workload,
             scratch=restore_dir,
-            ollama_url=ollama_url,
+            base_url=base_url,
             qdrant_port=qdrant_port,
         ):
             pytest.fail("Mem0 changed the payload index on restore")
@@ -272,13 +256,13 @@ def _verify_reopened_payload_indexes(
 
 
 def _verify_preparation_guards(
-    scratch: Path, ollama_url: str, qdrant_port: int, workload: WorkloadBinding
+    scratch: Path, base_url: str, qdrant_port: int, workload: WorkloadBinding
 ) -> None:
     """Keep out-of-scope fixture state out of the admitted baseline."""
     destination = scratch / "rejected-baseline"
     history = scratch / "rejected-source.sqlite"
     with (
-        open_store(history, ollama_url, qdrant_port) as (source, _),
+        open_store(history, base_url, qdrant_port) as (source, _),
         closing(source),
     ):
         expected = lifecycle.add_record(source, lifecycle.ORIGINAL, _SCOPE)
@@ -295,7 +279,7 @@ def _verify_preparation_guards(
                 destination,
                 workload,
                 qdrant_port,
-                ollama_url=ollama_url,
+                base_url=base_url,
             )
         assert not destination.exists()
 
@@ -313,7 +297,7 @@ def _verify_preparation_guards(
                 destination,
                 workload,
                 qdrant_port,
-                ollama_url=ollama_url,
+                base_url=base_url,
             )
         assert not destination.exists()
 
@@ -329,7 +313,7 @@ def _verify_preparation_guards(
                 destination,
                 workload,
                 qdrant_port,
-                ollama_url=ollama_url,
+                base_url=base_url,
             )
         assert not destination.exists()
 
@@ -342,7 +326,7 @@ def _verify_preparation_guards(
                 destination,
                 workload,
                 qdrant_port,
-                ollama_url=ollama_url,
+                base_url=base_url,
             )
         assert not destination.exists()
 
@@ -357,7 +341,7 @@ def _verify_preparation_guards(
                     destination,
                     workload,
                     qdrant_port,
-                    ollama_url=ollama_url,
+                    base_url=base_url,
                 )
         finally:
             native.delete_collection(entities)
@@ -370,18 +354,16 @@ def _verify_preparation_guards(
                     destination,
                     workload,
                     qdrant_port,
-                    ollama_url=ollama_url,
+                    base_url=base_url,
                 )
         assert not destination.exists()
 
         with pytest.raises(ValueError, match="Qdrant endpoint"):
-            capture_pair(
-                source, destination, workload, 1, ollama_url=ollama_url
-            )
+            capture_pair(source, destination, workload, 1, base_url=base_url)
         assert not destination.exists()
 
         _verify_reopened_payload_indexes(
-            source, scratch, workload, ollama_url, qdrant_port
+            source, scratch, workload, base_url, qdrant_port
         )
         primary = source.vector_store.collection_name
         previous = native.get_collection(primary).config.params
@@ -403,14 +385,14 @@ def _verify_preparation_guards(
                 destination,
                 workload,
                 qdrant_port,
-                ollama_url=ollama_url,
+                base_url=base_url,
             )
         assert not destination.exists()
 
 
 def verify_snapshot(
     scratch: Path,
-    ollama_url: str,
+    base_url: str,
     qdrant_port: int,
     *,
     fixture_embeddings: bool = False,
@@ -419,7 +401,7 @@ def verify_snapshot(
 
     Args:
         scratch: Isolated directory for source, backup, and restored files.
-        ollama_url: Pinned local model endpoint.
+        base_url: Pinned local model endpoint.
         qdrant_port: Disposable native vector store port.
         fixture_embeddings: Supply fixed-dimension local test vectors for a
             storage-only check without accessing the model endpoint.
@@ -434,10 +416,10 @@ def verify_snapshot(
     restore_dir = scratch / "restores"
     restore_dir.mkdir()
     with (
-        patch("mem0.embeddings.ollama.Client", _FixtureEmbeddingClient)
+        patch("mem0.embeddings.openai.OpenAI", _FixtureEmbeddingClient)
         if fixture_embeddings
         else nullcontext(),
-        open_store(source_history, ollama_url, qdrant_port) as (
+        open_store(source_history, base_url, qdrant_port) as (
             source,
             collection,
         ),
@@ -446,7 +428,7 @@ def verify_snapshot(
         client = source.vector_store.client
         params = client.get_collection(collection).config.params
         assert params.shard_number == params.replication_factor == 1
-        _verify_preparation_guards(scratch, ollama_url, qdrant_port, workload)
+        _verify_preparation_guards(scratch, base_url, qdrant_port, workload)
         native_id = lifecycle.add_record(source, lifecycle.ORIGINAL, _SCOPE)
         source.db.save_messages(
             [{"role": "user", "content": _EARLY_TURN}], _MESSAGE_SCOPE
@@ -462,7 +444,7 @@ def verify_snapshot(
         # This disposable source has one synchronous writer, idle during both captures.
         source_snapshots = client.list_snapshots(collection)
         artifact = capture_pair(
-            source, baseline_dir, workload, qdrant_port, ollama_url=ollama_url
+            source, baseline_dir, workload, qdrant_port, base_url=base_url
         )
         assert client.list_snapshots(collection) == source_snapshots
         assert _read_state(source, native_id) == baseline
@@ -481,14 +463,14 @@ def verify_snapshot(
             restore_pair,
             artifact,
             scratch=restore_dir,
-            ollama_url=ollama_url,
+            base_url=base_url,
             qdrant_port=qdrant_port,
         )
         collections = {
             item.name for item in client.get_collections().collections
         }
         _verify_rejections(
-            artifact, workload, scratch, restore_dir, ollama_url, qdrant_port
+            artifact, workload, scratch, restore_dir, base_url, qdrant_port
         )
         assert {
             item.name for item in client.get_collections().collections
@@ -528,7 +510,7 @@ def verify_snapshot(
             _backup_history(source_history, mismatched_history)
             with closing(
                 connect_store(
-                    mismatched_history, ollama_url, qdrant_port, copy_collection
+                    mismatched_history, base_url, qdrant_port, copy_collection
                 )
             ) as mismatched:
                 wrong_pair = _read_state(mismatched, native_id)
@@ -593,7 +575,7 @@ def verify_snapshot(
         assert fresh_id != native_id
         assert recreated_position < source_position
         entity_report = (
-            verify_entity_snapshot(scratch, ollama_url, qdrant_port)
+            verify_entity_snapshot(scratch, base_url, qdrant_port)
             if fixture_embeddings
             else {}
         )
@@ -606,7 +588,7 @@ def verify_snapshot(
         "restored_update_position": restored_position,
         "second_restored_update_position": second_position,
         "same_name_recreated_write_position": recreated_position,
-        "embedding_source": "fixture" if fixture_embeddings else "ollama",
+        "embedding_source": "fixture" if fixture_embeddings else "llama.cpp",
         "artifact_manifest_sha256": artifact.sha256,
         "artifacts": manifest["files"],
         "workload": asdict(workload),

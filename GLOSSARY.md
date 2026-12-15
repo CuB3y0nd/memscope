@@ -8,7 +8,7 @@ MemScope investigates the evolution and use of persistent agent memory. Use thes
 
 The agent under investigation, the native memory backends it uses, and the business state relevant to its tasks.
 
-**Reference Target**
+**Benchmark Agent**
 
 A runnable **Target** with real memory, models, and native task entry points used to qualify capture, investigation, and repair.
 
@@ -308,7 +308,7 @@ A published or frozen source of tasks and independent evaluation criteria. Origi
 
 **Benchmark Replay**
 
-An actual execution of an allowed history prefix and task on the **Reference Target**.
+An actual execution of an allowed history prefix and task on the **Benchmark Agent**.
 
 **Memory Failure**
 

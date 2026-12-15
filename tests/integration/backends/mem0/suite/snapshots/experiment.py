@@ -15,9 +15,9 @@ from tempfile import TemporaryDirectory
 from urllib.parse import quote, urlencode
 from uuid import uuid4
 
+from benchmark_agent.profile import PROFILE
 from httpx import Client
 from journal_evidence import journal_reader, save_journal
-from replay.profile import PROFILE
 from runner.model import ROOT, build_reference_image
 from runner.restored.acceptance import (
     AttemptJournal,
@@ -64,26 +64,10 @@ def _warm_models(port: int) -> None:
     with Client(
         base_url=f"http://127.0.0.1:{port}", timeout=45, trust_env=False
     ) as client:
-        answer = PROFILE["answer"]
-        client.post(
-            "/api/embed",
-            json={"model": PROFILE["embedding"]["tag"], "input": ""},
-        ).raise_for_status()
-        response = client.post(
-            "/api/chat",
-            json={
-                "model": answer["tag"],
-                "messages": [],
-                "stream": False,
-                "think": False,
-                "options": dict(answer["options"]),
-            },
-        )
-        response.raise_for_status()
-        if response.json().get("done_reason") != "load":
-            raise ValueError(
-                "The provider did not acknowledge a content-free model load"
-            )
+        for role in ("embedding", "answer"):
+            client.post(
+                "/models/load", json={"model": PROFILE[role]["name"]}
+            ).raise_for_status()
 
 
 def _execute(

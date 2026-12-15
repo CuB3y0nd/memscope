@@ -1,6 +1,6 @@
 # Mem0 and local model feasibility
 
-The development preview runs Mem0 OSS, Qdrant, SQLite and Ollama. The existing pinned replay evidence uses Qwen 3 4B Instruct for extraction, Qwen 3 Embedding 0.6B for vectors, and Qwen 3.5 9B for answers. The launcher checks the model digests. Follow the replay setup for the Ollama context settings used in those runs. [Model profile](../examples/reference-agent/model-profile.json) · [Replay setup](../examples/reference-agent/README.md)
+The development preview runs Mem0 OSS, Qdrant, SQLite and llama.cpp. The existing pinned replay evidence uses Qwen 3 4B Instruct for extraction, Qwen 3 Embedding 0.6B for vectors, and Qwen 3.5 9B for answers. The launcher checks the model digests. Follow the replay setup for the llama.cpp context settings used in those runs. [Model profile](../examples/benchmark-agent/model-profile.json) · [Replay setup](../examples/benchmark-agent/README.md)
 
 ## Verify the backend and the models
 
@@ -14,11 +14,11 @@ The reference environment uses dense retrieval. In Mem0 2.2.1, FastEmbed is opti
 
 For a missing fact, compare the original authorized input with the extraction request, raw response, and confirmed writes. A valid empty list, a truncated response, an attribution error, and a successful native write are separate observations. Use the completion reason and actual token counts to identify a token-limit stop. [Native extraction probe](../tests/integration/backends/mem0/README.md#inspect-a-benchmark-extraction)
 
-In the verified development profile, the Reference Target requests three native recall slots and submits the first hit to the answer model. A required fact can be present in a lower slot and absent from the submitted request. Match the actual request to its verified original hit before assessing the answer. [Review extraction and recall](../benchmarks/README.md#interpret-the-evidence)
+In the verified development profile, the Benchmark Agent requests three native recall slots and submits the first hit to the answer model. A required fact can be present in a lower slot and absent from the submitted request. Match the actual request to its verified original hit before assessing the answer. [Review extraction and recall](../benchmarks/README.md#interpret-the-evidence)
 
 ## Qualify a model change
 
-Start with the reference candidate for the affected role. Use Qwen 3 4B Instruct for extraction, Qwen 3 Embedding 0.6B for vectors, and Qwen 3.5 9B for Target answers. The reference model profile identifies the precise builds that produced the existing evidence. Qualify Qwen 2.5 7B Instruct as an extraction compatibility control or a fitted quantized Gemma 4 or GPT-OSS build as a quality control when a specific finding calls for one. Keep the embedding build fixed during generation-model comparisons and rebuild the matching index when comparing embeddings. Record the exact model digest, quantization, effective context and generation limits, latency, and resource usage. [Reference model profile](../examples/reference-agent/model-profile.json)
+Start with the pinned model for the affected role. Use Qwen 3 4B Instruct for extraction, Qwen 3 Embedding 0.6B for vectors, and Qwen 3.5 9B for Target answers. Qualify a quantized Qwen 3.5, Gemma 4, or GPT-OSS build as a quality control when a specific finding calls for one. Keep the embedding build fixed during generation-model comparisons and rebuild the matching index when comparing embeddings. Record the exact GGUF digest, quantization, effective context and generation limits, latency, and resource usage. [Model profile](../examples/benchmark-agent/model-profile.json)
 
 | Observed boundary | Smallest useful comparison |
 | --- | --- |
@@ -34,7 +34,7 @@ Use a disposable Target and preserve the exact submitted evidence for each arm. 
 
 ### Measure the extraction token budget
 
-The probe records the response completion reason and Ollama's available input and generated token counts. Compare them to both the context window and generation limit. When increasing generation budget, rerun with fixed input and otherwise identical model and native storage settings. Compare the raw schema, required facts, and confirmed native effects. [Run the extraction probe](../tests/integration/backends/mem0/README.md#inspect-a-benchmark-extraction)
+The probe records the response completion reason and input and generated token counts from the local Chat Completions response. Compare them to both the context window and generation limit. When increasing generation budget, rerun with fixed input and otherwise identical model and native storage settings. Compare the raw schema, required facts, and confirmed native effects. [Run the extraction probe](../tests/integration/backends/mem0/README.md#inspect-a-benchmark-extraction)
 
 ### Compare Bash conditions
 
@@ -46,9 +46,9 @@ For a historical session, inspect the exact source timestamp and the actual extr
 
 ## Retire the historical date workaround after qualification
 
-The pinned compatibility path in the Reference Target supplies the observation date at the actual extraction call when the input establishes it. Check which date fields reached the model before classifying a time-sensitive result. Preserve the underlying source time and the actual native timestamps. An unavailable time or precision restricts evaluation. Keep the unmodified native control and the time-adapted profile as independently frozen configurations. [Reference Target](reference-agent.md#use-actual-business-time) · [Upstream date issue](https://github.com/mem0ai/mem0/issues/4963)
+The pinned compatibility path in the Benchmark Agent supplies the observation date at the actual extraction call when the input establishes it. Check which date fields reached the model before classifying a time-sensitive result. Preserve the underlying source time and the actual native timestamps. An unavailable time or precision restricts evaluation. Keep the unmodified native control and the time-adapted profile as independently frozen configurations. [Benchmark Agent](benchmark-agent.md#use-actual-business-time) · [Upstream date issue](https://github.com/mem0ai/mem0/issues/4963)
 
-The adaptation is scoped to the pinned Mem0 OSS 2.2.1 request format. When qualifying an upstream replacement, verify its native path in a clean environment using a source date that differs from the processing date. Check the serialized extraction request, confirmed write, actual recall, and native record creation time. Remove the workaround and its version-specific tests with the Mem0 lockfile update. Keep the time and provenance checks. [Upstream fix](https://github.com/mem0ai/mem0/pull/5949) · [Date adapter tests](../examples/reference-agent/tests/memory/test_observation_time.py)
+The adaptation is scoped to the pinned Mem0 OSS 2.2.1 request format. When qualifying an upstream replacement, verify its native path in a clean environment using a source date that differs from the processing date. Check the serialized extraction request, confirmed write, actual recall, and native record creation time. Remove the workaround and its version-specific tests with the Mem0 lockfile update. Keep the time and provenance checks. [Upstream fix](https://github.com/mem0ai/mem0/pull/5949) · [Date adapter tests](../examples/benchmark-agent/tests/memory/test_observation_time.py)
 
 ## Acceptance for the locked profile
 

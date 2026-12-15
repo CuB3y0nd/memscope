@@ -1,16 +1,17 @@
 """Compare continued Mem0 interaction with and without a lost observation."""
 
+import asyncio
 import json
 import os
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 
+from benchmark_agent.model.inventory import verify_models
+from benchmark_agent.profile import model_url
 from memscope import MemScope
-from ollama import Client
-from replay.profile import PROFILE
 from transport.http import (
     BASE_URL,
     EXECUTION_SOURCE,
@@ -72,14 +73,14 @@ def run_arm(
     """Exercise three appends followed by recall and the original task.
 
     Use the same controlled turns and pinned Target in both arms. The relay
-    refuses every delivery attempt for the first write of the middle append
-    in the failure arm. All native calls and other observations proceed.
+    refuses every delivery attempt for the first confirmed write before the
+    final append in the fault arm. Mem0 decides which adds produce writes.
     """
-    from replay.application import ReferenceTarget
-    from replay.memory.store import open_store
-    from replay.model.answer import open_model
-    from replay.protocol import IngestRequest, TaskRequest
-    from replay.protocol import Message as InputMessage
+    from benchmark_agent.application import BenchmarkAgent
+    from benchmark_agent.memory.store import open_store
+    from benchmark_agent.model.client import answer_client
+    from benchmark_agent.protocol import IngestRequest, TaskRequest
+    from benchmark_agent.protocol import Message as InputMessage
 
     # The two disposable stores share a Journal. Give their sessions distinct
     # identities so the fault arm does not mark the control session incomplete.
@@ -93,47 +94,62 @@ def run_arm(
         ),
     )
     operations: list[str] = []
+    appends: list[object] = []
     rejected: str | None = None
 
     def choose(event: WireObject, attempt: int) -> Fault:
         nonlocal rejected
-        if event["payload"]["kind"] == "operation" and attempt == 1:
+        payload = event["payload"]
+        if payload["kind"] == "operation" and attempt == 1:
             operations.append(event["operation_id"])
         if (
             reject_delivery
             and rejected is None
-            and event["payload"]["kind"] == "mutation"
-            and len(operations) == 2
-            and event["operation_id"] == operations[1]
+            and payload["kind"] == "mutation"
+            and payload["change"] == "write"
+            and len(operations) < len(history.sessions)
+            and event["operation_id"] in operations
         ):
             rejected = event["event_id"]
         return "unavailable" if event["event_id"] == rejected else "forward"
 
-    ollama = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
+    base_url = model_url()
     qdrant_port = int(os.environ["QDRANT_PORT"])
     with (
         delivery_relay(BASE_URL, choose) as (url, attempts),
         sdk_environment(url),
-        open_store(scratch, ollama, qdrant_port) as (store, _),
-        open_model(ollama) as model,
+        open_store(scratch, base_url, qdrant_port) as (store, _),
+        asyncio.Runner() as runtime,
     ):
+        model = answer_client(base_url)
         sdk = MemScope()
         assert sdk.wait_until_ready(3), sdk.issues
         try:
-            target = ReferenceTarget(store, model, sdk, historical_dates=True)
+            target = BenchmarkAgent(
+                store,
+                model,
+                sdk,
+                scratch.with_suffix(".sessions.sqlite"),
+                historical_dates=True,
+            )
             for index, session in enumerate(history.sessions):
-                target.handle(
-                    IngestRequest(
-                        f"append-{index}",
-                        history.history_id,
-                        session.session_id,
-                        None,
-                        tuple(
-                            InputMessage("user", message.content, None, None)
-                            for message in session.messages
-                        ),
+                returned = runtime.run(
+                    target.handle(
+                        IngestRequest(
+                            f"append-{index}",
+                            history.history_id,
+                            session.session_id,
+                            None,
+                            tuple(
+                                InputMessage(
+                                    "user", message.content, None, None
+                                )
+                                for message in session.messages
+                            ),
+                        )
                     )
                 )
+                appends.append(returned["added"])
             question: dict[str, object] = {
                 "request_id": "question",
                 "operation": "task",
@@ -142,28 +158,28 @@ def run_arm(
                 "task_id": task.task_id,
                 "question": task.question,
             }
-            target.handle(
-                TaskRequest(
-                    "question",
-                    history.history_id,
-                    session_id,
-                    None,
-                    task.task_id,
-                    task.question,
-                    question,
+            runtime.run(
+                target.handle(
+                    TaskRequest(
+                        "question",
+                        history.history_id,
+                        session_id,
+                        None,
+                        task.task_id,
+                        task.question,
+                        question,
+                    )
                 )
             )
             trace = target.trace
             assert trace is not None
         finally:
+            runtime.run(model.close())
             completion = sdk.finish()
 
     backend = completion[SOURCE_ID]
     execution = completion[EXECUTION_SOURCE]
     assert backend is not None and execution is not None
-    assert (backend.delivery == "drained") == (not reject_delivery)
-    assert execution.delivery == "drained"
-    assert len(operations) == len(set(operations)) == 3
     by_kind: dict[str, list[WireObject]] = {}
     reports: list[WireObject] = []
     failed = None
@@ -186,6 +202,16 @@ def run_arm(
         else:
             assert first.receipts
     writes = by_kind["mutation"]
+    assert (rejected is not None) == reject_delivery, (
+        f"Expected one confirmed write before the final add for fault "
+        f"injection. Native writes per add: {appends!r}. Observed "
+        f"{len(operations)} extractions and {len(writes)} writes."
+    )
+    assert backend.delivery == ("incomplete" if reject_delivery else "drained")
+    assert backend.known_lost == backend.unsettled == 0
+    assert backend.unconfirmed == int(reject_delivery)
+    assert execution.delivery == "drained"
+    assert len(operations) == len(set(operations)) == len(history.sessions)
     assert all(
         event["session_id"] == session_id
         for event in by_kind["operation"] + writes
@@ -272,25 +298,8 @@ def run_arm(
 def verify() -> None:
     """Compare three controlled appends with and without one delivery loss."""
     history, task = _controlled_workload()
-    ollama = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
-    parsed = urlsplit(ollama)
-    if parsed.scheme != "http" or parsed.netloc != f"127.0.0.1:{parsed.port}":
-        raise ValueError("Use a local Ollama endpoint on 127.0.0.1")
-    installed = {
-        model.model: model.digest
-        for model in Client(
-            host=ollama, trust_env=False, follow_redirects=False
-        )
-        .list()
-        .models
-    }
-    for model in (
-        PROFILE["extraction"],
-        PROFILE["embedding"],
-        PROFILE["answer"],
-    ):
-        if installed.get(model["tag"]) != model["digest"]:
-            raise ValueError(f"Install the pinned Ollama model {model['tag']}")
+    base_url = model_url()
+    verify_models(base_url)
 
     with TemporaryDirectory(prefix="memscope-continuation-") as directory:
         scratch = Path(directory)
@@ -304,7 +313,15 @@ def verify() -> None:
     differences = [field for field in control if control[field] != trial[field]]
     assert not differences, f"Native or task evidence differed: {differences}"
     print("Passed continued Mem0 delivery check.")
-    print(json.dumps({"appends": 3, "missing_observations": 1, **trial}))
+    print(
+        json.dumps(
+            {
+                "appends": len(history.sessions),
+                "missing_observations": 1,
+                **trial,
+            }
+        )
+    )
 
 
 if __name__ == "__main__":

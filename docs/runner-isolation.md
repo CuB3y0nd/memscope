@@ -14,9 +14,9 @@ The command builds a fixed control image from a pinned Python base and runs its 
 
 ## Qualify the ordinary application entry
 
-The Runner's release qualification starts the approved Reference Target through its JSON Lines entry once per writable arm. Keep the application and launch and call contracts in the approved artifact. Verify the restored native services, boundary before the first actual task, request correlation and result, independent post-task slots, ending source evidence, and teardown. An unknown or reused request correlation leaves the affected slot inconclusive. Treat process failure, timeout, and invalid response framing distinctly from an observed task result.
+The Runner's release qualification starts the approved Benchmark Agent through its JSON Lines entry once per writable arm. Keep the application and launch and call contracts in the approved artifact. Verify the restored native services, boundary before the first actual task, request correlation and result, independent post-task slots, ending source evidence, and teardown. An unknown or reused request correlation leaves the affected slot inconclusive. Treat process failure, timeout, and invalid response framing distinctly from an observed task result.
 
-The gateway component checks one bounded, tool-free Ollama call through a private Unix socket. It verifies effective denial, reservation, and cleanup for that isolated control. The complete same-application smoke also requires actual restored memory, scoped embedding and generation, and Journal evidence. [Runner architecture](architecture.md#validate-and-apply-a-repair)
+The gateway component checks one bounded, tool-free llama.cpp call through a private Unix socket. It verifies effective denial, reservation, and cleanup for that isolated control. The complete same-application smoke also requires actual restored memory, scoped embedding and generation, and Journal evidence. [Runner architecture](architecture.md#validate-and-apply-a-repair)
 
 Run the restored application qualification on a Linux Docker host.
 
@@ -24,14 +24,14 @@ Run the restored application qualification on a Linux Docker host.
 ./scripts/check runner --restored-target
 ```
 
-The control seals stopped native Qdrant and SQLite state once. The pinned Reference Target starts through its ordinary `run.py` entry in each of two independent copies. It receives one JSON Lines task in the first copy and two ordered tasks with different questions in the second. The application can reach only its own restored Qdrant and a controlled provider over loopback. Before startup the launch checks that a host-only file and the Docker socket are inaccessible. It also verifies guest identity, read-only root, network interfaces, and effective privileges. The provider returns fixed embeddings and reports the memory text it actually received. Each task must have one embedding call, one answer call, and one complete response with the expected request identity and the question actually sent to the provider. The native control then verifies different writes on both copies and an unchanged origin.
+The control seals stopped native Qdrant and SQLite state once. The pinned Benchmark Agent starts through its ordinary `run.py` entry in each of two independent copies. It receives one JSON Lines task in the first copy and two ordered tasks with different questions in the second. The application can reach only its own restored Qdrant and a controlled provider over loopback. Before startup the launch checks that a host-only file and the Docker socket are inaccessible. It also verifies guest identity, read-only root, network interfaces, and effective privileges. The provider returns fixed embeddings and reports the memory text it actually received. Each task must have one embedding call, one answer call, and one complete response with the expected request identity and the question actually sent to the provider. The native control then verifies different writes on both copies and an unchanged origin.
 
 This control qualifies the ordinary entry, native recall, response association, and cleanup in a disposable environment. It uses controlled generation and avoids requiring a Journal.
 
-Exercise the same task on two restores from one sealed native baseline. This check uses the real pinned answer profile on a local, offline Ollama instance and a separate disposable Journal for each attempt. Install the answer model from the Reference Target profile before running it.
+Exercise the same task on two restores from one sealed native baseline. This check uses the real pinned answer profile on a local, offline llama.cpp instance and a separate disposable Journal for each attempt. Install the answer model from the Benchmark Agent profile before running it.
 
 ```sh
-./scripts/check runner --restored-gateway 11434
+./scripts/check runner --restored-gateway 8080
 ```
 
 Use fixed embeddings to isolate restoration and compare the application inputs. The ordinary application makes one metered generation request per attempt through a private Unix socket. The SDK sends bounded writes through a separate private socket with its attempt's Backend Adapter and Execution Hook grants. The Journals reject the peer attempt's read and ingest credentials. Each attempt must record its own request identity, Run and producers, the same original native recall, the same model request and its actual terminal reply. Model answers may vary. Later native writes must stay local to each copy. With the original Qdrant and SQLite stores still closed, the check recomputes their complete file manifest and verifies it matches the sealed baseline. Each attempt's Journal source streams still have unknown ending coverage.
@@ -44,7 +44,7 @@ Check an execution deadline while the model request is in flight.
 ./scripts/check runner --model-deadline
 ```
 
-The offline container sends the admitted model request format. A loopback HTTP fixture receives the request and holds the connection open without responding. At its three-second execution deadline, the Runner closes both sides of the gateway before waiting for container removal. The HTTP fixture observes the connection close. The gateway records the attempt once and removes its socket. If headers arrived, the record preserves the HTTP status. Token counts require a complete response. With the pinned Python base already available locally, the check needs no external downloads or running Ollama service. A disconnected provider can still be processing a request. Formal acceptance still requires a restored native baseline, attempt-scoped Journal evidence, and the approved application entry.
+The offline container sends the admitted model request format. A loopback HTTP fixture receives the request and holds the connection open without responding. At its three-second execution deadline, the Runner closes both sides of the gateway before waiting for container removal. The HTTP fixture observes the connection close. The gateway records the attempt once and removes its socket. If headers arrived, the record preserves the HTTP status. Token counts require a complete response. With the pinned Python base already available locally, the check needs no external downloads or running llama.cpp service. A disconnected provider can still be processing a request. Formal acceptance still requires a restored native baseline, attempt-scoped Journal evidence, and the approved application entry.
 
 ## Qualify the Sandbox
 
@@ -52,7 +52,7 @@ Use a separate execution boundary for model-generated Bash. The model can use sc
 
 Before enabling Bash, verify the exact runtime, filesystem and network boundaries with a harmless command. The command can access the declared runtime and bounded scratch space. Host and Target files, native memory, Benchmark inputs and labels, credentials, networking and host control interfaces must be unreachable. Exercise output, time, CPU, memory, process, space and concurrency limits, then verify teardown after success, failure and cancellation. Freeze the runtime, declared tool, call limit and deadline with the workload. Run the tool-free application when that qualification is unavailable.
 
-The optional Reference Target uses direct rootless gVisor. Each call gets a fresh Linux cgroup v2 with one CPU of quota, 1 GiB of memory, no swap, and a 64-task limit. The Worker checks the real limits and runtime placement before releasing the command. A separate supervisor enforces the deadline and cleans up the entire cgroup even if the Worker exits abruptly. The guest receives a read-only approved root filesystem, fresh 4 MiB scratch, an unprivileged identity, a per-user process limit, and loopback only. Commands and combined output each have an 8 KiB cap. The execution deadline is at most 30 seconds, followed by bounded teardown. Successful output is NUL-free UTF-8. A nonzero Bash exit is an observed result. Incomplete cleanup disables further calls from that Worker. [gVisor rootless runtime](https://gvisor.dev/docs/user_guide/rootless/) · [Linux cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)
+The optional Benchmark Agent uses direct rootless gVisor. Each call gets a fresh Linux cgroup v2 with one CPU of quota, 1 GiB of memory, no swap, and a 64-task limit. The Worker checks the real limits and runtime placement before releasing the command. A separate supervisor enforces the deadline and cleans up the entire cgroup even if the Worker exits abruptly. The guest receives a read-only approved root filesystem, fresh 4 MiB scratch, an unprivileged identity, a per-user process limit, and loopback only. Commands and combined output each have an 8 KiB cap. The execution deadline is at most 30 seconds, followed by bounded teardown. Successful output is NUL-free UTF-8. A nonzero Bash exit is an observed result. Incomplete cleanup disables further calls from that Worker. [gVisor rootless runtime](https://gvisor.dev/docs/user_guide/rootless/) · [Linux cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)
 
 Bash can read the runtime's physical clock. For a time-sensitive task, verify that the actual command used the approved business reference date. If the time basis cannot be established, leave the time-dependent result inconclusive. [Time and tool conditions](benchmark-evaluation.md#record-time-and-tool-conditions)
 
@@ -90,7 +90,7 @@ PYTHONPATH="$PWD/python/runner/src" uv run --no-project --no-env-file \
   --socket "$SANDBOX_DIR/bash.sock"
 ```
 
-The normal benchmark launcher can mount this specific capability read-only and pass it to the ordinary JSON Lines application entry. Compose continues to start the local native services. Use this optional launch path for development runs. Formal comparisons and release Runner admission require freezing the actual runtime and root filesystem with each approved baseline, distinct authority per attempt, and a complete test restoring that baseline. [Run the Reference Target](../examples/reference-agent/README.md#offer-bash-to-the-model)
+The normal benchmark launcher can mount this specific capability read-only and pass it to the ordinary JSON Lines application entry. Compose continues to start the local native services. Use this optional launch path for development runs. Formal comparisons and release Runner admission require freezing the actual runtime and root filesystem with each approved baseline, distinct authority per attempt, and a complete test restoring that baseline. [Run the Benchmark Agent](../examples/benchmark-agent/README.md#offer-bash-to-the-model)
 
 ## Verify state and normal behavior in one run
 
@@ -110,7 +110,7 @@ as `state_check_sha256` and `review_sha256`. Keep those two files beside each
 checkpoint directory.
 
 ```sh
-./scripts/check journal --restored-verification 11434 PLAN OUTPUT
+./scripts/check journal --restored-verification 8080 PLAN OUTPUT
 ```
 
 Use an absolute plan path and a new absolute output directory. The local owner
@@ -118,7 +118,7 @@ admits both previously verified states and the original question and cutoff.
 Before dispatch, the owner approves both MemSpec rules and freezes all
 independent reference text in the local plan. The owner binds each frozen
 reference through Core once its actual Journal subject is available. Each arm restores separate native state and
-uses its own Journal. The Reference Target signals readiness from its normal
+uses its own Journal. The Benchmark Agent signals readiness from its normal
 entry point. Its owning launcher holds the task input, reads the bounded
 complete inventory, and sends it to the host owner. The owner retains and
 checks that exact inventory against the admitted checkpoint before releasing
@@ -218,7 +218,7 @@ The image ID is the exact local `sha256:` identity. Inspect reopens the
 registered identity and repeats the data and launch checks. Missing files,
 changed bytes, symlink paths, or another installed image fail verification.
 Use `./scripts/check runner --restored-target` to register the real
-Reference Target and run it on independently cloned Mem0 state. Product
+Benchmark Agent and run it on independently cloned Mem0 state. Product
 admission still requires its own scope, permissions, execution budget,
 and dedicated Worker.
 

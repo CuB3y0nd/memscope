@@ -1,0 +1,83 @@
+"""Run the three pinned GGUF models behind one local llama.cpp endpoint."""
+
+import argparse
+import os
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from benchmark_agent.profile import MODELS, PROFILE, verify_gguf
+
+
+def main() -> int:
+    """Verify artifacts, then run a foreground router with on-demand loading."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--model-dir",
+        type=Path,
+        default=Path.home() / ".local/share/llama.cpp/models",
+    )
+    parser.add_argument("--port", type=int, default=8080)
+    args = parser.parse_args()
+    if not 0 < args.port <= 65535:
+        parser.error("--port must be between 1 and 65535")
+
+    with TemporaryDirectory(prefix="memscope-llama-") as directory:
+        workspace = Path(directory)
+        sections = [
+            "version = 1",
+            "[*]\nparallel = 1\ncontext-shift = false\ncache-prompt = false\ncache-ram = 0",
+        ]
+        try:
+            for model in MODELS:
+                path = args.model_dir.resolve() / model["file"]
+                if "\n" in str(path) or "\r" in str(path):
+                    raise ValueError(
+                        "The model directory must be a single line"
+                    )
+                verify_gguf(path, model)
+                settings = (
+                    "embeddings = true\npooling = last\nn-gpu-layers = 0"
+                    if model is PROFILE["embedding"]
+                    else "reasoning = off"
+                )
+                sections.append(
+                    f"[{model['name']}]\nmodel = {path}\n"
+                    f"ctx-size = {model['context_tokens']}\n{settings}"
+                )
+            preset = workspace / "models.ini"
+            preset.write_text("\n\n".join(sections) + "\n", encoding="utf-8")
+            environment = {
+                key: value
+                for key, value in os.environ.items()
+                if not key.startswith("LLAMA_ARG_") and key != "LLAMA_API_KEY"
+            }
+            environment["LLAMA_CACHE"] = str(workspace / "cache")
+            return subprocess.run(
+                [
+                    "llama-server",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    str(args.port),
+                    "--models-preset",
+                    str(preset),
+                    "--models-max",
+                    "2",
+                    "--no-ui",
+                    "--offline",
+                    "--cors-origins",
+                    "localhost",
+                    "--no-cors-credentials",
+                ],
+                env=environment,
+                check=False,
+            ).returncode
+        except (OSError, ValueError) as error:
+            parser.exit(1, f"Could not start local models: {error}\n")
+        except KeyboardInterrupt:
+            return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

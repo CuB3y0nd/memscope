@@ -1,12 +1,12 @@
 # MVP roadmap
 
-MemScope investigates memory faults in long-running agents. The MVP follows a real memory observation through an independent check, an isolated native repair comparison, and an authorized demo application with a fresh recheck. The only fully supported Target profile is Mem0 OSS with Qdrant, SQLite, and Ollama. [Architecture](architecture.md) · [Verified development status](development.md) · [MVP tracker](https://github.com/CuB3y0nd/memscope/issues/1)
+MemScope investigates memory faults in long-running agents. The MVP follows a real memory observation through an independent check, an isolated native repair comparison, and an authorized demo application with a fresh recheck. The only fully supported Target profile is Mem0 OSS with Qdrant, SQLite, and llama.cpp. [Architecture](architecture.md) · [Verified development status](development.md) · [MVP tracker](https://github.com/CuB3y0nd/memscope/issues/1)
 
 ## Release criteria
 
 | Capability | Required evidence |
 | --- | --- |
-| Reference Target | One framework-free Python application for original HaluMem and STALE histories and finite real feedback. Qualify native writes and physical state, actual historical reference time, and enabled model capabilities. Qualify the separate Sandbox before enabling Bash. |
+| Benchmark Agent | One OpenAI Agents SDK application for original HaluMem and STALE histories and finite real feedback. Qualify native writes and physical state, actual historical reference time, and enabled model capabilities. Qualify the separate Sandbox before enabling Bash. |
 | SDK and Journal | One-call component instrumentation and a Task Scope around real task entry. Verify actual commits, recalled slots, individual model requests, explainable business time, terminal outcomes, immutable references, permissions, idempotence, and late evidence. |
 | MemSpec | Compile standalone MSL files against fixed event views and seven primitives. Verify separately approved bindings, independent text inputs, historical read permissions, bounded three-valued evaluation, reproducible evidence, conformance and incremental/full equivalence. |
 | Independent evaluation | Preregistered authorized slots, versioned criteria, hidden-label isolation, normal and non-memory controls, and explicit unknowns for the four memory fault families. |

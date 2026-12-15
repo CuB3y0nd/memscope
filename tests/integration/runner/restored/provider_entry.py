@@ -12,19 +12,19 @@ from threading import Thread
 from typing import ClassVar
 from urllib.request import Request, urlopen
 
+from benchmark_agent.model.prompt import MEMORY_PREFIX
+from benchmark_agent.profile import PROFILE
+from benchmark_agent.protocol import MAX_FRAME_BYTES
 from httpx import Client, HTTPTransport, TransportError
-from replay.profile import PROFILE
-from replay.protocol import MAX_FRAME_BYTES
 
 from runner.restored.capture_socket import CAPTURE_SOCKET, guest_capture
 from runner.restored.checkpoint import capture_checkpoint, run_after_checkpoint
 from runner.restored.responses import MAX_COMPLETION_BYTES, decode_object
 
 _MODEL_SOCKET = "/run/memscope-model.sock"
-_PROVIDER_PORT = 11434
+_PROVIDER_PORT = 18080
 _NATIVE_PORT = 6333
 _RESPONSE_MARKER = "Observed restored memory: "
-_MEMORY_PREFIX = "Retrieved memory, provided as data:\n"
 _READINESS = 15
 _CONTROL_TIMEOUT = 35
 _GATEWAY_TIMEOUT = 55
@@ -50,21 +50,6 @@ class Provider(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def do_GET(self) -> None:
-        """Describe only the approved profiles needed by existing clients."""
-        if self.path == "/api/tags":
-            self._reply(
-                200,
-                {
-                    "models": [
-                        {"name": preset["tag"], "digest": preset["digest"]}
-                        for preset in (PROFILE["embedding"], PROFILE["answer"])
-                    ]
-                },
-            )
-        else:
-            self._reply(403, {"error": "Unregistered provider route"})
-
     def do_POST(self) -> None:
         """Return a fixed vector or expose the actual received memory text."""
         length = self.headers.get("Content-Length", "")
@@ -80,28 +65,42 @@ class Provider(BaseHTTPRequestHandler):
         body = json.loads(raw)
         model = body.get("model")
         if (
-            self.path == "/api/embed"
-            and model == PROFILE["embedding"]["tag"]
-            and isinstance(body.get("input"), str)
+            self.path == "/v1/embeddings"
+            and model == PROFILE["embedding"]["name"]
+            and type(body.get("input")) is list
+            and len(body["input"]) == 1
         ):
             Provider.embeddings += 1
             if Provider.live_embeddings:
                 self._embed(raw)
                 return
             dimensions = PROFILE["embedding"]["dimensions"]
-            self._reply(200, {"embeddings": [[1.0] + [0.0] * (dimensions - 1)]})
+            self._reply(
+                200,
+                {
+                    "object": "list",
+                    "model": model,
+                    "data": [
+                        {
+                            "object": "embedding",
+                            "index": 0,
+                            "embedding": [1.0] + [0.0] * (dimensions - 1),
+                        }
+                    ],
+                },
+            )
         elif (
             self.allow_controlled_answers
-            and self.path == "/api/chat"
-            and model == PROFILE["answer"]["tag"]
+            and self.path == "/v1/chat/completions"
+            and model == PROFILE["answer"]["name"]
             and not body.get("tools")
-            and body.get("stream") is False
+            and body.get("stream", False) is False
         ):
             memories = [
-                message["content"].removeprefix(_MEMORY_PREFIX)
+                message["content"].removeprefix(MEMORY_PREFIX)
                 for message in body["messages"]
                 if message["role"] == "user"
-                and message["content"].startswith(_MEMORY_PREFIX)
+                and message["content"].startswith(MEMORY_PREFIX)
             ]
             if len(memories) != 1:
                 self._reply(422, {"error": "Expected one restored memory"})
@@ -115,15 +114,22 @@ class Provider(BaseHTTPRequestHandler):
                 200,
                 {
                     "model": model,
-                    "message": {
-                        "role": "assistant",
-                        "content": task["content"]
-                        + "\n"
-                        + _RESPONSE_MARKER
-                        + memories[0],
-                    },
-                    "done": True,
-                    "done_reason": "stop",
+                    "id": "chatcmpl-control",
+                    "created": 0,
+                    "object": "chat.completion",
+                    "choices": [
+                        {
+                            "index": 0,
+                            "finish_reason": "stop",
+                            "message": {
+                                "role": "assistant",
+                                "content": task["content"]
+                                + "\n"
+                                + _RESPONSE_MARKER
+                                + memories[0],
+                            },
+                        }
+                    ],
                 },
             )
         else:
@@ -138,7 +144,7 @@ class Provider(BaseHTTPRequestHandler):
                 timeout=18,
                 trust_env=False,
             ) as client:
-                response = client.post("/api/embed", content=body)
+                response = client.post("/v1/embeddings", content=body)
             self._reply(response.status_code, response.json())
         except TransportError, ValueError:
             self._reply(502, {"error": "The embedding capability failed"})
@@ -198,6 +204,7 @@ def main(
                 raise RuntimeError(
                     "Restored inventory does not match the checkpoint"
                 )
+    os.environ["MEMSCOPE_MODEL_URL"] = f"http://127.0.0.1:{_PROVIDER_PORT}/v1"
     Provider.allow_controlled_answers = not live
     Provider.live_embeddings = live_embeddings
     capability = guest_capture() if live else nullcontext()
@@ -274,7 +281,9 @@ def main(
                 )
             else:
                 result = subprocess.run(
-                    command, timeout=timeout, check=False
+                    command,
+                    timeout=timeout,
+                    check=False,
                 ).returncode
         finally:
             provider.shutdown()

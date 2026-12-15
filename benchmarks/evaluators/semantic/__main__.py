@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 from benchmarks.evaluators.journal import spec
-from benchmarks.evaluators.semantic.ollama import OllamaReview
+from benchmarks.evaluators.semantic.llama_cpp import LlamaCppReview
 from benchmarks.evaluators.semantic.prompt import METHOD_VERSION, predicate_text
 from benchmarks.evaluators.semantic.review import check_witnesses
 from benchmarks.evaluators.semantic.terra import TerraReview
@@ -37,7 +37,7 @@ def main() -> None:
     if not 1 <= args.max_requests <= 16:
         parser.error("--max-requests must be between 1 and 16")
     if (args.local_model is None) != (args.local_digest is None):
-        parser.error("A local model requires both its tag and digest")
+        parser.error("A local model requires both its alias and digest")
     try:
         pending = prepare(args.memscope, args.job_id)
         predicates = items(pending["requests"])
@@ -53,7 +53,7 @@ def main() -> None:
             else None
         )
         local = (
-            OllamaReview(args.local_model, args.local_digest)
+            LlamaCppReview(args.local_model, args.local_digest)
             if args.local_model
             else None
         )
@@ -65,7 +65,7 @@ def main() -> None:
             elif local:
                 response = local.decide(predicate)
                 method = {
-                    "method": "ollama_semantic",
+                    "method": "llama_cpp_semantic",
                     "model": local.model,
                     "model_digest": local.digest,
                 }

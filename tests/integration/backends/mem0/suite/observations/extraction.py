@@ -1,4 +1,4 @@
-"""Observe Mem0's existing Ollama traffic during disposable integration checks."""
+"""Observe Mem0's existing llama.cpp traffic during disposable integration checks."""
 
 import json
 from collections.abc import Iterator
@@ -6,10 +6,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from httpx import Client, Response
-from replay.ingestion import ingest
-from replay.memory.store import Memory
-from replay.protocol import IngestRequest, parse_request
+from benchmark_agent.ingestion import ingest
+from benchmark_agent.memory.store import Memory
+from benchmark_agent.protocol import IngestRequest, parse_request
+from httpx2 import Client, Response
 
 from benchmarks.application import ingestion_requests
 from benchmarks.evaluators.extraction import extraction_count
@@ -66,7 +66,7 @@ def observe_extraction_responses(
     responses: list[ExtractionResponse] = []
 
     def observe(response: Response) -> None:
-        if response.request.url.path != "/api/chat":
+        if response.request.url.path != "/v1/chat/completions":
             return
         request = response.request.content if include_request else None
         captured = ExtractionResponse(response.status_code, request=request)
@@ -74,23 +74,27 @@ def observe_extraction_responses(
             response.read()
             body: dict[str, object] = {}
             content = None
+            choice: dict[str, object] = {}
             try:
                 body = record(response.json())
-                content = text(record(body["message"])["content"])
-            except KeyError, ValueError, RecursionError:
+                choice = record(items(body["choices"])[0])
+                content = text(record(choice["message"])["content"])
+            except KeyError, IndexError, ValueError, RecursionError:
                 # The native client still receives the original response.
                 pass
-            finish = body.get("done_reason")
+            finish = choice.get("finish_reason")
+            usage = body.get("usage", {})
+            usage = usage if isinstance(usage, dict) else {}
             captured = replace(
                 captured,
                 finish=finish if isinstance(finish, str) else None,
                 content=content,
-                input_tokens=_token_count(body.get("prompt_eval_count")),
-                generated_tokens=_token_count(body.get("eval_count")),
+                input_tokens=_token_count(usage.get("prompt_tokens")),
+                generated_tokens=_token_count(usage.get("completion_tokens")),
             )
         responses.append(captured)
 
-    # The pinned Mem0 adapter holds Ollama's synchronous HTTPX client here.
+    # The pinned Mem0 adapter holds llama.cpp's synchronous HTTPX client here.
     client: Client = store.llm.client._client
     client.event_hooks["response"].append(observe)
     try:
@@ -264,6 +268,6 @@ def _compare_frame(
                 dates.partition("\n\n# Output:")[0]
                 == f"{day}\n\n## Current Date\n{day}"
             )
-    except KeyError, ValueError, RecursionError:
+    except KeyError, IndexError, ValueError, RecursionError:
         return result
     return result

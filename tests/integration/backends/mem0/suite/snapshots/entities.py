@@ -7,15 +7,16 @@ from contextlib import closing
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
 import httpx
 import pytest
+from benchmark_agent.memory.store import Memory, connect_store, open_store
+from benchmark_agent.profile import PROFILE
 from qdrant_client import QdrantClient
 from qdrant_client.models import Record
-from replay.memory.store import Memory, connect_store, open_store
-from replay.profile import PROFILE
 
 from benchmarks.inputs.json_fields import items, record, text
 from suite.native.queries import search_hits
@@ -53,9 +54,17 @@ def _entities(value: str) -> list[tuple[str, str]]:
 def _seed(store: Memory) -> dict[str, str]:
     """Run native extraction with fixed model facts and native Qdrant writes."""
     facts = [{"text": body} for body in (_LINKED, _OTHER)]
-    response = {"message": {"content": json.dumps({"memory": facts})}}
+    response = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(content=json.dumps({"memory": facts}))
+            )
+        ]
+    )
     with (
-        patch.object(store.llm.client, "chat", return_value=response) as chat,
+        patch.object(
+            store.llm.client.chat.completions, "create", return_value=response
+        ) as chat,
         patch(
             "mem0.memory.main.extract_entities_batch",
             side_effect=lambda rows: [_entities(row) for row in rows],
@@ -68,7 +77,7 @@ def _seed(store: Memory) -> dict[str, str]:
             metadata={"history_id": _SCOPE},
         )
     chat.assert_called_once()
-    assert chat.call_args.kwargs["model"] == PROFILE["extraction"]["tag"]
+    assert chat.call_args.kwargs["model"] == PROFILE["extraction"]["name"]
     results = [record(row) for row in items(record(returned)["results"])]
     return {text(row["memory"]): text(row["id"]) for row in results}
 
@@ -89,7 +98,7 @@ def _verify_scope_guards(
     point: Record,
     workload: WorkloadBinding,
     destination: Path,
-    ollama_url: str,
+    base_url: str,
     qdrant_port: int,
 ) -> None:
     """Reject foreign, missing, and cross-session native relationship evidence."""
@@ -129,7 +138,7 @@ def _verify_scope_guards(
                 destination,
                 workload,
                 qdrant_port,
-                ollama_url=ollama_url,
+                base_url=base_url,
             )
         assert not destination.exists()
         assert client.list_snapshots(entity) == source_snapshots
@@ -140,7 +149,7 @@ def _verify_restore_guards(
     workload: WorkloadBinding,
     client: QdrantClient,
     restore_dir: Path,
-    ollama_url: str,
+    base_url: str,
     qdrant_port: int,
 ) -> None:
     """Validate the entity bytes and clean up after a partial native restore."""
@@ -151,7 +160,7 @@ def _verify_restore_guards(
         restore_pair,
         expected=workload,
         scratch=restore_dir,
-        ollama_url=ollama_url,
+        base_url=base_url,
         qdrant_port=qdrant_port,
     )
     corrupt_dir = restore_dir.parent / "corrupted-entity-baseline"
@@ -202,12 +211,12 @@ def _verify_lazy_store(
     source: Memory,
     workload: WorkloadBinding,
     restore_dir: Path,
-    ollama_url: str,
+    base_url: str,
     qdrant_port: int,
 ) -> None:
     """Keep the pinned Mem0 client's lazy state when reopening native storage."""
     reopened = connect_store(
-        Path(source.db.db_path), ollama_url, qdrant_port, source.collection_name
+        Path(source.db.db_path), base_url, qdrant_port, source.collection_name
     )
     with closing(reopened.vector_store.client), closing(reopened):
         assert reopened._entity_store is None
@@ -216,14 +225,14 @@ def _verify_lazy_store(
             scratch / "lazy-entity-baseline",
             workload,
             qdrant_port,
-            ollama_url=ollama_url,
+            base_url=base_url,
         )
         assert reopened._entity_store is None
     with restore_pair(
         artifact,
         workload,
         scratch=restore_dir,
-        ollama_url=ollama_url,
+        base_url=base_url,
         qdrant_port=qdrant_port,
     ) as restored:
         assert restored._entity_store is None
@@ -231,7 +240,7 @@ def _verify_lazy_store(
 
 
 def verify_entity_snapshot(
-    scratch: Path, ollama_url: str, qdrant_port: int
+    scratch: Path, base_url: str, qdrant_port: int
 ) -> dict[str, object]:
     """Check one real entity index and two isolated native copies.
 
@@ -251,9 +260,7 @@ def verify_entity_snapshot(
     restore_dir = scratch / "entity-restores"
     restore_dir.mkdir()
     with (
-        open_store(
-            scratch / "entity-source.sqlite", ollama_url, qdrant_port
-        ) as (
+        open_store(scratch / "entity-source.sqlite", base_url, qdrant_port) as (
             source,
             collection,
         ),
@@ -288,12 +295,12 @@ def verify_entity_snapshot(
             scratch / "entity-baseline",
             workload,
             qdrant_port,
-            ollama_url=ollama_url,
+            base_url=base_url,
         )
 
         assert client.list_snapshots(entity_name) == snapshots
         _verify_restore_guards(
-            artifact, workload, client, restore_dir, ollama_url, qdrant_port
+            artifact, workload, client, restore_dir, base_url, qdrant_port
         )
         before_copies = {
             item.name for item in client.get_collections().collections
@@ -303,7 +310,7 @@ def verify_entity_snapshot(
             artifact,
             workload,
             scratch=restore_dir,
-            ollama_url=ollama_url,
+            base_url=base_url,
             qdrant_port=qdrant_port,
         )
         with restore() as first, restore() as second:
@@ -341,14 +348,14 @@ def verify_entity_snapshot(
         entity_index = artifact.verified_manifest().get("entity_index")
         assert entity_index is not None
         _verify_lazy_store(
-            scratch, source, workload, restore_dir, ollama_url, qdrant_port
+            scratch, source, workload, restore_dir, base_url, qdrant_port
         )
         _verify_scope_guards(
             source,
             point,
             workload,
             scratch / "unverified-entity-baseline",
-            ollama_url,
+            base_url,
             qdrant_port,
         )
 

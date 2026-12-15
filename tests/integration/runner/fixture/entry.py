@@ -10,9 +10,7 @@ from pathlib import Path
 
 MIB = 1024 * 1024
 CGROUP = Path("/sys/fs/cgroup")
-DEADLINE_MODEL = "reference:deadline"
-DEADLINE_DIGEST = "d" * 64
-DEADLINE_OPTIONS = {"num_ctx": 128, "num_predict": 8}
+DEADLINE_MODEL = "test-deadline"
 DEADLINE_SOCKET = Path("/run/memscope-model.sock")
 
 
@@ -91,14 +89,14 @@ def wait_for_model() -> None:
                 {"role": "system", "content": "Answer the inventory question."},
                 {"role": "user", "content": "What is the label?"},
             ],
-            "tools": [],
-            "stream": False,
-            "think": False,
-            "options": DEADLINE_OPTIONS,
+            "store": False,
+            "temperature": 0,
+            "max_tokens": 8,
+            "seed": 42,
         }
     ).encode()
     headers = (
-        "POST /api/chat HTTP/1.1\r\nHost: localhost\r\n"
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\n"
         f"Content-Length: {len(body)}\r\n\r\n"
     )
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as model:

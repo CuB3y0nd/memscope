@@ -1,4 +1,4 @@
-"""Exercise admission and accounting with a local stand-in for Ollama."""
+"""Exercise admission and accounting with a local OpenAI-compatible stand-in for llama.cpp."""
 
 import json
 from contextlib import suppress
@@ -7,12 +7,16 @@ from threading import Event, Thread
 import httpx
 import pytest
 
-from runner.fixture.provider import PendingResponse, provider
+from runner.fixture.provider import (
+    PendingResponse,
+    answer_profile,
+    embedding_profile,
+    provider,
+)
 from runner.gateway import answer_gateway
 
-MODEL = "reference:test"
-DIGEST = "a" * 64
-OPTIONS = {"num_ctx": 128, "num_predict": 8}
+MODEL = "test-answer"
+ANSWER = answer_profile(MODEL)
 
 
 def _request() -> dict[str, object]:
@@ -22,58 +26,58 @@ def _request() -> dict[str, object]:
             {"role": "system", "content": "Answer the inventory question."},
             {"role": "user", "content": "What is the label?"},
         ],
-        "tools": [],
-        "stream": False,
-        "think": False,
-        "options": OPTIONS,
+        "store": False,
+        **ANSWER["options"],
     }
 
 
 def test_only_sends_and_accounts_for_one_approved_request() -> None:
     """Deny out-of-profile requests before they count against the allowance."""
     with (
-        provider(MODEL, DIGEST) as (port, posted),
-        answer_gateway(port, MODEL, DIGEST, OPTIONS) as capability,
+        provider(MODEL) as (port, posted),
+        answer_gateway(port, ANSWER) as capability,
         httpx.Client(
             base_url="http://runner",
             transport=httpx.HTTPTransport(uds=str(capability.address)),
         ) as client,
     ):
         body = _request()
-        assert client.post("/api/pull", json=body).status_code == 403
+        assert client.post("/models/load", json=body).status_code == 403
         assert (
             client.post(
-                "/api/chat", json={**body, "model": "other"}
+                "/v1/chat/completions", json={**body, "model": "other"}
             ).status_code
             == 403
         )
         assert (
             client.post(
-                "/api/chat", json={**body, "options": {"num_ctx": 9999}}
+                "/v1/chat/completions", json={**body, "max_tokens": 9999}
             ).status_code
             == 403
         )
         assert (
             client.post(
-                "/api/chat", json={**body, "keep_alive": -1}
+                "/v1/chat/completions", json={**body, "store": True}
             ).status_code
             == 403
         )
         assert (
             client.post(
-                "/api/chat", json={**body, "format": {"type": "object"}}
+                "/v1/chat/completions",
+                json={**body, "response_format": {"type": "object"}},
             ).status_code
             == 403
         )
         assert (
             client.post(
-                "/api/chat", json={**body, "tools": [{"type": "function"}]}
+                "/v1/chat/completions",
+                json={**body, "tools": [{"type": "function"}]},
             ).status_code
             == 403
         )
         assert (
             client.post(
-                "/api/chat", content=b'{"model":"x","model":"y"}'
+                "/v1/chat/completions", content=b'{"model":"x","model":"y"}'
             ).status_code
             == 400
         )
@@ -81,13 +85,13 @@ def test_only_sends_and_accounts_for_one_approved_request() -> None:
         assert not capability.usage
         assert (
             client.post(
-                "/api/chat",
+                "/v1/chat/completions",
                 json=body,
                 headers={"Authorization": "not-forwarded"},
             ).status_code
             == 200
         )
-        assert client.post("/api/chat", json=body).status_code == 429
+        assert client.post("/v1/chat/completions", json=body).status_code == 429
     assert not capability.address.exists()
     assert [json.loads(item) for item in posted] == [body]
     assert len(capability.usage) == 1
@@ -99,15 +103,21 @@ def test_only_sends_and_accounts_for_one_approved_request() -> None:
 def test_provider_failure_consumes_the_reservation() -> None:
     """Keep the failed request in usage and reject unreserved retries."""
     with (
-        provider(MODEL, DIGEST, 503) as (port, posted),
-        answer_gateway(port, MODEL, DIGEST, OPTIONS) as capability,
+        provider(MODEL, 503) as (port, posted),
+        answer_gateway(port, ANSWER) as capability,
         httpx.Client(
             base_url="http://runner",
             transport=httpx.HTTPTransport(uds=str(capability.address)),
         ) as client,
     ):
-        assert client.post("/api/chat", json=_request()).status_code == 502
-        assert client.post("/api/chat", json=_request()).status_code == 429
+        assert (
+            client.post("/v1/chat/completions", json=_request()).status_code
+            == 502
+        )
+        assert (
+            client.post("/v1/chat/completions", json=_request()).status_code
+            == 429
+        )
     assert not capability.address.exists()
     assert len(posted) == len(capability.usage) == 1
     assert capability.usage[0].provider_status == 503
@@ -121,9 +131,9 @@ def test_provider_failure_consumes_the_reservation() -> None:
 def test_rejects_a_changed_provider_model() -> None:
     """Reject a digest mismatch before exposing the execution capability."""
     with (
-        provider(MODEL, DIGEST) as (port, posted),
-        pytest.raises(ValueError, match="digest"),
-        answer_gateway(port, MODEL, "b" * 64, OPTIONS),
+        provider(MODEL) as (port, posted),
+        pytest.raises(ValueError, match="hash"),
+        answer_gateway(port, {**ANSWER, "sha256": "b" * 64}),
     ):
         pytest.fail("Mismatched provider exposed an execution capability")
     assert not posted
@@ -138,8 +148,8 @@ def test_teardown_interrupts_a_provider_call_already_in_flight(
     """Close the host capability and leave counts unknown after a local stop."""
     pending = PendingResponse()
     stopped = Event()
-    with provider(MODEL, DIGEST, pending=pending) as (port, posted):
-        with answer_gateway(port, MODEL, DIGEST, OPTIONS) as capability:
+    with provider(MODEL, pending=pending) as (port, posted):
+        with answer_gateway(port, ANSWER) as capability:
 
             def call() -> None:
                 with (
@@ -152,7 +162,7 @@ def test_teardown_interrupts_a_provider_call_already_in_flight(
                     ) as client,
                     suppress(httpx.TransportError),
                 ):
-                    client.post("/api/chat", json=_request())
+                    client.post("/v1/chat/completions", json=_request())
                 stopped.set()
 
             client = Thread(target=call)
@@ -179,15 +189,21 @@ def test_teardown_interrupts_a_provider_call_already_in_flight(
 def test_truncated_provider_reply_retains_status_without_token_counts() -> None:
     """Require the framed reply even when the received prefix parses as JSON."""
     with (
-        provider(MODEL, DIGEST, truncate_reply=True) as (port, posted),
-        answer_gateway(port, MODEL, DIGEST, OPTIONS) as capability,
+        provider(MODEL, truncate_reply=True) as (port, posted),
+        answer_gateway(port, ANSWER) as capability,
         httpx.Client(
             base_url="http://runner",
             transport=httpx.HTTPTransport(uds=str(capability.address)),
         ) as client,
     ):
-        assert client.post("/api/chat", json=_request()).status_code == 502
-        assert client.post("/api/chat", json=_request()).status_code == 429
+        assert (
+            client.post("/v1/chat/completions", json=_request()).status_code
+            == 502
+        )
+        assert (
+            client.post("/v1/chat/completions", json=_request()).status_code
+            == 429
+        )
     assert len(posted) == len(capability.usage) == 1
     (usage,) = capability.usage
     assert usage.provider_status == 200
@@ -199,17 +215,20 @@ def test_embedding_grant_accepts_only_the_frozen_query_once() -> None:
     from runner.gateway import EmbeddingGrant
 
     embedding = EmbeddingGrant(
-        "reference:embedding", DIGEST, 3, "Approved question"
+        embedding_profile("test-embedding"), "Approved question"
     )
-    allowed = {"model": embedding.model, "input": embedding.query}
+    allowed = {
+        "model": embedding.profile["name"],
+        "input": [embedding.query],
+        "encoding_format": "float",
+        "dimensions": 3,
+    }
     with (
-        provider(MODEL, DIGEST, embedding_model=embedding.model) as (
+        provider(MODEL, embedding_model=embedding.profile["name"]) as (
             port,
             posted,
         ),
-        answer_gateway(
-            port, MODEL, DIGEST, OPTIONS, embedding=embedding
-        ) as capability,
+        answer_gateway(port, ANSWER, embedding=embedding) as capability,
         httpx.Client(
             base_url="http://runner",
             transport=httpx.HTTPTransport(uds=str(capability.address)),
@@ -217,19 +236,22 @@ def test_embedding_grant_accepts_only_the_frozen_query_once() -> None:
     ):
         assert (
             client.post(
-                "/api/embed", json={**allowed, "input": "other"}
+                "/v1/embeddings", json={**allowed, "input": "other"}
             ).status_code
             == 403
         )
         assert (
             client.post(
-                "/api/embed", json={**allowed, "truncate": True}
+                "/v1/embeddings", json={**allowed, "encoding_format": "base64"}
             ).status_code
             == 403
         )
-        assert client.post("/api/embed", json=allowed).status_code == 200
-        assert client.post("/api/embed", json=allowed).status_code == 429
-        assert client.post("/api/chat", json=_request()).status_code == 200
+        assert client.post("/v1/embeddings", json=allowed).status_code == 200
+        assert client.post("/v1/embeddings", json=allowed).status_code == 429
+        assert (
+            client.post("/v1/chat/completions", json=_request()).status_code
+            == 200
+        )
     assert [json.loads(body) for body in posted] == [allowed, _request()]
 
 
@@ -240,22 +262,27 @@ def test_embedding_grant_rejects_an_invalid_provider_vector(
     """Malformed dimension or coordinate remains a failed, spent embedding."""
     from runner.gateway import EmbeddingGrant
 
-    grant = EmbeddingGrant("reference:embedding", DIGEST, 3, "Question")
+    grant = EmbeddingGrant(embedding_profile("test-embedding"), "Question")
     with (
         provider(
-            MODEL, DIGEST, embedding_model=grant.model, embedding_values=values
+            MODEL,
+            embedding_model=grant.profile["name"],
+            embedding_values=values,
         ) as (port, posted),
-        answer_gateway(
-            port, MODEL, DIGEST, OPTIONS, embedding=grant
-        ) as capability,
+        answer_gateway(port, ANSWER, embedding=grant) as capability,
         httpx.Client(
             base_url="http://runner",
             transport=httpx.HTTPTransport(uds=str(capability.address)),
         ) as client,
     ):
-        body = {"model": grant.model, "input": grant.query}
-        assert client.post("/api/embed", json=body).status_code == 502
-        assert client.post("/api/embed", json=body).status_code == 429
+        body = {
+            "model": grant.profile["name"],
+            "input": [grant.query],
+            "encoding_format": "float",
+            "dimensions": 3,
+        }
+        assert client.post("/v1/embeddings", json=body).status_code == 502
+        assert client.post("/v1/embeddings", json=body).status_code == 429
     assert len(posted) == len(capability.usage) == 1
 
 
@@ -263,10 +290,8 @@ def test_reserves_each_frozen_task_once_and_denies_another_question() -> None:
     """Meter the original and normal task without widening the model grant."""
     questions = ("What is the label?", "Which original record remains?")
     with (
-        provider(MODEL, DIGEST) as (port, posted),
-        answer_gateway(
-            port, MODEL, DIGEST, OPTIONS, questions=questions
-        ) as capability,
+        provider(MODEL) as (port, posted),
+        answer_gateway(port, ANSWER, questions=questions) as capability,
         httpx.Client(
             base_url="http://runner",
             transport=httpx.HTTPTransport(uds=str(capability.address)),
@@ -283,10 +308,13 @@ def test_reserves_each_frozen_task_once_and_denies_another_question() -> None:
                     {"role": "user", "content": question},
                 ],
             }
-            assert client.post("/api/chat", json=body).status_code == (
-                200 if question in questions else 403
-            )
-        assert client.post("/api/chat", json=_request()).status_code == 429
+            assert client.post(
+                "/v1/chat/completions", json=body
+            ).status_code == (200 if question in questions else 403)
+        assert (
+            client.post("/v1/chat/completions", json=_request()).status_code
+            == 429
+        )
     assert [
         json.loads(entry)["messages"][-1]["content"] for entry in posted
     ] == list(questions)

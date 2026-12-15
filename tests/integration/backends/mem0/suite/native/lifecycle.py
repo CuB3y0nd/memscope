@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from replay.memory.store import Memory
+from benchmark_agent.memory.store import Memory
 
 from benchmarks.inputs.json_fields import integer, items, record, text
 from suite.native.queries import search_hits

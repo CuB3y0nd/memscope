@@ -1,11 +1,11 @@
 # Verify native Mem0 behavior
 
-Use these controls to check exact native writes, scoped recall, restart persistence, and failure handling with the reference Target's Mem0 configuration. Use published histories for live debugger evaluation and choose a verified development case for a Workbench demo. Keep native controls and natural fault counts separate. [Benchmark evaluation](../../../../docs/benchmark-evaluation.md) · [Benchmark replay](../../../../examples/reference-agent/README.md)
+Use these controls to check exact native writes, scoped recall, restart persistence, and failure handling with the benchmark agent's Mem0 configuration. Use published histories for live debugger evaluation and choose a verified development case for a Workbench demo. Keep native controls and natural fault counts separate. [Benchmark evaluation](../../../../docs/benchmark-evaluation.md) · [Benchmark replay](../../../../examples/benchmark-agent/README.md)
 
 ## Before you begin
 
 - Install Docker with Compose, uv, OpenSSL, and curl.
-- For the full suite and extraction probe, run local Ollama with cloud mode disabled and install the pinned extraction and embedding models. The check verifies both model digests. [Set up Ollama](../../../../examples/reference-agent/README.md#before-you-begin) · [Pinned model profile](../../../../examples/reference-agent/model-profile.json)
+- For the full suite and extraction probe, start the local llama.cpp router with the pinned extraction and embedding models. The check verifies both model digests. [Set up llama.cpp](../../../../examples/benchmark-agent/README.md#before-you-begin) · [Pinned model profile](../../../../examples/benchmark-agent/model-profile.json)
 
 The suite groups native operations and retention in `suite/native`, adapter
 and model observation controls in `suite/observations`, and native snapshot
@@ -20,7 +20,7 @@ From the repository root, run the native checks.
 ./scripts/check mem0
 ```
 
-The launcher starts a dedicated Compose Qdrant service on a system-assigned loopback port. It uses the Target's uv lockfile and temporary SQLite history. The default Ollama endpoint is `http://127.0.0.1:11434`. Export `OLLAMA_URL` to select another loopback port.
+The launcher starts a dedicated Compose Qdrant service on a system-assigned loopback port. It uses the Target's uv lockfile and temporary SQLite history. The default local model endpoint is `http://127.0.0.1:8080/v1`. Export `MEMSCOPE_MODEL_URL` to select another loopback port.
 
 The command reports each phase and prints the results directory. The default is a fresh directory under `benchmarks/results/`. To choose a destination, pass a path that doesn't exist inside an existing parent directory. Keep the reports local.
 
@@ -39,7 +39,7 @@ The command reports each phase and prints the results directory. The default is 
 
 The launcher removes temporary storage at exit. The reports describe controlled native behavior. [Interpret the capture evidence](../../../../docs/mem0-capture.md)
 
-To verify a state rule on a restored benchmark workload, provide absolute paths for the prepared input, the independently frozen JSON array of reference strings, and a new private report. Use the pinned local Ollama inventory and a context window large enough for the original extraction request.
+To verify a state rule on a restored benchmark workload, provide absolute paths for the prepared input, the independently frozen JSON array of reference strings, and a new private report. Use the pinned local llama.cpp inventory and a context window large enough for the original extraction request.
 
 ```sh
 ./scripts/check journal --snapshot-benchmark INPUT REFERENCE REPORT
@@ -71,7 +71,7 @@ From the repository root, restore a quiescent baseline twice on disposable stora
 ./scripts/check mem0 --snapshot
 ```
 
-The check uses fixed embeddings, and the entity control also supplies a fixed extraction response and entity classification. Mem0 performs the actual writes, updates, and recall against real Qdrant and SQLite. The check runs without Ollama. Compare the entity control's result order, scores, point IDs, and links before and after restoration. Removing entity matching from the same query reverses the order, which makes the ranking check sensitive to a missing index. Writes to one restored copy leave the other copy and the source intact. The report records the baseline identity and file digests. The check rejects damaged entity snapshot bytes and verifies cleanup after a failure following both native uploads. The launcher removes the temporary stores and artifacts at exit. [Runner acceptance](../../../../docs/roadmap.md#workstream-entry-points)
+The check uses fixed embeddings, and the entity control also supplies a fixed extraction response and entity classification. Mem0 performs the actual writes, updates, and recall against real Qdrant and SQLite. The check runs without llama.cpp. Compare the entity control's result order, scores, point IDs, and links before and after restoration. Removing entity matching from the same query reverses the order, which makes the ranking check sensitive to a missing index. Writes to one restored copy leave the other copy and the source intact. The report records the baseline identity and file digests. The check rejects damaged entity snapshot bytes and verifies cleanup after a failure following both native uploads. The launcher removes the temporary stores and artifacts at exit. [Runner acceptance](../../../../docs/roadmap.md#workstream-entry-points)
 
 The reference adapter takes the expected manifest digest and workload from a trusted caller. Start with dedicated native stores for the admitted history, authorize the complete files, verify installed model digests, and keep the stores quiescent until capture finishes. The adapter checks the visible SQLite rows, primary memory records, and any entity index against the pinned Mem0 layout both before capture and after restoration. Every entity link must resolve to a live memory in the same admitted user and session. A missing target or a link across sessions rejects the baseline. The scope checks cover readable records. Authorization, including obsolete storage pages, remains the caller's responsibility.
 
@@ -107,12 +107,12 @@ task entry and proof of per-record continuity. [Historical read permissions](../
 
 ## Inspect a benchmark extraction
 
-Use the extraction probe to see what the local model returned before Mem0 parsed it and which texts the native store confirmed writing. Prepare one benchmark case on the host, then pass the generated `input.json` to the probe. `PREPARED_INPUT` is the path to that file. `NEW_RESULTS_DIR` is a path that doesn't exist inside an existing parent directory. Use the same pinned local Ollama setup as for the native controls. [Prepare a benchmark task](../../../../benchmarks/README.md#prepare-a-split-or-run-a-task)
+Use the extraction probe to see what the local model returned before Mem0 parsed it and which texts the native store confirmed writing. Prepare one benchmark case on the host, then pass the generated `input.json` to the probe. `PREPARED_INPUT` is the path to that file. `NEW_RESULTS_DIR` is a path that doesn't exist inside an existing parent directory. Use the same pinned local llama.cpp setup as for the native controls. [Prepare a benchmark task](../../../../benchmarks/README.md#prepare-a-split-or-run-a-task)
 
 ```sh
 ./scripts/check mem0 --extraction PREPARED_INPUT NEW_RESULTS_DIR
 ```
 
-The probe opens a fresh Qdrant collection and SQLite history on the development host. It ingests the allowed history in session order using the reference Target's native calls. It uses the prepared input and a three-minute execution budget. For each attempted application batch, `extraction.json` records the unmodified response content, completion reason, schema assessment, available native result count, and confirmed write texts. It includes the input and generated token counts reported by Ollama, with `null` for unavailable counts. Compare those counts with the context window and generation limit used for that run. Check the ordered messages and source date for each batch against the prepared input. A session crossing midnight can have multiple batches. The control checks the actual submitted new messages and dates against each frame. Match receipts by operation within that session. The report preserves unassigned writes separately when the extraction evidence is ambiguous. A reference date for the new batch does not date earlier messages in the model prompt. Leave conclusions that depend on unobserved dates unqualified. The report retains confirmed writes when a later native operation fails and shows gaps when the collector drops observations. Use the separate container replay to verify the Target's mount boundary. [Run a reference replay](../../../../examples/reference-agent/README.md#run-a-case)
+The probe opens a fresh Qdrant collection and SQLite history on the development host. It ingests the allowed history in session order using the benchmark agent's native calls. It uses the prepared input and a three-minute execution budget. For each attempted application batch, `extraction.json` records the unmodified response content, completion reason, schema assessment, available native result count, and confirmed write texts. It includes the input and generated token counts reported by llama.cpp, with `null` for unavailable counts. Compare those counts with the context window and generation limit used for that run. Check the ordered messages and source date for each batch against the prepared input. A session crossing midnight can have multiple batches. The control checks the actual submitted new messages and dates against each frame. Match receipts by operation within that session. The report preserves unassigned writes separately when the extraction evidence is ambiguous. A reference date for the new batch does not date earlier messages in the model prompt. Leave conclusions that depend on unobserved dates unqualified. The report retains confirmed writes when a later native operation fails and shows gaps when the collector drops observations. Use the separate container replay to verify the Target's mount boundary. [Run a reference replay](../../../../examples/benchmark-agent/README.md#run-a-case)
 
 An empty list is valid. A missing response, a token-limit stop, or a wrong JSON shape must remain visible when you score the frozen sample. The schema check verifies the pinned prompt's fields and types, sequential IDs, and allowed attribution values. Verify meaning, source attribution, and the referenced links against separate evidence. Keep the raw report local.

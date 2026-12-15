@@ -21,44 +21,41 @@ from myapp import memory
 sdk = MemScope()
 memory = sdk.instrument(memory)`;
 
-/** Record an approved request at a Chat Completions call. */
+/** Observe a model at the native OpenAI Chat Completions boundary. */
 export const openAiSample = `from openai import OpenAI
 
 from memscope import MemScope
 from myapp import build_messages, memory
 
 sdk = MemScope()
-memory = sdk.instrument(memory)
-client = OpenAI()
+memory, client = sdk.instrument(memory, OpenAI())
 
 
+@sdk.task(input=lambda question, model, **_: question)
 def answer(question: str, model: str, *, user_id: str) -> str | None:
-    with sdk.task(input=question) as task:
-        hits = memory.search(question, filters={"user_id": user_id})
-        messages = build_messages(question, hits)
-        request = {"model": model, "messages": messages}
-        reply = client.chat.completions.create(
-            model=model, messages=messages
-        )
-        text = reply.choices[0].message.content
-        task.record_context(request, model=reply.model, response=text)
-        task.record_result(text)
-        return text`;
+    hits = memory.search(question, filters={"user_id": user_id})
+    messages = build_messages(question, hits)
+    reply = client.chat.completions.create(model=model, messages=messages)
+    return reply.choices[0].message.content`;
 
-/** Observe the task around an existing Agents SDK run. */
-export const agentsSample = `from agents import Runner
+/** Observe native completions and the task around an Agents SDK run. */
+export const agentsSample = `from agents import OpenAIChatCompletionsModel, RunConfig, Runner
+from openai import AsyncOpenAI
 
 from memscope import MemScope
-from myapp import build_agent, memory
+from myapp import build_agent, memory, model_name
 
 sdk = MemScope()
-memory = sdk.instrument(memory)
-agent = build_agent(memory)
+memory, client = sdk.instrument(memory, AsyncOpenAI())
+model = OpenAIChatCompletionsModel(model=model_name, openai_client=client)
+agent = build_agent(memory, model=model)
 
 
 @sdk.task(input=lambda question: question)
 async def answer(question: str):
-    result = await Runner.run(agent, question)
+    result = await Runner.run(
+        agent, question, run_config=RunConfig(tracing_disabled=True)
+    )
     return result.final_output`;
 
 /** Record a tool's outcome at its native call boundary. */

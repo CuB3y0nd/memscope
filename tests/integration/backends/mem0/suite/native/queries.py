@@ -1,6 +1,6 @@
 """Native scoped reads used by the disposable test controls."""
 
-from replay.memory.store import Memory
+from benchmark_agent.memory.store import Memory
 
 from benchmarks.inputs.json_fields import items, record
 
