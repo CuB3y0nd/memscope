@@ -44,10 +44,12 @@ def disable_tracing(monkeypatch: pytest.MonkeyPatch) -> None:
     set_tracing_disabled(True)
 
 
-def _task(key: str, question: str, session: str) -> TaskRequest:
+def _task(
+    key: str, question: str, session: str, *, history: str = "history"
+) -> TaskRequest:
     return TaskRequest(
         key,
-        "history",
+        history,
         session,
         date(2024, 4, 28),
         key,
@@ -112,12 +114,20 @@ def test_sqlite_session_keeps_legal_history_without_caching_recall(
                 historical_dates=True,
             )
             assert await app.handle(
-                _task("first", "First question?", "shared")
+                _task("first", "First question?", "topic/shared")
             ) == {"answer": "A recorded answer."}
             memory.text = "The label is now COBALT-560."
-            await app.handle(_task("follow", "What changed?", "shared"))
+            await app.handle(_task("follow", "What changed?", "topic/shared"))
             await app.handle(
                 _task("other", "Independent question?", "isolated")
+            )
+            await app.handle(
+                _task(
+                    "collision",
+                    "Different history?",
+                    "shared",
+                    history="history/topic",
+                )
             )
             fresh = BenchmarkAgent(
                 cast("Memory", memory),
@@ -126,19 +136,23 @@ def test_sqlite_session_keeps_legal_history_without_caching_recall(
                 tmp_path / "two.sqlite",
                 historical_dates=True,
             )
-            await fresh.handle(_task("fresh", "Restored question?", "shared"))
-        assert memory.calls == [
-            (q, {"user_id": "history", "history_id": "history"})
-            for q in (
-                "First question?",
-                "What changed?",
-                "Independent question?",
-                "Restored question?",
+            await fresh.handle(
+                _task("fresh", "Restored question?", "topic/shared")
             )
+        primary = {"user_id": "history", "history_id": "history"}
+        assert memory.calls == [
+            ("First question?", primary),
+            ("What changed?", primary),
+            ("Independent question?", primary),
+            (
+                "Different history?",
+                {"user_id": "history/topic", "history_id": "history/topic"},
+            ),
+            ("Restored question?", primary),
         ]
 
     asyncio.run(run())
-    first, follow, other, fresh = frames
+    first, follow, other, collision, fresh = frames
     assert all(
         "tools" not in frame and frame["store"] is False for frame in frames
     )
@@ -150,7 +164,7 @@ def test_sqlite_session_keeps_legal_history_without_caching_recall(
     assert (
         "COBALT-560" in follow_messages and "ORBIT-419" not in follow_messages
     )
-    for frame in (other, fresh):
+    for frame in (other, collision, fresh):
         assert "First question?" not in json.dumps(frame["messages"])
         assert "A recorded answer." not in json.dumps(frame["messages"])
 

@@ -1,6 +1,7 @@
 """Use the native Agents SDK to answer one real task after Mem0 recall."""
 
 import asyncio
+import json
 import sqlite3
 from contextlib import closing
 from dataclasses import asdict
@@ -204,7 +205,8 @@ class BenchmarkAgent:
                     data.input.insert(0, {"role": "user", "content": inserted})
                 return data
 
-            session_key = f"{request.history_id}/{request.session_id}"
+            # Keep the two identifier values distinct even if either contains a slash.
+            session_key = json.dumps((request.history_id, request.session_id))
             with (
                 self.sdk.context(
                     messages, origins=origins, complete=self.bash is None
