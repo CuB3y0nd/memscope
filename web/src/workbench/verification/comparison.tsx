@@ -142,11 +142,25 @@ function CaptureLimits({
 }
 
 /** Compare the same checks and scope across independently restored copies. */
-export function Comparison({ report }: { report: ExperimentReport }) {
+export function Comparison({
+  report,
+  writeRecovery,
+}: {
+  report: ExperimentReport;
+  writeRecovery: boolean;
+}) {
   const { control, treatment } = report;
+  const recovered = writeRecovery && report.outcome === "passed";
   return (
     <article className="comparison">
-      <h3>{outcomes[report.outcome]}</h3>
+      <h3>
+        {recovered
+          ? "Changing one memory corrected the answer"
+          : outcomes[report.outcome]}
+      </h3>
+      {recovered && (
+        <p className="text-muted">The normal task passed in both copies.</p>
+      )}
       <CaptureLimits control={control} treatment={treatment} />
       <MatchedCheck
         label="Stored memory"
