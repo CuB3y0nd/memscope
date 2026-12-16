@@ -205,7 +205,7 @@ Every path in the table starts with `/v1`. Pass the Workbench token as a bearer 
 | `GET /memory-versions/{version_id}/head` | Resolves the native identity behind the selected version and reports what the Journal can establish about its current state. |
 | `GET /runs/{source_id}/{run_id}` | Reads entry, native recall, context, tool operations, result, and capture coverage for a run in the named Execution Hook source. Optional `through` selects an inclusive Journal position. |
 | `GET /findings` | Lists up to 32 independently confirmed public rule violations for the current binding and input of each subject. `truncated` indicates additional matches. |
-| `GET /findings/{id}/{revision}` | Opens one immutable Finding revision as `finding` alongside `current`, the applicability of its approved rule and input at read time. |
+| `GET /findings/{id}/{revision}` | Opens an immutable Finding revision, its current applicability and the explanation explicitly published for it, when available. |
 | `GET /findings/{id}/{revision}/experiments` | Lists comparisons published for this exact Finding. Each check includes the approved rule, the recorded memory count or task termination, the required and observed decisions, and known gaps. |
 | `GET /specifications/{id}/{revision}` | Reads the selected public rule and the criterion declarations it references from its frozen approved source. It also returns the resolved criterion texts for display. An unknown or held revision returns 404. |
 | `GET /sources/{source_id}/coverage` | Reads retained capture and delivery reports for an authorized source at an inclusive Journal boundary. |
@@ -273,7 +273,7 @@ From a trusted local client, connect to `/mcp` with Streamable HTTP and the Work
 
 | Tool input | Evidence returned |
 | --- | --- |
-| `get_finding` with `id` and an exact decimal-string `revision` | The same historical Finding and current applicability as `GET /v1/findings/{id}/{revision}`. The offline Analyst relay admits a specific Finding revision. Its supporting Check and events require their own grant to read. |
+| `get_finding` with `id` and an exact decimal-string `revision` | The same historical Finding, approved explanation and current applicability as `GET /v1/findings/{id}/{revision}`. The offline Analyst relay admits a specific Finding revision. Its supporting Check and events require their own grant to read. |
 | `search_memories` with `query` | The exact memory and capture references that match the shared literal search, in Journal receipt order and subject to the search limit. |
 | `inspect_evidence` with an `event` reference and its `source_id` and `event_id` | Event kind, committed position, receipt time, run link, content availability, and a related extraction reference when the recorded write and extraction share an operation. |
 | `inspect_evidence` with a `memory` reference and a full MemoryRef | Original capture reference, exact version identity, retained byte count and observed native times. The local live storage supports opaque native IDs with no established generation. |

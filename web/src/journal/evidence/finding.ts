@@ -19,7 +19,19 @@ const finding = z.strictObject({
 });
 
 /** Read one immutable Finding and whether its supporting check still applies. */
-export const findingDetail = z.strictObject({ finding, current: z.boolean() });
+export const findingDetail = z.strictObject({
+  finding,
+  current: z.boolean(),
+  explanation: z
+    .strictObject({
+      reason: z.string(),
+      write_excerpt: z.string().nullable(),
+      source_excerpt: z
+        .strictObject({ slot: z.int().nonnegative(), text: z.string() })
+        .nullable(),
+    })
+    .nullable(),
+});
 
 /** A Finding and whether its check still applies in the current view. */
 export type FindingDetail = z.infer<typeof findingDetail>;

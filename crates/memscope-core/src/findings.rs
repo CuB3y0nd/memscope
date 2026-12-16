@@ -1,6 +1,8 @@
 //! Admission and authorized reads for independently established problems.
 
-use memscope_protocol::{CheckOutcome, CheckResult, Finding, FindingDetail, FindingInbox};
+use memscope_protocol::{
+    CheckOutcome, CheckResult, Finding, FindingDetail, FindingExplanation, FindingInbox,
+};
 use sqlx::types::Json;
 use sqlx::{FromRow, PgConnection, QueryBuilder};
 
@@ -117,14 +119,30 @@ impl Journal {
             .push_bind(id)
             .push(" AND f.revision = ")
             .push_bind(revision);
+        let mut tx = self.pool.begin().await?;
         let row = query
             .build_query_as::<FindingRow>()
-            .fetch_optional(&self.pool)
+            .fetch_optional(&mut *tx)
             .await?
             .ok_or(Error::NotFound)?;
+        let current = row.current;
+        let finding = row.finding();
+        let publication = sqlx::query_scalar::<_, Option<Json<FindingExplanation>>>(
+            "SELECT NULLIF(proof #> '{verification,publication}', 'null'::jsonb)
+             FROM check_attempts WHERE attempt_id = $1",
+        )
+        .bind(&finding.check_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(Error::NotFound)?
+        .map(|Json(explanation)| explanation);
+        let explanation =
+            crate::checks::finding_explanation::readable(&mut tx, &finding, publication).await?;
+        tx.commit().await?;
         Ok(FindingDetail {
-            current: row.current,
-            finding: row.finding(),
+            current,
+            finding,
+            explanation,
         })
     }
 }

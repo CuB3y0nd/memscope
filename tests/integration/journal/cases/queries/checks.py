@@ -105,6 +105,7 @@ def check_termination(rule: WireObject) -> None:
             assert request(path, token=READ_TOKEN) == {
                 "finding": finding,
                 "current": True,
+                "explanation": None,
             }
             request(path, 401, token=EXECUTION_TOKEN)
             request(f"findings/{finding['id']}/999", 404, token=READ_TOKEN)
@@ -226,6 +227,7 @@ def check_reference(rule: WireObject) -> None:
     assert request(path, token=READ_TOKEN) == {
         "finding": finding,
         "current": False,
+        "explanation": None,
     }
 
     missing = task(output={"answer": "Structured value"})

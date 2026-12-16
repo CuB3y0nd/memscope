@@ -1,26 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
 import { eventTitle } from "../../evidence/event-title";
 import { RecordedText } from "../../evidence/inspector/content";
 import { TaskInput } from "../../evidence/inspector/task-input";
 import { EvidenceLink } from "../../evidence/links";
 import { SnapshotRecords } from "../../evidence/snapshot-records";
-import { readJournal } from "../../journal/client";
-import { journalEvent, type Event } from "../../journal/evidence/event";
+import type { Event } from "../../journal/evidence/event";
 import type { FindingDetail } from "../../journal/evidence/finding";
 import { capturedEvent, capturedRun } from "../../journal/evidence/references";
 import { Loading, ReadError, Unknown } from "../../ui/status";
-
-function useFindingObservation(source: string, id: string) {
-  return useQuery({
-    queryKey: ["finding-observation", source, id],
-    queryFn: ({ signal }) =>
-      readJournal(
-        `events/${encodeURIComponent(source)}/${encodeURIComponent(id)}`,
-        journalEvent,
-        signal,
-      ),
-  });
-}
+import { CheckedWrite, FindingExplanation } from "./explanation";
+import { useFindingObservation } from "./observation";
 
 /** Present the observation used by the check and the authorized relations it carries. */
 export function FindingEvidence({ detail }: { detail: FindingDetail }) {
@@ -38,6 +26,7 @@ export function FindingEvidence({ detail }: { detail: FindingDetail }) {
           The observation used in the original check.
         </p>
       </div>
+      <FindingExplanation detail={detail} />
       {observed.isPending && (
         <Loading>Reading the checked observation…</Loading>
       )}
@@ -46,6 +35,7 @@ export function FindingEvidence({ detail }: { detail: FindingDetail }) {
         <ObservationTrace
           observation={observed.data}
           through={finding.through}
+          writeExcerpt={detail.explanation?.write_excerpt}
         />
       )}
       <EvidenceLink reference={{ kind: "check", id: finding.check_id }}>
@@ -58,9 +48,11 @@ export function FindingEvidence({ detail }: { detail: FindingDetail }) {
 function ObservationTrace({
   observation,
   through,
+  writeExcerpt,
 }: {
   observation: Event;
   through: string;
+  writeExcerpt: string | null | undefined;
 }) {
   const {
     source_id: source,
@@ -81,7 +73,11 @@ function ObservationTrace({
     <ol className="investigation-trace">
       <li className="detail-stack">
         <h3>{eventTitle(payload)}</h3>
-        <ObservationSummary event={observation} />
+        {write && payload.text !== null ? (
+          <CheckedWrite text={payload.text} excerpt={writeExcerpt} />
+        ) : (
+          <ObservationSummary event={observation} />
+        )}
         <EvidenceLink reference={capturedEvent(source, id, through)}>
           Open checked observation
         </EvidenceLink>

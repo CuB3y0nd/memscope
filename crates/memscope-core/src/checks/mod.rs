@@ -6,6 +6,7 @@ mod context;
 mod continuous;
 mod evaluation;
 mod explanation;
+pub(crate) mod finding_explanation;
 mod import;
 mod mutation;
 mod planned;
