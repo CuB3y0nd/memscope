@@ -36,11 +36,26 @@ def retain_checkpoint(
     points_sha256: str,
 ) -> ObservedCheckpoint:
     """Keep the supervisor frame on the owner side before opening task input."""
-    if len(raw) > MAX_CHECKPOINT_BYTES:
-        raise ValueError("Checkpoint readback exceeds its admission budget")
     payload = output / CHECKPOINT_FILE
+    observed = verify_checkpoint(
+        raw, payload, collection, scope, count, points_sha256
+    )
     with payload.open("xb") as file:
         file.write(raw)
+    return observed
+
+
+def verify_checkpoint(
+    raw: bytes,
+    payload: Path,
+    collection: str,
+    scope: str,
+    count: int,
+    points_sha256: str,
+) -> ObservedCheckpoint:
+    """Verify both live and retained readbacks against the frozen native state."""
+    if len(raw) > MAX_CHECKPOINT_BYTES:
+        raise ValueError("Checkpoint readback exceeds its admission budget")
     readback = record(json.loads(raw))
     rows = items(readback["points"])
     records = {

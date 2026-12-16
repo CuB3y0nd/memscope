@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from backends.mem0.suite.snapshots.paired import PairedSnapshot
 from benchmark_agent.model.inventory import verify_models
+from benchmark_agent.model.prompt import MEMORY_PREFIX
 
 from benchmarks.evaluators.behavior.assessment import ARMS, VARIANTS
 from benchmarks.evaluators.journal import save_private
@@ -14,7 +15,7 @@ from benchmarks.inputs.json_fields import items, record, text
 from runner.experiments.attempt import TaskAttempt, execute, owner_connection
 from runner.model import build_reference_image
 from runner.probes.plan import ProbePlan, digest, read
-from runner.restored.acceptance import CapturedRun, comparison_journals
+from runner.restored.acceptance import comparison_journals
 
 _DATABASES = ("MEMSCOPE_EVALUATION_DATABASE", "MEMSCOPE_RESTORED_DATABASE")
 
@@ -25,10 +26,19 @@ def checkpoints(
     """Reject an unmatched edit receipt or a different restored workload."""
     receipt = read(prepared / "prepared.json")
     baseline = plan.comparison.baseline
+    events = items(read(prepared / "journal.json")["events"])
+    (mutation,) = [
+        event
+        for event in map(record, events)
+        if record(event["observation"])["event_id"] == receipt["mutation_event"]
+    ]
+    observed = plan.comparison.mutation_reference(
+        events, "treatment", text(mutation["source_id"])
+    )
     if (
         receipt["arm"] != "treatment"
         or receipt["changed_records"] != 1
-        or not receipt["mutation_event"]
+        or receipt["mutation_event"] != observed
         or receipt["journal_sha256"] != digest(prepared / "journal.json")
         or receipt["plan_sha256"] != plan.comparison.digest
         or receipt["baseline_sha256"] != baseline.sha256
@@ -62,17 +72,19 @@ def checkpoints(
 
 
 def request_without_memory(
-    captured: CapturedRun, hit: dict[str, object]
+    request: dict[str, object], memory: str
 ) -> dict[str, object]:
-    """Mask just the verified insertion to test that all other inputs match."""
-    messages = items(captured.model_request["messages"]).copy()
-    fragment = record(messages[-2])
-    value = text(fragment["content"])
-    memory = text(hit["text"])
-    if not memory or not value.endswith(memory):
-        raise ValueError("The recorded insertion is missing from the request")
-    messages[-2] = {**fragment, "content": value.removesuffix(memory)}
-    return {**captured.model_request, "messages": messages}
+    """Mask only the Benchmark Agent's single verbatim memory message.
+
+    Matching a suffix could silently accept an extra instruction or a
+    different speaker. Verify the actual role and full message first.
+    """
+    messages = items(request["messages"]).copy()
+    expected = {"role": "user", "content": MEMORY_PREFIX + memory}
+    if not memory or len(messages) < 2 or messages[-2] != expected:
+        raise ValueError("The submitted message differs from the memory")
+    messages[-2] = {"role": "user", "content": MEMORY_PREFIX}
+    return {**request, "messages": messages}
 
 
 def compare(
@@ -133,7 +145,9 @@ def compare(
                 seen.add(captured.run_id)
                 (search,) = items(record(trace["recalls"])["searches"])
                 hit = record(items(record(search)["hits"])[0])
-                prompt = request_without_memory(captured, hit)
+                prompt = request_without_memory(
+                    captured.model_request, text(hit["text"])
+                )
                 if prompts.setdefault(task, prompt) != prompt:
                     raise ValueError(
                         "Non-memory model inputs changed between arms"

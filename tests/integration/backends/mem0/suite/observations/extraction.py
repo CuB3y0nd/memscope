@@ -12,6 +12,12 @@ from benchmark_agent.protocol import IngestRequest, parse_request
 from httpx2 import Client, Response
 
 from backends.mem0.suite.observations.observer import Captured, observe_native
+from backends.mem0.suite.observations.prompt import (
+    data_prompt,
+    matches_date,
+    render_messages,
+    split_prompt,
+)
 from benchmarks.application import ingestion_requests
 from benchmarks.evaluators.extraction import extraction_count
 from benchmarks.inputs.json_fields import items, record, text
@@ -245,29 +251,11 @@ def _compare_frame(
     if response.request is None:
         return result
     try:
-        request = record(json.loads(response.request))
-        prompts = [
-            text(message["content"])
-            for raw in items(request["messages"])
-            if (message := record(raw))["role"] == "user"
-        ]
-        if len(prompts) != 1:
-            return result
-        prompt = prompts[0]
-        start, end = "## New Messages\n", "\n\n## Observation Date\n"
-        if prompt.count(start) != 1 or prompt.count(end) != 1:
-            return result
-        expected = "".join(
-            f"{record(turn)['role']}: {record(turn)['content']}\n"
-            for turn in items(frame["messages"])
-        )
-        observed, _, dates = prompt.partition(start)[2].partition(end)
+        _, observed, dates = split_prompt(data_prompt(response.request))
+        expected = render_messages(map(record, items(frame["messages"])))
         result["messages_match"] = observed == expected
         if day := frame.get("reference_date"):
-            result["dates_match"] = (
-                dates.partition("\n\n# Output:")[0]
-                == f"{day}\n\n## Current Date\n{day}"
-            )
+            result["dates_match"] = matches_date(dates, text(day))
     except KeyError, IndexError, ValueError, RecursionError:
         return result
     return result

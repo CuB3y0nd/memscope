@@ -89,7 +89,7 @@ class ProbePlan:
         )
         records = {k: text(v) for k, v in record(inventory["records"]).items()}
         replacement.expected_after(records)
-        observed = _write_evidence(
+        observed, _, _ = write_evidence(
             origin / "journal.json", replacement.native_id, replacement.previous
         )
         if any(plan[key] != value for key, value in observed.items()):
@@ -108,10 +108,15 @@ class ProbePlan:
         )
 
 
-def _write_evidence(
+def write_evidence(
     journal: Path, native_id: str, previous: str
-) -> dict[str, object]:
-    """Join one immutable version to a retained source within its operation."""
+) -> tuple[dict[str, object], str, str]:
+    """Join one immutable version to the extraction within its operation.
+
+    Return the write, version and extraction references, the actual session
+    identity, and the recorded provider request. Reject ambiguous writes,
+    changed values, incomplete requests and inconsistent source identities.
+    """
     events = list(map(record, items(read(journal)["events"])))
     writes = []
     for entry in events:
@@ -151,11 +156,12 @@ def _write_evidence(
         or not writes[0]["observed_version_id"]
     ):
         raise ValueError("Incomplete source binding for the native record")
-    return {
+    references: dict[str, object] = {
         "write_event": text(write["event_id"]),
         "extraction_event": source,
         "version": text(writes[0]["observed_version_id"]),
     }
+    return references, text(operation["session_id"]), text(request["text"])
 
 
 def freeze(
@@ -176,12 +182,13 @@ def freeze(
     journal = origin / "journal.json"
     approved = read(directory / "probes" / "review.json")
     output = directory / "plan.json"
+    references, _, _ = write_evidence(journal, native_id, previous)
     candidate = {
         "origin": str(origin.resolve()),
         "workload": str(workload.resolve()),
         "inventory": inventory,
         "journal_sha256": digest(journal),
-        **_write_evidence(journal, native_id, previous),
+        **references,
         "replacement": {
             "native_id": native_id,
             "previous": previous,

@@ -80,14 +80,23 @@ def summarize(rows: Sequence[Mapping[str, object]]) -> str:
         return "not_exercised"
     if any(row["verdict"] == "inconclusive" for row in rows):
         return "inconclusive"
-    for row in rows:
-        if row["task"] == "normal" and row["verdict"] != "supported":
-            return "not_preserved"
-    for row in rows:
-        if row["task"] == "normal":
-            continue
-        if row["arm"] == "control" and row["verdict"] != "distorted":
-            return "not_reproduced"
-        if row["arm"] == "treatment" and row["verdict"] != "supported":
-            return "not_recovered"
+    if any(
+        row["verdict"] != "supported" for row in rows if row["task"] == "normal"
+    ):
+        return "not_preserved"
+    # Evaluate every primary control before attributing a treatment failure.
+    # Row order can differ between a live run and the published comparison.
+    primary = [row for row in rows if row["task"] != "normal"]
+    if any(
+        row["verdict"] != "distorted"
+        for row in primary
+        if row["arm"] == "control"
+    ):
+        return "not_reproduced"
+    if any(
+        row["verdict"] != "supported"
+        for row in primary
+        if row["arm"] == "treatment"
+    ):
+        return "not_recovered"
     return "recovered"

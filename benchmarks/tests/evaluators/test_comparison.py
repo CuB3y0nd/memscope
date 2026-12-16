@@ -57,6 +57,14 @@ def test_duplicate_review_is_not_additional_coverage() -> None:
         summarize([{**row, "verdict": "good"} for row in outcomes()])
 
 
+def test_unreproduced_control_takes_precedence_regardless_of_order() -> None:
+    """A weak correction cannot establish that the original fault was stable."""
+    rows = outcomes()
+    rows[1]["verdict"] = "distorted"
+    rows[4]["verdict"] = "supported"
+    assert summarize(rows) == summarize(rows[::-1]) == "not_reproduced"
+
+
 def test_separates_retrieval_from_submission_without_matching_on_text() -> None:
     """Keep duplicate slots and reject an incomplete or foreign context link."""
     from benchmarks.evaluators.behavior.assessment import exposure
