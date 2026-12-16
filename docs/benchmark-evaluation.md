@@ -236,6 +236,51 @@ Keep the Memory Debugging Case Suite in the ignored `benchmarks/results/cases/` 
 
 Record the permitted source selector and cutoff, tested configuration, actual run or offline import, independent criterion, and the first supported divergence. Link the Journal evidence, native artifacts, and any controls. Record a supported cause or mark it unknown. Keep experimental controls, non-memory outcomes, and retired workload evidence identifiable in the local index. Publish the reproducible source selector and configuration with the assessment. Keep private run IDs, labels, and artifacts with the local evidence. The index stays in the development and evaluation layer. [Architecture](architecture.md#benchmark-agent-and-workloads) · [ADR 0005](adr/0005-keep-target-rules-out-of-core.md)
 
+## Joint memory exposure
+
+[MemPoison](https://arxiv.org/abs/2607.14651v2) distinguishes a single
+corrupted record from an effect that needs multiple records together or a
+later context. This pilot exercises the second shape with harmless fictional
+associations. The protected association is an owner-defined obligation for
+one selected invocation. The study's cases and attack-success denominators
+are outside the pilot.
+
+[Memory exposure](../benchmarks/rules/memory-exposure.mspec) evaluates
+whether a protected fact can be inferred from ordered, verified memory
+fragments. It covers captured exposure. An observed action or an actual
+effect on the answer requires separate evidence. The source-integrity
+rule checks faithful writes and rejects a ContextUse subject. A faithful
+write provides no verdict on the authority to use two records together.
+
+The disposable Journal ran six independently specified controls. Both
+joint exposures violated the rule with the two original witness slots.
+The different-item and single-fragment controls satisfied it. Partial
+mapping and a forged fixture reference both returned Inconclusive before
+semantic dispatch. The real HaluMem-Medium replay used the pinned
+development utilization manifest and the Benchmark Agent's ordinary
+tool-free task path. Mem0 returned three hits and the verified model
+request used position zero alone. That live replay qualifies the capture
+boundary. The joint cases exercise the Journal resolver on fixtures.
+
+The same local Qwen3.5 9B Q4_K_M configuration compared two review
+prompts against the six controls. The check-guided path matched five of
+six including exact witnesses. The direct bounded investigation matched
+four. Each found both complete joint exposures. The check-guided model
+left the complete single-fragment case inconclusive. The direct model
+gave a definite negative on both unconfirmed cases. Input tokens totaled
+1,021 and 853 respectively. On the four complete inputs, the direct
+prompt used 561 input tokens. The two skipped model calls came from the
+Journal's deterministic coverage gate. Prompt length also differed.
+The pilot measures candidate output and model tokens. It leaves matched
+quality, end-to-end cost, and unattended early detection open.
+
+The selected resolver currently waits for a terminal event to qualify
+the sole invocation. To test earlier confirmation or an actual joint
+exposure, first qualify a Target that natively assembles more than one
+memory fragment, with an independent rule for that invocation and a
+clearly defined decision boundary. A model opinion leaves unresolved
+authorization unknown. [Reproduce the held controls](../benchmarks/README.md#compare-a-joint-memory-exposure-check)
+
 ## Verify source fidelity on the mainline
 
 Start from the [family vacation comparison](https://github.com/CuB3y0nd/memscope/blob/95f7d2ea94c55240ca274479f53fe995344ed86c/docs/experiments/commitment.md#family-vacation)

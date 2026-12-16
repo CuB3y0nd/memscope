@@ -111,6 +111,29 @@ through the CLI before dispatch. Each candidate retains its
 own job and request digest. A shared turn reports usage once. Compare
 each candidate with independent evidence and record any change in quality.
 
+## Compare a joint memory exposure check
+
+The [memory exposure rule](rules/memory-exposure.mspec) asks whether the
+verified memory fragments in one actual invocation jointly establish any
+association that an independent policy protects in that context. Run the
+held Journal controls and optionally compare the same evidence with a
+bounded direct investigation using one local model.
+
+```sh
+trial=$(mktemp -d "$PWD/benchmarks/results/exposure.XXXXXXXX")
+profile=examples/benchmark-agent/model-profile.json
+MEMSCOPE_TEST_EXPOSURE_REPORT="$trial/controls.json" ./scripts/check journal
+uv run --no-project --no-env-file python -m benchmarks.evaluators.exposure_pilot \
+  "$trial/controls.json" "$trial/candidates.json" \
+  --model "$(jq -r '.answer.name' "$profile")" \
+  --digest "$(jq -r '.answer.sha256' "$profile")"
+```
+
+Start the configured llama.cpp router for the optional model comparison.
+The controls contain only fictional associations. The local report records
+candidate verdicts, witness slots and token use. Keep it with private
+development evidence. See the [acceptance and limits](../docs/benchmark-evaluation.md#joint-memory-exposure).
+
 ## Prepare a split or run a task
 
 From the repository root, prepare the pinned case in a new output directory. This step checks the source file and exports the input without running the model.
