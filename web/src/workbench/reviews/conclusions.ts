@@ -20,7 +20,7 @@ export const repairLabel = {
 
 /** Describe the original answers without claiming that similarity proves cause. */
 export function answerEffect({ tested, exposed, repeated }: Behavior): string {
-  if (!tested) return "Answer impact untested";
+  if (!tested) return repairLabel.untested;
   if (!exposed) return "No primary prompt included the original memory";
   if (!repeated) return "No confirmed repetition";
   return `Error repeated in ${String(repeated)} of ${String(tested)} answers`;

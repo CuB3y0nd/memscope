@@ -40,12 +40,15 @@ test("a published memory review updates in place and disappears on withdrawal", 
   );
   await page.goto(credentials().baseUrl);
   await signIn(page);
+  await expect(
+    page.getByRole("link", { name: new RegExp(full.evidence.title) }),
+  ).toContainText("No comparison published");
   await page
     .getByRole("link", { name: new RegExp(full.evidence.title) })
     .click();
   await expect(page).toHaveURL(new RegExp(`review=${id}`));
   await expect(
-    page.getByRole("heading", { name: "Answer impact untested" }),
+    page.getByRole("heading", { name: "No comparison published" }),
   ).toBeVisible();
   await expect(page.getByRole("tablist")).toHaveCount(0);
   expect(publish(input)).toBe(id);

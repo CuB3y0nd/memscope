@@ -5,7 +5,7 @@ import { JournalError, readJournal } from "../../journal/client";
 import { reviewDetail, type ReviewDetail } from "../../journal/evidence/review";
 import { Loading, ReadError } from "../../ui/status";
 import { ComparisonView } from "./comparison";
-import { sourceLabel } from "./conclusions";
+import { repairLabel, sourceLabel } from "./conclusions";
 
 /** Replace the last successful query value when its release is withdrawn. */
 async function readPublication(id: string, signal: AbortSignal) {
@@ -96,9 +96,11 @@ function Review({ evidence, behavior }: ReviewDetail) {
         <ComparisonView behavior={behavior} comparison={comparison} />
       ) : (
         <section className="space-y-1" aria-labelledby="impact-heading">
-          <h2 id="impact-heading">Answer impact untested</h2>
+          <h2 id="impact-heading">{repairLabel.untested}</h2>
           <p className="text-muted">
-            No isolated comparison has been published for this memory.
+            This review covers the original conversation and the saved memory. A
+            comparison would show how the agent answered before and after a
+            correction.
           </p>
         </section>
       )}
