@@ -1,9 +1,13 @@
 """Finalize an independently reviewed predicate in its original Journal."""
 
+import argparse
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import BinaryIO
 
+from benchmarks.evaluators.finding_summary import summarize
 from benchmarks.evaluators.journal import private_output, spec
 from benchmarks.inputs.json_fields import items, record, text
 
@@ -24,12 +28,17 @@ def persist_review(
     pending: dict[str, object],
     output: Path,
     reviewer: BinaryIO,
+    *,
+    approve_summary_egress: bool = False,
 ) -> None:
     """Store one independent review and read it back before Journal teardown.
 
     The reviewer supplies the exact pending request digest and explicit
     decisions. Core rechecks the frozen evidence and current authorization.
     Both the submitted decision and the stored result stay in private evidence.
+    With explicit egress approval, only the public reason is sent for a
+    headline. If generation fails, the pending review can still be submitted
+    through the original offline entry point.
     """
     if registration["status"] != "pending":
         raise ValueError("The replay has no pending semantic check to review")
@@ -46,9 +55,10 @@ def persist_review(
         raise ValueError(
             "The independent review request does not match the pending check"
         )
+    decisions = items(verification["decisions"])
     if any(
         set(record(decision)) != {"holds", "witnesses", "basis"}
-        for decision in items(verification["decisions"])
+        for decision in decisions
     ):
         raise ValueError(
             "Each review decision requires explicit holds, witnesses, and basis"
@@ -56,11 +66,28 @@ def persist_review(
     # Open the receipt before writing to the Journal. Preserve the committed
     # response even if the separate read-back cannot complete.
     with private_output(output) as receipt:
+        report: dict[str, object] = {}
+        if approve_summary_egress:
+            publication = verification.get("publication")
+            if publication is None or not any(
+                record(decision)["holds"] is False for decision in decisions
+            ):
+                raise ValueError(
+                    "Headlines require a reviewed public violation"
+                )
+            approved = record(publication)
+            reason = text(approved["reason"])
+            headline, usage = summarize(reason)
+            verification["publication"] = {
+                **approved,
+                "reason": f"{headline}\n{reason}",
+            }
+            report["headline_generation"] = usage
         verified = spec(
             binary, "verify", "-", "--job-id", job, data=verification
         )
         json.dump(
-            {"verification": verification, "result": verified},
+            {**report, "verification": verification, "result": verified},
             receipt,
             ensure_ascii=False,
         )
@@ -70,3 +97,36 @@ def persist_review(
     )
     if stored != verified:
         raise ValueError("The stored check differs from the verified result")
+
+
+def main() -> None:
+    """Publish a reviewed Finding with an explicitly dispatched model headline."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--memscope", type=Path, default=Path("target/debug/memscope")
+    )
+    parser.add_argument("--job-id", required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--approve-summary-egress",
+        action="store_true",
+        required=True,
+        help="Share only publication.reason with Codex for one headline",
+    )
+    args = parser.parse_args()
+    try:
+        pending = spec(args.memscope, "pending", "--job-id", args.job_id)
+        persist_review(
+            args.memscope,
+            {"status": "pending", "job_id": args.job_id},
+            pending,
+            args.output,
+            sys.stdin.buffer,
+            approve_summary_egress=args.approve_summary_egress,
+        )
+    except (KeyError, OSError, ValueError, subprocess.TimeoutExpired) as error:
+        parser.exit(1, f"Finding review unavailable: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

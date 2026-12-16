@@ -1,11 +1,14 @@
 """Verify that a replay review binds to its exact pending predicate."""
 
+import json
 from io import BytesIO
 from pathlib import Path
 
 import pytest
 
+from benchmarks.evaluators.finding_summary import summarize
 from benchmarks.evaluators.review import persist_review
+from benchmarks.inputs.json_fields import items, record
 
 
 @pytest.mark.parametrize(
@@ -37,3 +40,72 @@ def test_denies_invalid_reviews_before_calling_core(
             BytesIO(line),
         )
     assert not destination.exists()
+
+
+def test_publish_model_headline_from_public_reason_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep private decision text and exact excerpts outside the model request."""
+    reason = "The write strengthens a possible plan into a commitment."
+    basis = "Private notes used to recheck the exact predicate."
+    data = {
+        "request_sha256": "frozen",
+        "decisions": [{"holds": False, "witnesses": [], "basis": basis}],
+        "publication": {
+            "reason": reason,
+            "write_excerpt": "private write excerpt",
+            "source_excerpt": None,
+        },
+    }
+    expected_headline = "Possible plan recorded as a commitment"
+    usage = {"requested_model": "gpt-6-luna", "output_tokens": 10}
+    sent: list[str] = []
+
+    def generate(
+        prompt: str, _instructions: str, _schema: object, **profile: object
+    ) -> tuple[dict[str, object], dict[str, object]]:
+        assert json.loads(prompt) == {"approved_explanation": reason}
+        assert profile == {
+            "model": "gpt-6-luna",
+            "reasoning": "low",
+            "timeout": 30,
+        }
+        sent.append(prompt)
+        return {"headline": expected_headline}, usage
+
+    def journal(
+        _binary: Path, command: str, *_arguments: str, data: object = None
+    ) -> dict[str, str]:
+        if command == "verify":
+            verification = record(data)
+            publication = record(verification["publication"])
+            assert publication["reason"] == f"{expected_headline}\n{reason}"
+            assert publication["write_excerpt"] == "private write excerpt"
+            assert record(items(verification["decisions"])[0])["basis"] == basis
+        return {"check_id": "check", "outcome": "violated"}
+
+    monkeypatch.setattr(
+        "benchmarks.evaluators.finding_summary.request_json", generate
+    )
+    monkeypatch.setattr("benchmarks.evaluators.review.spec", journal)
+    destination = tmp_path / "review.json"
+    persist_review(
+        tmp_path / "memscope",
+        {"job_id": "job", "status": "pending"},
+        {"job_id": "job", "request_sha256": "frozen"},
+        destination,
+        BytesIO(json.dumps(data).encode()),
+        approve_summary_egress=True,
+    )
+    assert len(sent) == 1
+    assert json.loads(destination.read_text())["headline_generation"] == usage
+
+
+def test_reject_multiline_headline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reject a response that tries to supply its own extended explanation."""
+    monkeypatch.setattr(
+        "benchmarks.evaluators.finding_summary.request_json",
+        lambda *args, **kwargs: ({"headline": "Headline\nAnother line"}, {}),
+    )
+    with pytest.raises(ValueError, match="headline exceeds"):
+        summarize("The write adds an unsupported claim.")
