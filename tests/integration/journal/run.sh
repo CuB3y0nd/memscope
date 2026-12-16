@@ -11,7 +11,7 @@ if [[ "$cargo_target" != /* ]]; then
 fi
 python_version=$(<.python-version)
 usage() {
-    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication|--restored-gateway LLAMA_PORT|--restored-verification LLAMA_PORT PLAN OUTPUT|--capture-history INPUT OUTPUT|--prepare-repair PLAN OUTPUT|--repair-probe LLAMA_PORT PLAN PREPARED VARIANT OUTPUT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
+    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication|--restored-gateway LLAMA_PORT|--restored-verification LLAMA_PORT PLAN OUTPUT|--capture-history INPUT OUTPUT|--timed-history INPUT SCHEDULE OUTPUT|--prepare-repair PLAN OUTPUT|--repair-probe LLAMA_PORT PLAN PREPARED VARIANT OUTPUT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
     exit 2
 }
 
@@ -28,6 +28,9 @@ case "${1-}" in
         ;;
     --repair-probe)
         [[ $# -eq 6 && $2 =~ ^[0-9]{1,5}$ && $3 == /* && $4 == /* && $5 =~ ^(original|variant)$ && $6 == /* ]] || usage
+        ;;
+    --timed-history)
+        [[ $# -eq 4 && $2 == /* && $3 == /* && $4 == /* ]] || usage
         ;;
     --capture-history|--prepare-repair)
         [[ $# -eq 3 && $2 == /* && $3 == /* ]] || usage
@@ -275,7 +278,7 @@ if [[ "${1:-}" == --restored-gateway || "${1:-}" == --restored-verification || "
     )
     exit
 fi
-if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark || "${1:-}" == --capture-history || "${1:-}" == --prepare-repair ]]; then
+if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark || "${1:-}" == --capture-history || "${1:-}" == --timed-history || "${1:-}" == --prepare-repair ]]; then
     export MEMSCOPE_QDRANT_PORT=0
     start_store qdrant
     qdrant_address=$("${compose[@]}" port qdrant 6333)
@@ -287,6 +290,8 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark || "$
         module=cases.queries.snapshot_replay
         if [[ $1 == --capture-history ]]; then
             module=runner.probes.history
+        elif [[ $1 == --timed-history ]]; then
+            module=runner.discovery.live
         elif [[ $1 == --prepare-repair ]]; then
             module=runner.probes.intervention
         fi

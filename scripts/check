@@ -60,7 +60,14 @@ check_cold_copy() (
 )
 
 usage() {
-    printf 'Usage: %s [check|rust|web|python|python-lint|python-format|runner [probe --help|--model LLAMA_PORT|--model-deadline|--cold-copy|--restored-target|--restored-gateway LLAMA_PORT|--sandbox RUNSC ROOTFS CGROUP_ROOT]|journal [--analyst|--continued-delivery|--task-authentication]|browser [--install-chromium]|mem0 [--snapshot|--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
+    cat >&2 <<EOF
+Usage: $0 [check|rust|web|python|python-lint|python-format]
+       $0 runner [probe|discovery] --help
+       $0 runner [--model LLAMA_PORT|--model-deadline|--cold-copy|--restored-target|--restored-gateway LLAMA_PORT|--sandbox RUNSC ROOTFS CGROUP_ROOT]
+       $0 journal [--analyst|--continued-delivery|--task-authentication]
+       $0 browser [--install-chromium]
+       $0 mem0 [--snapshot|--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]
+EOF
     exit 2
 }
 
@@ -77,13 +84,17 @@ case "${1:-check}" in
     python-format) ruff_python format ;;
     runner)
         shift
-        if [[ ${1:-} == probe ]]; then
+        if [[ ${1:-} =~ ^(probe|discovery)$ ]]; then
+            module="runner.$1"
+            if [[ $1 == probe ]]; then
+                module=runner.probes
+            fi
             shift
             umask 077
             integration="$PWD/tests/integration"
             example="$PWD/examples/benchmark-agent"
             MEM0_TELEMETRY=false PYTHONPATH="$example:$example/tools:$integration:$integration/journal:$PWD/python/runner/src" \
-                exec uv run --project "$example" --locked --no-env-file python -m runner.probes "$@"
+                exec uv run --project "$example" --locked --no-env-file python -m "$module" "$@"
         fi
         if [[ ${1:-} == --cold-copy ]]; then
             [[ $# -eq 1 ]] || usage

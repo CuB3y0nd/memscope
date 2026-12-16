@@ -4,11 +4,11 @@ from dataclasses import dataclass
 from typing import Literal
 
 from benchmarks.evaluators.semantic.prompt import SCHEMA, SYSTEM, predicate_text
-from benchmarks.evaluators.semantic.subscription import (
+from benchmarks.evaluators.semantic.terra import MODEL
+from benchmarks.evaluators.subscription import (
     MAX_INPUT_BYTES as MAX_INPUT_BYTES,
 )
-from benchmarks.evaluators.semantic.subscription import run_turn
-from benchmarks.evaluators.semantic.terra import MODEL
+from benchmarks.evaluators.subscription import run_turn
 from benchmarks.inputs.json_fields import items, record, text
 
 _SCHEMA = {

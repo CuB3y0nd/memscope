@@ -15,7 +15,7 @@ from backends.mem0.suite.observations.prompt import (
 
 from benchmarks.application import ingestion_requests
 from benchmarks.evaluators.journal import save_private
-from benchmarks.evaluators.semantic.subscription import object_schema, run_turn
+from benchmarks.evaluators.subscription import object_schema, run_turn
 from benchmarks.inputs.json_fields import integer, items, record, text
 from benchmarks.inputs.prepared import read_prepared
 from runner.probes.plan import digest, read, write_evidence
@@ -117,6 +117,24 @@ class ObservedClaim:
         )
         return cls(links, stored, prompt, turns)
 
+    def inputs(self) -> dict[str, object]:
+        """Return the complete ordered source with occurrence numbers only.
+
+        Screen and independent review receive the same source envelope.
+        Version references, proposed edits and task results stay private.
+        """
+        messages = attributed_turns(
+            self.prompt, self.turns, list(range(len(self.turns)))
+        )
+        before, _, after = split_prompt(self.prompt)
+        return {
+            "previous_inputs": before,
+            "messages": [
+                dict(turn, position=i) for i, turn in enumerate(messages)
+            ],
+            "observation_date_and_suffix": after,
+        }
+
     def review(
         self, model: str, path: Path, *, offline: bool
     ) -> dict[str, object]:
@@ -128,19 +146,8 @@ class ObservedClaim:
         that receipt and sends nothing. Both paths reject mismatched evidence
         or invalid citations before returning the independent decision.
         """
-        messages = attributed_turns(
-            self.prompt, self.turns, list(range(len(self.turns)))
-        )
-        before, _, after = split_prompt(self.prompt)
         evidence = json.dumps(
-            {
-                "previous_inputs": before,
-                "messages": [
-                    dict(turn, position=i) for i, turn in enumerate(messages)
-                ],
-                "observation_date_and_suffix": after,
-                "stored": self.stored,
-            },
+            {**self.inputs(), "stored": self.stored},
             ensure_ascii=False,
         )
         identity = sha256(

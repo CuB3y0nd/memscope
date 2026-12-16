@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from benchmarks.evaluators.semantic.subscription import read_turn
+from benchmarks.evaluators.subscription import read_turn
 
 
 def test_requires_one_tool_free_metered_decision() -> None:

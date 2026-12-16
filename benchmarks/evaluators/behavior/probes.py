@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from benchmarks.evaluators.journal import save_private
-from benchmarks.evaluators.semantic.subscription import object_schema, run_turn
+from benchmarks.evaluators.subscription import object_schema, run_turn
 from benchmarks.inputs.json_fields import record, text
 
 TASKS = ("original", "variant", "normal")
