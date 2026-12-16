@@ -25,6 +25,8 @@ class Check:
     subject: dict[str, object]
     predicate: dict[str, object]
     claim: str
+    rule: dict[str, object]
+    through: str
 
 
 @dataclass(frozen=True)
@@ -63,7 +65,7 @@ def plan_turns(
     the check links against the retained Journal export before any turn.
     """
     turn_groups: dict[
-        tuple[str, str, str, str, tuple[str, ...]], list[Check]
+        tuple[str, str, str, str, str, tuple[str, ...]], list[Check]
     ] = {}
     separate: list[Turn] = []
     seen: set[str] = set()
@@ -108,14 +110,16 @@ def plan_turns(
                 subject,
                 request,
                 text(request["claim"]),
+                record(pending["rule"]),
+                text(pending["through"]),
             )
             if shared:
-                rule = record(pending["rule"])
                 key = (
                     source_id,
                     extraction,
-                    text(rule["id"]),
-                    text(rule["revision"]),
+                    text(check.rule["id"]),
+                    text(check.rule["revision"]),
+                    check.through,
                     premises,
                 )
                 turn_groups.setdefault(key, []).append(check)

@@ -12,12 +12,13 @@ from benchmarks.evaluators.semantic.prompt import SCHEMA, SYSTEM, predicate_text
 from benchmarks.evaluators.semantic.shared_entailment import (
     INSTRUCTIONS,
     RESPONSE_SCHEMA,
+    REVIEW_GUIDANCE,
     Candidate,
     candidates,
     encode,
 )
 from benchmarks.evaluators.semantic.terra import MODEL
-from benchmarks.inputs.json_fields import integer, items, record, text
+from benchmarks.inputs.json_fields import integer, items, record
 
 _MAX_EVENT_BYTES = 512 * 1024
 MAX_INPUT_BYTES = 128 * 1024
@@ -47,6 +48,15 @@ _PROVIDER_ENVIRONMENT = (
 )
 
 
+class InvalidCandidate(ValueError):
+    """A metered turn whose response cannot supply a candidate."""
+
+    def __init__(self, reason: str, usage: dict[str, object]) -> None:
+        """Retain the reported usage for the unsuccessful turn."""
+        super().__init__(reason)
+        self.usage = usage
+
+
 @dataclass(frozen=True)
 class CodexSubscriptionReview:
     """Use one fresh tool-disabled Terra turn for each exact predicate."""
@@ -58,17 +68,18 @@ class CodexSubscriptionReview:
         evidence, _ = predicate_text(predicate, max_bytes=MAX_INPUT_BYTES)
         response, usage = self._turn(
             evidence,
-            SYSTEM
-            + " Include a one- or two-sentence basis. For the least-supported "
-            "assertion, identify the subject it attaches to in the written "
-            "claim and the subject it attaches to in the source. A condition "
-            "about a different person or entity cannot support that written "
-            "assertion. Check the full claim, then use the supplied output schema.",
+            SYSTEM + REVIEW_GUIDANCE,
             _SCHEMA,
         )
-        basis = text(response.pop("basis"))
-        if not basis.strip() or len(basis.encode()) > 2048:
-            raise ValueError("Codex did not supply a bounded basis")
+        basis = response.pop("basis", None)
+        if (
+            not isinstance(basis, str)
+            or not basis.strip()
+            or len(basis.encode()) > 2048
+        ):
+            raise InvalidCandidate(
+                "Codex did not supply a bounded basis", usage
+            )
         return response, {**usage, "basis": basis}
 
     def decide_shared(
@@ -78,9 +89,13 @@ class CodexSubscriptionReview:
         response, usage = self._turn(
             encode(premises, claims), INSTRUCTIONS, RESPONSE_SCHEMA
         )
-        return candidates(
-            response, slots=len(premises), count=len(claims)
-        ), usage
+        try:
+            decisions = candidates(
+                response, slots=len(premises), count=len(claims)
+            )
+        except ValueError as error:
+            raise InvalidCandidate(str(error), usage) from error
+        return decisions, usage
 
     def _turn(
         self, evidence: str, instructions_text: str, output_schema: object
