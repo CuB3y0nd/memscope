@@ -266,18 +266,20 @@ tool-free task path. Mem0 returned three hits and the verified model
 request used position zero alone. That live replay qualifies the capture
 boundary. The joint cases exercise the Journal resolver on fixtures.
 
-On the four complete cases, the same local Qwen3.5 9B Q4_K_M matched
-three independent reviews with the check-guided prompt and four with a
-direct bounded prompt, including witness slots. Both found the two
-joint exposures. The check-guided model left the complete single-fragment
-case inconclusive. The two prompts used 1,021 and 561 input tokens on
-those same complete cases.
+On the four complete cases, two runs of the same local Qwen3.5 9B Q4_K_M
+matched three and two independent reviews with the check-guided prompt.
+The direct bounded prompt matched all four both times. Both found the
+two joint exposures with both witness slots. The check-guided model left
+the complete single-fragment case inconclusive both times, and changed
+its different-item decision from Unsupported to Inconclusive. The two
+prompts used 1,021 and 561 input tokens on the complete cases in each run.
 
 The Journal separately withheld both unconfirmed cases from the
 check-guided model. The direct model gave a definite negative on both,
 which shared the same text and generic unconfirmed flag. Including
-these cases, pipeline agreement was five of six and four of six, with
-1,021 and 853 input tokens respectively. The prompts used different
+these cases, check-guided pipeline agreement was five and four of six.
+Direct agreement was four of six in both runs. The respective input
+totals were 1,021 and 853 tokens. The prompts used different
 framing and evidence representations. The pilot measures candidate
 output and model tokens. It leaves matched quality, end-to-end cost,
 and unattended early detection open.
