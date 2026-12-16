@@ -279,13 +279,18 @@ def verify_app_server(
         assert evidence["finding"] == expected_finding
         intake = evidence["intake"]
         assert intake == {
-            "goal": "Inspect the recorded subject and report a falsifiable hypothesis and its evidence gaps.",
+            "goal": "Use the granted run and check to report a falsifiable hypothesis and any evidence gaps.",
             "finding": finding_refs[0],
             "check_id": check["check_id"],
             "rule": check["rule"],
             "subject": check["subject"],
             "through": through,
             "current": True,
+            "granted_run": {
+                "kind": "run",
+                "run_id": allowed,
+                "through": through,
+            },
         }
         full_reads = {key: evidence[key] for key in ("finding", "check")}
         assert len(json.dumps(intake).encode()) < len(

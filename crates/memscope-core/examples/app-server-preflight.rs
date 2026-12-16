@@ -164,7 +164,11 @@ fn verified_evidence(mut reply: Value) -> Result<Value, PreflightError> {
 
 /// Prepare the initial investigation metadata from the exact granted reads.
 /// Reject a Finding or Check that differs from the admitted subject and cut.
-fn investigation_intake(finding: &FindingDetail, check: &CheckResult) -> io::Result<Value> {
+fn investigation_intake(
+    finding: &FindingDetail,
+    check: &CheckResult,
+    granted_run: &Value,
+) -> io::Result<Value> {
     let observation = &finding.finding;
     require(
         check.check_id == observation.check_id
@@ -175,13 +179,14 @@ fn investigation_intake(finding: &FindingDetail, check: &CheckResult) -> io::Res
         "App Server Finding did not identify the admitted violation",
     )?;
     Ok(json!({
-        "goal": "Inspect the recorded subject and report a falsifiable hypothesis and its evidence gaps.",
+        "goal": "Use the granted run and check to report a falsifiable hypothesis and any evidence gaps.",
         "finding": {"id": observation.id, "revision": observation.revision},
         "check_id": check.check_id,
         "rule": check.rule,
         "subject": check.subject,
         "through": check.through,
         "current": finding.current,
+        "granted_run": granted_run,
     }))
 }
 
@@ -301,16 +306,9 @@ async fn verify(
     )?;
     let check_result = CheckResult::deserialize(&check["result"])
         .map_err(|_| io::Error::other("App Server returned an invalid Check result"))?;
-    let intake = investigation_intake(&finding_detail, &check_result)?;
-
-    let run = verified_evidence(
-        inspect(
-            client,
-            thread_id,
-            json!({"kind": "run", "run_id": approved_run, "through": through}),
-        )
-        .await?,
-    )?;
+    let run_reference = json!({"kind": "run", "run_id": approved_run, "through": through});
+    let run = verified_evidence(inspect(client, thread_id, run_reference.clone()).await?)?;
+    let intake = investigation_intake(&finding_detail, &check_result, &run_reference)?;
     denied(
         read_tool(
             client,
