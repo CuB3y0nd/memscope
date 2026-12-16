@@ -60,4 +60,28 @@ pub struct FindingDetail {
     pub finding: Finding,
     /// The approved rule and input still apply to this observed subject.
     pub current: bool,
+    /// Explanation explicitly shared by the independent reviewer, when readable.
+    pub explanation: Option<FindingExplanation>,
+}
+
+/// A reviewer-approved description and excerpts for a confirmed memory write violation.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FindingExplanation {
+    /// A plain-language explanation approved for Workbench readers.
+    pub reason: String,
+    /// A unique excerpt of the offending committed write.
+    pub write_excerpt: Option<String>,
+    /// A unique excerpt at its original direct input slot.
+    pub source_excerpt: Option<SourceExcerpt>,
+}
+
+/// Literal text in an exact ordered input to the committed write.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceExcerpt {
+    /// Zero-based position in the direct inputs resolved for the check.
+    pub slot: usize,
+    /// Verbatim excerpt within the selected input slot.
+    pub text: String,
 }

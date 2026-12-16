@@ -113,6 +113,7 @@ def main() -> None:
     assert historical == {
         "finding": newest,
         "current": False,
+        "explanation": None,
     }
     result = rpc("tools/call", lookup)["result"]
     assert result["isError"] is False

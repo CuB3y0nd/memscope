@@ -219,4 +219,12 @@ memscope spec read-check --check-id "$check_id"
 
 The CLI uses the same requests and registration as [the Workbench API](journal-contract.md#prepare-and-run-a-check). The checked cut comes from Core. Save the exact request ID and body for a retry. A semantic check can return a pending job. In an independently provisioned evaluator, use `memscope spec pending --job-id ID` to refresh the authorized request. Review the resulting typed predicates, then pass `memscope spec verify FILE --job-id ID` the exact `request_sha256` and ordered `decisions`. Each decision contains `holds` (true, false, or null), actual zero-based `witnesses`, and the verifier's `basis`. An evidence slot can support a predicate without marking the original task or its whole memory state as correct.
 
+For a violated public memory-write check, the Journal owner can include an optional
+`publication` object when submitting the verification. Give the Workbench a
+shareable `reason` and optionally a `write_excerpt` and `source_excerpt`. The source
+excerpt contains the zero-based extraction `slot` and exact `text` from that slot.
+Each excerpt must occur exactly once in its evidence. Use null for an excerpt
+without an exact match. The Journal suppresses the publication if later reads
+can no longer verify the evidence. The verifier's `basis` stays private.
+
 Record the judge's model candidate separately. The preview processes an explicitly approved, bounded manual batch. Failure to qualify complete text or decide all the required predicates can yield Inconclusive. The preview supports deterministic guards and per-fact requirements. Automated evaluation admission, stronger assurance, and additional subject resolvers remain release work. [Benchmark reference preparation](../benchmarks/README.md#prepare-independent-reference-and-review-a-check)

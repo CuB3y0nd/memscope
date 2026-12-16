@@ -6,6 +6,7 @@ import {
 } from "../../journal/evidence/finding";
 import { ruleLabel } from "../../rules/approval";
 import { ApprovedRule } from "../../rules/explanation";
+import { FindingExplanation, FindingWrite } from "./explanation";
 
 /** Explain a confirmed check and link the same Finding to investigation and verification. */
 export function FindingSummary({ detail }: { detail: FindingDetail }) {
@@ -38,6 +39,8 @@ export function FindingSummary({ detail }: { detail: FindingDetail }) {
           </Link>
         )}
       </div>
+      {finding.subject_kind === "mutation" && <FindingWrite detail={detail} />}
+      <FindingExplanation detail={detail} />
       <section className="detail-stack">
         <h3>What was checked</h3>
         <p className="font-medium">{ruleLabel(finding.rule_name)}</p>

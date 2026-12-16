@@ -114,6 +114,11 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   expect(recorded.ok()).toBe(true);
   const finding = writeFinding(journalEvent.parse(await recorded.json()));
   const selection = findingPath(finding);
+  const explanation = {
+    reason: "The source was reviewed independently.",
+    write_excerpt: "east locker",
+    source_excerpt: { slot: 4, text: "moved my notebook" },
+  };
 
   // Fixture only the Finding projection. The signed-in Workbench reads the
   // immutable write and extraction from the disposable Journal.
@@ -121,7 +126,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     route.fulfill({ json: { findings: [finding], truncated: false } }),
   );
   await page.route(`**/v1/findings/${selection}`, (route) =>
-    route.fulfill({ json: { finding, current: true } }),
+    route.fulfill({ json: { finding, current: true, explanation } }),
   );
   await page.goto(baseUrl);
   await signIn(page);
@@ -129,11 +134,19 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     .getByRole("region", { name: "Findings" })
     .getByRole("link", { name: "A memory write conflicts with a rule" })
     .click();
+  const summary = page.getByRole("region", { name: "Finding summary" });
+  await expect(summary.getByText(explanation.reason)).toBeVisible();
+  await expect(summary.locator("mark")).toHaveText([
+    "east locker",
+    "moved my notebook",
+  ]);
   await page.getByRole("tab", { name: "Evidence" }).click();
   const evidence = page.getByRole("region", { name: "Finding evidence" });
-  await expect(
-    evidence.getByText("The notebook is in the east locker.", { exact: true }),
-  ).toBeVisible();
+  await expect(evidence).toContainText("The notebook is in the east locker.");
+  await expect(evidence.locator("mark")).toHaveText([
+    "moved my notebook",
+    "east locker",
+  ]);
   await evidence
     .getByRole("link", { name: "Open original extraction" })
     .click();
@@ -175,7 +188,9 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   const historical = writeFinding(lateWrite);
   const historicalSelection = findingPath(historical);
   await page.route(`**/v1/findings/${historicalSelection}`, (route) =>
-    route.fulfill({ json: { finding: historical, current: false } }),
+    route.fulfill({
+      json: { finding: historical, current: false, explanation: null },
+    }),
   );
   const params = new URLSearchParams({
     view: "evidence",
