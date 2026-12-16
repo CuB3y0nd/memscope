@@ -25,6 +25,7 @@ def test_requires_one_tool_free_metered_decision() -> None:
     assert read_turn(response) == ({"verdict": "inconclusive"}, counts)
     for bad in (
         message,
+        b'{"type":"unexpected.tool"}\n' + response,
         tool + b"\n" + response,
         message + b"\n" + response,
         response + b"\n" + completed,

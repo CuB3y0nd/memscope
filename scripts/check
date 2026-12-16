@@ -62,7 +62,7 @@ check_cold_copy() (
 usage() {
     cat >&2 <<EOF
 Usage: $0 [check|rust|web|python|python-lint|python-format]
-       $0 runner [probe|discovery] --help
+       $0 runner [probe|discovery|investigation] --help
        $0 runner [--model LLAMA_PORT|--model-deadline|--cold-copy|--restored-target|--restored-gateway LLAMA_PORT|--sandbox RUNSC ROOTFS CGROUP_ROOT]
        $0 journal [--analyst|--continued-delivery|--task-authentication]
        $0 browser [--install-chromium]
@@ -84,7 +84,7 @@ case "${1:-check}" in
     python-format) ruff_python format ;;
     runner)
         shift
-        if [[ ${1:-} =~ ^(probe|discovery)$ ]]; then
+        if [[ ${1:-} =~ ^(probe|discovery|investigation)$ ]]; then
             module="runner.$1"
             if [[ $1 == probe ]]; then
                 module=runner.probes

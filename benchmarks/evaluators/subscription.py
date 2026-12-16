@@ -1,8 +1,9 @@
-"""Dispatch a single approved, tool-free development evaluation and meter it."""
+"""Dispatch one metered, explicitly approved development turn."""
 
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
@@ -32,18 +33,54 @@ _PROVIDER_ENVIRONMENT = (
 )
 
 
-def run_turn(
+def _catalog(work: Path, projection: dict[str, str]) -> list[str]:
+    """Make only a temporary, read-only study catalog available to Codex.
+
+    No caller-supplied path, server command, Journal token or Target connection
+    enters the tool configuration. The semantic evaluator has no such catalog.
+    """
+    reader = Path(__file__).with_name("investigation") / "reader.py"
+    bundle = work / "catalog.json"
+    bundle.write_text(
+        json.dumps(projection, ensure_ascii=False), encoding="utf-8"
+    )
+    config = (
+        "mcp_servers.evidence={command="
+        + json.dumps(sys.executable)
+        + ",args="
+        + json.dumps(["-I", str(reader.resolve()), str(bundle)])
+        + ',enabled_tools=["inspect","search"],default_tools_approval_mode="writes"'
+        + ",required=true,startup_timeout_sec=15,tool_timeout_sec=5}"
+    )
+    return [
+        "--disable",
+        "apps",
+        "--disable",
+        "plugins",
+        "--disable",
+        "code_mode",
+        "-c",
+        "memories.use_memories=false",
+        "-c",
+        "memories.generate_memories=false",
+        "-c",
+        config,
+    ]
+
+
+def capture(
     model: str,
     effort: str,
     instruction: str,
     evidence: str,
     output_schema: dict[str, object],
-) -> tuple[dict[str, object], dict[str, object]]:
-    """Use a fresh Codex subscription turn outside the repository.
+    *,
+    catalog: dict[str, str] | None = None,
+) -> tuple[bytes, dict[str, object]]:
+    """Capture one CLI turn in a fresh directory without a live Target.
 
-    Only the supplied text goes into the request. The caller must authorize
-    the model and outgoing evidence. A deadline and a local payload limit
-    bound the test, but cannot impose a provider-side credit ceiling.
+    The benchmark harness checks exactly which events, tools and citations
+    are admissible for each role before accepting an output.
     """
     if not evidence or len(evidence.encode()) > MAX_INPUT_BYTES:
         raise ValueError("Evidence exceeds the approved turn boundary")
@@ -53,7 +90,7 @@ def run_turn(
         for key in _PROVIDER_ENVIRONMENT
         if key in os.environ
     }
-    with TemporaryDirectory(prefix="memscope-semantic-") as directory:
+    with TemporaryDirectory(prefix="memscope-study-") as directory:
         work = Path(directory)
         schema = work / "decision.json"
         schema.write_text(json.dumps(output_schema), encoding="utf-8")
@@ -80,6 +117,7 @@ def run_turn(
                     "hooks",
                     "--disable",
                     "tool_suggest",
+                    *(_catalog(work, catalog) if catalog is not None else []),
                     "-c",
                     'web_search="disabled"',
                     "-c",
@@ -89,7 +127,7 @@ def run_turn(
                     "-c",
                     f"model_instructions_file={json.dumps(str(instructions))}",
                     "-c",
-                    f'model_reasoning_effort="{effort}"',
+                    f"model_reasoning_effort={json.dumps(effort)}",
                     "--model",
                     model,
                     "--output-schema",
@@ -111,14 +149,32 @@ def run_turn(
             captured = data.read(_MAX_EVENT_BYTES + 1)
         if len(captured) > _MAX_EVENT_BYTES:
             raise ValueError("Codex evaluation events exceed the capture limit")
-    answer, usage = read_turn(captured)
-    return answer, {
+    return captured, {
         "method": "codex_subscription",
         "requested_model": model,
         "reasoning": effort,
         "elapsed_seconds": round(monotonic() - start, 3),
-        **usage,
     }
+
+
+def run_turn(
+    model: str,
+    effort: str,
+    instruction: str,
+    evidence: str,
+    output_schema: dict[str, object],
+) -> tuple[dict[str, object], dict[str, object]]:
+    """Use a fresh Codex subscription turn outside the repository.
+
+    Only the supplied text goes into the request. The caller must authorize
+    the model and outgoing evidence. A deadline and a local payload limit
+    bound the test, but cannot impose a provider-side credit ceiling.
+    """
+    events, profile = capture(
+        model, effort, instruction, evidence, output_schema
+    )
+    answer, usage = read_turn(events)
+    return answer, {**profile, **usage}
 
 
 def read_turn(events: bytes) -> tuple[dict[str, object], dict[str, int]]:
@@ -146,6 +202,8 @@ def read_turn(events: bytes) -> tuple[dict[str, object], dict[str, int]]:
             if message is None:
                 raise ValueError("The turn ended without a decision")
             usage = record(event["usage"])
+        elif kind not in ("thread.started", "turn.started"):
+            raise ValueError("Unexpected evaluator event")
     if message is None or usage is None:
         raise ValueError("Codex response or token accounting is unavailable")
     counts = {
