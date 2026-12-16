@@ -15,3 +15,11 @@ export function findingTitle(subject: string): string {
       return "An observation conflicts with a rule";
   }
 }
+
+/** Use the reviewer's opening line as the concise title in the inbox. */
+export function findingHeadline(
+  subject: string,
+  summary: string | null,
+): string {
+  return summary?.trim().split(/\r?\n/, 1)[0] || findingTitle(subject);
+}

@@ -5,7 +5,7 @@ import { readJournal } from "../../journal/client";
 import { findingInbox, findingPath } from "../../journal/evidence/finding";
 import { ruleLabel } from "../../rules/approval";
 import { Loading, ReadError } from "../../ui/status";
-import { findingTitle } from "./subject";
+import { findingHeadline } from "./subject";
 
 const checkedTime: Intl.DateTimeFormatOptions = {
   dateStyle: "medium",
@@ -35,7 +35,7 @@ export function FindingList({
     (item) =>
       (!activeRule || item.rule_name === activeRule) &&
       [
-        item.summary ?? findingTitle(item.subject_kind),
+        findingHeadline(item.subject_kind, item.summary),
         ruleLabel(item.rule_name),
       ].some((text) => text.toLowerCase().includes(filter)),
   );
@@ -112,7 +112,7 @@ export function FindingList({
                               to="/workbench"
                               search={{ finding }}
                             >
-                              {item.summary ?? findingTitle(item.subject_kind)}
+                              {findingHeadline(item.subject_kind, item.summary)}
                             </Link>
                             {item.has_comparison && (
                               <Link
