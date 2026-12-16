@@ -15,6 +15,7 @@ from backends.mem0.suite.snapshots.replacement import (
     points_digest,
     read_points,
 )
+from benchmark_agent.delivery import completion_claims
 from benchmark_agent.ingestion import ingest
 from benchmark_agent.memory.store import Memory, open_store
 from benchmark_agent.model.inventory import verify_models
@@ -26,10 +27,25 @@ from memscope import MemScope
 from benchmarks.application import ingestion_requests
 from benchmarks.evaluators.journal import save_private
 from benchmarks.inputs.prepared import read_prepared
+from benchmarks.inputs.schema import History
 
 
 @contextmanager
 def observed(store: Memory, output: Path) -> Iterator[None]:
+    """Attach observation to a native-only benchmark step."""
+    from transport.http import SOURCE_ID
+
+    with recording(output) as sdk:
+        if (
+            sdk.instrument(store) is not store
+            or sdk.source_of(store) != SOURCE_ID
+        ):
+            raise ValueError("The native source was not admitted")
+        yield
+
+
+@contextmanager
+def recording(output: Path) -> Iterator[MemScope]:
     """Observe existing calls and require complete delivery to a disposable Journal.
 
     Keep the export on exceptions so failed native calls remain inspectable.
@@ -44,15 +60,15 @@ def observed(store: Memory, output: Path) -> Iterator[None]:
     with sdk_environment():
         sdk = MemScope()
         try:
-            if (
-                not sdk.wait_until_ready(3)
-                or sdk.instrument(store) is not store
-                or sdk.source_of(store) != SOURCE_ID
-            ):
-                raise ValueError("The native source was not admitted")
-            yield
+            if not sdk.wait_until_ready(3):
+                raise ValueError("The observation sources were not admitted")
+            yield sdk
         finally:
             completed = sdk.finish()
+            save_private(
+                output / "capture-completion.json",
+                {"reports": completion_claims(completed), "issue": None},
+            )
             save_journal(
                 journal_reader(port, READ_TOKEN),
                 SOURCE_ID,
@@ -83,13 +99,6 @@ def capture(workload: Path, output: Path) -> None:
     history, task = read_prepared(workload)
     if task is not None:
         raise ValueError("Expected an ingestion-only workload")
-    binding = WorkloadBinding(
-        sha256(workload.read_bytes()).hexdigest(),
-        "original_history_prefix",
-        history.history_id,
-        tuple(session.session_id for session in history.sessions),
-        "llama.cpp",
-    )
     output.mkdir(mode=0o700)
     base_url = model_url()
     provider = verify_models(base_url)
@@ -107,10 +116,35 @@ def capture(workload: Path, output: Path) -> None:
             if not isinstance(request, IngestRequest):
                 raise ValueError("Unexpected task in the ingestion workload")
             ingest(store, request)
-        points = read_points(store, binding.scope, with_vectors=True)
-        baseline = capture_pair(
-            store, output / "native", binding, port, base_url=base_url
-        )
+        seal(store, workload, history, output, provider)
+
+
+def seal(
+    store: Memory,
+    workload: Path,
+    history: History,
+    output: Path,
+    provider: dict[str, object],
+) -> None:
+    """Seal the quiescent source before any new task can change it.
+
+    Re-ingestion can produce different memories from identical text.
+    Keep the original paired native snapshot alongside the observed writes.
+    Only the disposable experiment owner performs this additional read.
+    """
+    base_url = model_url()
+    port = int(os.environ["QDRANT_PORT"])
+    binding = WorkloadBinding(
+        sha256(workload.read_bytes()).hexdigest(),
+        "original_history_prefix",
+        history.history_id,
+        tuple(session.session_id for session in history.sessions),
+        "llama.cpp",
+    )
+    points = read_points(store, binding.scope, with_vectors=True)
+    baseline = capture_pair(
+        store, output / "native", binding, port, base_url=base_url
+    )
     baseline.verified_manifest()
     save_private(
         output / "inventory.json",

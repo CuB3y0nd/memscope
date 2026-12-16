@@ -125,9 +125,8 @@ def write_evidence(
             writes.append(entry)
     if len(writes) != 1:
         raise ValueError("Expected one observed native write")
-    write = record(writes[0]["observation"])
-    payload = record(write["payload"])
-    if payload["change"] != "write" or payload["text"] != previous:
+    payload = record(record(writes[0]["observation"])["payload"])
+    if payload["text"] != previous:
         raise ValueError("Observed body differs from the quiescent inventory")
     source = text(payload["extraction_event_id"])
     (extraction,) = [
@@ -136,10 +135,29 @@ def write_evidence(
         if entry["source_id"] == writes[0]["source_id"]
         and record(entry["observation"])["event_id"] == source
     ]
+    return bind_extraction(writes[0], extraction)
+
+
+def bind_extraction(
+    mutation: dict[str, object], extraction: dict[str, object]
+) -> tuple[dict[str, object], str, str]:
+    """Bind one actual version to its original returned model operation.
+
+    A caller comparing an entire native inventory additionally checks the
+    selected body. A streaming reader uses the immutable event directly.
+    Both require the same registered source, producer and operation scope.
+    """
+    write = record(mutation["observation"])
+    payload = record(write["payload"])
+    source = text(payload["extraction_event_id"])
     request = record(record(extraction["content_evidence"])["model_request"])
     operation = record(extraction["observation"])
     if (
-        not write.get("operation_id")
+        payload["kind"] != "mutation"
+        or payload["change"] != "write"
+        or mutation["source_id"] != extraction["source_id"]
+        or operation["event_id"] != source
+        or not write.get("operation_id")
         or any(
             write[key] != operation[key]
             for key in (
@@ -153,13 +171,13 @@ def write_evidence(
         or record(operation["payload"]).get("status") != "returned"
         or request["status"] != "available"
         or not text(request["text"])
-        or not writes[0]["observed_version_id"]
+        or not mutation["observed_version_id"]
     ):
         raise ValueError("Incomplete source binding for the native record")
     references: dict[str, object] = {
         "write_event": text(write["event_id"]),
         "extraction_event": source,
-        "version": text(writes[0]["observed_version_id"]),
+        "version": text(mutation["observed_version_id"]),
     }
     return references, text(operation["session_id"]), text(request["text"])
 

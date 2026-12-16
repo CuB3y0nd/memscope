@@ -20,10 +20,24 @@ def _comparison(
     plan = ProbePlan.load(path)
     frozen = read(path)
     edit = plan.comparison.replacement
-    source = claim.references
+    # A live review predates the final Journal digest. Resolve it again
+    # against the sealed inventory before allowing a comparison to follow
+    # the original publication. Never switch the review to a later receipt.
+    sealed = ObservedClaim.load(root, edit.native_id)
+    source = sealed.references
     if (
         edit.previous != claim.stored
-        or edit.native_id != source["native_id"]
+        or claim.prompt != sealed.prompt
+        or claim.turns != sealed.turns
+        or any(
+            claim.references[key] != source[key]
+            for key in (
+                "native_id",
+                "write_event",
+                "extraction_event",
+                "version",
+            )
+        )
         or plan.inventory["workload_sha256"] != source["workload_sha256"]
         or any(
             source[key] != frozen[key]
@@ -90,6 +104,30 @@ def export_review(
     receipt = root / "source-review.json"
     source = record(read(receipt)["source"])
     claim = ObservedClaim.load(root, text(source["native_id"]))
+    export_observation(
+        claim,
+        receipt,
+        model,
+        title,
+        output,
+        comparison=root if with_comparison else None,
+    )
+
+
+def export_observation(
+    claim: ObservedClaim,
+    receipt: Path,
+    model: str,
+    title: str,
+    output: Path,
+    *,
+    comparison: Path | None = None,
+) -> None:
+    """Resolve the selected occurrence even if only the original risk is known.
+
+    A timed execution may have a verified write and an independent review but
+    no corresponding intervention. Never substitute a later re-extraction.
+    """
     decision = claim.review(model, receipt, offline=True)
     positions = list(map(integer, items(decision["positions"])))
     passages = attributed_turns(claim.prompt, claim.turns, positions)
@@ -99,8 +137,8 @@ def export_review(
         "stored": claim.stored,
         "verdict": decision["verdict"],
         "basis": decision["basis"],
-        "comparison": _comparison(root, model, claim)
-        if with_comparison
+        "comparison": _comparison(comparison, model, claim)
+        if comparison is not None
         else None,
     }
     save_private(

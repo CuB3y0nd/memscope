@@ -7,17 +7,16 @@ import logging
 import os
 import sys
 from contextlib import ExitStack, closing, redirect_stdout
-from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from agents import set_tracing_disabled
+from benchmark_agent.delivery import completion_claims
 from benchmark_agent.model.bash import Bash
 from benchmark_agent.model.client import answer_client
 from benchmark_agent.profile import model_url
 from benchmark_agent.protocol import serve
 from memscope import MemScope
-from memscope.capture.completion import ProducerCompletion
 
 
 def main() -> int:
@@ -139,7 +138,7 @@ def main() -> int:
     finally:
         with redirect_stdout(sys.stderr):
             completion = sdk.finish()
-        reports = _completion_claims(completion)
+        reports = completion_claims(completion)
         if args.capture_completion_output is not None:
             _save_completion(args.capture_completion_output, reports)
         if (
@@ -154,23 +153,6 @@ def main() -> int:
             )
             trace["capture_completion"] = reports
             _save_private_json(args.trace_output, trace)
-
-
-def _completion_claims(
-    completion: dict[str, ProducerCompletion | None],
-) -> dict[str, object]:
-    """Encode collector counts as exact decimals in retained evidence."""
-    claims: dict[str, object] = {}
-    for source, report in completion.items():
-        claim = asdict(report) if report is not None else None
-        if claim is not None and report is not None:
-            claim.update(
-                known_lost=str(report.known_lost),
-                unconfirmed=str(report.unconfirmed),
-                unsettled=str(report.unsettled),
-            )
-        claims[source] = claim
-    return claims
 
 
 def _save_completion(path: Path, reports: dict[str, object]) -> None:
