@@ -52,6 +52,16 @@ export function EventDetail({
     observation: { payload, event_id: id, run_id, authentication },
   } = event;
   const isTool = payload.kind === "operation" && payload.name === "tool";
+  const historicalWriteEvidence =
+    runThrough !== undefined &&
+    (payload.kind === "mutation" ||
+      (payload.kind === "operation" && payload.name === "extract"));
+  const attachedMessages =
+    payload.kind === "operation" &&
+    payload.name === "extract" &&
+    payload.inputs.new_messages.status === "not_captured"
+      ? event.contents?.find(({ field }) => field === "extraction_new_messages")
+      : undefined;
 
   return (
     <div className="detail-stack">
@@ -83,7 +93,15 @@ export function EventDetail({
               <div>
                 <dt>New messages</dt>
                 <dd>
-                  <CapturedValue value={payload.inputs.new_messages} />
+                  {attachedMessages ? (
+                    <ContentFields
+                      source={source}
+                      event={id}
+                      fields={[attachedMessages]}
+                    />
+                  ) : (
+                    <CapturedValue value={payload.inputs.new_messages} />
+                  )}
                 </dd>
               </div>
               <div>
@@ -105,20 +123,22 @@ export function EventDetail({
             <p className="text-muted">{payload.status}</p>
             <CapturedValue value={payload.output} />
           </section>
-          <section>
-            <h4>Confirmed writes</h4>
-            {event.operation_writes &&
-            event.operation_writes.writes.length > 0 ? (
-              <VersionLinks
-                versions={event.operation_writes.writes}
-                truncated={event.operation_writes.truncated}
-              />
-            ) : (
-              <Unknown>
-                No confirmed writes are linked to this operation.
-              </Unknown>
-            )}
-          </section>
+          {!historicalWriteEvidence && (
+            <section>
+              <h4>Confirmed writes</h4>
+              {event.operation_writes &&
+              event.operation_writes.writes.length > 0 ? (
+                <VersionLinks
+                  versions={event.operation_writes.writes}
+                  truncated={event.operation_writes.truncated}
+                />
+              ) : (
+                <Unknown>
+                  No confirmed writes are linked to this operation.
+                </Unknown>
+              )}
+            </section>
+          )}
         </>
       )}
       {payload.kind === "operation" && payload.name === "memory" && (
@@ -274,7 +294,20 @@ export function EventDetail({
         </section>
       )}
       {!isTool && (
-        <ContentFields source={source} event={id} fields={event.contents} />
+        <>
+          {historicalWriteEvidence && (event.contents?.length ?? 0) > 0 && (
+            <p className="text-muted">
+              Attachments reflect what the Journal can provide today.
+            </p>
+          )}
+          <ContentFields
+            source={source}
+            event={id}
+            fields={event.contents?.filter(
+              (field) => field !== attachedMessages,
+            )}
+          />
+        </>
       )}
       <div className="flex flex-wrap gap-3">
         {event.observed_version_id && (
@@ -282,14 +315,14 @@ export function EventDetail({
             Open observed version
           </EvidenceLink>
         )}
-        {event.failure_event_id && (
+        {!historicalWriteEvidence && event.failure_event_id && (
           <EvidenceLink
             reference={capturedEvent(source, event.failure_event_id)}
           >
             Open failed or cancelled memory call
           </EvidenceLink>
         )}
-        {event.operation_event_id && (
+        {!historicalWriteEvidence && event.operation_event_id && (
           <EvidenceLink
             reference={capturedEvent(source, event.operation_event_id)}
           >

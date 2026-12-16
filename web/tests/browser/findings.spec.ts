@@ -147,6 +147,9 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     detail.getByRole("heading", { name: "Extraction inputs" }),
   ).toBeVisible();
   await expect(
+    detail.getByRole("heading", { name: "Confirmed writes" }),
+  ).toHaveCount(0);
+  await expect(
     detail.getByText("I moved my notebook to the east locker.", {
       exact: true,
     }),
@@ -184,5 +187,14 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   ).toBeVisible();
   await expect(
     evidence.getByRole("link", { name: "Open original extraction" }),
+  ).toHaveCount(0);
+  await evidence
+    .getByRole("link", { name: "Open checked observation" })
+    .click();
+  await expect(
+    detail.getByRole("heading", { name: "Memory write" }),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("link", { name: "Open extraction" }),
   ).toHaveCount(0);
 });
