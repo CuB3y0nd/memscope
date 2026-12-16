@@ -28,7 +28,7 @@ test("clears the Inspector between views and preserves direct evidence links", a
   await signIn(page);
   const detail = inspector(page);
   await expect(
-    detail.getByRole("button", { name: "Return to latest" }),
+    detail.getByText("Viewing this run at a saved point."),
   ).toBeVisible();
 
   const home = page.getByRole("link", { name: "Overview", exact: true });
@@ -43,9 +43,9 @@ test("clears the Inspector between views and preserves direct evidence links", a
 
   await page.goBack();
   await expect(
-    detail.getByRole("button", { name: "Return to latest" }),
+    detail.getByText("Viewing this run at a saved point."),
   ).toBeVisible();
-  await detail.getByRole("button", { name: "Return to latest" }).click();
+  await page.goto(url("run", run.run_id, execution));
   await detail.getByRole("link", { name: "Open submitted version" }).click();
   await expect(
     detail.getByRole("heading", { name: "Observed version" }),
@@ -311,17 +311,25 @@ test("keeps a run fixed across reload and opens other evidence at the latest pos
   await page.goto(live);
   await signIn(page);
   const detail = inspector(page);
-  const pin = detail.getByRole("button", {
-    name: "Pin this recording",
-  });
-  const latest = detail.getByRole("button", { name: "Return to latest" });
-  await pin.click();
-  await expect(latest).toBeVisible();
-  const pinned = new URL(page.url());
-  expect(pinned.searchParams.get("through")).toMatch(/^(0|[1-9][0-9]*)$/);
+  const recover = detail.getByRole("link", { name: "Open current task" });
+  const saved = detail.getByText("Viewing this run at a saved point.");
+  const response = await page.request.get(
+    new URL(`/v1/runs/${execution}/${run.run_id}`, live).toString(),
+  );
+  expect(response.ok()).toBe(true);
+  const { coverage } = z
+    .object({
+      coverage: z.object({ through: journalPosition }),
+    })
+    .parse(await response.json());
+  const pinned = new URL(live);
+  pinned.searchParams.set("through", coverage.through);
+  await page.goto(pinned.toString());
 
   await page.reload();
-  await expect(latest).toBeVisible();
+  await expect(saved).toBeVisible();
+  await expect(recover).toHaveCount(0);
+  expect(page.url()).toBe(pinned.toString());
   await expect(
     detail.getByRole("link", { name: "Open submitted version" }),
   ).toBeVisible();
@@ -332,7 +340,7 @@ test("keeps a run fixed across reload and opens other evidence at the latest pos
   expect(new URL(page.url()).searchParams.has("through")).toBe(false);
 
   await page.goBack();
-  await expect(latest).toBeVisible();
+  await expect(saved).toBeVisible();
   const sibling = runFixture.parse(taskStartObservations.events[1]);
   await page.goto(url("run", sibling.run_id, execution));
   await expect(
@@ -343,7 +351,7 @@ test("keeps a run fixed across reload and opens other evidence at the latest pos
   // A direct link must preserve a position that JS numbers would round.
   const wide = new URL(live);
   wide.searchParams.set("through", "9223372036854775807");
-  const [response] = await Promise.all([
+  const [tooFar] = await Promise.all([
     page.waitForResponse((candidate) => {
       const request = new URL(candidate.url());
       return (
@@ -353,9 +361,9 @@ test("keeps a run fixed across reload and opens other evidence at the latest pos
     }),
     page.goto(wide.toString()),
   ]);
-  expect(response.status()).toBe(400);
-  await latest.click();
-  await expect(pin).toBeVisible();
+  expect(tooFar.status()).toBe(400);
+  await recover.click();
+  await expect(detail.getByText("completed", { exact: true })).toBeVisible();
   expect(new URL(page.url()).searchParams.has("through")).toBe(false);
 
   const context = eventFixture.parse(runObservations.events[0]);
@@ -372,7 +380,7 @@ test("keeps a run fixed across reload and opens other evidence at the latest pos
   await expect(
     detail.getByText("The task outcome was not observed."),
   ).toBeVisible();
-  await latest.click();
+  await page.goto(live);
   await expect(detail.getByText("completed", { exact: true })).toBeVisible();
 
   // Discard pending requests from the previous live page before observing the links.
@@ -398,7 +406,7 @@ test("keeps a run fixed across reload and opens other evidence at the latest pos
     "This link has an invalid saved position.",
   );
   expect(runReads).toHaveLength(0);
-  await latest.click();
+  await recover.click();
   await expect(detail.getByText("completed", { exact: true })).toBeVisible();
   expect(new URL(page.url()).searchParams.has("through")).toBe(false);
 });

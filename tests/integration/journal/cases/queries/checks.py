@@ -99,11 +99,16 @@ def check_termination(rule: WireObject) -> None:
             finding = inbox["findings"][0]
             assert inbox["findings"][1:] == initial["findings"]
             assert finding["check_id"] == checked["check_id"]
+            assert finding["summary"] is None
             assert finding["subject"] == event
             assert finding["through"] == checked["through"]
             path = f"findings/{finding['id']}/{finding['revision']}"
             assert request(path, token=READ_TOKEN) == {
-                "finding": finding,
+                "finding": {
+                    key: value
+                    for key, value in finding.items()
+                    if key != "summary"
+                },
                 "current": True,
                 "explanation": None,
             }
@@ -225,7 +230,9 @@ def check_reference(rule: WireObject) -> None:
     assert confirmed["outcome"] == "satisfied"
     assert request("findings", token=READ_TOKEN)["findings"] == inbox[1:]
     assert request(path, token=READ_TOKEN) == {
-        "finding": finding,
+        "finding": {
+            key: value for key, value in finding.items() if key != "summary"
+        },
         "current": False,
         "explanation": None,
     }

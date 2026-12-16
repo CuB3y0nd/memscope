@@ -34,8 +34,10 @@ export function FindingList({
   const matching = items.filter(
     (item) =>
       (!activeRule || item.rule_name === activeRule) &&
-      (findingTitle(item.subject_kind).toLowerCase().includes(filter) ||
-        ruleLabel(item.rule_name).toLowerCase().includes(filter)),
+      [
+        item.summary ?? findingTitle(item.subject_kind),
+        ruleLabel(item.rule_name),
+      ].some((text) => text.toLowerCase().includes(filter)),
   );
 
   return (
@@ -110,7 +112,7 @@ export function FindingList({
                               to="/workbench"
                               search={{ finding }}
                             >
-                              {findingTitle(item.subject_kind)}
+                              {item.summary ?? findingTitle(item.subject_kind)}
                             </Link>
                             {item.has_comparison && (
                               <Link

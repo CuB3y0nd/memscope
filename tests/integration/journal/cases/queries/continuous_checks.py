@@ -115,7 +115,10 @@ def main() -> None:
         f"findings/{findings[0]['id']}/{findings[0]['revision']}",
         token=READ_TOKEN,
     )
-    assert detail["finding"] == findings[0] and not detail["current"]
+    expected = {
+        key: value for key, value in findings[0].items() if key != "summary"
+    }
+    assert detail["finding"] == expected and not detail["current"]
     assert (
         spec_command(
             "revoke",

@@ -112,28 +112,37 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     { headers },
   );
   expect(recorded.ok()).toBe(true);
-  const finding = writeFinding(journalEvent.parse(await recorded.json()));
-  const selection = findingPath(finding);
   const explanation = {
-    reason: "The source was reviewed independently.",
+    reason: "The recorded locker location goes beyond what the user said.",
     write_excerpt: "east locker",
     source_excerpt: { slot: 4, text: "moved my notebook" },
   };
+  const finding = writeFinding(journalEvent.parse(await recorded.json()));
+  const selection = findingPath(finding);
 
   // Fixture only the Finding projection. The signed-in Workbench reads the
   // immutable write and extraction from the disposable Journal.
   await page.route("**/v1/findings", (route) =>
-    route.fulfill({ json: { findings: [finding], truncated: false } }),
+    route.fulfill({
+      json: {
+        findings: [{ ...finding, summary: explanation.reason }],
+        truncated: false,
+      },
+    }),
   );
   await page.route(`**/v1/findings/${selection}`, (route) =>
     route.fulfill({ json: { finding, current: true, explanation } }),
   );
   await page.goto(baseUrl);
   await signIn(page);
-  await page
-    .getByRole("region", { name: "Findings" })
-    .getByRole("link", { name: "A memory write conflicts with a rule" })
-    .click();
+  const inbox = page.getByRole("region", { name: "Findings" });
+  const listed = inbox.getByRole("link", { name: explanation.reason });
+  const search = inbox.getByRole("searchbox", { name: "Search findings" });
+  await expect(listed).toBeVisible();
+  await search.fill("unrelated");
+  await expect(listed).toHaveCount(0);
+  await search.fill("LOCKER");
+  await listed.click();
   const summary = page.getByRole("region", { name: "Finding summary" });
   await expect(summary.getByText(explanation.reason)).toBeVisible();
   await expect(summary.locator("mark")).toHaveText([

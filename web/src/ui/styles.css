@@ -254,7 +254,7 @@
   }
 
   .finding-open {
-    @apply font-medium hover:text-accent hover:underline;
+    @apply line-clamp-2 font-medium hover:text-accent hover:underline;
   }
 
   .finding-links {

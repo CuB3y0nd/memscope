@@ -1,11 +1,12 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { readJournal } from "../../journal/client";
+import { JournalError, readJournal } from "../../journal/client";
 import { checkResult } from "../../journal/evidence/check";
 import { journalEvent } from "../../journal/evidence/event";
 import { version } from "../../journal/evidence/memory";
 import {
+  capturedRun,
   referencePath,
   type EvidenceReference,
 } from "../../journal/evidence/references";
@@ -14,6 +15,7 @@ import { captureRole, type CaptureSources } from "../../journal/settings";
 import { Loading, ReadError } from "../../ui/status";
 import { RunCheckButton } from "../../rules/run-check";
 import { eventTitle } from "../event-title";
+import { EvidenceLink } from "../links";
 import { CheckDetail } from "./check-detail";
 import { EventDetail } from "./event-detail";
 import { MemoryDetail } from "./memory-detail";
@@ -30,12 +32,10 @@ const kinds = {
 export default function Inspector({
   reference,
   registration,
-  setRunPosition,
   close,
 }: {
   reference: EvidenceReference;
   registration: CaptureSources | undefined;
-  setRunPosition: (position: string | undefined) => void;
   close: () => void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
@@ -76,10 +76,12 @@ export default function Inspector({
   });
 
   const selected = evidence.data;
-  const fixedPosition =
-    reference.kind === "run" ? reference.through : undefined;
-  const livePosition =
-    selected?.kind === "run" ? selected.value.coverage.through : undefined;
+  const invalidPosition =
+    reference.kind === "run" &&
+    reference.through !== undefined &&
+    (reference.through === null ||
+      (evidence.error instanceof JournalError &&
+        evidence.error.code === "invalid_evidence_request"));
   const source =
     selected?.kind === "check"
       ? selected.value.subject.source_id
@@ -107,45 +109,29 @@ export default function Inspector({
         </button>
       </div>
       <div className="inspector-body">
-        {fixedPosition !== undefined ? (
-          <section
-            className="detail-stack"
-            aria-label="Saved point in this run"
-          >
-            {fixedPosition === null ? (
-              <p className="notice error" role="alert">
-                This link has an invalid saved position.
-              </p>
-            ) : (
-              <p className="text-muted">Viewing this run at a saved point.</p>
-            )}
-            <button
-              type="button"
-              className="button quiet self-start"
-              onClick={() => {
-                setRunPosition(undefined);
-              }}
+        {invalidPosition && (
+          <div className="detail-stack">
+            <p className="notice error" role="alert">
+              This link has an invalid saved position.
+            </p>
+            <EvidenceLink
+              reference={capturedRun(reference.source, reference.id)}
             >
-              Return to latest
-            </button>
-          </section>
-        ) : (
-          livePosition !== undefined && (
-            <button
-              type="button"
-              className="button quiet self-start"
-              onClick={() => {
-                setRunPosition(livePosition);
-              }}
-            >
-              Pin this recording
-            </button>
-          )
+              Open current task
+            </EvidenceLink>
+          </div>
         )}
+        {reference.kind === "run" &&
+          reference.through &&
+          evidence.isSuccess && (
+            <p className="text-muted">Viewing this run at a saved point.</p>
+          )}
         {path !== undefined && evidence.isPending && (
           <Loading>Loading selected evidence…</Loading>
         )}
-        {evidence.isError && <ReadError error={evidence.error} />}
+        {evidence.isError && !invalidPosition && (
+          <ReadError error={evidence.error} />
+        )}
         {evidence.isSuccess && (
           <>
             {evidence.data.kind === "check" && (
