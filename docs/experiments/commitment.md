@@ -76,4 +76,4 @@ The [standard token rates](https://learn.chatgpt.com/docs/pricing#token-rates) i
 
 ## Decision
 
-Keep the repairability gate open. Preregister one more independent history and a positive control that checks a useful fact in the same record. Keep every failed original control visible. Require a second complete recovery before expanding the development claim. No result authorizes live changes.
+Keep the repairability gate open. The [subsequent study](verification.md) retained the failed control, tested further independent histories and measured timing and investigation costs separately. A second full recovery remains necessary. No result authorizes live changes.

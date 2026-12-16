@@ -2,6 +2,8 @@
 
 Use public benchmark inputs to exercise real memory behavior. Measure whether MemScope can detect a memory fault, find the evidence for it, and help validate a scoped repair that preserves normal behavior. Track question-answering quality separately. A well-functioning debugger can explain a fault even when the Target happens to answer correctly. [Architecture](architecture.md) · [MVP scope and minimum evaluation](roadmap.md)
 
+For the [evidence-led study](experiments/verification.md), separate known positive timing controls from prospective histories. Credit early discovery only for the same distortion independently confirmed before both scheduled and actual first use. Count retrospective misses separately. Charge for obtaining initial citations when comparing whole workflows. A replay of a modified model request measures input sensitivity only. Only a native intervention on an independent copy of the original checkpoint can qualify a repair.
+
 ## Select a memory scenario
 
 Prioritize the four fault families below when selecting cases. Before running

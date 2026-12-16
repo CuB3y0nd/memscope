@@ -4,7 +4,9 @@ An engineer should be able to open a confirmed finding, compare what the agent h
 
 ## Scope and sequence
 
-**Current decision** — Two different histories reproduced a possibility becoming a plan in an actual answer. Only the family vacation correction also preserved the normal task. Keep the repairability gate open until a second independent history passes both checks. The Workbench can display an owner-reviewed risk before an experiment and add the paired evidence later. Automatic discovery and cost savings are unproven. [Latest comparison](experiments/commitment.md) · [First negative results](experiments/semantic-fidelity.md) · [Run and publish a comparison](experiments/prospective-comparison.md)
+**Current decision** — Keep the prototype separate from release. Only the family vacation correction also preserved the normal task. A monitor confirmed this known error before use, but missed a harmful change in a separate history. Reusing existing citations reduced investigation effort. Generating them just for the investigator erased the saving.
+
+[Results and limitations](experiments/verification.md) · [Time a check or compare investigations](experiments/observe-and-investigate.md) · [Run and publish a native comparison](experiments/prospective-comparison.md)
 
 The first property is fidelity to the actual source. Ask whether the stored representation supports a consequential conclusion that its inputs did not justify. Preserve the speaker, time, trust, qualifications, and scope. A possibility turned into a commitment, a restricted permission made universal, or an attributed preference assigned to a different person can change a decision. Allow compression and reasonable inference. Keep borderline wording inconclusive. A claim can faithfully repeat an inaccurate source. Detecting an entirely omitted obligation requires separate evidence of what had to be remembered.
 
@@ -27,7 +29,7 @@ Treat the other fault families separately. Evolution requires reliable precedenc
 4. Independently recheck suspects using authorized originals, including possible counterevidence, without exposing the initial verdict or rationale. Review missed cases separately during evaluation. Model agreement alone does not prove accuracy. A confirmed distortion can appear before any harmful task. Distinguish suspected harm, reproduced risk and observed historical harm.
 5. Admit an Analyst only for an actionable unresolved risk or repair, within scope and available resources. Coalesce duplicates. Start with the specific change, cited evidence, timing, known gaps and authorized expansion references. Expand through bounded MCP reads when a decision needs more information. Retain manual inspection without automatic model use.
 
-The initial deployment uses standard-speed GPT-6 Luna at medium effort for screening and GPT-6.1 Terra at medium effort for review and investigation. Keep model choice out of the evidence contract. Separate threads, tool permissions, outbound data and metering by role. Keep inference off the Target GPU. Preserve subscription protections and explicit credit approval. A development allowance does not change deployed spending policy.
+The development study uses standard-speed GPT-6 Luna at medium effort for screening and GPT-6.1 Terra at medium effort for review and investigation. Keep model choice out of the evidence contract. Separate threads, tool permissions, outbound data and metering by role. Keep inference off the Target GPU. Preserve subscription protections and explicit credit approval. A development allowance does not change deployed spending policy.
 
 ## An intervention that can fail
 

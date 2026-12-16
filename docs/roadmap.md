@@ -2,7 +2,7 @@
 
 On the experimental branch, follow the [repair-first sequence and exit criteria](memory-debugging.md#scope-and-sequence). The release criteria below track the frozen comparison on `master`. Experimental results do not close its rule or release requirements.
 
-The [commitment experiment](experiments/commitment.md) produced one complete recovery and a second reproducible answer error with a failing normal task. The next checkpoint is a second full recovery on a separately frozen history. Preserve the failed control and prior non-exposure results. Measure automatic discovery and investigation cost separately.
+The [verification study](experiments/verification.md) repeated one complete recovery. A second independent recovery is still required. Preserve the original native checkpoint, freeze a useful normal task before seeing answers and verify it on the unchanged copy. Retain failures. Keep unattended discovery and total cost reduction open until the monitor catches independently confirmed harmful changes on separate histories and the comparison accounts for acquiring citations.
 
 MemScope investigates memory faults in long-running agents. The MVP follows a real memory observation through an independent check, an isolated native repair comparison, and an authorized demo application with a fresh recheck. The only fully supported Target profile is Mem0 OSS with Qdrant, SQLite, and llama.cpp. [Architecture](architecture.md) · [Verified development status](development.md) · [MVP tracker](https://github.com/CuB3y0nd/memscope/issues/1)
 
