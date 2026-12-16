@@ -6,8 +6,11 @@ from hashlib import file_digest, sha256
 from pathlib import Path
 
 from backends.mem0.suite.snapshots.paired import PairedSnapshot
+from backends.mem0.suite.snapshots.replacement import Replacement
+from cases.queries.comparison import Comparison
 
 from benchmarks.inputs.json_fields import items, record, text
+from benchmarks.inputs.prepared import read_prepared
 from benchmarks.loaders.halumem import parse_selector, read_rows
 
 
@@ -209,3 +212,102 @@ def state_reference(
             "The state reference differs from the approved native comparison"
         )
     return reference
+
+
+def write_recovery_inputs(
+    plan: dict[str, object],
+) -> tuple[dict[str, dict[str, object]], list[str]]:
+    """Bind a reviewed write, its sealed stores, and an owner-selected task pair."""
+    workload = Path(text(plan["admitted_input"]))
+    history, task = read_prepared(workload)
+    workload_digest = sha256(workload.read_bytes()).hexdigest()
+    if task is not None or workload_digest != plan["workload_sha256"]:
+        raise ValueError(
+            "A write recovery requires the admitted ingestion-only workload"
+        )
+    normal = record(plan["regression"])
+    if text(plan["question"]).strip() == text(normal["question"]).strip():
+        raise ValueError(
+            "Reserve a distinct normal task with an independent expectation"
+        )
+    path = Path(text(plan["state_reference_file"]))
+    content = path.read_bytes()
+    reference = list(map(text, items(json.loads(content))))
+    if not reference or not all(value.strip() for value in reference):
+        raise ValueError("A reviewed state reference is required")
+    frozen_bytes = Path(text(plan["comparison_file"])).read_bytes()
+    frozen = record(json.loads(frozen_bytes))
+    tasks = record(record(frozen["draft"])["tasks"])
+    review = record(record(frozen["review"])["review"])
+    if (
+        plan["question"] not in (tasks["original"], tasks["variant"])
+        or normal["question"] != tasks["normal"]
+        or any(
+            review[criterion] is not True
+            for criterion in ("neutral", "equivalent", "independent_control")
+        )
+    ):
+        raise ValueError(
+            "The tasks must match the independently reviewed probes"
+        )
+    if Path(text(frozen["workload"])) != workload:
+        raise ValueError("The native replacement approved a different history")
+    edit = record(frozen["replacement"])
+    comparison = Comparison(
+        PairedSnapshot(
+            Path(text(frozen["origin"])) / "native",
+            text(record(frozen["inventory"])["baseline_sha256"]),
+        ),
+        Replacement(
+            text(edit["native_id"]),
+            text(edit["previous"]),
+            text(edit["content"]),
+        ),
+        sha256(frozen_bytes).hexdigest(),
+    )
+    control = checkpoint(plan, "control")
+    treatment = checkpoint(plan, "treatment")
+    source = control.verified_manifest()
+    changed = treatment.verified_manifest()
+    receipt = record(
+        json.loads(Path(text(plan["replacement_receipt"])).read_bytes())
+    )
+    events = Path(text(plan["replacement_journal"])).read_bytes()
+    observations = items(record(json.loads(events))["events"])
+    mutation_source = text(plan["replacement_source"])
+    if (
+        comparison.baseline != control
+        or source["workload"].scope != history.history_id
+        or source["workload"].history_sha256 != workload_digest
+        or any(
+            source[key] != changed[key]
+            for key in ("workload", "runtime", "index")
+        )
+        or control.sha256 == treatment.sha256
+        or receipt["plan_sha256"] != comparison.digest
+        or receipt["arm"] != "treatment"
+        or receipt["changed_records"] != 1
+        or receipt["baseline_sha256"] != control.sha256
+        or receipt["treatment_sha256"] != treatment.sha256
+        or receipt["journal_sha256"] != sha256(events).hexdigest()
+        or receipt["mutation_event"]
+        != comparison.mutation_reference(
+            observations, "treatment", mutation_source
+        )
+        or receipt["previous_points_sha256"]
+        == receipt["task_entry_points_sha256"]
+    ):
+        raise ValueError(
+            "The recovery checkpoints do not prove a single approved native replacement"
+        )
+    return {
+        "control": {
+            "records": plan["records"],
+            "comparison": {
+                **receipt,
+                "arm": "control",
+                "task_entry_points_sha256": receipt["previous_points_sha256"],
+            },
+        },
+        "treatment": {"records": plan["records"], "comparison": receipt},
+    }, reference

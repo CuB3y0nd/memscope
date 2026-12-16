@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::{
     Arm, ArmVerification, CaptureEndGap, CaptureReportIssue, CheckEvidence, CheckPlan,
     ExperimentAdministration, ExperimentAdmission, ExperimentError, ExperimentPlan,
-    ExperimentScope, evidence, journal_scope, same_scope, verification,
+    ExperimentScope, evidence, journal_scope, mutation, same_scope, verification,
 };
 use crate::checks::{approved_reference, correlated_start, visible_rule};
 use crate::{Error, Journal};
@@ -77,9 +77,20 @@ impl ExperimentAdministration {
                 "the Finding has unresolved evidence",
             ));
         }
+        let scope = ExperimentScope::Finding {
+            journal_id,
+            finding_id: id.to_owned(),
+            revision: revision.to_owned(),
+            check_id: result.check_id.clone(),
+        };
         let slot = match subject_kind.as_str() {
             "state_observed" => &plan.control.state,
             "task_result" => &plan.control.behavior,
+            "mutation" => {
+                mutation::origin(&mut tx, &result, &plan).await?;
+                tx.commit().await?;
+                return self.admit_in_scope(plan, scope).await;
+            }
             _ => {
                 return Err(ExperimentError::Invalid(
                     "the Finding does not use a supported comparison subject",
@@ -138,16 +149,7 @@ impl ExperimentAdministration {
             ));
         }
         control.commit().await?;
-        self.admit_in_scope(
-            plan,
-            ExperimentScope::Finding {
-                journal_id,
-                finding_id: id.to_owned(),
-                revision: revision.to_owned(),
-                check_id: result.check_id,
-            },
-        )
-        .await
+        self.admit_in_scope(plan, scope).await
     }
 
     /// Seal the actual independently bound results in the original Finding Journal.
@@ -196,9 +198,6 @@ impl ExperimentAdministration {
             )
             .await?,
         };
-        control.commit().await?;
-        treatment.commit().await?;
-
         let pool = PgPoolOptions::new()
             .max_connections(1)
             .connect(origin)
@@ -212,7 +211,26 @@ impl ExperimentAdministration {
         if origin_id != *journal_id || original.check_id != *check_id {
             return Err(ExperimentError::NotFound);
         }
-        verify_origin_workload(&mut tx, &original, &kind, &report.admission.plan).await?;
+        if kind == "mutation" {
+            let (Some(before), Some(after), VerificationOutcome::Passed) =
+                (&report.control, &report.treatment, report.outcome)
+            else {
+                return Err(ExperimentError::Invalid(
+                    "a write recovery requires decisive passing control, correction, and regression checks",
+                ));
+            };
+            let write = mutation::origin(&mut tx, &original, &report.admission.plan).await?;
+            mutation::verify_comparison(
+                (&mut control, &report.admission.control, before),
+                (&mut treatment, &report.admission.treatment, after),
+                &write,
+            )
+            .await?;
+        } else {
+            verify_origin_workload(&mut tx, &original, &kind, &report.admission.plan).await?;
+        }
+        control.commit().await?;
+        treatment.commit().await?;
         sqlx::query(
             "INSERT INTO finding_experiments (experiment_id, finding_revision, report, approved_by)
              VALUES ($1, $2, $3, current_user) ON CONFLICT (experiment_id) DO NOTHING",

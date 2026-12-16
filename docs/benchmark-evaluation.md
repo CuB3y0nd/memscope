@@ -262,6 +262,17 @@ The formal-suits case is a control for a missed warning. Keep offline
 MemTraceBench judgments on their original histories. For missing information,
 require an independent retention obligation and a complete scoped snapshot.
 
+The family vacation acceptance replay used real Mem0 and the pinned
+HaluMem-Medium prefix. An independently reviewed Finding was visible on the
+Workbench before dispatching the first held question. Both original answers
+described a plan. In each paired copy, correcting just the stored statement
+to express consideration restored that qualification in the answer. The
+raise question passed in all four copies. The published comparisons use
+the same recall rank and require the same model request apart from the
+changed passage. This covers one known fault, two question phrasings and
+one normal task through the selected review workflow.
+See [recovery from a reviewed write](runner-isolation.md#verify-a-recovery-from-a-reviewed-write).
+
 1. **Early confirmation.** Measure commit, suspicion, independent confirmation,
    first authorized Workbench availability and first actual model request
    containing the affected memory. For a visible early confirmation, both

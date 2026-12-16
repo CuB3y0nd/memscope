@@ -304,3 +304,44 @@ no access to the arm Journals. Use
 `memscope experiment withdraw EXPERIMENT_ID EXPERIMENT_REVISION` to remove
 the published summary from the Workbench while retaining its stored result.
 Comparison publication conveys no approval for native application.
+
+### Verify a recovery from a reviewed write
+
+A public write Finding can also own a recovery comparison. Before any
+probe task, use the original native artifact to import an owner-verified
+record readback for the exact write. Include the original `manifest.json`
+as a verified snapshot artifact. The independent Finding check must see
+both the write and its readback at its fixed Journal position. Its
+public explanation can be seen in the Workbench before launching the
+approved probe. Observe that visible warning before dispatch when testing
+early detection. The later model request must actually include the
+reviewed memory.
+
+Use `--restored-verification` with an owner-approved recovery plan.
+The local plan names `origin_finding` with its exact `id`, `revision`,
+and public excerpt `reference_source`. Supply the origin owner connection
+as `MEMSCOPE_FINDING_DATABASE_URL`. Keep the same control and treatment
+checkpoint fields, and provide the frozen `comparison_file`, verified
+`replacement_receipt` and `replacement_journal`, plus the
+`replacement_source` in that Journal. The comparison file retains the
+original ingestion workload, approved replacement, inventory and
+independently reviewed neutral questions. Use the original history
+without altering it, and keep the separate normal task and its
+independent expectation in `regression`.
+
+Core checks that the control uses the original native baseline. Before
+publication, it verifies the exact write against both complete
+inventories and requires one changed body with the same native ID. Both
+model requests must use that record at the same recall position and
+match outside its injected text. Control must reproduce the problem,
+treatment must recover, and the normal task must satisfy its own rule
+in both copies. The Workbench shows the approved result on the
+Finding's Verification tab. The scoped native Runner also checks the
+full point readback and its single write receipt. Unsuccessful or
+unresolved runs retain their local evidence for diagnosis.
+
+For the [family vacation development case](benchmark-evaluation.md#verify-source-fidelity-on-the-mainline),
+freeze the two neutral vacation questions and the distinct raise question
+before execution. Evaluate each primary wording in a fresh pair of copies.
+This qualifies a review that was visible before a scheduled use. Automatic
+semantic dispatch and applying a repair require separate acceptance.
