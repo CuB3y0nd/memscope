@@ -1,6 +1,7 @@
 import type { FindingDetail } from "../../journal/evidence/finding";
 import { Loading, ReadError, Unknown } from "../../ui/status";
 import { useFindingObservation } from "./observation";
+import { reviewText } from "./subject";
 
 const highlight = "rounded-sm px-0.5";
 
@@ -69,7 +70,7 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
       {explanation ? (
         <>
           <p className="max-w-[75ch] wrap-anywhere whitespace-pre-line">
-            {explanation.reason}
+            {reviewText(explanation.reason).explanation}
           </p>
           {explanation.source_excerpt && (
             <blockquote className="grid gap-1 border-s-2 border-rule ps-3">

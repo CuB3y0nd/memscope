@@ -148,6 +148,11 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await listed.click();
   const summary = page.getByRole("region", { name: "Finding summary" });
   await expect(summary.getByText(rationale)).toBeVisible();
+  await expect(
+    summary
+      .getByRole("region", { name: "Why this was flagged" })
+      .getByText(headline),
+  ).toHaveCount(0);
   await expect(summary.locator("mark")).toHaveText([
     "east locker",
     "moved my notebook",

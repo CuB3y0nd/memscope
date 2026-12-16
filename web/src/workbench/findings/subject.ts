@@ -21,5 +21,11 @@ export function findingHeadline(
   subject: string,
   summary: string | null,
 ): string {
-  return summary?.trim().split(/\r?\n/, 1)[0] || findingTitle(subject);
+  return (summary && reviewText(summary).headline) || findingTitle(subject);
+}
+
+/** Split a published headline from the supporting explanation, if both exist. */
+export function reviewText(reason: string) {
+  const [headline = "", ...lines] = reason.trim().split(/\r?\n/);
+  return { headline, explanation: lines.join("\n").trim() || headline };
 }
