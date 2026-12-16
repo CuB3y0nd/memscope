@@ -146,6 +146,8 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await expect(listed).toHaveCount(0);
   await search.fill("LOCKER");
   await listed.click();
+  const title = page.getByRole("heading", { level: 1, name: headline });
+  await expect(title).toBeVisible();
   const summary = page.getByRole("region", { name: "Finding summary" });
   await expect(summary.getByText(rationale)).toBeVisible();
   await expect(
@@ -158,6 +160,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     "moved my notebook",
   ]);
   await page.getByRole("tab", { name: "Evidence" }).click();
+  await expect(title).toBeVisible();
   const evidence = page.getByRole("region", { name: "Finding evidence" });
   await expect(evidence).toContainText("The notebook is in the east locker.");
   await expect(evidence.locator("mark")).toHaveText([
