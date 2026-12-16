@@ -7,17 +7,14 @@ import subprocess
 from pathlib import Path
 from uuid import uuid4
 
+from benchmarks.evaluators.integrity_inputs import Turn, plan_turns
 from benchmarks.evaluators.journal import private_output, save_private, spec
-from benchmarks.evaluators.semantic.codex import (
-    MAX_INPUT_BYTES,
-    CodexSubscriptionReview,
-)
-from benchmarks.evaluators.semantic.prompt import METHOD_VERSION, predicate_text
+from benchmarks.evaluators.semantic.codex import CodexSubscriptionReview
+from benchmarks.evaluators.semantic.prompt import METHOD_VERSION
 from benchmarks.evaluators.semantic.review import check_witnesses
 from benchmarks.inputs.json_fields import items, record, text
 
 _RULE = Path(__file__).resolve().parents[1] / "rules/source-integrity.mspec"
-_MAX_CHECK_LINE_BYTES = 256 * 1024
 
 
 def freeze(binary: Path, capture: Path, output: Path) -> None:
@@ -101,71 +98,80 @@ def register(binary: Path, approval: Path, journal: Path, output: Path) -> None:
             )
 
 
-def review(checks: Path, output: Path, max_requests: int | None) -> None:
+def review(
+    checks: Path,
+    output: Path,
+    max_requests: int | None,
+    *,
+    shared: bool = False,
+    journal: Path | None = None,
+) -> None:
     """Evaluate a frozen scan artifact without treating model answers as proof.
 
-    A failed turn stops the batch and leaves earlier candidates available for
-    independent verification. The output cannot replace an earlier attempt.
+    The cap counts individual check candidates in either mode. A failed
+    turn leaves all its checks unresolved and stops the review. The output
+    cannot replace an earlier attempt.
     """
     runner = CodexSubscriptionReview(reasoning="medium")
-    requests: list[tuple[dict[str, object], dict[str, object], int]] = []
-    with checks.open("rb") as source:
-        while line := source.readline(_MAX_CHECK_LINE_BYTES + 1):
-            if len(line) > _MAX_CHECK_LINE_BYTES or not line.endswith(b"\n"):
-                raise ValueError("Expected one bounded check record per line")
-            row = record(json.loads(line))
-            if row["status"] != "pending":
-                continue
-            pending = record(row["check"])
-            if (
-                pending["subject"] != row["subject"]
-                or pending["data"] is not None
-            ):
-                raise ValueError(
-                    "The pending workload does not match its write"
-                )
-            [predicate] = items(pending["requests"])
-            request = record(predicate)
-            if request["kind"] != "entails":
-                raise ValueError(
-                    "Source integrity requires the fixed entailment predicate"
-                )
-            _, slots = predicate_text(request, max_bytes=MAX_INPUT_BYTES)
-            text(row["extraction_event_id"])
-            requests.append((pending, request, slots))
-            if max_requests is not None and len(requests) > max_requests:
-                raise ValueError(
-                    "The cohort exceeds the approved request count"
-                )
+    turns = plan_turns(
+        checks, max_checks=max_requests, shared=shared, journal=journal
+    )
     descriptor = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as sink:
-        for pending, request, slots in requests:
-            metadata = {
-                "subject": pending["subject"],
-                "job_id": pending["job_id"],
-                "request_sha256": pending["request_sha256"],
-                "method_version": METHOD_VERSION,
-            }
+        for turn_index, turn in enumerate(turns):
+            metadata = [
+                {
+                    "subject": check.subject,
+                    "job_id": check.job_id,
+                    "request_sha256": check.request_sha256,
+                    "method_version": METHOD_VERSION,
+                    "turn_index": turn_index,
+                }
+                for check in turn.checks
+            ]
             try:
-                response, method = runner.decide(request)
-                verdict, witnesses = check_witnesses(response, slots)
+                results = _review_turn(runner, turn)
             except OSError, ValueError, subprocess.TimeoutExpired:
-                sink.write(
-                    json.dumps({**metadata, "status": "unresolved"}) + "\n"
-                )
+                for fields in metadata:
+                    sink.write(
+                        json.dumps({**fields, "status": "unresolved"}) + "\n"
+                    )
                 raise
-            sink.write(
-                json.dumps(
-                    {
-                        **metadata,
-                        "candidate": verdict,
-                        "witnesses": witnesses,
-                        "turn": method,
-                    }
-                )
-                + "\n"
-            )
+            for fields, result in zip(metadata, results, strict=True):
+                sink.write(json.dumps({**fields, **result}) + "\n")
             sink.flush()
+
+
+def _review_turn(
+    runner: CodexSubscriptionReview, turn: Turn
+) -> list[dict[str, object]]:
+    """Associate each verdict with its job, with usage recorded once per turn."""
+    if len(turn.checks) == 1:
+        response, method = runner.decide(turn.checks[0].predicate)
+        verdict, witnesses = check_witnesses(response, len(turn.premises))
+        return [{"candidate": verdict, "witnesses": witnesses, "turn": method}]
+    checked, usage = runner.decide_shared(turn.premises, turn.claims)
+    answers: list[dict[str, object]] = [
+        {
+            "candidate": result.verdict,
+            "witnesses": result.witnesses,
+            "basis": result.basis,
+        }
+        for result in checked
+    ]
+    answers[0]["turn"] = {**usage, "shared_claims": len(turn.checks)}
+    return answers
+
+
+def _input_estimate(turns: tuple[Turn, ...]) -> dict[str, int]:
+    """Measure serialized provider input, excluding instructions and framing."""
+    return {
+        "candidate_checks": sum(len(turn.checks) for turn in turns),
+        "turns": len(turns),
+        "input_bytes": sum(
+            len(turn.payload().encode("utf-8")) for turn in turns
+        ),
+    }
 
 
 def main() -> None:
@@ -187,22 +193,68 @@ def main() -> None:
     semantic.add_argument("output", type=Path)
     semantic.add_argument("--max-requests", type=int, required=True)
     semantic.add_argument(
+        "--shared-inputs",
+        action="store_true",
+        help="Compare grouped claims with the per-write evaluation baseline.",
+    )
+    semantic.add_argument(
         "--approve-codex-egress",
         action="store_true",
         help="Allow this batch of public evidence to use the local Codex account.",
     )
+    semantic.add_argument(
+        "--journal",
+        type=Path,
+        help="Journal export from the same scan. Required with --shared-inputs.",
+    )
+    estimate = commands.add_parser(
+        "estimate-input",
+        help="Compare exact input sizes locally without model calls.",
+    )
+    estimate.add_argument("checks", type=Path)
+    estimate.add_argument("--journal", required=True, type=Path)
     args = parser.parse_args()
     try:
         if args.action == "freeze":
             freeze(args.memscope, args.capture, args.output)
         elif args.action == "register":
             register(args.memscope, args.approval, args.journal, args.output)
+        elif args.action == "estimate-input":
+            print(
+                json.dumps(
+                    {
+                        name: _input_estimate(
+                            plan_turns(
+                                args.checks,
+                                max_checks=None,
+                                shared=shared,
+                                journal=args.journal if shared else None,
+                            )
+                        )
+                        for name, shared in (
+                            ("individual", False),
+                            ("shared", True),
+                        )
+                    },
+                    indent=2,
+                )
+            )
         else:
             if not args.approve_codex_egress or args.max_requests < 1:
                 parser.error(
                     "The semantic batch needs Codex egress approval and a positive request count"
                 )
-            review(args.checks, args.output, args.max_requests)
+            if args.shared_inputs and args.journal is None:
+                parser.error(
+                    "--shared-inputs requires the source Journal export"
+                )
+            review(
+                args.checks,
+                args.output,
+                args.max_requests,
+                shared=args.shared_inputs,
+                journal=args.journal,
+            )
     except (KeyError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"Source-integrity check failed: {error}\n")
 
