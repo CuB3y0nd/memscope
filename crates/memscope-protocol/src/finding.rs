@@ -47,9 +47,19 @@ pub struct Finding {
 #[serde(deny_unknown_fields)]
 pub struct FindingInbox {
     /// Newest admitted revisions first.
-    pub findings: Vec<Finding>,
+    pub findings: Vec<FindingInboxEntry>,
     /// Additional eligible Findings exist beyond this response.
     pub truncated: bool,
+}
+
+/// A listed Finding with a compact, reviewer-approved explanation.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct FindingInboxEntry {
+    /// Exact revision to open from the inbox.
+    #[serde(flatten)]
+    pub finding: Finding,
+    /// The approved reason, when its original evidence is available.
+    pub summary: Option<String>,
 }
 
 /// Immutable evidence and current applicability at the time of this read.

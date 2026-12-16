@@ -179,6 +179,7 @@ def read_finding_controls(
     }
     approved = by_check[checks.approved["check_id"]]
     sibling = by_check[checks.sibling["check_id"]]
+    assert approved.pop("summary") is None and sibling.pop("summary") is None
     assert approved["subject"] == checks.approved["subject"]
     assert approved["through"] == checks.approved["through"]
     return approved, sibling

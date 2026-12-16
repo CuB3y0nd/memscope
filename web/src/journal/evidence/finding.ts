@@ -38,7 +38,7 @@ export type FindingDetail = z.infer<typeof findingDetail>;
 
 /** The bounded list of currently applicable public violations. */
 export const findingInbox = z.strictObject({
-  findings: z.array(finding).max(32),
+  findings: z.array(finding.extend({ summary: z.string().nullable() })).max(32),
   truncated: z.boolean(),
 });
 

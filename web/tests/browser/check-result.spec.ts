@@ -152,9 +152,9 @@ test("reads a persisted check through the authorized browser session", async ({
   await expect(
     detail.getByRole("heading", { name: "Recorded run" }),
   ).toBeVisible();
-  await expect(detail.getByLabel("Saved point in this run")).toContainText(
-    "Viewing this run at a saved point.",
-  );
+  await expect(
+    detail.getByText("Viewing this run at a saved point."),
+  ).toBeVisible();
   expect(new URL(page.url()).searchParams.get("through")).toBe(position);
   await page.goBack();
   await page.goBack();

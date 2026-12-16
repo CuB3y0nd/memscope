@@ -164,16 +164,6 @@ export function Workbench() {
           <Inspector
             reference={reference}
             registration={deployment?.capture_sources}
-            setRunPosition={(position) => {
-              void navigate({
-                search: (current) =>
-                  current.kind === "run" &&
-                  current.source === source &&
-                  current.id === id
-                    ? { ...current, through: position }
-                    : current,
-              });
-            }}
             close={() => {
               void navigate({ search: { view, finding }, replace: true }).then(
                 () => {

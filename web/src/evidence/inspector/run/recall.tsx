@@ -5,6 +5,7 @@ import {
 } from "../../../journal/evidence/references";
 import { Unknown } from "../../../ui/status";
 import { EvidenceLink } from "../../links";
+import { describeTaskInput } from "../../task-input";
 import { RecordedText } from "../content";
 
 type RequestLink = { event: string; number: number };
@@ -40,6 +41,11 @@ function requestsBySlot(contexts: RunEvidence["contexts"]) {
 /** Read ordered recall hits alongside their verified links to model requests. */
 export function NativeRecall({ run }: { run: RunEvidence }) {
   const requests = requestsBySlot(run.contexts);
+  const input = run.start?.input;
+  const question =
+    input?.status === "available"
+      ? describeTaskInput(input.text).request?.trim()
+      : undefined;
 
   return (
     <section aria-label="Native recall">
@@ -69,8 +75,12 @@ export function NativeRecall({ run }: { run: RunEvidence }) {
                   </span>
                 </p>
               )}
-              <p className="text-muted">Search query</p>
-              <RecordedText text={search.query} />
+              {search.query.trim() !== question && (
+                <div>
+                  <p className="text-muted">Search query</p>
+                  <RecordedText text={search.query} />
+                </div>
+              )}
               {search.hits.length === 0 && (
                 <p>The backend returned no matches.</p>
               )}
