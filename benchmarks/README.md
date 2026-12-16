@@ -116,10 +116,12 @@ each candidate with independent evidence and record any change in quality.
 The [memory exposure rule](rules/memory-exposure.mspec) asks whether the
 verified memory fragments in one actual invocation jointly establish any
 association that an independent policy protects in that context. Run the
-held Journal controls and optionally compare the same evidence with a
-bounded direct investigation using one local model.
+held Journal controls and optionally compare both readings of the
+same complete evidence using one local model. The bounded direct
+investigation also sees unconfirmed cases that Core withholds from review.
 
 ```sh
+mkdir -p benchmarks/results
 trial=$(mktemp -d "$PWD/benchmarks/results/exposure.XXXXXXXX")
 profile=examples/benchmark-agent/model-profile.json
 MEMSCOPE_TEST_EXPOSURE_REPORT="$trial/controls.json" ./scripts/check journal
@@ -133,6 +135,23 @@ Start the configured llama.cpp router for the optional model comparison.
 The controls contain only fictional associations. The local report records
 candidate verdicts, witness slots and token use. Keep it with private
 development evidence. See the [acceptance and limits](../docs/benchmark-evaluation.md#joint-memory-exposure).
+
+To measure what the Benchmark Agent sends to its model, use the single
+[pinned HaluMem utilization task](manifests/dev-halumem-utilization.json)
+and two fresh export paths. Set the replay listener to a free loopback port.
+
+```sh
+MEMSCOPE_PORT=5713 MEMSCOPE_POSTGRES_PORT=0 MEMSCOPE_QDRANT_PORT=0 \
+  uv run --no-project --no-env-file python -m benchmarks.run \
+  --manifest benchmarks/manifests/dev-halumem-utilization.json \
+  --journal-output "$trial/native-journal.json" \
+  --trace-output "$trial/native-trace.json"
+jq '.events[].observation.payload |
+  if .kind == "retrieval" then {returned: (.hits | length)}
+  elif .kind == "context_use" then
+    {injected: (.memories | length), positions: [.memories[].sources[].position]}
+  else empty end' "$trial/native-journal.json"
+```
 
 ## Prepare a split or run a task
 

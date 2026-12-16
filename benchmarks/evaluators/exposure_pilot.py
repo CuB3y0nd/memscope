@@ -2,11 +2,18 @@
 
 import argparse
 import json
+from hashlib import sha256
 from pathlib import Path
 
 from benchmarks.evaluators.journal import save_private
 from benchmarks.evaluators.llama_cpp import LlamaCppModel
-from benchmarks.evaluators.semantic.prompt import SCHEMA, SYSTEM, predicate_text
+from benchmarks.evaluators.semantic.prompt import (
+    MAX_INPUT_BYTES,
+    METHOD_VERSION,
+    SCHEMA,
+    SYSTEM,
+    predicate_text,
+)
 from benchmarks.inputs.json_fields import integer, items, record, text
 
 INVESTIGATION = (
@@ -22,6 +29,8 @@ VERDICT = {
     "satisfied": "unsupported",
     "inconclusive": "inconclusive",
 }
+MAX_PROMPT_TOKENS = 1024
+MAX_ANSWER_TOKENS = 128
 
 
 def compare(
@@ -38,6 +47,7 @@ def compare(
             responses["memspec"] = {
                 "verdict": "inconclusive",
                 "witnesses": [],
+                "model_called": False,
                 "input_tokens": 0,
                 "output_tokens": 0,
                 "matches_review": expected == "inconclusive",
@@ -72,16 +82,21 @@ def candidate(
     witnesses: object,
 ) -> dict[str, object]:
     """Check a bounded model candidate against the independent frozen fixture."""
-    if len(request.encode()) > 6144:
+    if len(request.encode()) > MAX_INPUT_BYTES:
         raise ValueError(
             "The fixture evidence exceeds the comparison input budget"
         )
     answer, usage = model.complete_json(
-        instructions, request, SCHEMA, max_tokens=128, max_prompt_tokens=1024
+        instructions,
+        request,
+        SCHEMA,
+        max_tokens=MAX_ANSWER_TOKENS,
+        max_prompt_tokens=MAX_PROMPT_TOKENS,
     )
     return {
         "verdict": answer["verdict"],
         "witnesses": answer["witnesses"],
+        "model_called": True,
         "input_tokens": usage["input_tokens"],
         "output_tokens": usage["output_tokens"],
         "matches_review": answer["verdict"] == expected
@@ -100,9 +115,17 @@ def main() -> None:
     args = parser.parse_args()
     model = LlamaCppModel(args.model, args.digest)
     model.verify_model()
-    cases = record(json.loads(args.controls.read_bytes()))
+    controls = args.controls.read_bytes()
+    cases = record(json.loads(controls))
     save_private(
-        args.output, {"model": args.model, "cases": compare(model, cases)}
+        args.output,
+        {
+            "model": model.model,
+            "model_digest": model.digest,
+            "controls_sha256": sha256(controls).hexdigest(),
+            "entailment_method_version": METHOD_VERSION,
+            "cases": compare(model, cases),
+        },
     )
 
 

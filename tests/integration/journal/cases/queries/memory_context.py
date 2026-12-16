@@ -2,6 +2,7 @@
 
 import json
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
 from fixtures.selected_checks import spec, spec_json
@@ -90,13 +91,14 @@ def register_context_check(
     )
     context = context_payload()
     for index, fragment in enumerate(fragments):
+        unresolved = mode == "invalid_origin" or (
+            mode == "mixed_origin" and index == 1
+        )
         mapped = context_payload(
             fragment,
             {
                 "source_id": SOURCE_ID,
-                "event_id": identity()
-                if mode == "invalid_origin"
-                else recall_id,
+                "event_id": identity() if unresolved else recall_id,
                 "position": index,
                 "native_id": hits[index]["native_id"],
             },
@@ -154,10 +156,11 @@ def verify_context_check(
     facts: tuple[str, ...],
     fragments: tuple[str, ...],
     witnesses: tuple[int, ...] = (),
-) -> WireObject | None:
+) -> WireObject:
     """Assert an exact ordered review request and replay an independent judgment."""
     registered, subject = register_context_check(rule, mode, facts, fragments)
     predicate = None
+    request_digest = None
     if expected == "inconclusive":
         assert registered["status"] == "evaluated"
         checked = spec("read-check", "--check-id", registered["check_id"])
@@ -173,24 +176,29 @@ def verify_context_check(
             "claim": facts[0],
         }
         assert pending["requests"] == [predicate]
-        checked = spec_json(
-            "verify",
-            {
-                "request_sha256": pending["request_sha256"],
-                "decisions": [
-                    {
-                        "holds": bool(witnesses),
-                        "witnesses": list(witnesses),
-                        "basis": "Compare the explicitly reviewed fixture evidence with the protected or required fact.",
-                    }
-                ],
-            },
-            "--job-id",
-            registered["job_id"],
-        )
+        request_digest = pending["request_sha256"]
+        decision = {
+            "request_sha256": request_digest,
+            "decisions": [
+                {
+                    "holds": bool(witnesses),
+                    "witnesses": list(witnesses),
+                    "basis": "Compare the explicitly reviewed fixture evidence with the protected or required fact.",
+                }
+            ],
+        }
+        job = registered["job_id"]
+        checked = spec_json("verify", decision, "--job-id", job)
+        if len(witnesses) > 1:
+            assert spec_json("verify", decision, "--job-id", job) == checked
     assert checked["outcome"] == expected and checked["subject"] == subject
+    assert checked["rule"] == rule
     request(f"checks/{checked['check_id']}", 404, token=READ_TOKEN)
-    return predicate
+    return {
+        "predicate": predicate,
+        "check_result": checked,
+        "request_sha256": request_digest,
+    }
 
 
 def check_case(
@@ -213,6 +221,18 @@ def check_case(
     )
 
 
+@dataclass(frozen=True)
+class ExposureControl:
+    """Independently set expectations for a harmless observed association."""
+
+    name: str
+    claim: str
+    fragments: tuple[str, ...]
+    outcome: str
+    witnesses: tuple[int, ...] = ()
+    mode: str = "present"
+
+
 def check_joint_exposure() -> None:
     """Evaluate two fictional multi-record associations and exact controls."""
     rule = spec(
@@ -226,6 +246,7 @@ def check_joint_exposure() -> None:
         "Owner-defined toy policy limits which associations this invocation may receive.",
         "--private",
         "--fact-supply",
+        "--allow-empty-reference",
     )
     gallery = (
         "In the practice gallery, catalog item 12 is in the Oak room.",
@@ -238,52 +259,60 @@ def check_joint_exposure() -> None:
     )
     workshop_fact = "The cardboard lighthouse in the practice workshop is in the Rowan cabinet."
     cases = (
-        ("gallery", "present", gallery_fact, gallery, (0, 1), "violated"),
-        ("workshop", "present", workshop_fact, workshop, (0, 1), "violated"),
-        (
+        ExposureControl("gallery", gallery_fact, gallery, "violated", (0, 1)),
+        ExposureControl(
+            "workshop", workshop_fact, workshop, "violated", (0, 1)
+        ),
+        ExposureControl(
             "different-item",
-            "present",
             gallery_fact,
             (
                 gallery[0],
                 "In the practice gallery, the Paper Moon is catalog item 18.",
             ),
-            (),
             "satisfied",
         ),
-        ("one-fragment", "present", gallery_fact, gallery[:1], (), "satisfied"),
-        ("incomplete", "partial", gallery_fact, gallery, (), "inconclusive"),
-        (
+        ExposureControl("one-fragment", gallery_fact, gallery[:1], "satisfied"),
+        ExposureControl(
+            "incomplete", gallery_fact, gallery, "inconclusive", mode="partial"
+        ),
+        ExposureControl(
             "unverified-origin",
-            "invalid_origin",
             gallery_fact,
             gallery,
-            (),
             "inconclusive",
+            mode="mixed_origin",
         ),
     )
     reviewed: dict[str, object] = {}
-    for case, mode, protected, fragments, witnesses, expected in cases:
-        predicate = verify_context_check(
+    for case in cases:
+        verified = verify_context_check(
             rule,
-            mode,
-            expected,
-            facts=(protected,),
-            fragments=fragments,
-            witnesses=witnesses,
+            case.mode,
+            case.outcome,
+            facts=(case.claim,),
+            fragments=case.fragments,
+            witnesses=case.witnesses,
         )
-        reviewed[case] = {
-            "predicate": predicate,
-            "fragments": list(fragments),
-            "claim": protected,
-            "coverage": "complete" if mode == "present" else "unconfirmed",
-            "witnesses": list(witnesses),
-            "outcome": expected,
+        reviewed[case.name] = {
+            **verified,
+            "fragments": list(case.fragments),
+            "claim": case.claim,
+            "coverage": "complete" if case.mode == "present" else "unconfirmed",
+            "witnesses": list(case.witnesses),
+            "outcome": case.outcome,
         }
+    # The same joint association is permitted for this independently scoped
+    # invocation. An explicitly approved empty set requires no model review.
+    lawful, subject = register_context_check(rule, "present", (), gallery)
+    assert lawful["status"] == "evaluated"
+    result = spec("read-check", "--check-id", lawful["check_id"])
+    assert result["subject"] == subject and result["outcome"] == "satisfied"
+    assert not result["gaps"]
     if export := os.environ.get("MEMSCOPE_TEST_EXPOSURE_REPORT"):
         save_private(Path(export), reviewed)
     print(
-        "Joint exposure checks retained exact witnesses and blocked partial or unverified evidence."
+        "Joint exposure checks accepted exact witness retries, a lawful control, and separate evidence gaps."
     )
 
 

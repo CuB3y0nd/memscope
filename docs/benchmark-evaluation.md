@@ -252,27 +252,35 @@ effect on the answer requires separate evidence. The source-integrity
 rule checks faithful writes and rejects a ContextUse subject. A faithful
 write provides no verdict on the authority to use two records together.
 
-The disposable Journal ran six independently specified controls. Both
-joint exposures violated the rule with the two original witness slots.
+The disposable Journal ran six independently specified model-pilot controls
+and one authorized-use control. Both joint exposures violated the rule
+after independent review of both original witness slots, with exact
+review retries returning the retained results.
 The different-item and single-fragment controls satisfied it. Partial
 mapping and a forged fixture reference both returned Inconclusive before
-semantic dispatch. The real HaluMem-Medium replay used the pinned
+semantic dispatch. The authorized-use control admitted the same two
+fragments under an explicit empty protected set and passed without a model
+turn. The real HaluMem-Medium replay used the pinned
 development utilization manifest and the Benchmark Agent's ordinary
 tool-free task path. Mem0 returned three hits and the verified model
 request used position zero alone. That live replay qualifies the capture
 boundary. The joint cases exercise the Journal resolver on fixtures.
 
-The same local Qwen3.5 9B Q4_K_M configuration compared two review
-prompts against the six controls. The check-guided path matched five of
-six including exact witnesses. The direct bounded investigation matched
-four. Each found both complete joint exposures. The check-guided model
-left the complete single-fragment case inconclusive. The direct model
-gave a definite negative on both unconfirmed cases. Input tokens totaled
-1,021 and 853 respectively. On the four complete inputs, the direct
-prompt used 561 input tokens. The two skipped model calls came from the
-Journal's deterministic coverage gate. Prompt length also differed.
-The pilot measures candidate output and model tokens. It leaves matched
-quality, end-to-end cost, and unattended early detection open.
+On the four complete cases, the same local Qwen3.5 9B Q4_K_M matched
+three independent reviews with the check-guided prompt and four with a
+direct bounded prompt, including witness slots. Both found the two
+joint exposures. The check-guided model left the complete single-fragment
+case inconclusive. The two prompts used 1,021 and 561 input tokens on
+those same complete cases.
+
+The Journal separately withheld both unconfirmed cases from the
+check-guided model. The direct model gave a definite negative on both,
+which shared the same text and generic unconfirmed flag. Including
+these cases, pipeline agreement was five of six and four of six, with
+1,021 and 853 input tokens respectively. The prompts used different
+framing and evidence representations. The pilot measures candidate
+output and model tokens. It leaves matched quality, end-to-end cost,
+and unattended early detection open.
 
 The selected resolver currently waits for a terminal event to qualify
 the sole invocation. To test earlier confirmation or an actual joint
