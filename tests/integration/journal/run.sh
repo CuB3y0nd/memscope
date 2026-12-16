@@ -38,6 +38,7 @@ case "${1-}" in
     *) usage ;;
 esac
 scratch=$(mktemp -d)
+review_fixture="$scratch/browser-review.json"
 project="memscope-check-$(openssl rand -hex 6)"
 export MEMSCOPE_POSTGRES_PASSWORD_FILE="$scratch/postgres-password"
 export MEMSCOPE_POSTGRES_PORT=0
@@ -64,7 +65,7 @@ cleanup() {
     stop_server
     "${compose[@]}" down --volumes
     rm -f -- "$MEMSCOPE_POSTGRES_PASSWORD_FILE" "$scratch/server.log" \
-        "$scratch/memscope-capture.json" \
+        "$scratch/memscope-capture.json" "$review_fixture" \
         "$scratch/memscope-native-write.json" "$scratch/recreated-registration.json" \
         "$scratch/check-id" "$scratch/run-check-event" "$scratch/compose.log" "$scratch/config.json" \
         "$scratch/analyst-host-canary" "$scratch/analyst-journal.sock" \
@@ -318,10 +319,11 @@ run_smoke queries.business_time
 DATABASE_URL="$database_base/memscope" run_smoke ingest.snapshots
 run_smoke queries.mcp
 run_smoke queries.browser_session
+DATABASE_URL="$database_base/memscope" MEMSCOPE_TEST_REVIEW="$review_fixture" run_smoke queries.reviews
 run_smoke queries.non_interference
 if [[ "${1:-}" == --browser ]]; then
     PYTHONPATH="$repository/python/sdk/src" run_smoke queries.setup connect
-    pnpm --dir web test:e2e
+    DATABASE_URL="$database_base/memscope" MEMSCOPE_TEST_REVIEW="$review_fixture" pnpm --dir web test:e2e
 fi
 run_smoke queries.run_coverage
 PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.content

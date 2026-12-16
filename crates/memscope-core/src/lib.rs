@@ -2,6 +2,7 @@
 
 pub mod analyst;
 pub mod experiments;
+pub mod reviews;
 
 mod checks;
 mod evidence;

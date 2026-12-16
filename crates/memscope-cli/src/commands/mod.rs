@@ -2,6 +2,7 @@
 
 mod experiment;
 mod input;
+mod review;
 mod snapshot;
 mod spec;
 mod write_registration;
@@ -43,6 +44,12 @@ enum Command {
     Experiment {
         #[command(subcommand)]
         action: experiment::Action,
+    },
+    /// Publish or withdraw a verified memory review in the owning Journal.
+    #[command(arg_required_else_help = true)]
+    Review {
+        #[command(subcommand)]
+        action: review::Action,
     },
     /// Work with verified native snapshots.
     #[command(arg_required_else_help = true)]
@@ -134,6 +141,7 @@ enum SnapshotAction {
 pub(super) fn run() -> Result<(), Box<dyn Error>> {
     match Cli::parse().command {
         Command::Experiment { action } => action.run(),
+        Command::Review { action } => action.run(),
         Command::Serve {
             listen,
             web_dir,

@@ -7,6 +7,7 @@ mod experiment;
 mod finding;
 mod inspection;
 mod observation;
+pub mod review;
 mod sdk;
 mod specification;
 

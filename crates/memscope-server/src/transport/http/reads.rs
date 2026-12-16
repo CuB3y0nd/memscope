@@ -8,6 +8,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use memscope_core::{ContentChunk, Error, EventPage, Journal, JournalEvent};
 use memscope_core::{MemoryUsePage, ObservedHead, ObservedVersion, RunEvidence};
+use memscope_protocol::review::{ReviewDetail, ReviewInbox};
 use memscope_protocol::{CaptureCoverage, CaptureCoverageQuery, CheckResult};
 use memscope_protocol::{ContentField, JournalPosition, MemorySearch, MemorySearchResults};
 use memscope_protocol::{FindingDetail, FindingExperiments, FindingInbox};
@@ -20,6 +21,8 @@ use super::{ApiError, bearer};
 pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
     Router::new()
         .route("/settings", get(settings))
+        .route("/memory-reviews", get(memory_reviews))
+        .route("/memory-reviews/{id}", get(memory_review))
         .route("/checks/{check_id}", get(check_result))
         .route("/findings", get(findings))
         .route("/findings/{id}/{revision}", get(finding))
@@ -67,6 +70,23 @@ async fn settings(
         "analyst": "unavailable",
         "apply": "unavailable",
     })))
+}
+
+/// Read only the owner's published summaries through the current session.
+async fn memory_reviews(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+) -> Result<Json<ReviewInbox>, ApiError> {
+    Ok(Json(journal.memory_reviews(bearer(&headers)).await?))
+}
+
+/// Resolve one publication without opening either private experiment arm.
+async fn memory_review(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<ReviewDetail>, ApiError> {
+    Ok(Json(journal.memory_review(bearer(&headers), &id).await?))
 }
 
 /// List public violations through the same current authority as CheckResult.
