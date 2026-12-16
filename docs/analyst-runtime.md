@@ -2,6 +2,14 @@
 
 This development preflight verifies the offline App Server and exact Finding, Check, and Run reads. The [Analyst architecture](architecture.md#analyst-integration) defines the product tool contract and privileges.
 
+The preflight opens the exact admitted Finding first and resolves its Check.
+It verifies that the rule, subject and Journal cutoff agree, then prepares a
+compact investigation handoff with the goal, immutable references and current
+applicability. The handoff contains no captured bodies. A follow-up read
+still needs its own authorization under the existing grant. The preflight
+compares the encoded handoff with the full Finding and Check responses and
+exercises denials for unrelated and held records.
+
 Run the preflight from a Linux host with a local Docker Engine, the Compose plugin, and the repository's pinned Rust and uv tooling. The Engine must be local and use cgroup v2 so the preflight can verify effective resource limits and mount its Unix socket. On Ubuntu, install Docker Engine and Compose using the official instructions. The container supplies Codex App Server and its bundled `bwrap`. The build downloads the official standalone package for the image architecture and validates its SHA-256 checksum. [Install Docker on Ubuntu](https://docs.docker.com/engine/install/ubuntu/) · [Codex 0.174.0 release](https://github.com/openai/codex/releases/tag/rust-v0.174.0) · [Development tools](../CONTRIBUTING.md)
 
 ```sh

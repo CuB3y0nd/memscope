@@ -277,6 +277,20 @@ def verify_app_server(
         evidence = json.loads(process.stdout)
         assert evidence["check"] == {"kind": "check", "result": check}
         assert evidence["finding"] == expected_finding
+        intake = evidence["intake"]
+        assert intake == {
+            "goal": "Inspect the recorded subject and report a falsifiable hypothesis and its evidence gaps.",
+            "finding": finding_refs[0],
+            "check_id": check["check_id"],
+            "rule": check["rule"],
+            "subject": check["subject"],
+            "through": through,
+            "current": True,
+        }
+        full_reads = {key: evidence[key] for key in ("finding", "check")}
+        assert len(json.dumps(intake).encode()) < len(
+            json.dumps(full_reads).encode()
+        )
         read = evidence["run"]
         assert read == expected
         for source, source_id, status, reports in zip(
@@ -504,6 +518,7 @@ def main() -> None:
     print(
         "The offline App Server exposed no account and rejected the quota read. "
         "App Server read the approved task, check, and Finding revision. "
+        "The investigation intake used only the goal, exact references, and current applicability. "
         "Unpinned reads, implicit subject access, and the existing sibling task, check, and Finding were denied. "
         "A held violation returned the same result as a missing check in HTTP, MCP and the App Server, including inside an exact relay grant."
     )
