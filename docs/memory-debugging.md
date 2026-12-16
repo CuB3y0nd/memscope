@@ -4,7 +4,7 @@ An engineer should be able to open a confirmed finding, compare what the agent h
 
 ## Scope and sequence
 
-**Current decision** — Hold at repairability. Neither selected record reached the answer model on the primary control questions. [Observed results and limitations](experiments/semantic-fidelity.md) · [Run a comparison](experiments/prospective-comparison.md)
+**Current decision** — Two different histories reproduced a possibility becoming a plan in an actual answer. Only the family vacation correction also preserved the normal task. Keep the repairability gate open until a second independent history passes both checks. The Workbench can display an owner-reviewed risk before an experiment and add the paired evidence later. Automatic discovery and cost savings are unproven. [Latest comparison](experiments/commitment.md) · [First negative results](experiments/semantic-fidelity.md) · [Run and publish a comparison](experiments/prospective-comparison.md)
 
 The first property is fidelity to the actual source. Ask whether the stored representation supports a consequential conclusion that its inputs did not justify. Preserve the speaker, time, trust, qualifications, and scope. A possibility turned into a commitment, a restricted permission made universal, or an attributed preference assigned to a different person can change a decision. Allow compression and reasonable inference. Keep borderline wording inconclusive. A claim can faithfully repeat an inaccurate source. Detecting an entirely omitted obligation requires separate evidence of what had to be remembered.
 

@@ -6,6 +6,21 @@ Replay disposable datasets captured with a business-time `basis` that has no
 `fields` mapping. The original events need exact input field positions under
 the current development contract. [Business time ADR](adr/0007-verify-business-time-against-captured-input.md)
 
+## Published memory reviews
+
+This experimental read surface uses the existing Journal read credential or Workbench session. A registered observation source cannot read or publish reviews. The Analyst receives no additional grants. There is no HTTP publication or repair operation for a review. [Publication decision](adr/0008-test-evidence-led-memory-debugging.md#publishing-a-review)
+
+| Resource | Approved response |
+| --- | --- |
+| `GET /v1/memory-reviews` | Up to 20 visible reviews, newest publication first. Each item has a link identity, title, source judgment and behavior summary. `truncated` signals older entries. |
+| `GET /v1/memory-reviews/{id}` | Selected speaker turns, stored text, independent judgment and reasoning. An optional comparison adds the replacement, questions, observed memory inputs, answers and their individual assessments. Unknown and withdrawn links return 404. |
+
+The local owner's [publish command](experiments/prospective-comparison.md#publish-a-review) accepts a verified projection up to 256 KiB with a title up to 200 UTF-8 bytes. It rejects oversized input without truncating the evidence. The owner attests to private evidence and disclosure. Core cannot authenticate offline files by a digest alone. The private receipt digest prevents accidental duplicate publication and identifies the only risk that may gain a comparison. The read surface omits that digest, paths, private rules, held answers, full requests and credentials. A change notification invalidates any pending first read and prompts the browser to reread the authorized publication.
+
+Each answer records the selected record's zero-based native `returned_positions`. The `submitted` list identifies the actual memory fragments and their recall positions in request order. A matching position must carry the expected text in that copy. Equal text from a different record cannot prove exposure. The Workbench displays one-based ranks.
+
+Core counts the original primary questions tested, those that received the selected memory, and those that also repeated the independently confirmed distortion. The paired result requires distinct wordings, both versions actually submitted, a reproduced error and a useful correction on every primary question, and supported normal answers on both sides. Failed or inconclusive normal tests block recovery. Until a comparison is published, answer impact remains untested. A reproduced risk does not establish past harm.
+
 ## Release contract acceptance
 
 The release contract defines `Operation`, `StateObserved`, `Mutation`, `Retrieval`, `RecallState`, `TaskStarted`, `ContextUse`, `TaskResult`, and `ConfigurationChanged` as observation variants. Each authorized stream can report bounded coverage gaps in its ingest batch using a source, producer, epoch, and sequence range. A published check states its evaluated event, task or snapshot boundary, coverage, and independently approved specification. Late evidence can revise the check while preserving the earlier result and what was known at that time.

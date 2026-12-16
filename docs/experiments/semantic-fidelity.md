@@ -57,8 +57,8 @@ The requested model was GPT-6.1 Terra. Identical review inputs shared a retained
 
 Two startup attempts failed before receiving a task. The router rejected a repeated model load. The launcher now checks residency. A later early exit produced no checkpoint and the initial launcher discarded the diagnostic. Its cause remains unknown. Startup diagnostics are now retained for the owner. Fresh attempts completed under the same frozen plan.
 
-## Decision
+## Decision at the end of this trial
 
 Hold the next stage. Before spending more on semantic diagnosis, define when a prospective task actually exercises the suspected record. Prefer an existing authorized task that already received it. If only generated tasks are available, preregister how to handle non-exposure, review specificity without leading the user and keep the entire denominator. Verify a working normal control. A forced insertion would test a different mechanism. Keep these histories and results fixed.
 
-[Reproduce the comparison](prospective-comparison.md) · [Evidence and attribution policy](../benchmark-evaluation.md)
+The [separate follow-up](commitment.md) retained both outcomes and tested ordinary summary questions about tentative commitments. [Reproduce the comparison](prospective-comparison.md) · [Evidence and attribution policy](../benchmark-evaluation.md)

@@ -1,6 +1,8 @@
 # Development status and acceptance
 
-The [experimental native comparison](experiments/semantic-fidelity.md) verified isolated edits and traceable negative results. Neither candidate demonstrated behavioral recovery. The prototype remains separate from the release status below.
+In the [follow-up experiment](experiments/commitment.md), the Benchmark Agent repeated an unsupported commitment in two histories. One isolated replacement also preserved the normal task. The other normal task failed both before and after the edit. The [earlier negative comparisons](experiments/semantic-fidelity.md) remain in the record. The prototype remains separate from the release status below.
+
+Open **Overview → Memory reviews** to inspect explicitly released excerpts, both wordings, model inputs, answers and normal checks. A local owner can [publish or withdraw a review](experiments/prospective-comparison.md#publish-a-review). PostgreSQL and Chromium exercised in-place updates and withdrawal. The results do not establish unattended detection, historical customer harm, cost savings or permission to apply a change.
 
 This page records what the development preview has verified and what remains for release. A local replay can create real Mem0 observations in PostgreSQL and show them in the preview browser UI. Each result applies to its recorded workload and configuration. [Architecture](architecture.md) · [Preview Journal API](journal-contract.md) · [Release criteria](roadmap.md#release-criteria) · [Benchmark evaluation](benchmark-evaluation.md)
 

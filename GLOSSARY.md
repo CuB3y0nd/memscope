@@ -254,6 +254,10 @@ A revisioned investigation record that groups related **Diagnostic Claims** abou
 
 ## Experiments and repairs
 
+**Memory Review**
+
+An owner-approved publication of an independently reviewed memory and selected source passages. It can include isolated **Behavioral Probes**, actual model inputs, answers and normal tasks. It gives Workbench readers no access to private evaluation materials or authority to apply a correction.
+
 **Baseline Artifact**
 
 An approved immutable copy of the complete native state and dependencies, with the identity and qualified startup conditions of the existing application.
