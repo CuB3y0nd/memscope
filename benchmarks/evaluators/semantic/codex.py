@@ -9,6 +9,13 @@ from tempfile import TemporaryDirectory
 from typing import Literal
 
 from benchmarks.evaluators.semantic.prompt import SCHEMA, SYSTEM, predicate_text
+from benchmarks.evaluators.semantic.shared_entailment import (
+    INSTRUCTIONS,
+    RESPONSE_SCHEMA,
+    Candidate,
+    candidates,
+    encode,
+)
 from benchmarks.evaluators.semantic.terra import MODEL
 from benchmarks.inputs.json_fields import integer, items, record, text
 
@@ -49,6 +56,38 @@ class CodexSubscriptionReview:
     def decide(self, predicate: object) -> tuple[object, dict[str, object]]:
         """Send only the predicate, check the output boundary and retain usage."""
         evidence, _ = predicate_text(predicate, max_bytes=MAX_INPUT_BYTES)
+        response, usage = self._turn(
+            evidence,
+            SYSTEM
+            + " Include a one- or two-sentence basis. For the least-supported "
+            "assertion, identify the subject it attaches to in the written "
+            "claim and the subject it attaches to in the source. A condition "
+            "about a different person or entity cannot support that written "
+            "assertion. Check the full claim, then use the supplied output schema.",
+            _SCHEMA,
+        )
+        basis = text(response.pop("basis"))
+        if not basis.strip() or len(basis.encode()) > 2048:
+            raise ValueError("Codex did not supply a bounded basis")
+        return response, {**usage, "basis": basis}
+
+    def decide_shared(
+        self, premises: tuple[str, ...], claims: tuple[str, ...]
+    ) -> tuple[tuple[Candidate, ...], dict[str, object]]:
+        """Evaluate a bounded set of claims with an exact shared extraction input."""
+        response, usage = self._turn(
+            encode(premises, claims), INSTRUCTIONS, RESPONSE_SCHEMA
+        )
+        return candidates(
+            response, slots=len(premises), count=len(claims)
+        ), usage
+
+    def _turn(
+        self, evidence: str, instructions_text: str, output_schema: object
+    ) -> tuple[dict[str, object], dict[str, object]]:
+        """Run the existing isolated provider turn on bounded evidence."""
+        if len(evidence.encode("utf-8")) > MAX_INPUT_BYTES:
+            raise ValueError("The evaluation input exceeds its byte limit")
         environment = {
             key: os.environ[key]
             for key in _PROVIDER_ENVIRONMENT
@@ -57,15 +96,10 @@ class CodexSubscriptionReview:
         with TemporaryDirectory(prefix="memscope-semantic-") as directory:
             work = Path(directory)
             schema = work / "decision.json"
-            schema.write_text(json.dumps(_SCHEMA), encoding="utf-8")
+            schema.write_text(json.dumps(output_schema), encoding="utf-8")
             instructions = work / "instructions.txt"
             instructions.write_text(
-                SYSTEM
-                + " Include a one- or two-sentence basis. For the least-supported "
-                "assertion, identify the subject it attaches to in the written "
-                "claim and the subject it attaches to in the source. A condition "
-                "about a different person or entity cannot support that written "
-                "assertion. Check the full claim, then use the supplied output schema.",
+                instructions_text,
                 encoding="utf-8",
             )
             events = work / "events.jsonl"
@@ -128,7 +162,7 @@ class CodexSubscriptionReview:
         return answer, {**usage, "reasoning": self.reasoning}
 
 
-def _decision(events: bytes) -> tuple[object, dict[str, object]]:
+def _decision(events: bytes) -> tuple[dict[str, object], dict[str, object]]:
     """Accept one completed agent response from a turn with no tool calls."""
     message = None
     usage = None
@@ -153,15 +187,10 @@ def _decision(events: bytes) -> tuple[object, dict[str, object]]:
             usage = record(event["usage"])
     if message is None or usage is None:
         raise ValueError("Codex response or token accounting is unavailable")
-    decision = record(message)
-    basis = text(decision.pop("basis"))
-    if not basis.strip() or len(basis.encode()) > 2048:
-        raise ValueError("Codex did not supply a bounded basis")
-    return decision, {
+    return record(message), {
         "method": "codex_subscription",
         "requested_model": MODEL,
         "input_tokens": integer(usage["input_tokens"]),
         "cached_input_tokens": integer(usage["cached_input_tokens"]),
         "output_tokens": integer(usage["output_tokens"]),
-        "basis": basis,
     }

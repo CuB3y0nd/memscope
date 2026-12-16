@@ -89,6 +89,25 @@ provider usage and stay in the ignored results directory.
 Use `python -m benchmarks.evaluators.integrity_report PLAN REPLAY_DIRECTORY` to
 read the aggregate coverage and check counts during or after the scan.
 
+Compare input size on the same recorded writes before requesting a model turn.
+Use the checks and Journal export from the same run.
+
+```sh
+recorded="$trial/replay/batch-001/history-001"
+uv run --no-project --no-env-file python -m benchmarks.evaluators.source_integrity \
+  estimate-input "$recorded/checks.jsonl" --journal "$recorded/journal.json"
+```
+
+The estimate compares complete serialized inputs in bytes. Shared inputs
+must belong to the same source, extraction and approved rule revision,
+with the same ordered text slots. Each turn carries at most six claims.
+The local result excludes model instructions, provider framing, caching
+and output. For an explicitly authorized development comparison, add
+`--shared-inputs --journal JOURNAL` to the existing `review` command.
+`--max-requests` still caps individual checks. Each candidate retains its
+own job and request digest. A shared turn reports usage once. Compare
+each candidate with independent evidence and record any change in quality.
+
 ## Prepare a split or run a task
 
 From the repository root, prepare the pinned case in a new output directory. This step checks the source file and exports the input without running the model.
