@@ -9,6 +9,7 @@ from typing import BinaryIO
 
 from benchmarks.evaluators.finding_summary import summarize
 from benchmarks.evaluators.journal import private_output, spec
+from benchmarks.evaluators.llama_cpp import LlamaCppModel
 from benchmarks.inputs.json_fields import items, record, text
 
 _MAX_REVIEW_BYTES = 8 * 1024
@@ -30,15 +31,16 @@ def persist_review(
     reviewer: BinaryIO,
     *,
     approve_summary_egress: bool = False,
+    local_model: LlamaCppModel | None = None,
 ) -> None:
     """Store one independent review and read it back before Journal teardown.
 
     The reviewer supplies the exact pending request digest and explicit
     decisions. Core rechecks the frozen evidence and current authorization.
     Both the submitted decision and the stored result stay in private evidence.
-    With explicit egress approval, only the public reason is sent for a
-    headline. If generation fails, the pending review can still be submitted
-    through the original offline entry point.
+    A selected local model or explicit egress approval generates a headline
+    from the public reason. If generation fails, the pending review can still
+    be submitted through the original offline entry point.
     """
     if registration["status"] != "pending":
         raise ValueError("The replay has no pending semantic check to review")
@@ -67,7 +69,7 @@ def persist_review(
     # response even if the separate read-back cannot complete.
     with private_output(output) as receipt:
         report: dict[str, object] = {}
-        if approve_summary_egress:
+        if approve_summary_egress or local_model is not None:
             publication = verification.get("publication")
             if publication is None or not any(
                 record(decision)["holds"] is False for decision in decisions
@@ -77,7 +79,7 @@ def persist_review(
                 )
             approved = record(publication)
             reason = text(approved["reason"])
-            headline, usage = summarize(reason)
+            headline, usage = summarize(reason, local=local_model)
             verification["publication"] = {
                 **approved,
                 "reason": f"{headline}\n{reason}",
@@ -107,13 +109,26 @@ def main() -> None:
     )
     parser.add_argument("--job-id", required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument(
+    provider = parser.add_mutually_exclusive_group(required=True)
+    provider.add_argument(
         "--approve-summary-egress",
         action="store_true",
-        required=True,
         help="Share only publication.reason with Codex for one headline",
     )
+    provider.add_argument(
+        "--local-model", help="Alias on the local llama.cpp router"
+    )
+    parser.add_argument("--local-digest", help="SHA-256 of the installed GGUF")
     args = parser.parse_args()
+    if (args.local_model is None) != (args.local_digest is None):
+        parser.error(
+            "A local headline model requires both its alias and digest"
+        )
+    local = (
+        LlamaCppModel(args.local_model, args.local_digest)
+        if args.local_model is not None
+        else None
+    )
     try:
         pending = spec(args.memscope, "pending", "--job-id", args.job_id)
         persist_review(
@@ -123,6 +138,7 @@ def main() -> None:
             args.output,
             sys.stdin.buffer,
             approve_summary_egress=args.approve_summary_egress,
+            local_model=local,
         )
     except (KeyError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"Finding review unavailable: {error}\n")

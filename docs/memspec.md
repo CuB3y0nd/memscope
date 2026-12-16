@@ -229,15 +229,20 @@ without an exact match. The Journal suppresses the publication if later reads
 can no longer verify the evidence. The verifier's `basis` stays private.
 
 For a local preview with a model-generated inbox headline, submit the same
-review through the owner-side evaluator. This explicitly approves one
-GPT-6 Luna Low request containing only `publication.reason`.
+review through the owner-side evaluator. With the existing llama.cpp router,
+select an installed model alias and its pinned GGUF digest for one direct
+completion. To use GPT-6 Luna Low through Codex, replace the two local model
+arguments with `--approve-summary-egress`. Both paths send only
+`publication.reason` as task data. Workbench reads the stored headline.
+
 The generated first line appears in the inbox. The complete original reason
 and excerpts stay in the Finding detail, and the private review receipt records
 the model request profile and reported token usage.
 
 ```sh
 uv run --no-project --no-env-file python -m benchmarks.evaluators.review \
-  --job-id "$JOB_ID" --approve-summary-egress \
+  --job-id "$JOB_ID" --local-model qwen3.5-9b \
+  --local-digest "$(jq -r .answer.sha256 examples/benchmark-agent/model-profile.json)" \
   --output benchmarks/results/finding-review.json < approved-review.json
 ```
 
