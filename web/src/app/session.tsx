@@ -234,6 +234,14 @@ function SessionScope({
     const request = new AbortController();
     const stream = new EventSource("/v1/updates");
     const refresh = () => {
+      // Invalidation normally reuses a first read that's still in flight.
+      // A publication may have been withdrawn since that request began.
+      void queryClient.cancelQueries({
+        type: "active",
+        fetchStatus: "fetching",
+        predicate: (query) =>
+          query.meta?.["revocable"] === true && query.state.data === undefined,
+      });
       void queryClient.invalidateQueries();
     };
     function end() {

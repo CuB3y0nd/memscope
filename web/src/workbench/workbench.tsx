@@ -16,6 +16,10 @@ import { findingSection } from "./location";
 import { Verification } from "./verification/verification";
 
 const Inspector = lazy(() => import("../evidence/inspector"));
+const MemoryReview = lazy(() => import("./reviews/detail"));
+const ReviewInbox = lazy(async () => ({
+  default: (await import("./reviews/inbox")).ReviewInbox,
+}));
 const Activity = lazy(async () => ({
   default: (await import("../evidence/activity")).Activity,
 }));
@@ -25,7 +29,7 @@ const FindingList = lazy(async () => ({
 
 /** Browse findings and observations with one shared evidence Inspector. */
 export function Workbench() {
-  const { view, kind, id, source, through, finding } = useSearch({
+  const { view, kind, id, source, through, finding, review } = useSearch({
     from: "/workbench",
   });
   const navigate = useNavigate({ from: "/workbench" });
@@ -60,6 +64,14 @@ export function Workbench() {
   }
   const section =
     view === "evidence" || view === "verification" ? view : "summary";
+
+  if (review) {
+    return (
+      <Suspense fallback={<Loading>Opening memory review…</Loading>}>
+        <MemoryReview key={review} id={review} />
+      </Suspense>
+    );
+  }
 
   return (
     <main
@@ -98,6 +110,11 @@ export function Workbench() {
         <div id="workbench-memory-search" hidden={!searchOpen}>
           <EvidenceLookup />
         </div>
+        {home && (
+          <Suspense fallback={<Loading>Checking for memory reviews…</Loading>}>
+            <ReviewInbox />
+          </Suspense>
+        )}
         {home && (
           <Suspense fallback={<Loading>Loading findings…</Loading>}>
             <FindingList

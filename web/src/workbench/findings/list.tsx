@@ -51,7 +51,7 @@ export function FindingList({
       {available && inbox.isPending && <Loading>Loading findings…</Loading>}
       {available && inbox.isError && <ReadError error={inbox.error} />}
       {available && inbox.isSuccess && items.length === 0 && (
-        <p className="text-muted">No confirmed problems in this scope.</p>
+        <p className="text-muted">No rule violations recorded.</p>
       )}
       {available && inbox.isSuccess && items.length > 0 && (
         <>

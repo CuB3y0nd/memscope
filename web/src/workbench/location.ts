@@ -7,6 +7,7 @@ import { journalPosition } from "../journal/evidence/schema";
 export const findingSection = z.enum(["summary", "evidence", "verification"]);
 
 const searchParams = z.object({
+  review: z.uuid().optional(),
   view: z
     .enum(["activity", ...findingSection.options])
     .optional()
@@ -24,10 +25,14 @@ const searchParams = z.object({
 export function readWorkbenchSearch(
   search: Record<string, unknown>,
 ): z.output<typeof searchParams> {
+  // A publication is a complete investigation with its own approved excerpts.
+  const { review, ...others } = search;
+  const publication = z.uuid().safeParse(review);
+  if (publication.success) return { review: publication.data };
   const result = searchParams.safeParse(
     search["kind"] === "run" || search["kind"] === "event"
-      ? search
-      : { ...search, through: undefined },
+      ? others
+      : { ...others, through: undefined },
   );
   if (!result.success) return {};
   const { view, finding, ...reference } = result.data;

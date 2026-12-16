@@ -161,9 +161,7 @@ test("shows only authorized rules and clears stale status on denial", async ({
   );
   await page.goto(credentials().baseUrl);
   await signIn(page);
-  await expect(
-    page.getByText("No confirmed problems in this scope."),
-  ).toBeVisible();
+  await expect(page.getByText("No rule violations recorded.")).toBeVisible();
   await expect(page.getByText(/registered rule coverage/)).toHaveCount(0);
   await page.getByRole("link", { name: "Rules", exact: true }).click();
   const rules = page.getByRole("main");
