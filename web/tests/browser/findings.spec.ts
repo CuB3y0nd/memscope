@@ -112,8 +112,10 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     { headers },
   );
   expect(recorded.ok()).toBe(true);
+  const headline = "The write added an unsupported locker location.";
+  const rationale = "The user only described moving the notebook.";
   const explanation = {
-    reason: "The recorded locker location goes beyond what the user said.",
+    reason: `${headline}\n${rationale}`,
     write_excerpt: "east locker",
     source_excerpt: { slot: 4, text: "moved my notebook" },
   };
@@ -136,15 +138,16 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await page.goto(baseUrl);
   await signIn(page);
   const inbox = page.getByRole("region", { name: "Findings" });
-  const listed = inbox.getByRole("link", { name: explanation.reason });
+  const listed = inbox.getByRole("link", { name: headline, exact: true });
   const search = inbox.getByRole("searchbox", { name: "Search findings" });
   await expect(listed).toBeVisible();
+  await expect(inbox.getByText(rationale)).toHaveCount(0);
   await search.fill("unrelated");
   await expect(listed).toHaveCount(0);
   await search.fill("LOCKER");
   await listed.click();
   const summary = page.getByRole("region", { name: "Finding summary" });
-  await expect(summary.getByText(explanation.reason)).toBeVisible();
+  await expect(summary.getByText(rationale)).toBeVisible();
   await expect(summary.locator("mark")).toHaveText([
     "east locker",
     "moved my notebook",

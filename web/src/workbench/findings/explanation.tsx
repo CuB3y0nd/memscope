@@ -68,7 +68,9 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
       <h3>Why this was flagged</h3>
       {explanation ? (
         <>
-          <p className="max-w-[75ch] wrap-anywhere">{explanation.reason}</p>
+          <p className="max-w-[75ch] wrap-anywhere whitespace-pre-line">
+            {explanation.reason}
+          </p>
           {explanation.source_excerpt && (
             <blockquote className="grid gap-1 border-s-2 border-rule ps-3">
               <p className="text-sm font-medium">Original input excerpt</p>
