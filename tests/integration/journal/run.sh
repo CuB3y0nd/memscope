@@ -135,10 +135,10 @@ path.write_text(json.dumps(config), encoding="utf-8")
 PY
 }
 
-start_postgres() {
-    local attempt output
+start_store() {
+    local service=$1 attempt output
     for attempt in 1 2 3; do
-        if "${compose[@]}" up --force-recreate --detach --wait --wait-timeout 45 postgres \
+        if "${compose[@]}" up --force-recreate --detach --wait --wait-timeout 45 "$service" \
             >"$scratch/compose.log" 2>&1; then
             return
         fi
@@ -221,7 +221,7 @@ cli_dir=$(mktemp -d "$cargo_target/journal-cli.XXXXXX")
 memscope_cli="$cli_dir/memscope"
 export MEMSCOPE_CLI="$memscope_cli"
 cp --reflink=auto -- "$cargo_target/debug/memscope" "$memscope_cli"
-start_postgres
+start_store postgres
 database_address=$("${compose[@]}" port postgres 5432)
 database_base="postgresql://memscope:$password@$database_address"
 
@@ -276,7 +276,7 @@ if [[ "${1:-}" == --restored-gateway || "${1:-}" == --restored-verification || "
 fi
 if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark || "${1:-}" == --capture-history || "${1:-}" == --prepare-repair ]]; then
     export MEMSCOPE_QDRANT_PORT=0
-    "${compose[@]}" up --detach qdrant
+    start_store qdrant
     qdrant_address=$("${compose[@]}" port qdrant 6333)
     export QDRANT_PORT=${qdrant_address##*:}
     curl --noproxy '*' --fail --silent --output /dev/null \
