@@ -9,8 +9,8 @@ use super::{ArmVerification, BehaviorGoal, ExperimentError, ExperimentPlan, Jour
 
 /// The faulty native text verified in the origin's sealed baseline.
 pub(super) struct OriginWrite {
-    native_id: String,
-    body: String,
+    pub(super) native_id: String,
+    pub(super) body: String,
 }
 
 /// Require the independently confirmed write and an owner-imported readback
@@ -64,12 +64,13 @@ pub(super) async fn origin(
 }
 
 /// Require complete verified inventories with one changed body and the same
-/// actual model request after that known changed span is removed.
+/// actual model request after that known changed span is removed. Return the
+/// exact replacement text for an explicitly approved evidence projection.
 pub(super) async fn verify_comparison(
     control: (&mut PgConnection, &JournalAdmission, &ArmVerification),
     treatment: (&mut PgConnection, &JournalAdmission, &ArmVerification),
     original: &OriginWrite,
-) -> Result<(), ExperimentError> {
+) -> Result<String, ExperimentError> {
     let (control_tx, control_scope, control_run) = control;
     let (treatment_tx, treatment_scope, treatment_run) = treatment;
     let control_state = inventory(control_tx, &control_run.state.subject).await?;
@@ -96,7 +97,7 @@ pub(super) async fn verify_comparison(
             "recall position or unrelated model input changed",
         ));
     }
-    Ok(())
+    Ok(replacement)
 }
 
 /// Resolve every original inventory member using its own immutable body.

@@ -4,12 +4,14 @@ mod delivery;
 mod evidence;
 mod mutation;
 mod publication;
+mod recovery;
 mod types;
 
 pub use delivery::{
     AttemptCompletion, CaptureEnd, CaptureEndGap, CaptureReportIssue, ProducerEnding, SourceEnding,
 };
 pub use memscope_protocol::{BehaviorGoal, VerificationOutcome};
+pub(crate) use publication::current_finding;
 pub use types::{
     Arm, ArmPlan, ArmVerification, BindArm, CheckEvidence, CheckPlan, ExperimentAdmission,
     ExperimentPlan, ExperimentScope, ExperimentVerification, JournalAdmission, RegressionEvidence,

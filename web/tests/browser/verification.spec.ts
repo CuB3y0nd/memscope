@@ -43,11 +43,17 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
     name: "There is not enough evidence to verify this change",
   });
   await expect(outcome).toBeVisible();
-  const state = verification.getByRole("region", { name: "Stored memory" });
+  const checks = verification.getByRole("table", {
+    name: "Independent checks",
+  });
+  const state = checks.getByRole("row").filter({
+    has: page.getByRole("rowheader", { name: "Stored memory" }),
+  });
   await expect(
     state.getByText("Problem reproduced", { exact: true }),
   ).toBeVisible();
-  await expect(state.getByText("Met the rule", { exact: true })).toBeVisible();
+  await expect(state.getByText("Passed", { exact: true })).toBeVisible();
+  await state.getByText("Stored memory", { exact: true }).click();
   await expect(
     state.getByRole("paragraph").filter({
       hasText: "Preserve current facts and distinguish historical facts",
@@ -55,11 +61,15 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
   ).toBeVisible();
   await state.getByText("View approved rule source", { exact: true }).click();
   await expect(state.getByText(/criterion current_state =/)).toBeVisible();
+  await state.getByText("Stored memory", { exact: true }).click();
   await expect(
-    state.getByText("Recorded memories in this snapshot: 1."),
-  ).toHaveCount(2);
-  const task = verification.getByRole("region", { name: "Original task" });
-  await expect(task.getByText("The task completed.")).toHaveCount(2);
+    state.getByText(/Recorded memories in this snapshot/),
+  ).toHaveCount(0);
+  const task = checks.getByRole("row").filter({
+    has: page.getByRole("rowheader", { name: "Original task" }),
+  });
+  await expect(task.getByText("Passed", { exact: true })).toHaveCount(2);
+  await task.getByText("Original task", { exact: true }).click();
   await task.getByText("View approved rule source", { exact: true }).click();
   await expect(task.getByText(/criterion correct_answer =/)).toBeVisible();
 
@@ -132,4 +142,76 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
   await expect(
     binding.getByRole("button", { name: "Test on recorded evidence" }),
   ).toBeVisible();
+});
+
+test("reviews the verified edit and recorded answers on a live recovery", async ({
+  page,
+  playwright,
+}) => {
+  const finding = process.env["MEMSCOPE_TEST_RECOVERY"] ?? "";
+  test.skip(!finding);
+  const { baseUrl } = credentials();
+  await page.goto(baseUrl);
+  await signIn(page);
+  const inbox = page.getByRole("region", { name: "Findings" });
+  await inbox
+    .locator(`a[href*="${finding.split("/")[0] ?? ""}"]`)
+    .first()
+    .click();
+  await page.getByRole("link", { name: "View comparison" }).click();
+
+  const patch = page.getByRole("region", { name: "Memory change" });
+  await expect(patch).toHaveCount(1);
+  await expect(patch.locator("del")).toContainText("planning");
+  await expect(patch.locator("ins")).toContainText("considering");
+
+  const answers = page.getByRole("region", { name: "Affected tasks" });
+  await expect(answers.getByText("With the original memory")).toHaveCount(2);
+  await expect(answers.getByText("With the replacement")).toHaveCount(2);
+  await expect(answers.getByText(/planning a family vacation/)).toBeVisible();
+  await expect(
+    answers.getByText(/considering a family vacation/),
+  ).toBeVisible();
+  const normal = answers.getByText("Normal task passed in both copies").first();
+  await normal.click();
+  await expect(
+    answers.getByText(/work milestone of a salary increase/).first(),
+  ).toBeVisible();
+  await answers
+    .getByText("Independent checks", { exact: true })
+    .first()
+    .click();
+  await expect(
+    answers.getByRole("table", { name: "Independent checks" }).first(),
+  ).toBeVisible();
+
+  const application = page.getByRole("region", { name: "Demo application" });
+  const approvedDemo = process.env["MEMSCOPE_TEST_APPROVED_DEMO"];
+  if (approvedDemo) {
+    await expect(application.getByText(approvedDemo)).toBeVisible();
+    await expect(
+      application.getByText("Approved for the demo, awaiting application"),
+    ).toBeVisible();
+  } else {
+    await expect(
+      application.getByText("Waiting for separate demo approval."),
+    ).toBeVisible();
+  }
+  await expect(application.getByRole("button")).toHaveCount(0);
+
+  await page.setViewportSize({ width: 390, height: 760 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(391);
+  await page.reload();
+  await expect(patch).toBeVisible();
+  const anonymous = await playwright.request.newContext();
+  try {
+    const response = await anonymous.get(
+      `${baseUrl}/v1/findings/${finding}/experiments`,
+    );
+    expect(response.status()).toBe(401);
+  } finally {
+    await anonymous.dispose();
+  }
 });
