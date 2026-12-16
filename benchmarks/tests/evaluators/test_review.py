@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from benchmarks.evaluators.finding_summary import summarize
+from benchmarks.evaluators.llama_cpp import LlamaCppModel
 from benchmarks.evaluators.review import persist_review
 from benchmarks.inputs.json_fields import items, record
 
@@ -109,3 +110,35 @@ def test_reject_multiline_headline(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     with pytest.raises(ValueError, match="headline exceeds"):
         summarize("The write adds an unsupported claim.")
+
+
+def test_local_headline_uses_one_bounded_completion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Send only the approved reason through the verified local profile."""
+    reason = "The write treats consideration as a commitment."
+    model = LlamaCppModel("installed-model", "digest")
+    verified: list[LlamaCppModel] = []
+
+    def verify(target: LlamaCppModel) -> None:
+        verified.append(target)
+
+    def complete(
+        target: LlamaCppModel,
+        _instructions: str,
+        prompt: str,
+        _schema: object,
+        **limits: int,
+    ) -> tuple[dict[str, object], dict[str, object]]:
+        assert verified == [target]
+        assert json.loads(prompt) == {"approved_explanation": reason}
+        assert limits == {"max_tokens": 128, "max_prompt_tokens": 1024}
+        return {"headline": "Consideration recorded as commitment"}, {
+            "input_tokens": 110,
+        }
+
+    monkeypatch.setattr(LlamaCppModel, "verify_model", verify)
+    monkeypatch.setattr(LlamaCppModel, "complete_json", complete)
+    headline, usage = summarize(reason, local=model)
+    assert headline == "Consideration recorded as commitment"
+    assert usage["input_tokens"] == 110

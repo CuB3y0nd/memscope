@@ -4,6 +4,7 @@ import json
 import unicodedata
 
 from benchmarks.evaluators.codex import request_json
+from benchmarks.evaluators.llama_cpp import LlamaCppModel
 from benchmarks.inputs.json_fields import text
 
 _MODEL = "gpt-6-luna"
@@ -25,11 +26,13 @@ _INSTRUCTIONS = (
 )
 
 
-def summarize(reason: str) -> tuple[str, dict[str, object]]:
+def summarize(
+    reason: str, *, local: LlamaCppModel | None = None
+) -> tuple[str, dict[str, object]]:
     """Return one bounded headline and the metered turn details.
 
-    The caller explicitly approves sharing this public reason. The checked
-    outcome and original evidence stay with the reviewer.
+    Select an installed model for local inference. The caller approves
+    sharing the public reason explicitly when using the Codex service.
 
     Raises:
         ValueError: The input or provider response cannot fit the publication.
@@ -39,14 +42,24 @@ def summarize(reason: str) -> tuple[str, dict[str, object]]:
             "Provide a nonempty public reason with room for a headline"
         )
     payload = json.dumps({"approved_explanation": reason}, ensure_ascii=False)
-    response, usage = request_json(
-        payload,
-        _INSTRUCTIONS,
-        _SCHEMA,
-        model=_MODEL,
-        reasoning="low",
-        timeout=30,
-    )
+    if local is None:
+        response, usage = request_json(
+            payload,
+            _INSTRUCTIONS,
+            _SCHEMA,
+            model=_MODEL,
+            reasoning="low",
+            timeout=30,
+        )
+    else:
+        local.verify_model()
+        response, usage = local.complete_json(
+            _INSTRUCTIONS,
+            payload,
+            _SCHEMA,
+            max_tokens=128,
+            max_prompt_tokens=1024,
+        )
     if set(response) != {"headline"}:
         raise ValueError("Expected one model-generated headline")
     headline = text(response["headline"]).strip()
