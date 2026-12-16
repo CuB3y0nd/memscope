@@ -91,6 +91,7 @@ def _pinned_fixture(
     task_ids: tuple[str, ...] = (TASK,),
     max_sessions: int = 2,
     source_format: str = "halumem",
+    split: str = "development",
 ) -> Manifest:
     raw = "".join(json.dumps(row) + "\n" for row in source).encode()
     (folder / FILENAME).write_bytes(raw)
@@ -105,7 +106,7 @@ def _pinned_fixture(
                 "file": FILENAME,
                 "bytes": len(raw),
                 "sha256": hashlib.sha256(raw).hexdigest(),
-                "split": "development",
+                "split": split,
                 "task_ids": task_ids,
                 "max_sessions": max_sessions,
                 "timeout_seconds": 30,
@@ -197,6 +198,39 @@ def test_integrity_plan_rejects_an_invalid_prefix(
             batch_size=1,
             history_position=position,
             sessions=sessions,
+        )
+
+
+def test_integrity_prefix_checks_for_duplicate_original_histories(
+    tmp_path: Path,
+) -> None:
+    """A later duplicate invalidates the original source of a selected prefix."""
+    manifest = _pinned_fixture(
+        tmp_path,
+        (_source(_session(4, "text")), _source(_session(5, "another"))),
+    )
+    with pytest.raises(ValueError, match="duplicate"):
+        plan(
+            manifest,
+            tmp_path / FILENAME,
+            batch_size=1,
+            history_position=1,
+            sessions=1,
+        )
+
+
+def test_integrity_prefix_rejects_formal_manifests(tmp_path: Path) -> None:
+    """Keep designated formal histories out of selected development replays."""
+    manifest = _pinned_fixture(
+        tmp_path, (_source(_session(4, "text")),), split="formal"
+    )
+    with pytest.raises(ValueError, match="development manifest"):
+        plan(
+            manifest,
+            tmp_path / FILENAME,
+            batch_size=1,
+            history_position=1,
+            sessions=1,
         )
 
 

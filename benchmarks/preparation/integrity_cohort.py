@@ -4,7 +4,7 @@ import argparse
 import hashlib
 import os
 from dataclasses import asdict
-from itertools import batched, islice
+from itertools import batched
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -31,8 +31,13 @@ def plan(
 
     The manifest binds the source file. Its QA selectors and prefix limit
     apply to individual task replays. The integrity scan never exports answer
-    text, annotations, or dialogue in the cohort plan. Specify a one-based
-    history position with the number of original sessions to ingest.
+    text, annotations, or dialogue in the cohort plan.
+
+    Omit both prefix options to plan the entire file. Supply both for a
+    development manifest, with a one-based history position and the exact
+    number of sessions to ingest. Unknown positions, unavailable cutoffs,
+    and ambiguous identities raise ValueError. If destination is provided,
+    write prepared, label-free workloads under that directory.
     """
     if manifest.format != "halumem" or batch_size < 1:
         raise ValueError(
@@ -53,7 +58,11 @@ def plan(
     with verified_dataset(manifest, dataset) as source:
         selected = history_rows(source)
         if history_position is not None:
-            selected = islice(selected, history_position - 1, history_position)
+            selected = (
+                history
+                for position, history in enumerate(selected, 1)
+                if position == history_position
+            )
         for index, rows in enumerate(
             batched(selected, batch_size, strict=False), 1
         ):
@@ -66,21 +75,26 @@ def plan(
                 output.mkdir(mode=0o700)
             batch: list[dict[str, object]] = []
             for identity, row in rows:
-                available = len(items(row["sessions"]))
-                count = sessions if sessions is not None else available
-                if not 1 <= count <= available:
-                    raise ValueError(
-                        "HaluMem history has no sessions at this cutoff"
-                    )
+                history = (
+                    load_history(manifest.dataset, identity, row, sessions)
+                    if sessions is not None or output is not None
+                    else None
+                )
+                count = (
+                    len(history.sessions)
+                    if history is not None
+                    else len(items(row["sessions"]))
+                )
                 session_count += count
                 entry: dict[str, object] = {
                     "history_id": identity,
                     "session_count": count,
                 }
-                if output is not None and destination is not None:
-                    history = load_history(
-                        manifest.dataset, identity, row, count
-                    )
+                if (
+                    output is not None
+                    and destination is not None
+                    and history is not None
+                ):
                     prepared = export_case(
                         output, manifest, history, None, None
                     )

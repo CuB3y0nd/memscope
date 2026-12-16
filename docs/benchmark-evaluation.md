@@ -251,7 +251,7 @@ ambiguous evidence as its own outcome.
 | Work that can proceed independently | Acceptance |
 | --- | --- |
 | Evidence and independent checks | Resolve the approved rule, exact write, original extraction and ordered source occurrences. Distinguish speaker, version and slot across duplicates and preserve unknowns when proof is missing. Exercise an actually supported claim as a negative control. Preserve the rule, input and Check Result revisions for replay. |
-| Workbench and native comparison | Follow a Finding to the write, actual submitted fragment and answer. Freeze the affected and normal tasks. Use independent copies of one cold baseline and require the affected behavior to recover with the normal task passing before and after. Require separate authorization and a fresh recheck for demo application. |
+| Workbench and native comparison | Follow a Finding to the write, actual submitted fragment and answer. Freeze the affected and normal tasks. Use independent copies of one cold baseline. Verify the intended native edit and the unaffected state. Compare actual recall ranks and submitted records before attributing recovery to the changed wording. Require the affected behavior to recover with the normal task passing before and after. Require separate authorization and a fresh recheck for demo application. |
 | Prospective measurement | Freeze eligible new histories, ordinary tasks, model settings, limits and independent criteria before observing outcomes. Retain normal, non-memory and unresolved cases. Keep shared origins together across benchmark variants and offline traces. |
 
 Advance the first two lines on the verified development fault. Use the third
@@ -264,9 +264,11 @@ require an independent retention obligation and a complete scoped snapshot.
 
 1. **Early confirmation.** Measure commit, suspicion, independent confirmation,
    first authorized Workbench availability and first actual model request
-   containing the affected memory. Require provable positive lead for an early
-   confirmation. Report the stricter pre-task milestone, later harm and
-   unconfirmed flags separately.
+   containing the affected memory. For a visible early confirmation, both
+   confirmation and authorized availability must precede first actual use
+   by more than the clock uncertainty. Report the pre-task milestone, later harm and
+   unconfirmed flags separately. Use live, authorized finding availability.
+   A Selected check registered after replay measures checkability.
 2. **Cost and information.** Compare a bounded Analyst against check-guided
    investigation on the same authorized evidence and model settings. Compare
    total costs at matched quality and distinct early confirmations at matched
@@ -282,9 +284,9 @@ require an independent retention obligation and a complete scoped snapshot.
    behavior differs by stage.
 
 The [planning decisions](https://github.com/CuB3y0nd/memscope/issues/116) track
-the acceptance thresholds and formal cohort. If the available independent pool
-cannot meet the formal minimum, report the measured development results and
-keep the formal claim open.
+the acceptance thresholds and formal cohort. If the available independent
+pool cannot meet the formal minimum, report the measured development results
+and keep the formal claim open.
 
 ## Freeze and evaluate two sets
 
