@@ -8,12 +8,20 @@ MemScope investigates memory faults in long-running agents. The MVP follows a re
 | --- | --- |
 | Benchmark Agent | One OpenAI Agents SDK application for original HaluMem and STALE histories and finite real feedback. Qualify native writes and physical state, actual historical reference time, and enabled model capabilities. Qualify the separate Sandbox before enabling Bash. |
 | SDK and Journal | One-call component instrumentation and a Task Scope around real task entry. Verify actual commits, recalled slots, individual model requests, explainable business time, terminal outcomes, immutable references, permissions, idempotence, and late evidence. |
-| MemSpec | Compile standalone MSL files against fixed event views and seven primitives. Verify separately approved bindings, independent text inputs, historical read permissions, bounded three-valued evaluation, reproducible evidence, conformance and incremental/full equivalence. |
+| MemSpec | Compile operator- or maintainer-authored MSL files against fixed event views and seven primitives. After diagnostics pass, use the regular activation path. Verify separately approved bindings, independent text inputs, historical read permissions, bounded three-valued evaluation, reproducible evidence, conformance and incremental/full equivalence. |
 | Independent evaluation | Preregistered authorized slots, versioned criteria, hidden-label isolation, normal and non-memory controls, and explicit unknowns for the four memory fault families. |
 | Finding and Analyst | Rule-first discovery and one independently supported early risk before the preregistered affected task. Verify 13 authorized tools and actual Codex App Server with bounded privileges, time and metering. Keep manual investigation functional. |
 | Runner and Patch | Restore independent native clones from one complete cold baseline. Run the approved existing application through its normal entry point. Verify task correlation, business time, tool configuration, native edits, safety controls, normal regression, and independently authorized quiescent demo apply and fresh recheck. |
 | Workbench | Find a real Finding and its published comparison from the inbox. Read the rule, recorded outcomes and specific gaps, and follow the original evidence. Browse recorded activity and search memory before a Finding exists. In Rules, verify source diagnostics, drafts, binding review, approval, checks from actual recordings, single-subject reference approval, and coverage. Verify SDK connection at application startup and show it separately from captured evidence and runtime state. Exercise update, revocation, recovery and permission changes in a real browser. |
 | Release | Reproduce claimed capabilities from a clean host. Publish frozen evaluation, security, isolation, non-interference and performance results, including omissions. |
+
+Prioritize a memory-security development case for the demo. Follow the
+observed write or memory use through an independent Finding and a selective
+native repair comparison with normal behavior preserved. Qualify a small
+[public benchmark case](benchmark-evaluation.md#evaluate-safety-and-feedback-within-scope)
+before adapting it. Report official evidence and any local controlled
+comparison separately, with unverified stages visible.
+[Security demo acceptance](https://github.com/CuB3y0nd/memscope/issues/148)
 
 An **Observer** release requires verified observation and independent checks.
 A **Human-driven Debugger** release additionally requires verified Runner and

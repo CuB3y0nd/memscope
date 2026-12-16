@@ -95,6 +95,15 @@ Select the subject by actual `EventRef` before resolving independent inputs. A s
 
 For a rule with an independent parameter, an authorized evaluator supplies a frozen `Collection<String>` and its sources. Core binds the approved data revision to the selected subject. For historical read permission, use the independent decision for the authenticated business principal, exact memory identity, and actual access instant. Missing or conflicting evidence leaves the dependency unknown. An explicit denial can establish a violation even if other hits are unavailable.
 
+Attribute a security Finding to the memory operation it can substantiate.
+A stored claim of authority, a memory read that occurred despite an
+independent denial, and exposure at the model boundary require distinct
+evidence. An observed tool action can show a downstream consequence.
+Attribute its cause to memory only when the actual memory evidence supports
+the link. The host application enforces business
+tool permissions. Core independently protects evidence, experiment operations
+and Patch application.
+
 Each `CheckResult` records one of `Satisfied`, `Violated`, `Inconclusive`, or `NotApplicable`. Fix the approved rule, event, time, knowledge boundary, input and permission revisions, coverage, and supporting evidence. Preserve independent violations and conflicting authorities. Derive a Memory Assessment only when the evidence supports a claim about that specific version. A collection violation alone cannot identify the faulty record. The native projection retains its separate physical state meaning.
 
 A semantic atom can use a separately authorized, bounded independent evaluator with approved criteria, scoped evidence, and recorded method and version. This evaluator has no production tools or shared Analyst session. Keep hidden evaluation data separate from the Analyst and Target. Core retains system checks for authorization, safety, resource limits, native commits, and verification aggregation. [MemSpec](memspec.md)
@@ -161,7 +170,7 @@ The same-origin Web session uses HttpOnly cookies with Secure under TLS and appr
 
 The separate Rules page brings together specifications, bindings, and checks. List the Target's bindings by status, subject type, and mode. Keep drafts separate. Follow a Finding or check to the exact historical `RuleRef` and the approved source of that rule and its referenced criteria. Independent reference data is governed by the check's own permissions. Reading a list, source, or result never starts evaluation. [Development status](development.md)
 
-The local MVP authenticates a single Workbench operator with access to investigation and public rule management. The operator edits drafts and reviews the exact declaration, registered source, admission mode, approval basis, and supported reference policy. Core saves each draft revision and binds approval to the reviewed source and binding digests. Activating a replacement closes the previous admission interval and opens the next at the same Journal position. Previously registered evidence and checks retain their original approval. Held evaluation uses the owner entry point. SDK capture, Analyst investigations, and native repair each use their own constrained authorization.
+The local MVP uses operator- or maintainer-authored MemSpec source and authenticates a single Workbench operator with access to investigation and public rule management. The operator edits drafts and reviews the exact declaration, registered source, admission mode, approval basis, and supported reference policy. Core saves each draft revision and binds approval to the reviewed source and binding digests. Activating a replacement closes the previous admission interval and opens the next at the same Journal position. Previously registered evidence and checks retain their original approval. Held evaluation uses the owner entry point. SDK capture, Analyst investigations, and native repair each use their own constrained authorization.
 
 | Action | Required behavior |
 | --- | --- |

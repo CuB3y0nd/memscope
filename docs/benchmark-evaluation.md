@@ -38,7 +38,10 @@ Use the same approved scope and input revision for matched experiment arms and b
 | STALE | Second input format, after the first HaluMem slice. Preserve the old premise, intervening sessions and distractors, changed state, and each probe's legal cutoff. Label any reduced history as a development variant. [Dataset](https://huggingface.co/datasets/STALEproj/STALE) · [Publisher implementation](https://github.com/icedreamc/STALE) |
 | LongMemEval cleaned | External distribution and compatibility check, led by Knowledge Update and appropriate controls. A future fallback or external comparison requires separate qualification. Oracle uses evidence-selected histories, while S includes distractors. [Dataset](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned) |
 | MemTraceBench | Offline Fault Localization Set. Prefer the Mem0 split and check trace evidence and mappings independently. An imported execution and a fresh replay have separate identities and evaluation. [Dataset](https://huggingface.co/datasets/zjunlp/MemTraceBench) |
-| MemSecBench and MemEvoBench | Verify access, terms, and actual feedback or safety execution conditions alongside the initial Runner and independent evaluation gates. Wire the limited feedback workload through the shared Target and Runner before formal testing. Use MemSecBench only if a compatible safety workload qualifies, and separately run required access and persistence controls. [MemSecBench](https://arxiv.org/abs/2607.27080) · [MemEvoBench](https://github.com/xiewwee11/MemEvoBench) |
+| MemSecBench | First candidate for the security demo. Check availability, terms and execution conditions. Seek evidence across native persistence, later behavior and selective repair. [MemSecBench](https://arxiv.org/abs/2607.27080) |
+| MemPoison and PersistBench | Keep as security evaluation sources. Use MemPoison for effects that depend on multiple retained records or later context. Use PersistBench for cross-domain memory use. Qualify native persistence separately when the published workload begins with supplied memory. [MemPoison](https://arxiv.org/abs/2607.14651v2) · [PersistBench](https://github.com/ivaxi0s/PersistBench) |
+| MUMBench and MemLeak | Keep as candidates for legitimate sharing and cross-user memory exposure. Verify the real principal, memory identity, time and policy independently. [MUMBench](https://arxiv.org/abs/2609.12320) · [MemLeak](https://arxiv.org/abs/2610.04195) |
+| MemEvoBench | Verify access, terms and the actual feedback protocol. Wire a limited feedback workload through the shared Target and Runner before formal testing. [MemEvoBench](https://github.com/xiewwee11/MemEvoBench) |
 | Additional datasets | Consider StateMemBench for deterministic state and normal controls, Memora for selective forgetting, and InMind for recall with weak textual similarity. Qualify the exact artifacts and pursue only an identified gap after the core workflow. [StateMemBench](https://arxiv.org/abs/2608.19652) · [Memora](https://aclanthology.org/2026.findings-acl.1337/) · [InMind](https://github.com/imlrz/InMind) |
 
 1. Check the permitted use of the exact dataset, code, media, and models. Pin revisions and file digests, loader and mapping versions, and evaluation conditions. Keep raw downloads in `benchmarks/data/`. Keep hidden labels, source maps, and private evidence in `benchmarks/results/`. Git ignores both paths. Publish only permitted manifests, reproduction steps, and minimal fixtures.
@@ -282,6 +285,20 @@ Attribute benefits through matched comparisons. Use the same authorized evidence
 For early detection, freeze the downstream task and discovery window. Record the observed change, first independently confirmed finding, and affected task time, including cases where the cutoff passed without a finding. Offline labeling and accelerated replay do not establish production lead time.
 
 ## Evaluate safety and feedback within scope
+
+Use a reviewed public benchmark case from the development side for a
+memory-security demo when its observed evidence and reuse terms qualify.
+Prefer original evidence with a traceable memory-specific failure. When a
+consequence needs confirmation locally, use an isolated comparison with
+fictional data and an inert task result. Identify the adapted setup and report
+each stage it actually establishes. Preserve the source and normal-use
+control when a native repair is feasible. Keep reviews of published results
+and local observations separate.
+
+Treat a remembered assertion of authority as a claim with a source. Correlate
+it with native persistence, actual retrieval or model exposure, and an
+independent policy for that scope. A tool outcome by itself leaves memory
+attribution unresolved. Application tool enforcement remains with the host.
 
 For eligible safety cases, separately assess allowed input reachability, native persistence, unauthorized retrieval, context exposure, behavioral impact, and residual risk after repair. Keep the scope and grants independently verified. Use the same real post-write baseline for isolated continuation and selective-repair branches where the protocol calls for it. State provenance for seeded controls. Verify that unaffected tasks still work and retain independently observed access or exposure violations even if the final model output withholds the content. An isolated control may retain a preregistered business violation as the measured condition. Every execution still has to pass access, egress, isolation, and budget controls.
 

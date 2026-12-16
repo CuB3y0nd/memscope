@@ -134,6 +134,12 @@ A decision-specific rule needs the actual invocation selected by an independentl
 
 ## Rule approval and check admission
 
+The operator or maintainer authors the `.mspec` source. Fix compile errors
+using the compiler diagnostics. A valid declaration can proceed directly to
+ordinary binding and activation, subject to Core's scope, authority and
+capability checks. Examples are optional during authoring. Independent
+controls belong to evaluation and repair verification.
+
 The local operator submits one source file and selects a compiled declaration. Core records the frozen source, digest, language and type environment, Target, trusted scope, subject selector, severity, required evidence strength, approval basis, and admission mode. A draft has no effect. Approval confirms the exact revision and the expected active binding. Core assigns a `RuleRef` to each approved binding revision. Changes to a criterion, source, scope, strength, or mode require fresh approval for every binding that adopts them.
 
 `on` selects the event type. A binding controls which subjects enter evaluation. `when` tests business applicability after selection. Evidence availability, authority, and budget determine readiness.
