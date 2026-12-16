@@ -9,7 +9,10 @@ from uuid import uuid4
 
 from benchmarks.evaluators.integrity_inputs import Turn, plan_turns
 from benchmarks.evaluators.journal import private_output, save_private, spec
-from benchmarks.evaluators.semantic.codex import CodexSubscriptionReview
+from benchmarks.evaluators.semantic.codex import (
+    CodexSubscriptionReview,
+    InvalidCandidate,
+)
 from benchmarks.evaluators.semantic.prompt import METHOD_VERSION
 from benchmarks.evaluators.semantic.review import check_witnesses
 from benchmarks.inputs.json_fields import items, record, text
@@ -105,6 +108,7 @@ def review(
     *,
     shared: bool = False,
     journal: Path | None = None,
+    binary: Path | None = None,
 ) -> None:
     """Evaluate a frozen scan artifact without treating model answers as proof.
 
@@ -112,6 +116,10 @@ def review(
     turn leaves all its checks unresolved and stops the review. The output
     cannot replace an earlier attempt.
     """
+    if shared and (journal is None or binary is None):
+        raise ValueError(
+            "Shared review requires the export and its live Journal"
+        )
     runner = CodexSubscriptionReview(reasoning="medium")
     turns = plan_turns(
         checks, max_checks=max_requests, shared=shared, journal=journal
@@ -130,8 +138,17 @@ def review(
                 for check in turn.checks
             ]
             try:
+                if shared and binary is not None:
+                    _verify_pending(binary, turn)
                 results = _review_turn(runner, turn)
-            except OSError, ValueError, subprocess.TimeoutExpired:
+            except (
+                KeyError,
+                OSError,
+                ValueError,
+                subprocess.TimeoutExpired,
+            ) as error:
+                if isinstance(error, InvalidCandidate):
+                    metadata[0]["turn"] = error.usage
                 for fields in metadata:
                     sink.write(
                         json.dumps({**fields, "status": "unresolved"}) + "\n"
@@ -140,6 +157,24 @@ def review(
             for fields, result in zip(metadata, results, strict=True):
                 sink.write(json.dumps({**fields, **result}) + "\n")
             sink.flush()
+
+
+def _verify_pending(binary: Path, turn: Turn) -> None:
+    """Reauthorize and bind each scheduled claim against Core before egress."""
+    for check in turn.checks:
+        pending = spec(binary, "pending", "--job-id", check.job_id)
+        if pending != {
+            "job_id": check.job_id,
+            "rule": check.rule,
+            "subject": check.subject,
+            "through": check.through,
+            "data": None,
+            "request_sha256": check.request_sha256,
+            "requests": [check.predicate],
+        }:
+            raise ValueError(
+                "Exported inputs differ from the authorized pending check"
+            )
 
 
 def _review_turn(
@@ -220,21 +255,19 @@ def main() -> None:
         elif args.action == "register":
             register(args.memscope, args.approval, args.journal, args.output)
         elif args.action == "estimate-input":
+            shared_turns = plan_turns(
+                args.checks, max_checks=None, shared=True, journal=args.journal
+            )
+            individual_turns = tuple(
+                Turn((check,), turn.premises)
+                for turn in shared_turns
+                for check in turn.checks
+            )
             print(
                 json.dumps(
                     {
-                        name: _input_estimate(
-                            plan_turns(
-                                args.checks,
-                                max_checks=None,
-                                shared=shared,
-                                journal=args.journal if shared else None,
-                            )
-                        )
-                        for name, shared in (
-                            ("individual", False),
-                            ("shared", True),
-                        )
+                        "individual": _input_estimate(individual_turns),
+                        "shared": _input_estimate(shared_turns),
                     },
                     indent=2,
                 )
@@ -254,6 +287,7 @@ def main() -> None:
                 args.max_requests,
                 shared=args.shared_inputs,
                 journal=args.journal,
+                binary=args.memscope,
             )
     except (KeyError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"Source-integrity check failed: {error}\n")

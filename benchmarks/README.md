@@ -99,12 +99,15 @@ uv run --no-project --no-env-file python -m benchmarks.evaluators.source_integri
 ```
 
 The estimate compares complete serialized inputs in bytes. Shared inputs
-must belong to the same source, extraction and approved rule revision,
-with the same ordered text slots. Each turn carries at most six claims.
+must belong to the same source, extraction, approved rule revision and
+Journal cutoff, with the same ordered text slots. Each turn carries at
+most six claims.
 The local result excludes model instructions, provider framing, caching
 and output. For an explicitly authorized development comparison, add
 `--shared-inputs --journal JOURNAL` to the existing `review` command.
-`--max-requests` still caps individual checks. Each candidate retains its
+`--max-requests` still caps individual checks. Keep the replay's Journal
+running and use its owner connection to re-resolve each pending check
+through the CLI before dispatch. Each candidate retains its
 own job and request digest. A shared turn reports usage once. Compare
 each candidate with independent evidence and record any change in quality.
 
