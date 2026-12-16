@@ -16,7 +16,7 @@ export function findingTitle(subject: string): string {
   }
 }
 
-/** Use the reviewer's opening line as the concise title in the inbox. */
+/** Use the opening line of the public review as the Finding's title. */
 export function findingHeadline(
   subject: string,
   summary: string | null,
