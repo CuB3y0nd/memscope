@@ -32,7 +32,10 @@ pub use evidence::{
 };
 pub use experiment::VerificationOutcome;
 pub use experiment::{BehaviorGoal, ExperimentArm, ExperimentCheck, ExperimentRef};
-pub use experiment::{ComparedObservation, ExperimentReport, FindingExperiments};
+pub use experiment::{
+    ComparedAnswers, ComparedObservation, DemoRepairApproval, ExperimentReport, FindingExperiments,
+    RecoveryEvidence,
+};
 pub use finding::{
     Finding, FindingDetail, FindingExplanation, FindingInbox, FindingInboxEntry, FindingRef,
     SourceExcerpt,

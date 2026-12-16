@@ -41,6 +41,10 @@ pub(super) enum Action {
     Publish {
         /// Comparison previously admitted for the exact public Finding.
         id: Uuid,
+        /// Approve the verified memory change and actual answers for display.
+        /// Supply the JSON pointer to the one task-input text field to publish.
+        #[arg(long, value_name = "JSON_POINTER")]
+        recovery_task_text: Option<String>,
     },
     /// Withdraw a sealed comparison from the Workbench.
     Withdraw {
@@ -84,10 +88,17 @@ impl Action {
                     let owner = connect_arms().await?;
                     serde_json::to_value(owner.bind(id, read_json(&file)?).await?)?
                 }
-                Self::Publish { id } => {
+                Self::Publish {
+                    id,
+                    recovery_task_text,
+                } => {
                     let origin = env::var("MEMSCOPE_FINDING_DATABASE_URL")?;
                     let owner = connect_arms().await?;
-                    serde_json::to_value(owner.publish(&origin, id).await?)?
+                    serde_json::to_value(
+                        owner
+                            .publish(&origin, id, recovery_task_text.as_deref())
+                            .await?,
+                    )?
                 }
                 Self::Withdraw { id, revision } => {
                     let origin = env::var("MEMSCOPE_FINDING_DATABASE_URL")?;

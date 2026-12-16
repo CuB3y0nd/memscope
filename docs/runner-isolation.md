@@ -340,8 +340,47 @@ Finding's Verification tab. The scoped native Runner also checks the
 full point readback and its single write receipt. Unsuccessful or
 unresolved runs retain their local evidence for diagnosis.
 
+To publish the exact memory diff and actual task answers, review those texts
+and explicitly select the public task field on the owner command.
+
+```sh
+memscope experiment publish EXPERIMENT_ID --recovery-task-text /question
+```
+
+The JSON pointer selects one string from each captured task input. The local
+verification plan accepts the same explicit pointer as
+`origin_finding.recovery_task_text`. The original and replacement memory text,
+the affected question and answers, and the normal question and answers become
+part of the retained origin publication. The same inputs must be present in
+both copies. Missing or oversized text blocks this opt-in publication without
+truncating any evidence. Omit the option for a decision-only publication.
+An exact retry keeps the original disclosure. Withdraw a previous result and
+run a new comparison to publish at a different disclosure level.
+
 For the [family vacation development case](benchmark-evaluation.md#verify-source-fidelity-on-the-mainline),
 freeze the two neutral vacation questions and the distinct raise question
 before execution. Evaluate each primary wording in a fresh pair of copies.
 This qualifies a review that was visible before a scheduled use. Automatic
 semantic dispatch and applying a repair require separate acceptance.
+
+### Approve a verified change for a stopped demo
+
+Review the exact memory diff, the two actual answers and the normal-task
+checks in Verification. Use the original owner Journal as `DATABASE_URL`.
+Register an independently prepared, stopped demo restored from the verified
+control baseline. The registration JSON takes `target_id` for the dedicated
+deployment, its display `label`, and the admitted `baseline_sha256` and
+`native_scope`. The registration contains no credentials or endpoint.
+
+```sh
+memscope repair register-demo DEMO_REGISTRATION.json
+memscope repair approve COMPARISON_ID COMPARISON_REVISION TARGET_ID --expires-at UNIX_SECONDS
+```
+
+Core requires the exact published verified change and a current Finding.
+The demo must match the candidate's baseline and native scope. An exact
+retry returns the retained approval. A different demo or expiry requires a
+fresh comparison. Verification displays the approved demo and expiry through
+the existing read permission. The approval records intent. Native execution
+must separately prove current authorization, quiescence, and the exact
+live preconditions, then retain the application and fresh recheck.

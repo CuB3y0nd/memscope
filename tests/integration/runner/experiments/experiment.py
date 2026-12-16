@@ -365,7 +365,11 @@ class ExperimentOwner:
     finding: tuple[str, str] | None = None
 
     def call(
-        self, action: str, data: dict[str, object] | None = None
+        self,
+        action: str,
+        data: dict[str, object] | None = None,
+        *,
+        recovery_task_text: str | None = None,
     ) -> dict[str, object]:
         """Persist or read the experiment through the local Core command."""
         if action == "admit" and self.finding is not None:
@@ -381,6 +385,8 @@ class ExperimentOwner:
             arguments.append(self.id)
         if data is not None:
             arguments.append("-")
+        if recovery_task_text is not None:
+            arguments.extend(("--recovery-task-text", recovery_task_text))
         environment = {
             "DATABASE_URL": os.environ["MEMSCOPE_EVALUATION_DATABASE"],
             "MEMSCOPE_TREATMENT_DATABASE_URL": os.environ[
@@ -616,6 +622,7 @@ def main() -> int:
     if not reference or not all(ref.strip() for ref in reference):
         parser.error("A frozen independent reference is required")
     public = plan.get("origin_finding")
+    recovery_task_text = None
     if public is None:
         behavior_goal = verify_task(plan)
         reports = verify_checkpoints(plan)
@@ -628,6 +635,8 @@ def main() -> int:
         origin = record(public)
         finding = (text(origin["id"]), text(origin["revision"]))
         public_source = record(origin["reference_source"])
+        if "recovery_task_text" in origin:
+            recovery_task_text = text(origin["recovery_task_text"])
     if (
         checkpoint(plan, "control").sha256
         == checkpoint(plan, "treatment").sha256
@@ -675,7 +684,8 @@ def main() -> int:
         verification = owner.call("read")
         if verification["outcome"] == "passed" and finding is not None:
             save_private(
-                args.output / "publication.json", owner.call("publish")
+                args.output / "publication.json",
+                owner.call("publish", recovery_task_text=recovery_task_text),
             )
     except Exception as error:
         failure = str(error)
