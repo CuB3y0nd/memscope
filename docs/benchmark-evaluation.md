@@ -236,6 +236,56 @@ Keep the Memory Debugging Case Suite in the ignored `benchmarks/results/cases/` 
 
 Record the permitted source selector and cutoff, tested configuration, actual run or offline import, independent criterion, and the first supported divergence. Link the Journal evidence, native artifacts, and any controls. Record a supported cause or mark it unknown. Keep experimental controls, non-memory outcomes, and retired workload evidence identifiable in the local index. Publish the reproducible source selector and configuration with the assessment. Keep private run IDs, labels, and artifacts with the local evidence. The index stays in the development and evaluation layer. [Architecture](architecture.md#benchmark-agent-and-workloads) · [ADR 0005](adr/0005-keep-target-rules-out-of-core.md)
 
+## Verify source fidelity on the mainline
+
+Start from the [family vacation comparison](https://github.com/CuB3y0nd/memscope/blob/95f7d2ea94c55240ca274479f53fe995344ed86c/docs/experiments/commitment.md#family-vacation)
+using the same first four sessions of the pinned HaluMem-Medium history.
+The [bounded prefix replay](../benchmarks/README.md#plan-a-source-integrity-scan)
+registers the existing source-integrity rule against actual writes in a
+disposable Journal. Inspect the user’s tentative statement, the assistant’s
+later wording and the same assistant message at three original positions.
+For a fresh run, decide whether the error occurred from the actual write and
+its verified source. Retain a failure to reproduce. Check missing or
+ambiguous evidence as its own outcome.
+
+| Work that can proceed independently | Acceptance |
+| --- | --- |
+| Evidence and independent checks | Resolve the approved rule, exact write, original extraction and ordered source occurrences. Distinguish speaker, version and slot across duplicates and preserve unknowns when proof is missing. Exercise an actually supported claim as a negative control. Preserve the rule, input and Check Result revisions for replay. |
+| Workbench and native comparison | Follow a Finding to the write, actual submitted fragment and answer. Freeze the affected and normal tasks. Use independent copies of one cold baseline and require the affected behavior to recover with the normal task passing before and after. Require separate authorization and a fresh recheck for demo application. |
+| Prospective measurement | Freeze eligible new histories, ordinary tasks, model settings, limits and independent criteria before observing outcomes. Retain normal, non-memory and unresolved cases. Keep shared origins together across benchmark variants and offline traces. |
+
+Advance the first two lines on the verified development fault. Use the third
+to test generalization once the delivery path can record all outcomes.
+Family vacation is a development control for the whole loop. The online
+course comparison is a control for a preexisting failure of a normal task.
+The formal-suits case is a control for a missed warning. Keep offline
+MemTraceBench judgments on their original histories. For missing information,
+require an independent retention obligation and a complete scoped snapshot.
+
+1. **Early confirmation.** Measure commit, suspicion, independent confirmation,
+   first authorized Workbench availability and first actual model request
+   containing the affected memory. Require provable positive lead for an early
+   confirmation. Report the stricter pre-task milestone, later harm and
+   unconfirmed flags separately.
+2. **Cost and information.** Compare a bounded Analyst against check-guided
+   investigation on the same authorized evidence and model settings. Compare
+   total costs at matched quality and distinct early confirmations at matched
+   spend. Include evidence preparation, model use, retries, queries,
+   experiments and human review. Report cold and reused evidence separately
+   along with input tokens, evidence bytes, tool reads and retained decisive
+   references. Keep cases with misses, budget exhaustion and unclear results.
+3. **Independent standard.** Compare the same property in ordinary code and
+   MemSpec using the same frozen evidence and judgments. Require agreement on
+   outcomes and witnesses before measuring live evaluation quality. Reuse the
+   approved standard for discovery, isolated verification and the fresh
+   check after authorized application. Record where the evidence or expected
+   behavior differs by stage.
+
+The [planning decisions](https://github.com/CuB3y0nd/memscope/issues/116) track
+the acceptance thresholds and formal cohort. If the available independent pool
+cannot meet the formal minimum, report the measured development results and
+keep the formal claim open.
+
 ## Freeze and evaluate two sets
 
 Group original histories, users or speakers, related question IDs, variants, and known cross-dataset overlap before splitting. Record unresolved overlap. Freeze the eligible formal selections, seed and strata, configurations, evaluator, repetitions, discovery windows, and budgets before execution. Keep formal cases out of development, tuning, and demo selection. A demonstration uses a verified natural fault from the development group. The planned floors track attempted and unattempted cases explicitly.

@@ -50,6 +50,23 @@ ingestion-only workloads. Each input retains the published messages, roles
 and dates. The plan pins the prepared content and stores original locators
 on the owner side.
 
+For the family vacation development case, use a fresh private results
+directory and prepare history 15 and its first four original sessions.
+The paired options select a one-based position in the pinned HaluMem
+file and an exact session cutoff. The prepared input includes no task or
+label. Start the pinned llama.cpp profile before running the replay.
+[Acceptance plan](../docs/benchmark-evaluation.md#verify-source-fidelity-on-the-mainline)
+
+```sh
+mkdir -p benchmarks/results
+trial=$(mktemp -d "$PWD/benchmarks/results/integrity.XXXXXXXX")
+uv run --no-project --no-env-file python -m benchmarks.preparation.integrity_cohort \
+  "$trial/plan.json" --history-position 15 --sessions 4 \
+  --prepare-dir "$trial/workloads"
+uv run --no-project --no-env-file python -m benchmarks.integrity_scan \
+  "$trial/plan.json" "$trial/workloads" "$trial/replay" --seconds-per-history 480
+```
+
 Start the pinned llama.cpp profile, then run the scan with a fresh output
 directory. Use `--batch` for a bounded pilot with the same workload.
 

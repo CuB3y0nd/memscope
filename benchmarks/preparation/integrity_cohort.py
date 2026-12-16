@@ -1,10 +1,10 @@
-"""Freeze every history in a pinned HaluMem file for an integrity scan."""
+"""Freeze pinned HaluMem input for a source-integrity replay."""
 
 import argparse
 import hashlib
 import os
 from dataclasses import asdict
-from itertools import batched
+from itertools import batched, islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -24,22 +24,38 @@ def plan(
     batch_size: int,
     *,
     destination: Path | None = None,
+    history_position: int | None = None,
+    sessions: int | None = None,
 ) -> dict[str, object]:
-    """Partition complete histories in file order and keep every session.
+    """Partition complete histories or freeze one exact development prefix.
 
     The manifest binds the source file. Its QA selectors and prefix limit
     apply to individual task replays. The integrity scan never exports answer
-    text, annotations, or dialogue in the cohort plan.
+    text, annotations, or dialogue in the cohort plan. Specify a one-based
+    history position with the number of original sessions to ingest.
     """
     if manifest.format != "halumem" or batch_size < 1:
         raise ValueError(
             "Choose a pinned HaluMem source and a positive batch size"
         )
+    if (
+        (history_position is None) != (sessions is None)
+        or (history_position is not None and history_position < 1)
+        or (sessions is not None and sessions < 1)
+    ):
+        raise ValueError(
+            "A prefix needs a positive history position and session cutoff"
+        )
+    if history_position is not None and manifest.split != "development":
+        raise ValueError("Choose a development manifest for a fixed prefix")
     batches: list[list[dict[str, object]]] = []
     session_count = 0
     with verified_dataset(manifest, dataset) as source:
+        selected = history_rows(source)
+        if history_position is not None:
+            selected = islice(selected, history_position - 1, history_position)
         for index, rows in enumerate(
-            batched(history_rows(source), batch_size, strict=False), 1
+            batched(selected, batch_size, strict=False), 1
         ):
             output = (
                 destination / f"batch-{index:03d}"
@@ -50,14 +66,21 @@ def plan(
                 output.mkdir(mode=0o700)
             batch: list[dict[str, object]] = []
             for identity, row in rows:
-                count = len(items(row["sessions"]))
+                available = len(items(row["sessions"]))
+                count = sessions if sessions is not None else available
+                if not 1 <= count <= available:
+                    raise ValueError(
+                        "HaluMem history has no sessions at this cutoff"
+                    )
                 session_count += count
                 entry: dict[str, object] = {
                     "history_id": identity,
                     "session_count": count,
                 }
                 if output is not None and destination is not None:
-                    history = load_history(manifest.dataset, identity, row)
+                    history = load_history(
+                        manifest.dataset, identity, row, count
+                    )
                     prepared = export_case(
                         output, manifest, history, None, None
                     )
@@ -71,6 +94,8 @@ def plan(
                 batch.append(entry)
             batches.append(batch)
     if not batches:
+        if history_position is not None:
+            raise ValueError("History position outside the pinned dataset")
         raise ValueError("No HaluMem histories are available to scan")
     return {
         "dataset": asdict(manifest.dataset),
@@ -81,7 +106,7 @@ def plan(
 
 
 def main() -> None:
-    """Write a new owner-only plan for a full integrity scan."""
+    """Write a new owner-only plan for an integrity scan."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "output", type=Path, help="New file for the cohort plan."
@@ -102,12 +127,28 @@ def main() -> None:
         type=Path,
         help="New directory for ingestion-only workloads.",
     )
+    parser.add_argument(
+        "--history-position",
+        type=int,
+        help="One-based history in the pinned file.",
+    )
+    parser.add_argument(
+        "--sessions",
+        type=int,
+        help="Number of consecutive sessions from its start.",
+    )
     args = parser.parse_args()
     try:
         manifest = load_manifest(args.manifest)
         dataset = args.dataset or _ROOT / "benchmarks/data" / manifest.file
         if args.prepare_dir is None:
-            cohort = plan(manifest, dataset, args.batch_size)
+            cohort = plan(
+                manifest,
+                dataset,
+                args.batch_size,
+                history_position=args.history_position,
+                sessions=args.sessions,
+            )
             save_private(args.output, cohort)
         else:
             if args.prepare_dir.exists() or args.output.exists():
@@ -116,7 +157,12 @@ def main() -> None:
                 staging = Path(temporary) / "workloads"
                 staging.mkdir(mode=0o700)
                 cohort = plan(
-                    manifest, dataset, args.batch_size, destination=staging
+                    manifest,
+                    dataset,
+                    args.batch_size,
+                    destination=staging,
+                    history_position=args.history_position,
+                    sessions=args.sessions,
                 )
                 os.rename(staging, args.prepare_dir)
             save_private(args.output, cohort)

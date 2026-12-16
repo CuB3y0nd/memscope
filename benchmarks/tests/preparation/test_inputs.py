@@ -145,6 +145,61 @@ def test_integrity_plan_keeps_every_history_and_session(tmp_path: Path) -> None:
     assert "private answer" not in first.read_text(encoding="utf-8")
 
 
+def test_integrity_plan_freezes_one_original_history_prefix(
+    tmp_path: Path,
+) -> None:
+    """Keep the chosen history in order without future turns or answer data."""
+    selected = {
+        **_source(
+            _session(4, "earlier context"),
+            _session(5, "selected session"),
+            _session(6, "future context"),
+        ),
+        "uuid": "selected",
+    }
+    manifest = _pinned_fixture(
+        tmp_path, (_source(_session(4, "unrelated context")), selected)
+    )
+    destination = tmp_path / "prepared"
+    destination.mkdir()
+    cohort = plan(
+        manifest,
+        tmp_path / FILENAME,
+        batch_size=2,
+        destination=destination,
+        history_position=2,
+        sessions=2,
+    )
+    assert (cohort["history_count"], cohort["session_count"]) == (1, 2)
+    (prepared,) = destination.glob("batch-*/*/input.json")
+    history, task = read_prepared(prepared)
+    assert task is None
+    assert [session.messages[0].content for session in history.sessions] == [
+        "earlier context",
+        "selected session",
+    ]
+    assert "private answer" not in prepared.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("position", "sessions"),
+    [(None, 1), (1, None), (0, 1), (1, 0), (2, 1), (1, 2)],
+)
+def test_integrity_plan_rejects_an_invalid_prefix(
+    tmp_path: Path, position: int | None, sessions: int | None
+) -> None:
+    """Reject nonexistent or incomplete selections rather than shortening them."""
+    manifest = _pinned_fixture(tmp_path, (_source(_session(4, "text")),))
+    with pytest.raises(ValueError, match="prefix|cutoff|position"):
+        plan(
+            manifest,
+            tmp_path / FILENAME,
+            batch_size=1,
+            history_position=position,
+            sessions=sessions,
+        )
+
+
 def test_mount_preserves_the_whole_prefix_and_excludes_source_labels(
     tmp_path: Path,
 ) -> None:
