@@ -86,7 +86,7 @@ trap 'exit 130' INT
 export MEMSCOPE_READ_TOKEN="$(openssl rand -hex 18)"
 capture_file="$scratch/memscope-capture.json"
 write_capture_config() {
-    uv run --no-project --no-env-file python - "$1" "$2" "$3" "${4:-both}" <<'PY'
+    uv run --no-project --no-env-file python - "$1" "$2" "$3" "${4:-both}" "${5:-partial}" <<'PY'
 import json
 import secrets
 import sys
@@ -99,7 +99,7 @@ Path(sys.argv[1]).write_text(json.dumps({
     },
     "execution_capture": dict.fromkeys(("input", "output", "request"), sys.argv[4] == "both"),
     "backend_profile": json.loads(Path("examples/benchmark-agent/memory-profile.json").read_text()),
-    "complete_context_mapping": sys.argv[3] == "task-source",
+    "complete_context_mapping": sys.argv[5] == "complete",
     "backend": {
         "id": sys.argv[2],
         "ingest_token": secrets.token_urlsafe(24),
@@ -111,7 +111,7 @@ Path(sys.argv[1]).write_text(json.dumps({
 }), encoding="utf-8")
 PY
 }
-write_capture_config "$capture_file" contract-source task-source
+write_capture_config "$capture_file" contract-source task-source both complete
 
 set_authentication() {
     uv run --no-project --no-env-file python - "$capture_file" "$1" <<'PY'
@@ -193,7 +193,7 @@ verify_comparison() {
         database="comparison_${arm}"
         "${compose[@]}" exec -T postgres createdb --username memscope "$database"
         capture="$config_dir/${arm}.json"
-        write_capture_config "$capture" contract-source task-source
+        write_capture_config "$capture" contract-source task-source both complete
         capture_file="$capture" server_log="$config_dir/${arm}.log" start_server "$database"
         comparison_servers+=("$server_pid")
         endpoints+=("$MEMSCOPE_URL" "$capture")
@@ -240,7 +240,8 @@ if [[ "${1:-}" == --restored-gateway || "${1:-}" == --restored-verification ]]; 
     first_restore_server_pid=$server_pid
     server_pid=
     capture_file="$scratch/restored-capture.json"
-    write_capture_config "$capture_file" restored-backend restored-execution
+    # The restored Benchmark Agent runs the same verified assembler as the control.
+    write_capture_config "$capture_file" restored-backend restored-execution both complete
     restored_read_token=$(openssl rand -hex 18)
     "${compose[@]}" exec -T postgres createdb --username memscope restored
     MEMSCOPE_READ_TOKEN="$restored_read_token" server_log="$scratch/restored-server.log" start_server restored
@@ -426,7 +427,7 @@ stop_server
 
 # The published comparison owns its own rule approvals and origin Journal.
 "${compose[@]}" exec -T postgres createdb --username memscope comparison_origin
-write_capture_config "$capture_file" contract-source task-source
+write_capture_config "$capture_file" contract-source task-source both complete
 start_server comparison_origin
 if [[ "${1:-}" == --browser ]]; then
     MEMSCOPE_TEST_COMPARISON_FILE="$scratch/comparison/finding" verify_comparison
@@ -449,13 +450,13 @@ stop_server
 
 if [[ "${1:-}" == --browser ]]; then
     "${compose[@]}" exec -T postgres createdb --username memscope sdk_backend
-    write_capture_config "$capture_file" contract-source task-source backend
+    write_capture_config "$capture_file" contract-source task-source backend complete
     start_server sdk_backend
     PYTHONPATH="$repository/python/sdk/src" run_smoke queries.setup verify-backend
     stop_server
 
     "${compose[@]}" exec -T postgres createdb --username memscope sdk_setup
-    write_capture_config "$capture_file" contract-source task-source execution
+    write_capture_config "$capture_file" contract-source task-source execution complete
     start_server sdk_setup
     PYTHONPATH="$repository/python/sdk/src" DATABASE_URL="$database_base/sdk_setup" run_smoke queries.setup
     MEMSCOPE_TEST_SETUP_CAPTURE="$capture_file" pnpm --dir web test:e2e --grep 'opens Setup after the SDK connects'

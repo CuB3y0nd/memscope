@@ -34,6 +34,7 @@ from runner.experiments.experiment_plan import (
     state_reference,
     verify_checkpoints,
     verify_task,
+    write_recovery_inputs,
 )
 from runner.model import ROOT, build_reference_image
 from runner.restored.acceptance import (
@@ -64,10 +65,23 @@ def _warm_models(port: int) -> None:
     with Client(
         base_url=f"http://127.0.0.1:{port}", timeout=45, trust_env=False
     ) as client:
+        loaded = {
+            entry["id"]
+            for entry in map(
+                record,
+                items(
+                    record(client.get("/v1/models").raise_for_status().json())[
+                        "data"
+                    ]
+                ),
+            )
+            if record(entry["status"])["value"] == "loaded"
+        }
         for role in ("embedding", "answer"):
-            client.post(
-                "/models/load", json={"model": PROFILE[role]["name"]}
-            ).raise_for_status()
+            name = PROFILE[role]["name"]
+            if name in loaded:
+                continue
+            client.post("/models/load", json={"model": name}).raise_for_status()
 
 
 def _execute(
@@ -270,6 +284,7 @@ def _approve(
     file: str,
     source: str,
     reference: list[str],
+    public_source: dict[str, object] | None = None,
 ) -> ApprovedCheck:
     """Freeze the scope, rule revision and independent text before any task."""
     rule = spec(
@@ -282,17 +297,24 @@ def _approve(
         source,
         "--basis",
         "Independent state and behavior verification plan.",
-        "--private",
-        "--allow-attestation",
+        *(
+            ("--private", "--allow-attestation")
+            if public_source is None
+            else ()
+        ),
     )
     data = spec(
         binary,
-        "freeze-reference",
+        "freeze-reference"
+        if public_source is None
+        else "freeze-comparison-reference",
         "-",
         data={
             "rule": rule,
             "texts": reference,
-            "source": {
+            "source": public_source
+            if public_source is not None
+            else {
                 "kind": "Attestation",
                 "note": "Independently reviewed development workload.",
             },
@@ -340,24 +362,38 @@ class ExperimentOwner:
 
     binary: Path
     id: str
+    finding: tuple[str, str] | None = None
 
     def call(
         self, action: str, data: dict[str, object] | None = None
     ) -> dict[str, object]:
         """Persist or read the experiment through the local Core command."""
-        arguments = [str(self.binary), "experiment", action]
+        if action == "admit" and self.finding is not None:
+            arguments = [
+                str(self.binary),
+                "experiment",
+                "admit-for-finding",
+                *self.finding,
+            ]
+        else:
+            arguments = [str(self.binary), "experiment", action]
         if action != "admit":
             arguments.append(self.id)
         if data is not None:
             arguments.append("-")
+        environment = {
+            "DATABASE_URL": os.environ["MEMSCOPE_EVALUATION_DATABASE"],
+            "MEMSCOPE_TREATMENT_DATABASE_URL": os.environ[
+                "MEMSCOPE_RESTORED_DATABASE"
+            ],
+        }
+        if self.finding is not None:
+            environment["MEMSCOPE_FINDING_DATABASE_URL"] = os.environ[
+                "MEMSCOPE_FINDING_DATABASE_URL"
+            ]
         result = subprocess.run(
             arguments,
-            env={
-                "DATABASE_URL": os.environ["MEMSCOPE_EVALUATION_DATABASE"],
-                "MEMSCOPE_TREATMENT_DATABASE_URL": os.environ[
-                    "MEMSCOPE_RESTORED_DATABASE"
-                ],
-            },
+            env=environment,
             input=json.dumps(data, ensure_ascii=False)
             if data is not None
             else None,
@@ -388,6 +424,7 @@ def _execute_arms(
     current_state: list[str],
     reports: dict[str, dict[str, object]],
     behavior_goal: BehaviorGoal,
+    public_source: dict[str, object] | None = None,
 ) -> None:
     binary = owner.binary
     normal = (
@@ -406,6 +443,7 @@ def _execute_arms(
                     "effective-state.mspec",
                     arm.journal.capture["backend"]["id"],
                     current_state,
+                    public_source,
                 ),
                 "behavior": _approve(
                     binary,
@@ -413,6 +451,7 @@ def _execute_arms(
                     "task-behavior.mspec",
                     arm.journal.capture["execution"]["id"],
                     task_reference,
+                    public_source,
                 ),
             }
             if normal is not None:
@@ -422,6 +461,7 @@ def _execute_arms(
                     "task-behavior.mspec",
                     arm.journal.capture["execution"]["id"],
                     list(map(text, items(normal["reference"]))),
+                    public_source,
                 )
     attempts: dict[str, tuple[CapturedRun, ...]] = {}
     reviews = []
@@ -575,8 +615,19 @@ def main() -> int:
     reference = list(map(text, items(plan["reference"])))
     if not reference or not all(ref.strip() for ref in reference):
         parser.error("A frozen independent reference is required")
-    behavior_goal = verify_task(plan)
-    reports = verify_checkpoints(plan)
+    public = plan.get("origin_finding")
+    if public is None:
+        behavior_goal = verify_task(plan)
+        reports = verify_checkpoints(plan)
+        current_state = state_reference(plan, reports)
+        finding = None
+        public_source = None
+    else:
+        reports, current_state = write_recovery_inputs(plan)
+        behavior_goal = BehaviorGoal.RECOVERY
+        origin = record(public)
+        finding = (text(origin["id"]), text(origin["revision"]))
+        public_source = record(origin["reference_source"])
     if (
         checkpoint(plan, "control").sha256
         == checkpoint(plan, "treatment").sha256
@@ -586,7 +637,6 @@ def main() -> int:
         )
     if not args.output.is_absolute():
         parser.error("The output must be a new absolute directory")
-    current_state = state_reference(plan, reports)
     journals = comparison_journals()
     args.output.mkdir(mode=0o700)
     arms = (
@@ -604,8 +654,11 @@ def main() -> int:
         ),
     )
     digest = sha256(source).hexdigest()
-    owner = ExperimentOwner(Path(os.environ["MEMSCOPE_CLI"]), str(uuid4()))
+    owner = ExperimentOwner(
+        Path(os.environ["MEMSCOPE_CLI"]), str(uuid4()), finding
+    )
     failure = None
+    verification = None
     try:
         _execute_arms(
             arms,
@@ -617,18 +670,21 @@ def main() -> int:
             current_state,
             reports,
             behavior_goal,
+            public_source,
         )
+        verification = owner.call("read")
+        if verification["outcome"] == "passed" and finding is not None:
+            save_private(
+                args.output / "publication.json", owner.call("publish")
+            )
     except Exception as error:
         failure = str(error)
         raise
     finally:
-        verification: dict[str, object] | None = None
         # Preserve the original failure even if admission never committed.
-        if failure is not None:
-            with suppress(subprocess.SubprocessError):
+        if verification is None and failure is not None:
+            with suppress(RuntimeError, subprocess.SubprocessError):
                 verification = owner.call("read")
-        else:
-            verification = owner.call("read")
         save_private(
             args.output / "verification.json",
             {

@@ -147,7 +147,10 @@ export function Workbench() {
                   <FindingEvidence detail={detail.data} />
                 </Tabs.Content>
                 <Tabs.Content className="tab-panel" value="verification">
-                  <Verification finding={finding} />
+                  <Verification
+                    finding={finding}
+                    subject={detail.data.finding.subject_kind}
+                  />
                 </Tabs.Content>
               </Tabs.Root>
             )}

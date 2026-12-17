@@ -2,11 +2,18 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { readJournal } from "../../journal/client";
 import { findingExperiments } from "../../journal/evidence/experiment";
+import type { FindingDetail } from "../../journal/evidence/finding";
 import { Loading, ReadError, Unknown } from "../../ui/status";
 import { Comparison } from "./comparison";
 
 /** Open authorized sealed comparisons for the currently selected Finding. */
-export function Verification({ finding }: { finding: string }) {
+export function Verification({
+  finding,
+  subject,
+}: {
+  finding: string;
+  subject: FindingDetail["finding"]["subject_kind"];
+}) {
   const result = useQuery({
     queryKey: ["findings", finding, "experiments"],
     queryFn: ({ signal }) =>
@@ -39,7 +46,11 @@ export function Verification({ finding }: { finding: string }) {
       )}
       {result.isSuccess &&
         result.data.experiments.map((report) => (
-          <Comparison key={report.reference.revision} report={report} />
+          <Comparison
+            key={report.reference.revision}
+            report={report}
+            writeRecovery={subject === "mutation"}
+          />
         ))}
       {result.isSuccess && result.data.truncated && (
         <p className="text-muted">
