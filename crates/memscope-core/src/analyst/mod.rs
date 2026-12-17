@@ -1,10 +1,11 @@
-//! Host-side Codex App Server transport and isolated runtime.
+//! Analyst evidence admission and isolated Codex App Server execution.
 //!
-//! The caller supplies an already connected transport and owns process lifetime
-//! and runtime isolation. This module receives no Journal or provider credentials.
+//! Evidence admission operates on local Journal observations. App Server
+//! transport and process isolation have separate entry points.
 
 mod app_server;
 mod runtime;
+mod signals;
 
 pub use app_server::{AppServer, AppServerError};
 pub use runtime::{AnalystOperation, AnalystRuntime, AnalystRuntimeError};

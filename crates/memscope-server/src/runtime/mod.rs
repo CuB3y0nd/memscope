@@ -40,12 +40,14 @@ pub async fn serve(
     let listener = tokio::net::TcpListener::bind(address).await?;
     let local_address = listener.local_addr()?;
     let rules = journal.clone();
+    let investigation = journal.clone();
     let (app, finding_watch) = transport::router(journal, local_address, web_dir, &operator_token)?;
     eprintln!("MemScope listening on http://{local_address}");
     tokio::select! {
         result = axum::serve(listener, app) => result?,
         () = finding_watch => {},
         () = rules.watch_continuous_checks() => {},
+        () = investigation.watch_finding_use_signals() => {},
     }
     Ok(())
 }

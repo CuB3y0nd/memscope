@@ -59,10 +59,57 @@ Use the evidence profile to choose the starting references.
 | Drift | The first verified feedback link and the outcomes of the affected rounds. | Read the implicated rounds and their matched control before attributing accumulated impact. |
 
 The dispatch settings should let an operator confirm the proposed evidence
-scope, including the run or subject, historical boundary, permitted references,
-and limit on evidence bytes and expansions. Core enforces the actual read
-and egress grant at dispatch and on each expansion. A user-authored question
-changes the inquiry. Permission to read adjacent recordings follows its own
-grant. The registered check editor shows the evidence needed for the check.
+scope, including the run or subject, historical boundary, and permitted
+evidence kinds. Preview which verified references and excerpts would be sent,
+and show any unavailable evidence and the limits applied by Core. Core
+selects the minimum useful evidence for the question. A follow-up read
+targets a specific evidence gap and requests only the fields needed to close
+it. For the first workflow, follow a verified relation from the exact
+write to its captured input or another directly linked observation. An
+unverified relation leaves a visible gap. Scope expansion for broader
+search needs separate approval. Use the applicable time to interpret older
+records. Core enforces read and egress grants and accounts for evidence
+bytes and expansions across the
+investigation. A user-authored question changes the inquiry. The registered
+check editor shows the evidence required to reach a check result.
+[Evidence selection ADR](adr/0009-minimize-analyst-evidence.md)
+
+Choose the investigation mode independently of the check trigger. A
+matching write registers a check. Automatic Analyst dispatch depends on a
+new verifiable signal, qualified evidence, current grants, and an available
+enforceable budget. Reuse results when the question, subject, and
+applicable evidence still agree. A check can remain queued or inconclusive
+and a proposed investigation can remain blocked. Show their reasons
+separately. Measure time to the first visible confirmed Finding against the
+first verified use of the affected memory. Count pending checks and
+unconfirmed leads separately.
+
+Core tracks changes continuously when automatic investigation is enabled.
+An operator can request a specific investigation using the same authorized
+evidence path.
+
+### Qualify a known memory use
+
+The Journal registers an internal signal when a current public Memory
+integrity Finding and an actual model context agree on one exact write
+version and its unambiguous submitted fragment. The Core worker processes
+committed changes asynchronously. It retains one witness per Finding
+revision across duplicates, other uses of the same version, and restarts.
+The witness pins the context, recall event and slot. It establishes
+exposure. An assessment of the answer's dependence on that memory requires
+its own evidence. Future dispatch must recheck current grants, Finding
+applicability, and budget.
+
+Run `./scripts/check journal` to verify admission with concrete version
+references, late delivery, replays, ambiguous origins, and private checks.
+The Mem0 adapter keeps the actual recall slot and injected text, with
+unknown write-version provenance when the native response lacks it. Such
+uses receive no exact-version signal. [Recall evidence](journal-contract.md#observation-fields)
+
+The current Continuous worker advances over matching writes. Qualification
+for late evidence must cover both resolved event links and completed
+attached content. A previously committed write can gain evidence in either
+way.
+
 The Analyst's configurable dispatch scope has its own acceptance under
 [bounded investigation](https://github.com/CuB3y0nd/memscope/issues/9).
