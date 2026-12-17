@@ -1,9 +1,13 @@
 //! Exercise registration across real Journal commits in disposable PostgreSQL.
 
+use std::time::Duration;
+
 use memscope_protocol::{
-    ApproveRegisteredCheck, CheckMode, CheckPreset, CheckQuestion, EventBatch, ExecutionCapture,
+    ApproveRegisteredCheck, CheckMode, CheckOutcome, CheckPreset, CheckQuestion, CheckResult,
+    EventBatch, EventRef, ExecutionCapture,
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use sqlx::{ConnectOptions, PgPool};
 use uuid::Uuid;
 
@@ -40,7 +44,7 @@ async fn open_journal(pool: &PgPool) -> Journal {
         ),
         native_write_scope: None,
         execution_authentication: None,
-        complete_context_mapping: false,
+        complete_context_mapping: true,
     };
     Journal::open(
         pool.connect_options().to_url_lossy().as_str(),
@@ -53,8 +57,15 @@ async fn open_journal(pool: &PgPool) -> Journal {
 
 /// Admit observations using the same source policy as the server.
 async fn submit(journal: &Journal, token: &str, event: &Value) {
-    let batch: EventBatch =
-        serde_json::from_value(json!({ "schema_version": 1, "events": [event] })).unwrap();
+    submit_records(journal, token, std::slice::from_ref(event), &[]).await;
+}
+
+/// Commit a batch that may carry a request manifest or its later chunk.
+async fn submit_records(journal: &Journal, token: &str, events: &[Value], contents: &[Value]) {
+    let batch: EventBatch = serde_json::from_value(
+        json!({ "schema_version": 1, "events": events, "contents": contents }),
+    )
+    .unwrap();
     journal.append(token, batch).await.unwrap();
 }
 
@@ -75,17 +86,25 @@ fn recorded_use(write: Option<&Value>, fragment: &str) -> (Value, Value) {
         "producer_id": Uuid::new_v4(), "producer_epoch": Uuid::new_v4(),
         "payload": {
             "kind": "context_use", "invocation_id": Uuid::new_v4(),
-            "request": { "status": "available", "text": fragment },
+            "request": model_request(fragment),
             "response": { "status": "not_captured" },
             "memories": [{
                 "injected": { "status": "available", "text": fragment },
                 "sources": [{ "source_id": BACKEND, "event_id": recall_id, "position": 0,
                     "native_id": "extract-result" }]
             }],
-            "mapping_coverage": "partial"
+            "mapping_coverage": "complete"
         }
     });
     (recall, context)
+}
+
+/// Capture the actual structured request independently of the mapping claim.
+fn model_request(fragment: &str) -> Value {
+    json!({
+        "status": "available",
+        "text": json!({ "messages": [{ "role": "user", "content": fragment }] }).to_string()
+    })
 }
 
 /// Freeze the independent result for the fixture write. The signal tests start
@@ -119,29 +138,40 @@ async fn publish_review(pool: &PgPool, journal: &Journal, write: &Value, private
          VALUES ($1, $2, $3, $4, 'control')",
     )
     .bind(&id)
-    .bind(rule.id)
+    .bind(&rule.id)
     .bind(BACKEND)
     .bind(write.as_str().unwrap())
     .execute(&mut *tx)
     .await
     .unwrap();
+    let result = CheckResult {
+        check_id: id.clone(),
+        rule,
+        rule_name: "Memory integrity".into(),
+        subject: EventRef {
+            source_id: BACKEND.into(),
+            event_id: write.as_str().unwrap().into(),
+        },
+        through: through.to_string().try_into().unwrap(),
+        checked_at: jiff::Timestamp::now().to_string(),
+        input: None,
+        outcome: CheckOutcome::Violated,
+        requirements: vec![Some(false)],
+        gaps: vec![],
+    };
     sqlx::query(
         "INSERT INTO check_attempts (attempt_id, registration_id, through, recall_complete, result)
          VALUES ($1, $1, $2, false, $3)",
     )
     .bind(&id)
     .bind(through)
-    .bind(json!({ "outcome": "violated" }))
+    .bind(sqlx::types::Json(&result))
     .execute(&mut *tx)
     .await
     .unwrap();
-    if !private {
-        sqlx::query("INSERT INTO finding_revisions (finding_id, check_id) VALUES ($1, $1)")
-            .bind(&id)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-    }
+    crate::findings::record(&mut tx, &result, private)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
 }
 
@@ -162,11 +192,16 @@ fn check(private: bool) -> ApproveRegisteredCheck {
 /// Drain the work available to the production worker and read its actual witnesses.
 async fn witnesses(journal: &Journal) -> Vec<(String, String)> {
     while journal.register_finding_use_signals().await.unwrap() {}
+    stored_witnesses(journal).await
+}
+
+/// Read the witnesses committed by the worker.
+async fn stored_witnesses(journal: &Journal) -> Vec<(String, String)> {
     sqlx::query_as(
         "SELECT context.event_id, recall.event_id
          FROM finding_use_signals exposure
          JOIN journal_events context ON context.position = exposure.context_position
-         JOIN journal_events recall ON recall.position = exposure.recall_position
+         JOIN journal_events recall ON recall.position = exposure.retrieval_position
          ORDER BY exposure.finding_revision",
     )
     .fetch_all(&journal.pool)
@@ -182,10 +217,16 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
         "../../../../../tests/contracts/extraction-observations.json"
     ))
     .unwrap();
-    let first = &source["events"][1];
+    let mut extraction = source["events"][0].clone();
+    extraction["payload"]["inputs"]["request"] = model_request("I might move the notebook.");
+    extraction["sequence"] = json!("1");
+    let mut first = source["events"][1].clone();
+    first["sequence"] = json!("2");
     let mut second = first.clone();
     second["event_id"] = json!(Uuid::new_v4());
-    submit(&journal, WRITE, first).await;
+    second["sequence"] = json!("3");
+    submit(&journal, WRITE, &extraction).await;
+    submit(&journal, WRITE, &first).await;
     submit(&journal, WRITE, &second).await;
     publish_review(&pool, &journal, &first["event_id"], false).await;
     publish_review(&pool, &journal, &second["event_id"], true).await;
@@ -217,9 +258,47 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
     origins.push(second_origin);
     submit(&journal, WRITE, &ambiguous_recall).await;
     submit(&journal, EXECUTE, &ambiguous_context).await;
+    let mut ambiguous_mappings = ambiguous_context.clone();
+    ambiguous_mappings["event_id"] = json!(Uuid::new_v4());
+    ambiguous_mappings["payload"]["invocation_id"] = json!(Uuid::new_v4());
+    let mut fragment = ambiguous_mappings["payload"]["memories"][0].clone();
+    let first_origin = fragment["sources"].as_array_mut().unwrap().remove(0);
+    ambiguous_mappings["payload"]["memories"][0]["sources"] = json!([first_origin]);
+    ambiguous_mappings["payload"]["memories"]
+        .as_array_mut()
+        .unwrap()
+        .push(fragment);
+    submit(&journal, EXECUTE, &ambiguous_mappings).await;
     assert!(witnesses(&journal).await.is_empty());
 
-    let (recall, context) = recorded_use(Some(&first["event_id"]), BODY);
+    let (mut recall, mut context) = recorded_use(Some(&first["event_id"]), BODY);
+    recall["session_id"] = Value::Null;
+    context["session_id"] = Value::Null;
+    let mut partial = context.clone();
+    partial["event_id"] = json!(Uuid::new_v4());
+    partial["payload"]["invocation_id"] = json!(Uuid::new_v4());
+    partial["payload"]["mapping_coverage"] = json!("partial");
+    submit(&journal, EXECUTE, &partial).await;
+    let unrepresentable = format!("{BODY}\0");
+    let requests = [
+        model_request("An unrelated request."),
+        model_request(&unrepresentable),
+        json!({
+            "status": "available",
+            "text": json!({ "messages": { "content": BODY } }).to_string()
+        }),
+    ];
+    for request in requests
+        .iter()
+        .cycle()
+        .take(usize::from(super::PAGE_SIZE) + 1)
+    {
+        let mut contradicted = context.clone();
+        contradicted["event_id"] = json!(Uuid::new_v4());
+        contradicted["payload"]["invocation_id"] = json!(Uuid::new_v4());
+        contradicted["payload"]["request"] = request.clone();
+        submit(&journal, EXECUTE, &contradicted).await;
+    }
     submit(&journal, EXECUTE, &context).await;
     assert!(witnesses(&journal).await.is_empty());
     submit(&journal, WRITE, &recall).await;
@@ -229,7 +308,21 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
         context["event_id"].as_str().unwrap().to_owned(),
         recall["event_id"].as_str().unwrap().to_owned(),
     )];
-    assert_eq!(witnesses(&journal).await, expected);
+    let serving = journal.clone();
+    let worker = tokio::spawn(async move { serving.watch_finding_use_signals().await });
+    let registered = tokio::time::timeout(Duration::from_secs(6), async {
+        loop {
+            let result = stored_witnesses(&journal).await;
+            if !result.is_empty() {
+                return result;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await;
+    worker.abort();
+    assert!(worker.await.unwrap_err().is_cancelled());
+    assert_eq!(registered.unwrap(), expected);
 
     let (later_recall, later_context) = recorded_use(Some(&first["event_id"]), BODY);
     submit(&journal, EXECUTE, &context).await;
@@ -238,14 +331,50 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
     assert_eq!(witnesses(&journal).await, expected);
 
     publish_review(&pool, &journal, &second["event_id"], false).await;
-    assert_eq!(
-        witnesses(&journal).await,
-        [
-            expected[0].clone(),
-            (
-                private_context["event_id"].as_str().unwrap().into(),
-                private_recall["event_id"].as_str().unwrap().into(),
-            )
-        ]
-    );
+    let mut expected = expected;
+    expected.push((
+        private_context["event_id"].as_str().unwrap().into(),
+        private_recall["event_id"].as_str().unwrap().into(),
+    ));
+    assert_eq!(witnesses(&journal).await, expected);
+
+    let mut third = second;
+    third["event_id"] = json!(Uuid::new_v4());
+    third["sequence"] = json!("4");
+    submit(&journal, WRITE, &third).await;
+    publish_review(&pool, &journal, &third["event_id"], false).await;
+    let (recall, mut context) = recorded_use(Some(&third["event_id"]), BODY);
+    let original = context["payload"]["request"]["text"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    context["payload"]["request"] = json!({ "status": "not_captured" });
+    let digest: String = Sha256::digest(original.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let manifest = json!({
+        "kind": "manifest", "event_id": context["event_id"], "field": "model_request",
+        "byte_length": original.len().to_string(), "chunks": 1,
+        "sha256": digest,
+    });
+    submit(&journal, WRITE, &recall).await;
+    submit_records(
+        &journal,
+        EXECUTE,
+        std::slice::from_ref(&context),
+        &[manifest],
+    )
+    .await;
+    assert_eq!(witnesses(&journal).await, expected);
+    let chunk = json!({
+        "kind": "chunk", "event_id": context["event_id"], "field": "model_request",
+        "index": 0, "text": original,
+    });
+    submit_records(&journal, EXECUTE, &[], &[chunk]).await;
+    expected.push((
+        context["event_id"].as_str().unwrap().into(),
+        recall["event_id"].as_str().unwrap().into(),
+    ));
+    assert_eq!(witnesses(&journal).await, expected);
 }

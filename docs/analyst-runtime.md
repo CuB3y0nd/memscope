@@ -92,8 +92,10 @@ evidence path.
 
 The Journal registers an internal signal when a current public Memory
 integrity Finding and an actual model context agree on one exact write
-version and its unambiguous submitted fragment. The Core worker processes
-committed changes asynchronously. It retains one witness per Finding
+version and its unambiguous submitted fragment. Admission verifies the
+qualified complete mapping, the retained basis of the review, and the
+fragment in the captured request itself. The Core worker pages through
+related committed evidence asynchronously. It retains one witness per Finding
 revision across duplicates, other uses of the same version, and restarts.
 The witness pins the context, recall event and slot. It establishes
 exposure. An assessment of the answer's dependence on that memory requires
