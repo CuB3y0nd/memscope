@@ -240,6 +240,11 @@ A derived statement about how particular **Check Results** apply to specific mem
 
 An AI investigator scoped to authorized evidence and proposal capabilities.
 
+**Investigation Context**
+
+The question, coverage gaps, and authorized **EvidenceRefs** and excerpts
+provided to the **Analyst** for one investigation at its **Knowledge Boundary**.
+
 **Diagnostic Claim**
 
 One assessable statement in a **Finding**, with evidence and a distinct assessment of Suspected, Supported, Contradicted, or Inconclusive.

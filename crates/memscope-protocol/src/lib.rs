@@ -39,8 +39,8 @@ pub use experiment::{
     RecoveryEvidence,
 };
 pub use finding::{
-    Finding, FindingDetail, FindingExplanation, FindingInbox, FindingInboxEntry, FindingRef,
-    SourceExcerpt,
+    Finding, FindingDetail, FindingExplanation, FindingInbox, FindingInboxEntry, FindingMemoryUse,
+    FindingRef, SourceExcerpt,
 };
 pub use inspection::{InspectEvidence, InspectRef, InspectSection};
 pub use observation::{BusinessTime, BusinessTimeBasis, BusinessTimeFields, RequestContext};

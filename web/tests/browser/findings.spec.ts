@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import extractionObservations from "../../../tests/contracts/extraction-observations.json" with { type: "json" };
+import runObservations from "../../../tests/contracts/run-observations.json" with { type: "json" };
 import {
   eventPage,
   journalEvent,
@@ -9,6 +10,7 @@ import { findingPath } from "../../src/journal/evidence/finding";
 import {
   credentials,
   eventFixture,
+  execution,
   inspector,
   signIn,
   source,
@@ -30,10 +32,13 @@ test("opens a persisted finding and its original independent check", async ({
   await expect(
     summary.getByRole("heading", { name: "Confirmed rule violation" }),
   ).toBeVisible();
+  await summary.getByText("What was checked", { exact: true }).click();
   await expect(
     summary.getByText(/require event.payload.outcome/),
   ).toBeVisible();
-  await summary.getByRole("link", { name: "Open check result" }).click();
+  await summary.getByRole("link", { name: "See the evidence" }).click();
+  const evidence = page.getByRole("region", { name: "Finding evidence" });
+  await evidence.getByRole("link", { name: "Open check result" }).click();
   const detail = inspector(page);
   await expect(detail.getByRole("heading", { name: "Violated" })).toBeVisible();
   const checkEvent = detail.getByRole("link", { name: "Open observed event" });
@@ -43,8 +48,6 @@ test("opens a persisted finding and its original independent check", async ({
   ).searchParams;
   expect(checkSubject.get("through")).toMatch(/^[1-9][0-9]*$/);
 
-  await summary.getByRole("link", { name: "See the evidence" }).click();
-  const evidence = page.getByRole("region", { name: "Finding evidence" });
   const observedEvent = evidence.getByRole("link", {
     name: "Open checked observation",
   });
@@ -135,6 +138,10 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await page.route(`**/v1/findings/${selection}`, (route) =>
     route.fulfill({ json: { finding, current: true, explanation } }),
   );
+  const memoryUsePath = `**/v1/findings/${selection}/memory-use`;
+  await page.route(memoryUsePath, (route) =>
+    route.fulfill({ contentType: "application/json", body: "null" }),
+  );
   await page.goto(baseUrl);
   await signIn(page);
   const inbox = page.getByRole("region", { name: "Findings" });
@@ -155,18 +162,55 @@ test("follows a Finding fixture to the original extraction stored in the Journal
       .getByRole("region", { name: "Why this was flagged" })
       .getByText(headline),
   ).toHaveCount(0);
-  await expect(summary.locator("mark")).toHaveText([
-    "east locker",
+  const comparison = summary.getByRole("region", { name: "Source and memory" });
+  await expect(comparison.locator("mark")).toHaveText([
     "moved my notebook",
+    "east locker",
   ]);
+  const memoryUse = summary.getByRole("region", {
+    name: "Use in a model request",
+  });
+  await expect(
+    memoryUse.getByText("No verified use is available for this finding."),
+  ).toBeVisible();
+  const context = eventFixture.parse(runObservations.events[0]);
+  const recordedContext = await request.get(
+    `${baseUrl}/v1/events/${execution}/${context.event_id}`,
+    { headers },
+  );
+  expect(recordedContext.ok()).toBe(true);
+  const { position } = journalEvent.parse(await recordedContext.json());
+  await page.unroute(memoryUsePath);
+  await page.route(memoryUsePath, (route) =>
+    route.fulfill({
+      json: {
+        context: { source_id: execution, event_id: context.event_id },
+        through: position,
+      },
+    }),
+  );
+  await page.reload();
+  await expect(
+    memoryUse.getByText("This memory version was sent to a model."),
+  ).toBeVisible();
+  await memoryUse.getByRole("link", { name: "Open model request" }).click();
+  expect(new URL(page.url()).searchParams.get("through")).toBe(position);
+  const detail = inspector(page);
+  await expect(
+    detail.getByRole("heading", { name: /Model context recorded/ }),
+  ).toBeVisible();
   await page.getByRole("tab", { name: "Evidence" }).click();
   await expect(title).toBeVisible();
   const evidence = page.getByRole("region", { name: "Finding evidence" });
-  await expect(evidence).toContainText("The notebook is in the east locker.");
-  await expect(evidence.locator("mark")).toHaveText([
-    "moved my notebook",
-    "east locker",
-  ]);
+  await expect(evidence.getByText(rationale)).toHaveCount(0);
+  await expect(evidence.locator("mark")).toHaveCount(0);
+  await expect(evidence).not.toContainText(
+    "The notebook is in the east locker.",
+  );
+  await evidence.getByRole("link", { name: "Open recorded write" }).click();
+  await expect(
+    detail.getByText("The notebook is in the east locker.", { exact: true }),
+  ).toBeVisible();
   await evidence
     .getByRole("link", { name: "Open original extraction" })
     .click();
@@ -175,7 +219,6 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   expect(selected.get("source")).toBe(source);
   expect(selected.get("through")).toBe(finding.through);
   expect(selected.get("finding")).toBe(selection);
-  const detail = inspector(page);
   await expect(
     detail.getByRole("heading", { name: "New messages" }),
   ).toBeVisible();
@@ -223,9 +266,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await expect(
     evidence.getByRole("link", { name: "Open original extraction" }),
   ).toHaveCount(0);
-  await evidence
-    .getByRole("link", { name: "Open checked observation" })
-    .click();
+  await evidence.getByRole("link", { name: "Open recorded write" }).click();
   await expect(
     detail.getByRole("heading", { name: "Memory write" }),
   ).toBeVisible();

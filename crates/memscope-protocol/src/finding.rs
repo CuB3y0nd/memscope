@@ -74,6 +74,16 @@ pub struct FindingDetail {
     pub explanation: Option<FindingExplanation>,
 }
 
+/// A verified submission of the reviewed memory version to a model.
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FindingMemoryUse {
+    /// Exact captured request that received the version.
+    pub context: EventRef,
+    /// Journal cut that includes both the check and the observed use.
+    pub through: JournalPosition,
+}
+
 /// A reviewer-approved description and excerpts for a confirmed memory write violation.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

@@ -7,7 +7,6 @@ import type { Event } from "../../journal/evidence/event";
 import type { FindingDetail } from "../../journal/evidence/finding";
 import { capturedEvent, capturedRun } from "../../journal/evidence/references";
 import { Loading, ReadError, Unknown } from "../../ui/status";
-import { CheckedWrite, FindingExplanation } from "./explanation";
 import { useFindingObservation } from "./observation";
 
 /** Present the observation used by the check and the authorized relations it carries. */
@@ -20,13 +19,7 @@ export function FindingEvidence({ detail }: { detail: FindingDetail }) {
       className="surface investigation-panel"
       aria-label="Finding evidence"
     >
-      <div>
-        <h2 className="text-xl font-semibold">Evidence for this finding</h2>
-        <p className="text-muted">
-          The observation used in the original check.
-        </p>
-      </div>
-      <FindingExplanation detail={detail} />
+      <h2 className="text-xl font-semibold">Recorded evidence</h2>
       {observed.isPending && (
         <Loading>Reading the checked observation…</Loading>
       )}
@@ -35,11 +28,10 @@ export function FindingEvidence({ detail }: { detail: FindingDetail }) {
         <ObservationTrace
           observation={observed.data}
           through={finding.through}
-          writeExcerpt={detail.explanation?.write_excerpt}
         />
       )}
       <EvidenceLink reference={{ kind: "check", id: finding.check_id }}>
-        View rule and verdict
+        Open check result
       </EvidenceLink>
     </section>
   );
@@ -48,12 +40,17 @@ export function FindingEvidence({ detail }: { detail: FindingDetail }) {
 function ObservationTrace({
   observation,
   through,
-  writeExcerpt,
 }: {
   observation: Event;
   through: string;
-  writeExcerpt: string | null | undefined;
 }) {
+  if (BigInt(observation.position) > BigInt(through)) {
+    return (
+      <Unknown>
+        The checked observation is unavailable at the time of the check.
+      </Unknown>
+    );
+  }
   const {
     source_id: source,
     observation: { payload, event_id: id, run_id: run },
@@ -73,13 +70,9 @@ function ObservationTrace({
     <ol className="investigation-trace">
       <li className="detail-stack">
         <h3>{eventTitle(payload)}</h3>
-        {write && payload.text !== null ? (
-          <CheckedWrite text={payload.text} excerpt={writeExcerpt} />
-        ) : (
-          <ObservationSummary event={observation} />
-        )}
+        {!write && <ObservationSummary event={observation} />}
         <EvidenceLink reference={capturedEvent(source, id, through)}>
-          Open checked observation
+          {write ? "Open recorded write" : "Open checked observation"}
         </EvidenceLink>
       </li>
       {write && (
@@ -145,10 +138,6 @@ function OriginalExtraction({
 function ObservationSummary({ event }: { event: Event }) {
   const { payload } = event.observation;
   switch (payload.kind) {
-    case "mutation":
-      return payload.change === "write" ? (
-        <RecordedText text={payload.text} />
-      ) : null;
     case "task_result":
       return (
         <RecordedText

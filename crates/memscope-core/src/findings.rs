@@ -1,5 +1,7 @@
 //! Admission and authorized reads for independently established problems.
 
+mod memory_use;
+
 use memscope_protocol::{
     CheckOutcome, CheckResult, Finding, FindingDetail, FindingExplanation, FindingInbox,
     FindingInboxEntry,
@@ -143,11 +145,7 @@ impl Journal {
         revision: &str,
     ) -> Result<FindingDetail, Error> {
         self.authorize_read(token)?;
-        let revision = revision
-            .parse::<i64>()
-            .ok()
-            .filter(|value| *value > 0 && value.to_string() == revision)
-            .ok_or(Error::NotFound)?;
+        let revision = parse_revision(revision)?;
         let mut query = QueryBuilder::new(FINDING_QUERY);
         query
             .push(" WHERE f.finding_id = ")
@@ -180,4 +178,13 @@ impl Journal {
             explanation,
         })
     }
+}
+
+/// Require the exact canonical decimal revision used by Finding lookup.
+fn parse_revision(revision: &str) -> Result<i64, Error> {
+    revision
+        .parse::<i64>()
+        .ok()
+        .filter(|value| *value > 0 && value.to_string() == revision)
+        .ok_or(Error::NotFound)
 }

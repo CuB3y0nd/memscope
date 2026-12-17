@@ -10,7 +10,7 @@ use memscope_core::{ContentChunk, Error, EventPage, Journal, JournalEvent};
 use memscope_core::{MemoryUsePage, ObservedHead, ObservedVersion, RunEvidence};
 use memscope_protocol::{CaptureCoverage, CaptureCoverageQuery, CheckResult};
 use memscope_protocol::{ContentField, JournalPosition, MemorySearch, MemorySearchResults};
-use memscope_protocol::{FindingDetail, FindingExperiments, FindingInbox};
+use memscope_protocol::{FindingDetail, FindingExperiments, FindingInbox, FindingMemoryUse};
 use serde::Deserialize;
 
 use super::session::{self, BrowserAccess};
@@ -23,6 +23,10 @@ pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
         .route("/checks/{check_id}", get(check_result))
         .route("/findings", get(findings))
         .route("/findings/{id}/{revision}", get(finding))
+        .route(
+            "/findings/{id}/{revision}/memory-use",
+            get(finding_memory_use),
+        )
         .route(
             "/findings/{id}/{revision}/experiments",
             get(finding_experiments),
@@ -85,6 +89,19 @@ async fn finding(
 ) -> Result<Json<FindingDetail>, ApiError> {
     Ok(Json(
         journal.finding(bearer(&headers), &id, &revision).await?,
+    ))
+}
+
+/// Read the verified model-request link under the Workbench operator's grant.
+async fn finding_memory_use(
+    State(journal): State<Journal>,
+    Path((id, revision)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<Option<FindingMemoryUse>>, ApiError> {
+    Ok(Json(
+        journal
+            .finding_memory_use(bearer(&headers), &id, &revision)
+            .await?,
     ))
 }
 

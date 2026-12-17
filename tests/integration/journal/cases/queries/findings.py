@@ -87,6 +87,9 @@ def main() -> None:
     newest = inbox["findings"][0]
     assert newest.pop("summary") is None
     path = f"findings/{newest['id']}/{newest['revision']}"
+    use_path = f"{path}/memory-use"
+    assert request(use_path, token=READ_TOKEN) is None
+    request(use_path, 401, token=EXECUTION_TOKEN)
     lookup = finding_request(newest["id"], newest["revision"])
     result = rpc("tools/call", lookup)["result"]
     assert result["isError"] is False
@@ -97,6 +100,11 @@ def main() -> None:
         rpc("tools/call", lookup, token=token, status=401)
 
     older = inbox["findings"][1]
+    request(
+        f"findings/{newest['id']}/{older['revision']}/memory-use",
+        404,
+        token=READ_TOKEN,
+    )
     mismatched = finding_request(newest["id"], older["revision"])
     missing = rpc("tools/call", mismatched)["result"]
     assert missing["isError"] is True

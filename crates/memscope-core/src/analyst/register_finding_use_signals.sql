@@ -1,6 +1,6 @@
 INSERT INTO finding_use_signals (finding_revision, context_position, retrieval_position, memory_index, recall_slot)
-SELECT DISTINCT ON (f.revision)
-    f.revision, link.context_position, link.retrieval_position, link.memory_index,
+SELECT DISTINCT ON (review.finding_revision)
+    review.finding_revision, link.context_position, link.retrieval_position, link.memory_index,
     link.recall_position AS recall_slot
 FROM verified_context_recalls link
 JOIN journal_events context ON context.position = link.context_position
@@ -8,17 +8,8 @@ JOIN journal_sources execution ON execution.source_id = context.source_id
     AND execution.complete_context_mapping
 JOIN memory_version_content version ON version.source_id = link.retrieval_source_id
     AND version.version_id = link.version_id
-JOIN memory_write_extractions provenance ON provenance.source_id = version.source_id
-    AND provenance.write_position = version.position AND provenance.version_id = version.version_id
-JOIN journal_events extract ON extract.position = provenance.extraction_position
-JOIN check_registrations r ON r.source_id = provenance.source_id AND r.event_id = provenance.write_event_id
-JOIN rule_bindings b ON b.rule_id = r.rule_id AND b.registered_check = 'source_fidelity'
-JOIN public_finding_revisions f ON f.finding_id = r.registration_id AND f.current
-JOIN finding_revisions review ON review.revision = f.revision
-JOIN check_attempts checked ON checked.attempt_id = review.check_id
-LEFT JOIN content_refs extract_owner ON extract_owner.source_id = extract.source_id
-    AND extract_owner.event_id = extract.event_id AND extract_owner.field = 'model_request'
-LEFT JOIN content_objects extracted ON extracted.content_id = extract_owner.content_id
+JOIN current_reviewed_memory_writes review ON review.source_id = version.source_id
+    AND review.version_id = version.version_id
 CROSS JOIN LATERAL (
     SELECT CASE context.observation #>> '{payload,request,status}'
         WHEN 'available' THEN context.observation #>> '{payload,request,text}'
@@ -43,19 +34,9 @@ CROSS JOIN LATERAL (
 ) submitted
 WHERE link.context_position = ANY($1)
   AND ($2::bigint IS NULL OR link.retrieval_position = $2)
-  AND ($3::bigint IS NULL OR f.revision = $3)
+  AND ($3::bigint IS NULL OR review.finding_revision = $3)
   AND link.retrieval_position <= $4 AND version.position <= $4
-  AND provenance.extraction_position <= checked.through AND version.position <= checked.through
-  AND (
-      (
-          extract.observation #>> '{payload,inputs,request,status}' = 'available'
-          AND extract.observation #>> '{payload,inputs,request,text}' IS NOT NULL
-      ) OR (
-          extract.observation #>> '{payload,inputs,request,status}' = 'not_captured'
-          AND extracted.verified AND extracted.source_complete AND extracted.byte_length <= 262144
-      )
-  )
-  AND NOT EXISTS (SELECT 1 FROM finding_use_signals existing WHERE existing.finding_revision = f.revision)
+  AND NOT EXISTS (SELECT 1 FROM finding_use_signals existing WHERE existing.finding_revision = review.finding_revision)
   AND context.observation #>> '{payload,mapping_coverage}' = 'complete'
   AND jsonb_array_length(context.observation #> '{payload,memories}' -> link.memory_index::int
       -> 'sources') = 1
@@ -75,6 +56,6 @@ WHERE link.context_position = ANY($1)
       ) message
       WHERE jsonb_typeof(message -> 'content') = 'string'
   ) = 1
-ORDER BY f.revision, GREATEST(link.context_position, link.retrieval_position), link.context_position,
+ORDER BY review.finding_revision, GREATEST(link.context_position, link.retrieval_position), link.context_position,
          link.memory_index, recall_slot
 ON CONFLICT (finding_revision) DO NOTHING;

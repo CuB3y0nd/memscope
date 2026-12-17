@@ -36,6 +36,11 @@ export const findingDetail = z.strictObject({
 /** A Finding and whether its check still applies in the current view. */
 export type FindingDetail = z.infer<typeof findingDetail>;
 
+/** Read one verified model request linked to the reviewed memory version. */
+export const findingMemoryUse = z
+  .strictObject({ context: eventReference, through: journalPosition })
+  .nullable();
+
 /** The bounded list of currently applicable public violations. */
 export const findingInbox = z.strictObject({
   findings: z.array(finding.extend({ summary: z.string().nullable() })).max(32),

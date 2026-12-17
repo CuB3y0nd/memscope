@@ -1,12 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { EvidenceLink } from "../../evidence/links";
 import {
   type FindingDetail,
   findingPath,
 } from "../../journal/evidence/finding";
 import { ruleLabel } from "../../rules/approval";
 import { ApprovedRule } from "../../rules/explanation";
-import { FindingExplanation, FindingWrite } from "./explanation";
+import { FindingExplanation } from "./explanation";
+import { FindingMemoryUse } from "./memory-use";
 
 /** Explain a confirmed check and link the same Finding to investigation and verification. */
 export function FindingSummary({ detail }: { detail: FindingDetail }) {
@@ -39,13 +39,17 @@ export function FindingSummary({ detail }: { detail: FindingDetail }) {
           </Link>
         )}
       </div>
-      {finding.subject_kind === "mutation" && <FindingWrite detail={detail} />}
       <FindingExplanation detail={detail} />
-      <section className="detail-stack">
-        <h3>What was checked</h3>
-        <p className="font-medium">{ruleLabel(finding.rule_name)}</p>
-        <ApprovedRule rule={finding.rule} />
-      </section>
+      {current && finding.subject_kind === "mutation" && (
+        <FindingMemoryUse selection={selection} />
+      )}
+      <details className="content-field">
+        <summary>What was checked</summary>
+        <div className="content-part detail-stack">
+          <p className="font-medium">{ruleLabel(finding.rule_name)}</p>
+          <ApprovedRule rule={finding.rule} />
+        </div>
+      </details>
       <div className="flex flex-wrap gap-x-5 gap-y-2">
         <Link
           className="evidence-link"
@@ -54,9 +58,6 @@ export function FindingSummary({ detail }: { detail: FindingDetail }) {
         >
           See the evidence
         </Link>
-        <EvidenceLink reference={{ kind: "check", id: finding.check_id }}>
-          Open check result
-        </EvidenceLink>
       </div>
     </section>
   );

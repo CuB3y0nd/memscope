@@ -8,6 +8,7 @@ use memscope_protocol::{
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use sqlx::postgres::PgListener;
 use sqlx::{ConnectOptions, PgPool};
 use uuid::Uuid;
 
@@ -230,6 +231,23 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
     submit(&journal, WRITE, &second).await;
     publish_review(&pool, &journal, &first["event_id"], false).await;
     publish_review(&pool, &journal, &second["event_id"], true).await;
+    let finding = journal
+        .findings(READ)
+        .await
+        .unwrap()
+        .findings
+        .remove(0)
+        .finding;
+    assert!(matches!(
+        journal
+            .finding_memory_use(WRITE, &finding.id, &finding.revision)
+            .await,
+        Err(crate::Error::Unauthorized)
+    ));
+    assert!(matches!(
+        journal.finding_memory_use(READ, &finding.id, "0").await,
+        Err(crate::Error::NotFound)
+    ));
 
     let (private_recall, private_context) = recorded_use(Some(&second["event_id"]), BODY);
     submit(&journal, WRITE, &private_recall).await;
@@ -270,6 +288,13 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
         .push(fragment);
     submit(&journal, EXECUTE, &ambiguous_mappings).await;
     assert!(witnesses(&journal).await.is_empty());
+    assert_eq!(
+        journal
+            .finding_memory_use(READ, &finding.id, &finding.revision)
+            .await
+            .unwrap(),
+        None
+    );
 
     let (mut recall, mut context) = recorded_use(Some(&first["event_id"]), BODY);
     recall["session_id"] = Value::Null;
@@ -308,8 +333,18 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
         context["event_id"].as_str().unwrap().to_owned(),
         recall["event_id"].as_str().unwrap().to_owned(),
     )];
+    let mut notifications = PgListener::connect_with(&pool).await.unwrap();
+    notifications
+        .listen("memscope_workbench_changed")
+        .await
+        .unwrap();
     let serving = journal.clone();
     let worker = tokio::spawn(async move { serving.watch_finding_use_signals().await });
+    let notice = tokio::time::timeout(Duration::from_secs(6), notifications.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(notice.payload(), "");
     let registered = tokio::time::timeout(Duration::from_secs(6), async {
         loop {
             let result = stored_witnesses(&journal).await;
@@ -323,6 +358,13 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
     worker.abort();
     assert!(worker.await.unwrap_err().is_cancelled());
     assert_eq!(registered.unwrap(), expected);
+    let witnessed = journal
+        .finding_memory_use(READ, &finding.id, &finding.revision)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(witnessed.context.event_id, expected[0].0);
+    assert!(witnessed.through.get() > finding.through.get());
 
     let (later_recall, later_context) = recorded_use(Some(&first["event_id"]), BODY);
     submit(&journal, EXECUTE, &context).await;

@@ -102,6 +102,12 @@ exposure. An assessment of the answer's dependence on that memory requires
 its own evidence. Future dispatch must recheck current grants, Finding
 applicability, and budget.
 
+The Workbench shows verified model use on the current Finding and opens
+that captured request at its own evidence cut. An empty read means no
+qualified use is available to show. The Workbench refreshes after a
+committed witness. The isolated Analyst receives context references only
+under its separate exact investigation grant.
+
 Run `./scripts/check journal` to verify admission with concrete version
 references, late delivery, replays, ambiguous origins, and private checks.
 The Mem0 adapter keeps the actual recall slot and injected text, with

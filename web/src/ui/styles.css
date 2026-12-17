@@ -168,6 +168,22 @@
     @apply w-full;
   }
 
+  .finding-quotes {
+    @apply grid overflow-hidden rounded-md border border-rule md:grid-cols-2;
+  }
+
+  .finding-quotes figure {
+    @apply grid min-w-0 content-start gap-2 px-4 py-3;
+  }
+
+  .finding-quotes figure + figure {
+    @apply border-t border-rule bg-canvas/60 md:border-s md:border-t-0;
+  }
+
+  .finding-quotes figcaption {
+    @apply text-sm font-semibold text-muted;
+  }
+
   .investigation-trace {
     @apply grid w-full gap-6 border-s-2 border-rule ps-4;
   }
