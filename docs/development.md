@@ -52,6 +52,30 @@ complete extraction responses and 169 pending write checks. It qualified
 the capture and evaluation handoff for that prefix.
 [Source-integrity scan](../benchmarks/README.md#plan-a-source-integrity-scan)
 
+The bounded HaluMem-Medium development replay used history 15 and its first
+four sessions with the pinned Mem0 and llama.cpp profile. It recorded six
+extractions, 28 committed writes and 28 Selected predicates ready for
+independent review. One observed write changed consideration of a family
+vacation to active planning. The first recall slot supplied that wording
+to the model, and the answer repeated it. The captured input and committed
+version could be checked independently of any benchmark answer.
+
+An ingestion-only repeat of the same prefix recorded all six valid
+extractions and 28 writes. The vacation predicate had identical inputs.
+A separate review of those inputs saved a `Violated` result and read it
+back from the same disposable Journal. The other 27 checks remained pending.
+The current verification contract takes witness positions for a supporting
+verdict. It rejected a position on the violation, so the stored negative
+decision contains the explanatory basis and the ordinary check references.
+The check was private. Workbench publication and automatic warning are
+separate acceptance steps.
+
+Grouping the 28 resolved predicate inputs by their six actual extraction
+calls would reduce the source text from 171,869 to 30,813 UTF-8 bytes before
+prompt framing. This calculation holds the input content fixed. It measures
+potential reuse of source text. The replay registered checks after the task.
+[Acceptance plan](benchmark-evaluation.md#verify-source-fidelity-on-the-mainline)
+
 ### Earlier benchmark and evaluation controls
 
 These runs used the earlier application profile. They document the recorded observations and the evaluation workflow exercised at the time.

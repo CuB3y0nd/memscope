@@ -91,6 +91,7 @@ def _pinned_fixture(
     task_ids: tuple[str, ...] = (TASK,),
     max_sessions: int = 2,
     source_format: str = "halumem",
+    split: str = "development",
 ) -> Manifest:
     raw = "".join(json.dumps(row) + "\n" for row in source).encode()
     (folder / FILENAME).write_bytes(raw)
@@ -105,7 +106,7 @@ def _pinned_fixture(
                 "file": FILENAME,
                 "bytes": len(raw),
                 "sha256": hashlib.sha256(raw).hexdigest(),
-                "split": "development",
+                "split": split,
                 "task_ids": task_ids,
                 "max_sessions": max_sessions,
                 "timeout_seconds": 30,
@@ -143,6 +144,94 @@ def test_integrity_plan_keeps_every_history_and_session(tmp_path: Path) -> None:
         "ingest",
     ]
     assert "private answer" not in first.read_text(encoding="utf-8")
+
+
+def test_integrity_plan_freezes_one_original_history_prefix(
+    tmp_path: Path,
+) -> None:
+    """Keep the chosen history in order without future turns or answer data."""
+    selected = {
+        **_source(
+            _session(4, "earlier context"),
+            _session(5, "selected session"),
+            _session(6, "future context"),
+        ),
+        "uuid": "selected",
+    }
+    manifest = _pinned_fixture(
+        tmp_path, (_source(_session(4, "unrelated context")), selected)
+    )
+    destination = tmp_path / "prepared"
+    destination.mkdir()
+    cohort = plan(
+        manifest,
+        tmp_path / FILENAME,
+        batch_size=2,
+        destination=destination,
+        history_position=2,
+        sessions=2,
+    )
+    assert (cohort["history_count"], cohort["session_count"]) == (1, 2)
+    (prepared,) = destination.glob("batch-*/*/input.json")
+    history, task = read_prepared(prepared)
+    assert task is None
+    assert [session.messages[0].content for session in history.sessions] == [
+        "earlier context",
+        "selected session",
+    ]
+    assert "private answer" not in prepared.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("position", "sessions"),
+    [(None, 1), (1, None), (0, 1), (1, 0), (2, 1), (1, 2)],
+)
+def test_integrity_plan_rejects_an_invalid_prefix(
+    tmp_path: Path, position: int | None, sessions: int | None
+) -> None:
+    """Reject nonexistent or incomplete selections rather than shortening them."""
+    manifest = _pinned_fixture(tmp_path, (_source(_session(4, "text")),))
+    with pytest.raises(ValueError, match="prefix|cutoff|position"):
+        plan(
+            manifest,
+            tmp_path / FILENAME,
+            batch_size=1,
+            history_position=position,
+            sessions=sessions,
+        )
+
+
+def test_integrity_prefix_checks_for_duplicate_original_histories(
+    tmp_path: Path,
+) -> None:
+    """A later duplicate invalidates the original source of a selected prefix."""
+    manifest = _pinned_fixture(
+        tmp_path,
+        (_source(_session(4, "text")), _source(_session(5, "another"))),
+    )
+    with pytest.raises(ValueError, match="duplicate"):
+        plan(
+            manifest,
+            tmp_path / FILENAME,
+            batch_size=1,
+            history_position=1,
+            sessions=1,
+        )
+
+
+def test_integrity_prefix_rejects_formal_manifests(tmp_path: Path) -> None:
+    """Keep designated formal histories out of selected development replays."""
+    manifest = _pinned_fixture(
+        tmp_path, (_source(_session(4, "text")),), split="formal"
+    )
+    with pytest.raises(ValueError, match="development manifest"):
+        plan(
+            manifest,
+            tmp_path / FILENAME,
+            batch_size=1,
+            history_position=1,
+            sessions=1,
+        )
 
 
 def test_mount_preserves_the_whole_prefix_and_excludes_source_labels(
