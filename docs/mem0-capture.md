@@ -61,6 +61,18 @@ Open a **Deletion recorded** observation under **Recorded activity**. The Journa
 
 The pinned integration observes a confirmed same-ID update at Qdrant's completed upsert. The Journal stores the resulting text as a new immutable write observation. When the receipt is missing or only acknowledges a pending write, the observer reports a gap and forwards the native error or result. Recall records the actual ordered hits with their identities and text. Exact recall-to-write links remain unresolved until the adapter can prove the actual Qdrant revision and collection lifecycle. A native metadata update can advance the revision while leaving the ID, text, and captured timestamps equal. [Native capture control](../tests/integration/backends/mem0/suite/observations/capture.py) · [Write observer](../python/sdk/src/memscope/instrumentation/mem0/receipts.py)
 
+The pinned Mem0 2.2.1 and Qdrant 1.20.3 retrieval control compares the
+original scored response with the completed write receipt. The response
+already contains the point revision before Mem0 projects the public hit.
+An independent client then recreates the collection under the same name
+and inserts the saved point. Qdrant returns the original completion ID and
+an identical scored point, including the revision and payload. Both
+searches make one native query. Binding either hit to an observed write
+requires a verified collection incarnation in addition to the point
+revision. The ordinary SDK registration currently provides source and
+adapter identity. A lifecycle-qualified adapter would need separate
+deployment evidence. [Retrieval lifecycle control](../tests/integration/backends/mem0/README.md#qualify-retrieval-identity-across-a-native-lifetime-change) · [Isolated write registration](journal-contract.md#register-an-isolated-native-write-scope)
+
 ## Trace the recorded model answer
 
 The replay records the selected text at the native OpenAI Chat Completions request boundary and links it to the exact recall slot. It records the structured answer separately. In the workbench, the model context and the result each open their own source event. The Journal serves both events from its stored evidence.

@@ -85,18 +85,23 @@ This fixed-vector control runs with real Mem0, disposable Qdrant and SQLite,
 and a local SDK capture sink. A private Unix entry authenticates a child by
 kernel peer credentials. The controlled task uses that principal for its own
 synchronous search and records the actual task entry. A passive call observer
-measures the interval around the existing Qdrant query. The three tasks each
-issue one native query. The measured client interval establishes when the
-call was observed. Native read time within that interval remains unresolved.
+measures the interval around the existing Qdrant query. The four tasks each
+issue one native query. The control verifies there is no point lookup, scroll,
+or collection lookup during any search. The measured client interval
+establishes when the call was observed. Native read time within that interval
+remains unresolved.
 
 The control associates each retrieval with its authenticated task. It
 compares the returned point before and after a payload-only update, then
 after deletion and reinsertion of the identical point ID, vector, and saved
 payload. Both changes advance the native point revision. The public hit
 before deletion equals the hit from the new lifetime, including its time
-metadata. Record generation remains unresolved even with the original
-principal and observed client time window. This trace cannot support an
-Allow or Deny decision.
+metadata. A fourth search follows recreation of the same collection name
+using a separate client. The recreated write reuses the first completed
+operation ID. Its complete scored point and public hit both equal the
+original results. The SDK retains all four original recall slots with
+unresolved write references. An access decision requires independently
+verified identity and continuity through the read.
 
 A verified task-entry inventory supplies the collection incarnation and
 record membership at that position. Applying a record's history to a later
