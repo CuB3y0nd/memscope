@@ -1,15 +1,10 @@
 //! Evaluate typed clauses over frozen observations and independent judgments.
 
-use memscope_protocol::{
-    CheckOutcome, EventRef, MutationKind, Observation, ObservationEvent, TaskOutcome,
-};
+use memscope_protocol::{CheckOutcome, EventRef, Observation, ObservationEvent, TaskOutcome};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use super::semantic::{
-    MutationCollection, maps_context_text, maps_recall_text, maps_snapshot_text,
-    mutation_collection, mutation_content, mutation_input,
-};
+use super::semantic::{maps_context_text, maps_recall_text, maps_snapshot_text};
 use super::{
     Binary, Collection, CompiledRule, Node, SemanticJudgment, SemanticRequest, SemanticText, Value,
 };
@@ -87,15 +82,6 @@ pub struct TextSlots<'a> {
     pub complete: bool,
 }
 
-/// Verified operands for the exact result of the selected confirmed write.
-#[derive(Clone, Copy)]
-pub struct MutationEvidence<'a> {
-    /// Text of the immutable memory version created by this event.
-    pub claim: &'a str,
-    /// Authorized, ordered input slots of that result.
-    pub inputs: TextSlots<'a>,
-}
-
 /// Authorized inputs for one pure evaluation over the original observation.
 #[derive(Default)]
 pub struct EvaluationContext<'a> {
@@ -107,8 +93,6 @@ pub struct EvaluationContext<'a> {
     pub snapshot: Option<(&'a EventRef, TextSlots<'a>)>,
     /// Verified injected text slots for the exact selected client invocation.
     pub memory_context: Option<TextSlots<'a>>,
-    /// Exact write and direct inputs, resolved independently by the host.
-    pub mutation: Option<MutationEvidence<'a>>,
     /// Independently established coverage of the entire native recall response.
     pub recall_complete: bool,
     /// The host verified a nontrivial fact supply obligation for the reference.
@@ -164,9 +148,8 @@ impl CompiledRule {
             ("TaskResult", ObservationEvent::TaskResult { outcome, .. }) => Some(*outcome),
             ("Retrieval", ObservationEvent::Retrieval { .. })
             | ("ContextUse", ObservationEvent::ContextUse { .. })
-            | ("Mutation", ObservationEvent::Mutation { .. })
             | ("StateObserved", ObservationEvent::StateObserved { .. }) => None,
-            ("TaskResult" | "Retrieval" | "StateObserved" | "ContextUse" | "Mutation", _) => {
+            ("TaskResult" | "Retrieval" | "StateObserved" | "ContextUse", _) => {
                 return Err(EvaluationError::SubjectMismatch);
             }
             _ => return Err(EvaluationError::CapabilityGap),
@@ -194,7 +177,6 @@ impl CompiledRule {
                 })
                 .map(|(_, texts)| texts),
             memory_context: context.memory_context,
-            mutation: context.mutation,
             nodes: &self.nodes,
             values: vec![None; self.nodes.len()],
             remaining: MAX_EVALUATION_STEPS,
@@ -252,10 +234,6 @@ enum Scalar<'a> {
     Number(u64),
     /// Literal, resolved text or member of a checked enum family.
     Text(&'a str),
-    /// The confirmed change of the selected mutation.
-    MutationChange,
-    /// The actual after slot of that change.
-    MutationMemory,
 }
 
 /// One bounded evaluation of an immutable subject. Memoized expressions belong
@@ -287,8 +265,6 @@ struct RuleEvaluation<'a, 'trace> {
     snapshot: Option<TextSlots<'a>>,
     /// Verified injection slots supplied by the host for this invocation.
     memory_context: Option<TextSlots<'a>>,
-    /// Frozen body and direct inputs from the selected write.
-    mutation: Option<MutationEvidence<'a>>,
     /// Acyclic expressions in dependency order.
     nodes: &'a [Node],
     /// Values already demanded by this branch, indexed by expression.
@@ -356,14 +332,6 @@ impl<'a> RuleEvaluation<'a, '_> {
                         output: Some(output),
                         ..
                     } => output.as_str().map_or(Scalar::Unknown, Scalar::Text),
-                    _ => Scalar::Unknown,
-                }
-            }
-            Value::Call("content.text", arguments) => {
-                let slot = mutation_content(self.nodes, arguments[0])
-                    .ok_or(EvaluationError::CapabilityGap)?;
-                match (self.resolve(slot)?, self.mutation.as_ref()) {
-                    (Scalar::MutationMemory, Some(evidence)) => Scalar::Text(evidence.claim),
                     _ => Scalar::Unknown,
                 }
             }
@@ -451,12 +419,6 @@ impl<'a> RuleEvaluation<'a, '_> {
         }
         if maps_context_text(self.nodes, id) {
             return Ok(self.collection_text(self.memory_context));
-        }
-        if let Some(slot) = mutation_input(self.nodes, id) {
-            if self.resolve(slot)? != Scalar::MutationMemory {
-                return Ok(None);
-            }
-            return Ok(self.collection_text(self.mutation.as_ref().map(|item| item.inputs)));
         }
         if !maps_recall_text(self.nodes, id) {
             return Err(EvaluationError::CapabilityGap);
@@ -591,25 +553,6 @@ impl<'a> RuleEvaluation<'a, '_> {
                 break;
             }
             base = inner;
-        }
-        if let Some(collection) = mutation_collection(self.nodes, base) {
-            let item = match collection {
-                MutationCollection::Changes => Some(Scalar::MutationChange),
-                MutationCollection::After(parent) => {
-                    if self.resolve(parent)? != Scalar::MutationChange {
-                        return Ok(Scalar::Unknown);
-                    }
-                    matches!(
-                        self.event.payload,
-                        ObservationEvent::Mutation {
-                            change: MutationKind::Write,
-                            ..
-                        }
-                    )
-                    .then_some(Scalar::MutationMemory)
-                }
-            };
-            return self.reduce(kind, source, slot, body, base, true, item.into_iter());
         }
         let input = if maps_snapshot_text(self.nodes, base) {
             self.snapshot

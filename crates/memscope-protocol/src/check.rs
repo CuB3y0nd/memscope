@@ -1,5 +1,9 @@
 //! Transport-neutral references and requests for checks on actual observations.
 
+mod semantic;
+
+pub use semantic::{SemanticJudgment, SemanticRequest, SemanticText};
+
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -15,15 +19,26 @@ pub struct RuleRef {
     pub revision: String,
 }
 
-/// The approved declaration and its authored criteria, without independent inputs.
+/// The approved check definition without independent inputs.
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RuleExplanation {
-    /// Referenced criterion declarations and the selected rule from the frozen
-    /// specification, in source order, separated by blank lines.
-    pub declaration: String,
-    /// Resolved criterion texts used by this declaration.
-    pub criteria: Vec<String>,
+#[serde(untagged, deny_unknown_fields)]
+pub enum RuleExplanation {
+    /// Fixed description of a registered check.
+    Registered {
+        /// What the independently evaluated check establishes.
+        statement: String,
+        /// Profile used to locate the authorized evidence.
+        preset: CheckPreset,
+        /// Condition retained from approval.
+        question: CheckQuestion,
+    },
+    /// The selected declaration and its authored criteria.
+    Specification {
+        /// Referenced declarations and selected rule in frozen source order.
+        declaration: String,
+        /// Resolved criterion texts used by this declaration.
+        criteria: Vec<String>,
+    },
 }
 
 /// Approved independent data that may be bound to more than one subject.
@@ -69,6 +84,63 @@ pub enum CheckMode {
     Selected,
     /// Committed matches are admitted after the binding takes effect.
     Continuous,
+}
+
+/// An evidence profile that supplies the operands for a registered check.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckPreset {
+    /// A confirmed memory write and its complete, qualified original inputs.
+    SourceFidelity,
+}
+
+/// The condition chosen by the operator for the approved evidence profile.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CheckQuestion {
+    /// Use the selected preset's condition.
+    Preset,
+    /// Send an operator-authored condition with the same authorized evidence.
+    Custom {
+        /// Condition passed to independent review as data.
+        text: String,
+    },
+}
+
+/// Starting point displayed in the registered check editor.
+#[derive(Debug, Serialize)]
+pub struct CheckTemplate {
+    /// Operator-facing label.
+    pub name: &'static str,
+    /// Evidence available to the question.
+    pub preset: CheckPreset,
+    /// Initial question when the template is selected.
+    pub statement: String,
+    /// Exact condition that the template submits.
+    pub question: CheckQuestion,
+}
+
+/// Save a registered check and choose the committed observations that trigger it.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApproveRegisteredCheck {
+    /// Client identity for an exact retry.
+    pub request_id: Uuid,
+    /// Immutable evidence selection.
+    pub preset: CheckPreset,
+    /// Operator-facing short name.
+    pub name: String,
+    /// Condition to review.
+    pub question: CheckQuestion,
+    /// Authorized Backend Adapter source.
+    pub source_id: String,
+    /// Admission mode.
+    pub mode: CheckMode,
+    /// Hold the check and all results for the local owner.
+    #[serde(default)]
+    pub private: bool,
+    /// Exact approval being replaced, if this is an edit.
+    pub replaces: Option<RuleRef>,
 }
 
 /// Inspect the current authorized inputs and registration for a rule and event.

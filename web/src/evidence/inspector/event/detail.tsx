@@ -1,43 +1,17 @@
-import type { Event } from "../../journal/evidence/event";
+import type { Event } from "../../../journal/evidence/event";
 import {
   capturedEvent,
   capturedMemory,
   capturedRun,
-} from "../../journal/evidence/references";
-import { Unknown } from "../../ui/status";
-import { eventTitle } from "../event-title";
-import { CapturedValue, ContentFields, RecordedText } from "./content";
-import { EvidenceLink } from "../links";
-import { SnapshotRecords } from "../snapshot-records";
-import { TaskInput } from "./task-input";
-
-function VersionLinks({
-  versions,
-  truncated,
-}: {
-  versions: { text: string | null; version_id: string }[];
-  truncated: boolean;
-}) {
-  return (
-    <>
-      <ul className="reference-list">
-        {versions.map((version) => (
-          <li key={version.version_id}>
-            <p className="line-clamp-3 wrap-anywhere">
-              {version.text ?? "Content is unavailable."}
-            </p>
-            <EvidenceLink reference={capturedMemory(version.version_id)}>
-              Open observed version
-            </EvidenceLink>
-          </li>
-        ))}
-      </ul>
-      {truncated && (
-        <Unknown>Additional versions are outside this result.</Unknown>
-      )}
-    </>
-  );
-}
+} from "../../../journal/evidence/references";
+import { Unknown } from "../../../ui/status";
+import { eventTitle } from "../../event-title";
+import { EvidenceLink } from "../../links";
+import { SnapshotRecords } from "../../snapshot-records";
+import { CapturedValue, ContentFields, RecordedText } from "../content";
+import { ExtractionDetail } from "./extraction";
+import { VersionLinks } from "./versions";
+import { TaskInput } from "../task-input";
 
 /** Show an exact event and preserve any saved Journal position on its run link. */
 export function EventDetail({
@@ -52,17 +26,10 @@ export function EventDetail({
     observation: { payload, event_id: id, run_id, authentication },
   } = event;
   const isTool = payload.kind === "operation" && payload.name === "tool";
+  const isExtraction =
+    payload.kind === "operation" && payload.name === "extract";
   const historicalWriteEvidence =
-    runThrough !== undefined &&
-    (payload.kind === "mutation" ||
-      (payload.kind === "operation" && payload.name === "extract"));
-  const attachedMessages =
-    payload.kind === "operation" &&
-    payload.name === "extract" &&
-    payload.inputs.new_messages.status === "not_captured"
-      ? event.contents?.find(({ field }) => field === "extraction_new_messages")
-      : undefined;
-
+    runThrough !== undefined && (payload.kind === "mutation" || isExtraction);
   return (
     <div className="detail-stack">
       <section>
@@ -85,61 +52,13 @@ export function EventDetail({
             </EvidenceLink>
           )}
       </section>
-      {payload.kind === "operation" && payload.name === "extract" && (
-        <>
-          <section>
-            <h4>Extraction inputs</h4>
-            <dl className="detail-stack">
-              <div>
-                <dt>New messages</dt>
-                <dd>
-                  {attachedMessages ? (
-                    <ContentFields
-                      source={source}
-                      event={id}
-                      fields={[attachedMessages]}
-                    />
-                  ) : (
-                    <CapturedValue value={payload.inputs.new_messages} />
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt>Recent messages</dt>
-                <dd>
-                  <CapturedValue value={payload.inputs.recent_messages} />
-                </dd>
-              </div>
-              <div>
-                <dt>Existing memories</dt>
-                <dd>
-                  <CapturedValue value={payload.inputs.existing_memories} />
-                </dd>
-              </div>
-            </dl>
-          </section>
-          <section>
-            <h4>Extraction response</h4>
-            <p className="text-muted">{payload.status}</p>
-            <CapturedValue value={payload.output} />
-          </section>
-          {!historicalWriteEvidence && (
-            <section>
-              <h4>Confirmed writes</h4>
-              {event.operation_writes &&
-              event.operation_writes.writes.length > 0 ? (
-                <VersionLinks
-                  versions={event.operation_writes.writes}
-                  truncated={event.operation_writes.truncated}
-                />
-              ) : (
-                <Unknown>
-                  No confirmed writes could be linked to this extraction.
-                </Unknown>
-              )}
-            </section>
-          )}
-        </>
+      {isExtraction && (
+        <ExtractionDetail
+          key={id}
+          event={event}
+          extraction={payload}
+          showWrites={!historicalWriteEvidence}
+        />
       )}
       {payload.kind === "operation" && payload.name === "memory" && (
         <p>
@@ -298,20 +217,14 @@ export function EventDetail({
           />
         </section>
       )}
-      {!isTool && (
+      {!isTool && !isExtraction && (
         <>
           {historicalWriteEvidence && (event.contents?.length ?? 0) > 0 && (
             <p className="text-muted">
               Attachments reflect what the Journal can provide today.
             </p>
           )}
-          <ContentFields
-            source={source}
-            event={id}
-            fields={event.contents?.filter(
-              (field) => field !== attachedMessages,
-            )}
-          />
+          <ContentFields source={source} event={id} fields={event.contents} />
         </>
       )}
       <div className="flex flex-wrap gap-3">

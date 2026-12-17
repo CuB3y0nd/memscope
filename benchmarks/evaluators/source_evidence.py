@@ -81,9 +81,7 @@ def verify_source_checks(
             raise ValueError("A check does not match its committed write")
         subjects.add(ref)
         if row["status"] == "evaluated":
-            if check["rule_name"] != "source_integrity" or check[
-                "outcome"
-            ] not in (
+            if not text(check["rule_name"]).strip() or check["outcome"] not in (
                 "satisfied",
                 "violated",
                 "inconclusive",

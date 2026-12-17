@@ -34,9 +34,9 @@ with longer histories. Report their results as scoped development evidence.
 
 ### Plan a source-integrity scan
 
-Use the same [source-integrity rule](rules/source-integrity.mspec) across
-the scan. It asks whether the inputs used to produce a committed memory
-support its claim. This check does not require a benchmark answer.
+Use the registered source-fidelity check across the scan. It asks whether the
+recorded inputs support the meaning and qualifications of the committed
+memory. The check uses the native write and verified source in the Journal.
 
 ```sh
 mkdir -p benchmarks/results

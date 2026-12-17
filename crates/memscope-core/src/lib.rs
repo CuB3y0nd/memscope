@@ -21,27 +21,10 @@ pub use evidence::{EvidenceDetail, EvidenceMatches, MemoryUse, MemoryUsePage};
 pub use evidence::{RecordedRecall, RecordedRecallHit, RunRecalls};
 pub use evidence::{RunContext, RunEvidence, RunResult, RunStart, VerifiedRecall};
 pub use evidence::{RunContextMemory, RunToolCall};
-pub use journal::SdkRegistration;
 pub use journal::{AuthenticationAuthority, CaptureSource, CaptureSources};
 pub use journal::{BackendObservation, BackendProfile, RegisteredSources};
 pub use journal::{CaptureCompletion, CaptureReconciliation};
 pub use journal::{Error, Receipt};
+pub use journal::{Journal, SdkRegistration};
 pub use memory::{HeadUncertainty, ObservedHead, ObservedVersion, VerifiedSnapshot};
 pub use memory::{NativeWriteScope, SnapshotError, import_snapshot};
-
-use std::sync::Arc;
-
-use sqlx::PgPool;
-
-/// The local Journal scoped to one Target and execution environment.
-#[derive(Clone)]
-pub struct Journal {
-    /// Shared pool for the Target's event log and read indexes.
-    pool: PgPool,
-    /// Registered grants for the Backend Adapter and Execution Hook.
-    sources: Arc<CaptureSources>,
-    /// Credential of the trusted local Workbench operator.
-    read_token: String,
-    /// Per-instance key that authenticates continuation tokens.
-    cursor_key: [u8; 32],
-}

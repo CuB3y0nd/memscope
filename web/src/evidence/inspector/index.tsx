@@ -17,7 +17,7 @@ import { RunCheckButton } from "../../rules/run-check";
 import { eventTitle } from "../event-title";
 import { EvidenceLink } from "../links";
 import { CheckDetail } from "./check-detail";
-import { EventDetail } from "./event-detail";
+import { EventDetail } from "./event/detail";
 import { MemoryDetail } from "./memory-detail";
 import { RunDetail } from "./run-detail";
 

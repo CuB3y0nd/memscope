@@ -230,7 +230,7 @@ async fn commit(
                     input: input.clone(),
                 },
                 &approved,
-                &approved.compile()?,
+                &approved.evaluator()?,
                 &event,
                 Some(&data),
             )

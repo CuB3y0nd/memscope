@@ -1,13 +1,15 @@
 //! Frozen check attempts, independent judgments, and durable submission receipts.
 
+mod specification;
+
 use std::collections::BTreeSet;
 
 use memscope_protocol::{
     ApprovedReference, CheckOutcome, CheckRegistration, CheckResult, CheckStatus, EventRef,
-    FindingExplanation, Observation, ObservationEvent, RuleInputRef, RuleRef,
+    FindingExplanation, Observation, ObservationEvent, RuleInputRef, RuleRef, SemanticJudgment,
+    SemanticRequest,
 };
-use memscope_spec::{CompiledRule, Evaluation, EvaluationContext};
-use memscope_spec::{SemanticJudgment, SemanticRequest, TextSlots};
+use memscope_spec::CompiledRule;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::types::Json;
@@ -18,7 +20,46 @@ use super::access::CheckActor;
 use super::administration::{
     Binding, RuleAdministration, RuleError, binding, position, subject, valid_text,
 };
-use super::{context, finding_explanation, mutation, reference};
+use super::{context, finding_explanation, mutation, reference, source_fidelity};
+
+/// A fixed product check or a currently approved specification.
+pub(super) enum Evaluator {
+    SourceFidelity(memscope_protocol::CheckQuestion),
+    Specification(Box<CompiledRule>),
+}
+
+impl Binding {
+    pub(super) fn evaluator(&self) -> Result<Evaluator, RuleError> {
+        match self.registered_check.as_deref() {
+            Some(source_fidelity::NAME) => self
+                .registered_question
+                .as_ref()
+                .map(|question| Evaluator::SourceFidelity(question.0.clone()))
+                .ok_or(RuleError::Unsupported),
+            None => Ok(Evaluator::Specification(Box::new(self.compile()?))),
+            Some(_) => Err(RuleError::Unsupported),
+        }
+    }
+}
+
+/// Evaluation output shared by registration, independent review, and publication.
+pub(super) struct Decision {
+    pub(super) outcome: CheckOutcome,
+    pub(super) requirements: Vec<Option<bool>>,
+    pub(super) semantic_requests: Vec<SemanticRequest>,
+    gaps: Vec<String>,
+}
+
+impl Decision {
+    pub(super) fn outcome(outcome: CheckOutcome) -> Self {
+        Self {
+            outcome,
+            requirements: Vec::new(),
+            semantic_requests: Vec::new(),
+            gaps: Vec::new(),
+        }
+    }
+}
 
 /// A check revision fixed to its exact observed event, authorization and input.
 #[derive(Serialize)]
@@ -252,7 +293,7 @@ pub(super) async fn latest(
         "SELECT a.attempt_id, a.registration_id, a.input_id, a.input_revision, a.job_id, a.result IS NOT NULL AS evaluated
          FROM check_registrations r JOIN check_attempts a USING (registration_id)
          WHERE r.rule_id = $1 AND r.source_id = $2 AND r.event_id = $3
-         ORDER BY a.input_revision DESC NULLS LAST LIMIT 1",
+         ORDER BY a.input_revision DESC NULLS LAST, a.created_at DESC, a.attempt_id DESC LIMIT 1",
     ).bind(&rule.id).bind(&subject.source_id).bind(&subject.event_id).fetch_optional(tx).await?;
     Ok(attempt.map(|attempt| attempt.receipt()))
 }
@@ -264,7 +305,7 @@ pub(super) async fn register(
     actor: &CheckActor,
     selection: &Selection,
     approved: &Binding,
-    rule: &CompiledRule,
+    evaluator: &Evaluator,
     observation: &Observation,
     data: Option<&ApprovedReference>,
 ) -> Result<Attempt, RuleError> {
@@ -282,17 +323,47 @@ pub(super) async fn register(
         .map(|input| input.revision.parse::<i64>())
         .transpose()
         .map_err(|_| RuleError::Invalid)?;
+    let evidence = if matches!(evaluator, Evaluator::SourceFidelity(_)) {
+        Some(Evidence::read(tx, selection, observation, None).await?)
+    } else {
+        None
+    };
+    let evidence_digest = evidence
+        .as_ref()
+        .map(|evidence| {
+            fingerprint(
+                &evidence
+                    .mutation
+                    .as_ref()
+                    .map(|input| (&input.claim, &input.slots)),
+            )
+        })
+        .transpose()?;
+    let digest = evidence_digest.as_ref().map(|value| value.as_slice());
     let existing = sqlx::query_as::<_, Attempt>(
         "SELECT attempt_id, registration_id, input_id, input_revision, job_id, result IS NOT NULL AS evaluated
          FROM check_attempts WHERE registration_id = $1
-           AND input_id IS NOT DISTINCT FROM $2 AND input_revision IS NOT DISTINCT FROM $3",
+           AND input_id IS NOT DISTINCT FROM $2 AND input_revision IS NOT DISTINCT FROM $3
+           AND evidence_digest IS NOT DISTINCT FROM $4",
     ).bind(&registration).bind(input.map(|input| &input.id)).bind(revision)
+        .bind(digest)
         .fetch_optional(&mut *tx).await?;
     if let Some(existing) = existing {
         return Ok(existing);
     }
-    let evidence = Evidence::read(tx, selection, observation, None).await?;
-    let evaluation = evaluate(rule, selection, approved, observation, data, &evidence, &[])?;
+    let evidence = match evidence {
+        Some(evidence) => evidence,
+        None => Evidence::read(tx, selection, observation, None).await?,
+    };
+    let evaluation = evaluate(
+        evaluator,
+        selection,
+        approved,
+        observation,
+        data,
+        &evidence,
+        &[],
+    )?;
     let request_digest = (!evaluation.semantic_requests.is_empty())
         .then(|| fingerprint(&(selection, &evaluation.semantic_requests)))
         .transpose()?;
@@ -313,11 +384,11 @@ pub(super) async fn register(
     let complete = evidence.recall_complete;
     sqlx::query(
         "INSERT INTO check_attempts
-            (attempt_id, registration_id, input_id, input_revision, through, recall_complete, request_digest, result, job_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            (attempt_id, registration_id, input_id, input_revision, through, recall_complete, request_digest, result, job_id, evidence_digest)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     ).bind(&attempt_id).bind(&registration).bind(input.map(|input| &input.id)).bind(revision)
         .bind(selection.through).bind(complete).bind(request_digest.as_ref().map(|digest| digest.as_slice()))
-        .bind(result.as_ref().map(Json)).bind(&job_id).execute(&mut *tx).await?;
+        .bind(result.as_ref().map(Json)).bind(&job_id).bind(digest).execute(&mut *tx).await?;
     if let Some(result) = &result {
         crate::findings::record(tx, result, approved.private).await?;
     }
@@ -454,75 +525,33 @@ pub(super) fn gaps(
     gaps
 }
 
-/// Evaluate in memory over one authorized frozen context. No provider is called here.
+/// Evaluate an authorized observation through its approved definition.
 fn evaluate(
-    rule: &CompiledRule,
+    evaluator: &Evaluator,
     selection: &Selection,
     approved: &Binding,
     observation: &Observation,
     data: Option<&ApprovedReference>,
     evidence: &Evidence<'_>,
     judgments: &[SemanticJudgment],
-) -> Result<Evaluation, RuleError> {
-    let texts = data.map(|value| {
-        value
-            .texts
-            .iter()
-            .map(|text| Some(text.as_str()))
-            .collect::<Vec<_>>()
-    });
-    let members = evidence
-        .snapshot
-        .as_ref()
-        .map(|items| items.iter().map(Option::as_deref).collect::<Vec<_>>());
-    let fragments = evidence
-        .context
-        .as_ref()
-        .map(|items| items.iter().copied().map(Some).collect::<Vec<_>>());
-    let mutation = evidence.mutation.as_ref().map(|evidence| {
-        let slots = evidence
-            .slots
-            .iter()
-            .map(|text| Some(text.as_str()))
-            .collect::<Vec<_>>();
-        (&evidence.claim, slots)
-    });
-    let subject = (!matches!(&observation.payload, ObservationEvent::ContextUse { .. })
-        || evidence.context.is_some())
-    .then_some((selection.subject.source_id.as_str(), observation));
-    Ok(rule.evaluate(EvaluationContext {
-        subject,
-        reference: texts.as_deref().map(|items| TextSlots {
-            items,
-            complete: true,
-        }),
-        recall_complete: evidence.recall_complete,
-        snapshot: members.as_deref().map(|items| {
-            (
-                &selection.subject,
-                TextSlots {
-                    items,
-                    complete: true,
-                },
-            )
-        }),
-        memory_context: fragments.as_deref().map(|items| TextSlots {
-            items,
-            complete: true,
-        }),
-        mutation: mutation
-            .as_ref()
-            .map(|(claim, items)| memscope_spec::MutationEvidence {
-                claim,
-                inputs: TextSlots {
-                    items,
-                    complete: true,
-                },
-            }),
-        fact_supply_verified: approved.fact_supply_verified,
-        frozen_requests: !judgments.is_empty(),
-        judgments,
-    })?)
+) -> Result<Decision, RuleError> {
+    match evaluator {
+        Evaluator::SourceFidelity(question) => Ok(source_fidelity::evaluate(
+            question,
+            observation,
+            evidence.mutation.as_ref(),
+            judgments,
+        )),
+        Evaluator::Specification(rule) => specification::evaluate(
+            rule,
+            selection,
+            approved,
+            observation,
+            data,
+            evidence,
+            judgments,
+        ),
+    }
 }
 
 /// Keep check summaries generic and preserve the frozen evidence references.
@@ -532,21 +561,10 @@ fn result(
     binding: &Binding,
     observation: &Observation,
     evidence: &Evidence<'_>,
-    evaluation: Evaluation,
+    evaluation: Decision,
 ) -> Result<CheckResult, RuleError> {
     let mut gaps = gaps(binding, observation, selection.input.is_some(), evidence);
-    if evaluation
-        .steps
-        .contains(&memscope_spec::EvaluationStep::BudgetExhausted)
-    {
-        gaps.push("The rule exhausted its local evaluation budget.".into());
-    }
-    if evaluation
-        .steps
-        .contains(&memscope_spec::EvaluationStep::UnreviewedPredicate)
-    {
-        gaps.push("A required predicate was outside the admitted review batch.".into());
-    }
+    gaps.extend(evaluation.gaps);
     if gaps.is_empty() && evaluation.outcome == memscope_protocol::CheckOutcome::Inconclusive {
         gaps.push("The available evidence did not decide the rule.".into());
     }
@@ -576,11 +594,11 @@ impl RuleAdministration {
             return Err(RuleError::Conflict);
         }
         let (selection, approved, event, data) = job.evidence(&mut tx, &self.actor, false).await?;
-        let rule = approved.compile()?;
+        let evaluator = approved.evaluator()?;
         let evidence =
             Evidence::read(&mut tx, &selection, &event, Some(job.recall_complete)).await?;
         let evaluation = evaluate(
-            &rule,
+            &evaluator,
             &selection,
             &approved,
             &event,
@@ -613,11 +631,11 @@ impl RuleAdministration {
         let job = load_job(&mut tx, job_id).await?;
         let (selection, approved, event, data) = job.evidence(&mut tx, &self.actor, true).await?;
         let job = load_job(&mut tx, job_id).await?;
-        let rule = approved.compile()?;
+        let evaluator = approved.evaluator()?;
         let evidence =
             Evidence::read(&mut tx, &selection, &event, Some(job.recall_complete)).await?;
         let first = evaluate(
-            &rule,
+            &evaluator,
             &selection,
             &approved,
             &event,
@@ -664,7 +682,7 @@ impl RuleAdministration {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let evaluation = evaluate(
-            &rule,
+            &evaluator,
             &selection,
             &approved,
             &event,

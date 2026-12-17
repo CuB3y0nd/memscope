@@ -126,7 +126,7 @@ pub(super) fn task_content(task: &Map<String, Value>) -> BTreeMap<&str, &Value> 
 #[derive(PartialEq)]
 pub(super) struct Approval {
     rule_name: String,
-    source_digest: Vec<u8>,
+    definition_digest: Vec<u8>,
     texts: Vec<String>,
     provenance: ReferenceProvenance,
 }
@@ -149,8 +149,8 @@ pub(super) async fn validate_rules(
     );
     let mut rules = Vec::with_capacity(3);
     for (slot, kind, source) in slots {
-        let (rule_name, source_digest) = sqlx::query_as(
-            "SELECT rule_name, source_digest FROM rule_bindings
+        let (rule_name, definition_digest) = sqlx::query_as(
+            "SELECT rule_name, definition_digest FROM rule_bindings
              WHERE rule_id = $1 AND revision::text = $2 AND subject_kind = $3
                AND source_id = $4 AND private = $5 AND parameter IS NOT NULL AND revoked_at IS NULL
                AND ($5 OR EXISTS (
@@ -172,7 +172,7 @@ pub(super) async fn validate_rules(
         let reference = approved_reference(tx, &slot.rule, &slot.reference, false).await?;
         rules.push(Approval {
             rule_name,
-            source_digest,
+            definition_digest,
             texts: reference.texts,
             provenance: reference.source,
         });

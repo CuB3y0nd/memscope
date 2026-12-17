@@ -441,10 +441,10 @@ stop_server
 start_server rule_editor
 run_smoke queries.rule_management
 [[ $("${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -At -U memscope -d rule_editor -c \
-    "SELECT count(*) = 2 AND count(DISTINCT source_digest) = 1
+    "SELECT count(*) = 2 AND count(DISTINCT definition_digest) = 1
      FROM rule_bindings WHERE rule_name = 'completes'") == t ]]
 if [[ "${1:-}" == --browser ]]; then
-    MEMSCOPE_TEST_RULE_EDITOR=1 pnpm --dir web test:e2e --grep 'manages a public rule|opens the rule editor after signing in'
+    MEMSCOPE_TEST_RULE_EDITOR=1 pnpm --dir web test:e2e --grep 'manages a public rule|opens the rule editor after signing in|authors a registered check'
 fi
 stop_server
 

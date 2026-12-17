@@ -49,15 +49,6 @@ pub(super) const PRIMITIVES: &[Signature] = &[
         },
     },
     Signature {
-        name: "obs.inputs",
-        labels: &[],
-        result: |args| {
-            (args[0].ty == Field(ObservationType::MEMORY_OBSERVATION)
-                && args[0].path.as_deref() == Some("Mutation.payload.changes[].after[]"))
-            .then(|| Field(Text).collection())
-        },
-    },
-    Signature {
         name: "obs.memories",
         labels: &[],
         result: |args| {

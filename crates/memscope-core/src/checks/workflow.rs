@@ -213,7 +213,7 @@ async fn run(
         actor,
         &selection,
         &approved,
-        &approved.compile()?,
+        &approved.evaluator()?,
         &observation,
         data.as_ref(),
     )

@@ -136,7 +136,7 @@ impl ExperimentAdministration {
         let same_rule: bool = sqlx::query_scalar(
             "SELECT EXISTS (
                  SELECT 1 FROM rule_bindings WHERE rule_id = $1 AND revision::text = $2
-                   AND rule_name = $3 AND source_digest = $4
+                   AND rule_name = $3 AND definition_digest = $4
              )",
         )
         .bind(&slot.rule.id)
@@ -427,7 +427,7 @@ pub(crate) async fn current_finding(
     .ok_or(ExperimentError::NotFound)?;
     let (journal, Json(result), kind, digest) =
         sqlx::query_as::<_, (Uuid, Json<CheckResult>, String, Vec<u8>)>(
-            "SELECT c.identity, f.result, b.subject_kind, b.source_digest
+            "SELECT c.identity, f.result, b.subject_kind, b.definition_digest
              FROM public_finding_revisions f
              JOIN rule_bindings b ON b.rule_id = f.result #>> '{rule,id}'
              CROSS JOIN journal_cursor c

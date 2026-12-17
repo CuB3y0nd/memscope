@@ -60,7 +60,7 @@ def main() -> None:
         assert denied.returncode != 0 and "unavailable" in denied.stderr
     rules = {
         item["rule"]["id"]: item["mode"]
-        for item in request("specifications", token=READ_TOKEN)
+        for item in request("checks/approvals", token=READ_TOKEN)
     }
     assert rules[selected["id"]] == "selected"
     assert rules[automatic["id"]] == "continuous"

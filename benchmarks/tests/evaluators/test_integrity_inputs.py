@@ -114,7 +114,9 @@ def live_checks(
         assert arguments[:2] == ("pending", "--job-id")
         return pending[arguments[2]]
 
-    monkeypatch.setattr("benchmarks.evaluators.source_integrity.spec", read)
+    monkeypatch.setattr(
+        "benchmarks.evaluators.source_integrity.check_command", read
+    )
     return _write(tmp_path, *rows), journal
 
 

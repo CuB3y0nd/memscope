@@ -34,7 +34,6 @@ pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
         .route("/specifications/drafts/{id}", get(read_draft))
         .route("/specifications/{id}/{revision}/binding", get(managed_rule))
         .route("/specifications/approve", post(approve))
-        .route("/specifications/revoke", post(revoke))
         .layer(DefaultBodyLimit::max(SOURCE_REQUEST_BYTES))
         .with_state(Specifications { journal, access })
 }
@@ -120,15 +119,4 @@ async fn discard_draft(
     let token = workbench_token(&state.access, &headers, true)?;
     state.journal.discard_rule_draft(token, &draft).await?;
     Ok(Json(draft))
-}
-
-async fn revoke(
-    State(state): State<Specifications>,
-    headers: HeaderMap,
-    Json(rule): Json<RuleRef>,
-) -> Result<Json<RuleRef>, CheckError> {
-    let token = workbench_token(&state.access, &headers, true)?;
-    state.journal.revoke_public_rule(token, &rule).await?;
-    state.access.updates.notify();
-    Ok(Json(rule))
 }

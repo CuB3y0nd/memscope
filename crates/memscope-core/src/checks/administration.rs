@@ -1,6 +1,8 @@
 //! Approve immutable rules and expose owner access to the shared check workflow.
 
-use memscope_protocol::{CheckMode, EventRef, JournalPosition, Observation, RuleRef};
+use memscope_protocol::{
+    CheckMode, CheckQuestion, EventRef, JournalPosition, Observation, RuleRef,
+};
 use memscope_spec::{CompiledRule, SourceError, compile_source};
 use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
@@ -194,6 +196,7 @@ impl<'a> PreparedApproval<'a> {
             sqlx::query_scalar(
                 "UPDATE rule_bindings SET superseded_through = $3
                  WHERE rule_id = $1 AND revision::text = $2 AND NOT private
+                   AND registered_check IS NULL
                    AND revoked_at IS NULL AND superseded_through IS NULL
                  RETURNING revision",
             )
@@ -211,7 +214,7 @@ impl<'a> PreparedApproval<'a> {
         let written = sqlx::query(
             "INSERT INTO rule_bindings
                 (rule_id, revision, previous_rule_id, source_id, subject_kind, rule_name, rule_source,
-                 source_digest, compiler_environment, parameter, approval_basis, approved_by,
+                 definition_digest, compiler_environment, parameter, approval_basis, approved_by,
                  approved_through, continuous_through, private, attestation_allowed,
                  empty_reference_allowed, fact_supply_verified)
              SELECT $1, $2, $3, source_id, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17
@@ -289,7 +292,6 @@ pub(super) async fn revoke(
 /// Actual Journal kind and capture role for a supported declaration.
 pub(super) fn subject_scope(subject: &str) -> Option<(&'static str, &'static str)> {
     match subject {
-        "Mutation" => Some(("mutation", "backend")),
         "Retrieval" => Some(("retrieval", "backend")),
         "StateObserved" => Some(("state_observed", "backend")),
         "ContextUse" => Some(("context_use", "execution")),
@@ -307,11 +309,15 @@ pub(super) fn supports_continuous(rule: &CompiledRule) -> bool {
 #[derive(FromRow)]
 pub(super) struct Binding {
     /// Raw source to compile under the frozen environment.
-    pub(super) rule_source: String,
+    pub(super) rule_source: Option<String>,
     /// Authority's immutable source fingerprint.
-    pub(super) source_digest: Vec<u8>,
+    pub(super) definition_digest: Vec<u8>,
     /// Required compiler contract.
-    pub(super) compiler_environment: Json<Value>,
+    pub(super) compiler_environment: Option<Json<Value>>,
+    /// Fixed runtime definition, when this approval has no compiler source.
+    pub(super) registered_check: Option<String>,
+    /// Approved condition for the registered evidence profile.
+    pub(super) registered_question: Option<Json<CheckQuestion>>,
     /// Display name and exact declaration.
     pub(super) rule_name: String,
     /// Source registered to this binding.
@@ -343,9 +349,10 @@ impl Binding {
     }
     /// Verify exact compiler identity against the approved bytes.
     pub(super) fn compile(&self) -> Result<CompiledRule, RuleError> {
-        let rule = declaration_from(&self.rule_source, &self.rule_name)?;
-        if self.source_digest != rule.source_digest().as_slice()
-            || self.compiler_environment.0 != environment(&rule)
+        let source = self.rule_source.as_deref().ok_or(RuleError::Unsupported)?;
+        let rule = declaration_from(source, &self.rule_name)?;
+        if self.definition_digest != rule.source_digest().as_slice()
+            || self.compiler_environment.as_ref().map(|value| &value.0) != Some(&environment(&rule))
         {
             return Err(RuleError::Unsupported);
         }

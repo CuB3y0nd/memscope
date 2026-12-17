@@ -251,7 +251,7 @@ export function RuleEditor({
       "revoke",
       (signal, csrf) =>
         readJournal(
-          "specifications/revoke",
+          "checks/approvals/revoke",
           ruleReference,
           signal,
           prior.rule,

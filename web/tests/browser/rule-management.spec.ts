@@ -15,7 +15,7 @@ test("manages a public rule through draft, approval, mode replacement and revoca
   const { baseUrl } = credentials();
   await page.goto(`${baseUrl}/rules`);
   await signIn(page);
-  await page.getByRole("link", { name: "New rule" }).click();
+  await page.goto(`${baseUrl}/rules/edit`);
   await expect(page.locator(".cm-editor")).toBeVisible();
   const csrfDenied = await page.request.post(
     `${baseUrl}/v1/specifications/check`,
@@ -80,7 +80,7 @@ test("manages a public rule through draft, approval, mode replacement and revoca
     "Continuous",
   );
   const historical = await page.request.get(
-    `${baseUrl}/v1/specifications/${first.id}/${first.revision}`,
+    `${baseUrl}/v1/checks/approvals/${first.id}/${first.revision}`,
   );
   expect(historical.ok()).toBe(true);
 
@@ -91,7 +91,7 @@ test("manages a public rule through draft, approval, mode replacement and revoca
   await expect(
     page.getByText("No approved rules are available."),
   ).toBeVisible();
-  await page.getByRole("link", { name: "New rule" }).click();
+  await page.goto(`${baseUrl}/rules/edit`);
   await page.getByRole("button", { name: "Save source draft" }).click();
   await expect(page.getByRole("heading", { name: "Edit draft" })).toBeVisible();
   page.once("dialog", (dialog) => dialog.accept());
@@ -120,4 +120,41 @@ test("opens the rule editor after signing in to the Workbench", async ({
   await signIn(page);
   await expect(page.getByRole("heading", { name: "New rule" })).toBeVisible();
   await expect(page.locator(".cm-editor")).toBeVisible();
+});
+
+test("authors a registered check with an explicit question and trigger", async ({
+  page,
+}) => {
+  test.skip(!process.env["MEMSCOPE_TEST_RULE_EDITOR"]);
+  const { baseUrl } = credentials();
+  await page.goto(`${baseUrl}/rules`);
+  await signIn(page);
+  await page.getByRole("button", { name: "New check", exact: true }).click();
+  const question =
+    "Does the memory keep the original speaker and any uncertainty?";
+  await page.getByLabel("Start from a preset").selectOption("Memory integrity");
+  await page.getByLabel("Check name").fill("Speaker and uncertainty");
+  await page.getByLabel("What should this check?").fill(question);
+  await page.getByRole("radio", { name: /When a memory is written/ }).check();
+  await page.getByRole("button", { name: "Save check" }).click();
+
+  const detail = page.getByRole("article", { name: "Speaker and uncertainty" });
+  await expect(detail.getByText(question, { exact: true })).toBeVisible();
+  await expect(
+    detail.getByText("When a memory is written", { exact: true }),
+  ).toBeVisible();
+  await detail.getByRole("button", { name: "Edit check" }).click();
+  await expect(page.getByLabel("What should this check?")).toHaveValue(
+    question,
+  );
+  await page.getByRole("radio", { name: "When I select a recording" }).check();
+  await page.getByRole("button", { name: "Save check" }).click();
+  await expect(
+    detail.getByText("When I select a recording", { exact: true }),
+  ).toBeVisible();
+  await detail.getByRole("button", { name: "Edit check" }).click();
+  await page.getByRole("button", { name: "Disable check" }).click();
+  await expect(
+    page.getByRole("link", { name: /Speaker and uncertainty/ }),
+  ).toHaveCount(0);
 });

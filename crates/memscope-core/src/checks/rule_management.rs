@@ -161,6 +161,13 @@ impl Journal {
         let mut connection = self.pool.acquire().await?;
         let (declaration, explanation) =
             super::explanation::visible_rule(&mut connection, rule).await?;
+        let memscope_protocol::RuleExplanation::Specification {
+            declaration: source,
+            ..
+        } = explanation
+        else {
+            return Err(RuleError::NotFound);
+        };
         let (
             source_id,
             basis,
@@ -183,10 +190,7 @@ impl Journal {
         } else {
             memscope_protocol::CheckMode::Selected
         };
-        let document = SourceDocument {
-            version: 0,
-            source: explanation.declaration,
-        };
+        let document = SourceDocument { version: 0, source };
         let analysis = source::analyze(&document, false)?;
         Ok(ManagedRule {
             source: document.source,
@@ -425,7 +429,14 @@ async fn unchanged_source(
     reviewed_source: &str,
 ) -> Result<Option<String>, RuleError> {
     let (declaration, explanation) = super::explanation::visible_rule(tx, previous).await?;
-    if declaration != proposal.declaration || explanation.declaration != reviewed_source {
+    let memscope_protocol::RuleExplanation::Specification {
+        declaration: source,
+        ..
+    } = explanation
+    else {
+        return Err(RuleError::NotFound);
+    };
+    if declaration != proposal.declaration || source != reviewed_source {
         return Ok(None);
     }
     Ok(Some(sqlx::query_scalar(

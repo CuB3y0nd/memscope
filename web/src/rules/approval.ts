@@ -7,7 +7,7 @@ export function useApprovedRules(enabled = true) {
   return useQuery({
     queryKey: ["check-rules"],
     queryFn: enabled
-      ? ({ signal }) => readJournal("specifications", checkRules, signal)
+      ? ({ signal }) => readJournal("checks/approvals", checkRules, signal)
       : skipToken,
   });
 }

@@ -15,6 +15,24 @@ from benchmarks.inputs.json_fields import record
 def spec(
     binary: Path, *arguments: str, data: dict[str, object] | None = None
 ) -> dict[str, object]:
+    """Apply one retained specification workflow through its owning Journal."""
+    section = "spec" if arguments[0] == "approve" else "check"
+    return _owner(binary, section, arguments, data)
+
+
+def check(
+    binary: Path, *arguments: str, data: dict[str, object] | None = None
+) -> dict[str, object]:
+    """Submit or read a registered check through its owning Journal."""
+    return _owner(binary, "check", arguments, data)
+
+
+def _owner(
+    binary: Path,
+    section: str,
+    arguments: tuple[str, ...],
+    data: dict[str, object] | None,
+) -> dict[str, object]:
     """Run a bounded owner operation without forwarding other credentials.
 
     Raises:
@@ -25,7 +43,7 @@ def spec(
     if not url:
         raise ValueError("Set the owning Journal connection in DATABASE_URL")
     result = subprocess.run(
-        [str(binary.resolve()), "spec", *arguments],
+        [str(binary.resolve()), section, *arguments],
         env={"DATABASE_URL": url},
         input=None if data is None else json.dumps(data, ensure_ascii=False),
         capture_output=True,

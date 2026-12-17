@@ -21,16 +21,9 @@ fn narrows_real_event_queries_and_collects_every_call_including_lazy_ones() {
             let texts = map m in obs.memories(e.payload.snapshot) { content.text(m.content) };
             require semantic.satisfies(evidence: required, criterion: retained, actual: texts);
         }
-        rule fidelity {
-            on Mutation as e;
-            require all change in e.payload.changes {
-                all memory in change.after {
-                    semantic.entails(premises: obs.inputs(memory), claim: content.text(memory.content))
-                }
-            };
-        }"#;
+        "#;
     let rules = compile_source(source).unwrap();
-    assert_eq!(rules.len(), 3);
+    assert_eq!(rules.len(), 2);
     assert_eq!(rules[0].environment().language, "0.1");
     assert_eq!(
         rules[0].environment().observation_types,
@@ -46,10 +39,6 @@ fn narrows_real_event_queries_and_collects_every_call_including_lazy_ones() {
     assert_eq!(
         rules[1].primitives().collect::<Vec<_>>(),
         ["content.text", "obs.memories", "semantic.satisfies"]
-    );
-    assert_eq!(
-        rules[2].primitives().collect::<Vec<_>>(),
-        ["content.text", "obs.inputs", "semantic.entails"]
     );
     let formatted = format_source(source).unwrap();
     let rechecked = compile_source(&formatted).unwrap();
@@ -214,23 +203,7 @@ fn follows_static_dependencies_through_event_queries_aliases_and_projections() {
 }
 
 #[test]
-fn direct_inputs_require_a_mutation_after_slot_even_through_aliases() {
-    for (kind, slots) in [
-        ("Mutation", "e.payload.changes"),
-        ("Retrieval", "e.payload.hits"),
-    ] {
-        let body = if kind == "Mutation" {
-            "all m in c.before { exists s in obs.inputs(m) { true } }"
-        } else {
-            "exists s in obs.inputs(c.memory) { true }"
-        };
-        let source = format!(
-            "rule provenance {{ on {kind} as e; let slots = {slots};
-            require all c in slots {{ {body} }}; }}"
-        );
-        assert_eq!(compile_source(&source).unwrap_err().code, "MSPEC_TYPE");
-        if kind == "Mutation" {
-            compile_source(&source.replace("c.before", "c.after")).unwrap();
-        }
-    }
+fn compiled_mutations_have_no_local_evaluator() {
+    let checked = compile_source("rule write { on Mutation as event; require true; }").unwrap();
+    assert!(!checked[0].supports_local_check());
 }

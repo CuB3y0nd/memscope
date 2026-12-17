@@ -138,7 +138,7 @@ def no_approval(draft: WireObject) -> bool:
     """Require the draft path to create no live rule."""
     return (
         draft["approval"] is None
-        and request("specifications", token=READ_TOKEN) == []
+        and request("checks/approvals", token=READ_TOKEN) == []
     )
 
 
@@ -166,8 +166,11 @@ def main() -> None:
         )
         == selected
     )
-    old_path = f"specifications/{selected['id']}/{selected['revision']}"
-    managed = request(f"{old_path}/binding", token=READ_TOKEN)
+    old_path = f"checks/approvals/{selected['id']}/{selected['revision']}"
+    managed = request(
+        f"specifications/{selected['id']}/{selected['revision']}/binding",
+        token=READ_TOKEN,
+    )
     assert managed["binding"]["mode"] == "selected"
     assert "unrelated" not in managed["source"]
     old_subject = record_failure()
@@ -229,7 +232,7 @@ def main() -> None:
     )
     assert continuous["revision"] == "2"
     assert [
-        item["rule"] for item in request("specifications", token=READ_TOKEN)
+        item["rule"] for item in request("checks/approvals", token=READ_TOKEN)
     ] == [continuous]
     assert (
         request(old_path, token=READ_TOKEN)["declaration"] == managed["source"]
@@ -264,11 +267,11 @@ def main() -> None:
         sleep(0.1)
     assert automatic == [new_subject]
     request(
-        "specifications/revoke", 403, token=EXECUTION_TOKEN, body=continuous
+        "checks/approvals/revoke", 403, token=EXECUTION_TOKEN, body=continuous
     )
-    request("specifications/revoke", token=READ_TOKEN, body=continuous)
-    request("specifications/revoke", token=READ_TOKEN, body=continuous)
-    assert not request("specifications", token=READ_TOKEN)
+    request("checks/approvals/revoke", token=READ_TOKEN, body=continuous)
+    request("checks/approvals/revoke", token=READ_TOKEN, body=continuous)
+    assert not request("checks/approvals", token=READ_TOKEN)
     print(
         "Rule management passed: operator authorization, draft recovery, approval and exact mode boundary."
     )

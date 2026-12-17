@@ -1,5 +1,6 @@
 //! Command-line arguments and dispatch for the local Workbench.
 
+mod check;
 mod experiment;
 mod input;
 mod repair;
@@ -24,6 +25,12 @@ struct Cli {
 /// Operations exposed by the local executable.
 #[derive(Subcommand)]
 enum Command {
+    /// Approve and evaluate checks on recorded evidence.
+    #[command(arg_required_else_help = true)]
+    Check {
+        #[command(subcommand)]
+        action: check::Action,
+    },
     /// Start the local Journal and Workbench.
     Serve {
         /// Loopback address and port for the Journal and Workbench.
@@ -140,6 +147,7 @@ enum SnapshotAction {
 /// reports invalid arguments before dispatch and exits with a usage error.
 pub(super) fn run() -> Result<(), Box<dyn Error>> {
     match Cli::parse().command {
+        Command::Check { action } => action.run(),
         Command::Experiment { action } => action.run(),
         Command::Repair { action } => action.run(),
         Command::Serve {

@@ -45,7 +45,7 @@ test("opens a stored check and follows the exact observed task result", async ({
         })
       : route.fulfill({ status: 403 }),
   );
-  await page.route(`**/v1/specifications/${ruleId}/1`, (route) =>
+  await page.route(`**/v1/checks/approvals/${ruleId}/1`, (route) =>
     route.fulfill({
       json: {
         declaration:
@@ -216,7 +216,7 @@ test("runs an approved reference from an observed task", async ({ page }) => {
   } as const;
   const pending = execFileSync(
     cli,
-    ["spec", "pending", "--job-id", job_id],
+    ["check", "pending", "--job-id", job_id],
     options,
   );
   const { request_sha256 } = z
@@ -226,7 +226,7 @@ test("runs an approved reference from an observed task", async ({ page }) => {
   // open sheet even though it creates no Finding.
   const reviewed = execFileSync(
     cli,
-    ["spec", "verify", "-", "--job-id", job_id],
+    ["check", "verify", "-", "--job-id", job_id],
     {
       ...options,
       input: JSON.stringify({

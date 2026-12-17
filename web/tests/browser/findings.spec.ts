@@ -177,7 +177,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   expect(selected.get("finding")).toBe(selection);
   const detail = inspector(page);
   await expect(
-    detail.getByRole("heading", { name: "Extraction inputs" }),
+    detail.getByRole("heading", { name: "New messages" }),
   ).toBeVisible();
   await expect(
     detail.getByRole("heading", { name: "Confirmed writes" }),
@@ -189,7 +189,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   ).toBeVisible();
   await page.reload();
   await expect(
-    detail.getByRole("heading", { name: "Extraction response" }),
+    detail.getByText("Extraction model response", { exact: true }),
   ).toBeVisible();
 
   const activity = await request.get(`${baseUrl}/v1/events?limit=100`, {

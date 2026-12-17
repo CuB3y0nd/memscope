@@ -11,8 +11,10 @@ mod import;
 mod mutation;
 mod planned;
 mod reference;
+mod registered;
 mod rule_management;
 mod source;
+mod source_fidelity;
 mod workflow;
 
 pub use administration::{RuleAdministration, RuleApproval, RuleError};

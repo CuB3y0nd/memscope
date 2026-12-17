@@ -15,6 +15,7 @@ export function RuleConditions({
   explanation: RuleExplanation;
   showSource?: boolean;
 }) {
+  if ("statement" in explanation) return <p>{explanation.statement}</p>;
   return showSource || explanation.criteria.length === 0 ? (
     <pre className="recorded-text" tabIndex={0}>
       <code>{explanation.declaration}</code>
@@ -34,7 +35,20 @@ export function RuleConditions({
   );
 }
 
-/** Read the source at the exact public approval without starting a check. */
+/** Read what the exact public approval checks without starting an evaluation. */
+export function useRuleExplanation(rule: CheckRule["rule"]) {
+  return useQuery({
+    queryKey: ["rule-explanation", rule.id, rule.revision],
+    queryFn: ({ signal }) =>
+      readJournal(
+        `checks/approvals/${encodeURIComponent(rule.id)}/${rule.revision}`,
+        ruleExplanation,
+        signal,
+      ),
+  });
+}
+
+/** Display the definition at an exact public approval. */
 export function ApprovedRule({
   rule,
   showSource = false,
@@ -42,15 +56,7 @@ export function ApprovedRule({
   rule: CheckRule["rule"];
   showSource?: boolean;
 }) {
-  const explanation = useQuery({
-    queryKey: ["rule-explanation", rule.id, rule.revision],
-    queryFn: ({ signal }) =>
-      readJournal(
-        `specifications/${encodeURIComponent(rule.id)}/${rule.revision}`,
-        ruleExplanation,
-        signal,
-      ),
-  });
+  const explanation = useRuleExplanation(rule);
   if (explanation.isPending) return <Loading>Reading approved rule…</Loading>;
   if (explanation.isError) return <ReadError error={explanation.error} />;
   return (

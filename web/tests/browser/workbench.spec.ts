@@ -134,7 +134,7 @@ test("shows only authorized rules and clears stale status on denial", async ({
       json: { ...deployment, findings: "available", rules: "available" },
     });
   });
-  await page.route("**/v1/specifications", (route) =>
+  await page.route("**/v1/checks/approvals", (route) =>
     denied
       ? route.fulfill({ status: 403 })
       : route.fulfill({
@@ -150,7 +150,7 @@ test("shows only authorized rules and clears stale status on denial", async ({
           ],
         }),
   );
-  await page.route(`**/v1/specifications/${ruleId}/1`, (route) =>
+  await page.route(`**/v1/checks/approvals/${ruleId}/1`, (route) =>
     route.fulfill({
       json: {
         declaration:

@@ -127,7 +127,7 @@ test("follows extraction through a confirmed write and back to the operation", a
   const write = eventFixture.parse(extractionObservations.events[1]);
   const unlinked = eventFixture.parse(extractionObservations.events[2]);
   const ruleRef = { id: "4ff8a493-ae9a-4bad-a43f-d334f8af6509", revision: "1" };
-  await page.route("**/v1/specifications", (route) =>
+  await page.route("**/v1/checks/approvals", (route) =>
     route.fulfill({
       json: [
         {
@@ -145,20 +145,22 @@ test("follows extraction through a confirmed write and back to the operation", a
   await signIn(page);
   const detail = inspector(page);
   await expect(
-    detail.getByRole("heading", { name: "Extraction inputs" }),
+    detail.getByRole("heading", { name: "New messages" }),
   ).toBeVisible();
   await expect(
-    detail.getByRole("heading", { name: "Extraction response" }),
+    detail.getByRole("heading", { name: "Confirmed writes" }),
   ).toBeVisible();
-  await expect(
-    detail
-      .locator("pre > code")
-      .filter({ hasText: "User kept a notebook in the west locker." }),
-  ).toBeVisible();
-  await expect(
-    detail.locator("pre > code").filter({ hasText: "Notebook moved east." }),
-  ).toBeVisible();
+  const existing = detail.getByText("User kept a notebook in the west locker.");
+  const response = detail.getByText("Notebook moved east.", { exact: true });
+  await expect(existing).toBeHidden();
+  await expect(response).toBeHidden();
+  await detail
+    .getByText("Context used for extraction", { exact: true })
+    .click();
+  await expect(existing).toBeVisible();
   await expect(detail.getByText("Empty.", { exact: true })).toBeVisible();
+  await detail.getByText("Extraction model response", { exact: true }).click();
+  await expect(response).toBeVisible();
   await detail.getByRole("link", { name: "Open observed version" }).click();
   await expect(
     detail.getByText("The notebook is in the east locker.", { exact: true }),

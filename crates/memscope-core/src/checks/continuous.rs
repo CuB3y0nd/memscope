@@ -27,9 +27,9 @@ struct ClaimedBinding {
 impl Journal {
     /// Process Continuous bindings while the Journal is serving.
     ///
-    /// Only independently approved deterministic rules are eligible. The
-    /// worker reads committed observations and writes checks through the same
+    /// The worker reads committed observations and writes checks through the same
     /// Core path as Selected. It does not run inside observation ingestion.
+    /// Semantic requests wait for independent review after registration.
     /// Progress and resulting checks commit together, so a failed batch can
     /// resume without skipping evidence or duplicating results.
     pub async fn watch_continuous_checks(&self) {
@@ -71,6 +71,7 @@ impl Journal {
              WHERE source_id = $1 AND observation #>> '{payload,kind}' = $2
                AND position > $3 AND position <= $4
                AND ($2 <> 'state_observed' OR observation #> '{payload,members}' IS NOT NULL)
+               AND (NOT $6 OR observation #>> '{payload,change}' = 'write')
              ORDER BY position LIMIT $5",
         )
         .bind(&claimed.binding.source_id)
@@ -78,11 +79,12 @@ impl Journal {
         .bind(previous)
         .bind(claimed.journal_through)
         .bind(i64::from(BATCH_SIZE))
+        .bind(claimed.binding.registered_check.is_some())
         .fetch_all(&mut *tx)
         .await?;
 
         if !events.is_empty() {
-            let compiled = claimed.binding.compile()?;
+            let evaluator = claimed.binding.evaluator()?;
             let revision = claimed.revision.to_string();
             for (position, Json(event)) in &events {
                 let selection = Selection {
@@ -102,7 +104,7 @@ impl Journal {
                     actor,
                     &selection,
                     &claimed.binding,
-                    &compiled,
+                    &evaluator,
                     event,
                     None,
                 )

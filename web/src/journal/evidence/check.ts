@@ -8,11 +8,47 @@ const versionedRef = z.strictObject({ id: opaqueReference, revision });
 /** Exact immutable approval for an independent rule. */
 export const ruleReference = versionedRef;
 
-/** Frozen approved source and the criteria it actually uses. */
-export const ruleExplanation = z.strictObject({
-  declaration: z.string(),
-  criteria: z.array(z.string()),
+const checkPreset = z.literal("source_fidelity");
+const checkQuestion = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("preset") }),
+  z.strictObject({ kind: z.literal("custom"), text: z.string() }),
+]);
+
+/** Authorized starting points for a registered check. */
+export const checkTemplates = z.array(
+  z.strictObject({
+    name: z.string(),
+    preset: checkPreset,
+    statement: z.string(),
+    question: checkQuestion,
+  }),
+);
+
+/** The persisted condition and evidence needed to reopen the editor. */
+export const registeredDefinition = z.strictObject({
+  statement: z.string(),
+  preset: checkPreset,
+  question: checkQuestion,
 });
+
+/** Frozen approved definition of a check. */
+export const ruleExplanation = z.union([
+  registeredDefinition,
+  z.strictObject({ declaration: z.string(), criteria: z.array(z.string()) }),
+]);
+
+/** An authorized setting creates a new immutable approval. */
+export type RegisteredDefinition = z.infer<typeof registeredDefinition>;
+/** The origin and trigger for an operator-approved question. */
+export type RegisteredApproval = {
+  request_id: string;
+  preset: RegisteredDefinition["preset"];
+  name: string;
+  question: RegisteredDefinition["question"];
+  source_id: string;
+  mode: CheckRule["mode"];
+  replaces: CheckRule["rule"] | null;
+};
 
 /** Public rule explanation as returned by Core. */
 export type RuleExplanation = z.infer<typeof ruleExplanation>;

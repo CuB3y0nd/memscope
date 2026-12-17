@@ -1,11 +1,13 @@
-import { Link, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { useState } from "react";
 import type { CheckRule } from "../journal/evidence/check";
 import { captureRole } from "../journal/settings";
 import { useSettings } from "../journal/use-settings";
 import { Loading, ReadError } from "../ui/status";
 import { ruleLabel, useApprovedRules } from "./approval";
-import { ApprovedRule } from "./explanation";
+import { ApprovedRule, useRuleExplanation } from "./explanation";
 import { useRuleManagement } from "./management";
+import { RegisteredCheckEditor } from "./registered/editor";
 import { RunCheckButton } from "./run-check";
 
 const subjects = {
@@ -22,6 +24,15 @@ const modes = { selected: "Selected", continuous: "Continuous" };
 export function Rules() {
   const { rule } = useSearch({ from: "/rules" });
   const management = useRuleManagement();
+  const navigate = useNavigate();
+  const [creating, setCreating] = useState(false);
+  const { deployment } = useSettings();
+  const sources = deployment?.capture_sources;
+  const source =
+    sources?.backend_profile?.observations.includes("extract") &&
+    sources.backend_profile.observations.includes("write")
+      ? sources.backend_source_id
+      : undefined;
   const approved = useApprovedRules();
   const bindings = approved.isSuccess ? approved.data : [];
   const selected = rule
@@ -36,10 +47,29 @@ export function Rules() {
     <main className="rules-page">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1>Rules</h1>
-        <Link to="/rules/edit" search={{}} className="button primary">
-          New rule
-        </Link>
+        <button
+          type="button"
+          className="button primary"
+          disabled={!source}
+          onClick={() => {
+            setCreating(true);
+          }}
+        >
+          New check
+        </button>
       </header>
+      {creating && source && (
+        <RegisteredCheckEditor
+          source={source}
+          close={() => {
+            setCreating(false);
+          }}
+          saved={(approval) => {
+            setCreating(false);
+            void navigate({ to: "/rules", search: { rule: approval } });
+          }}
+        />
+      )}
       {management.isError && <ReadError error={management.error} />}
       {approved.isPending && <Loading>Loading approved rules…</Loading>}
       {approved.isError && <ReadError error={approved.error} />}
@@ -110,20 +140,59 @@ export function Rules() {
 
 function RuleDetail({ binding }: { binding: CheckRule }) {
   const { deployment } = useSettings();
+  const navigate = useNavigate();
+  const [editing, setEditing] = useState(false);
+  const definition = useRuleExplanation(binding.rule);
+  const editable = definition.isSuccess && "declaration" in definition.data;
+  const registered =
+    definition.isSuccess && "statement" in definition.data
+      ? definition.data
+      : undefined;
   const continuous = binding.mode === "continuous";
 
   return (
     <article className="surface" aria-labelledby="rule-title">
       <div className="section-head">
         <h2 id="rule-title">{ruleLabel(binding.name)}</h2>
-        <Link
-          to="/rules/edit"
-          search={{ rule: binding.rule }}
-          className="button quiet"
-        >
-          Edit rule
-        </Link>
+        {registered ? (
+          <button
+            type="button"
+            className="button quiet"
+            onClick={() => {
+              setEditing(true);
+            }}
+          >
+            Edit check
+          </button>
+        ) : (
+          editable && (
+            <Link
+              to="/rules/edit"
+              search={{ rule: binding.rule }}
+              className="button quiet"
+            >
+              Edit rule
+            </Link>
+          )
+        )}
       </div>
+      {editing && registered && (
+        <RegisteredCheckEditor
+          source={binding.source_id}
+          existing={{ binding, definition: registered }}
+          close={() => {
+            setEditing(false);
+          }}
+          saved={(approval) => {
+            setEditing(false);
+            void navigate({ to: "/rules", search: { rule: approval } });
+          }}
+          disabled={() => {
+            setEditing(false);
+            void navigate({ to: "/rules", search: {} });
+          }}
+        />
+      )}
       <div className="section-body detail-stack">
         <section aria-labelledby="rule-binding">
           <h3 id="rule-binding">Binding</h3>
@@ -141,14 +210,24 @@ function RuleDetail({ binding }: { binding: CheckRule }) {
               </div>
             )}
             <div>
-              <dt>Evaluation mode</dt>
+              <dt>Trigger</dt>
               <dd>
-                <p className="font-medium">{modes[binding.mode]}</p>
-                <p className="text-muted">
-                  {continuous
-                    ? "Automatically checks matching recordings received after approval."
-                    : "Checks recordings when explicitly selected."}
-                </p>
+                {registered ? (
+                  continuous ? (
+                    "When a memory is written"
+                  ) : (
+                    "When I select a recording"
+                  )
+                ) : (
+                  <>
+                    <p className="font-medium">{modes[binding.mode]}</p>
+                    <p className="text-muted">
+                      {continuous
+                        ? "Automatically checks matching recordings received after approval."
+                        : "Checks recordings when explicitly selected."}
+                    </p>
+                  </>
+                )}
               </dd>
             </div>
             {binding.parameter !== null && (
@@ -158,11 +237,15 @@ function RuleDetail({ binding }: { binding: CheckRule }) {
               </div>
             )}
           </dl>
-          <RunCheckButton entry={{ rule: binding }} />
+          {(!registered || !continuous) && (
+            <RunCheckButton entry={{ rule: binding }} />
+          )}
         </section>
         <section aria-labelledby="rule-specification">
-          <h3 id="rule-specification">Specification</h3>
-          <ApprovedRule rule={binding.rule} showSource />
+          <h3 id="rule-specification">
+            {editable ? "Specification" : "What this checks"}
+          </h3>
+          <ApprovedRule rule={binding.rule} showSource={editable} />
         </section>
       </div>
     </article>

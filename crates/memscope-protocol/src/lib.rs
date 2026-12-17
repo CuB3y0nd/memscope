@@ -10,6 +10,7 @@ mod observation;
 mod sdk;
 mod specification;
 
+pub use check::{ApproveRegisteredCheck, CheckPreset, CheckQuestion, CheckTemplate};
 pub use check::{
     ApprovedReference, BoundReference, CheckMode, CheckOutcome, CheckPreparation,
     CheckRegistration, CheckResult, CheckRule, CheckStatus, PrepareCheck, ReferenceInput,
@@ -20,6 +21,7 @@ pub use check::{
     ImportReference, ImportSource, ImportedReference, LoaderSource, PlannedTaskInput,
     ReferenceCutoff, ReferencePlacement,
 };
+pub use check::{SemanticJudgment, SemanticRequest, SemanticText};
 pub use coverage::{CaptureCoverage, CaptureCoverageQuery, CaptureCoverageStatus};
 pub use coverage::{CaptureGap, CaptureGapReason, ProducerSequence, RecordedCaptureGap};
 pub use coverage::{RecordedRunGap, RunCaptureCoverage, RunGapReport, RunSourceCoverage};

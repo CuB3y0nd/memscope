@@ -25,12 +25,35 @@ struct Checks {
 /// Mount the read-only prepare and explicit register operations.
 pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
     Router::new()
-        .route("/specifications", get(rules))
-        .route("/specifications/{id}/{revision}", get(rule_explanation))
-        .route("/specifications/inputs", post(import_reference))
+        .route("/checks/approvals", get(rules).post(approve))
+        .route("/checks/approvals/{id}/{revision}", get(rule_explanation))
+        .route("/checks/templates", get(templates))
+        .route("/checks/approvals/revoke", post(revoke))
+        .route("/checks/inputs", post(import_reference))
         .route("/checks/prepare", post(prepare))
         .route("/checks", post(run))
         .with_state(Checks { journal, access })
+}
+
+/// Read the operator-facing starting points for authoring a check.
+async fn templates(
+    State(api): State<Checks>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<memscope_protocol::CheckTemplate>>, CheckError> {
+    let token = workbench_token(&api.access, &headers, false)?;
+    Ok(Json(api.journal.check_templates(token)?))
+}
+
+/// Activate a verified observation profile with the operator's check settings.
+async fn approve(
+    State(api): State<Checks>,
+    headers: HeaderMap,
+    Json(request): Json<memscope_protocol::ApproveRegisteredCheck>,
+) -> Result<(StatusCode, Json<RuleRef>), CheckError> {
+    let token = workbench_token(&api.access, &headers, true)?;
+    let approval = api.journal.approve_registered_check(token, request).await?;
+    api.access.updates.notify();
+    Ok((StatusCode::CREATED, Json(approval)))
 }
 
 /// Freeze independent data through the same authority and content ownership rules.
@@ -140,4 +163,15 @@ async fn run(
     let token = workbench_token(&api.access, &headers, true)?;
     let result = api.journal.run_check(token, request).await?;
     Ok((StatusCode::ACCEPTED, Json(result)))
+}
+
+async fn revoke(
+    State(state): State<Checks>,
+    headers: HeaderMap,
+    Json(rule): Json<RuleRef>,
+) -> Result<Json<RuleRef>, CheckError> {
+    let token = workbench_token(&state.access, &headers, true)?;
+    state.journal.revoke_public_rule(token, &rule).await?;
+    state.access.updates.notify();
+    Ok(Json(rule))
 }

@@ -4,8 +4,9 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
+use memscope_protocol::SemanticJudgment;
 use memscope_protocol::{CheckOutcome, Observation};
-use memscope_spec::{EvaluationContext, SemanticJudgment, TextSlots, compile_source};
+use memscope_spec::{EvaluationContext, TextSlots, compile_source};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -97,7 +98,6 @@ pub(in crate::commands) fn run(file: &Path, fixtures: &Path) -> Result<(), Box<d
         .map(|subject| (subject.source_id.as_str(), &subject.observation));
     let result = rule.evaluate(EvaluationContext {
         memory_context: None,
-        mutation: None,
         subject,
         reference: slots,
         snapshot: None,

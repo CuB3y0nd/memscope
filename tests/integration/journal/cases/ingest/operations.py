@@ -1,6 +1,7 @@
 """Check trusted operation links and late confirmed writes."""
 
 import json
+import time
 import uuid
 
 from transport.http import (
@@ -15,6 +16,100 @@ from transport.http import (
     submit,
 )
 from transport.mcp import event_reference, inspect_request, rpc
+
+
+def verify_source_fidelity_gap(write: WireObject) -> None:
+    """A confirmed write needs the complete provider request before independent review."""
+    approval = {
+        "request_id": str(uuid.uuid4()),
+        "preset": "source_fidelity",
+        "name": "Test source fidelity",
+        "question": {"kind": "preset"},
+        "source_id": SOURCE_ID,
+        "mode": "selected",
+        "replaces": None,
+    }
+    request("checks/approvals", 403, body=approval, token=EXECUTION_TOKEN)
+    rule = request("checks/approvals", 201, body=approval, token=READ_TOKEN)
+    assert (
+        request("checks/approvals", 201, body=approval, token=READ_TOKEN)
+        == rule
+    )
+    subject = {"source_id": SOURCE_ID, "event_id": write["event_id"]}
+    selection = {"rule": rule, "subject": subject}
+    prepared = request("checks/prepare", body=selection, token=READ_TOKEN)
+    assert prepared["can_run"] and prepared["gaps"]
+
+    def run() -> WireObject:
+        result: WireObject = request(
+            "checks",
+            202,
+            token=READ_TOKEN,
+            body={
+                **selection,
+                "request_id": str(uuid.uuid4()),
+                "expected_input": None,
+            },
+        )
+        return result
+
+    attempt = run()
+    assert attempt["status"] == "evaluated" and attempt["job_id"] is None
+    checked = request(f"checks/{attempt['check_id']}", token=READ_TOKEN)
+    assert checked["outcome"] == "inconclusive" and checked["gaps"]
+    assert run() == attempt
+    request("checks/approvals/revoke", 200, body=rule, token=READ_TOKEN)
+
+    automatic = request(
+        "checks/approvals",
+        201,
+        token=READ_TOKEN,
+        body={
+            **approval,
+            "request_id": str(uuid.uuid4()),
+            "mode": "continuous",
+            "question": {
+                "kind": "custom",
+                "text": "Does the memory preserve the original speaker?",
+            },
+        },
+    )
+    payload = {**write["payload"], "native_id": "registered-check-new-write"}
+    del payload["extraction_event_id"]
+    later = {
+        **write,
+        "event_id": str(uuid.uuid4()),
+        "operation_id": str(uuid.uuid4()),
+        "producer_epoch": str(uuid.uuid4()),
+        "payload": payload,
+    }
+    submit([later])
+    new_selection = {
+        "rule": automatic,
+        "subject": {"source_id": SOURCE_ID, "event_id": later["event_id"]},
+    }
+    for _ in range(30):
+        prepared = request(
+            "checks/prepare", body=new_selection, token=READ_TOKEN
+        )
+        if prepared["registration"] is not None:
+            break
+        time.sleep(0.1)
+    automatic_attempt = prepared["registration"]
+    assert automatic_attempt["status"] == "evaluated"
+    assert (
+        request(f"checks/{automatic_attempt['check_id']}", token=READ_TOKEN)[
+            "outcome"
+        ]
+        == "inconclusive"
+    )
+    request(
+        "checks/prepare",
+        404,
+        body={**selection, "rule": automatic},
+        token=READ_TOKEN,
+    )
+    request("checks/approvals/revoke", 200, body=automatic, token=READ_TOKEN)
 
 
 def verify_inline_extraction(operation: WireObject, detail: WireObject) -> None:
@@ -222,6 +317,7 @@ def extraction_links() -> None:
     submit([write])
     written = read(write)
     assert written["operation_event_id"] == operation["event_id"]
+    verify_source_fidelity_gap(write)
     assert inspect(write)["related_extraction"] == {
         "source_id": SOURCE_ID,
         "event_id": written["operation_event_id"],

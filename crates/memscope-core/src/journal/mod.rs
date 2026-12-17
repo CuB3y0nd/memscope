@@ -19,10 +19,21 @@ pub use sources::{AuthenticationAuthority, CaptureSource, CaptureSources};
 
 use std::sync::Arc;
 
-use sqlx::postgres::PgPoolOptions;
+use sqlx::{PgPool, postgres::PgPoolOptions};
 
 use self::sources::authorize;
-use crate::Journal;
+/// The local Journal scoped to one Target and execution environment.
+#[derive(Clone)]
+pub struct Journal {
+    /// Shared pool for the Target's event log and read indexes.
+    pub(super) pool: PgPool,
+    /// Registered grants for the Backend Adapter and Execution Hook.
+    pub(super) sources: Arc<CaptureSources>,
+    /// Credential of the trusted local Workbench operator.
+    pub(super) read_token: String,
+    /// Per-instance key that authenticates continuation tokens.
+    pub(super) cursor_key: [u8; 32],
+}
 
 impl Journal {
     /// Verifies the local Workbench credential without accessing storage.

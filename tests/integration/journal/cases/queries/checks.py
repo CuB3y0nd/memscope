@@ -271,12 +271,9 @@ def check_import(rule: WireObject) -> None:
         },
         "request_id": identity(),
     }
-    request("specifications/inputs", 403, body=payload, token=EXECUTION_TOKEN)
-    data = request("specifications/inputs", 202, body=payload, token=READ_TOKEN)
-    assert (
-        request("specifications/inputs", 202, body=payload, token=READ_TOKEN)
-        == data
-    )
+    request("checks/inputs", 403, body=payload, token=EXECUTION_TOKEN)
+    data = request("checks/inputs", 202, body=payload, token=READ_TOKEN)
+    assert request("checks/inputs", 202, body=payload, token=READ_TOKEN) == data
     prepared = request(
         "checks/prepare",
         body={"rule": rule, "subject": event},
@@ -424,7 +421,7 @@ def check_planned_task(rule: WireObject) -> None:
 
     session = identity()
     prepared = preparation(session)
-    request("specifications/inputs", 403, body=prepared, token=READ_TOKEN)
+    request("checks/inputs", 403, body=prepared, token=READ_TOKEN)
     approved = spec_json("import-reference", prepared)
     assert approved == spec_json("import-reference", prepared)
     assert approved["input"] is None
@@ -587,9 +584,9 @@ rule task_behavior(reference: Collection<String>) {
     subject = task()
     assert all(
         row["rule"] != hidden
-        for row in request("specifications", token=READ_TOKEN)
+        for row in request("checks/approvals", token=READ_TOKEN)
     )
-    rule_path = f"specifications/{rule['id']}/{rule['revision']}"
+    rule_path = f"checks/approvals/{rule['id']}/{rule['revision']}"
     explanation = request(rule_path, token=READ_TOKEN)
     assert (
         "require event.payload.outcome == TaskOutcome.Completed"
@@ -599,7 +596,7 @@ rule task_behavior(reference: Collection<String>) {
     assert "criterion" not in explanation["declaration"]
     assert explanation["criteria"] == []
     behavior_explanation = request(
-        f"specifications/{behavior['id']}/{behavior['revision']}",
+        f"checks/approvals/{behavior['id']}/{behavior['revision']}",
         token=READ_TOKEN,
     )
     criterion = "The answer must agree with the independent references."
@@ -610,9 +607,9 @@ rule task_behavior(reference: Collection<String>) {
     assert "criterion unrelated" not in behavior_explanation["declaration"]
     assert behavior_explanation["criteria"] == [criterion]
     request(rule_path, 401)
-    request(f"specifications/{rule['id']}/999", 404, token=READ_TOKEN)
+    request(f"checks/approvals/{rule['id']}/999", 404, token=READ_TOKEN)
     request(
-        f"specifications/{hidden['id']}/{hidden['revision']}",
+        f"checks/approvals/{hidden['id']}/{hidden['revision']}",
         404,
         token=READ_TOKEN,
     )

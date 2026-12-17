@@ -8,7 +8,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from benchmarks.evaluators.integrity_inputs import Turn, plan_turns
-from benchmarks.evaluators.journal import private_output, save_private, spec
+from benchmarks.evaluators.journal import check as check_command
+from benchmarks.evaluators.journal import private_output, save_private
 from benchmarks.evaluators.semantic.codex import (
     CodexSubscriptionReview,
     InvalidCandidate,
@@ -17,25 +18,25 @@ from benchmarks.evaluators.semantic.prompt import METHOD_VERSION
 from benchmarks.evaluators.semantic.review import check_witnesses
 from benchmarks.inputs.json_fields import items, record, text
 
-_RULE = Path(__file__).resolve().parents[1] / "rules/source-integrity.mspec"
-
 
 def freeze(binary: Path, capture: Path, output: Path) -> None:
-    """Approve the rule before exposing the Target to the workload."""
+    """Approve the registered check before exposing the Target to the workload."""
     config = record(json.loads(capture.read_text(encoding="utf-8")))
     source = text(record(config["backend"])["id"])
-    rule = spec(
+    rule = check_command(
         binary,
         "approve",
-        str(_RULE),
-        "--rule",
-        "source_integrity",
-        "--source",
-        source,
-        "--private",
-        "--basis",
-        "Check actual committed writes against their verified extraction sources. "
-        "Ambiguous and conflicting claims remain inconclusive.",
+        "-",
+        data={
+            "request_id": str(uuid4()),
+            "preset": "source_fidelity",
+            "name": "Memory integrity",
+            "question": {"kind": "preset"},
+            "source_id": source,
+            "mode": "selected",
+            "private": True,
+            "replaces": None,
+        },
     )
     save_private(output, {"source": source, "rule": rule})
 
@@ -58,7 +59,7 @@ def register(binary: Path, approval: Path, journal: Path, output: Path) -> None:
                     "A committed write is outside the approved source"
                 )
             subject = {"source_id": source, "event_id": text(event["event_id"])}
-            receipt = spec(
+            receipt = check_command(
                 binary,
                 "run",
                 "-",
@@ -70,7 +71,7 @@ def register(binary: Path, approval: Path, journal: Path, output: Path) -> None:
                 },
             )
             if receipt["status"] == "pending":
-                detail = spec(
+                detail = check_command(
                     binary, "pending", "--job-id", text(receipt["job_id"])
                 )
                 if detail["subject"] != subject or detail["rule"] != rule:
@@ -78,7 +79,7 @@ def register(binary: Path, approval: Path, journal: Path, output: Path) -> None:
                         "A pending predicate refers to a different write"
                     )
             else:
-                detail = spec(
+                detail = check_command(
                     binary,
                     "read-check",
                     "--check-id",
@@ -162,7 +163,7 @@ def review(
 def _verify_pending(binary: Path, turn: Turn) -> None:
     """Reauthorize and bind each scheduled claim against Core before egress."""
     for check in turn.checks:
-        pending = spec(binary, "pending", "--job-id", check.job_id)
+        pending = check_command(binary, "pending", "--job-id", check.job_id)
         if pending != {
             "job_id": check.job_id,
             "rule": check.rule,

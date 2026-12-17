@@ -121,7 +121,11 @@ def spec_command(
 ) -> subprocess.CompletedProcess[str]:
     """Run the local CLI with the disposable owner DSN and no bearer tokens."""
     return subprocess.run(
-        [os.environ["MEMSCOPE_CLI"], "spec", *arguments],
+        [
+            os.environ["MEMSCOPE_CLI"],
+            "spec" if arguments[0] == "approve" else "check",
+            *arguments,
+        ],
         env={"DATABASE_URL": os.environ["DATABASE_URL"]},
         input=None if data is None else json.dumps(data),
         capture_output=True,

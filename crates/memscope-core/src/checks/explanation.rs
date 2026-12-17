@@ -5,6 +5,7 @@ use sqlx::PgConnection;
 
 use super::RuleError;
 use super::administration::Binding;
+use super::source_fidelity;
 use crate::Journal;
 
 /// Verify the source and compiler environment at one exact non-held revision.
@@ -21,13 +22,21 @@ pub(crate) async fn visible_rule(
     .fetch_optional(connection)
     .await?
     .ok_or(RuleError::NotFound)?;
+    if binding.registered_check.as_deref() == Some(source_fidelity::NAME) {
+        let question = binding.registered_question.ok_or(RuleError::Unsupported)?;
+        return Ok((binding.rule_name, source_fidelity::explanation(question.0)));
+    }
+    let raw = binding
+        .rule_source
+        .as_deref()
+        .ok_or(RuleError::Unsupported)?;
     let compiled = binding.compile()?;
     let declarations = compiled
         .criterion_source_spans()
         .chain(std::iter::once(compiled.source_span()))
-        .map(|span| &binding.rule_source[span])
+        .map(|span| &raw[span])
         .collect::<Vec<_>>();
-    let explanation = RuleExplanation {
+    let explanation = RuleExplanation::Specification {
         declaration: declarations.join("\n\n"),
         criteria: compiled.criteria().map(str::to_owned).collect(),
     };
