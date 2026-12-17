@@ -1,5 +1,8 @@
 # Use executable MemSpec for independent business checks
 
+This decision describes the frozen comparison and remaining specification
+consumers before cutover. [Registered-check design](0008-configure-registered-checks.md)
+
 Each business check needs an independently approved obligation, a real subject, and evidence sufficient to decide it. Adopt MemSpec as the single language for these checks. Compile each `.mspec` file independently against the fixed Memory IR types and seven primitives. Keeping the language closed makes evidence access auditable. A property that requires unsupported evidence remains uncovered.
 
 Authorize each binding separately in Core. Freeze the declaration and its source, Target, scope, selector, required evidence, mode, and approval. Use Selected by default for explicit subjects and planned checks. Continuous registers matching events after the committed activation boundary. Both modes share the evaluator. Only the rule's `when` decides business applicability.

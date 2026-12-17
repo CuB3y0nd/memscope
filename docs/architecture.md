@@ -10,7 +10,7 @@ Each decision has an explicit source of authority.
 | --- | --- |
 | Target | Actual native memory, retrieval behavior, and business state. |
 | Memory Journal | Captured observations and their coverage at a known boundary. |
-| Independent business authority | Approved MemSpec rules, independent inputs, and historical read permissions for a particular scope and time. |
+| Independent business authority | Approved check settings, independent inputs, and historical read permissions for a particular scope and time. |
 | Core | Access, execution safety, budget, verification eligibility, and repair admission. |
 | Isolated execution | Actual results under the tested configuration and intervention. |
 
@@ -21,7 +21,7 @@ flowchart LR
     Target["Target · agent and native memory"] -->|Existing operation boundaries| SDK["Backend Adapter and Execution Hooks"]
     SDK -->|Asynchronous Memory IR| Core["MemScope Core · Kernel and evaluator"]
     Core --- Journal[("PostgreSQL · Journal and control records")]
-    Rules["Approved MemSpec bindings, inputs, and historical permissions"] --> Core
+    Rules["Approved check settings, inputs, and historical permissions"] --> Core
     Core -->|Evidence and decisions| Web["Workbench"]
     Analyst["Restricted Codex Analyst"] <-->|Scoped MCP| Core
     Core -->|Admitted plan and budget| Runner["Isolated Worker"]
@@ -46,7 +46,7 @@ Observability Mode starts when an operator registers and instruments a Target. K
 
 Backend Adapters observe native inputs, results, failures, confirmed changes, actual recalls, and the real source-to-write mapping when the backend exposes one. Execution Hooks observe the trusted task entry, actual model client request, and business result or terminal boundary. A Run identifies an actual task and links registered sources within their authorized Target and execution scope. Bind authenticated business principals from the trusted application entry. Treat a user-supplied tenant or user filter as a separate observed value. Propagate task association explicitly across processes and background work.
 
-The Python SDK observes existing clients through `MemScope().instrument(*components)`. The deployment supplies one SDK token and optionally overrides the loopback Journal origin. Core exchanges that token for the allowed source write credentials and approved execution field policy. The SDK matches actual clients to qualified adapters in the application process and reuses an attachment for the same instance. Each local deployment registers one memory backend and one execution source. Missing grants, unsupported clients and ambiguous attachments leave native behavior usable and limit capture. MemSpec, independent inputs and Runner authority remain outside the SDK.
+The Python SDK observes existing clients through `MemScope().instrument(*components)`. The deployment supplies one SDK token and optionally overrides the loopback Journal origin. Core exchanges that token for the allowed source write credentials and approved execution field policy. The SDK matches actual clients to qualified adapters in the application process and reuses an attachment for the same instance. Each local deployment registers one memory backend and one execution source. Missing grants, unsupported clients and ambiguous attachments leave native behavior usable and limit capture. Check settings, independent inputs and Runner authority remain outside the SDK.
 
 A task decorator or Task Scope records one entry and one observed terminal outcome. Authorized field mappings supply actual task input, trusted identity, session, and business time where available. Nested work shares the observed task unless the application establishes a separate task. Record each distinct model invocation at its actual visible request boundary. The application's return or terminal hook establishes the task result. A Context Builder can provide explicit text spans and original recall objects and slots. The SDK maps these to immutable observations only within the actual task and request. Transformed requests, missing origins, and unobservable server-side inputs limit mapping coverage.
 
@@ -89,7 +89,7 @@ The Kernel exposes authorized memory search, exact history and version diff, bou
 
 ## Diagnose with independent evidence
 
-MemSpec is the executable business correctness contract. Compile each `.mspec` file independently against the fixed Memory IR types and seven primitives. A file can define several rules and criteria. Core records the source. An authorized approver reviews each binding separately for a particular declaration, Target, scope, selector, evidence requirement, and admission mode. Each approved revision has its own `RuleRef`. Observing a Target requires no installed rules. [MemSpec](memspec.md) · [MemSpec ADR](adr/0006-adopt-memspec-for-independent-checks.md)
+Approved check settings determine what to examine. A registered evidence profile identifies the actual observation and the evidence it can supply. The operator chooses a name, a question, a source and a trigger in Workbench. A preset provides a starting question over a supported profile. Core verifies the exact approved revision and evidence before evaluation. The original MemSpec implementation supplies a frozen comparison during cutover. [Check API](journal-contract.md#prepare-and-run-a-check)
 
 Select the subject by actual `EventRef` before resolving independent inputs. A state check uses the anchor of a qualified `StateObserved` manifest across batches. A task result leaves asynchronous writeback, capture completion, and state requirements open. A decision-specific check needs a verified mapping to the actual invocation. If the mapping is missing, leave its slot inconclusive and assess other exposures independently. A full-context check requires complete authorized text covering all relevant sources. A structured request and its injected fragments can still support narrower checks on mapped memory use.
 
@@ -97,11 +97,22 @@ For a rule with an independent parameter, an authorized evaluator supplies a fro
 
 Each `CheckResult` records one of `Satisfied`, `Violated`, `Inconclusive`, or `NotApplicable`. Fix the approved rule, event, time, knowledge boundary, input and permission revisions, coverage, and supporting evidence. Preserve independent violations and conflicting authorities. Derive a Memory Assessment only when the evidence supports a claim about that specific version. A collection violation alone cannot identify the faulty record. The native projection retains its separate physical state meaning.
 
-A semantic atom can use a separately authorized, bounded independent evaluator with approved criteria, scoped evidence, and recorded method and version. This evaluator has no production tools or shared Analyst session. Keep hidden evaluation data separate from the Analyst and Target. Core retains system checks for authorization, safety, resource limits, native commits, and verification aggregation. [MemSpec](memspec.md)
+A semantic check can use a separately authorized, bounded independent evaluator with the approved question, scoped evidence, and recorded method. This evaluator has no production tools or shared Analyst session. Keep hidden evaluation data separate from the Analyst and Target. Core retains system checks for authorization, safety, resource limits, native commits, and verification aggregation.
 
 A Finding groups individually assessed claims against a real subject. For example, a stale record entered the model request, a rule identified a violation, and the record explains the bad response are three claims with different evidence requirements. Analyst proposals begin as hypotheses. Core derives durable assessments from permitted evidence, including contradictory and missing evidence. Revision and dependency tracking preserve historical results while reopening current work when relevant evidence, facts, rules, or configuration change. Resolution requires fresh observation and independent checks for the required current claims.
 
-Fixed `semantic.entails` asks whether one complete text or ordered text collection supports a concrete fact. Use it with a universal quantifier for explicitly required independent facts. A reference answer or supporting annotation alone creates no recall obligation. Keep `semantic.satisfies` for approved task-behavior or effective-state criteria with independent references. The evaluator consumes a frozen, authorized predicate and reports uncertainty and original witness positions. [Primitive semantics](memspec.md#seven-primitives)
+A source-fidelity check resolves the exact committed memory and the ordered inputs that supplied it. The preset asks whether those inputs support the claim and its qualifications. An edited question uses the same admitted evidence and is evaluated as a condition about the write. The independent reviewer receives only the frozen request. A reference answer or supporting annotation alone creates no recall obligation.
+
+| Memory problem | Candidate trigger | First question and required evidence |
+| --- | --- | --- |
+| Integrity | An extraction or synthesis commits a version. | Does the stored claim preserve the meaning, attribution, scope, and qualifications of its source? Use the actual version and verified direct inputs. Establish any stronger trust or completeness obligation independently. |
+| Evolution | A record is replaced, merged, deleted, or invalidated. | Did the verified change leave the applicable state correct, including facts that should survive? Use before and after state at a qualified native boundary, effective time where relevant, and an independent expectation. |
+| Utilization | An actual model request includes memory. | Was the applicable memory selected and used at the right time and in the right scope? Use returned recall slots, submitted fragments, the task, and the required use condition. Inspect the recorded outcome separately for a behavioral claim. |
+| Cumulative behavioral drift | An output feeds a later memory write. | Does the feedback amplify an error across repeated uses? Use verified output, input, write, and use links over successive rounds, plus a matched trajectory and independent behavior checks. |
+
+Source fidelity is the initial registered profile. The other rows define
+acceptance for future profiles and do not appear as executable presets until
+their evidence requirements are qualified.
 
 ## Validate and apply a repair
 
@@ -159,25 +170,16 @@ The same-origin Web session uses HttpOnly cookies with Secure under TLS and appr
 
 ### Rules
 
-The separate Rules page brings together specifications, bindings, and checks. List the Target's bindings by status, subject type, and mode. Keep drafts separate. Follow a Finding or check to the exact historical `RuleRef` and the approved source of that rule and its referenced criteria. Independent reference data is governed by the check's own permissions. Reading a list, source, or result never starts evaluation. [Development status](development.md)
-
-The local MVP authenticates a single Workbench operator with access to investigation and public rule management. The operator edits drafts and reviews the exact declaration, registered source, admission mode, approval basis, and supported reference policy. Core saves each draft revision and binds approval to the reviewed source and binding digests. Activating a replacement closes the previous admission interval and opens the next at the same Journal position. Previously registered evidence and checks retain their original approval. Held evaluation uses the owner entry point. SDK capture, Analyst investigations, and native repair each use their own constrained authorization.
+The Rules page lists active check settings and their triggers. Operators can start from a preset, edit the question, and verify which recorded evidence it uses. The local Workbench session authorizes public check settings. Held evaluation uses the owner entry point. SDK capture, Analyst investigation, and native repair each use their own constrained authority.
 
 | Action | Required behavior |
 | --- | --- |
-| Check or format | Submit authorized source and a document version for static analysis. Return a source digest, compiler environment, diagnostics, and either declaration and dependency details or formatted text. Format changes the buffer only. |
-| Save a draft | Preserve the exact revision. An invalid draft can be saved with diagnostics. Only a successfully compiled declaration can enter binding review. |
-| Review a binding | Present the source and binding diff, affected scope, input sources, permissions, and capability gaps. Select a real Target and supported selector. Show Selected and Continuous as explicit choices, including current and proposed values, cost limits, and the absence of automatic backfill. |
-| Approve or revoke | Revalidate the frozen revision, digest, authority, evidence capabilities, and expected active binding in Core. Reject conflicts and require fresh review. An unapproved change leaves the active revision intact. |
-| Check a recording | Start from an actual observation. Rule details also offer a test on eligible recent recordings. Both entries open one sheet. The operator can use the existing reference, record a missing reference, or explicitly approve eligible independent material for that observation. Core records the applicability decision and check in one transaction. |
+| Choose a trigger | Selected starts from an explicit recording. Continuous admits matching observations committed after activation. A new memory write triggers only the check bound to its registered source and supported profile. |
+| Save or disable | Core verifies the source, settings, current authority and expected active approval. A replacement closes the previous admission interval and opens the new one at the same Journal position. Old results retain their exact approval. |
+| Check a recording | Resolve the actual subject and the admitted evidence. Missing evidence stays inconclusive. A text check that needs independent judgment stays pending until review. Automatic registration conveys no approval to invoke a provider. |
+| Investigate a Finding | Open the retained result and its evidence. Show the checked memory, approved explanation, exact source excerpts, and evidence gaps. Reading a result has no evaluation side effect. |
 
-The reference form keeps one multi-line field per ordered text slot. Show existing reference and source, explicit empty when the rule admits it, and a deliberate replacement action for corrections. Check status links to the actual job or result. Use the same request ID and body to resolve an interrupted submission. Bulk benchmark preparation and qualified historical permission imports use independent management, with private material kept outside ordinary Workbench and MCP access. [Check API](journal-contract.md#prepare-and-run-a-check)
-
-Report known candidates, registered subjects, pending work, evaluated subjects, and the four outcomes separately for each revision, Target, scope, Journal range, and authorization view. Count each logical check once. Unselected candidates have no verdict. Show a rate only for a complete, nonempty candidate population. Expose missing evidence, denials, backlog, and failures from Core. Show planned experiment coverage separately in Verification.
-
-The Web and CLI designs share the Rust compiler. Limit static requests separately from evaluation. They require no Journal evidence, independent data, model calls, or activation rights. Keep unsaved source in memory. Discard diagnostics unless document identity, version, digest, compiler environment, and session still match. Convert original UTF-8 byte ranges to the editor's position encoding. Keep local edits across SSE updates. Confirm navigation away from unsaved work. Clear source, undo history, diagnostics, requests, and worker state on logout, scope change, revocation, or deletion.
-
-The editor loads CodeMirror 6 on demand from the same origin and keeps a plain text fallback. Highlighting uses a display-only lexer. The browser marks the original compiler diagnostics after translating their UTF-8 spans into editor offsets. A future first-party language server can use the same compiler and connect through CodeMirror's transport interface. Keep each session's source in the authorized editor and Journal. [CodeMirror language client interface](https://codemirror.net/docs/ref/#lsp-client)
+Reuse the same request identity and payload after interrupted submission. Verify stale settings, scope denial, missing evidence and retries in Workbench. [Check API](journal-contract.md#prepare-and-run-a-check)
 
 ## Access, retention, and recovery
 
@@ -196,4 +198,4 @@ an authorized query or check. Diagnose the affected boundary from the
 Journal and independent checks. Verify downstream behavior and native
 repair separately. [Benchmark evidence policy](benchmark-evaluation.md)
 
-Qualify ordinary capture and native semantics, independent MemSpec checks, authorized evidence and Analyst runtime, exact cold restore and controlled execution, and the complete Workbench workflow. Compare the same workload with no instrumentation, SDK only, SDK with background analysis, and SDK with isolated experiments. Report native behavior and resource effects separately. The additional SDK p95 latency target is the greater of 5% of baseline or 5 ms. Journal tests measure ingestion, index progress, queries, and growth at 1K, 10K, and 100K events, with the hardware and workload stated. Keep normal, non-memory, unknown, denied, stale, partially committed, and failed outcomes in the acceptance evidence. Holdout benchmark and formal labels remain independently controlled. Build the demo from a reproduced memory fault, an approved patch, native verification, and new independent observations. Report the limits of the demonstrated evidence. [Roadmap and release criteria](roadmap.md) · [Benchmark evidence policy](benchmark-evaluation.md)
+Qualify ordinary capture and native semantics, independent registered checks, authorized evidence and Analyst runtime, exact cold restore and controlled execution, and the complete Workbench workflow. Compare the same workload with no instrumentation, SDK only, SDK with background analysis, and SDK with isolated experiments. Report native behavior and resource effects separately. The additional SDK p95 latency target is the greater of 5% of baseline or 5 ms. Journal tests measure ingestion, index progress, queries, and growth at 1K, 10K, and 100K events, with the hardware and workload stated. Keep normal, non-memory, unknown, denied, stale, partially committed, and failed outcomes in the acceptance evidence. Holdout benchmark and formal labels remain independently controlled. Build the demo from a reproduced memory fault, an approved patch, native verification, and new independent observations. Report the limits of the demonstrated evidence. [Roadmap and release criteria](roadmap.md) · [Benchmark evidence policy](benchmark-evaluation.md)

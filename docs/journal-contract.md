@@ -18,11 +18,45 @@ One local Workbench operator can manage public rules, run checks, and explicitly
 
 | Operation | Contract |
 | --- | --- |
-| `GET /v1/specifications` | List visible, active approved rules and their registered source, event type and parameter. |
+| `GET /v1/checks/approvals` | List visible, active approved rules and their registered source, event type and parameter. |
+| `GET /v1/checks/templates` | Show starting questions and their supported evidence profile. |
+| `POST /v1/checks/approvals` | Approve check settings. Send the profile, question, registered source, trigger, request ID and exact approval to replace, when editing. |
 | `POST /v1/checks/prepare` | Send `rule` and `subject`. Read the current applicable reference, binding availability, coverage and registered status. The operation is read-only. |
 | `POST /v1/checks` | Send `rule`, `subject`, `expected_input` and `request_id`. To approve input for the check, add `reference` and `confirm_applicability: true`. Add `replace_existing: true` to correct an existing reference. Core derives the cut and registers work atomically. |
-| `POST /v1/specifications/inputs` | Freeze the declared text array under an independently approved source and actual scope. Describe a planned slot or an explicit known-subject binding. The owner entry point accepts Benchmark provenance for held evaluation. A private benchmark task plan can include `task_input` in its Planned placement. |
+| `POST /v1/checks/inputs` | Freeze the declared text array under an independently approved source and actual scope. Describe a planned slot or an explicit known-subject binding. The owner entry point accepts Benchmark provenance for held evaluation. A private benchmark task plan can include `task_input` in its Planned placement. |
 | `GET /v1/checks/{check_id}` | Read one immutable, authorized result. The response fixes the approved rule, original event, bound input revision, committed position, requirements, evidence gaps and outcome. Pending or hidden results appear unavailable. The same result is available through authorized MCP inspection. |
+
+### Check whether a write preserves its source
+
+In Workbench, open **Rules → New check**, choose a preset, and either keep
+or edit its question. Select whether to check a recording manually or
+automatically admit new writes from the registered Backend Adapter. The
+Journal owner can send those same settings through the CLI.
+
+```sh
+memscope check approve SETTINGS.json
+```
+
+The settings include an operator-facing `name`, a `source_id`, the
+`source_fidelity` evidence `preset`, a `question` of kind `preset` or
+`custom` with its `text`, a `mode` of `selected` or `continuous`, a
+UUID `request_id`, and `replaces` with the exact revision or null. Continuous
+registration considers writes after approval and records reviewable work
+without launching a model.
+
+Select an actual committed write in Workbench or submit its exact reference
+with `memscope check run FILE`. Core resolves the written version and its
+complete, verified extraction inputs. Missing or ambiguous provenance returns
+an inconclusive result. A qualified text question waits for an independent
+decision. Use `memscope check pending --job-id ID` to read its frozen inputs
+and `memscope check verify FILE --job-id ID` to record the review. Retrying
+with unchanged evidence recovers the same attempt. Newly available evidence
+can produce a new result while preserving the earlier decision.
+
+A public violation can include a reviewed reason and exact source and write
+excerpts. Core verifies the excerpts before publishing them through the
+existing Finding. The Journal owner can set `private: true` in the settings
+to keep the result owner-only.
 
 Rules and input references carry `id` and the exact decimal `revision`. Send a null `expected_input` when preparation found no binding. For a combined approval and check, `reference.kind` is `New` with a `texts` array and source, or `Reuse` with the approved data reference. Source kinds are `Attestation`, `ExistingContent`, and `Excerpt`. Each text slot preserves its original string and whitespace. The binding's source policy controls accepted provenance. One fully approved operation registers the revision and its result or pending job. The returned registration includes its stable logical identity and any current Check or Job IDs.
 
@@ -81,7 +115,7 @@ Sign in with the Workbench token and open **Rules**. Choose **New rule** to star
 | `POST /v1/specifications/drafts/discard` | Close an exact unapproved draft revision. |
 | `GET /v1/specifications/{id}/{revision}/binding` | Read the public approval settings, selected declaration and referenced criteria as the basis for an edit. |
 | `POST /v1/specifications/approve` | Activate the reviewed draft only if the draft, source digest, binding digest, and expected current approval still match. A replacement closes the previous admission interval at the same committed boundary. |
-| `POST /v1/specifications/revoke` | Revoke the named current public approval and retain its historical evidence and results. |
+| `POST /v1/checks/approvals/revoke` | Revoke the named current public approval and retain its historical evidence and results. |
 
 Explicit approval creates a new immutable RuleRef. Editing only binding settings reuses the approved source artifact. Held evaluation is available through the database owner entry point. On an uncertain draft save, retry the original request ID with the same body. A stale proposal returns a conflict and requires review of the latest binding. Source checks and formatting operate on source bytes and the fixed type environment.
 
@@ -207,7 +241,7 @@ Every path in the table starts with `/v1`. Pass the Workbench token as a bearer 
 | `GET /findings` | Lists up to 32 independently confirmed public rule violations for the current binding and input of each subject. Each row includes a reviewer-approved `summary` when its underlying evidence remains available, or null. `truncated` indicates additional matches. |
 | `GET /findings/{id}/{revision}` | Opens an immutable Finding revision, its current applicability and the explanation explicitly published for it, when available. |
 | `GET /findings/{id}/{revision}/experiments` | Lists comparisons published for this exact Finding. Each check includes the approved rule, the recorded memory count or task termination, the required and observed decisions, and known gaps. |
-| `GET /specifications/{id}/{revision}` | Reads the selected public rule and the criterion declarations it references from its frozen approved source. It also returns the resolved criterion texts for display. An unknown or held revision returns 404. |
+| `GET /checks/approvals/{id}/{revision}` | Read the fixed statement of a registered check or the selected declaration and resolved criteria of a specification. An unknown or held revision returns 404. |
 | `GET /sources/{source_id}/coverage` | Reads retained capture and delivery reports for an authorized source at an inclusive Journal boundary. |
 | `GET /settings` | Reports supported workflows and authorized `capture_sources` with the registered source IDs and optional qualified profile. |
 | `GET /memory-versions/{version_id}/uses` | Pages verified uses of the exact version in descending Journal order. |

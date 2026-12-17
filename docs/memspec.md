@@ -80,7 +80,7 @@ Use the fixed Rust Memory IR types. Domain objects expose only their declared fi
 
 Integer literals take the fixed 64-bit integer type on the other side of a comparison and default to signed `Int` otherwise. Reject overflow at compile time. Strings compare exactly. The language has no implicit conversions, arithmetic, or user-defined functions. An absent operand or an unresolved reference generation makes a comparison unknown. Text cannot establish a trusted identity.
 
-## Seven primitives
+## Primitive signatures
 
 The closed registry defines the names, parameter types, result types, and evidence each call needs. `map` is a projection in the grammar. It keeps one result slot per input slot, including unknown values.
 
@@ -89,7 +89,6 @@ The closed registry defines the names, parameter types, result types, and eviden
 | `content.text(value)` | `CapturedContent` or `ContentRef` | `String` from complete, authorized UTF-8 text. Redacted, missing, truncated, or nontext content yields unknown. |
 | `facts.read_allowed(principal: p, memory: m, time: t)` | `PrincipalRef`, `MemoryKey`, `Timestamp` | `Bool` from an independent historical decision for the actual read. |
 | `obs.events(run: r, kind: k)` | `RunId`, fixed `EventKind` constant | `Collection<EventEnvelope<k>>` from verified task associations in the authorized Journal. The constant narrows the payload. |
-| `obs.inputs(memory)` | `MemoryObservation` | `Collection<String>` of verified direct inputs for that specific result of a mutation. |
 | `obs.memories(snapshot)` | `SnapshotRef` | `Collection<MemoryObservation>` from the registered state manifest, with its scope and coverage. |
 | `semantic.entails(premises: p, claim: c)` | `String` or `Collection<String>`, `String` | `Bool` indicating whether complete, applicable, nonconflicting information supports one concrete fact and its qualifiers. |
 | `semantic.satisfies(actual: a, evidence: e, criterion: c)` | `String` or `Collection<String>`, `Collection<String>`, `Criterion` | `Bool` under a fixed criterion and approved evaluation method. A collection requires complete coverage and available text in every slot. |
@@ -105,20 +104,6 @@ Use the fixed three-argument `semantic.satisfies` for a criterion such as effect
 For a rule on `Retrieval`, check `e.payload.hits` using `all` and `facts.read_allowed` with `e.request_context.principal`, `hit.memory.key`, and `e.occurred_at`. The action is fixed to `memory.read`. Core verifies the authenticated business principal, exact key including source and generation, and actual access time. It resolves independently approved `Allow` or `Deny` records at a fixed knowledge revision. Each record carries its source, approval, and validity interval `[valid_from, valid_until)`. An open end needs explicit approval. A record expiring today retains its meaning for an earlier access.
 
 An explicit allowance yields true and an explicit denial yields false. Missing or conflicting decisions, unresolved identity, or unknown time yield unknown. If permission depends on simulated business time, use the verified instant. A date alone cannot supply an instant. If permission depends on further conditions that these fields cannot represent, report the scope as uncovered. Reading the Journal requires separate authorization.
-
-### Direct sources
-
-For a rule on `Mutation`, use `semantic.entails` only for qualified extraction or synthesis with nonconflicting sources. `obs.inputs` follows the exact `payload.changes[i].after[j]` slot through the immutable result version to verified derivations. Evidence can include a specific historical memory, recall hit, injected fragment, operation input, or verified event input text. A nearby message, identical text, or a shared run cannot establish that relationship. One change can produce several memories with different inputs. Missing mappings leave the affected results unknown.
-
-A confirmed unsupported claim can violate this rule even when it does not contradict a source. A faithful extraction can still repeat a false source. Check corrections against independent facts at the applicable time and retention obligations across the relevant state. A complete empty `after` has no new claims to check. Whether deletion was permitted is a separate question.
-
-The local Selected workflow resolves a confirmed Mem0 write through its
-immutable version and verified extraction reference. It qualifies the stock
-additive prompt and reads the complete submitted request. The semantic
-predicate keeps the original ordered data sections and the observed date.
-Customized prompts, ambiguous section boundaries, and missing or partial
-request content leave the write inconclusive. Each committed claim has its
-own semantic decision. [Source-integrity scan](../benchmarks/README.md#plan-a-source-integrity-scan)
 
 ### Required information in a snapshot
 
@@ -212,12 +197,12 @@ The private planned memory-context check uses `memory_context_sufficiency` on th
 ```sh
 memscope spec approve benchmarks/rules/task-behavior.mspec --rule task_behavior \
   --source "$execution_source" --basis "$approval_basis" --allow-attestation
-memscope spec prepare "$prepared_subject_json"
-memscope spec run "$check_request_json"
-memscope spec read-check --check-id "$check_id"
+memscope check prepare "$prepared_subject_json"
+memscope check run "$check_request_json"
+memscope check read-check --check-id "$check_id"
 ```
 
-The CLI uses the same requests and registration as [the Workbench API](journal-contract.md#prepare-and-run-a-check). The checked cut comes from Core. Save the exact request ID and body for a retry. A semantic check can return a pending job. In an independently provisioned evaluator, use `memscope spec pending --job-id ID` to refresh the authorized request. Review the resulting typed predicates, then pass `memscope spec verify FILE --job-id ID` the exact `request_sha256` and ordered `decisions`. Each decision contains `holds` (true, false, or null), actual zero-based `witnesses`, and the verifier's `basis`. An evidence slot can support a predicate without marking the original task or its whole memory state as correct.
+The CLI uses the same requests and registration as [the Workbench API](journal-contract.md#prepare-and-run-a-check). The checked cut comes from Core. Save the exact request ID and body for a retry. A semantic check can return a pending job. In an independently provisioned evaluator, use `memscope check pending --job-id ID` to refresh the authorized request. Review the resulting typed predicates, then pass `memscope check verify FILE --job-id ID` the exact `request_sha256` and ordered `decisions`. Each decision contains `holds` (true, false, or null), actual zero-based `witnesses`, and the verifier's `basis`. An evidence slot can support a predicate without marking the original task or its whole memory state as correct.
 
 For a violated public memory-write check, the Journal owner can include an optional
 `publication` object when submitting the verification. Provide a shareable

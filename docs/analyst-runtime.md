@@ -42,3 +42,27 @@ quota read. A managed device-code login requires a separate provider-only
 egress profile and explicit activation in the account or workspace. Qualify
 that profile before requesting a device code for the dedicated runtime.
 [Device-code login](https://learn.chatgpt.com/docs/auth#login-on-headless-devices)
+## Configure the investigation handoff
+
+An independent check decides one approved question over its required evidence.
+An Analyst investigation starts when localization, behavior, or repair still
+needs an answer. Start it with that question, the checked subject and result,
+any verified gaps, and exact references to the nearest authorized evidence.
+Include a short approved excerpt when it makes the question understandable.
+Use the evidence profile to choose the starting references.
+
+| Investigation | Starting evidence | Expand when a specific question remains |
+| --- | --- | --- |
+| Integrity | The exact write and the original input excerpts behind the check. | Open the complete recorded extraction input, its governing source, or an earlier version to resolve source or attribution. |
+| Evolution | The before and after observations, known ordering, and the applicable requirement. | Open the snapshot scope, effective time, or relevant intervening changes to resolve a specific transition. |
+| Utilization | The task, actual recall slots, submitted fragments, and the recorded outcome when relevant. | Open the exact version or an adjacent invocation to resolve a missing or inappropriate use. |
+| Drift | The first verified feedback link and the outcomes of the affected rounds. | Read the implicated rounds and their matched control before attributing accumulated impact. |
+
+The dispatch settings should let an operator confirm the proposed evidence
+scope, including the run or subject, historical boundary, permitted references,
+and limit on evidence bytes and expansions. Core enforces the actual read
+and egress grant at dispatch and on each expansion. A user-authored question
+changes the inquiry. Permission to read adjacent recordings follows its own
+grant. The registered check editor shows the evidence needed for the check.
+The Analyst's configurable dispatch scope has its own acceptance under
+[bounded investigation](https://github.com/CuB3y0nd/memscope/issues/9).

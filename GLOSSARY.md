@@ -178,15 +178,19 @@ Whether the evidence supporting a result is still available for an authorized in
 
 **MemSpec** (Memory Specification Language, MSL)
 
-The declarative language for independent checks on actual observations. A [`.mspec` file](docs/memspec.md) defines rules and criteria. Each rule names one observation type and can declare one independent `Collection<String>` parameter.
+The declarative rule language retained in the frozen comparison. [Registered check settings](docs/adr/0008-configure-registered-checks.md) define the delivery path.
 
 **Criterion**
 
-A named statement in the same MemSpec file that defines a criterion-based check. Its wording belongs to the approved source. Fixed entailment checks one concrete claim using complete evidence and has its own semantics.
+An approved condition for independent judgment. In a registered check the operator selects a preset question or gives their own condition. Fixed entailment asks whether verified evidence supports a concrete claim.
+
+**Check Preset**
+
+A starting question and supported evidence profile for a registered check. An operator can change the question and trigger while Core continues to qualify the actual evidence.
 
 **Rule Binding**
 
-The application of one rule declaration to a Target, scope, and subject selector, with its authority, severity, evidence requirements, and admission mode. A `RuleRef` identifies an immutable approved binding revision.
+An approved question, evidence profile, source and trigger. A `RuleRef` identifies the immutable approval revision used by a check.
 
 **Check Subject**
 
@@ -302,7 +306,7 @@ The Workbench page for SDK connection, capture coverage, and runtime diagnostics
 
 **Rules**
 
-The Workbench page where the operator manages MemSpec drafts and bindings and reviews check modes and coverage.
+The Workbench page where the operator creates, edits and disables checks and chooses when they run.
 
 ## Benchmark evaluation
 

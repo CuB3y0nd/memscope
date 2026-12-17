@@ -241,7 +241,7 @@ Record the permitted source selector and cutoff, tested configuration, actual ru
 Start from the [family vacation comparison](https://github.com/CuB3y0nd/memscope/blob/95f7d2ea94c55240ca274479f53fe995344ed86c/docs/experiments/commitment.md#family-vacation)
 using the same first four sessions of the pinned HaluMem-Medium history.
 The [bounded prefix replay](../benchmarks/README.md#plan-a-source-integrity-scan)
-registers the existing source-integrity rule against actual writes in a
+registers the source-fidelity check against actual writes in a
 disposable Journal. Inspect the user’s tentative statement, the assistant’s
 later wording and the same assistant message at three original positions.
 For a fresh run, decide whether the error occurred from the actual write and
