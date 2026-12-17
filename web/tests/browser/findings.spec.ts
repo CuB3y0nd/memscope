@@ -1,5 +1,18 @@
 import { expect, test } from "@playwright/test";
-import { credentials, inspector, signIn } from "./workbench";
+import extractionObservations from "../../../tests/contracts/extraction-observations.json" with { type: "json" };
+import {
+  eventPage,
+  journalEvent,
+  type Event,
+} from "../../src/journal/evidence/event";
+import { findingPath } from "../../src/journal/evidence/finding";
+import {
+  credentials,
+  eventFixture,
+  inspector,
+  signIn,
+  source,
+} from "./workbench";
 
 test("opens a persisted finding and its original independent check", async ({
   page,
@@ -66,4 +79,122 @@ test("opens a persisted finding and its original independent check", async ({
   await expect(
     detail.getByRole("heading", { name: "Task result recorded" }),
   ).toBeVisible();
+});
+
+function writeFinding(write: Event) {
+  return {
+    id: write.observation.event_id,
+    revision: "1",
+    check_id: "browser-write-check",
+    rule: { id: "browser-write-rule", revision: "1" },
+    rule_name: "source_integrity",
+    subject_kind: "mutation",
+    has_comparison: false,
+    subject: {
+      source_id: write.source_id,
+      event_id: write.observation.event_id,
+    },
+    through: write.position,
+    checked_at: write.received_at,
+  };
+}
+
+test("follows a Finding fixture to the original extraction stored in the Journal", async ({
+  page,
+  request,
+}) => {
+  const { baseUrl, token } = credentials();
+  const original = eventFixture.parse(extractionObservations.events[0]);
+  const write = eventFixture.parse(extractionObservations.events[1]);
+  const headers = { Authorization: `Bearer ${token}` };
+  const recorded = await request.get(
+    `${baseUrl}/v1/events/${source}/${write.event_id}`,
+    { headers },
+  );
+  expect(recorded.ok()).toBe(true);
+  const finding = writeFinding(journalEvent.parse(await recorded.json()));
+  const selection = findingPath(finding);
+
+  // Fixture only the Finding projection. The signed-in Workbench reads the
+  // immutable write and extraction from the disposable Journal.
+  await page.route("**/v1/findings", (route) =>
+    route.fulfill({ json: { findings: [finding], truncated: false } }),
+  );
+  await page.route(`**/v1/findings/${selection}`, (route) =>
+    route.fulfill({ json: { finding, current: true } }),
+  );
+  await page.goto(baseUrl);
+  await signIn(page);
+  await page
+    .getByRole("region", { name: "Findings" })
+    .getByRole("link", { name: "A memory write conflicts with a rule" })
+    .click();
+  await page.getByRole("tab", { name: "Evidence" }).click();
+  const evidence = page.getByRole("region", { name: "Finding evidence" });
+  await expect(
+    evidence.getByText("The notebook is in the east locker.", { exact: true }),
+  ).toBeVisible();
+  await evidence
+    .getByRole("link", { name: "Open original extraction" })
+    .click();
+  const selected = new URL(page.url()).searchParams;
+  expect(selected.get("id")).toBe(original.event_id);
+  expect(selected.get("source")).toBe(source);
+  expect(selected.get("through")).toBe(finding.through);
+  expect(selected.get("finding")).toBe(selection);
+  const detail = inspector(page);
+  await expect(
+    detail.getByRole("heading", { name: "Extraction inputs" }),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("heading", { name: "Confirmed writes" }),
+  ).toHaveCount(0);
+  await expect(
+    detail.getByText("I moved my notebook to the east locker.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    detail.getByRole("heading", { name: "Extraction response" }),
+  ).toBeVisible();
+
+  const activity = await request.get(`${baseUrl}/v1/events?limit=100`, {
+    headers,
+  });
+  expect(activity.ok()).toBe(true);
+  const lateWrite = eventPage
+    .parse(await activity.json())
+    .events.find(
+      ({ observation }) =>
+        observation.session_id === "late-extraction" &&
+        observation.payload.kind === "mutation",
+    );
+  if (!lateWrite)
+    throw new Error("The Journal is missing the late extraction fixture");
+  const historical = writeFinding(lateWrite);
+  const historicalSelection = findingPath(historical);
+  await page.route(`**/v1/findings/${historicalSelection}`, (route) =>
+    route.fulfill({ json: { finding: historical, current: false } }),
+  );
+  const params = new URLSearchParams({
+    view: "evidence",
+    finding: historicalSelection,
+  });
+  await page.goto(`${baseUrl}/workbench?${params.toString()}`);
+  await expect(
+    evidence.getByText("This extraction arrived after the original check."),
+  ).toBeVisible();
+  await expect(
+    evidence.getByRole("link", { name: "Open original extraction" }),
+  ).toHaveCount(0);
+  await evidence
+    .getByRole("link", { name: "Open checked observation" })
+    .click();
+  await expect(
+    detail.getByRole("heading", { name: "Memory write" }),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("link", { name: "Open extraction" }),
+  ).toHaveCount(0);
 });

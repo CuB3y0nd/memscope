@@ -1,7 +1,8 @@
 //! Verify the offline Analyst connection without sending a model Turn.
 
 use memscope_core::analyst::{AnalystRuntime, AppServer, AppServerError};
-use memscope_protocol::FindingRef;
+use memscope_protocol::{CheckOutcome, CheckResult, FindingDetail, FindingRef, JournalPosition};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, error::Error, io, path::PathBuf};
 use thiserror::Error as ThisError;
@@ -111,7 +112,7 @@ struct EvidenceFixtures {
     /// Exact public Finding revisions for the authorized Check and its sibling.
     findings: [FindingRef; 2],
     /// Fixed inclusive position shared by the admitted task and check.
-    through: String,
+    through: JournalPosition,
 }
 
 /// Call one MCP read on the isolated Thread and relay.
@@ -159,6 +160,34 @@ fn verified_evidence(mut reply: Value) -> Result<Value, PreflightError> {
         .as_object_mut()
         .and_then(|response| response.remove("structuredContent"))
         .ok_or_else(|| io::Error::other("App Server omitted the Journal result").into())
+}
+
+/// Prepare the initial investigation metadata from the exact granted reads.
+/// Reject a Finding or Check that differs from the admitted subject and cut.
+fn investigation_intake(
+    finding: &FindingDetail,
+    check: &CheckResult,
+    granted_run: &Value,
+) -> io::Result<Value> {
+    let observation = &finding.finding;
+    require(
+        check.check_id == observation.check_id
+            && check.subject == observation.subject
+            && check.rule == observation.rule
+            && check.through == observation.through
+            && check.outcome == CheckOutcome::Violated,
+        "App Server Finding did not identify the admitted violation",
+    )?;
+    Ok(json!({
+        "goal": "Use the granted run and check to report a falsifiable hypothesis and any evidence gaps.",
+        "finding": {"id": observation.id, "revision": observation.revision},
+        "check_id": check.check_id,
+        "rule": check.rule,
+        "subject": check.subject,
+        "through": check.through,
+        "current": finding.current,
+        "granted_run": granted_run,
+    }))
 }
 
 /// Verify a logged-out ephemeral Thread and return the admitted evidence reads.
@@ -250,32 +279,36 @@ async fn verify(
         missing_check,
     ] = fixtures.checks;
     let through = fixtures.through;
-    let run = verified_evidence(
-        inspect(
-            client,
-            thread_id,
-            json!({"kind": "run", "run_id": approved_run, "through": through}),
-        )
-        .await?,
+    let [approved_finding, outside_grant_finding] = fixtures.findings;
+    let finding = verified_evidence(
+        read_tool(client, thread_id, "get_finding", json!(approved_finding)).await?,
+    )?;
+    let finding_detail = FindingDetail::deserialize(&finding)
+        .map_err(|_| io::Error::other("App Server returned an invalid Finding detail"))?;
+    require(
+        finding_detail.finding.id == approved_finding.id
+            && finding_detail.finding.revision == approved_finding.revision
+            && finding_detail.finding.check_id == approved_check
+            && finding_detail.finding.through == through,
+        "App Server returned a Finding outside the admitted revision or cut",
     )?;
     let check = verified_evidence(
         inspect(
             client,
             thread_id,
-            json!({"kind": "check", "check_id": approved_check}),
+            json!({"kind": "check", "check_id": finding_detail.finding.check_id}),
         )
         .await?,
     )?;
-    let [approved_finding, outside_grant_finding] = fixtures.findings;
-    let finding = verified_evidence(
-        read_tool(client, thread_id, "get_finding", json!(approved_finding)).await?,
-    )?;
     require(
-        finding["finding"]["check_id"] == check["result"]["check_id"]
-            && finding["finding"]["subject"] == check["result"]["subject"]
-            && finding["finding"]["through"] == check["result"]["through"],
-        "App Server Finding did not identify the admitted Check and its subject",
+        check["kind"] == "check",
+        "App Server did not return a Check",
     )?;
+    let check_result = CheckResult::deserialize(&check["result"])
+        .map_err(|_| io::Error::other("App Server returned an invalid Check result"))?;
+    let run_reference = json!({"kind": "run", "run_id": approved_run, "through": through});
+    let run = verified_evidence(inspect(client, thread_id, run_reference.clone()).await?)?;
+    let intake = investigation_intake(&finding_detail, &check_result, &run_reference)?;
     denied(
         read_tool(
             client,
@@ -285,11 +318,8 @@ async fn verify(
         )
         .await,
     )?;
-    let subject = check["result"]["subject"]
-        .as_object()
-        .ok_or_else(|| io::Error::other("App Server omitted the evaluated task reference"))?;
     for reference in [
-        json!({"kind": "event", "reference": subject}),
+        json!({"kind": "event", "reference": check_result.subject}),
         json!({"kind": "run", "run_id": approved_run}),
         json!({"kind": "run", "run_id": outside_grant_run, "through": through}),
         json!({"kind": "check", "check_id": outside_grant_check}),
@@ -316,7 +346,7 @@ async fn verify(
             && held["structuredContent"] == json!({"error": "not_found"}),
         "App Server could distinguish a held result from a missing check",
     )?;
-    Ok(json!({"run": run, "check": check, "finding": finding}))
+    Ok(json!({"run": run, "check": check, "finding": finding, "intake": intake}))
 }
 
 /// Require the relay to reject a well-formed request beyond the admitted grant.
@@ -353,7 +383,8 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, reason))
     };
     let approved_run = required("missing approved fixture run")?;
-    let through = required("missing approved Journal position")?;
+    let through = JournalPosition::try_from(required("missing approved Journal position")?)
+        .map_err(io::Error::other)?;
     let sibling_run = required("missing outside-grant fixture run")?;
     let approved_check = required("missing approved check")?;
     let sibling_check = required("missing outside-grant check")?;

@@ -8,13 +8,10 @@ import { readJournal } from "../../journal/client";
 import { journalEvent, type Event } from "../../journal/evidence/event";
 import type { FindingDetail } from "../../journal/evidence/finding";
 import { capturedEvent, capturedRun } from "../../journal/evidence/references";
-import { Loading, ReadError } from "../../ui/status";
+import { Loading, ReadError, Unknown } from "../../ui/status";
 
-/** Present the observation used by the check and the authorized relations it carries. */
-export function FindingEvidence({ detail }: { detail: FindingDetail }) {
-  const { finding } = detail;
-  const { source_id: source, event_id: id } = finding.subject;
-  const observed = useQuery({
+function useFindingObservation(source: string, id: string) {
+  return useQuery({
     queryKey: ["finding-observation", source, id],
     queryFn: ({ signal }) =>
       readJournal(
@@ -23,6 +20,13 @@ export function FindingEvidence({ detail }: { detail: FindingDetail }) {
         signal,
       ),
   });
+}
+
+/** Present the observation used by the check and the authorized relations it carries. */
+export function FindingEvidence({ detail }: { detail: FindingDetail }) {
+  const { finding } = detail;
+  const { source_id: source, event_id: id } = finding.subject;
+  const observed = useFindingObservation(source, id);
   return (
     <section
       className="surface investigation-panel"
@@ -68,6 +72,11 @@ function ObservationTrace({
     payload.kind === "task_started" ||
     payload.kind === "task_result" ||
     payload.kind === "context_use";
+  const write = payload.kind === "mutation" && payload.change === "write";
+  const original =
+    write && observation.operation_event_id === payload.extraction_event_id
+      ? observation.operation_event_id
+      : undefined;
   return (
     <ol className="investigation-trace">
       <li className="detail-stack">
@@ -77,6 +86,22 @@ function ObservationTrace({
           Open checked observation
         </EvidenceLink>
       </li>
+      {write && (
+        <li className="detail-stack">
+          <h3>Original extraction</h3>
+          {original ? (
+            <OriginalExtraction
+              source={source}
+              id={original}
+              through={through}
+            />
+          ) : (
+            <Unknown>
+              The Journal could not verify a direct extraction for this write.
+            </Unknown>
+          )}
+        </li>
+      )}
       {taskEntry && (
         <li className="detail-stack">
           <h3>Task at the snapshot boundary</h3>
@@ -99,9 +124,35 @@ function ObservationTrace({
   );
 }
 
+function OriginalExtraction({
+  source,
+  id,
+  through,
+}: {
+  source: string;
+  id: string;
+  through: string;
+}) {
+  const extraction = useFindingObservation(source, id);
+  if (extraction.isPending) return <Loading>Reading the extraction…</Loading>;
+  if (extraction.isError) return <ReadError error={extraction.error} />;
+  if (BigInt(extraction.data.position) > BigInt(through)) {
+    return <Unknown>This extraction arrived after the original check.</Unknown>;
+  }
+  return (
+    <EvidenceLink reference={capturedEvent(source, id, through)}>
+      Open original extraction
+    </EvidenceLink>
+  );
+}
+
 function ObservationSummary({ event }: { event: Event }) {
   const { payload } = event.observation;
   switch (payload.kind) {
+    case "mutation":
+      return payload.change === "write" ? (
+        <RecordedText text={payload.text} />
+      ) : null;
     case "task_result":
       return (
         <RecordedText

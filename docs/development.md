@@ -76,6 +76,16 @@ prompt framing. This calculation holds the input content fixed. It measures
 potential reuse of source text. The replay registered checks after the task.
 [Acceptance plan](benchmark-evaluation.md#verify-source-fidelity-on-the-mainline)
 
+The shared-input estimate ran offline on the same 28 pending check
+records and Journal export. The bounded planner produced seven turns
+with 53,460 serialized input bytes. The individual baseline produced
+28 turns with 179,474 bytes. Both preserved all 28 job bindings and the
+original ordered slots. A transport fixture verified per-claim response
+assignment and single accounting for each shared turn. The comparison
+measured input bytes and planned requests. It leaves model agreement,
+early warning and total operating cost for the paired live evaluation.
+[Reproduce the estimate](../benchmarks/README.md#plan-a-source-integrity-scan)
+
 ### Earlier benchmark and evaluation controls
 
 These runs used the earlier application profile. They document the recorded observations and the evaluation workflow exercised at the time.
