@@ -27,13 +27,13 @@ pub struct JournalEvent {
     /// Version created by this capture, when the Journal can resolve it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub observed_version_id: Option<String>,
-    /// Operation associated with this confirmed write, when available on the event detail.
+    /// Verified extraction for this confirmed write, available on event detail.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operation_event_id: Option<String>,
     /// Failed enclosing memory call, matched independently of any extraction.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure_event_id: Option<String>,
-    /// Confirmed writes available on an operation's detail.
+    /// Confirmed writes with a verified extraction link to this operation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operation_writes: Option<OperationWrites>,
     /// Versions captured by writes for the native identity named by a deletion.
@@ -164,21 +164,10 @@ impl Journal {
                              WHERE content.source_id = e.source_id
                                AND content.event_id = e.event_id AND content.field <> 'memory_body') AS has_content,
                      to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS received_at,
-                     (SELECT operation.event_id FROM journal_events operation
+                     (SELECT link.extraction_event_id FROM memory_write_extractions link
                       WHERE $2::text IS NOT NULL AND e.observed_version_id IS NOT NULL
-                        AND operation.source_id = e.source_id
-                        AND operation.operation_id = e.operation_id
-                        AND operation.run_id IS NOT DISTINCT FROM e.run_id
-                        AND operation.observation #>> '{payload,kind}' = 'operation'
-                        AND operation.observation #>> '{payload,name}' = 'extract'
-                        AND operation.observation ->> 'session_id' = e.observation ->> 'session_id'
-                        AND (e.observation #>> '{payload,extraction_event_id}' IS NULL
-                             OR (operation.event_id = e.observation #>> '{payload,extraction_event_id}'
-                                 AND operation.observation #>> '{payload,status}' = 'returned'
-                                 AND operation.producer_id = e.producer_id
-                                 AND operation.producer_epoch = e.producer_epoch
-                                 AND operation.producer_sequence < e.producer_sequence))
-                        AND operation.position <= boundary.through) AS operation_event_id,
+                        AND link.source_id = e.source_id AND link.write_event_id = e.event_id
+                        AND link.extraction_position <= boundary.through) AS operation_event_id,
                      (SELECT failure.event_id FROM journal_events failure
                       WHERE $2::text IS NOT NULL AND e.observation #>> '{payload,kind}' = 'mutation'
                         AND failure.source_id = e.source_id AND failure.operation_id = e.operation_id
@@ -194,23 +183,15 @@ impl Journal {
                                   'version_id', link.version_id, 'text', link.text
                                 ) ORDER BY link.position)
                              FROM (
-                               SELECT v.version_id, v.body AS text, writes.position
-                               FROM journal_events writes
+                               SELECT v.version_id, v.body AS text, writes.write_position AS position
+                               FROM memory_write_extractions writes
                                JOIN memory_version_content v ON v.source_id = writes.source_id
-                                    AND v.position = writes.position
+                                    AND v.position = writes.write_position
                                WHERE writes.source_id = e.source_id
                                  AND writes.operation_id = e.operation_id
-                                 AND writes.run_id IS NOT DISTINCT FROM e.run_id
-                                 AND writes.observed_version_id IS NOT NULL
-                                 AND writes.observation ->> 'session_id' = e.observation ->> 'session_id'
-                                 AND (writes.observation #>> '{payload,extraction_event_id}' IS NULL
-                                      OR (e.event_id = writes.observation #>> '{payload,extraction_event_id}'
-                                          AND e.observation #>> '{payload,status}' = 'returned'
-                                          AND writes.producer_id = e.producer_id
-                                          AND writes.producer_epoch = e.producer_epoch
-                                          AND e.producer_sequence < writes.producer_sequence))
-                                 AND writes.position <= boundary.through
-                               ORDER BY writes.position LIMIT $7
+                                 AND writes.extraction_event_id = e.event_id
+                                 AND writes.write_position <= boundary.through
+                               ORDER BY writes.write_position LIMIT $7
                              ) link), '[]') END AS operation_writes,
                      CASE WHEN e.observation #>> '{payload,kind}' = 'mutation'
                             AND e.observation #>> '{payload,change}' = 'delete'

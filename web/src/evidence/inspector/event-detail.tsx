@@ -134,7 +134,7 @@ export function EventDetail({
                 />
               ) : (
                 <Unknown>
-                  No confirmed writes are linked to this operation.
+                  No confirmed writes could be linked to this extraction.
                 </Unknown>
               )}
             </section>
@@ -167,6 +167,11 @@ export function EventDetail({
             {payload.change === "write" ? "Memory text" : "Deleted memory"}
           </h4>
           {payload.change === "write" && <RecordedText text={payload.text} />}
+          {payload.change === "write" &&
+            !historicalWriteEvidence &&
+            !event.operation_event_id && (
+              <Unknown>No extraction could be verified for this write.</Unknown>
+            )}
           {payload.change === "delete" && (
             <div className="detail-stack">
               <h4>Retained observed versions</h4>

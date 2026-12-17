@@ -34,7 +34,7 @@ pub(super) async fn read(
 ) -> Result<Option<DirectInputs>, sqlx::Error> {
     let ObservationEvent::Mutation {
         change: MutationKind::Write,
-        extraction_event_id: Some(origin),
+        extraction_event_id: Some(_),
         ..
     } = &event.payload
     else {
@@ -42,16 +42,11 @@ pub(super) async fn read(
     };
     let inputs = sqlx::query_as::<_, RecordedInputs>(
         r"SELECT version.body AS claim, request.body AS request
-           FROM journal_events write
-           JOIN memory_version_content version ON version.position = write.position
-                AND version.source_id = write.source_id AND version.version_id = write.observed_version_id
-           JOIN journal_sources source ON source.source_id = write.source_id
-           JOIN journal_events extract ON extract.source_id = write.source_id
-                AND extract.event_id = $4 AND extract.operation_id = write.operation_id
-                AND extract.run_id IS NOT DISTINCT FROM write.run_id
-                AND extract.session_id = write.session_id
-                AND extract.producer_id = write.producer_id AND extract.producer_epoch = write.producer_epoch
-                AND extract.producer_sequence < write.producer_sequence
+           FROM memory_write_extractions link
+           JOIN memory_version_content version ON version.position = link.write_position
+                AND version.source_id = link.source_id AND version.version_id = link.version_id
+           JOIN journal_sources source ON source.source_id = link.source_id
+           JOIN journal_events extract ON extract.position = link.extraction_position
            CROSS JOIN LATERAL (
                 SELECT CASE extract.observation #>> '{payload,inputs,request,status}'
                     WHEN 'available' THEN extract.observation #>> '{payload,inputs,request,text}'
@@ -65,11 +60,8 @@ pub(super) async fn read(
                           AND object.byte_length <= 262144
                     ) END AS body
            ) request
-          WHERE write.source_id = $1 AND write.event_id = $2
-            AND extract.position <= $3 AND write.position <= $3
-            AND extract.observation #>> '{payload,kind}' = 'operation'
-            AND extract.observation #>> '{payload,name}' = 'extract'
-            AND extract.observation #>> '{payload,status}' = 'returned'
+          WHERE link.source_id = $1 AND link.write_event_id = $2
+            AND link.extraction_position <= $3 AND link.write_position <= $3
             AND source.backend_profile ->> 'adapter' = 'mem0'
             AND source.backend_profile ->> 'version' = '2.2.1'
             AND version.body IS NOT NULL AND request.body IS NOT NULL",
@@ -77,7 +69,6 @@ pub(super) async fn read(
     .bind(&write.source_id)
     .bind(&write.event_id)
     .bind(through)
-    .bind(origin)
     .fetch_optional(tx)
     .await?;
 

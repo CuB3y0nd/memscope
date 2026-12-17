@@ -144,10 +144,10 @@ def verify_late_extraction(operation: WireObject, write: WireObject) -> None:
 def extraction_links() -> None:
     """Resolve the original extraction only within the verified producer scope."""
     path = FIXTURE.with_name("extraction-observations.json")
-    operation, write = json.loads(path.read_text())["events"]
+    operation, write, unlinked = json.loads(path.read_text())["events"]
     operation.update(producer_epoch=str(uuid.uuid4()), sequence="2")
     write.update(producer_epoch=operation["producer_epoch"], sequence="5")
-    write["payload"]["extraction_event_id"] = operation["event_id"]
+    unlinked.update(producer_epoch=operation["producer_epoch"], sequence="6")
 
     def read(event: dict[str, object]) -> dict[str, object]:
         row: dict[str, object] = request(
@@ -207,6 +207,13 @@ def extraction_links() -> None:
     }
     submit([wrong_epoch])
     assert "operation_event_id" not in read(wrong_epoch)
+    missing_order = {**write, "event_id": str(uuid.uuid4())}
+    del missing_order["sequence"]
+    submit([missing_order, unlinked])
+    for incomplete in (missing_order, unlinked):
+        assert "observed_version_id" in read(incomplete)
+        assert "operation_event_id" not in read(incomplete)
+        assert "related_extraction" not in inspect(incomplete)
     assert read(operation)["operation_writes"] == {
         "writes": [],
         "truncated": False,

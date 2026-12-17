@@ -26,9 +26,8 @@ pub enum EvidenceDetail {
         received_at: String,
         /// Related actual run, when recorded.
         run_id: Option<String>,
-        /// Captured extraction matched by source, operation, session, and run.
-        /// This identifies the enclosing operation for a write. It makes no
-        /// claim about which individual input caused that write.
+        /// The explicit extraction linked to this confirmed write within the
+        /// same captured producer scope. It does not identify a decisive input.
         #[serde(skip_serializing_if = "Option::is_none")]
         related_extraction: Option<EventRef>,
         /// Owned content fields and the availability of their captured bytes.

@@ -125,6 +125,7 @@ test("follows extraction through a confirmed write and back to the operation", a
 }) => {
   const operation = eventFixture.parse(extractionObservations.events[0]);
   const write = eventFixture.parse(extractionObservations.events[1]);
+  const unlinked = eventFixture.parse(extractionObservations.events[2]);
   const ruleRef = { id: "4ff8a493-ae9a-4bad-a43f-d334f8af6509", revision: "1" };
   await page.route("**/v1/specifications", (route) =>
     route.fulfill({
@@ -176,6 +177,20 @@ test("follows extraction through a confirmed write and back to the operation", a
   await expect(
     detail.getByRole("heading", { name: "Confirmed writes" }),
   ).toBeVisible();
+  await expect(
+    detail.getByRole("link", { name: "Open observed version", exact: true }),
+  ).toHaveCount(1);
+
+  await page.goto(url("event", unlinked.event_id, source));
+  await expect(
+    detail.getByText("No extraction could be verified for this write."),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("link", { name: "Open observed version", exact: true }),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("link", { name: "Open extraction" }),
+  ).toHaveCount(0);
 });
 
 test("opens retained versions after deletion and keeps the current state uncertain", async ({
