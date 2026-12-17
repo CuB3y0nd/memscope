@@ -46,7 +46,8 @@ The remaining release checks include an approved application and artifact bindin
 
 The Runner opens one cold-restored Qdrant 1.20.3 copy with one shard and
 one replica. Its loopback listener shares the Target container's isolated
-network namespace. The service owns the admin signing key. The Target
+network namespace. The Runner keeps the signing key in the service
+configuration and issues the test token just before guest launch. The Target
 receives only an expiring collection-scoped read-write token on a read-only
 mount. Using its actual client, the guest verified HTTP 403 for
 `delete_collection` and `create_collection` on that collection. An anonymous
@@ -55,7 +56,8 @@ mount. Using its actual client, the guest verified HTTP 403 for
 The same authenticated client performed an ordinary Mem0 write and search
 with fixed embeddings. The completed native upsert ID matched the
 revision on the scored point from the original Qdrant query. The recall
-used one query, with no additional point or collection read. The returned
+used one query. During recall the counts for `retrieve`, `scroll`, and
+`get_collection` were all zero. The returned
 Mem0 hit contained that point's identity and content. The sealed baseline
 and the stopped source stores retained their manifests.
 

@@ -9,7 +9,6 @@ import time
 import uuid
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -56,22 +55,19 @@ _QUESTIONS = ("When does the office open?", "What are its opening hours?")
 _NATIVE_TIMEOUT = 35
 
 
-@dataclass(frozen=True)
-class _ProtectedNative:
-    """Separate disposable Qdrant admin configuration from the Target token."""
-
-    service: Path
-    credential: Path
-
-
-def _protect_native_recall(scratch: Path) -> _ProtectedNative:
-    """Issue one short-lived token for the restored collections only."""
+def _write_native_auth(scratch: Path) -> tuple[Path, str]:
+    """Write a private disposable Qdrant signing configuration."""
     master = secrets.token_hex(32)
     service = scratch / "protected-qdrant.yaml"
     service.touch(mode=0o600)
     service.write_text(
         f"service:\n  api_key: {master}\n  jwt_rbac: true\n", encoding="utf-8"
     )
+    return service, master
+
+
+def _issue_recall_credential(scratch: Path, master: str) -> Path:
+    """Issue a short-lived token for the restored collections before guest launch."""
     credential = scratch / "native-access"
     credential.touch(mode=0o600)
     credential.write_text(
@@ -94,7 +90,7 @@ def _protect_native_recall(scratch: Path) -> _ProtectedNative:
     # Rootless Docker's guest UID needs read access to this per-copy token.
     # The 0700 scratch directory still excludes other host users.
     credential.chmod(0o444)
-    return _ProtectedNative(service, credential)
+    return credential
 
 
 @contextmanager
@@ -355,12 +351,13 @@ def _qualify_protected_copy(
     """Run a separate protected restore with its own native authorization."""
     canary = scratch / "host-file-canary"
     canary.touch()
-    authorization = _protect_native_recall(scratch)
+    config, master = _write_native_auth(scratch)
     with (
         baseline.clone(scratch, byte_limit=_BUDGET) as attempt,
-        _vector_store(
-            attempt.directory, confined=True, auth_config=authorization.service
-        ) as (container, _),
+        _vector_store(attempt.directory, confined=True, auth_config=config) as (
+            container,
+            _,
+        ),
     ):
         qualify_protected_recall(
             image,
@@ -368,7 +365,7 @@ def _qualify_protected_copy(
             attempt.directory / _HISTORY,
             _COLLECTION,
             canary,
-            authorization.credential,
+            _issue_recall_credential(scratch, master),
         )
     _verify_origin(source, scratch, baseline)
     print(

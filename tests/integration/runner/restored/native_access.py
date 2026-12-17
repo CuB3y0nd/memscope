@@ -99,6 +99,7 @@ def _observe_access(collection: str, client: QdrantClient) -> None:
                 client, "query_points", side_effect=observe_search
             ) as query,
             patch.object(client, "retrieve", wraps=client.retrieve) as retrieve,
+            patch.object(client, "scroll", wraps=client.scroll) as scroll,
             patch.object(
                 client, "get_collection", wraps=client.get_collection
             ) as info,
@@ -110,6 +111,7 @@ def _observe_access(collection: str, client: QdrantClient) -> None:
             )["results"]
             query.assert_called_once()
             retrieve.assert_not_called()
+            scroll.assert_not_called()
             info.assert_not_called()
     (receipt,) = receipts
     (response,) = results
