@@ -5,8 +5,6 @@ mod mem0;
 use memscope_protocol::{EventRef, MutationKind, Observation, ObservationEvent};
 use sqlx::{FromRow, PgConnection};
 
-use super::administration::RuleError;
-
 /// Body and ordered inputs owned by the selected committed write.
 pub(super) struct DirectInputs {
     /// Text of the immutable recorded version.
@@ -33,7 +31,7 @@ pub(super) async fn read(
     write: &EventRef,
     through: i64,
     event: &Observation,
-) -> Result<Option<DirectInputs>, RuleError> {
+) -> Result<Option<DirectInputs>, sqlx::Error> {
     let ObservationEvent::Mutation {
         change: MutationKind::Write,
         extraction_event_id: Some(origin),

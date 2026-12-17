@@ -85,6 +85,7 @@ def main() -> None:
     finally:
         connection.close()
     newest = inbox["findings"][0]
+    assert newest.pop("summary") is None
     path = f"findings/{newest['id']}/{newest['revision']}"
     lookup = finding_request(newest["id"], newest["revision"])
     result = rpc("tools/call", lookup)["result"]
@@ -113,6 +114,7 @@ def main() -> None:
     assert historical == {
         "finding": newest,
         "current": False,
+        "explanation": None,
     }
     result = rpc("tools/call", lookup)["result"]
     assert result["isError"] is False

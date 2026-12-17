@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use memscope_protocol::{
-    ApprovedReference, CheckRegistration, CheckResult, CheckStatus, EventRef, Observation,
-    ObservationEvent, RuleInputRef, RuleRef,
+    ApprovedReference, CheckOutcome, CheckRegistration, CheckResult, CheckStatus, EventRef,
+    FindingExplanation, Observation, ObservationEvent, RuleInputRef, RuleRef,
 };
 use memscope_spec::{CompiledRule, Evaluation, EvaluationContext};
 use memscope_spec::{SemanticJudgment, SemanticRequest, TextSlots};
@@ -18,7 +18,7 @@ use super::access::CheckActor;
 use super::administration::{
     Binding, RuleAdministration, RuleError, binding, position, subject, valid_text,
 };
-use super::{context, mutation, reference};
+use super::{context, finding_explanation, mutation, reference};
 
 /// A check revision fixed to its exact observed event, authorization and input.
 #[derive(Serialize)]
@@ -131,6 +131,9 @@ pub struct VerifiedCheck {
     pub request_sha256: String,
     /// Decisions in the frozen request order.
     pub decisions: Vec<VerifiedDecision>,
+    /// Additional text explicitly approved for readers of a public write violation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publication: Option<FindingExplanation>,
 }
 
 /// Verified evidence sufficiency of one semantic predicate.
@@ -680,6 +683,16 @@ impl RuleAdministration {
             &evidence,
             evaluation,
         )?;
+        if let Some(explanation) = &verified.publication
+            && (approved.private
+                || result.outcome != CheckOutcome::Violated
+                || !evidence
+                    .mutation
+                    .as_ref()
+                    .is_some_and(|input| finding_explanation::matches(explanation, input)))
+        {
+            return Err(RuleError::InvalidJudgment);
+        }
         sqlx::query("UPDATE check_attempts SET result = $2, proof = $3 WHERE attempt_id = $1")
             .bind(&job.attempt_id)
             .bind(Json(&result))

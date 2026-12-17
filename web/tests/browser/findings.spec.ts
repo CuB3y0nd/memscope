@@ -112,28 +112,61 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     { headers },
   );
   expect(recorded.ok()).toBe(true);
+  const headline = "The write added an unsupported locker location.";
+  const rationale = "The user only described moving the notebook.";
+  const explanation = {
+    reason: `${headline}\n${rationale}`,
+    write_excerpt: "east locker",
+    source_excerpt: { slot: 4, text: "moved my notebook" },
+  };
   const finding = writeFinding(journalEvent.parse(await recorded.json()));
   const selection = findingPath(finding);
 
   // Fixture only the Finding projection. The signed-in Workbench reads the
   // immutable write and extraction from the disposable Journal.
   await page.route("**/v1/findings", (route) =>
-    route.fulfill({ json: { findings: [finding], truncated: false } }),
+    route.fulfill({
+      json: {
+        findings: [{ ...finding, summary: explanation.reason }],
+        truncated: false,
+      },
+    }),
   );
   await page.route(`**/v1/findings/${selection}`, (route) =>
-    route.fulfill({ json: { finding, current: true } }),
+    route.fulfill({ json: { finding, current: true, explanation } }),
   );
   await page.goto(baseUrl);
   await signIn(page);
-  await page
-    .getByRole("region", { name: "Findings" })
-    .getByRole("link", { name: "A memory write conflicts with a rule" })
-    .click();
-  await page.getByRole("tab", { name: "Evidence" }).click();
-  const evidence = page.getByRole("region", { name: "Finding evidence" });
+  const inbox = page.getByRole("region", { name: "Findings" });
+  const listed = inbox.getByRole("link", { name: headline, exact: true });
+  const search = inbox.getByRole("searchbox", { name: "Search findings" });
+  await expect(listed).toBeVisible();
+  await expect(inbox.getByText(rationale)).toHaveCount(0);
+  await search.fill("unrelated");
+  await expect(listed).toHaveCount(0);
+  await search.fill("LOCKER");
+  await listed.click();
+  const title = page.getByRole("heading", { level: 1, name: headline });
+  await expect(title).toBeVisible();
+  const summary = page.getByRole("region", { name: "Finding summary" });
+  await expect(summary.getByText(rationale)).toBeVisible();
   await expect(
-    evidence.getByText("The notebook is in the east locker.", { exact: true }),
-  ).toBeVisible();
+    summary
+      .getByRole("region", { name: "Why this was flagged" })
+      .getByText(headline),
+  ).toHaveCount(0);
+  await expect(summary.locator("mark")).toHaveText([
+    "east locker",
+    "moved my notebook",
+  ]);
+  await page.getByRole("tab", { name: "Evidence" }).click();
+  await expect(title).toBeVisible();
+  const evidence = page.getByRole("region", { name: "Finding evidence" });
+  await expect(evidence).toContainText("The notebook is in the east locker.");
+  await expect(evidence.locator("mark")).toHaveText([
+    "moved my notebook",
+    "east locker",
+  ]);
   await evidence
     .getByRole("link", { name: "Open original extraction" })
     .click();
@@ -175,7 +208,9 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   const historical = writeFinding(lateWrite);
   const historicalSelection = findingPath(historical);
   await page.route(`**/v1/findings/${historicalSelection}`, (route) =>
-    route.fulfill({ json: { finding: historical, current: false } }),
+    route.fulfill({
+      json: { finding: historical, current: false, explanation: null },
+    }),
   );
   const params = new URLSearchParams({
     view: "evidence",

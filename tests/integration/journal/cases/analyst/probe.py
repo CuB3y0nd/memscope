@@ -179,6 +179,7 @@ def read_finding_controls(
     }
     approved = by_check[checks.approved["check_id"]]
     sibling = by_check[checks.sibling["check_id"]]
+    assert approved.pop("summary") is None and sibling.pop("summary") is None
     assert approved["subject"] == checks.approved["subject"]
     assert approved["through"] == checks.approved["through"]
     return approved, sibling
@@ -225,11 +226,15 @@ def verify_app_server(
         f"findings/{approved_finding['id']}/{approved_finding['revision']}",
         token=READ_TOKEN,
     )
-    assert expected_finding == {"finding": approved_finding, "current": True}
+    assert expected_finding == {
+        "finding": approved_finding,
+        "current": True,
+        "explanation": None,
+    }
     assert request(
         f"findings/{sibling_finding['id']}/{sibling_finding['revision']}",
         token=READ_TOKEN,
-    ) == {"finding": sibling_finding, "current": True}
+    ) == {"finding": sibling_finding, "current": True, "explanation": None}
     expected = {
         "kind": "run",
         "run_id": allowed,

@@ -33,7 +33,10 @@ pub use evidence::{
 pub use experiment::VerificationOutcome;
 pub use experiment::{BehaviorGoal, ExperimentArm, ExperimentCheck, ExperimentRef};
 pub use experiment::{ComparedObservation, ExperimentReport, FindingExperiments};
-pub use finding::{Finding, FindingDetail, FindingInbox, FindingRef};
+pub use finding::{
+    Finding, FindingDetail, FindingExplanation, FindingInbox, FindingInboxEntry, FindingRef,
+    SourceExcerpt,
+};
 pub use inspection::{InspectEvidence, InspectRef, InspectSection};
 pub use observation::{BusinessTime, BusinessTimeBasis, BusinessTimeFields, RequestContext};
 pub use observation::{CapturedText, ExtractionInputs, MemoryAction};

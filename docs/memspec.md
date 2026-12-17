@@ -219,4 +219,31 @@ memscope spec read-check --check-id "$check_id"
 
 The CLI uses the same requests and registration as [the Workbench API](journal-contract.md#prepare-and-run-a-check). The checked cut comes from Core. Save the exact request ID and body for a retry. A semantic check can return a pending job. In an independently provisioned evaluator, use `memscope spec pending --job-id ID` to refresh the authorized request. Review the resulting typed predicates, then pass `memscope spec verify FILE --job-id ID` the exact `request_sha256` and ordered `decisions`. Each decision contains `holds` (true, false, or null), actual zero-based `witnesses`, and the verifier's `basis`. An evidence slot can support a predicate without marking the original task or its whole memory state as correct.
 
+For a violated public memory-write check, the Journal owner can include an optional
+`publication` object when submitting the verification. Provide a shareable
+`reason` describing the independently confirmed violation. You can also supply
+a `write_excerpt` and `source_excerpt`. The source
+excerpt contains the zero-based extraction `slot` and exact `text` from that slot.
+Each excerpt must occur exactly once in its evidence. Use null for an excerpt
+without an exact match. The Journal suppresses the publication if later reads
+can no longer verify the evidence. The verifier's `basis` stays private.
+
+For a local preview with a model-generated inbox headline, submit the same
+review through the owner-side evaluator. With the existing llama.cpp router,
+select an installed model alias and its pinned GGUF digest for one direct
+completion. To use GPT-6 Luna Low through Codex, replace the two local model
+arguments with `--approve-summary-egress`. Both paths send only
+`publication.reason` as task data. Workbench reads the stored headline.
+
+The generated first line appears in the inbox. The complete original reason
+and excerpts stay in the Finding detail, and the private review receipt records
+the model request profile and reported token usage.
+
+```sh
+uv run --no-project --no-env-file python -m benchmarks.evaluators.review \
+  --job-id "$JOB_ID" --local-model qwen3.5-9b \
+  --local-digest "$(jq -r .answer.sha256 examples/benchmark-agent/model-profile.json)" \
+  --output benchmarks/results/finding-review.json < approved-review.json
+```
+
 Record the judge's model candidate separately. The preview processes an explicitly approved, bounded manual batch. Failure to qualify complete text or decide all the required predicates can yield Inconclusive. The preview supports deterministic guards and per-fact requirements. Automated evaluation admission, stronger assurance, and additional subject resolvers remain release work. [Benchmark reference preparation](../benchmarks/README.md#prepare-independent-reference-and-review-a-check)

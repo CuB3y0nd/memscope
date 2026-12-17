@@ -6,6 +6,7 @@ import { capturedEvent } from "../journal/evidence/references";
 import { captureRole, type CaptureSources } from "../journal/settings";
 import { Loading, ReadError, Unknown } from "../ui/status";
 import { eventPreview, eventTitle } from "./event-title";
+import { ActivityTasks } from "./activity-tasks";
 import { EvidenceLink } from "./links";
 
 /** A bounded window onto real observations, ordered by Journal receipt. */
@@ -30,6 +31,10 @@ export function Activity({
       {page.isError && <ReadError error={page.error} />}
       {page.isSuccess && (
         <>
+          <ActivityTasks
+            events={page.data.events}
+            through={page.data.through}
+          />
           {page.data.events.length === 0 && (
             <Unknown>No observations recorded yet.</Unknown>
           )}

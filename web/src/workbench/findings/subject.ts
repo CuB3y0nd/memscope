@@ -15,3 +15,17 @@ export function findingTitle(subject: string): string {
       return "An observation conflicts with a rule";
   }
 }
+
+/** Use the opening line of the public review as the Finding's title. */
+export function findingHeadline(
+  subject: string,
+  summary: string | null,
+): string {
+  return (summary && reviewText(summary).headline) || findingTitle(subject);
+}
+
+/** Split a published headline from the supporting explanation, if both exist. */
+export function reviewText(reason: string) {
+  const [headline = "", ...lines] = reason.trim().split(/\r?\n/);
+  return { headline, explanation: lines.join("\n").trim() || headline };
+}

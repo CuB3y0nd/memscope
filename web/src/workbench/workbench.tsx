@@ -10,7 +10,7 @@ import type { EvidenceReference } from "../journal/evidence/references";
 import { useSettings } from "../journal/use-settings";
 import { Loading, ReadError } from "../ui/status";
 import { FindingEvidence } from "./findings/evidence";
-import { findingTitle } from "./findings/subject";
+import { findingHeadline } from "./findings/subject";
 import { FindingSummary } from "./findings/summary";
 import { findingSection } from "./location";
 import { Verification } from "./verification/verification";
@@ -55,7 +55,10 @@ export function Workbench() {
   let title = activity ? "Recorded activity" : "Overview";
   if (finding) {
     title = detail.data
-      ? findingTitle(detail.data.finding.subject_kind)
+      ? findingHeadline(
+          detail.data.finding.subject_kind,
+          detail.data.explanation?.reason ?? null,
+        )
       : "Finding";
   }
   const section =
@@ -164,16 +167,6 @@ export function Workbench() {
           <Inspector
             reference={reference}
             registration={deployment?.capture_sources}
-            setRunPosition={(position) => {
-              void navigate({
-                search: (current) =>
-                  current.kind === "run" &&
-                  current.source === source &&
-                  current.id === id
-                    ? { ...current, through: position }
-                    : current,
-              });
-            }}
             close={() => {
               void navigate({ search: { view, finding }, replace: true }).then(
                 () => {
