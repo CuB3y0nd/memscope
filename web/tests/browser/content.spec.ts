@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { z } from "zod";
 import runObservations from "../../../tests/contracts/run-observations.json" with { type: "json" };
+import { journalEvent } from "../../src/journal/evidence/event";
 import { eventFixture, execution, inspector, signIn, url } from "./workbench";
 
 test.afterEach(async ({ page }) => {
@@ -16,14 +16,21 @@ test("loads a captured attachment only on demand and never treats the text as ma
   const seen: number[] = [];
   await page.route(eventPath, async (route) => {
     const response = await route.fetch();
-    const event = z
-      .object({})
-      .loose()
-      .parse(await response.json());
+    const event = journalEvent.parse(await response.json());
+    const { observation } = event;
+    if (observation.payload.kind !== "context_use")
+      throw new Error("Missing recorded model request fixture");
     await route.fulfill({
       response,
       json: {
         ...event,
+        observation: {
+          ...observation,
+          payload: {
+            ...observation.payload,
+            request: { status: "not_captured" },
+          },
+        },
         contents: [
           {
             field: "model_request",
@@ -57,6 +64,9 @@ test("loads a captured attachment only on demand and never treats the text as ma
     detail.getByRole("heading", { name: "Model context recorded" }),
   ).toBeVisible();
   expect(seen).toEqual([]);
+  await expect(detail.getByText("Model request", { exact: true })).toHaveCount(
+    0,
+  );
   await detail
     .getByText("Full recorded model request", { exact: true })
     .click();

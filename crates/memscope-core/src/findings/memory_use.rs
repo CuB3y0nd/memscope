@@ -34,18 +34,8 @@ impl Journal {
                  FROM finding_use_signals signal
                  JOIN current_reviewed_memory_writes review USING (finding_revision)
                  JOIN journal_events context ON context.position = signal.context_position
-                 LEFT JOIN content_refs owner ON owner.source_id = context.source_id
-                    AND owner.event_id = context.event_id AND owner.field = 'model_request'
-                 LEFT JOIN content_objects request ON request.content_id = owner.content_id
-                 WHERE signal.finding_revision = finding.revision AND (
-                     (
-                         context.observation #>> '{payload,request,status}' = 'available'
-                         AND context.observation #>> '{payload,request,text}' IS NOT NULL
-                     ) OR (
-                         context.observation #>> '{payload,request,status}' = 'not_captured'
-                         AND request.verified AND request.source_complete AND request.byte_length <= 262144
-                     )
-                 )
+                 JOIN verified_context_requests request ON request.position = context.position
+                 WHERE signal.finding_revision = finding.revision
              ) witness ON true
              WHERE finding.finding_id = $1 AND finding.revision = $2",
         )

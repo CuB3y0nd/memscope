@@ -142,6 +142,23 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await page.route(memoryUsePath, (route) =>
     route.fulfill({ contentType: "application/json", body: "null" }),
   );
+  await page.addInitScript(() => {
+    const BrowserEventSource = window.EventSource;
+    // Use the production listener with a controlled change notice. The
+    // PostgreSQL acceptance checks the commit notification separately.
+    window.EventSource = class extends BrowserEventSource {
+      constructor(url: string | URL, options?: EventSourceInit) {
+        super(url, options);
+        if (url === "/v1/updates") {
+          window.addEventListener(
+            "finding-use-committed",
+            () => this.dispatchEvent(new Event("changed")),
+            { once: true },
+          );
+        }
+      }
+    };
+  });
   await page.goto(baseUrl);
   await signIn(page);
   const inbox = page.getByRole("region", { name: "Findings" });
@@ -189,7 +206,9 @@ test("follows a Finding fixture to the original extraction stored in the Journal
       },
     }),
   );
-  await page.reload();
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("finding-use-committed")),
+  );
   await expect(
     memoryUse.getByText("This memory version was sent to a model."),
   ).toBeVisible();

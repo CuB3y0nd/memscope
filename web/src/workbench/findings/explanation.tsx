@@ -24,7 +24,7 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
           <h3>Source and memory</h3>
           <div className="finding-quotes">
             <figure>
-              <figcaption>Original input</figcaption>
+              <figcaption>Original input excerpt</figcaption>
               {source ? (
                 <Quote text={source} />
               ) : (
@@ -34,7 +34,9 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
               )}
             </figure>
             <figure>
-              <figcaption>Stored memory</figcaption>
+              <figcaption>
+                {write ? "Stored memory excerpt" : "Stored memory"}
+              </figcaption>
               {write ? (
                 <Quote text={write} />
               ) : (

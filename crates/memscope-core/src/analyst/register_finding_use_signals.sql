@@ -10,23 +10,16 @@ JOIN memory_version_content version ON version.source_id = link.retrieval_source
     AND version.version_id = link.version_id
 JOIN current_reviewed_memory_writes review ON review.source_id = version.source_id
     AND review.version_id = version.version_id
+JOIN verified_context_requests captured ON captured.position = context.position
 CROSS JOIN LATERAL (
-    SELECT CASE context.observation #>> '{payload,request,status}'
-        WHEN 'available' THEN context.observation #>> '{payload,request,text}'
-        WHEN 'not_captured' THEN (
-            SELECT CASE WHEN position(decode('00', 'hex') IN assembled.bytes) = 0
-                  THEN convert_from(assembled.bytes, 'UTF8') END
-            FROM (
-                SELECT string_agg(chunk.bytes, ''::bytea ORDER BY chunk.chunk_index) AS bytes
-                FROM content_refs owner
-                JOIN content_objects input USING (content_id)
-                JOIN content_chunks chunk USING (content_id)
-                WHERE owner.source_id = context.source_id AND owner.event_id = context.event_id
-                    AND owner.field = 'model_request' AND input.verified AND input.source_complete
-                    AND input.byte_length <= 262144
-            ) assembled
-        )
-    END AS body
+    SELECT COALESCE(captured.inline_body, (
+        SELECT CASE WHEN position(decode('00', 'hex') IN assembled.bytes) = 0
+               THEN convert_from(assembled.bytes, 'UTF8') END
+        FROM (
+            SELECT string_agg(chunk.bytes, ''::bytea ORDER BY chunk.chunk_index) AS bytes
+            FROM content_chunks chunk WHERE chunk.content_id = captured.attachment_id
+        ) assembled
+    )) AS body
 ) request
 CROSS JOIN LATERAL (
     SELECT CASE WHEN pg_input_is_valid(request.body, 'jsonb')

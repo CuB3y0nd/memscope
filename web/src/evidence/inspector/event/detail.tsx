@@ -195,13 +195,37 @@ export function EventDetail({
           {payload.memories.map((memory, index) => (
             <CapturedValue key={index} value={memory.injected} />
           ))}
-          <details>
-            <summary>Model request and response</summary>
-            <h5>Request</h5>
-            <CapturedValue value={payload.request} />
-            <h5>Response</h5>
-            <CapturedValue value={payload.response} />
-          </details>
+          {[
+            {
+              field: "model_request",
+              label: "Model request",
+              value: payload.request,
+            },
+            {
+              field: "model_response",
+              label: "Model response",
+              value: payload.response,
+            },
+          ].map(({ field, label, value }) => {
+            const attachment = event.contents?.find(
+              (item) => item.field === field,
+            );
+            return attachment ? (
+              <ContentFields
+                key={field}
+                source={source}
+                event={id}
+                fields={[attachment]}
+              />
+            ) : (
+              <details key={field} className="content-field">
+                <summary>{label}</summary>
+                <div className="content-part">
+                  <CapturedValue value={value} />
+                </div>
+              </details>
+            );
+          })}
         </section>
       )}
       {payload.kind === "task_result" && (
@@ -217,7 +241,7 @@ export function EventDetail({
           />
         </section>
       )}
-      {!isTool && !isExtraction && (
+      {!isTool && !isExtraction && payload.kind !== "context_use" && (
         <>
           {historicalWriteEvidence && (event.contents?.length ?? 0) > 0 && (
             <p className="text-muted">

@@ -419,4 +419,41 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
         recall["event_id"].as_str().unwrap().into(),
     ));
     assert_eq!(witnesses(&journal).await, expected);
+    let attached = journal
+        .findings(READ)
+        .await
+        .unwrap()
+        .findings
+        .remove(0)
+        .finding;
+    assert_eq!(
+        attached.subject.event_id,
+        third["event_id"].as_str().unwrap()
+    );
+    let witness = journal
+        .finding_memory_use(READ, &attached.id, &attached.revision)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        witness.context.event_id,
+        context["event_id"].as_str().unwrap()
+    );
+
+    sqlx::query(
+        "DELETE FROM content_refs WHERE source_id = $1 AND event_id = $2 AND field = 'model_request'",
+    )
+    .bind(&witness.context.source_id)
+    .bind(&witness.context.event_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        journal
+            .finding_memory_use(READ, &attached.id, &attached.revision)
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(stored_witnesses(&journal).await, expected);
 }
