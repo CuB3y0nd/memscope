@@ -3,16 +3,19 @@
 import argparse
 import json
 import os
+import secrets
 import subprocess
 import time
 import uuid
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.request import urlopen
 
+import jwt
 from backends.mem0.suite.native.queries import search_hits
 from backends.mem0.suite.observations.model import FixedEmbeddingClient
 from backends.mem0.suite.snapshots.replacement import (
@@ -20,6 +23,7 @@ from backends.mem0.suite.snapshots.replacement import (
     read_points,
     replace_content,
 )
+from benchmark_agent.memory.native_collections import entity_collection_name
 from benchmark_agent.memory.store import Memory, connect_store
 from benchmark_agent.profile import PROFILE
 from benchmark_agent.protocol import MAX_FRAME_BYTES
@@ -32,7 +36,7 @@ from runner.restored.acceptance import (
     comparison_journals,
     verify_restored_capture,
 )
-from runner.restored.launch import run_restored
+from runner.restored.launch import qualify_protected_recall, run_restored
 from runner.worker import CONTAINER_ID, OWNER_LABEL, _docker, _remove
 
 # The locked Qdrant release used by the native backend controls.
@@ -52,9 +56,54 @@ _QUESTIONS = ("When does the office open?", "What are its opening hours?")
 _NATIVE_TIMEOUT = 35
 
 
+@dataclass(frozen=True)
+class _ProtectedNative:
+    """Separate disposable Qdrant admin configuration from the Target token."""
+
+    service: Path
+    credential: Path
+
+
+def _protect_native_recall(scratch: Path) -> _ProtectedNative:
+    """Issue one short-lived token for the restored collections only."""
+    master = secrets.token_hex(32)
+    service = scratch / "protected-qdrant.yaml"
+    service.touch(mode=0o600)
+    service.write_text(
+        f"service:\n  api_key: {master}\n  jwt_rbac: true\n", encoding="utf-8"
+    )
+    credential = scratch / "native-access"
+    credential.touch(mode=0o600)
+    credential.write_text(
+        jwt.encode(
+            {
+                "exp": int(time.time()) + 120,
+                "access": [
+                    {"collection": name, "access": "rw"}
+                    for name in (
+                        _COLLECTION,
+                        entity_collection_name(_COLLECTION),
+                    )
+                ],
+            },
+            master,
+            algorithm="HS256",
+        ),
+        encoding="utf-8",
+    )
+    # Rootless Docker's guest UID needs read access to this per-copy token.
+    # The 0700 scratch directory still excludes other host users.
+    credential.chmod(0o444)
+    return _ProtectedNative(service, credential)
+
+
 @contextmanager
 def _vector_store(
-    state: Path, *, confined: bool = False, snapshot: Path | None = None
+    state: Path,
+    *,
+    confined: bool = False,
+    snapshot: Path | None = None,
+    auth_config: Path | None = None,
 ) -> Iterator[tuple[str, int | None]]:
     """Start and stop one Qdrant with an independent bind-mounted tree."""
     name = f"memscope-cold-check-{uuid.uuid4().hex[:12]}"
@@ -69,6 +118,10 @@ def _vector_store(
         not confined or not snapshot.is_absolute() or "," in str(snapshot)
     ):
         raise ValueError("Snapshot startup requires one confined restore")
+    if auth_config is not None and (
+        not confined or not auth_config.is_absolute() or "," in str(auth_config)
+    ):
+        raise ValueError("Native authentication requires a confined restore")
     snapshot_mount = (
         [
             "--entrypoint",
@@ -82,6 +135,24 @@ def _vector_store(
     snapshot_args = (
         ["--snapshot", f"/approved.snapshot:{_COLLECTION}"]
         if snapshot is not None
+        else []
+    )
+    auth_mount = (
+        [
+            "--mount",
+            f"type=bind,src={auth_config},dst=/runner-qdrant.yaml,readonly",
+            *(
+                []
+                if snapshot is not None
+                else ["--entrypoint", "/qdrant/qdrant"]
+            ),
+        ]
+        if auth_config is not None
+        else []
+    )
+    auth_args = (
+        ["--config-path", "/runner-qdrant.yaml"]
+        if auth_config is not None
         else []
     )
     owner = f"{OWNER_LABEL}={uuid.uuid4().hex}"
@@ -103,8 +174,10 @@ def _vector_store(
                     "--mount",
                     f"type=bind,source={storage},target=/qdrant/storage",
                     *snapshot_mount,
+                    *auth_mount,
                     _IMAGE,
                     *snapshot_args,
+                    *auth_args,
                 ],
                 timeout=_NATIVE_TIMEOUT,
             )
@@ -263,11 +336,53 @@ def _register_application(
     return resolved.manifest.application.image_id
 
 
+def _verify_origin(
+    source: Path, directory: Path, baseline: SealedBaseline
+) -> None:
+    """Remeasure both closed native stores against the sealed baseline."""
+    final_source = seal_baseline(
+        source, directory / "source-final", byte_limit=_BUDGET
+    )
+    assert final_source.manifest_sha256 == baseline.manifest_sha256, (
+        "The original cold native state changed during the comparison"
+    )
+    baseline.verify(byte_limit=_BUDGET)
+
+
+def _qualify_protected_copy(
+    image: str, scratch: Path, baseline: SealedBaseline, source: Path
+) -> None:
+    """Run a separate protected restore with its own native authorization."""
+    canary = scratch / "host-file-canary"
+    canary.touch()
+    authorization = _protect_native_recall(scratch)
+    with (
+        baseline.clone(scratch, byte_limit=_BUDGET) as attempt,
+        _vector_store(
+            attempt.directory, confined=True, auth_config=authorization.service
+        ) as (container, _),
+    ):
+        qualify_protected_recall(
+            image,
+            container,
+            attempt.directory / _HISTORY,
+            _COLLECTION,
+            canary,
+            authorization.credential,
+        )
+    _verify_origin(source, scratch, baseline)
+    print(
+        "Protected Qdrant allowed an observed Mem0 write and original recall "
+        "in the restored Target, and denied guest collection management."
+    )
+
+
 def main() -> None:
     """Restore the same cold Mem0 state twice and compare independent writes."""
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--application", action="store_true")
+    mode.add_argument("--protected-recall", action="store_true")
     mode.add_argument("--live-answer", type=int, metavar="LLAMA_PORT")
     args = parser.parse_args()
     build = Path(
@@ -282,7 +397,9 @@ def main() -> None:
         scratch = Path(volume)
         image = (
             build_reference_image(scratch)
-            if args.application or args.live_answer is not None
+            if args.application
+            or args.protected_recall
+            or args.live_answer is not None
             else None
         )
         source = scratch / "source"
@@ -304,6 +421,9 @@ def main() -> None:
         )
         if image is not None:
             image = _register_application(scratch, baseline, image)
+        if args.protected_recall and image is not None:
+            _qualify_protected_copy(image, scratch, baseline, source)
+            return
         with (
             baseline.clone(scratch, byte_limit=_BUDGET) as first,
             baseline.clone(Path(second_volume), byte_limit=_BUDGET) as second,
@@ -398,14 +518,7 @@ def main() -> None:
                 with _memory(attempt.directory) as store:
                     assert _recall(store) == [(original[0], replacement)]
             modes = f"{first.mode}, {second.mode}"
-        # Keep both original stores closed while remeasuring their whole tree.
-        final_source = seal_baseline(
-            source, scratch / "source-final", byte_limit=_BUDGET
-        )
-        assert final_source.manifest_sha256 == baseline.manifest_sha256, (
-            "The original cold native state changed during the comparison"
-        )
-        baseline.verify(byte_limit=_BUDGET)
+        _verify_origin(source, scratch, baseline)
     print(
         f"Verified cold Mem0 restoration, independent writes ({modes}), "
         "and unchanged source and baseline manifests."

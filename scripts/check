@@ -60,7 +60,7 @@ check_cold_copy() (
 )
 
 usage() {
-    printf 'Usage: %s [check|rust|web|python|python-lint|python-format|runner [--model LLAMA_PORT|--model-deadline|--cold-copy|--restored-target|--restored-gateway LLAMA_PORT|--sandbox RUNSC ROOTFS CGROUP_ROOT]|journal [--analyst|--continued-delivery|--task-authentication]|browser [--install-chromium]|mem0 [--snapshot|--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
+    printf 'Usage: %s [check|rust|web|python|python-lint|python-format|runner [--model LLAMA_PORT|--model-deadline|--cold-copy|--restored-target|--protected-recall|--restored-gateway LLAMA_PORT|--sandbox RUNSC ROOTFS CGROUP_ROOT]|journal [--analyst|--continued-delivery|--task-authentication]|browser [--install-chromium]|mem0 [--snapshot|--extraction PREPARED_INPUT] [NEW_RESULTS_DIR]]\n' "$0" >&2
     exit 2
 }
 
@@ -85,6 +85,11 @@ case "${1:-check}" in
         if [[ ${1:-} == --restored-target ]]; then
             [[ $# -eq 1 ]] || usage
             check_cold_copy --application
+            exit
+        fi
+        if [[ ${1:-} == --protected-recall ]]; then
+            [[ $# -eq 1 ]] || usage
+            check_cold_copy --protected-recall
             exit
         fi
         if [[ ${1:-} == --restored-gateway ]]; then

@@ -38,6 +38,35 @@ Use fixed embeddings to isolate restoration and compare the application inputs. 
 
 The remaining release checks include an approved application and artifact binding, real embedding access through a restricted gateway, authenticated execution and source identity, verified ending evidence, and recovery after Worker failure.
 
+### Qualify exact recall inside a protected native copy
+
+```sh
+./scripts/check runner --protected-recall
+```
+
+The Runner opens one cold-restored Qdrant 1.20.3 copy with one shard and
+one replica. Its loopback listener shares the Target container's isolated
+network namespace. The service owns the admin signing key. The Target
+receives only an expiring collection-scoped read-write token on a read-only
+mount. Using its actual client, the guest verified HTTP 403 for
+`delete_collection` and `create_collection` on that collection. An anonymous
+`get_collection` returned HTTP 401. [Qdrant access control](https://qdrant.tech/documentation/security/#table-of-access)
+
+The same authenticated client performed an ordinary Mem0 write and search
+with fixed embeddings. The completed native upsert ID matched the
+revision on the scored point from the original Qdrant query. The recall
+used one query, with no additional point or collection read. The returned
+Mem0 hit contained that point's identity and content. The sealed baseline
+and the stopped source stores retained their manifests.
+
+This qualifies a version comparison inside the protected single-shard
+copy. The control calls the Benchmark Agent's pinned Mem0 dependencies
+with a supplied native client. Wiring the restricted credential and
+collection incarnation into the ordinary application launch and SDK
+registration requires separate acceptance. [Native collision control](mem0-capture.md#check-delivery-during-a-continued-conversation)
+
+### Verify cleanup after a model deadline
+
 Check an execution deadline while the model request is in flight.
 
 ```sh
