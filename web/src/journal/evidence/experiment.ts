@@ -33,6 +33,26 @@ const experimentArm = z.strictObject({
   capture_gaps: z.array(z.string()),
 });
 
+const reviewedText = z.string().min(1).max(8192);
+const comparedAnswers = z.strictObject({
+  task: reviewedText,
+  original: reviewedText,
+  corrected: reviewedText,
+});
+
+const recoveryEvidence = z.strictObject({
+  original_memory: reviewedText,
+  replacement_memory: reviewedText,
+  affected: comparedAnswers,
+  normal: comparedAnswers,
+});
+
+const demoApproval = z.strictObject({
+  demo: z.string(),
+  expires_at: z.string().regex(/^[1-9][0-9]{0,11}$/),
+  state: z.enum(["approved", "expired", "stale"]),
+});
+
 const comparison = z.strictObject({
   reference: z.strictObject({
     id: z.uuid(),
@@ -47,6 +67,8 @@ const comparison = z.strictObject({
   ]),
   control: experimentArm.nullable(),
   treatment: experimentArm.nullable(),
+  recovery: recoveryEvidence.optional(),
+  demo_approval: demoApproval.optional(),
 });
 
 /** Bounded read-only comparisons authorized under one exact Finding revision. */
@@ -60,3 +82,9 @@ export type ExperimentReport = z.infer<typeof comparison>;
 
 /** Safe facts and independent verdict for one check published in a comparison. */
 export type ExperimentCheck = z.infer<typeof experimentCheck>;
+
+/** Exact text the owner approved for one matched task and its answers. */
+export type ComparedAnswers = z.infer<typeof comparedAnswers>;
+
+/** Status of local permission to repair one specific demo. */
+export type DemoApproval = z.infer<typeof demoApproval>;

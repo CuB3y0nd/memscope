@@ -2,6 +2,7 @@
 
 mod experiment;
 mod input;
+mod repair;
 mod snapshot;
 mod spec;
 mod write_registration;
@@ -43,6 +44,12 @@ enum Command {
     Experiment {
         #[command(subcommand)]
         action: experiment::Action,
+    },
+    /// Manage local authorization for a verified demo repair.
+    #[command(arg_required_else_help = true)]
+    Repair {
+        #[command(subcommand)]
+        action: repair::Action,
     },
     /// Work with verified native snapshots.
     #[command(arg_required_else_help = true)]
@@ -134,6 +141,7 @@ enum SnapshotAction {
 pub(super) fn run() -> Result<(), Box<dyn Error>> {
     match Cli::parse().command {
         Command::Experiment { action } => action.run(),
+        Command::Repair { action } => action.run(),
         Command::Serve {
             listen,
             web_dir,

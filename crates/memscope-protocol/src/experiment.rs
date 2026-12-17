@@ -93,6 +93,56 @@ pub struct ExperimentArm {
     pub capture_gaps: Vec<String>,
 }
 
+/// Exact before-and-after observations that a local owner approved for display.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecoveryEvidence {
+    /// Body of the reviewed native record in the unmodified checkpoint.
+    pub original_memory: String,
+    /// Body of the same native record in the corrected checkpoint.
+    pub replacement_memory: String,
+    /// The shared affected task and its recorded answers.
+    pub affected: ComparedAnswers,
+    /// The shared normal task and its recorded answers.
+    pub normal: ComparedAnswers,
+}
+
+/// A single approved input field and the terminal texts from both copies.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComparedAnswers {
+    /// Exact text present at both application task entries.
+    pub task: String,
+    /// Recorded answer from the unmodified copy.
+    pub original: String,
+    /// Recorded answer from the copy with the replacement.
+    pub corrected: String,
+}
+
+/// Current scope-qualified disposition of an immutable local approval.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DemoApprovalState {
+    /// Permission was recorded for this comparison and has not expired.
+    Approved,
+    /// The recorded expiry has elapsed.
+    Expired,
+    /// The original Finding no longer has a current decision.
+    Stale,
+}
+
+/// Workbench view of independent demo authorization. It never means applied.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemoRepairApproval {
+    /// The label of the only registered demo to which the approval applies.
+    pub demo: String,
+    /// Approval expiry as decimal Unix seconds.
+    pub expires_at: String,
+    /// Current disposition with respect to expiry and Finding validity.
+    pub state: DemoApprovalState,
+}
+
 /// A sealed comparison with no grants for arm Journal resources.
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -107,6 +157,12 @@ pub struct ExperimentReport {
     pub control: Option<ExperimentArm>,
     /// After intervention. Absent if no arm was independently bound.
     pub treatment: Option<ExperimentArm>,
+    /// Narrow owner-approved text. Never grants access to either arm.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<RecoveryEvidence>,
+    /// Separately granted permission for a dedicated demo, when recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub demo_approval: Option<DemoRepairApproval>,
 }
 
 /// Bounded approved comparison history within one exact Finding revision.

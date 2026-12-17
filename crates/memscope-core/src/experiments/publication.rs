@@ -1,9 +1,9 @@
 //! Seal comparison summaries for one public Finding without granting arm access.
 
 use memscope_protocol::{
-    BehaviorGoal, CheckOutcome, CheckResult, ComparedObservation, ExperimentArm, ExperimentCheck,
-    ExperimentRef, ExperimentReport, FindingExperiments, Observation, ObservationEvent,
-    RuleInputDataRef, VerificationOutcome,
+    BehaviorGoal, CheckOutcome, CheckResult, ComparedObservation, DemoRepairApproval,
+    ExperimentArm, ExperimentCheck, ExperimentRef, ExperimentReport, FindingExperiments,
+    Observation, ObservationEvent, RecoveryEvidence, RuleInputDataRef, VerificationOutcome,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::{
     Arm, ArmVerification, CaptureEndGap, CaptureReportIssue, CheckEvidence, CheckPlan,
     ExperimentAdministration, ExperimentAdmission, ExperimentError, ExperimentPlan,
-    ExperimentScope, evidence, journal_scope, mutation, same_scope, verification,
+    ExperimentScope, evidence, journal_scope, mutation, recovery, same_scope, verification,
 };
 use crate::checks::{approved_reference, correlated_start, visible_rule};
 use crate::{Error, Journal};
@@ -29,11 +29,18 @@ struct PublishedComparison {
     outcome: VerificationOutcome,
     control: Option<ExperimentArm>,
     treatment: Option<ExperimentArm>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery: Option<RecoveryEvidence>,
 }
 
 impl PublishedComparison {
     /// Add the actual identity assigned at publication.
-    fn report(self, id: Uuid, revision: i64) -> ExperimentReport {
+    fn report(
+        self,
+        id: Uuid,
+        revision: i64,
+        demo_approval: Option<DemoRepairApproval>,
+    ) -> ExperimentReport {
         ExperimentReport {
             reference: ExperimentRef {
                 id,
@@ -43,6 +50,8 @@ impl PublishedComparison {
             outcome: self.outcome,
             control: self.control,
             treatment: self.treatment,
+            recovery: self.recovery,
+            demo_approval,
         }
     }
 }
@@ -156,13 +165,16 @@ impl ExperimentAdministration {
     /// Only a Finding-scoped admission and the exact approved arm Journals can
     /// publish. Arm references identify evidence inside the retained summary
     /// without granting access to an arm or its independent inputs.
+    /// An explicit task input pointer also approves the exact replacement
+    /// and paired terminal texts of a fully verified native write recovery.
     /// # Errors
     /// Rejects held results, mismatched or stale authorities, an empty
-    /// comparison, and conflicting or withdrawn publication retries.
+    /// comparison, unqualified text publication, and conflicting retries.
     pub async fn publish(
         &self,
         origin: &str,
         id: Uuid,
+        recovery_task_text: Option<&str>,
     ) -> Result<ExperimentReport, ExperimentError> {
         let mut control = arm_read(&self.control).await?;
         let report = verification(&mut control, id).await?;
@@ -180,7 +192,7 @@ impl ExperimentAdministration {
         }
 
         let mut treatment = arm_read(&self.treatment).await?;
-        let published = PublishedComparison {
+        let mut published = PublishedComparison {
             goal: report.admission.plan.behavior_goal,
             outcome: report.outcome,
             control: visible_arm(
@@ -190,6 +202,7 @@ impl ExperimentAdministration {
                 report.control.as_ref(),
             )
             .await?,
+            recovery: None,
             treatment: visible_arm(
                 &mut treatment,
                 &report.admission,
@@ -211,6 +224,7 @@ impl ExperimentAdministration {
         if origin_id != *journal_id || original.check_id != *check_id {
             return Err(ExperimentError::NotFound);
         }
+        let mut repair_native_id = None;
         if kind == "mutation" {
             let (Some(before), Some(after), VerificationOutcome::Passed) =
                 (&report.control, &report.treatment, report.outcome)
@@ -220,13 +234,39 @@ impl ExperimentAdministration {
                 ));
             };
             let write = mutation::origin(&mut tx, &original, &report.admission.plan).await?;
-            mutation::verify_comparison(
+            let replacement = mutation::verify_comparison(
                 (&mut control, &report.admission.control, before),
                 (&mut treatment, &report.admission.treatment, after),
                 &write,
             )
             .await?;
+            if let Some(pointer) = recovery_task_text {
+                published.recovery = Some(
+                    recovery::public_evidence(
+                        recovery::RecoveryArm {
+                            connection: &mut control,
+                            scope: &report.admission.control,
+                            verified: before,
+                        },
+                        recovery::RecoveryArm {
+                            connection: &mut treatment,
+                            scope: &report.admission.treatment,
+                            verified: after,
+                        },
+                        &write.body,
+                        &replacement,
+                        pointer,
+                    )
+                    .await?,
+                );
+                repair_native_id = Some(write.native_id);
+            }
         } else {
+            if recovery_task_text.is_some() {
+                return Err(ExperimentError::Invalid(
+                    "only a verified native write recovery can publish comparison text",
+                ));
+            }
             verify_origin_workload(&mut tx, &original, &kind, &report.admission.plan).await?;
         }
         control.commit().await?;
@@ -251,8 +291,23 @@ impl ExperimentAdministration {
         if withdrawn || saved != published || finding_revision != version {
             return Err(ExperimentError::Conflict);
         }
+        if let Some(native_id) = repair_native_id {
+            let plan = &report.admission.plan;
+            sqlx::query(
+                "INSERT INTO repair_candidates
+                    (comparison_revision, baseline_sha256, comparison_sha256, native_scope, native_id)
+                 VALUES ($1, $2, $3, $4, $5) ON CONFLICT (comparison_revision) DO NOTHING",
+            )
+            .bind(saved_revision)
+            .bind(&plan.baseline_sha256)
+            .bind(&plan.comparison_sha256)
+            .bind(&plan.control.native_scope)
+            .bind(native_id)
+            .execute(&mut *tx)
+            .await?;
+        }
         tx.commit().await?;
-        Ok(saved.report(id, saved_revision))
+        Ok(saved.report(id, saved_revision, None))
     }
 
     /// Withdraw exactly one comparison from Workbench without changing its result.
@@ -295,9 +350,15 @@ impl Journal {
     ) -> Result<FindingExperiments, Error> {
         self.authorize_read(token)?;
         let version = decimal_revision(revision).ok_or(Error::NotFound)?;
-        let rows =
-            sqlx::query_as::<_, (Option<Uuid>, Option<i64>, Option<Json<PublishedComparison>>)>(
-                "SELECT e.experiment_id, e.revision, e.report
+        type ReportRow = (
+            Option<Uuid>,
+            Option<i64>,
+            Option<Json<PublishedComparison>>,
+            Option<Json<DemoRepairApproval>>,
+        );
+        let rows = sqlx::query_as::<_, ReportRow>(
+            "SELECT e.experiment_id, e.revision, e.report,
+                   demo_repair_approval(e.revision, f.current)
              FROM public_finding_revisions f
              LEFT JOIN LATERAL (
                  SELECT experiment_id, revision, report FROM finding_experiments
@@ -306,12 +367,12 @@ impl Journal {
              ) e ON true
              WHERE f.finding_id = $1 AND f.revision = $2
              ORDER BY e.revision DESC",
-            )
-            .bind(id)
-            .bind(version)
-            .bind(REPORT_LIMIT as i64 + 1)
-            .fetch_all(&self.pool)
-            .await?;
+        )
+        .bind(id)
+        .bind(version)
+        .bind(REPORT_LIMIT as i64 + 1)
+        .fetch_all(&self.pool)
+        .await?;
         if rows.is_empty() {
             return Err(Error::NotFound);
         }
@@ -319,7 +380,13 @@ impl Journal {
         let experiments = rows
             .into_iter()
             .take(REPORT_LIMIT)
-            .filter_map(|(id, revision, report)| Some(report?.0.report(id?, revision?)))
+            .filter_map(|(id, revision, report, approval)| {
+                Some(
+                    report?
+                        .0
+                        .report(id?, revision?, approval.map(|Json(value)| value)),
+                )
+            })
             .collect();
         Ok(FindingExperiments {
             experiments,
@@ -338,7 +405,7 @@ async fn arm_read(pool: &sqlx::PgPool) -> Result<Transaction<'_, Postgres>, Expe
 }
 
 /// Resolve an explicitly authorized applicable public Finding with its rule.
-async fn current_finding(
+pub(crate) async fn current_finding(
     tx: &mut PgConnection,
     id: &str,
     revision: i64,

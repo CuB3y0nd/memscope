@@ -402,6 +402,13 @@ def main() -> None:
                 os.environ, {"MEMSCOPE_TREATMENT_DATABASE_URL": arm_database[0]}
             ):
                 command("publish", plan["id"], error="unavailable")
+            command(
+                "publish",
+                plan["id"],
+                "--recovery-task-text",
+                "/question",
+                error="only a verified native write recovery",
+            )
             report = command("publish", plan["id"])
             assert command("publish", plan["id"]) == report
             assert report["outcome"] == "inconclusive"
@@ -429,6 +436,7 @@ def main() -> None:
                     "criterion correct_answer = "
                 )
             published = json.dumps(report)
+            assert "recovery" not in report
             assert _STALE not in published and _CURRENT not in published
             assert report["control"]["capture_gaps"]
             assert request(path, token=READ_TOKEN)["experiments"] == [report]

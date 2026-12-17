@@ -5,6 +5,7 @@ import { findingExperiments } from "../../journal/evidence/experiment";
 import type { FindingDetail } from "../../journal/evidence/finding";
 import { Loading, ReadError, Unknown } from "../../ui/status";
 import { Comparison } from "./comparison";
+import { groupRecoveries, Recovery } from "./recovery";
 
 /** Open authorized sealed comparisons for the currently selected Finding. */
 export function Verification({
@@ -22,7 +23,16 @@ export function Verification({
         findingExperiments,
         signal,
       ),
+    refetchInterval: (query) =>
+      query.state.data?.experiments.some(
+        ({ demo_approval }) => demo_approval?.state === "approved",
+      )
+        ? 30_000
+        : false,
   });
+  const { recoveries, summaries } = groupRecoveries(
+    result.data?.experiments ?? [],
+  );
 
   return (
     <section
@@ -44,14 +54,29 @@ export function Verification({
       {result.isSuccess && result.data.experiments.length === 0 && (
         <Unknown>No comparison has been published for this finding.</Unknown>
       )}
-      {result.isSuccess &&
-        result.data.experiments.map((report) => (
+      {recoveries.map((reports) => (
+        <Recovery key={reports[0].reference.id} reports={reports} />
+      ))}
+      {summaries.length > 0 && recoveries.length > 0 ? (
+        <details className="comparison-details">
+          <summary>Other comparison results</summary>
+          {summaries.map((report) => (
+            <Comparison
+              key={report.reference.id}
+              report={report}
+              writeRecovery={subject === "mutation"}
+            />
+          ))}
+        </details>
+      ) : (
+        summaries.map((report) => (
           <Comparison
-            key={report.reference.revision}
+            key={report.reference.id}
             report={report}
             writeRecovery={subject === "mutation"}
           />
-        ))}
+        ))
+      )}
       {result.isSuccess && result.data.truncated && (
         <p className="text-muted">
           Showing the eight most recent approved comparisons.

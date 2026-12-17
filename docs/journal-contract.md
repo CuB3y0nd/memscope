@@ -253,7 +253,16 @@ slot describes its required outcome and actual stored check and boundary.
 A missing arm is null and the result is inconclusive. An authenticated
 update causes a reread after publication or withdrawal. The origin grants
 read access to the comparison summary. Arm checks, observations, and their
-content remain in their owning Journals. [Comparison publication](runner-isolation.md#read-a-comparison-from-a-finding)
+content remain in their owning Journals. When the local owner explicitly
+approves text publication for a verified write recovery, the optional
+`recovery` object contains the exact original and replacement memory, one
+selected input string for each planned task, and the actual answers from
+both copies. It carries no arm access or repair authority.
+The optional `demo_approval` records separately granted permission for the
+named demo, an expiry in decimal Unix seconds, and the current disposition
+of that permission. It describes approval only. The local owner CLI is
+the approval entry point. Browser and MCP access do not authorize it.
+[Comparison publication](runner-isolation.md#verify-a-recovery-from-a-reviewed-write)
 
 Coverage reads use the current Journal boundary by default. Pass a previously returned `through` to keep the same cut when comparing evidence. To narrow a read to one inclusive sequence range, supply all four query parameters `producer_id`, `producer_epoch`, `first_sequence`, and `last_sequence`. A report that overlaps the selection keeps its original range. The status takes account of definite losses across the requested scope, even when those reports fall outside the 32 returned details. An unconfirmed acknowledgement alone leaves the status `unknown`. [Coverage integration test](../tests/integration/journal/cases/ingest/producer_coverage.py)
 
