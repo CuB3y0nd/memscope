@@ -29,7 +29,10 @@ observation and usage separately from permission to start a new operation.
 - A [frozen replay](research/registered-checks.md#which-judgment-survived-the-change)
   gave identical review inputs for 28 writes before and after removing
   the compiler. A late-input replay kept 14 unresolved writes inconclusive
-  until their extraction inputs were available.
+  until their extraction inputs were available. We separately checked
+  [two writes from the same extraction](research/registered-checks.md#can-two-writes-share-a-source-and-disagree).
+  One preserved the user's meaning and one changed it. The other 26
+  remained pending.
 - [Memory evidence](memory-evidence.md) covers exact links, historical
   positions, scope, late delivery and readback. An ordinary observed
   Mem0 search preserves each returned position. Exact revision links

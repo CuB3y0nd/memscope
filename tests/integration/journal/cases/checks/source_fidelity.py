@@ -1,4 +1,4 @@
-"""Verify one committed write against a complete stock extraction request."""
+"""Verify independent claims against one complete stock extraction request."""
 
 import json
 from importlib import import_module
@@ -19,11 +19,12 @@ from transport.http import (
 from cases.workbench.usage import verify_usage
 
 CLAIM = "The user booked a train ticket."
+SIBLING = "The user is considering the train."
 DENIAL = "I have not booked anything."
 
 
 def record_extraction() -> tuple[
-    WireObject, WireObject, WireObject, WireObject
+    WireObject, WireObject, WireObject, WireObject, WireObject
 ]:
     """Submit a deterministic provider request fixture, withholding the final packet."""
     prompts = import_module("mem0.configs.prompts")
@@ -61,8 +62,21 @@ def record_extraction() -> tuple[
         "existing_memories": {"status": "available", "text": "[]"},
         "request": {"status": "not_captured"},
     }
-    operation["payload"]["output"]["text"] = CLAIM
+    operation["payload"]["output"]["text"] = json.dumps(
+        {
+            "memory": [
+                {"id": str(i), "text": value, "attributed_to": "user"}
+                for i, value in enumerate((CLAIM, SIBLING))
+            ]
+        }
+    )
     write["payload"].update(native_id="train-ticket", text=CLAIM)
+    sibling = write | {
+        "sequence": "3",
+        "event_id": identity(),
+        "payload": write["payload"]
+        | {"native_id": "travel-option", "text": SIBLING},
+    }
     unrelated = write | {
         "producer_epoch": identity(),
         "event_id": identity(),
@@ -78,20 +92,21 @@ def record_extraction() -> tuple[
     request(
         "events",
         token=INGEST_TOKEN,
-        events=[operation, unrelated, write],
+        events=[operation, unrelated, write, sibling],
         contents=[manifest],
     )
     request("events", token=INGEST_TOKEN, contents=chunks[:-1])
     return (
         {"source_id": SOURCE_ID, "event_id": operation["event_id"]},
         {"source_id": SOURCE_ID, "event_id": write["event_id"]},
+        {"source_id": SOURCE_ID, "event_id": sibling["event_id"]},
         {"source_id": SOURCE_ID, "event_id": unrelated["event_id"]},
         chunks[-1],
     )
 
 
-def publish_violation(job: str, premises: list[str]) -> WireObject:
-    """Reject a misplaced excerpt and bind the approved one to its original slot."""
+def verify_pair(job: str, other: str, premises: list[str]) -> WireObject:
+    """Share the extraction but never a decision or its published excerpts."""
     pending = check("pending", "--job-id", job)
     assert pending["requests"] == [
         {"kind": "entails", "premises": premises, "claim": CLAIM}
@@ -124,6 +139,27 @@ def publish_violation(job: str, premises: list[str]) -> WireObject:
             | {"source_excerpt": {"slot": 3, "text": DENIAL}}
         },
     )
+    sibling = check("pending", "--job-id", other)
+    assert sibling["requests"] == [
+        {"kind": "entails", "premises": premises, "claim": SIBLING}
+    ]
+    check("verify", "-", "--job-id", other, success=False, data=verification)
+    faithful = check_json(
+        "verify",
+        {
+            "request_sha256": sibling["request_sha256"],
+            "decisions": [
+                {
+                    "holds": True,
+                    "witnesses": [4],
+                    "basis": "The user says they are considering the train.",
+                }
+            ],
+        },
+        "--job-id",
+        other,
+    )
+    assert faithful["outcome"] == "satisfied"
     result = check_json("verify", verification, "--job-id", job)
     assert (
         result["method"] == "independent_review"
@@ -257,7 +293,7 @@ def main() -> None:
         body=settings
         | {"request_id": identity(), "name": "Earlier travel check"},
     )
-    extraction, subject, unrelated, last = record_extraction()
+    extraction, subject, sibling, unrelated, last = record_extraction()
     preview_request = {"approval": settings, "subject": subject}
     gap = request("checks/preview", token=READ_TOKEN, body=preview_request)
     assert gap["gaps"] and not gap["requests"] and not gap["evidence"]
@@ -307,7 +343,8 @@ def main() -> None:
         registration["id"] == initial["id"]
         and registration["status"] == "pending"
     )
-    result = publish_violation(registration["job_id"], premises)
+    other = await_registration(approval, sibling, "pending")
+    result = verify_pair(registration["job_id"], other["job_id"], premises)
     verify_usage(result["check_id"])
     assert result["check"] == approval and read_result(initial) == unresolved
     assert await_registration(previous, subject, "evaluated") == historical

@@ -40,6 +40,30 @@ and ready for review at the second. No backdated conclusion was needed.
 The [evidence inventory](../memory-evidence.md) describes the remaining
 limits of direct links and exact version identity.
 
+### Can two writes share a source and disagree?
+
+Yes. We repeated the 28-write comparison on
+two more clean Journals and independently verified a second claim from
+the vacation extraction. Both claims used the same six ordered fields.
+The user discussed a possible wardrobe upgrade after a raise. The record
+kept it tentative. That judgment passed on both implementations. Only
+the vacation claim failed. The remaining 26 writes were left pending.
+
+On the registered path we tried three invalid submissions before accepting
+either decision. Core rejected the vacation review for the wardrobe job.
+Even with the wardrobe request digest, the quoted vacation wording did
+not exist in the target write. A proposed source excerpt occurring three
+times in the same conversation field also failed. Both jobs stayed open.
+The independent reviewer could still cite the conversation field to
+support the wardrobe claim without pretending to know which of its
+three repeated sentences supplied it.
+
+Reproduce the binding check with `./scripts/check journal`. Its
+[two-write control](../../tests/integration/journal/cases/checks/source_fidelity.py)
+also withholds the last attachment and submits a write from another
+producer. A shared source permits reusing the authorized bytes. It does
+not authorize transferring a decision between records.
+
 ## What changed for the user?
 
 Both questions were held until the baseline was sealed. They asked for a
