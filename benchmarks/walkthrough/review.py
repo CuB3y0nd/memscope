@@ -7,6 +7,7 @@ from secrets import SystemRandom
 from httpx import Client
 
 from benchmarks.inputs.json_fields import items, record, text
+from benchmarks.repair import SCENARIOS
 from benchmarks.walkthrough.runtime import Journal, read
 
 
@@ -22,6 +23,22 @@ def confirm(instruction: str, word: str = "") -> None:
             return
         if answer == "q":
             raise Stopped("Stopped at your request.")
+
+
+def choose_case() -> str:
+    """Choose before ingestion. The prepared case cannot change between copies."""
+    print(
+        "\nChoose a fictional incident. Each exercise starts from an empty Journal."
+    )
+    options = {str(index): key for index, key in enumerate(SCENARIOS, 1)}
+    for number, key in options.items():
+        print(f"  {number}  {read(SCENARIOS[key])['title']}")
+    while True:
+        answer = input("Select a case by number, or q to stop: ").strip()
+        if answer == "q":
+            raise Stopped("Stopped at your request.")
+        if answer in options:
+            return options[answer]
 
 
 def _get(client: Client, path: str) -> object:

@@ -103,7 +103,7 @@ case "${1:-check}" in
         # Pin one bundle through every reload, even if a developer rebuilds.
         browser_dir=$(mktemp -d)
         trap 'rm -rf -- "$browser_dir"' EXIT
-        check_web --outDir "$browser_dir"
+        check_web --outDir "$browser_dir" --emptyOutDir
         if [[ "${2:-}" == --install-chromium ]]; then
             pnpm --dir web exec playwright install --with-deps chromium
         fi

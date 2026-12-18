@@ -241,7 +241,7 @@ prefix reuse across operators, permissions, processes or model releases.
 ## Which costs did we actually pay?
 
 For the faulty shipping write alone, three methods proposed exactly the
-[approved correction](../../benchmarks/repair/kestrel.json). Lookup used
+[approved correction](../../benchmarks/repair/scenarios/kestrel.json). Lookup used
 1,105 input and 134 output tokens in 57.67 seconds. Providing the same
 source with the tool available used 546 and 108 in 31.87 seconds. Direct
 review used 253 and 101 in 25.27 seconds. All three quoted the erroneous

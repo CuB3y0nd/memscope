@@ -194,7 +194,7 @@ class Deployment:
             "up", "--detach", "--wait", "--wait-timeout", "60", "postgres"
         )
         self.address = self._compose("port", "postgres", "5432")
-        return self.journal("shipping", workbench=True)
+        return self.journal("intake", workbench=True)
 
     def journal(self, name: str, *, workbench: bool = False) -> Journal:
         """Issue distinct grants for a new database. Only the origin serves UI files."""
@@ -226,7 +226,15 @@ class Deployment:
         if workbench:
             # A rebuild of web/dist must not replace assets during a review.
             subprocess.run(
-                ["pnpm", "--dir", "web", "build", "--outDir", str(web)],
+                [
+                    "pnpm",
+                    "--dir",
+                    "web",
+                    "build",
+                    "--outDir",
+                    str(web),
+                    "--emptyOutDir",
+                ],
                 cwd=ROOT,
                 stdout=subprocess.DEVNULL,
                 timeout=180,

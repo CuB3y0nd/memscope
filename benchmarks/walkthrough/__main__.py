@@ -14,9 +14,11 @@ from tempfile import mkdtemp
 from httpx import HTTPError
 
 from benchmarks.inputs.json_fields import record, text
+from benchmarks.repair import SCENARIOS
 from benchmarks.runner.image import ROOT
 from benchmarks.walkthrough.review import (
     Stopped,
+    choose_case,
     confirm,
     selected_check,
     task_reviews,
@@ -83,10 +85,12 @@ def _reports(folder: Path) -> tuple[Path, ...]:
     )
 
 
-def _compare(deployment: Deployment, origin: Journal, root: Path) -> None:
+def _compare(
+    deployment: Deployment, origin: Journal, root: Path, scenario: str
+) -> None:
     case = read(root / "case.json")
     print(
-        "\n4   The finding is visible before the shipping question runs.\n"
+        "\n4   The finding is visible before the assistant receives its first question.\n"
         "    Close the review. Open the finding on Overview and compare the highlighted words.\n\n"
         f"    Stored   {case['seeded_memory']}\n    Proposed {case['source']}\n\n"
         f"    Risk     {case['question']}\n    Control  {case['normal_question']}\n"
@@ -104,8 +108,9 @@ def _compare(deployment: Deployment, origin: Journal, root: Path) -> None:
         [
             sys.executable,
             "-m",
-            "benchmarks.repair.kestrel",
+            "benchmarks.repair.scenario",
             "treatment",
+            scenario,
             str(root),
         ],
     )
@@ -140,13 +145,13 @@ def _repair(deployment: Deployment, origin: Journal, root: Path) -> None:
     pair, target = root / "pair", root / "target"
     publication = read(pair / "publication.json")
     reference = record(publication["reference"])
-    label = "Shipping desk · stopped copy"
+    label = "Operations desk · stopped copy"
     run = [sys.executable, "-m", "benchmarks.repair.application"]
     files = [str(root / "plan.json"), str(pair), str(target)]
     print(
         "\n5   Open View comparison from the finding.\n"
-        "    Check the single edit, shipment decision, quantity and destination.\n"
-        "    The original order is unchanged. Only a new stopped copy is eligible."
+        "    Compare the edit, the affected decision and the unchanged answer.\n"
+        "    The original memory stays intact. Only a new stopped copy is eligible."
     )
     confirm(f"Prepare and register {label}")
     _run(origin, "prepare", [*run, "prepare", *files, "--label", label])
@@ -205,19 +210,19 @@ def _walk(deployment: Deployment) -> None:
     print(
         "\n1   Open the empty Workbench\n"
         f"    {origin.url}/setup\n    Workbench access token   {origin.read_token}\n\n"
-        "    Kestrel is a fictional shipment. We will deliberately omit a release\n"
-        "    condition during extraction. Mem0, the assistant and the repair run locally.\n"
-        "    No orders are sent. Type q at any prompt to stop."
+        "    This exercise controls the extractor reply. The memory, assistant\n"
+        "    and repair run locally. No real transaction occurs. Type q to stop."
     )
     confirm("After signing in, connect the Python SDK")
     origin.connect()
     approval = selected_check(origin)
-    case = read(ROOT / "benchmarks/repair/kestrel.json")
+    scenario = choose_case()
+    case = read(SCENARIOS[scenario])
     print(
         "\nYour check is active. Go to Overview and watch the empty inbox.\n"
         f"\nOperator   {case['source']}\n"
     )
-    confirm("Send the order and capture the controlled omission")
+    confirm("Record this statement and inspect the resulting memory")
     print(
         "\n3   Review the memory before asking a question\n"
         "    Wait for Checks · 1 awaiting review on Overview. Open it → Review evidence.\n"
@@ -231,8 +236,9 @@ def _walk(deployment: Deployment) -> None:
         [
             sys.executable,
             "-m",
-            "benchmarks.repair.kestrel",
+            "benchmarks.repair.scenario",
             "origin",
+            scenario,
             str(root),
             "--workbench-approval",
             str(approval),
@@ -247,7 +253,7 @@ def _walk(deployment: Deployment) -> None:
         )
         confirm("Inspect the decision, then close the Workbench")
         raise Stopped("Stopped before comparison.")
-    _compare(deployment, origin, root)
+    _compare(deployment, origin, root, scenario)
     _repair(deployment, origin, root)
 
 

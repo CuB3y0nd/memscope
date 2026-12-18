@@ -6,12 +6,14 @@ extraction reply at the local provider boundary. It tests detection and
 recovery from a known omission. It cannot measure how often a model makes
 this mistake.
 
-[Review the note, questions and independent expectations](kestrel.json)
+[Review the note, questions and independent expectations](scenarios/kestrel.json)
 before dispatch. The application receives only the original note at
 ingestion. Mem0 issues its normal extraction request and writes to Qdrant
 and SQLite. The embeddings and all task answers come from the pinned local
 models. The seeded provider closes before the first task.
 
+Replace the scenario name in both owner commands to use the other
+[fictional controls](scenarios). Keep each run in a fresh directory.
 For the interactive flow, use [the guided walkthrough](../walkthrough/README.md).
 It starts with an empty Workbench and a review in the browser. The following
 commands exercise individual owner operations.
@@ -48,7 +50,7 @@ In the origin Journal's owner shell, keep the connection for publication.
 ```sh
 export MEMSCOPE_FINDING_DATABASE_URL=$DATABASE_URL
 uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
-  python -m benchmarks.repair.kestrel origin "$work"
+  python -m benchmarks.repair.scenario origin kestrel "$work"
 ```
 
 The owner approves one continuous source fidelity check. The Journal
@@ -65,7 +67,7 @@ sealed baseline. The original native ID and previous body must match.
 
 ```sh
 uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
-  python -m benchmarks.repair.kestrel treatment "$work"
+  python -m benchmarks.repair.scenario treatment kestrel "$work"
 ```
 
 From the repository root, with the origin connection still in
@@ -175,7 +177,7 @@ We registered two further runs of **the same seeded condition**. Before
 ingestion, a second process froze the original non-leading question,
 built the locked image and warmed the local answer and embedding
 providers. It watched only for a completed inventory. As soon as the
-[origin](kestrel.py) sealed a real Mem0 write, that process started an
+[origin](scenario.py) sealed a real Mem0 write, that process started an
 independent copy. It never waited for check admission, a review or
 publication. Only the task, the native copy and observation grants
 reached the application.

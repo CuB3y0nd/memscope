@@ -1,4 +1,4 @@
-"""Exercise a seeded omission on the real, isolated Mem0 comparison path."""
+"""Exercise one controlled memory fault on the real, isolated Mem0 comparison path."""
 
 import argparse
 import json
@@ -17,12 +17,10 @@ from benchmarks.evaluators.journal import check, private_output, save_private
 from benchmarks.evaluators.review import persist_review
 from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.inputs.schema import DatasetRef, History, Message, Session
+from benchmarks.repair import SCENARIOS
 from benchmarks.repair.prepare import prepare
 from benchmarks.repair.workload import approve_preset
-from benchmarks.runner.image import ROOT
 from benchmarks.runner.journal import AttemptJournal
-
-_CASE = ROOT / "benchmarks/repair/kestrel.json"
 
 
 def _read(path: Path) -> dict[str, object]:
@@ -39,7 +37,7 @@ def _review_write(
     workbench: bool,
 ) -> dict[str, object]:
     """Wait for the actual worker, then accept only the independently stored decision."""
-    case = _read(_CASE)
+    case = _read(root / "case.json")
     seed = text(case["seeded_memory"])
     note = text(case["source"])
     binary = Path(os.environ["MEMSCOPE_CLI"])
@@ -117,19 +115,23 @@ def _review_write(
 
 
 def _origin(
-    root: Path, journal: AttemptJournal, port: int, approval: Path | None
+    root: Path,
+    journal: AttemptJournal,
+    port: int,
+    approval: Path | None,
+    scenario: Path,
 ) -> None:
     """Review one seeded write against an actual owner or Workbench approval."""
     root.mkdir(mode=0o700)
-    case = _read(_CASE)
+    case = _read(scenario)
     save_private(root / "case.json", case)
     note = text(case["source"])
     seed = text(case["seeded_memory"])
-    digest = sha256(_CASE.read_bytes()).hexdigest()
-    message = Message("order", "user", None, note, "/source")
+    digest = sha256(scenario.read_bytes()).hexdigest()
+    message = Message("statement", "user", None, note, "/source")
     history = History(
-        DatasetRef("Kestrel", "1", "seeded omission", digest),
-        "kestrel",
+        DatasetRef("Integrity controls", "1", scenario.stem, digest),
+        scenario.stem,
         (Session("operator", None, (message,)),),
     )
     source = root / "input.json"
@@ -228,10 +230,12 @@ def _origin(
     )
 
 
-def _treatment(root: Path, journal: AttemptJournal, port: int) -> None:
+def _treatment(
+    root: Path, journal: AttemptJournal, port: int, scenario: Path
+) -> None:
     """Seal the verified one-edit copy and link both task checks to the note."""
     case = _read(root / "case.json")
-    if case != _read(_CASE):
+    if case != _read(scenario):
         raise ValueError("The preregistered control changed")
     finding = _read(root / "finding.json")
     candidate = root / "comparison.json"
@@ -289,6 +293,7 @@ def main() -> None:
     """Prepare the two synthetic development artifacts in separate Journals."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("origin", "treatment"))
+    parser.add_argument("scenario", choices=SCENARIOS)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument(
@@ -300,12 +305,19 @@ def main() -> None:
     if not args.directory.is_absolute():
         parser.error("Choose an absolute private workspace")
     journal = AttemptJournal.from_environment()
+    scenario = SCENARIOS[args.scenario]
     if args.action == "origin":
-        _origin(args.directory, journal, args.port, args.workbench_approval)
+        _origin(
+            args.directory,
+            journal,
+            args.port,
+            args.workbench_approval,
+            scenario,
+        )
     elif args.workbench_approval is not None:
         parser.error("Only the origin accepts an approved write check")
     else:
-        _treatment(args.directory, journal, args.port)
+        _treatment(args.directory, journal, args.port, scenario)
 
 
 if __name__ == "__main__":
