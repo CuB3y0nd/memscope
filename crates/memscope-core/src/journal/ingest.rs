@@ -11,7 +11,7 @@ use sqlx::{PgConnection, types::Json};
 
 use self::validation::valid;
 use super::{capture_policy, coverage, sources::SourceKind};
-use crate::evidence::content;
+use crate::evidence::content::{chunks, manifests};
 use crate::{Error, Journal};
 
 /// A committed position for an observation in an accepted batch.
@@ -66,10 +66,10 @@ impl Journal {
             return Err(Error::InvalidBatch);
         }
         if batch.events.is_empty() && !batch.contents.is_empty() {
-            content::append_chunks(&self.pool, source_id, batch.contents).await?;
+            chunks::append(&self.pool, source_id, batch.contents).await?;
             return Ok(Vec::new());
         }
-        let manifests = content::validate_manifests(&batch.events, batch.contents)?;
+        let manifests = manifests::validate(&batch.events, batch.contents)?;
         append_observations(&self.pool, source_id, batch.events, batch.gaps, &manifests).await
     }
 }
@@ -84,7 +84,7 @@ pub(crate) async fn append_observations(
     source_id: &str,
     observations: Vec<Observation>,
     gaps: Vec<CaptureGap>,
-    manifests: &content::EventManifests,
+    manifests: &manifests::EventManifests,
 ) -> Result<Vec<Receipt>, Error> {
     let events = observations
         .into_iter()
@@ -126,13 +126,8 @@ pub(crate) async fn append_observations(
             .map_or(&[][..], Vec::as_slice);
         let committed = match previous {
             Some((previous, true)) => {
-                content::verify_manifest_retry(
-                    &mut transaction,
-                    source_id,
-                    &event.event_id,
-                    declared,
-                )
-                .await?;
+                manifests::verify_retry(&mut transaction, source_id, &event.event_id, declared)
+                    .await?;
                 previous
             }
             Some((_, false)) => return Err(Error::Conflict),
@@ -196,8 +191,7 @@ pub(crate) async fn append_observations(
                     .execute(&mut *transaction)
                     .await?;
                 }
-                content::insert_manifests(&mut transaction, source_id, &event.event_id, declared)
-                    .await?;
+                manifests::insert(&mut transaction, source_id, &event.event_id, declared).await?;
                 position
             }
         };

@@ -15,7 +15,8 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 use crate::Error;
 use crate::evidence::MAX_CAPTURED_CONTENT_BYTES;
-use crate::evidence::content::{EventManifests, digest_matches};
+use crate::evidence::content::digest_matches;
+use crate::evidence::content::manifests::EventManifests;
 use crate::journal::Receipt;
 use crate::journal::ingest::append_observations;
 use crate::journal::sources::valid_source_id;
