@@ -1,9 +1,8 @@
 //! Owner-facing plan and immutable evidence references for a paired experiment.
 
-use memscope_protocol::{
-    BehaviorGoal, CheckInputDataRef, CheckInputRef, CheckOutcome, CheckRef, EventRef,
-    JournalPosition, VerificationOutcome,
-};
+use memscope_protocol::check::{CheckInputDataRef, CheckInputRef, CheckOutcome, CheckRef};
+use memscope_protocol::evidence::{EventRef, JournalPosition};
+use memscope_protocol::experiment::{BehaviorGoal, VerificationOutcome};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;

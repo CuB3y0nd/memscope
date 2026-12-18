@@ -2,7 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use memscope_protocol::{CheckResult, EventRef};
+use memscope_protocol::check::CheckResult;
+use memscope_protocol::evidence::EventRef;
 use sqlx::PgConnection;
 
 use super::{ArmVerification, BehaviorGoal, ExperimentError, ExperimentPlan, JournalAdmission};

@@ -1,13 +1,14 @@
 //! Scoped reads and historical pages of Journal events.
 
-use memscope_protocol::Observation;
+use memscope_protocol::observation::Observation;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
 use super::content::content_summaries;
 use super::cursors::{Cursor, CursorScope, PageRequest};
+use crate::evidence::ContentSummary;
 use crate::journal::sources::authorize;
-use crate::{ContentSummary, Error, Journal};
+use crate::{Error, Journal};
 
 const MAX_OPERATION_WRITES: u8 = 20;
 const MAX_DELETION_HISTORY: u8 = 20;

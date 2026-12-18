@@ -1,6 +1,6 @@
 //! Resolve a deployment's SDK token to existing source grants.
 
-use memscope_protocol::{SdkBackend, SdkConnection, SdkExecution, SdkSource};
+use memscope_protocol::sdk::{SdkBackend, SdkConnection, SdkExecution, SdkSource};
 use serde::Deserialize;
 
 use super::sources::{CaptureSource, authorize};

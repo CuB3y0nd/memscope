@@ -4,7 +4,7 @@ mod queue;
 #[cfg(test)]
 mod tests;
 
-use memscope_protocol::FindingMemoryUse;
+use memscope_protocol::finding::FindingMemoryUse;
 use sqlx::types::Json;
 
 use super::parse_revision;

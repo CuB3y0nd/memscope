@@ -3,7 +3,8 @@
 //! Issuance and dispatch are distinct. Losing a reply leaves the application
 //! unresolved, never eligible for another blind attempt.
 
-use memscope_protocol::{DemoRepairApproval, EventRef};
+use memscope_protocol::evidence::EventRef;
+use memscope_protocol::experiment::DemoRepairApproval;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction, types::Json};
 use uuid::Uuid;

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::NativeRevisionScope;
+use crate::observation::NativeRevisionScope;
 
 /// Capture permissions for optional execution content.
 #[derive(Clone, Copy, Default, Deserialize, Serialize)]

@@ -2,13 +2,15 @@
 
 use std::time::Duration;
 
-use memscope_protocol::{CheckPreset, CheckRef, EventRef, Observation};
+use memscope_protocol::check::{CheckPreset, CheckRef};
+use memscope_protocol::evidence::EventRef;
+use memscope_protocol::observation::Observation;
 use sqlx::types::Json;
 
-use super::access::CheckActor;
-use super::administration::{Binding, CheckError, subject};
-use super::evaluation::{Selection, register};
+use super::{Selection, register};
 use crate::Journal;
+use crate::checks::access::CheckActor;
+use crate::checks::administration::{Binding, CheckError, subject};
 
 /// Limit the work that holds a binding lock and a pool connection.
 const BATCH_SIZE: u16 = 8;

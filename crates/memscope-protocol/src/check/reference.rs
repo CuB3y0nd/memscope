@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::CheckRef;
-use crate::EventRef;
+use crate::evidence::EventRef;
 
 /// Approved independent data that may be bound to more than one subject.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

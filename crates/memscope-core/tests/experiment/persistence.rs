@@ -1,14 +1,14 @@
 //! Verify immutable approval across two independently initialized PostgreSQL Journals.
 
-use memscope_core::CheckAdministration;
+use memscope_core::checks::CheckAdministration;
 use memscope_core::experiments::{
     ArmPlan, BehaviorGoal, CheckPlan, ExperimentAdministration, ExperimentError, ExperimentPlan,
     VerificationOutcome,
 };
-use memscope_protocol::{
-    ApproveRegisteredCheck, CheckMode, CheckPreset, CheckQuestion, InvestigationSettings,
-    InvestigationTrigger, ReferenceSource,
+use memscope_protocol::check::{
+    ApproveRegisteredCheck, CheckMode, CheckPreset, CheckQuestion, ReferenceSource,
 };
+use memscope_protocol::investigation::{InvestigationSettings, InvestigationTrigger};
 use serde_json::json;
 use sqlx::{AssertSqlSafe, ConnectOptions, PgPool};
 use uuid::Uuid;

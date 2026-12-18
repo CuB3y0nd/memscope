@@ -10,7 +10,8 @@ use super::{
     AttemptCompletion, CaptureEndGap, CaptureReportIssue, DrainOutcome, ProducerEnding, reconcile,
 };
 use crate::experiments::JournalAdmission;
-use memscope_protocol::{JournalPosition, ProducerSequence};
+use memscope_protocol::coverage::ProducerSequence;
+use memscope_protocol::evidence::JournalPosition;
 
 const BACKEND: &str = "backend";
 const EXECUTION: &str = "execution";

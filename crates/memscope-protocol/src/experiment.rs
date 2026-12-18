@@ -3,7 +3,9 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{CheckExplanation, CheckOutcome, CheckRef, JournalPosition, TaskOutcome};
+use crate::check::{CheckExplanation, CheckOutcome, CheckRef};
+use crate::evidence::JournalPosition;
+use crate::observation::TaskOutcome;
 
 /// Which behavior the owner approves this paired experiment to verify.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

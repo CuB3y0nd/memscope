@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::{ContentField, EventRef, JournalPosition, MemoryRef};
+use crate::evidence::{ContentField, EventRef, JournalPosition, MemoryRef};
 
 /// Inspect a recorded reference using the caller's authorized Journal scope.
 #[derive(Debug, Deserialize, JsonSchema)]

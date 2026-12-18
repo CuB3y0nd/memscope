@@ -1,14 +1,16 @@
 //! Registered questions, source capabilities and independent input policy.
 
-use memscope_protocol::{
+use memscope_protocol::check::{
     ApproveRegisteredCheck, CheckMode, CheckPreset, CheckQuestion, CheckTemplate,
+};
+use memscope_protocol::investigation::{
     InvestigationEvidenceKind, InvestigationSettings, InvestigationTrigger,
 };
 use sqlx::{PgConnection, types::Json};
 
 use super::administration::{Binding, CheckError, valid_text};
-use super::evaluation::fingerprint;
-use crate::{BackendObservation, BackendProfile};
+use super::submission::fingerprint;
+use crate::journal::{BackendObservation, BackendProfile};
 
 /// Version of the evidence qualification and independent review contract.
 pub(super) const METHOD_VERSION: u16 = 1;

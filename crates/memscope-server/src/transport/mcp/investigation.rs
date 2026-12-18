@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use memscope_core::analyst::Investigation;
-use memscope_protocol::ReadInvestigationEvidence;
+use memscope_protocol::investigation::ReadInvestigationEvidence;
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
 use rmcp::model::CallToolResult;
 use rmcp::transport::async_rw::AsyncRwTransport;

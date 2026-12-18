@@ -6,14 +6,20 @@ use axum::http::HeaderMap;
 use axum::middleware;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use memscope_core::{ContentChunk, Error, EventPage, Journal, JournalEvent};
-use memscope_core::{MemoryUsePage, ObservedHead, ObservedVersion, RunEvidence};
-use memscope_protocol::{CaptureCoverage, CaptureCoverageQuery, CheckResult};
-use memscope_protocol::{ContentField, JournalPosition, MemorySearch, MemorySearchResults};
-use memscope_protocol::{
-    EventRef, FindingInbox, FindingMemoryUse, FindingRef, InvestigationPreview,
+use memscope_core::evidence::{ContentChunk, EventPage, JournalEvent};
+use memscope_core::evidence::{MemoryUsePage, RunEvidence};
+use memscope_core::memory::{ObservedHead, ObservedVersion};
+use memscope_core::{Error, Journal};
+use memscope_protocol::check::CheckResult;
+use memscope_protocol::coverage::{CaptureCoverage, CaptureCoverageQuery};
+use memscope_protocol::evidence::EventRef;
+use memscope_protocol::evidence::{
+    ContentField, JournalPosition, MemorySearch, MemorySearchResults,
 };
-use memscope_protocol::{FindingDetail, FindingEvidence, FindingExperiments};
+use memscope_protocol::experiment::FindingExperiments;
+use memscope_protocol::finding::{FindingDetail, FindingEvidence};
+use memscope_protocol::finding::{FindingInbox, FindingMemoryUse, FindingRef};
+use memscope_protocol::investigation::InvestigationPreview;
 use serde::Deserialize;
 
 use super::session::{self, BrowserAccess};

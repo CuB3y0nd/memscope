@@ -2,9 +2,10 @@
 
 mod memory_use;
 
-use memscope_protocol::{
-    CheckOutcome, CheckResult, EventRef, Finding, FindingDetail, FindingEvidence,
-    FindingExplanation, FindingInbox, FindingInboxEntry,
+use memscope_protocol::check::{CheckOutcome, CheckResult};
+use memscope_protocol::evidence::EventRef;
+use memscope_protocol::finding::{
+    Finding, FindingDetail, FindingEvidence, FindingExplanation, FindingInbox, FindingInboxEntry,
 };
 use sqlx::types::Json;
 use sqlx::{FromRow, PgConnection, QueryBuilder};

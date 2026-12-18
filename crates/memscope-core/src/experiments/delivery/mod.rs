@@ -6,11 +6,12 @@ mod tests;
 
 use std::collections::BTreeMap;
 
-use memscope_protocol::{JournalPosition, ProducerSequence};
+use memscope_protocol::coverage::ProducerSequence;
+use memscope_protocol::evidence::JournalPosition;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::CaptureReconciliation;
+use crate::journal::CaptureReconciliation;
 use crate::journal::decimal_count;
 
 pub(super) use reconciliation::reconcile;

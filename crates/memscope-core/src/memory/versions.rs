@@ -1,6 +1,7 @@
 //! Authorized queries about observed versions and current memory state.
 
-use memscope_protocol::{EventRef, NativeRecordTimes};
+use memscope_protocol::evidence::EventRef;
+use memscope_protocol::observation::NativeRecordTimes;
 use serde::Serialize;
 use sqlx::FromRow;
 

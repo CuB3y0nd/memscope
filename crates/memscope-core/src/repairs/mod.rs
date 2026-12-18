@@ -6,7 +6,7 @@ mod recheck;
 pub use application::{ApplicationReceipt, RepairPermit, claim, record};
 pub use recheck::{PrepareRecheck, RecheckRequest, prepare_recheck, recheck};
 
-use memscope_protocol::DemoRepairApproval;
+use memscope_protocol::experiment::DemoRepairApproval;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, postgres::PgPoolOptions, types::Json};
 use uuid::Uuid;

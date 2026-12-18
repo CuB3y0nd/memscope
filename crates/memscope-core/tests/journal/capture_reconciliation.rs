@@ -1,8 +1,12 @@
 //! Verify finite producer reports against a disposable PostgreSQL Journal.
 
-use memscope_core::{CaptureCompletion, CaptureReconciliation, CaptureSource, CaptureSources};
+use memscope_core::journal::{
+    CaptureCompletion, CaptureReconciliation, CaptureSource, CaptureSources,
+};
 use memscope_core::{Error, Journal};
-use memscope_protocol::{CaptureGapReason, EventBatch, JournalPosition, ProducerSequence};
+use memscope_protocol::coverage::{CaptureGapReason, ProducerSequence};
+use memscope_protocol::evidence::JournalPosition;
+use memscope_protocol::observation::EventBatch;
 use serde_json::{Value, json};
 use sqlx::{ConnectOptions, PgPool};
 
@@ -21,7 +25,7 @@ async fn open(pool: &PgPool) -> Journal {
         pool.connect_options().to_url_lossy().as_str(),
         CaptureSources {
             sdk: None,
-            execution_capture: memscope_protocol::ExecutionCapture {
+            execution_capture: memscope_protocol::sdk::ExecutionCapture {
                 input: true,
                 output: true,
                 request: true,

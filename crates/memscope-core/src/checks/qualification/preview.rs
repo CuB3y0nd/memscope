@@ -1,8 +1,8 @@
 //! Show the actual authorized evidence without storing work or sending text for review.
 
-use memscope_protocol::{
-    CheckEvidenceSlot, CheckPreview, EventRef, ObservationEvent, SemanticRequest, TaskOutcome,
-};
+use memscope_protocol::check::{CheckEvidenceSlot, CheckPreview, SemanticRequest};
+use memscope_protocol::evidence::EventRef;
+use memscope_protocol::observation::{ObservationEvent, TaskOutcome};
 
 use super::{Assessment, CheckError, Evidence, QualifiedCheck, source_fidelity};
 use crate::checks::administration::position;

@@ -2,8 +2,9 @@
 
 mod validation;
 
-use memscope_protocol::SnapshotBasis;
-use memscope_protocol::{CaptureGap, EventBatch, Observation, ObservationEvent};
+use memscope_protocol::coverage::CaptureGap;
+use memscope_protocol::evidence::SnapshotBasis;
+use memscope_protocol::observation::{EventBatch, Observation, ObservationEvent};
 use serde::Serialize;
 use sqlx::postgres::PgPool;
 use sqlx::{PgConnection, types::Json};

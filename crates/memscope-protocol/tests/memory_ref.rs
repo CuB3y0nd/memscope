@@ -1,6 +1,6 @@
 //! Checks the JSON identity contract for resolved memory references.
 
-use memscope_protocol::{Generation, MemoryRef};
+use memscope_protocol::evidence::{Generation, MemoryRef};
 use serde_json::json;
 
 #[test]

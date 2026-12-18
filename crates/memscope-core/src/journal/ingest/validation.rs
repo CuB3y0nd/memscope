@@ -1,8 +1,10 @@
 //! Identity, payload and size checks for live observation ingest.
 
-use memscope_protocol::Observation;
-use memscope_protocol::{CapturedText, MutationKind, ObservationEvent, OperationStatus};
-use memscope_protocol::{OperationInputs, OperationName};
+use memscope_protocol::observation::Observation;
+use memscope_protocol::observation::{
+    CapturedText, MutationKind, ObservationEvent, OperationStatus,
+};
+use memscope_protocol::observation::{OperationInputs, OperationName};
 
 use crate::evidence::business_time::valid_declaration;
 use crate::evidence::{MAX_CAPTURED_CONTENT_BYTES, valid_event_id};

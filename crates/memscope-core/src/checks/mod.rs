@@ -2,26 +2,21 @@
 
 mod access;
 mod administration;
-mod continuous;
-mod evaluation;
-mod explanation;
-pub(crate) mod finding_explanation;
-mod import;
-mod planned;
 mod profile;
 mod qualification;
 mod reference;
-mod registered;
+mod registration;
 mod review;
-mod workflow;
+mod submission;
 
+pub(crate) use administration::visible_check;
 pub use administration::{CheckAdministration, CheckError};
-pub(crate) use explanation::visible_check;
-pub(crate) use planned::correlated_start;
 pub(crate) use reference::approved as approved_reference;
+pub(crate) use reference::planned::correlated_start;
+pub(crate) use review::publication as finding_explanation;
 pub use review::{PendingCheck, VerifiedCheck, VerifiedDecision};
 
-use memscope_protocol::CheckResult;
+use memscope_protocol::check::CheckResult;
 use sqlx::types::Json;
 
 use crate::{Error, Journal};

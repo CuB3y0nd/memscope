@@ -3,10 +3,11 @@
 use std::fs;
 use std::path::Path;
 
-use memscope_core::SdkRegistration;
-use memscope_core::{AuthenticationAuthority, BackendProfile};
-use memscope_core::{CaptureSource, CaptureSources};
-use memscope_protocol::{ExecutionCapture, NativeRevisionScope};
+use memscope_core::journal::SdkRegistration;
+use memscope_core::journal::{AuthenticationAuthority, BackendProfile};
+use memscope_core::journal::{CaptureSource, CaptureSources};
+use memscope_protocol::observation::NativeRevisionScope;
+use memscope_protocol::sdk::ExecutionCapture;
 use serde::Deserialize;
 
 /// Capture registration kept by the Journal deployment.

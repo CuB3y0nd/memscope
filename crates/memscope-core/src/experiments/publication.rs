@@ -1,10 +1,11 @@
 //! Seal comparison summaries for one public Finding without granting arm access.
 
-use memscope_protocol::{
-    BehaviorGoal, CheckInputDataRef, CheckOutcome, CheckResult, ComparedObservation,
-    DemoRepairApproval, ExperimentArm, ExperimentCheck, ExperimentRef, ExperimentReport,
-    FindingExperiments, Observation, ObservationEvent, RecoveryEvidence, VerificationOutcome,
+use memscope_protocol::check::{CheckInputDataRef, CheckOutcome, CheckResult};
+use memscope_protocol::experiment::{
+    BehaviorGoal, ComparedObservation, DemoRepairApproval, ExperimentArm, ExperimentCheck,
+    ExperimentRef, ExperimentReport, FindingExperiments, RecoveryEvidence, VerificationOutcome,
 };
+use memscope_protocol::observation::{Observation, ObservationEvent};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sqlx::{PgConnection, Postgres, Transaction, postgres::PgPoolOptions, types::Json};

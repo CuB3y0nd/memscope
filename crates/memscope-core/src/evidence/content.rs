@@ -2,9 +2,12 @@
 
 use std::collections::HashMap;
 
-use memscope_protocol::{CapturedText, Observation, ObservationEvent, OperationStatus};
-use memscope_protocol::{ContentField, ContentManifest, ContentPart, ContentRecord};
-use memscope_protocol::{EventRef, OperationInputs, OperationName};
+use memscope_protocol::evidence::EventRef;
+use memscope_protocol::evidence::{ContentField, ContentManifest, ContentPart, ContentRecord};
+use memscope_protocol::observation::{
+    CapturedText, Observation, ObservationEvent, OperationStatus,
+};
+use memscope_protocol::observation::{OperationInputs, OperationName};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::types::Json;

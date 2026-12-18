@@ -1,18 +1,19 @@
 //! Approve user-defined check settings over supported evidence profiles.
 
-use memscope_protocol::{
+use memscope_protocol::check::{
     ApproveRegisteredCheck, BindingSource, CheckMode, CheckPreset, CheckPreview, CheckRef,
-    CheckTemplate, EventRef,
+    CheckTemplate,
 };
+use memscope_protocol::evidence::EventRef;
 use sqlx::{PgPool, types::Json};
 use uuid::Uuid;
 
-use super::access::CheckActor;
-use super::administration::{CheckAdministration, CheckError, committed, cursor, revoke};
-use super::evaluation::{fingerprint, lock_submission};
-use super::profile::Profile;
-use super::qualification::{QualifiedCheck, SubjectEvidence};
+use super::Profile;
+use super::{CheckAdministration, CheckError, committed, cursor, revoke};
 use crate::Journal;
+use crate::checks::access::CheckActor;
+use crate::checks::qualification::{QualifiedCheck, SubjectEvidence};
+use crate::checks::submission::{fingerprint, lock_submission};
 
 impl Journal {
     /// List supported starting points for authoring a registered check.

@@ -1,7 +1,7 @@
 //! Compose a single independently reviewable claim from the exact supplying request.
 
 use crate::evidence::extraction::{InputRole, WriteEvidence};
-use memscope_protocol::{CheckQuestion, SemanticRequest, SemanticText};
+use memscope_protocol::check::{CheckQuestion, SemanticRequest, SemanticText};
 
 /// Preserve original section names for review and preview without changing slot identity.
 pub(super) fn label(role: InputRole) -> &'static str {

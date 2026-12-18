@@ -1,12 +1,13 @@
 //! Verify the actual task entry for a reference frozen by its qualified launcher.
 
-use memscope_protocol::{CheckInputDataRef, CheckRef, EventRef};
+use memscope_protocol::check::{CheckInputDataRef, CheckRef};
+use memscope_protocol::evidence::EventRef;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgConnection, types::Json};
 
-use super::access::CheckActor;
-use super::administration::{CheckError, valid_text};
+use crate::checks::access::CheckActor;
+use crate::checks::administration::{CheckError, valid_text};
 
 /// Use the bounded inline task input that the preview can verify in full.
 const MAX_TASK_INPUT_BYTES: usize = 4096;
@@ -90,7 +91,7 @@ pub(crate) async fn correlated_start(
 }
 
 /// Fingerprint the prepared session and complete input without selecting application fields.
-pub(super) fn input_digest(
+pub(in crate::checks) fn input_digest(
     session_id: &str,
     input: &Map<String, Value>,
 ) -> Result<[u8; 32], CheckError> {
@@ -109,7 +110,7 @@ pub(super) fn input_digest(
 /// Plans without a qualified entry stay unavailable. The approval is local to
 /// one frozen attempt. A second task cannot claim it even if a caller repeats
 /// the input. The caller holds the binding lock through the resulting write.
-pub(super) async fn matching_start(
+pub(in crate::checks) async fn matching_start(
     tx: &mut PgConnection,
     actor: &CheckActor,
     check: &CheckRef,
@@ -165,7 +166,7 @@ pub(super) async fn matching_start(
 mod tests {
     //! Exercise task correlation at the PostgreSQL boundary with controlled event ordering.
 
-    use memscope_protocol::EventRef;
+    use memscope_protocol::evidence::EventRef;
     use serde_json::{Value, json};
     use sqlx::{PgConnection, PgPool};
     use uuid::Uuid;

@@ -1,6 +1,6 @@
 //! Bounded literal searches over retained memory versions.
 
-use memscope_protocol::{MemorySearchHit, MemorySearchResults};
+use memscope_protocol::evidence::{MemorySearchHit, MemorySearchResults};
 
 use crate::{Error, Journal};
 

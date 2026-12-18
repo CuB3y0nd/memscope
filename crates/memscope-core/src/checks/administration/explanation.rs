@@ -1,10 +1,10 @@
 //! Read approved questions without opening their independent reference data.
 
-use memscope_protocol::{CheckExplanation, CheckRef};
+use memscope_protocol::check::{CheckExplanation, CheckRef};
 use sqlx::PgConnection;
 
+use super::Binding;
 use super::CheckError;
-use super::administration::Binding;
 use crate::Journal;
 
 /// Resolve the exact public approval, including a retained historical revision.

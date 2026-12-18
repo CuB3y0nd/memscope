@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::{Offset, TimeZone, TimeZoneDatabase};
-use memscope_protocol::{BusinessTime, CapturedText};
+use memscope_protocol::observation::{BusinessTime, CapturedText};
 use serde_json::value::RawValue;
 
 /// Use the locked time zone data instead of differences in host databases.

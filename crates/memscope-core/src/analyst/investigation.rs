@@ -1,8 +1,11 @@
 //! Prepare local Analyst evidence and follow verified relations at one fixed cut.
 
-use memscope_protocol::{
-    CheckResult, EventRef, FindingRef, InvestigationEvidence, InvestigationEvidenceKind,
-    InvestigationPreview, InvestigationSettings, JournalPosition, ReadInvestigationEvidence,
+use memscope_protocol::check::CheckResult;
+use memscope_protocol::evidence::{EventRef, JournalPosition};
+use memscope_protocol::finding::FindingRef;
+use memscope_protocol::investigation::{
+    InvestigationEvidence, InvestigationEvidenceKind, InvestigationPreview, InvestigationSettings,
+    ReadInvestigationEvidence,
 };
 use sqlx::{FromRow, types::Json};
 

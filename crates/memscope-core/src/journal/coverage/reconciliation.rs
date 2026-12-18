@@ -1,6 +1,7 @@
 //! Compare a caller's finite producer claim with committed delivery evidence.
 
-use memscope_protocol::{JournalPosition, ProducerSequence};
+use memscope_protocol::coverage::ProducerSequence;
+use memscope_protocol::evidence::JournalPosition;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 

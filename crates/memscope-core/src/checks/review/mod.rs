@@ -1,18 +1,22 @@
 //! Authorize an independent review and verify its decision against the original evidence.
 
-use memscope_protocol::{
-    ApprovedReference, CheckOutcome, CheckRef, CheckResult, EventRef, FindingExplanation,
-    Observation, SemanticRequest,
+pub(crate) mod publication;
+
+use memscope_protocol::check::{
+    ApprovedReference, CheckOutcome, CheckRef, CheckResult, SemanticRequest,
 };
+use memscope_protocol::evidence::EventRef;
+use memscope_protocol::finding::FindingExplanation;
+use memscope_protocol::observation::Observation;
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgConnection, types::Json};
 
 use super::access::CheckActor;
 use super::administration::{Binding, CheckAdministration, CheckError, binding, position, subject};
-use super::evaluation::{Selection, check_input, result};
 use super::profile::METHOD_VERSION;
 use super::qualification::QualifiedCheck;
-use super::{finding_explanation, reference};
+use super::reference;
+use super::registration::{Selection, check_input, result};
 
 /// Owner-only semantic workload for the frozen attempted check.
 #[derive(Serialize)]
@@ -24,9 +28,9 @@ pub struct PendingCheck {
     /// Authorized observation selected for this check.
     pub subject: EventRef,
     /// Committed evidence boundary fixed by Core.
-    pub through: memscope_protocol::JournalPosition,
+    pub through: memscope_protocol::evidence::JournalPosition,
     /// Exact independent reference data behind the selected input.
-    pub data: Option<memscope_protocol::CheckInputDataRef>,
+    pub data: Option<memscope_protocol::check::CheckInputDataRef>,
     /// Digest binding the complete predicate list to the approved selection.
     pub request_sha256: String,
     /// Exact ordered predicates with original data slots.
@@ -169,7 +173,7 @@ impl CheckAdministration {
                 || result.outcome != CheckOutcome::Violated
                 || !check
                     .write()
-                    .is_some_and(|input| finding_explanation::matches(explanation, input)))
+                    .is_some_and(|input| publication::matches(explanation, input)))
         {
             return Err(CheckError::InvalidJudgment);
         }

@@ -19,11 +19,12 @@ pub(super) fn import(manifest: &Path, artifact_dir: &Path) -> Result<(), Box<dyn
     if bytes.len() > MAX_MANIFEST_BYTES {
         return Err("snapshot manifest exceeds 64 KiB".into());
     }
-    let receipt = tokio::runtime::Runtime::new()?.block_on(memscope_core::import_snapshot(
-        &env::var("DATABASE_URL")?,
-        serde_json::from_slice(&bytes)?,
-        artifact_dir,
-    ))?;
+    let receipt =
+        tokio::runtime::Runtime::new()?.block_on(memscope_core::memory::import_snapshot(
+            &env::var("DATABASE_URL")?,
+            serde_json::from_slice(&bytes)?,
+            artifact_dir,
+        ))?;
     println!("{}", serde_json::to_string(&receipt)?);
     Ok(())
 }

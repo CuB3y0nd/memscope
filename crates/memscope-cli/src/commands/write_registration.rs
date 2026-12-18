@@ -4,7 +4,7 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
 
-use memscope_protocol::NativeRevisionScope;
+use memscope_protocol::observation::NativeRevisionScope;
 
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;

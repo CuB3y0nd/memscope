@@ -1,16 +1,16 @@
 //! Read-only preparation and atomic registration of authorized checks.
 
-use memscope_protocol::{
+use memscope_protocol::check::{
     CheckApproval, CheckPreparation, CheckRegistration, PrepareCheck, ReferenceInput, RunCheck,
 };
 use sqlx::{FromRow, PgPool};
 
-use super::access::CheckActor;
-use super::administration::{Binding, CheckAdministration, CheckError};
-use super::administration::{binding, committed, subject};
-use super::qualification::{QualifiedCheck, SubjectEvidence};
-use super::{evaluation, planned, reference};
 use crate::Journal;
+use crate::checks::access::CheckActor;
+use crate::checks::administration::{Binding, CheckAdministration, CheckError};
+use crate::checks::administration::{binding, committed, subject};
+use crate::checks::qualification::{QualifiedCheck, SubjectEvidence};
+use crate::checks::{reference, submission};
 
 /// Active revision and its fixed metadata from a single scoped read.
 #[derive(FromRow)]
@@ -43,7 +43,7 @@ impl Journal {
                 approval.binding.verify_definition()?;
                 Ok(summary(
                     &approval.binding,
-                    memscope_protocol::CheckRef {
+                    memscope_protocol::check::CheckRef {
                         id: approval.approval_id,
                         revision: approval.revision.to_string(),
                     },
@@ -133,7 +133,7 @@ async fn prepare(
     } else {
         Vec::new()
     };
-    let registration = evaluation::latest(&mut tx, &request.check, &request.subject).await?;
+    let registration = super::latest(&mut tx, &request.check, &request.subject).await?;
     tx.commit().await?;
     Ok(CheckPreparation {
         check: summary(&approved, request.check),
@@ -156,14 +156,14 @@ async fn run(
     actor: &CheckActor,
     request: RunCheck,
 ) -> Result<CheckRegistration, CheckError> {
-    let fingerprint = evaluation::fingerprint(&request)?;
+    let fingerprint = submission::fingerprint(&request)?;
     let mut tx = pool.begin().await?;
-    evaluation::lock_submission(&mut tx, actor, request.request_id).await?;
+    submission::lock_submission(&mut tx, actor, request.request_id).await?;
     let through = committed(&mut tx).await?;
     let approved = binding(&mut tx, actor, &request.check, true).await?;
     let observation = subject(&mut tx, &approved, &request.subject, through).await?;
     if let Some(existing) =
-        evaluation::submission(&mut tx, actor, request.request_id, &fingerprint).await?
+        super::submission(&mut tx, actor, request.request_id, &fingerprint).await?
     {
         return Ok(existing);
     }
@@ -189,7 +189,7 @@ async fn run(
                 None,
             ),
             ReferenceInput::Reuse { data } => {
-                let start = planned::matching_start(
+                let start = reference::planned::matching_start(
                     &mut tx,
                     actor,
                     &request.check,
@@ -223,13 +223,13 @@ async fn run(
             (Some(value.input), Some(value.reference))
         })
     };
-    let selection = evaluation::Selection {
+    let selection = super::Selection {
         check: request.check,
         subject: request.subject,
         through,
         input,
     };
-    let registration = evaluation::register(
+    let registration = super::register(
         &mut tx,
         actor,
         &selection,
@@ -238,7 +238,7 @@ async fn run(
         data.as_ref(),
     )
     .await?;
-    evaluation::record_submission(
+    super::record_submission(
         &mut tx,
         actor,
         request.request_id,
@@ -251,7 +251,7 @@ async fn run(
 }
 
 /// Show the approval with its actual subject kind and independent input obligation.
-fn summary(binding: &Binding, check: memscope_protocol::CheckRef) -> CheckApproval {
+fn summary(binding: &Binding, check: memscope_protocol::check::CheckRef) -> CheckApproval {
     CheckApproval {
         check,
         name: binding.check_name.clone(),

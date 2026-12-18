@@ -5,17 +5,14 @@
 //! All transports delegate interpretation and persistence to this crate.
 
 pub mod analyst;
+pub mod checks;
+pub mod evidence;
 pub mod experiments;
+pub mod journal;
+pub mod memory;
 pub mod operations;
 pub mod repairs;
 
-mod checks;
-mod evidence;
 mod findings;
-mod journal;
-mod memory;
 
-pub use checks::{CheckAdministration, CheckError, PendingCheck, VerifiedCheck, VerifiedDecision};
-pub use evidence::*;
-pub use journal::*;
-pub use memory::*;
+pub use journal::{Error, Journal};

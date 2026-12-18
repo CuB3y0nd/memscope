@@ -2,18 +2,25 @@
 
 use std::time::Duration;
 
-use memscope_protocol::{
+use memscope_protocol::check::{
     ApproveRegisteredCheck, CheckMode, CheckOutcome, CheckPreset, CheckQuestion, CheckResult,
-    EventBatch, EventRef, ExecutionCapture, FindingRef, InvestigationEvidenceKind,
-    InvestigationSettings, InvestigationTrigger, ReadInvestigationEvidence,
 };
+use memscope_protocol::evidence::EventRef;
+use memscope_protocol::finding::FindingRef;
+use memscope_protocol::investigation::{
+    InvestigationEvidenceKind, InvestigationSettings, InvestigationTrigger,
+    ReadInvestigationEvidence,
+};
+use memscope_protocol::observation::EventBatch;
+use memscope_protocol::sdk::ExecutionCapture;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::postgres::PgListener;
 use sqlx::{ConnectOptions, PgPool};
 use uuid::Uuid;
 
-use crate::{CaptureSource, CaptureSources, Journal};
+use crate::Journal;
+use crate::journal::{CaptureSource, CaptureSources};
 
 const BACKEND: &str = "contract-source";
 const WRITE: &str = "finding-use-backend-ingest-token";
@@ -23,13 +30,13 @@ const BODY: &str = "A notebook is in locker A";
 
 /// Open distinct source grants with the actual benchmark backend profile.
 async fn open_journal(pool: &PgPool) -> Journal {
-    let mut profile: crate::BackendProfile = serde_json::from_str(include_str!(
+    let mut profile: crate::journal::BackendProfile = serde_json::from_str(include_str!(
         "../../../../../examples/benchmark-agent/memory-profile.json"
     ))
     .unwrap();
     profile
         .observations
-        .push(crate::BackendObservation::RecallRevision);
+        .push(crate::journal::BackendObservation::RecallRevision);
     let sources = CaptureSources {
         sdk: None,
         execution_capture: ExecutionCapture {
@@ -120,7 +127,7 @@ fn model_request(fragment: &str) -> Value {
 /// at a completed review so they can control when the Finding becomes visible.
 async fn publish_review(pool: &PgPool, journal: &Journal, write: &Value, private: bool) {
     let check = if private {
-        crate::CheckAdministration::connect(pool.connect_options().to_url_lossy().as_str())
+        crate::checks::CheckAdministration::connect(pool.connect_options().to_url_lossy().as_str())
             .await
             .unwrap()
             .approve_registered_check(check(true))
@@ -154,7 +161,7 @@ async fn publish_review(pool: &PgPool, journal: &Journal, write: &Value, private
     .await
     .unwrap();
     let result = CheckResult {
-        method: memscope_protocol::CheckMethod::IndependentReview,
+        method: memscope_protocol::check::CheckMethod::IndependentReview,
         method_version: 1,
         check_id: id.clone(),
         check,

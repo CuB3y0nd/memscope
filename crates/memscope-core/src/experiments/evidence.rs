@@ -2,7 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use memscope_protocol::{CheckResult, EventRef, JournalPosition, ReferenceProvenance};
+use memscope_protocol::check::{CheckResult, ReferenceProvenance};
+use memscope_protocol::evidence::{EventRef, JournalPosition};
 use serde_json::{Map, Value};
 use sqlx::{PgConnection, types::Json};
 use uuid::Uuid;

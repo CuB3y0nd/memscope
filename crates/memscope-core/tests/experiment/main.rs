@@ -6,7 +6,8 @@ use memscope_core::experiments::{
     ArmVerification, BehaviorGoal, CaptureEnd, CaptureEndGap, CheckEvidence, RegressionEvidence,
     VerificationOutcome, verdict,
 };
-use memscope_protocol::{CheckInputRef, CheckOutcome, EventRef, JournalPosition};
+use memscope_protocol::check::{CheckInputRef, CheckOutcome};
+use memscope_protocol::evidence::{EventRef, JournalPosition};
 use serde_json::json;
 
 fn evidence(outcome: CheckOutcome) -> CheckEvidence {

@@ -3,7 +3,8 @@
 use std::fs;
 use std::path::Path;
 
-use memscope_protocol::{ContentField, ContentRecord, EventBatch};
+use memscope_protocol::evidence::{ContentField, ContentRecord};
+use memscope_protocol::observation::EventBatch;
 use serde_json::{Value, json};
 
 #[test]

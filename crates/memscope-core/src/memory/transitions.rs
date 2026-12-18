@@ -1,7 +1,7 @@
 //! Validation of native evidence for direct version transitions.
 
 use crate::evidence::{MAX_CAPTURED_CONTENT_BYTES, valid_event_id};
-use memscope_protocol::NativeWrite;
+use memscope_protocol::observation::NativeWrite;
 
 /// Validate a native position and any exact predecessor claim.
 pub(crate) fn valid_write(

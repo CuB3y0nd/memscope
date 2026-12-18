@@ -1,6 +1,6 @@
 //! Match a fresh post-commit replay to the obligations sealed at publication.
 
-use memscope_protocol::{DemoRecheck, DemoRepairApproval};
+use memscope_protocol::experiment::{DemoRecheck, DemoRepairApproval};
 use serde::Deserialize;
 use sqlx::types::Json;
 use uuid::Uuid;

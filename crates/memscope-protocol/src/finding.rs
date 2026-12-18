@@ -3,7 +3,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{CheckRef, EventRef, JournalPosition};
+use crate::check::CheckRef;
+use crate::evidence::{EventRef, JournalPosition};
 
 /// Exact request to read a public Finding under the caller's current grant.
 #[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]

@@ -1,11 +1,17 @@
 //! Register a selected subject and freeze its exact evidence and durable receipt.
 
-use memscope_protocol::{
+mod continuous;
+mod import;
+mod selected;
+
+use super::submission::fingerprint;
+use memscope_protocol::check::{
     ApprovedReference, CheckInputRef, CheckMode, CheckRef, CheckRegistration, CheckResult,
-    CheckStatus, EventRef, Observation, SemanticRequest,
+    CheckStatus, SemanticRequest,
 };
+use memscope_protocol::evidence::EventRef;
+use memscope_protocol::observation::Observation;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use sqlx::types::Json;
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
@@ -105,24 +111,6 @@ pub(super) fn check_input(id: Option<String>, revision: Option<i64>) -> Option<C
         id,
         revision: revision.to_string(),
     })
-}
-
-/// Fingerprint the normalized request and its exact serialized field values.
-pub(super) fn fingerprint(value: &impl Serialize) -> Result<[u8; 32], CheckError> {
-    Ok(Sha256::digest(serde_json::to_vec(value)?).into())
-}
-
-/// Serialize retries even when the same request ID names two different checks.
-pub(super) async fn lock_submission(
-    tx: &mut PgConnection,
-    actor: &CheckActor,
-    request_id: Uuid,
-) -> Result<(), CheckError> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-        .bind(format!("{}:{request_id}", actor.principal))
-        .execute(tx)
-        .await?;
-    Ok(())
 }
 
 /// Recover the original submission after checking current authority.

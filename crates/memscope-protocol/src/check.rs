@@ -3,13 +3,18 @@
 mod reference;
 mod semantic;
 
-pub use reference::*;
+pub use reference::{
+    ApprovedReference, BoundReference, CheckInputDataRef, CheckInputRef, ImportReference,
+    ImportSource, ImportedReference, LoaderSource, PlannedTaskInput, ReferenceCutoff,
+    ReferenceInput, ReferencePlacement, ReferenceProvenance, ReferenceSource,
+};
 pub use semantic::{SemanticRequest, SemanticText};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{EventRef, InvestigationEvidenceKind, InvestigationSettings, JournalPosition};
+use crate::evidence::{EventRef, JournalPosition};
+use crate::investigation::{InvestigationEvidenceKind, InvestigationSettings};
 
 /// Approved binding with its immutable revision.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

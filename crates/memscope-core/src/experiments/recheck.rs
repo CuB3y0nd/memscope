@@ -5,7 +5,9 @@
 
 use std::collections::BTreeSet;
 
-use memscope_protocol::{CheckOutcome, DemoRecheck, EventRef};
+use memscope_protocol::check::CheckOutcome;
+use memscope_protocol::evidence::EventRef;
+use memscope_protocol::experiment::DemoRecheck;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};

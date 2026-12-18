@@ -1,9 +1,12 @@
 //! Independent reference ownership and immutable subject binding revisions.
 
-use memscope_protocol::{
-    ApprovedReference, BoundReference, CheckInputDataRef, CheckInputRef, CheckRef, EventRef,
+pub(super) mod planned;
+
+use memscope_protocol::check::{
+    ApprovedReference, BoundReference, CheckInputDataRef, CheckInputRef, CheckRef,
     ReferenceProvenance, ReferenceSource,
 };
+use memscope_protocol::evidence::EventRef;
 use serde::Serialize;
 use sqlx::types::Json;
 use sqlx::{FromRow, PgConnection};

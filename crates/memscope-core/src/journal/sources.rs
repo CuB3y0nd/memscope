@@ -1,14 +1,16 @@
 //! Registration and ingest grants for the local Target's observation sources.
 
-use memscope_protocol::{
-    ExecutionCapture, NativeRevisionScope, Observation, ObservationEvent, TaskAuthentication,
+use memscope_protocol::observation::{
+    NativeRevisionScope, Observation, ObservationEvent, TaskAuthentication,
 };
+use memscope_protocol::sdk::ExecutionCapture;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use subtle::ConstantTimeEq;
 
 use super::sdk::SdkRegistration;
-use crate::{BackendObservation, BackendProfile, Error};
+use crate::Error;
+use crate::journal::{BackendObservation, BackendProfile};
 
 /// A source identity and the credential issued to its producer.
 #[derive(Deserialize)]
@@ -83,9 +85,13 @@ impl SourceKind {
     pub(crate) fn allows(self, observation: &ObservationEvent) -> bool {
         match observation {
             ObservationEvent::Operation { name, .. } => match name {
-                memscope_protocol::OperationName::Extract
-                | memscope_protocol::OperationName::Memory => matches!(self, Self::Backend),
-                memscope_protocol::OperationName::Tool => matches!(self, Self::Execution),
+                memscope_protocol::observation::OperationName::Extract
+                | memscope_protocol::observation::OperationName::Memory => {
+                    matches!(self, Self::Backend)
+                }
+                memscope_protocol::observation::OperationName::Tool => {
+                    matches!(self, Self::Execution)
+                }
             },
             ObservationEvent::Mutation { .. } | ObservationEvent::Retrieval { .. } => {
                 matches!(self, Self::Backend)

@@ -1,7 +1,9 @@
 //! Resolve independently selected memory evidence for one actual model invocation.
 
-use memscope_protocol::{
-    CapturedText, CheckInputRef, EventRef, MappingCoverage, Observation, ObservationEvent,
+use memscope_protocol::check::CheckInputRef;
+use memscope_protocol::evidence::EventRef;
+use memscope_protocol::observation::{
+    CapturedText, MappingCoverage, Observation, ObservationEvent,
 };
 use sqlx::PgConnection;
 

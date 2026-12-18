@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AuthenticationAuthority, Error, Journal};
+use crate::journal::AuthenticationAuthority;
+use crate::{Error, Journal};
 
 /// Evidence boundaries an adapter has qualified for its declared configuration.
 #[derive(Clone, Copy, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]

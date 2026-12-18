@@ -5,8 +5,8 @@ use std::error::Error;
 use std::path::PathBuf;
 
 use clap::Subcommand;
-use memscope_core::CheckAdministration;
-use memscope_protocol::{CheckRef, ReferenceSource};
+use memscope_core::checks::CheckAdministration;
+use memscope_protocol::check::{CheckRef, ReferenceSource};
 use serde::Deserialize;
 
 use super::input::read_json;

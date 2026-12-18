@@ -6,16 +6,19 @@ use std::io::{self, Read};
 use std::net::IpAddr;
 use std::path::Path;
 
-use memscope_protocol::{Observation, ObservationEvent};
-use memscope_protocol::{SnapshotArtifact, SnapshotBasis, SnapshotManifest, SnapshotReadback};
+use memscope_protocol::evidence::{
+    SnapshotArtifact, SnapshotBasis, SnapshotManifest, SnapshotReadback,
+};
+use memscope_protocol::observation::{Observation, ObservationEvent};
 use sha2::{Digest, Sha256};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
+use crate::Error;
 use crate::evidence::MAX_CAPTURED_CONTENT_BYTES;
 use crate::evidence::content::{EventManifests, digest_matches};
+use crate::journal::Receipt;
 use crate::journal::ingest::append_observations;
 use crate::journal::sources::valid_source_id;
-use crate::{Error, Receipt};
 
 /// Bound atomic inventory admission and the number of historical rows per check.
 const MAX_INVENTORY_RECORDS: usize = 256;

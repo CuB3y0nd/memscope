@@ -5,10 +5,12 @@ mod reconciliation;
 pub use reconciliation::{CaptureCompletion, CaptureReconciliation};
 pub(crate) use reconciliation::{decimal_count, reconcile_stream};
 
-use memscope_protocol::{CaptureCoverage, CaptureCoverageQuery, CaptureCoverageStatus};
-use memscope_protocol::{CaptureGap, CaptureGapReason, RecordedCaptureGap};
-use memscope_protocol::{JournalPosition, Observation, RecordedRunGap};
-use memscope_protocol::{RunCaptureCoverage, RunSourceCoverage};
+use memscope_protocol::coverage::RecordedRunGap;
+use memscope_protocol::coverage::{CaptureCoverage, CaptureCoverageQuery, CaptureCoverageStatus};
+use memscope_protocol::coverage::{CaptureGap, CaptureGapReason, RecordedCaptureGap};
+use memscope_protocol::coverage::{RunCaptureCoverage, RunSourceCoverage};
+use memscope_protocol::evidence::JournalPosition;
+use memscope_protocol::observation::Observation;
 use sqlx::{PgConnection, types::Json};
 
 use crate::evidence::valid_event_id;

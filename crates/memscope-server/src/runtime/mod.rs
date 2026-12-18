@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 
 use memscope_core::Journal;
-use memscope_protocol::FindingRef;
+use memscope_protocol::finding::FindingRef;
 
 use crate::transport;
 

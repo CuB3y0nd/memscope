@@ -3,14 +3,14 @@
 //! The consumer must account for absent reports, collection loss and
 //! incomplete attachments even when the native task itself succeeded.
 
-use memscope_protocol::JournalPosition;
+use memscope_protocol::evidence::JournalPosition;
 use sqlx::PgConnection;
 
 use super::{
     AttemptCompletion, CaptureEnd, CaptureEndGap, CaptureReportIssue, DrainOutcome, SourceEnding,
 };
-use crate::CaptureCompletion;
 use crate::experiments::{ExperimentError, JournalAdmission};
+use crate::journal::CaptureCompletion;
 use crate::journal::{reconcile_stream, valid_stream_id};
 
 /// Qualify both registered sources within the actual arm and fixed Journal cut.

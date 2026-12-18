@@ -5,8 +5,9 @@ use axum::http::{HeaderMap, header};
 use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::{Json, Router};
-use memscope_core::{Journal, Receipt};
-use memscope_protocol::EventBatch;
+use memscope_core::Journal;
+use memscope_core::journal::Receipt;
+use memscope_protocol::observation::EventBatch;
 
 use super::session::Updates;
 use super::{ApiError, bearer};

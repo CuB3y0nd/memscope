@@ -4,7 +4,8 @@
 //! attempt has one stable ID, including failures. A final observation can
 //! complete an earlier partial report but cannot rewrite its measured work.
 
-use memscope_protocol::{ExperimentRef, FindingRef};
+use memscope_protocol::experiment::ExperimentRef;
+use memscope_protocol::finding::FindingRef;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, postgres::PgPoolOptions, types::Json};
 use uuid::Uuid;

@@ -1,6 +1,6 @@
 //! Projection of task observations within a previously authorized Journal read.
 
-use memscope_protocol::{Observation, ObservationEvent, OperationInputs};
+use memscope_protocol::observation::{Observation, ObservationEvent, OperationInputs};
 use serde::Deserialize;
 use sqlx::{PgConnection, Row};
 

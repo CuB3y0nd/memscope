@@ -1,7 +1,9 @@
 //! Verify the offline Analyst connection without sending a model Turn.
 
 use memscope_core::analyst::{AnalystRuntime, AppServer, AppServerError};
-use memscope_protocol::{CheckOutcome, CheckResult, FindingDetail, FindingRef, JournalPosition};
+use memscope_protocol::check::{CheckOutcome, CheckResult};
+use memscope_protocol::evidence::JournalPosition;
+use memscope_protocol::finding::{FindingDetail, FindingRef};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, error::Error, io, path::PathBuf};

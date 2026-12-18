@@ -1,6 +1,6 @@
 //! Select only the observations explicitly approved for a public repair review.
 
-use memscope_protocol::{ComparedAnswers, RecoveryEvidence};
+use memscope_protocol::experiment::{ComparedAnswers, RecoveryEvidence};
 use serde_json::Value;
 use sqlx::PgConnection;
 

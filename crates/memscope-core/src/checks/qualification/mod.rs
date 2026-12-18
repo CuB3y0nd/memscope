@@ -9,18 +9,19 @@ mod tests;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use memscope_protocol::{
+use memscope_protocol::check::{
     ApprovedReference, CheckInputRef, CheckMethod, CheckOutcome, CheckPreset, CheckQuestion,
-    EventRef, MutationKind, Observation, ObservationEvent, SemanticRequest, SemanticText,
-    TaskOutcome,
+    SemanticRequest, SemanticText,
 };
+use memscope_protocol::evidence::EventRef;
+use memscope_protocol::observation::{MutationKind, Observation, ObservationEvent, TaskOutcome};
 use serde::Serialize;
 use sqlx::PgConnection;
 
 use super::administration::{CheckError, valid_text};
-use super::evaluation::fingerprint;
 use super::profile::Profile;
 use super::review::VerifiedDecision;
+use super::submission::fingerprint;
 use crate::evidence::content::task_output;
 use crate::evidence::extraction::{self, WriteEvidence};
 

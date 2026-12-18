@@ -99,11 +99,11 @@ pub struct Operations {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct ReviewItem {
     /// Exact public check revision.
-    pub check: crate::CheckRef,
+    pub check: crate::check::CheckRef,
     /// Immutable occurrence, including the authorized source.
-    pub subject: crate::EventRef,
+    pub subject: crate::evidence::EventRef,
     /// Historical scope of the attempt.
-    pub through: crate::JournalPosition,
+    pub through: crate::evidence::JournalPosition,
     /// Whole seconds since the latest attempt was registered.
     pub age_seconds: String,
     /// Opens the historical gap for an inconclusive decision.

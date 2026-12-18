@@ -5,11 +5,11 @@
 
 mod mem0;
 
-use memscope_protocol::EventRef;
+use memscope_protocol::evidence::EventRef;
 use serde::Serialize;
 use sqlx::{FromRow, PgConnection, types::Json};
 
-use crate::{BackendObservation, BackendProfile};
+use crate::journal::{BackendObservation, BackendProfile};
 
 impl BackendProfile {
     /// Both native boundaries and a qualified request reader are required.

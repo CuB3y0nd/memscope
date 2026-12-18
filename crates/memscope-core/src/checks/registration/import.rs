@@ -1,18 +1,18 @@
 //! Freeze independent reference data and associate it with a planned or real subject.
 
-use memscope_protocol::{
+use memscope_protocol::check::{
     ApprovedReference, CheckInputDataRef, CheckInputRef, ImportReference, ImportSource,
     ImportedReference, LoaderSource, ReferencePlacement, ReferenceProvenance,
 };
 use sqlx::PgPool;
 use sqlx::types::Json;
 
-use super::access::CheckActor;
-use super::administration::{
+use crate::Journal;
+use crate::checks::access::CheckActor;
+use crate::checks::administration::{
     CheckAdministration, CheckError, binding, committed, cursor, subject, valid_text,
 };
-use super::{evaluation, reference};
-use crate::Journal;
+use crate::checks::{reference, submission};
 
 impl Journal {
     /// Approve independent reference material as the local Workbench operator.
@@ -51,9 +51,9 @@ async fn commit(
     if matches!(request.source, ImportSource::Loader(_)) && !actor.owner {
         return Err(CheckError::Forbidden);
     }
-    let fingerprint = evaluation::fingerprint(&request)?;
+    let fingerprint = submission::fingerprint(&request)?;
     let mut tx = pool.begin().await?;
-    evaluation::lock_submission(&mut tx, actor, request.request_id).await?;
+    submission::lock_submission(&mut tx, actor, request.request_id).await?;
     let through = if matches!(
         request.placement,
         ReferencePlacement::Planned {
@@ -177,7 +177,7 @@ async fn commit(
     if let ReferencePlacement::Planned { slot, task_input } = &request.placement {
         let digest = task_input
             .as_ref()
-            .map(|task| super::planned::input_digest(&task.session_id, &task.input))
+            .map(|task| reference::planned::input_digest(&task.session_id, &task.input))
             .transpose()?;
         sqlx::query(
             "UPDATE check_input_data SET planned_slot = $2, task_input_digest = $3,
@@ -219,14 +219,14 @@ async fn commit(
             )
             .await?,
         );
-        if evaluation::latest(&mut tx, &request.check, &subject)
+        if super::latest(&mut tx, &request.check, &subject)
             .await?
             .is_some()
         {
-            evaluation::register(
+            super::register(
                 &mut tx,
                 actor,
-                &evaluation::Selection {
+                &super::Selection {
                     check: request.check,
                     subject,
                     through,

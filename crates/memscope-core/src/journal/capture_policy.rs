@@ -1,7 +1,9 @@
 //! Admit only the execution fields approved by the deployment.
 
-use memscope_protocol::{ContentField, ContentRecord, EventBatch, ExecutionCapture};
-use memscope_protocol::{ObservationEvent, OperationInputs};
+use memscope_protocol::evidence::{ContentField, ContentRecord};
+use memscope_protocol::observation::EventBatch;
+use memscope_protocol::observation::{ObservationEvent, OperationInputs};
+use memscope_protocol::sdk::ExecutionCapture;
 
 /// Enforce the approved execution fields on both inline and chunked evidence.
 pub(super) fn allows_execution(capture: ExecutionCapture, batch: &EventBatch) -> bool {

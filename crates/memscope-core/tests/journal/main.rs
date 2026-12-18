@@ -4,8 +4,9 @@ mod capture_reconciliation;
 mod continuous;
 mod rebuild;
 
-use memscope_core::{CaptureSource, CaptureSources, Journal};
-use memscope_protocol::EventBatch;
+use memscope_core::Journal;
+use memscope_core::journal::{CaptureSource, CaptureSources};
+use memscope_protocol::observation::EventBatch;
 use serde_json::{Value, json};
 
 const INGEST: &str = "rebuild-test-ingest-credential";
@@ -17,7 +18,7 @@ const EXECUTION_SOURCE: &str = "execution-source";
 fn sources(backend: &str, execution: &str) -> CaptureSources {
     CaptureSources {
         sdk: None,
-        execution_capture: memscope_protocol::ExecutionCapture {
+        execution_capture: memscope_protocol::sdk::ExecutionCapture {
             input: true,
             output: true,
             request: true,

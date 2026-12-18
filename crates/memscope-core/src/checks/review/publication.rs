@@ -1,12 +1,13 @@
 //! Validate explicitly published explanations against the original direct evidence.
 
-use memscope_protocol::{
-    ConversationHighlight, EventRef, Finding, FindingEvidence, FindingExcerpt, FindingExplanation,
+use memscope_protocol::evidence::EventRef;
+use memscope_protocol::finding::{
+    ConversationHighlight, Finding, FindingEvidence, FindingExcerpt, FindingExplanation,
 };
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 
-use super::administration::valid_text;
+use crate::checks::administration::valid_text;
 use crate::evidence::extraction::{self, WriteEvidence};
 
 /// Bound excerpts so initial Finding reads remain small.
@@ -166,7 +167,7 @@ pub(crate) async fn readable(
 #[cfg(test)]
 mod tests {
     use crate::evidence::extraction::{InputRole, InputSlot};
-    use memscope_protocol::SourceExcerpt;
+    use memscope_protocol::finding::SourceExcerpt;
 
     use super::*;
 

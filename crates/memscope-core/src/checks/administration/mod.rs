@@ -1,9 +1,14 @@
 //! Approve immutable checks and expose owner access to the shared check workflow.
 
+mod explanation;
+mod settings;
+
+pub(crate) use explanation::visible_check;
+
 use super::profile::Profile;
-use memscope_protocol::{
-    CheckMode, CheckQuestion, CheckRef, EventRef, JournalPosition, Observation,
-};
+use memscope_protocol::check::{CheckMode, CheckQuestion, CheckRef};
+use memscope_protocol::evidence::{EventRef, JournalPosition};
+use memscope_protocol::observation::Observation;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::types::Json;
 use sqlx::{FromRow, PgConnection, PgPool};
@@ -127,7 +132,8 @@ pub(super) struct Binding {
     /// Condition for independent judgment.
     pub(super) registered_question: Json<CheckQuestion>,
     /// Separately approved disclosure and timing for the Analyst.
-    pub(super) investigation_settings: Json<memscope_protocol::InvestigationSettings>,
+    pub(super) investigation_settings:
+        Json<memscope_protocol::investigation::InvestigationSettings>,
     /// Operator-visible check name.
     pub(super) check_name: String,
     /// Source registered to this binding.

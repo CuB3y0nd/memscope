@@ -5,11 +5,13 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use memscope_core::{CheckError, Journal};
-use memscope_protocol::{
-    CheckApproval, CheckExplanation, CheckPreparation, CheckRef, CheckRegistration, FindingRef,
+use memscope_core::Journal;
+use memscope_core::checks::CheckError;
+use memscope_protocol::check::{
+    CheckApproval, CheckExplanation, CheckPreparation, CheckRef, CheckRegistration,
     ImportReference, ImportedReference, PrepareCheck, RunCheck,
 };
+use memscope_protocol::finding::FindingRef;
 
 use super::ApiError;
 use super::session::BrowserAccess;
@@ -63,7 +65,7 @@ async fn set_budget(
 async fn templates(
     State(api): State<Checks>,
     headers: HeaderMap,
-) -> Result<Json<Vec<memscope_protocol::CheckTemplate>>, HttpCheckError> {
+) -> Result<Json<Vec<memscope_protocol::check::CheckTemplate>>, HttpCheckError> {
     let token = workbench_token(&api.access, &headers, false)?;
     Ok(Json(api.journal.check_templates(token)?))
 }
@@ -72,7 +74,7 @@ async fn templates(
 async fn sources(
     State(api): State<Checks>,
     headers: HeaderMap,
-) -> Result<Json<Vec<memscope_protocol::BindingSource>>, HttpCheckError> {
+) -> Result<Json<Vec<memscope_protocol::check::BindingSource>>, HttpCheckError> {
     let token = workbench_token(&api.access, &headers, false)?;
     Ok(Json(api.journal.check_sources(token).await?))
 }
@@ -81,8 +83,8 @@ async fn sources(
 async fn preview(
     State(api): State<Checks>,
     headers: HeaderMap,
-    Json(request): Json<memscope_protocol::PreviewCheck>,
-) -> Result<Json<memscope_protocol::CheckPreview>, HttpCheckError> {
+    Json(request): Json<memscope_protocol::check::PreviewCheck>,
+) -> Result<Json<memscope_protocol::check::CheckPreview>, HttpCheckError> {
     let token = workbench_token(&api.access, &headers, true)?;
     let result = api
         .journal
@@ -95,7 +97,7 @@ async fn preview(
 async fn approve(
     State(api): State<Checks>,
     headers: HeaderMap,
-    Json(request): Json<memscope_protocol::ApproveRegisteredCheck>,
+    Json(request): Json<memscope_protocol::check::ApproveRegisteredCheck>,
 ) -> Result<(StatusCode, Json<CheckRef>), HttpCheckError> {
     let token = workbench_token(&api.access, &headers, true)?;
     let approval = api.journal.approve_registered_check(token, request).await?;

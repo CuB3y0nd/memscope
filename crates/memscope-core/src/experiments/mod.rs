@@ -11,7 +11,7 @@ mod types;
 pub use delivery::{
     AttemptCompletion, CaptureEnd, CaptureEndGap, CaptureReportIssue, ProducerEnding, SourceEnding,
 };
-pub use memscope_protocol::{BehaviorGoal, VerificationOutcome};
+pub use memscope_protocol::experiment::{BehaviorGoal, VerificationOutcome};
 pub(crate) use publication::current_finding;
 pub use types::{
     Arm, ArmPlan, ArmVerification, BindArm, CheckEvidence, CheckPlan, ExperimentAdmission,
@@ -19,7 +19,7 @@ pub use types::{
     RegressionPlan, verdict,
 };
 
-use memscope_protocol::JournalPosition;
+use memscope_protocol::evidence::JournalPosition;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::types::Json;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -46,7 +46,7 @@ pub enum ExperimentError {
     Evidence(#[from] serde_json::Error),
     /// Core could not resolve the authorized independent reference.
     #[error("experiment reference evidence is unavailable")]
-    Reference(#[from] crate::CheckError),
+    Reference(#[from] crate::checks::CheckError),
     /// Capture coverage could not be reconciled in the authorized Journal.
     #[error("experiment capture reconciliation failed")]
     Capture(#[from] crate::Error),

@@ -145,7 +145,7 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                     capture_config,
                 },
         } => tokio::runtime::Runtime::new()?.block_on(memscope_server::serve_analyst_evidence(
-            memscope_protocol::FindingRef {
+            memscope_protocol::finding::FindingRef {
                 id: finding,
                 revision,
             },

@@ -2,9 +2,11 @@
 
 mod observations;
 
-use memscope_protocol::{BusinessTime, CapturedText, JournalPosition};
-use memscope_protocol::{MappingCoverage, OperationStatus};
-use memscope_protocol::{RunCaptureCoverage, TaskAuthentication, TaskOutcome, TaskOutput};
+use memscope_protocol::coverage::RunCaptureCoverage;
+use memscope_protocol::evidence::JournalPosition;
+use memscope_protocol::observation::{BusinessTime, CapturedText};
+use memscope_protocol::observation::{MappingCoverage, OperationStatus};
+use memscope_protocol::observation::{TaskAuthentication, TaskOutcome, TaskOutput};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Row};
 

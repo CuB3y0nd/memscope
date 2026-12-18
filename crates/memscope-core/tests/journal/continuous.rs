@@ -3,7 +3,8 @@
 use std::time::{Duration, Instant};
 
 use memscope_core::Journal;
-use memscope_protocol::{ApproveRegisteredCheck, EventBatch};
+use memscope_protocol::check::ApproveRegisteredCheck;
+use memscope_protocol::observation::EventBatch;
 use serde_json::{Value, json};
 use sqlx::{ConnectOptions, PgPool};
 use tokio::time;

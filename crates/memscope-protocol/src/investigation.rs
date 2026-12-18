@@ -3,7 +3,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{EventRef, FindingRef, JournalPosition};
+use crate::evidence::{EventRef, JournalPosition};
+use crate::finding::FindingRef;
 
 /// A verified relationship an investigation can follow from its Finding.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]

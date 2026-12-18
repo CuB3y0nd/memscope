@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::evidence::extraction::{InputRole, InputSlot};
-use crate::{BackendObservation, BackendProfile};
-use memscope_protocol::{CheckInputDataRef, ReferenceProvenance};
+use crate::journal::{BackendObservation, BackendProfile};
+use memscope_protocol::check::{CheckInputDataRef, ReferenceProvenance};
 
 /// A complete independent collection with fixed provenance.
 fn reference(texts: &[&str]) -> ApprovedReference {
