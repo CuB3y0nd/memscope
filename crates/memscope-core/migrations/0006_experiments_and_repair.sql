@@ -46,7 +46,7 @@ CREATE TABLE repair_candidates (
 
 -- A local owner identifies a dedicated, stopped instance restored from a
 -- qualified baseline. Registration is immutable and does not dispatch work.
-CREATE TABLE demo_repair_targets (
+CREATE TABLE repair_targets (
     target_id uuid PRIMARY KEY,
     label text NOT NULL,
     baseline_sha256 text NOT NULL,
@@ -54,27 +54,27 @@ CREATE TABLE demo_repair_targets (
     registered_by text NOT NULL DEFAULT current_user
 );
 
-CREATE TABLE demo_repair_approvals (
+CREATE TABLE repair_approvals (
     comparison_revision bigint PRIMARY KEY REFERENCES repair_candidates (comparison_revision) ON DELETE CASCADE,
-    target_id uuid NOT NULL REFERENCES demo_repair_targets,
+    target_id uuid NOT NULL REFERENCES repair_targets,
     expires_at_seconds bigint NOT NULL,
     approved_by text NOT NULL DEFAULT current_user
 );
 
-CREATE TRIGGER notify_demo_repair_approval
-AFTER INSERT OR DELETE ON demo_repair_approvals FOR EACH ROW
+CREATE TRIGGER notify_repair_approval
+AFTER INSERT OR DELETE ON repair_approvals FOR EACH ROW
 EXECUTE FUNCTION notify_finding_change();
 
 -- The unique target and approval make dispatch single-use even under concurrent
 -- executors. An absent receipt never restores permission to write.
-CREATE TABLE demo_applications (
+CREATE TABLE repair_applications (
     application_id uuid PRIMARY KEY,
-    comparison_revision bigint NOT NULL UNIQUE REFERENCES demo_repair_approvals,
-    target_id uuid NOT NULL UNIQUE REFERENCES demo_repair_targets,
+    comparison_revision bigint NOT NULL UNIQUE REFERENCES repair_approvals,
+    target_id uuid NOT NULL UNIQUE REFERENCES repair_targets,
     issued_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     issued_to text NOT NULL DEFAULT current_user,
     receipt jsonb,
-    demo_journal uuid NOT NULL UNIQUE,
+    target_journal uuid NOT NULL UNIQUE,
     reservation jsonb,
     verification jsonb,
     result jsonb,
@@ -83,15 +83,15 @@ CREATE TABLE demo_applications (
     CHECK (verification IS NULL OR reservation IS NOT NULL)
 );
 
-CREATE TRIGGER notify_demo_application
-AFTER INSERT OR UPDATE ON demo_applications FOR EACH ROW
+CREATE TRIGGER notify_repair_application
+AFTER INSERT OR UPDATE ON repair_applications FOR EACH ROW
 EXECUTE FUNCTION notify_finding_change();
 
 -- Project the same bounded status after a local approval and on Workbench reads.
-CREATE FUNCTION demo_repair_approval(comparison bigint, current_finding boolean)
+CREATE FUNCTION repair_approval(comparison bigint, current_finding boolean)
 RETURNS jsonb LANGUAGE sql STABLE AS $$
     SELECT jsonb_build_object(
-        'demo', t.label,
+        'target_label', t.label,
         'expires_at', a.expires_at_seconds::text,
         'state', CASE
           WHEN app.result IS NOT NULL THEN
@@ -106,7 +106,7 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
         END,
         'recheck', app.result
     )
-    FROM demo_repair_approvals a JOIN demo_repair_targets t USING (target_id)
-    LEFT JOIN demo_applications app ON app.comparison_revision = a.comparison_revision
+    FROM repair_approvals a JOIN repair_targets t USING (target_id)
+    LEFT JOIN repair_applications app ON app.comparison_revision = a.comparison_revision
     WHERE a.comparison_revision = comparison
 $$;

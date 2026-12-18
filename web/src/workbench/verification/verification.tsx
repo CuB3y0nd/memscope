@@ -26,10 +26,10 @@ export function Verification({
       ),
     refetchInterval: (query) =>
       query.state.data?.experiments.some(
-        ({ demo_approval }) =>
-          demo_approval &&
+        ({ repair_approval }) =>
+          repair_approval &&
           ["approved", "applying", "committed", "rechecking"].includes(
-            demo_approval.state,
+            repair_approval.state,
           ),
       )
         ? 30_000
@@ -57,7 +57,7 @@ export function Verification({
       )}
       {result.isSuccess &&
         result.data.experiments.map((report, index) => {
-          const { reference, demo_approval, recovery } = report;
+          const { reference, repair_approval, recovery } = report;
           const key = reference.id + "/" + reference.revision;
           const comparison = recovery ? (
             <Recovery key={key} report={report} evidence={recovery} />
@@ -73,8 +73,8 @@ export function Verification({
             <details className="comparison-details w-full" key={key}>
               <summary>
                 Earlier comparison ·{" "}
-                {demo_approval
-                  ? approvalState[demo_approval.state]
+                {repair_approval
+                  ? approvalState[repair_approval.state]
                   : outcomes[report.outcome]}
                 {recovery && (
                   <span className="mt-1 block text-ink wrap-anywhere">

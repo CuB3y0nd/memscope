@@ -222,12 +222,14 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
     answers.getByRole("table", { name: "Independent checks" }).first(),
   ).toBeVisible();
 
-  const application = page.getByRole("region", { name: "Demo application" });
-  const approvedDemo = process.env["MEMSCOPE_TEST_APPROVED_DEMO"];
-  const verified = process.env["MEMSCOPE_TEST_VERIFIED_DEMO"];
+  const application = page.getByRole("region", { name: "Repair application" });
+  const approvedTarget = process.env["MEMSCOPE_TEST_APPROVED_TARGET"];
+  const verified = process.env["MEMSCOPE_TEST_VERIFIED_TARGET"];
   if (verified) {
     const matching = application.filter({ hasText: verified });
-    await expect(matching.first()).toContainText("Repair verified on the demo");
+    await expect(matching.first()).toContainText(
+      "Repair verified on the target",
+    );
     const checks = matching
       .first()
       .getByRole("region", { name: "Post-application checks" });
@@ -235,16 +237,14 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
     await expect(checks).toContainText(
       "Capture complete for the fresh checks.",
     );
-  } else if (approvedDemo) {
-    await expect(application.getByText(approvedDemo).first()).toBeVisible();
+  } else if (approvedTarget) {
+    await expect(application.getByText(approvedTarget).first()).toBeVisible();
     await expect(
-      application
-        .getByText("Approved for the demo, awaiting application")
-        .first(),
+      application.getByText("Approved, awaiting application").first(),
     ).toBeVisible();
   } else {
     await expect(
-      application.getByText("Waiting for separate demo approval.").first(),
+      application.getByText("Waiting for separate repair approval.").first(),
     ).toBeVisible();
   }
   await expect(application.getByRole("button")).toHaveCount(0);
@@ -339,7 +339,7 @@ test("keeps approval and fresh results with their own comparison when edits matc
     recovery,
   });
   const verified = {
-    demo: "Travel sandbox",
+    target_label: "Travel sandbox",
     expires_at: "1799000000",
     state: "verified",
     recheck: {
@@ -350,7 +350,7 @@ test("keeps approval and fresh results with their own comparison when edits matc
     },
   };
   const partial = {
-    demo: "Second sandbox",
+    target_label: "Second sandbox",
     expires_at: "1799000000",
     state: "partial",
   };
@@ -361,8 +361,8 @@ test("keeps approval and fresh results with their own comparison when edits matc
     route.fulfill({
       json: {
         experiments: [
-          { ...current, demo_approval: verified },
-          { ...earlier, demo_approval: partial },
+          { ...current, repair_approval: verified },
+          { ...earlier, repair_approval: partial },
           pending,
         ],
         truncated: false,
@@ -384,16 +384,16 @@ test("keeps approval and fresh results with their own comparison when edits matc
   );
   const checks = page.getByRole("region", { name: "Post-application checks" });
   await expect(checks.getByText("Passed", { exact: true })).toHaveCount(3);
-  await expect(reports).toContainText("Repair verified on the demo");
+  await expect(reports).toContainText("Repair verified on the target");
   const prior = page.getByText(/^Earlier comparison/);
   await expect(prior).toHaveCount(2);
   await prior.nth(0).click();
   await prior.nth(1).click();
   await expect(reports).toHaveCount(3);
   await expect(reports.nth(1)).toContainText("Second sandbox");
-  await expect(reports.nth(1)).toContainText("Keep the demo stopped");
+  await expect(reports.nth(1)).toContainText("Keep the target stopped");
   await expect(reports.nth(2)).toContainText(
-    "Waiting for separate demo approval",
+    "Waiting for separate repair approval",
   );
   await expect(checks).toHaveCount(1);
   await expect(reports.nth(1)).not.toContainText("Travel sandbox");

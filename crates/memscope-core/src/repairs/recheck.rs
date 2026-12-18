@@ -1,11 +1,11 @@
 //! Match a fresh post-commit replay to the obligations sealed at publication.
 
-use memscope_protocol::experiment::{DemoRecheck, DemoRepairApproval};
+use memscope_protocol::experiment::{RecheckResult, RepairApproval};
 use serde::Deserialize;
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use super::application::{Application, demo_read};
+use super::application::{Application, target_snapshot};
 use super::{ExperimentError, owner, read_approval};
 use crate::experiments::recheck::Reservation;
 use crate::experiments::{Arm, ArmPlan, ArmVerification, BindArm};
@@ -34,17 +34,19 @@ pub struct RecheckRequest {
 /// and a previously unused set of task identities.
 pub async fn prepare_recheck(
     origin: &str,
-    demo: &str,
+    recheck_url: &str,
     request: PrepareRecheck,
-) -> Result<DemoRepairApproval, ExperimentError> {
+) -> Result<RepairApproval, ExperimentError> {
     let pool = owner(origin).await?;
     let mut tx = pool.begin().await?;
     let app = Application::load(&mut tx, request.application_id).await?;
     if !app.committed() {
-        return Err(ExperimentError::Invalid("the demo has no verified commit"));
+        return Err(ExperimentError::Invalid(
+            "the target has no verified commit",
+        ));
     }
     let previous: Option<Json<Reservation>> =
-        sqlx::query_scalar("SELECT reservation FROM demo_applications WHERE application_id = $1")
+        sqlx::query_scalar("SELECT reservation FROM repair_applications WHERE application_id = $1")
             .bind(request.application_id)
             .fetch_one(&mut *tx)
             .await?;
@@ -53,15 +55,15 @@ pub async fn prepare_recheck(
             return Err(ExperimentError::Conflict);
         }
     } else {
-        let fresh = owner(demo).await?;
-        let mut snapshot = demo_read(&fresh).await?;
+        let fresh = owner(recheck_url).await?;
+        let mut snapshot = target_snapshot(&fresh).await?;
         let reservation = app
             .contract
             .0
-            .reserve(&mut snapshot, request.arm, app.demo_journal)
+            .reserve(&mut snapshot, request.arm, app.target_journal)
             .await?;
         snapshot.commit().await?;
-        sqlx::query("UPDATE demo_applications SET reservation = $2 WHERE application_id = $1")
+        sqlx::query("UPDATE repair_applications SET reservation = $2 WHERE application_id = $1")
             .bind(request.application_id)
             .bind(Json(reservation))
             .execute(&mut *tx)
@@ -80,15 +82,15 @@ pub async fn prepare_recheck(
 /// missing pre-dispatch reservation and conflicting second bindings.
 pub async fn recheck(
     origin: &str,
-    demo: &str,
+    recheck_url: &str,
     request: RecheckRequest,
-) -> Result<DemoRepairApproval, ExperimentError> {
+) -> Result<RepairApproval, ExperimentError> {
     let pool = owner(origin).await?;
     let mut tx = pool.begin().await?;
     let app = Application::load(&mut tx, request.application_id).await?;
     let (Json(reservation), previous): (Json<Reservation>, Option<Json<ArmVerification>>) =
         sqlx::query_as(
-            "SELECT reservation, verification FROM demo_applications
+            "SELECT reservation, verification FROM repair_applications
              WHERE application_id = $1 AND reservation IS NOT NULL",
         )
         .bind(request.application_id)
@@ -102,9 +104,9 @@ pub async fn recheck(
             return Err(ExperimentError::Conflict);
         }
     } else {
-        let fresh = owner(demo).await?;
-        let mut snapshot = demo_read(&fresh).await?;
-        let (verification, result): (_, DemoRecheck) = app
+        let fresh = owner(recheck_url).await?;
+        let mut snapshot = target_snapshot(&fresh).await?;
+        let (verification, result): (_, RecheckResult) = app
             .contract
             .verify(
                 &mut snapshot,
@@ -116,7 +118,7 @@ pub async fn recheck(
             .await?;
         snapshot.commit().await?;
         sqlx::query(
-            "UPDATE demo_applications SET verification = $2, result = $3 WHERE application_id = $1",
+            "UPDATE repair_applications SET verification = $2, result = $3 WHERE application_id = $1",
         )
         .bind(request.application_id)
         .bind(Json(verification))

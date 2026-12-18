@@ -1,10 +1,10 @@
-//! Issue a single native edit to the owner of a stopped demo.
+//! Issue a single native edit to the owner of a stopped target.
 //!
 //! Issuance and dispatch are distinct. Losing a reply leaves the application
 //! unresolved, never eligible for another blind attempt.
 
 use memscope_protocol::evidence::EventRef;
-use memscope_protocol::experiment::DemoRepairApproval;
+use memscope_protocol::experiment::RepairApproval;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction, types::Json};
 use uuid::Uuid;
@@ -26,7 +26,7 @@ pub struct RepairPermit {
     pub comparison_sha256: String,
     /// Frozen Target image for the recheck.
     pub image_sha256: String,
-    /// Native collection in the dedicated demo.
+    /// Native collection in the dedicated target.
     pub native_scope: String,
     /// The only native record eligible for replacement.
     pub native_id: String,
@@ -102,7 +102,7 @@ async fn lock_candidate(
         "SELECT f.finding_id, f.revision, c.recheck_contract
          FROM finding_experiments e JOIN finding_revisions f ON f.revision = e.finding_revision
          JOIN repair_candidates c ON c.comparison_revision = e.revision
-         JOIN demo_repair_approvals a USING (comparison_revision)
+         JOIN repair_approvals a USING (comparison_revision)
          WHERE e.experiment_id = $1 AND e.revision = $2 AND a.target_id = $3",
     )
     .bind(experiment)
@@ -115,8 +115,10 @@ async fn lock_candidate(
     Ok(contract)
 }
 
-/// Read one coherent snapshot of a separately provisioned demo Journal.
-pub(super) async fn demo_read(pool: &PgPool) -> Result<Transaction<'_, Postgres>, ExperimentError> {
+/// Read one coherent snapshot of a separately provisioned target Journal.
+pub(super) async fn target_snapshot(
+    pool: &PgPool,
+) -> Result<Transaction<'_, Postgres>, ExperimentError> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .execute(&mut *tx)
@@ -132,7 +134,7 @@ pub(super) async fn demo_read(pool: &PgPool) -> Result<Transaction<'_, Postgres>
 /// permissions. A lost permit has to be reconciled by the owner.
 pub async fn claim(
     origin: &str,
-    demo: &str,
+    recheck_url: &str,
     experiment: Uuid,
     revision: i64,
     target: Uuid,
@@ -140,8 +142,8 @@ pub async fn claim(
     let pool = owner(origin).await?;
     let mut tx = pool.begin().await?;
     let contract = lock_candidate(&mut tx, experiment, revision, target).await?;
-    let fresh = owner(demo).await?;
-    let mut snapshot = demo_read(&fresh).await?;
+    let fresh = owner(recheck_url).await?;
+    let mut snapshot = target_snapshot(&fresh).await?;
     let journal = contract.clean_journal(&mut snapshot).await?;
     snapshot.commit().await?;
     let permit: RepairPermit = sqlx::query_as(
@@ -149,14 +151,14 @@ pub async fn claim(
             SELECT a.*, c.native_scope, c.native_id, c.baseline_sha256, c.comparison_sha256,
                    c.image_sha256, e.report #>> '{recovery,original_memory}' AS original_memory,
                    e.report #>> '{recovery,replacement_memory}' AS replacement_memory
-              FROM demo_repair_approvals a JOIN repair_candidates c USING (comparison_revision)
+              FROM repair_approvals a JOIN repair_candidates c USING (comparison_revision)
               JOIN finding_experiments e ON e.revision = c.comparison_revision
-              JOIN demo_repair_targets t ON t.target_id = a.target_id AND t.native_scope = c.native_scope
+              JOIN repair_targets t ON t.target_id = a.target_id AND t.native_scope = c.native_scope
                 AND t.baseline_sha256 = c.baseline_sha256
              WHERE a.comparison_revision = $1 AND a.target_id = $2 AND e.withdrawn_at IS NULL
              FOR SHARE OF e, a, t
          ), issued AS (
-            INSERT INTO demo_applications (application_id, comparison_revision, target_id, demo_journal)
+            INSERT INTO repair_applications (application_id, comparison_revision, target_id, target_journal)
             SELECT $3, comparison_revision, target_id, $4 FROM approved
              WHERE expires_at_seconds > extract(epoch FROM clock_timestamp())
                AND original_memory <> replacement_memory
@@ -179,7 +181,7 @@ pub async fn claim(
 #[derive(sqlx::FromRow)]
 pub(super) struct Application {
     pub(super) comparison_revision: i64,
-    pub(super) demo_journal: Uuid,
+    pub(super) target_journal: Uuid,
     pub(super) native_id: String,
     pub(super) replacement: String,
     pub(super) contract: Json<RecheckContract>,
@@ -198,11 +200,11 @@ impl Application {
     /// Serialize receipt, reservation and verification for this application.
     pub(super) async fn load(tx: &mut PgConnection, id: Uuid) -> Result<Self, ExperimentError> {
         sqlx::query_as(
-            "SELECT d.comparison_revision, d.demo_journal, d.receipt,
+            "SELECT d.comparison_revision, d.target_journal, d.receipt,
                     (extract(epoch FROM d.issued_at) * 1000000)::bigint AS issued_at_micros,
                     c.native_id, c.recheck_contract AS contract,
                     e.report #>> '{recovery,replacement_memory}' AS replacement
-             FROM demo_applications d JOIN repair_candidates c USING (comparison_revision)
+             FROM repair_applications d JOIN repair_candidates c USING (comparison_revision)
              JOIN finding_experiments e ON e.revision = d.comparison_revision
              WHERE d.application_id = $1 FOR UPDATE OF d",
         )
@@ -220,9 +222,9 @@ impl Application {
 /// Rejects unrelated events, reused scopes, malformed digests and conflicting retries.
 pub async fn record(
     origin: &str,
-    demo: Option<&str>,
+    recheck_url: Option<&str>,
     receipt: ApplicationReceipt,
-) -> Result<DemoRepairApproval, ExperimentError> {
+) -> Result<RepairApproval, ExperimentError> {
     let pool = owner(origin).await?;
     let mut tx = pool.begin().await?;
     let app = Application::load(&mut tx, receipt.application_id).await?;
@@ -233,8 +235,9 @@ pub async fn record(
     } else {
         if let Some(event) = receipt.validate()? {
             let fresh =
-                owner(demo.ok_or(ExperimentError::Invalid("missing demo Journal"))?).await?;
-            let mut snapshot = demo_read(&fresh).await?;
+                owner(recheck_url.ok_or(ExperimentError::Invalid("missing target Journal"))?)
+                    .await?;
+            let mut snapshot = target_snapshot(&fresh).await?;
             let journal = app
                 .contract
                 .committed_journal(
@@ -245,12 +248,12 @@ pub async fn record(
                     &app.replacement,
                 )
                 .await?;
-            if journal != app.demo_journal {
+            if journal != app.target_journal {
                 return Err(ExperimentError::Invalid("the receipt Journal changed"));
             }
             snapshot.commit().await?;
         }
-        sqlx::query("UPDATE demo_applications SET receipt = $2 WHERE application_id = $1")
+        sqlx::query("UPDATE repair_applications SET receipt = $2 WHERE application_id = $1")
             .bind(receipt.application_id)
             .bind(Json(&receipt))
             .execute(&mut *tx)

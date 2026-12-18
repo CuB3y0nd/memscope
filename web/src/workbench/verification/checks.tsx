@@ -11,7 +11,7 @@ type CheckRow = {
   after: ExperimentCheck | undefined;
 };
 
-/** Human-readable independent outcomes in a comparison or a fresh demo recheck. */
+/** Human-readable independent outcomes in a comparison or a fresh recheck. */
 export const results = {
   satisfied: "Passed",
   violated: "Failed",

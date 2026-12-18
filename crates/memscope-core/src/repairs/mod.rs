@@ -1,4 +1,8 @@
-//! Owner-only registration and approval for a single quiescent demo repair.
+//! Authorize one verified change on a quiescent test instance.
+//!
+//! The MVP admits a dedicated, stopped restore from a verified baseline.
+//! This grant cannot turn an observed production deployment into a writable
+//! target. The native executor checks exclusion again before any mutation.
 
 mod application;
 mod recheck;
@@ -6,7 +10,7 @@ mod recheck;
 pub use application::{ApplicationReceipt, RepairPermit, claim, record};
 pub use recheck::{PrepareRecheck, RecheckRequest, prepare_recheck, recheck};
 
-use memscope_protocol::experiment::DemoRepairApproval;
+use memscope_protocol::experiment::RepairApproval;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, postgres::PgPoolOptions, types::Json};
 use uuid::Uuid;
@@ -21,14 +25,14 @@ async fn owner(database: &str) -> Result<sqlx::PgPool, ExperimentError> {
         .await?)
 }
 
-/// The owner attests that this dedicated demo is stopped and restored from
+/// The owner attests that this dedicated target is stopped and restored from
 /// the identified native baseline. An eventual executor must recheck that.
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize, sqlx::FromRow)]
 #[serde(deny_unknown_fields)]
-pub struct DemoRepairTarget {
-    /// Stable registration identity of the dedicated demo deployment.
+pub struct RepairTarget {
+    /// Stable registration identity of the dedicated repair target.
     pub target_id: Uuid,
-    /// Non-sensitive display name for reviewing this specific demo.
+    /// Non-sensitive display name for reviewing this specific target.
     pub label: String,
     /// Digest of the verified cold manifest used for the restore.
     pub baseline_sha256: String,
@@ -36,17 +40,17 @@ pub struct DemoRepairTarget {
     pub native_scope: String,
 }
 
-/// Register a stopped demo prepared from a verified, published baseline.
+/// Register a stopped target prepared from a verified, published baseline.
 /// An exact retry is safe. No credentials or native endpoints are stored.
 ///
 /// # Errors
 /// Rejects an invalid label, an unqualified baseline or conflicting identity.
-pub async fn register_demo(
+pub async fn register_target(
     origin: &str,
-    target: DemoRepairTarget,
-) -> Result<DemoRepairTarget, ExperimentError> {
+    target: RepairTarget,
+) -> Result<RepairTarget, ExperimentError> {
     if target.target_id.is_nil() || target.label.trim().is_empty() || target.label.len() > 128 {
-        return Err(ExperimentError::Invalid("invalid demo identity or label"));
+        return Err(ExperimentError::Invalid("invalid target identity or label"));
     }
     let pool = owner(origin).await?;
     let mut tx = pool.begin().await?;
@@ -65,11 +69,11 @@ pub async fn register_demo(
     .await?;
     if !qualified {
         return Err(ExperimentError::Invalid(
-            "the demo baseline and scope are not qualified",
+            "the target baseline and scope are not qualified",
         ));
     }
     sqlx::query(
-        "INSERT INTO demo_repair_targets (target_id, label, baseline_sha256, native_scope)
+        "INSERT INTO repair_targets (target_id, label, baseline_sha256, native_scope)
          VALUES ($1, $2, $3, $4) ON CONFLICT (target_id) DO NOTHING",
     )
     .bind(target.target_id)
@@ -78,9 +82,9 @@ pub async fn register_demo(
     .bind(&target.native_scope)
     .execute(&mut *tx)
     .await?;
-    let stored: DemoRepairTarget = sqlx::query_as(
+    let stored: RepairTarget = sqlx::query_as(
         "SELECT target_id, label, baseline_sha256, native_scope
-         FROM demo_repair_targets WHERE target_id = $1",
+         FROM repair_targets WHERE target_id = $1",
     )
     .bind(target.target_id)
     .fetch_one(&mut *tx)
@@ -92,20 +96,20 @@ pub async fn register_demo(
     Ok(stored)
 }
 
-/// Approve the exact published replacement for one registered demo and expiry.
+/// Approve the exact published replacement for one registered target and expiry.
 /// Locks the governing Finding and publication against concurrent withdrawal.
 /// This operation persists permission only and never calls the native backend.
 ///
 /// # Errors
-/// Rejects stale evidence, an unregistered or mismatched demo, an elapsed
+/// Rejects stale evidence, an unregistered or mismatched target, an elapsed
 /// expiry, and a different approval for this exact publication.
-pub async fn approve_demo(
+pub async fn approve(
     origin: &str,
     id: Uuid,
     revision: i64,
     target: Uuid,
     expires_at_seconds: i64,
-) -> Result<DemoRepairApproval, ExperimentError> {
+) -> Result<RepairApproval, ExperimentError> {
     let pool = owner(origin).await?;
     let mut tx = pool.begin().await?;
     let (finding, finding_revision): (String, i64) = sqlx::query_as(
@@ -122,7 +126,7 @@ pub async fn approve_demo(
     let target_label: Option<String> = sqlx::query_scalar(
         "SELECT t.label FROM repair_candidates c
          JOIN finding_experiments e ON e.revision = c.comparison_revision
-         JOIN demo_repair_targets t ON t.baseline_sha256 = c.baseline_sha256 AND t.native_scope = c.native_scope
+         JOIN repair_targets t ON t.baseline_sha256 = c.baseline_sha256 AND t.native_scope = c.native_scope
          WHERE e.revision = $1 AND t.target_id = $2 AND e.withdrawn_at IS NULL
          FOR SHARE OF e",
     )
@@ -132,14 +136,14 @@ pub async fn approve_demo(
     .await?;
     if target_label.is_none() {
         return Err(ExperimentError::Invalid(
-            "the verified change and registered demo do not match",
+            "the verified change and registered target do not match",
         ));
     }
     if expires_at_seconds > 253_402_300_799 {
         return Err(ExperimentError::Invalid("invalid approval expiry"));
     }
     sqlx::query(
-        "INSERT INTO demo_repair_approvals (comparison_revision, target_id, expires_at_seconds)
+        "INSERT INTO repair_approvals (comparison_revision, target_id, expires_at_seconds)
          SELECT $1, $2, $3::bigint WHERE $3::bigint > extract(epoch FROM clock_timestamp())
          ON CONFLICT (comparison_revision) DO NOTHING",
     )
@@ -149,7 +153,7 @@ pub async fn approve_demo(
     .execute(&mut *tx)
     .await?;
     let (saved_target, saved_expiry): (Uuid, i64) = sqlx::query_as(
-        "SELECT target_id, expires_at_seconds FROM demo_repair_approvals
+        "SELECT target_id, expires_at_seconds FROM repair_approvals
          WHERE comparison_revision = $1",
     )
     .bind(revision)
@@ -168,9 +172,9 @@ pub async fn approve_demo(
 async fn read_approval(
     tx: &mut PgConnection,
     revision: i64,
-) -> Result<DemoRepairApproval, ExperimentError> {
+) -> Result<RepairApproval, ExperimentError> {
     let Json(approval) = sqlx::query_scalar(
-        "SELECT demo_repair_approval(e.revision, true)
+        "SELECT repair_approval(e.revision, true)
          FROM finding_experiments e WHERE e.revision = $1",
     )
     .bind(revision)

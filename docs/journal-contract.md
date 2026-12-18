@@ -408,8 +408,8 @@ approves text publication for a verified write recovery, the optional
 `recovery` object contains the exact original and replacement memory, one
 selected input string for each planned task, and the actual answers from
 both copies. It carries no arm access or repair authority.
-The optional `demo_approval` records separately granted permission for the
-named demo, an expiry in decimal Unix seconds, and the current disposition
+The optional `repair_approval` records separately granted permission for the
+registered test instance (`target_label`), an expiry in decimal Unix seconds, and the current disposition
 of that permission. It describes approval only. The local owner CLI is
 the approval entry point. Browser and MCP access do not authorize it.
 [Comparison publication](runner-isolation.md#verify-a-recovery-from-a-reviewed-write)

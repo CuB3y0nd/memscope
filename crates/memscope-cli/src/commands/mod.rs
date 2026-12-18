@@ -57,7 +57,7 @@ enum Command {
         #[command(subcommand)]
         action: experiment::Action,
     },
-    /// Manage local authorization for a verified demo repair.
+    /// Manage local authorization for a verified repair.
     #[command(arg_required_else_help = true)]
     Repair {
         #[command(subcommand)]

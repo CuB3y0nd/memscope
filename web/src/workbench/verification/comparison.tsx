@@ -1,5 +1,5 @@
 import type { ExperimentReport } from "../../journal/evidence/experiment";
-import { DemoApplication } from "./application";
+import { RepairApplication } from "./application";
 import { ComparisonChecks } from "./checks";
 
 /** Decision published for a single isolated comparison. */
@@ -85,8 +85,8 @@ export function Comparison({
       )}
       <CaptureLimits control={control} treatment={treatment} />
       <ComparisonChecks report={report} />
-      {report.demo_approval && (
-        <DemoApplication approval={report.demo_approval} />
+      {report.repair_approval && (
+        <RepairApplication approval={report.repair_approval} />
       )}
     </article>
   );

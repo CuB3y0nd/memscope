@@ -57,7 +57,7 @@ impl Work {
             Self::Recheck { application_id } => {
                 sqlx::query_scalar(
                     "SELECT EXISTS (
-                        SELECT FROM demo_applications a
+                        SELECT FROM repair_applications a
                         JOIN finding_experiments f ON f.revision = a.comparison_revision
                         WHERE a.application_id = $1 AND a.reservation IS NOT NULL
                           AND f.withdrawn_at IS NULL

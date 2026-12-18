@@ -1,4 +1,4 @@
-"""Apply one claimed change on a stopped, owner-controlled demo instance."""
+"""Apply one claimed change on a stopped, owner-controlled instance."""
 
 import fcntl
 import json
@@ -62,7 +62,7 @@ class RepairOwner:
         if action == "claim":
             identity = response.get("application_id")
             if not isinstance(identity, str) or not UUID(identity).int:
-                raise ValueError("The demo permit needs an application ID")
+                raise ValueError("The repair permit needs an application ID")
         elif not isinstance(response.get("state"), str):
             raise ValueError("The owner did not acknowledge the operation")
         return response
@@ -102,12 +102,12 @@ class ApprovedReplacement:
             )
         expiry = grant.get("expires_at_seconds")
         if type(expiry) is not int or expiry <= time.time():
-            raise ValueError("The demo approval has expired")
+            raise ValueError("The repair approval has expired")
 
 
 @contextmanager
-def stopped_demo(directory: Path) -> Iterator[str]:
-    """Exclude all cooperating launchers of a dedicated offline demo.
+def stopped_target(directory: Path) -> Iterator[str]:
+    """Exclude all cooperating launchers of a dedicated offline target.
 
     The deployment must be owner-only and exclusively controlled by this
     launcher. The native adapter also enforces isolated backend access.
@@ -120,7 +120,7 @@ def stopped_demo(directory: Path) -> Iterator[str]:
             metadata.st_uid != os.getuid()
             or stat.S_IMODE(metadata.st_mode) != 0o700
         ):
-            raise ValueError("Expected a dedicated owner-only demo directory")
+            raise ValueError("Expected a dedicated owner-only target directory")
         fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield f"{metadata.st_dev}:{metadata.st_ino}"
     finally:

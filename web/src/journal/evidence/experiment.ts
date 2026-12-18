@@ -47,9 +47,9 @@ const recoveryEvidence = z.strictObject({
   normal: comparedAnswers,
 });
 
-const demoApproval = z
+const repairApproval = z
   .strictObject({
-    demo: z.string(),
+    target_label: z.string(),
     expires_at: z.string().regex(/^[1-9][0-9]{0,11}$/),
     state: z.enum([
       "approved",
@@ -98,7 +98,7 @@ const comparison = z.strictObject({
   control: experimentArm.nullable(),
   treatment: experimentArm.nullable(),
   recovery: recoveryEvidence.optional(),
-  demo_approval: demoApproval.optional(),
+  repair_approval: repairApproval.optional(),
 });
 
 /** Bounded read-only comparisons authorized under one exact Finding revision. */
@@ -116,5 +116,5 @@ export type ExperimentCheck = z.infer<typeof experimentCheck>;
 /** Exact text the owner approved for one matched task and its answers. */
 export type ComparedAnswers = z.infer<typeof comparedAnswers>;
 
-/** Status of local permission to repair one specific demo. */
-export type DemoApproval = z.infer<typeof demoApproval>;
+/** Status of local permission to repair one specific target. */
+export type RepairApproval = z.infer<typeof repairApproval>;

@@ -5,8 +5,8 @@ pub(super) mod origin;
 
 use memscope_protocol::check::CheckInputDataRef;
 use memscope_protocol::experiment::{
-    BehaviorGoal, DemoRepairApproval, ExperimentArm, ExperimentRef, ExperimentReport,
-    FindingExperiments, RecoveryEvidence, VerificationOutcome,
+    BehaviorGoal, ExperimentArm, ExperimentRef, ExperimentReport, FindingExperiments,
+    RecoveryEvidence, RepairApproval, VerificationOutcome,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{postgres::PgPoolOptions, types::Json};
@@ -40,7 +40,7 @@ impl PublishedComparison {
         self,
         id: Uuid,
         revision: i64,
-        demo_approval: Option<DemoRepairApproval>,
+        repair_approval: Option<RepairApproval>,
     ) -> ExperimentReport {
         ExperimentReport {
             reference: ExperimentRef {
@@ -52,7 +52,7 @@ impl PublishedComparison {
             control: self.control,
             treatment: self.treatment,
             recovery: self.recovery,
-            demo_approval,
+            repair_approval,
         }
     }
 }
@@ -374,11 +374,11 @@ impl Journal {
             Option<Uuid>,
             Option<i64>,
             Option<Json<PublishedComparison>>,
-            Option<Json<DemoRepairApproval>>,
+            Option<Json<RepairApproval>>,
         );
         let rows = sqlx::query_as::<_, ReportRow>(
             "SELECT e.experiment_id, e.revision, e.report,
-                   demo_repair_approval(e.revision, f.current)
+                   repair_approval(e.revision, f.current)
              FROM public_finding_revisions f
              LEFT JOIN LATERAL (
                  SELECT experiment_id, revision, report FROM finding_experiments

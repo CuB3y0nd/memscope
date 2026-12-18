@@ -121,10 +121,13 @@ pub struct ComparedAnswers {
     pub corrected: String,
 }
 
-/// Current scope-qualified disposition of an immutable local approval.
+/// What the owner can verify about one authorized repair at this read.
+///
+/// A permission, a native commit and a successful recheck are independent
+/// milestones. Never infer the last two from a passing comparison.
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum DemoApprovalState {
+pub enum RepairState {
     /// Permission was recorded for this comparison and has not expired.
     Approved,
     /// The recorded expiry has elapsed.
@@ -141,7 +144,7 @@ pub enum DemoApprovalState {
     Partial,
     /// A new, matching native write was observed. Behavior still needs verification.
     Committed,
-    /// Approved fresh tasks were reserved on the repaired demo.
+    /// Approved fresh tasks were reserved on the repaired target.
     Rechecking,
     /// The new state and both fresh tasks passed with complete evidence.
     Verified,
@@ -149,11 +152,11 @@ pub enum DemoApprovalState {
     Failed,
 }
 
-/// Newly observed effects of the authorized native edit on the demo.
+/// Newly observed effects of the authorized native edit on the target.
 /// These outcomes come from a separate run after the actual commit.
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct DemoRecheck {
+pub struct RecheckResult {
     /// Independently checked state of the target at fresh task entry.
     pub state: CheckOutcome,
     /// Outcome of the original task after application.
@@ -164,19 +167,19 @@ pub struct DemoRecheck {
     pub capture_complete: bool,
 }
 
-/// Independent authorization and follow-up progress for a single demo.
+/// Independent authorization and follow-up progress for a single target.
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct DemoRepairApproval {
-    /// The label of the only registered demo to which the approval applies.
-    pub demo: String,
+pub struct RepairApproval {
+    /// The label of the only registered target to which the approval applies.
+    pub target_label: String,
     /// Approval expiry as decimal Unix seconds.
     pub expires_at: String,
     /// Current disposition with respect to expiry and Finding validity.
-    pub state: DemoApprovalState,
+    pub state: RepairState,
     /// Only populated after fresh checks. No executor permissions or raw data.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub recheck: Option<DemoRecheck>,
+    pub recheck: Option<RecheckResult>,
 }
 
 /// A sealed comparison with no grants for arm Journal resources.
@@ -196,9 +199,9 @@ pub struct ExperimentReport {
     /// Narrow owner-approved text. Never grants access to either arm.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recovery: Option<RecoveryEvidence>,
-    /// Separately granted permission for a dedicated demo, when recorded.
+    /// Separately granted permission for a dedicated target, when recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub demo_approval: Option<DemoRepairApproval>,
+    pub repair_approval: Option<RepairApproval>,
 }
 
 /// Bounded approved comparison history within one exact Finding revision.

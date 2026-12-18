@@ -74,8 +74,8 @@ def warm_models(port: int) -> None:
 
 
 @dataclass(frozen=True)
-class AppliedDemo:
-    """A stopped demo and its post-commit native inventory, held exclusively."""
+class AppliedTarget:
+    """A stopped target and its post-commit native inventory, held exclusively."""
 
     state: Path
     manifest: Path
@@ -85,7 +85,7 @@ class AppliedDemo:
         """Reject a changed deployment before running any fresh tasks."""
         contents = self.manifest.read_bytes()
         if cold_manifest(self.state, byte_limit=COPY_BUDGET) != contents:
-            raise ValueError("The stopped demo changed after application")
+            raise ValueError("The stopped target changed after application")
         return sha256(contents).hexdigest()
 
 
@@ -100,10 +100,10 @@ def execute(
     approved: dict[str, object],
     requests: tuple[str, ...],
     normal_question: str | None,
-    demo: AppliedDemo | None,
+    target: AppliedTarget | None,
 ) -> tuple[tuple[CapturedRun, ...], dict[str, object], list[str]]:
     """Restore one approved arm and correlate its native evidence with the real tasks."""
-    artifact = checkpoint(plan, arm if demo is None else "control")
+    artifact = checkpoint(plan, arm if target is None else "control")
     manifest = artifact.verified_manifest()
     if (
         manifest["workload"].history_sha256 != plan["workload_sha256"]
@@ -118,10 +118,10 @@ def execute(
             "An independently verified inventory count is required"
         )
     started = monotonic_ns()
-    attempt = directory / arm if demo is None else demo.state
+    attempt = directory / arm if target is None else target.state
     native = attempt / "native"
     snapshot = None
-    if demo is None:
+    if target is None:
         native.mkdir(parents=True)
         history = shutil.copyfile(
             artifact.directory / "history.sqlite", native / "history.sqlite"
@@ -135,7 +135,7 @@ def execute(
             )
         snapshot = artifact.directory / "collection.snapshot"
     else:
-        demo.verify()
+        target.verify()
     canary = directory / f"{arm}-host-only"
     canary.touch()
     reader = journal_reader(journal.port, journal.read_token)
@@ -145,7 +145,7 @@ def execute(
     )
     observed: ObservedCheckpoint | None = None
     measured: dict[str, object] = {
-        "storage": "copy" if demo is None else "applied_demo"
+        "storage": "copy" if target is None else "applied_target"
     }
 
     def before_tasks(raw: bytes) -> None:
@@ -224,7 +224,9 @@ def execute(
         observed,
         journal,
         captured,
-        artifact.directory / "manifest.json" if demo is None else demo.manifest,
+        artifact.directory / "manifest.json"
+        if target is None
+        else target.manifest,
     )
     exported = save_journal(
         journal_reader(journal.port, journal.read_token),

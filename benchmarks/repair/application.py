@@ -1,4 +1,4 @@
-"""Reopen one owner-only Mem0 demo under native exclusion for a verified edit."""
+"""Reopen one owner-only Mem0 target under native exclusion for a verified edit."""
 
 import argparse
 import json
@@ -19,7 +19,7 @@ from memscope_runner.docker import IMAGE_ID, docker
 from memscope_runner.repair import (
     ApprovedReplacement,
     RepairOwner,
-    stopped_demo,
+    stopped_target,
 )
 from memscope_runner.storage import cold_manifest
 from qdrant_client import QdrantClient
@@ -28,7 +28,7 @@ from benchmarks.evaluators.journal import save_private
 from benchmarks.inputs.json_fields import record, text
 from benchmarks.repair.comparison.enrollment import Arm, Enrollment
 from benchmarks.repair.comparison.evidence import confirmed_replacement
-from benchmarks.repair.comparison.execution import AppliedDemo
+from benchmarks.repair.comparison.execution import AppliedTarget
 from benchmarks.repair.comparison.plan import (
     checkpoint,
     frozen_comparison,
@@ -60,7 +60,7 @@ def _stores(
     snapshot: Path | None = None,
 ) -> Iterator[Memory]:
     """Require a fresh owner credential for every isolated native startup."""
-    with TemporaryDirectory(prefix="demo-access-") as private:
+    with TemporaryDirectory(prefix="target-access-") as private:
         config, secret = write_native_auth(Path(private))
         with (
             vector_store(state, snapshot=snapshot, auth_config=config) as (
@@ -122,19 +122,19 @@ def _history(artifact: PairedSnapshot) -> str:
         or manifest["workload"].embedding_source != "llama.cpp"
     ):
         raise ValueError(
-            "Demo repair requires the qualified dense-only model profile"
+            "The repair requires the qualified dense-only model profile"
         )
     return manifest["workload"].scope
 
 
-def prepare_demo(
+def prepare_target(
     directory: Path,
     plan: dict[str, object],
     image: str,
     label: str,
     port: int,
 ) -> dict[str, object]:
-    """Provision and stop a new independent demo from the sealed control.
+    """Provision and stop a new independent target from the sealed control.
 
     The owner registers the returned target and separately authorizes any
     edit. This operation invokes neither approval nor a memory update.
@@ -144,7 +144,7 @@ def prepare_demo(
     artifact = comparison.baseline
     scope = _history(artifact)
     directory.mkdir(mode=0o700)
-    with stopped_demo(directory) as instance:
+    with stopped_target(directory) as instance:
         state = directory / "state"
         history = state / "native" / "history.sqlite"
         history.parent.mkdir(parents=True, mode=0o700)
@@ -154,7 +154,7 @@ def prepare_demo(
             != artifact.verified_manifest()["files"]["sqlite"]["sha256"]
         ):
             raise ValueError(
-                "The demo history differs from the sealed native baseline"
+                "The target history differs from the sealed native baseline"
             )
         with _stores(
             state, port, artifact.directory / "collection.snapshot"
@@ -162,7 +162,7 @@ def prepare_demo(
             before = read_points(store, scope, with_vectors=True)
             if points_digest(before) != change.previous_points_sha256:
                 raise ValueError(
-                    "The restored demo differs from the approved native inventory"
+                    "The restored target differs from the approved native inventory"
                 )
         artifact.verified_manifest()
         target: dict[str, object] = {
@@ -191,7 +191,7 @@ def _load(path: Path) -> dict[str, object]:
     return record(json.loads(path.read_bytes()))
 
 
-def apply_demo(
+def apply_target(
     directory: Path,
     plan: dict[str, object],
     image: str,
@@ -206,7 +206,7 @@ def apply_demo(
     approval are required before any update. An ambiguous write can never
     trigger an automatic retry. This method grants no approval itself.
     """
-    with stopped_demo(directory) as instance:
+    with stopped_target(directory) as instance:
         stopped = _load(directory / "stopped.json")
         target = UUID(text(stopped["target_id"]))
         change, comparison = _precondition(plan, target, image)
@@ -221,7 +221,7 @@ def apply_demo(
             or (directory / "receipt.json").exists()
         ):
             raise ValueError(
-                "The stopped demo no longer matches its registration"
+                "The stopped target no longer matches its registration"
             )
         reference = record(publication["reference"])
         grant = owner.call(
@@ -250,7 +250,7 @@ def apply_demo(
                         or capture.source_of(store) != backend
                     ):
                         raise ValueError(
-                            "The demo has no qualified mutation capture"
+                            "The target has no qualified mutation capture"
                         )
                     before = read_points(store, scope, with_vectors=True)
                     digest = points_digest(before)
@@ -300,7 +300,7 @@ def apply_demo(
                 )
 
 
-def recheck_demo(
+def recheck_target(
     directory: Path,
     plan: dict[str, object],
     digest: str,
@@ -309,14 +309,14 @@ def recheck_demo(
     owner: RepairOwner,
     journal: AttemptJournal,
 ) -> dict[str, object]:
-    """Run fresh checks on the actual applied demo, without a second update."""
-    with stopped_demo(directory) as instance:
+    """Run fresh checks on the actual applied target, without a second update."""
+    with stopped_target(directory) as instance:
         if _load(directory / "stopped.json")["instance"] != instance:
-            raise ValueError("The applied demo deployment has changed")
+            raise ValueError("The applied target deployment has changed")
         receipt = _load(directory / "receipt.json")
         if receipt["commit"] != "committed":
             raise ValueError("A fresh check requires a verified native commit")
-        demo = AppliedDemo(
+        target = AppliedTarget(
             directory / "state",
             directory / "committed-manifest.json",
             text(receipt["after_points_sha256"]),
@@ -330,14 +330,14 @@ def recheck_demo(
             directory / "fresh",
         )
         enrolled = Enrollment.prepare(
-            owner.binary, arm, plan, state, source, demo
+            owner.binary, arm, plan, state, source, target
         )
         application = {"application_id": receipt["application_id"]}
         prepared = owner.call(
             "prepare-recheck", data={**application, "arm": enrolled.plan}
         )
         save_private(directory / "recheck-plan.json", prepared)
-        with TemporaryDirectory(prefix="demo-recheck-") as scratch:
+        with TemporaryDirectory(prefix="target-recheck-") as scratch:
             _, review = enrolled.execute(
                 owner.binary,
                 plan,
@@ -348,10 +348,10 @@ def recheck_demo(
                 {
                     "records": plan["records"],
                     "comparison": {
-                        "task_entry_points_sha256": demo.points_sha256
+                        "task_entry_points_sha256": target.points_sha256
                     },
                 },
-                demo,
+                target,
             )
         print(
             "Review the fresh state, affected task and normal task in that order.",
@@ -371,17 +371,17 @@ def recheck_demo(
 
 
 def main() -> None:
-    """Prepare, apply or recheck one verified Mem0 demo from the owner shell."""
+    """Prepare, apply or recheck one verified Mem0 target from the owner shell."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("prepare", "apply", "recheck"))
     parser.add_argument("plan", type=Path)
     parser.add_argument("comparison", type=Path)
-    parser.add_argument("demo", type=Path)
+    parser.add_argument("target", type=Path)
     parser.add_argument("--label")
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()
-    if not args.demo.is_absolute() or not 0 < args.port <= 65535:
-        parser.error("Use an absolute demo directory and valid loopback port")
+    if not args.target.is_absolute() or not 0 < args.port <= 65535:
+        parser.error("Use an absolute target directory and valid loopback port")
     content = args.plan.read_bytes()
     digest = sha256(content).hexdigest()
     plan = record(json.loads(content))
@@ -410,8 +410,8 @@ def main() -> None:
         parser.error("The verified application image is unavailable")
     if args.action == "prepare":
         if not args.label:
-            parser.error("Supply a dedicated demo name using --label")
-        target = prepare_demo(args.demo, plan, image, args.label, args.port)
+            parser.error("Supply a dedicated target name using --label")
+        target = prepare_target(args.target, plan, image, args.label, args.port)
         print(json.dumps(target))
         return
 
@@ -423,13 +423,13 @@ def main() -> None:
     )
     journal = AttemptJournal.from_environment()
     if args.action == "apply":
-        apply_demo(
-            args.demo, plan, image, publication, args.port, owner, journal
+        apply_target(
+            args.target, plan, image, publication, args.port, owner, journal
         )
         print("Native commit recorded. Fresh verification is still required.")
     else:
-        result = recheck_demo(
-            args.demo, plan, digest, image, args.port, owner, journal
+        result = recheck_target(
+            args.target, plan, digest, image, args.port, owner, journal
         )
         print(json.dumps(result))
         if result["state"] != "verified":

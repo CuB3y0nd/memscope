@@ -90,8 +90,8 @@ The demo stays stopped between commands.
 ```sh
 export DATABASE_URL=$MEMSCOPE_FINDING_DATABASE_URL
 uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
-  python -m benchmarks.repair.demo prepare "$work/plan.json" "$work/pair" "$work/demo" --label "Kestrel test"
-"$MEMSCOPE_CLI" repair register-demo "$work/demo/registration.json"
+  python -m benchmarks.repair.application prepare "$work/plan.json" "$work/pair" "$work/demo" --label "Kestrel test"
+"$MEMSCOPE_CLI" repair register-target "$work/demo/registration.json"
 ```
 
 Only an independent authorized owner can decide whether to approve.
@@ -103,9 +103,9 @@ on the origin.
 
 ```sh
 uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
-  python -m benchmarks.repair.demo apply "$work/plan.json" "$work/pair" "$work/demo"
+  python -m benchmarks.repair.application apply "$work/plan.json" "$work/pair" "$work/demo"
 uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
-  python -m benchmarks.repair.demo recheck "$work/plan.json" "$work/pair" "$work/demo"
+  python -m benchmarks.repair.application recheck "$work/plan.json" "$work/pair" "$work/demo"
 ```
 
 Inspect `demo/receipt.json` and `demo/application.json` before rechecking.

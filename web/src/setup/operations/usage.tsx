@@ -5,7 +5,7 @@ const purpose = {
   investigation: "Investigation",
   control: "Original copy",
   treatment: "Corrected copy",
-  recheck: "Demo recheck",
+  recheck: "Post-repair check",
 };
 
 type Usage = Operations["usage"][number];

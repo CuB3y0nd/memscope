@@ -1,33 +1,33 @@
-import type { DemoApproval } from "../../journal/evidence/experiment";
+import type { RepairApproval } from "../../journal/evidence/experiment";
 import { results } from "./checks";
 
-/** The recorded state of one authorized demo application, never inferred from copy results. */
-export const approvalState: Record<DemoApproval["state"], string> = {
-  approved: "Approved for the demo, awaiting application",
-  expired: "Demo approval expired",
-  stale: "Demo approval is out of date",
+/** The recorded state of one authorized repair, never inferred from copy results. */
+export const approvalState: Record<RepairApproval["state"], string> = {
+  approved: "Approved, awaiting application",
+  expired: "Repair approval expired",
+  stale: "Repair approval is out of date",
   applying: "Application started, awaiting a native receipt",
   rejected: "Native preconditions failed before the edit",
   partial: "Only part of the native change is confirmed",
   unknown: "Native commit unconfirmed",
   committed: "Native edit committed, awaiting fresh checks",
   rechecking: "Native edit committed, fresh checks in progress",
-  verified: "Repair verified on the demo",
+  verified: "Repair verified on the target",
   failed: "Fresh checks could not verify the repair",
 };
 
 /** Display independent permission, native status and actual post-application outcomes. */
-export function DemoApplication({
+export function RepairApplication({
   approval,
 }: {
-  approval: DemoApproval | undefined;
+  approval: RepairApproval | undefined;
 }) {
   const expiry = approval && new Date(Number(approval.expires_at) * 1000);
   const recheck = approval?.recheck;
   return (
     <section
       className="grid min-w-0 gap-3 rounded-md border border-rule bg-muted/5 p-4 sm:grid-cols-[minmax(0,1fr)_auto]"
-      aria-label="Demo application"
+      aria-label="Repair application"
     >
       {approval ? (
         <>
@@ -43,7 +43,7 @@ export function DemoApplication({
               {approvalState[approval.state]}
             </p>
             <p className="text-muted wrap-anywhere">
-              {approval.demo}
+              {approval.target_label}
               {expiry &&
                 (approval.state === "approved" ||
                   approval.state === "expired") && (
@@ -58,7 +58,7 @@ export function DemoApplication({
             </p>
             {(approval.state === "unknown" || approval.state === "partial") && (
               <p className="text-warn">
-                Keep the demo stopped. Reconcile the native state before any
+                Keep the target stopped. Reconcile the native state before any
                 further action.
               </p>
             )}
@@ -109,10 +109,10 @@ export function DemoApplication({
         </>
       ) : (
         <div className="min-w-0 space-y-1">
-          <p className="text-muted">Waiting for separate demo approval.</p>
+          <p className="text-muted">Waiting for separate repair approval.</p>
           <p className="text-sm text-muted">
             A maintainer must authorize this exact change on a registered,
-            stopped demo.
+            stopped test instance.
           </p>
         </div>
       )}

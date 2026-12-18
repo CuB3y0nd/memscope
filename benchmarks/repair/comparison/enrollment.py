@@ -10,7 +10,7 @@ from benchmarks.evaluators.journal import save_private
 from benchmarks.evaluators.review import persist_review
 from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.repair.comparison.execution import (
-    AppliedDemo,
+    AppliedTarget,
     execute,
     owner_connection,
     warm_models,
@@ -64,7 +64,7 @@ class Review:
 
 @dataclass(frozen=True)
 class Enrollment:
-    """Reserve the same checks and ordered tasks for a pair or a fresh demo."""
+    """Reserve the same checks and ordered tasks for a pair or a fresh target."""
 
     arm: Arm
     plan: dict[str, object]
@@ -80,10 +80,12 @@ class Enrollment:
         workload: dict[str, object],
         state: list[str],
         provenance: dict[str, object] | None,
-        demo: AppliedDemo | None = None,
+        target: AppliedTarget | None = None,
     ) -> "Enrollment":
         """Approve all references and reserve distinct request IDs before use."""
-        artifact = checkpoint(workload, arm.name if demo is None else "control")
+        artifact = checkpoint(
+            workload, arm.name if target is None else "control"
+        )
         scope = artifact.verified_manifest()["workload"].scope
         tasks = [workload]
         if workload.get("regression") is not None:
@@ -118,8 +120,8 @@ class Enrollment:
             arm,
             {
                 "checkpoint_sha256": artifact.sha256
-                if demo is None
-                else demo.verify(),
+                if target is None
+                else target.verify(),
                 "native_scope": COLLECTION,
                 "task": frames[0],
                 "state": slots["state"].plan(),
@@ -145,7 +147,7 @@ class Enrollment:
         port: int,
         digest: str,
         expected: dict[str, object],
-        demo: AppliedDemo | None = None,
+        target: AppliedTarget | None = None,
     ) -> tuple[CapturedRun, Review]:
         """Run the ordinary application, then request each scoped independent check."""
         arm = self.arm
@@ -163,7 +165,7 @@ class Enrollment:
                 expected,
                 self.requests,
                 self.normal,
-                demo,
+                target,
             )
             jobs = {}
             for slot, approved in self.slots.items():

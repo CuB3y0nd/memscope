@@ -1,4 +1,4 @@
-"""Check offline demo exclusion and the exact independently claimed edit."""
+"""Check offline target exclusion and the exact independently claimed edit."""
 
 import time
 from dataclasses import asdict
@@ -9,7 +9,7 @@ import pytest
 from memscope_runner.repair import (
     ApprovedReplacement,
     RepairOwner,
-    stopped_demo,
+    stopped_target,
 )
 from memscope_runner.storage import cold_manifest
 
@@ -48,31 +48,31 @@ def test_rejects_substituted_or_expired_native_preconditions() -> None:
             )
 
 
-def test_exclusive_owner_and_immutable_demo_cut(tmp_path: Path) -> None:
+def test_exclusive_owner_and_immutable_target_cut(tmp_path: Path) -> None:
     """Reject concurrent use, aliases and a changed history at identical size."""
     root = tmp_path / "registered"
     root.mkdir(mode=0o700)
     history = root / "history.sqlite"
     history.write_bytes(b"before")
-    with stopped_demo(root) as identity:
+    with stopped_target(root) as identity:
         sealed = cold_manifest(root, byte_limit=64)
-        with pytest.raises(BlockingIOError), stopped_demo(root):
+        with pytest.raises(BlockingIOError), stopped_target(root):
             pytest.fail("A second owner reached native dispatch")
     history.write_bytes(b"edited")
-    with stopped_demo(root) as reopened:
+    with stopped_target(root) as reopened:
         assert identity == reopened
         assert cold_manifest(root, byte_limit=64) != sealed
     copy = tmp_path / "copied"
     copy.mkdir(mode=0o700)
     (copy / "history.sqlite").write_bytes(b"before")
-    with stopped_demo(copy) as duplicate:
+    with stopped_target(copy) as duplicate:
         assert identity != duplicate
     alias = tmp_path / "alias"
     alias.symlink_to(root)
-    with pytest.raises(OSError), stopped_demo(alias):
-        pytest.fail("Accepted an alias as the registered demo")
+    with pytest.raises(OSError), stopped_target(alias):
+        pytest.fail("Accepted an alias as the registered target")
     root.chmod(0o755)
-    with pytest.raises(ValueError, match="owner-only"), stopped_demo(root):
+    with pytest.raises(ValueError, match="owner-only"), stopped_target(root):
         pytest.fail("Accepted a shared directory")
 
 
@@ -95,10 +95,10 @@ def test_claim_requires_distinct_journal_and_never_retries(
     for other in ("", "origin"):
         with pytest.raises(ValueError, match="fresh"):
             RepairOwner(binary, "origin", other).call(
-                "claim", "experiment", "1", "demo"
+                "claim", "experiment", "1", "target"
             )
     with pytest.raises(RuntimeError, match="claim"):
         RepairOwner(binary, "origin", "fresh").call(
-            "claim", "experiment", "1", "demo"
+            "claim", "experiment", "1", "target"
         )
-    assert calls.read_text() == "repair claim experiment 1 demo\n"
+    assert calls.read_text() == "repair claim experiment 1 target\n"

@@ -1,13 +1,13 @@
 //! Reserve a fresh treatment replay without copying either arm's private evidence.
 //!
 //! A comparison qualifies a single edit. Its independent criteria, tasks, complete
-//! native inventory and actual model request must survive the move to the demo.
+//! native inventory and actual model request must survive the move to the target.
 
 use std::collections::BTreeSet;
 
 use memscope_protocol::check::CheckOutcome;
 use memscope_protocol::evidence::EventRef;
-use memscope_protocol::experiment::DemoRecheck;
+use memscope_protocol::experiment::RecheckResult;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
@@ -109,7 +109,7 @@ impl RecheckContract {
         let scope = journal_scope(tx).await?;
         if self.excluded_journals.contains(&scope.journal_id) || scope.through.get() != 0 {
             return Err(ExperimentError::Invalid(
-                "the demo requires an empty independent Journal",
+                "the target requires an empty independent Journal",
             ));
         }
         Ok(scope.journal_id)
@@ -153,7 +153,7 @@ impl RecheckContract {
             || !matches
         {
             return Err(ExperimentError::Invalid(
-                "the demo write is missing or unrelated",
+                "the target write is missing or unrelated",
             ));
         }
         Ok(scope.journal_id)
@@ -188,7 +188,7 @@ impl RecheckContract {
         binding: &BindArm,
         native_id: &str,
         replacement: &str,
-    ) -> Result<(ArmVerification, DemoRecheck), ExperimentError> {
+    ) -> Result<(ArmVerification, RecheckResult), ExperimentError> {
         if !matches!(binding.arm, Arm::Treatment)
             || self.obligations != obligations(tx, &reservation.plan, &reservation.journal).await?
         {
@@ -220,7 +220,7 @@ impl RecheckContract {
                 CheckOutcome::Inconclusive
             }
         };
-        let result = DemoRecheck {
+        let result = RecheckResult {
             state: outcome(&run.state, unchanged),
             behavior: outcome(&run.behavior, request_matches),
             regression: outcome(&normal.behavior, true),

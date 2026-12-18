@@ -390,13 +390,19 @@ semantic dispatch and applying a repair each require separate evidence.
 
 Review the exact memory diff, the two actual answers and the normal-task
 checks in Verification. Use the original owner Journal as `DATABASE_URL`.
+`RepairTarget` identifies the instance. `RepairState` reports approval,
+application and recheck status. The MVP limits eligibility to an isolated,
+stopped demonstration instance. The owner and native executor enforce that
+restriction independently of the example workload. A display label never
+confers permission to write.
+
 Register an independently prepared, stopped demo restored from the verified
 control baseline. The registration JSON takes `target_id` for the dedicated
 deployment, its display `label`, and the admitted `baseline_sha256` and
 `native_scope`. The registration contains no credentials or endpoint.
 
 ```sh
-memscope repair register-demo DEMO_REGISTRATION.json
+memscope repair register-target TARGET_REGISTRATION.json
 memscope repair approve COMPARISON_ID COMPARISON_REVISION TARGET_ID --expires-at UNIX_SECONDS
 ```
 

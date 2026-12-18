@@ -59,7 +59,7 @@ describe("independent checks", () => {
   });
 });
 
-describe("demo verification", () => {
+describe("repair verification", () => {
   const fresh = {
     state: "satisfied",
     behavior: "satisfied",
@@ -79,8 +79,8 @@ describe("demo verification", () => {
           outcome: "passed",
           control: null,
           treatment: null,
-          demo_approval: {
-            demo: "Sandbox",
+          repair_approval: {
+            target_label: "Sandbox",
             expires_at: "1799000000",
             state,
             recheck,

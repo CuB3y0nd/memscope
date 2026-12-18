@@ -29,8 +29,8 @@ const runtimeCapabilities = [
   ],
   [
     "apply",
-    "Demo repairs",
-    "An operator applies the repair outside Workbench. Open the comparison to see the latest recorded recheck.",
+    "Repair authorization",
+    "An operator applies the repair outside Workbench on a registered, stopped test instance. Open the comparison to see the latest recheck.",
   ],
 ] as const;
 

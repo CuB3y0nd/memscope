@@ -32,7 +32,7 @@ pub struct CheckQueue {
 /// Counters include failed attempts. Missing observations are reported explicitly.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct UsageSummary {
-    /// Review, investigation, unmodified control, treatment or fresh demo recheck.
+    /// Review, investigation, unmodified control, treatment or fresh recheck.
     pub purpose: String,
     /// Local inference or an authenticated Codex subscription.
     pub provider: String,

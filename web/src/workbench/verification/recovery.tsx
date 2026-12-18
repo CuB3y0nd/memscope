@@ -2,7 +2,7 @@ import type {
   ComparedAnswers,
   ExperimentReport,
 } from "../../journal/evidence/experiment";
-import { DemoApplication } from "./application";
+import { RepairApplication } from "./application";
 import { ComparisonChecks } from "./checks";
 import { MemoryChange } from "./memory-change";
 
@@ -54,7 +54,7 @@ function Answers({ evidence }: { evidence: ComparedAnswers }) {
   );
 }
 
-/** Keep the native diff, paired observations and demo authorization on one exact result. */
+/** Keep the native diff, paired observations and repair authorization on one exact result. */
 export function Recovery({
   report,
   evidence,
@@ -70,7 +70,7 @@ export function Recovery({
       aria-label="Verified memory replacement"
       id={verification}
     >
-      <DemoApplication approval={report.demo_approval} />
+      <RepairApplication approval={report.repair_approval} />
       <section className="min-w-0 space-y-3" aria-label="Memory change">
         <h3>What changed</h3>
         <MemoryChange before={original_memory} after={replacement_memory} />
