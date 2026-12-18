@@ -25,12 +25,21 @@ export function DemoApplication({
   const expiry = approval && new Date(Number(approval.expires_at) * 1000);
   const recheck = approval?.recheck;
   return (
-    <section className="comparison-tasks" aria-label="Demo application">
-      <h3>Demo application</h3>
+    <section
+      className="grid min-w-0 gap-3 rounded-md border border-rule bg-muted/5 p-4 sm:grid-cols-[minmax(0,1fr)_auto]"
+      aria-label="Demo application"
+    >
       {approval ? (
         <>
-          <div className="space-y-1">
-            <p className="font-semibold" role="status">
+          <div className="min-w-0 space-y-1">
+            <p
+              className={
+                approval.state === "verified"
+                  ? "font-semibold text-accent"
+                  : "font-semibold"
+              }
+              role="status"
+            >
               {approvalState[approval.state]}
             </p>
             <p className="text-muted wrap-anywhere">
@@ -60,9 +69,12 @@ export function DemoApplication({
             )}
           </div>
           {recheck && (
-            <section aria-label="Post-application checks" className="space-y-2">
-              <h4>Fresh checks after the native edit</h4>
-              <dl className="max-w-md divide-y divide-rule">
+            <section
+              aria-label="Post-application checks"
+              className="min-w-0 space-y-1 text-sm"
+            >
+              <h4 className="sr-only">Fresh checks after the native edit</h4>
+              <dl className="grid gap-2 min-[900px]:grid-cols-3">
                 {(
                   [
                     ["Stored memory", recheck.state],
@@ -71,10 +83,10 @@ export function DemoApplication({
                   ] as const
                 ).map(([name, outcome]) => (
                   <div
-                    className="flex flex-wrap justify-between gap-2 py-1"
+                    className="flex flex-wrap justify-between gap-x-2 min-[900px]:flex-col"
                     key={name}
                   >
-                    <dt>{name}</dt>
+                    <dt className="text-muted">{name}</dt>
                     <dd
                       className={
                         outcome === "satisfied"
@@ -96,7 +108,7 @@ export function DemoApplication({
           )}
         </>
       ) : (
-        <div className="space-y-1">
+        <div className="min-w-0 space-y-1">
           <p className="text-muted">Waiting for separate demo approval.</p>
           <p className="text-sm text-muted">
             A maintainer must authorize this exact change on a registered,

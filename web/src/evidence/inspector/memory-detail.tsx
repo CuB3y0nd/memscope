@@ -13,7 +13,7 @@ import {
 } from "../../journal/evidence/references";
 import { Loading, ReadError, Unknown } from "../../ui/status";
 import { RecordedText } from "./content";
-import { ReceiptTime } from "../receipt-time";
+import { ReceiptTime } from "../activity/receipt-time";
 import { EvidenceLink } from "../links";
 
 const unknownHead = {

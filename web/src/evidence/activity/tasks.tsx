@@ -1,7 +1,7 @@
-import type { Event } from "../journal/evidence/event";
-import { capturedRun } from "../journal/evidence/references";
-import { EvidenceLink } from "./links";
-import { taskInputPreview } from "./task-input";
+import type { Event } from "../../journal/evidence/event";
+import { capturedRun } from "../../journal/evidence/references";
+import { EvidenceLink } from "../links";
+import { taskInputPreview } from "../task-input";
 
 type Task = {
   source: string;

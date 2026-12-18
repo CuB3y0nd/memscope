@@ -1,7 +1,7 @@
 import { EvidenceQuote } from "../../evidence/highlighted-text";
-import { reviewText } from "../../evidence/finding-title";
+import { reviewText } from "./title";
 import { EvidenceLink } from "../../evidence/links";
-import { useFindingEvidence } from "../../evidence/use-finding-evidence";
+import { useFindingEvidence } from "./use-evidence";
 import {
   findingPath,
   type FindingDetail,

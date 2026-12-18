@@ -1,4 +1,4 @@
-import type { ReceivedAt } from "../journal/evidence/schema";
+import type { ReceivedAt } from "../../journal/evidence/schema";
 
 /**
  * Localize an instant recorded by the Journal. Browsers can interpret the

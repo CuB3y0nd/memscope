@@ -164,6 +164,7 @@ test("opens Setup after the SDK connects without submitting a task", async ({
         PYTHONPATH: [
           resolve(repository, "tests/integration/journal"),
           resolve(repository, "python/sdk/src"),
+          repository,
         ].join(delimiter),
       },
       timeout: 10_000,

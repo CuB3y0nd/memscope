@@ -1,8 +1,8 @@
 import * as Tabs from "@radix-ui/react-tabs";
 import { Cable } from "lucide-react";
 import { useRef, useState } from "react";
-import { SdkExamples } from "./integration/examples";
-import type { Integration } from "./integration/samples";
+import { SdkExamples } from "./examples";
+import type { Integration } from "./samples";
 import { SetupSnippet } from "./snippet";
 
 const install = "uv add --editable /path/to/memscope/python/sdk";

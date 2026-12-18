@@ -12,7 +12,7 @@ import {
 } from "./content";
 import { TaskInput } from "./task-input";
 import { EvidenceLink } from "../links";
-import { RunCheckButton } from "../../checks/run-check";
+import { RunCheckButton } from "../../checks/run/selection";
 import { NativeRecall } from "./run/recall";
 
 /** Inspect the recorded task phases without implying cause or completeness. */

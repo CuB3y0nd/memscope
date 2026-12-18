@@ -17,9 +17,9 @@ import {
 import { runEvidence } from "../../journal/evidence/run";
 import { captureRole, type CaptureSources } from "../../journal/settings";
 import { Loading, ReadError } from "../../ui/status";
-import { RunCheckButton } from "../../checks/run-check";
-import { eventTitle } from "../event-title";
-import { ReceiptTime } from "../receipt-time";
+import { RunCheckButton } from "../../checks/run/selection";
+import { eventTitle } from "../activity/event-title";
+import { ReceiptTime } from "../activity/receipt-time";
 import { EvidenceLink } from "../links";
 import { CheckDetail } from "./check-detail";
 import { EventDetail } from "./event/detail";

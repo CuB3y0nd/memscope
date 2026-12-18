@@ -5,7 +5,7 @@ import { readJournal } from "../../journal/client";
 import { findingInbox, findingPath } from "../../journal/evidence/finding";
 import { checkLabel } from "../../checks/approval";
 import { Loading, ReadError } from "../../ui/status";
-import { findingHeadline } from "../../evidence/finding-title";
+import { findingHeadline } from "./title";
 
 const checkedTime: Intl.DateTimeFormatOptions = {
   dateStyle: "medium",

@@ -5,11 +5,11 @@ import { readJournal } from "../journal/client";
 import { eventPage } from "../journal/evidence/event";
 import { capturedEvent } from "../journal/evidence/references";
 import { health } from "../journal/settings";
-import { ReceiptTime } from "../evidence/receipt-time";
+import { ReceiptTime } from "../evidence/activity/receipt-time";
 import { EvidenceLink } from "../evidence/links";
-import { eventTitle } from "../evidence/event-title";
+import { eventTitle } from "../evidence/activity/event-title";
 import { Loading, ReadError, Unknown } from "../ui/status";
-import { OperationsPanel } from "./operations";
+import { OperationsPanel } from "./operations/panel";
 import { CaptureCoverage } from "./capture-coverage";
 import { SdkExamplesPanel } from "./integration/examples-panel";
 
@@ -24,12 +24,12 @@ const runtimeCapabilities = [
   ],
   [
     "analyst",
-    "Launch the Analyst",
+    "Analyst dispatch",
     "Prepare investigations from a finding. Sending evidence to an Analyst requires separate authorization.",
   ],
   [
     "apply",
-    "Apply a demo repair",
+    "Demo repairs",
     "An operator applies the repair outside Workbench. Open the comparison to see the latest recorded recheck.",
   ],
 ] as const;
@@ -192,7 +192,11 @@ export function Setup() {
                       >
                         {deployment[key] === "available"
                           ? "Available"
-                          : "Unavailable"}
+                          : key === "apply"
+                            ? "Operator only"
+                            : key === "analyst"
+                              ? "Review only"
+                              : "Unavailable"}
                       </dd>
                       {note && (
                         <dd className="col-span-full text-sm text-muted">

@@ -10,7 +10,7 @@ import {
 import { capturedEvent } from "../journal/evidence/references";
 import { Loading, ReadError } from "../ui/status";
 import { checkLabel } from "./approval";
-import { QueuedCheckSheet } from "./run-check";
+import { QueuedCheckSheet } from "./run/selection";
 
 function age(seconds: string) {
   const elapsed = BigInt(seconds);

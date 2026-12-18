@@ -1,15 +1,19 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
-import { investigationEvidenceLabels } from "../evidence/investigation-labels";
+import { investigationEvidenceLabels } from "../workbench/findings/investigation-labels";
 import type { CheckApproval } from "../journal/evidence/check";
 import { Loading, ReadError } from "../ui/status";
 import { checkLabel, useApprovedChecks } from "./approval";
 import { CheckQuestion, useCheckDefinition } from "./explanation";
-import { profileEvidence, sourceName, triggerLabel } from "./profiles";
+import {
+  profileEvidence,
+  sourceName,
+  triggerLabel,
+} from "./registered/profiles";
 import { RegisteredCheckEditor } from "./registered/editor";
 import { investigationTriggerLabels } from "./registered/settings";
 import { PendingChecks } from "./pending";
-import { RunCheckButton } from "./run-check";
+import { RunCheckButton } from "./run/selection";
 
 /** Review approved checks and choose one to test against a recorded observation. */
 export function Checks() {

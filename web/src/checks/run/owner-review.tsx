@@ -1,8 +1,8 @@
 import { lazy, Suspense, useState } from "react";
-import { Loading } from "../ui/status";
+import { Loading } from "../../ui/status";
 
 const Command = lazy(async () => ({
-  default: (await import("../setup/snippet")).SetupSnippet,
+  default: (await import("../../setup/integration/snippet")).SetupSnippet,
 }));
 
 /** Keep durable job identity inside owner commands for this exact pending request. */

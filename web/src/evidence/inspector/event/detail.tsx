@@ -9,8 +9,8 @@ import {
   capturedRun,
 } from "../../../journal/evidence/references";
 import { Unknown } from "../../../ui/status";
-import { eventTitle } from "../../event-title";
-import { ReceiptTime } from "../../receipt-time";
+import { eventTitle } from "../../activity/event-title";
+import { ReceiptTime } from "../../activity/receipt-time";
 import { EvidenceLink } from "../../links";
 import { SnapshotRecords } from "../../snapshot-records";
 import {

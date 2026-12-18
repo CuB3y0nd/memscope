@@ -5,7 +5,7 @@ import { Loading, ReadError } from "../ui/status";
 import { Setup } from "./setup";
 
 const ConnectSdk = lazy(async () => ({
-  default: (await import("./guide")).ConnectSdk,
+  default: (await import("./integration/guide")).ConnectSdk,
 }));
 
 /** Open the connection guide until a registered source reaches the Journal. */

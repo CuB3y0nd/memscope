@@ -1,6 +1,6 @@
 import * as Tabs from "@radix-ui/react-tabs";
 import { useState } from "react";
-import { SetupSnippet } from "../snippet";
+import { SetupSnippet } from "./snippet";
 import {
   agentsSample,
   businessTimeSample,

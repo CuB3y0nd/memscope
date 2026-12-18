@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { eventPreview, eventTitle } from "../evidence/event-title";
-import { ReceiptTime } from "../evidence/receipt-time";
-import { readJournal } from "../journal/client";
-import type { CheckApproval, EventRef } from "../journal/evidence/check";
-import { eventPage, type Event } from "../journal/evidence/event";
-import { Loading, ReadError } from "../ui/status";
-import { recordingNames } from "./profiles";
+import { eventPreview, eventTitle } from "../../evidence/activity/event-title";
+import { ReceiptTime } from "../../evidence/activity/receipt-time";
+import { readJournal } from "../../journal/client";
+import type { CheckApproval, EventRef } from "../../journal/evidence/check";
+import { eventPage, type Event } from "../../journal/evidence/event";
+import { Loading, ReadError } from "../../ui/status";
+import { recordingNames } from "../registered/profiles";
 
 /** Only offer recordings of the requested source and kind. Core verifies each selection. */
 export function matchesRecording(

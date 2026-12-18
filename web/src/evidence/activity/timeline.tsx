@@ -1,14 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { readJournal } from "../journal/client";
-import { type Event, eventPage } from "../journal/evidence/event";
-import { capturedEvent } from "../journal/evidence/references";
-import { captureRole, type CaptureSources } from "../journal/settings";
-import { Loading, ReadError, Unknown } from "../ui/status";
+import { readJournal } from "../../journal/client";
+import { type Event, eventPage } from "../../journal/evidence/event";
+import { capturedEvent } from "../../journal/evidence/references";
+import { captureRole, type CaptureSources } from "../../journal/settings";
+import { Loading, ReadError, Unknown } from "../../ui/status";
 import { eventPreview, eventTitle } from "./event-title";
-import { ActivityTasks } from "./activity-tasks";
+import { ActivityTasks } from "./tasks";
 import { ReceiptTime } from "./receipt-time";
-import { EvidenceLink } from "./links";
+import { EvidenceLink } from "../links";
 
 /** A bounded window onto real observations, ordered by Journal receipt. */
 export function Activity({

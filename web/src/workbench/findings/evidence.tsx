@@ -1,4 +1,4 @@
-import { eventTitle } from "../../evidence/event-title";
+import { eventTitle } from "../../evidence/activity/event-title";
 import { RecordedText } from "../../evidence/inspector/content";
 import { TaskInput } from "../../evidence/inspector/task-input";
 import { EvidenceLink } from "../../evidence/links";

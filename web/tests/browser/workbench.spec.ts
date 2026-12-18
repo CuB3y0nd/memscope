@@ -98,9 +98,10 @@ test("browses activity and literal memory search from the Overview", async ({
   await expect(runtime.getByText("Storage", { exact: true })).toBeVisible();
   await expect(runtime.getByText("Reachable", { exact: true })).toBeVisible();
   await expect(runtime.getByText("Available", { exact: true })).toHaveCount(4);
-  await expect(runtime.getByText("Unavailable", { exact: true })).toHaveCount(
-    2,
-  );
+  await expect(
+    runtime.getByText("Operator only", { exact: true }),
+  ).toBeVisible();
+  await expect(runtime.getByText("Review only", { exact: true })).toBeVisible();
   await expect(runtime).toContainText("View comparisons from a finding");
   await expect(runtime).toContainText("Prepare investigations from a finding");
   await expect(runtime).toContainText(

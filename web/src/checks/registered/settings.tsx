@@ -1,4 +1,4 @@
-import { investigationEvidenceLabels } from "../../evidence/investigation-labels";
+import { investigationEvidenceLabels } from "../../workbench/findings/investigation-labels";
 import type {
   InvestigationEvidenceKind,
   InvestigationSettings,

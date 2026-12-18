@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useCsrf } from "../../app/session-context";
-import { investigationEvidenceLabels } from "../../evidence/investigation-labels";
+import { investigationEvidenceLabels } from "./investigation-labels";
 import { EvidenceLink } from "../../evidence/links";
 import { readJournal } from "../../journal/client";
 import { investigationPreview } from "../../journal/evidence/investigation";

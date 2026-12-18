@@ -3,7 +3,7 @@ import type {
   ApprovedReference,
   CheckPreparation,
   ReferenceApproval,
-} from "../journal/evidence/check";
+} from "../../journal/evidence/check";
 
 const sourceLabels = {
   Attestation: "Independent statement",

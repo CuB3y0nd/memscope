@@ -1,0 +1,133 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useCsrf } from "../../app/session-context";
+import { JournalError, readJournal } from "../../journal/client";
+import { budget, operations, type Budget } from "../../journal/operations";
+import { ReadError } from "../../ui/status";
+
+/** Save a budget against the exact revision the operator reviewed. */
+export function BudgetEditor({
+  initial,
+  stale,
+  close,
+}: {
+  initial: Budget;
+  stale: boolean;
+  close: () => void;
+}) {
+  const [allowed, setAllowed] = useState(initial.allow_credits);
+  const [limit, setLimit] = useState(initial.credit_limit);
+  const [deadline, setDeadline] = useState(String(initial.deadline_seconds));
+  const csrf = useCsrf();
+  const cache = useQueryClient();
+  const update = useMutation({
+    mutationFn: (body: Budget) =>
+      readJournal(
+        "operations/budget",
+        operations,
+        new AbortController().signal,
+        body,
+        csrf,
+      ),
+    onSuccess: async (next) => {
+      await cache.cancelQueries({ queryKey: ["operations"] });
+      cache.setQueryData(["operations"], next);
+      close();
+    },
+    onError: () => {
+      void cache.invalidateQueries({ queryKey: ["operations"] });
+    },
+  });
+  const conflict =
+    stale ||
+    (update.error instanceof JournalError && update.error.status === 409);
+  const next = budget.safeParse({
+    revision: initial.revision,
+    allow_credits: allowed,
+    credit_limit: allowed ? limit : "0",
+    deadline_seconds: Number(deadline),
+  });
+  return (
+    <form
+      className="detail-stack"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!conflict && next.success && !update.isPending)
+          update.mutate(next.data);
+      }}
+    >
+      <fieldset
+        className="detail-stack"
+        disabled={update.isPending || conflict}
+      >
+        <label className="field">
+          Deadline in seconds
+          <input
+            type="number"
+            min={1}
+            max={900}
+            required
+            value={deadline}
+            onChange={(event) => {
+              setDeadline(event.currentTarget.value);
+            }}
+          />
+        </label>
+        <label className="flex items-start gap-2">
+          <input
+            className="mt-1 accent-accent"
+            type="checkbox"
+            checked={allowed}
+            onChange={(event) => {
+              setAllowed(event.currentTarget.checked);
+            }}
+          />
+          Allow spending credits on manually approved runs
+        </label>
+        {allowed && (
+          <label className="field">
+            Credit limit
+            <input
+              type="text"
+              inputMode="decimal"
+              required
+              value={limit}
+              onChange={(event) => {
+                setLimit(event.currentTarget.value);
+              }}
+            />
+            <span className="text-sm font-normal text-muted">
+              Use up to ten whole digits and six decimal places. The amount must
+              be positive.
+            </span>
+          </label>
+        )}
+      </fieldset>
+      {conflict ? (
+        <p role="alert" className="text-danger">
+          The budget changed. Cancel and review the current limits before
+          editing again.
+        </p>
+      ) : (
+        update.isError && <ReadError error={update.error} />
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="submit"
+          className="button primary"
+          disabled={conflict || !next.success || update.isPending}
+        >
+          {update.isPending ? "Saving…" : "Save budget"}
+        </button>
+        <button
+          type="button"
+          className="button quiet"
+          disabled={update.isPending}
+          onClick={close}
+        >
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}

@@ -1,4 +1,7 @@
-import type { CheckApproval, CheckTemplate } from "../journal/evidence/check";
+import type {
+  CheckApproval,
+  CheckTemplate,
+} from "../../journal/evidence/check";
 
 /** The observation the operator selects, independent of the Analyst trigger. */
 export const recordingNames: Record<CheckApproval["subject_kind"], string> = {

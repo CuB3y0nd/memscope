@@ -3,8 +3,8 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Activity as ActivityIcon, Search } from "lucide-react";
 import { lazy, Suspense, useRef, useState } from "react";
 import { EvidenceLookup } from "../evidence/lookup";
-import { findingHeadline } from "../evidence/finding-title";
-import { useFindingEvidence } from "../evidence/use-finding-evidence";
+import { findingHeadline } from "./findings/title";
+import { useFindingEvidence } from "./findings/use-evidence";
 import { readJournal } from "../journal/client";
 import { findingDetail } from "../journal/evidence/finding";
 import type { EvidenceReference } from "../journal/evidence/references";
@@ -16,7 +16,7 @@ const FindingTabs = lazy(async () => ({
 }));
 const Inspector = lazy(() => import("../evidence/inspector"));
 const Activity = lazy(async () => ({
-  default: (await import("../evidence/activity")).Activity,
+  default: (await import("../evidence/activity/timeline")).Activity,
 }));
 const FindingList = lazy(async () => ({
   default: (await import("./findings/list")).FindingList,

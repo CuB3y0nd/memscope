@@ -70,6 +70,7 @@ export function Recovery({
       aria-label="Verified memory replacement"
       id={verification}
     >
+      <DemoApplication approval={report.demo_approval} />
       <section className="min-w-0 space-y-3" aria-label="Memory change">
         <h3>What changed</h3>
         <MemoryChange before={original_memory} after={replacement_memory} />
@@ -93,7 +94,6 @@ export function Recovery({
           </details>
         </section>
       </section>
-      <DemoApplication approval={report.demo_approval} />
     </article>
   );
 }

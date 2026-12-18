@@ -8,7 +8,7 @@ import {
   type FindingDetail,
 } from "../../../journal/evidence/finding";
 import { ReadError, Unknown } from "../../../ui/status";
-import { findingHeadline } from "../../finding-title";
+import { findingHeadline } from "../../../workbench/findings/title";
 
 /** Show the exact stored write and link to its public Findings. */
 export function WriteDetail({
