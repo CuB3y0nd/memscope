@@ -115,6 +115,35 @@ reads prolonged the life of a controlled expiring record. The same number
 of native searches left inspected Mem0 state unchanged. Workbench and MCP
 read recorded evidence without performing those extra searches.
 
+### Does the latency limit hold under load?
+
+**No blanket latency qualification.** After separating SDK memory
+validation from delivery, we ran three more blocks of 400 tasks with the
+same settings. During the first, a separate local investigator was busy
+with a 256-handle prompt. We stopped it before the two repeats. All three
+blocks preserved the calls, state and arguments, delivered 900 observations
+and completed 200 checks without a known gap.
+
+| Additional block | Ordinary P95 ms | Capture | Automatic checks | Checks and replay | Concurrent searches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Concurrent local inference | 14.175 | 16.995 | 20.529 | 28.861 | 457 |
+| Model server stopped | 3.886 | 4.431 | 4.366 | 4.362 | 2,722 |
+| Model server stopped, repeat | 17.728 | 4.915 | 4.475 | 4.412 | 2,651 |
+
+For each block use the larger of 5 ms or 5% of ordinary P95. Capture alone
+stayed within that allowance. In the loaded block the last two profiles
+exceeded it by 1.354 and 9.686 ms respectively. Under concurrent replay
+the P95 of time spent inside the search reached 28.075 ms. The P95 outside
+the search reached 3.855 ms. These separate percentiles need not add up.
+The last block's noisy ordinary phase also rules out interpreting a negative
+difference as a speedup. Load, fixed phase order and the shared host limit
+causal attribution.
+
+The command reports end-to-end added P95 and the allowance separately from
+its functional verdict. Keep optional model and replay jobs offline on this
+host during latency-sensitive service. A new host needs measurements on
+its actual workload before admitting simultaneous work.
+
 ## Can the consumer catch up?
 
 `./scripts/check journal` includes a [stopped-consumer control](../../crates/memscope-core/tests/journal/continuous.rs).

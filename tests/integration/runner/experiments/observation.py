@@ -166,6 +166,7 @@ def main() -> None:
         )
         profiles = ("ordinary", "capture", "checks", "competing")
         results = {}
+        baseline_p95 = 0.0
         for profile in profiles:
             if profile == "checks":
                 check(
@@ -222,6 +223,20 @@ def main() -> None:
                         expected,
                     )
                 assert _state(store, expected[0]) == original
+                p95 = summary["p95_ms"]
+                assert isinstance(p95, float)
+                if profile == "ordinary":
+                    baseline_p95 = p95
+                else:
+                    # Screen end-to-end latency separately from capture correctness.
+                    # These changes can include contention inside the native search.
+                    threshold = max(5.0, baseline_p95 * 0.05)
+                    change = round(p95 - baseline_p95, 3)
+                    summary.update(
+                        added_p95_ms=change,
+                        allowance_ms=threshold,
+                        within_allowance=change <= threshold,
+                    )
                 results[profile] = summary
                 print(profile, json.dumps(summary), flush=True)
         assert len({r["argument_digest"] for r in results.values()}) == 1
