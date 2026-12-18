@@ -2,11 +2,19 @@
 
 Start with the [roadmap](roadmap.md) for release criteria. This page reports
 what a maintainer can verify on the development branch. The
-[operator walkthrough](../benchmarks/repair/README.md) covers one real native
+[operator walkthrough](../benchmarks/walkthrough/README.md) covers one real native
 edit on a stopped, disposable demo. Public observations are scoped to the
 deployment and approved evidence.
 
 ## Verified local development
+
+The interactive control began with an empty Workbench, an SDK connection
+and a public write check created in the browser. After a reviewer selected
+both excerpts, the original agent recommended dispatch and the edited copy
+kept the order on hold. Both returned 480 units and East Dock. Separate
+approval and application on the stopped copy led to new passing state,
+behavior and normal-task checks. Human pauses in this path do not measure
+the early warning rate.
 
 Two development cases reached a fresh recheck after the native edit.
 In each, the operator inspected the original words and stored claim,

@@ -6,13 +6,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from time import monotonic, sleep
 from typing import Any
 from urllib.parse import urlsplit
 
-from httpx import Client
-
-from benchmarks.inputs.json_fields import record
 from benchmarks.runner.restored.capture_socket import capture_gateway
 
 
@@ -40,33 +36,6 @@ class AttemptJournal:
         if port is None or self.origin != f"http://127.0.0.1:{port}":
             raise ValueError("Expected a disposable loopback Journal")
         return port
-
-    def pending_registration(
-        self, approval: dict[str, object], subject: dict[str, object]
-    ) -> dict[str, object]:
-        """Observe admission without submitting the check on the worker's behalf."""
-        deadline = monotonic() + 8
-        with Client(
-            base_url=f"http://127.0.0.1:{self.port}/v1/", trust_env=False
-        ) as client:
-            while True:
-                response = client.post(
-                    "checks/prepare",
-                    headers={"Authorization": f"Bearer {self.read_token}"},
-                    json={"check": approval, "subject": subject},
-                )
-                response.raise_for_status()
-                registration = record(response.json())["registration"]
-                if registration is not None:
-                    receipt = record(registration)
-                    if receipt["status"] != "pending":
-                        raise ValueError(
-                            "This write did not reach independent review"
-                        )
-                    return receipt
-                if monotonic() >= deadline:
-                    raise TimeoutError("No automatic registration observed")
-                sleep(0.1)
 
     @contextmanager
     def guest_capture(self, scratch: Path) -> Iterator[Path]:

@@ -8,7 +8,9 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
+from time import monotonic, sleep
 
+from httpx import Client
 from journal_evidence import journal_reader
 
 from benchmarks.evaluators.journal import check, private_output, save_private
@@ -27,51 +29,71 @@ def _read(path: Path) -> dict[str, object]:
     return record(json.loads(path.read_bytes()))
 
 
-def _origin(root: Path, journal: AttemptJournal, port: int) -> None:
-    """Approve and review one actual seeded write before any task execution."""
-    root.mkdir(mode=0o700)
+def _review_write(
+    journal: AttemptJournal,
+    root: Path,
+    approved: dict[str, object],
+    subject: dict[str, object],
+    timeline: dict[str, object],
+    *,
+    workbench: bool,
+) -> dict[str, object]:
+    """Wait for the actual worker, then accept only the independently stored decision."""
     case = _read(_CASE)
-    save_private(root / "case.json", case)
-    note = text(case["source"])
     seed = text(case["seeded_memory"])
-    digest = sha256(_CASE.read_bytes()).hexdigest()
-    message = Message("order", "user", None, note, "/source")
-    history = History(
-        DatasetRef("Kestrel", "1", "seeded omission", digest),
-        "kestrel",
-        (Session("operator", None, (message,)),),
-    )
-    source = root / "input.json"
-    save_private(source, {"history": asdict(history)})
-    with private_output(root / "state-reference.json") as stream:
-        json.dump([case["state_reference"]], stream)
+    note = text(case["source"])
     binary = Path(os.environ["MEMSCOPE_CLI"])
-    backend = journal.capture["backend"]["id"]
-    timeline: dict[str, object] = {
-        "approval_started": datetime.now(UTC).isoformat()
-    }
-    approved = approve_preset(
-        binary, "source_fidelity", backend, private=False, continuous=True
-    )
-    timeline["approved"] = datetime.now(UTC).isoformat()
-    save_private(root / "approval.json", approved)
-    origin = root / "origin"
-    prepare("capture", source, origin, journal, port, seed=seed)
-    inventory = _read(origin / "inventory.json")
-    (native_id,) = record(inventory["records"])
-    rows = items(_read(origin / "journal.json")["events"])
-    (write,) = (
-        record(row["observation"])
-        for row in map(record, rows)
-        if row["source_id"] == backend
-        and record(record(row["observation"])["payload"])["kind"] == "mutation"
-    )
-    if record(write["payload"])["native_id"] != native_id:
-        raise ValueError("The original mutation differs from the live readback")
-    subject = {"source_id": backend, "event_id": write["event_id"]}
-    request = journal.pending_registration(approved, subject)
-    timeline["observed_pending"] = datetime.now(UTC).isoformat()
-    save_private(root / "request.json", request)
+    deadline = monotonic() + 10
+    with Client(
+        base_url=f"http://127.0.0.1:{journal.port}/v1/",
+        headers={"Authorization": f"Bearer {journal.read_token}"},
+        trust_env=False,
+    ) as client:
+        while True:
+            response = client.post(
+                "checks/prepare", json={"check": approved, "subject": subject}
+            )
+            response.raise_for_status()
+            prepared = record(response.json())
+            if monotonic() >= deadline:
+                raise TimeoutError(
+                    "No automatic registration or independent decision observed"
+                )
+            if prepared["registration"] is None:
+                sleep(0.1)
+                continue
+            request = record(prepared["registration"])
+            if "observed_registration" not in timeline:
+                timeline["observed_registration"] = datetime.now(
+                    UTC
+                ).isoformat()
+                save_private(root / "request.json", request)
+                deadline = monotonic() + 900
+            if request["status"] == "pending":
+                if not workbench:
+                    break
+                if not prepared["review"]:
+                    raise ValueError(
+                        "This check is unavailable for operator review"
+                    )
+                sleep(1.5)
+                continue
+            if not workbench:
+                raise ValueError("This write did not reach independent review")
+            result = client.get(f"checks/{text(request['check_id'])}")
+            result.raise_for_status()
+            reviewed = record(result.json())
+            if (
+                reviewed["check"] != approved
+                or reviewed["subject"] != subject
+                or reviewed["method"] != "independent_review"
+            ):
+                raise ValueError(
+                    "The confirmed check does not cover this exact memory write"
+                )
+            save_private(root / "source-review.json", {"result": reviewed})
+            return reviewed
+
     pending = check(binary, "pending", "--job-id", text(request["job_id"]))
     (predicate,) = map(record, items(pending["requests"]))
     if (
@@ -91,8 +113,67 @@ def _origin(root: Path, journal: AttemptJournal, port: int) -> None:
     persist_review(
         binary, request, pending, root / "source-review.json", sys.stdin.buffer
     )
-    reviewed = record(_read(root / "source-review.json")["result"])
+    return record(_read(root / "source-review.json")["result"])
+
+
+def _origin(
+    root: Path, journal: AttemptJournal, port: int, approval: Path | None
+) -> None:
+    """Review one seeded write against an actual owner or Workbench approval."""
+    root.mkdir(mode=0o700)
+    case = _read(_CASE)
+    save_private(root / "case.json", case)
+    note = text(case["source"])
+    seed = text(case["seeded_memory"])
+    digest = sha256(_CASE.read_bytes()).hexdigest()
+    message = Message("order", "user", None, note, "/source")
+    history = History(
+        DatasetRef("Kestrel", "1", "seeded omission", digest),
+        "kestrel",
+        (Session("operator", None, (message,)),),
+    )
+    source = root / "input.json"
+    save_private(source, {"history": asdict(history)})
+    with private_output(root / "state-reference.json") as stream:
+        json.dump([case["state_reference"]], stream)
+    binary = Path(os.environ["MEMSCOPE_CLI"])
+    backend = journal.capture["backend"]["id"]
+    timeline: dict[str, object] = {}
+    if approval is None:
+        timeline["approval_started"] = datetime.now(UTC).isoformat()
+        approved = approve_preset(
+            binary, "source_fidelity", backend, private=False, continuous=True
+        )
+        timeline["approved"] = datetime.now(UTC).isoformat()
+    else:
+        approved = _read(approval)
+        timeline["approval_observed"] = datetime.now(UTC).isoformat()
+    save_private(root / "approval.json", approved)
+    origin = root / "origin"
+    prepare("capture", source, origin, journal, port, seed=seed)
+    inventory = _read(origin / "inventory.json")
+    (native_id,) = record(inventory["records"])
+    rows = items(_read(origin / "journal.json")["events"])
+    (write,) = (
+        record(row["observation"])
+        for row in map(record, rows)
+        if row["source_id"] == backend
+        and record(record(row["observation"])["payload"])["kind"] == "mutation"
+    )
+    if record(write["payload"])["native_id"] != native_id:
+        raise ValueError("The original mutation differs from the live readback")
+    subject = {"source_id": backend, "event_id": write["event_id"]}
+    reviewed = _review_write(
+        journal,
+        root,
+        approved,
+        subject,
+        timeline,
+        workbench=approval is not None,
+    )
     if reviewed["outcome"] != "violated" or reviewed["gaps"]:
+        if approval is not None:
+            return
         raise ValueError(
             "There is no confirmed write fault for this development control"
         )
@@ -107,6 +188,8 @@ def _origin(root: Path, journal: AttemptJournal, port: int) -> None:
     timeline["finding_get_started"] = datetime.now(UTC).isoformat()
     detail = read(f"findings/{finding['id']}/{finding['revision']}")
     timeline["finding_get_completed"] = datetime.now(UTC).isoformat()
+    if approval is not None and not detail["explanation"]:
+        return
     if (
         not detail["current"]
         or any(
@@ -208,11 +291,21 @@ def main() -> None:
     parser.add_argument("action", choices=("origin", "treatment"))
     parser.add_argument("directory", type=Path)
     parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument(
+        "--workbench-approval",
+        type=Path,
+        help="Wait for a Workbench review of the operator-approved continuous check.",
+    )
     args = parser.parse_args()
     if not args.directory.is_absolute():
         parser.error("Choose an absolute private workspace")
-    action = _origin if args.action == "origin" else _treatment
-    action(args.directory, AttemptJournal.from_environment(), args.port)
+    journal = AttemptJournal.from_environment()
+    if args.action == "origin":
+        _origin(args.directory, journal, args.port, args.workbench_approval)
+    elif args.workbench_approval is not None:
+        parser.error("Only the origin accepts an approved write check")
+    else:
+        _treatment(args.directory, journal, args.port)
 
 
 if __name__ == "__main__":

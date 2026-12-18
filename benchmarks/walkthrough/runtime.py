@@ -1,0 +1,253 @@
+"""Own only this walkthrough's throwaway Compose project and loopback processes."""
+
+import json
+import os
+import secrets
+import signal
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager, suppress
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from benchmark_agent.model.inventory import verify_models
+from memscope import MemScope
+
+from benchmarks.inputs.json_fields import record, text
+from benchmarks.runner.image import ROOT
+
+CLI = Path(os.environ.get("MEMSCOPE_CLI", ROOT / "target/debug/memscope"))
+_AGENT = ROOT / "examples/benchmark-agent"
+_CAPTURE = "memscope-capture.json"
+
+
+def read(path: Path) -> dict[str, object]:
+    """Require a single object in a report from a trusted local command."""
+    return record(json.loads(path.read_bytes()))
+
+
+def _available(port: int) -> bool:
+    with socket.socket() as sock:
+        return sock.connect_ex(("127.0.0.1", port)) != 0
+
+
+def _environment() -> dict[str, str]:
+    """Keep ambient application, billing and service grants out of the example."""
+    return {
+        key: os.environ[key]
+        for key in (
+            "PATH",
+            "HOME",
+            "PYTHONPATH",
+            "MEM0_TELEMETRY",
+            "MEMSCOPE_CLI",
+            "OPENAI_AGENTS_DISABLE_TRACING",
+            "XDG_RUNTIME_DIR",
+            "DOCKER_HOST",
+        )
+        if key in os.environ
+    }
+
+
+@contextmanager
+def process(
+    directory: Path, name: str, arguments: list[str], env: dict[str, str]
+) -> Iterator[subprocess.Popen[bytes]]:
+    """Reap only a process group started here, including on cancellation."""
+    path = directory / f"{name}.log"
+    with path.open("xb") as log:
+        child = subprocess.Popen(
+            arguments,
+            cwd=directory,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    try:
+        yield child
+    finally:
+        if child.stdin:
+            with suppress(BrokenPipeError):
+                child.stdin.close()
+        if child.poll() is None:
+            with suppress(ProcessLookupError):
+                os.killpg(child.pid, signal.SIGINT)
+            try:
+                child.wait(timeout=12)
+            except subprocess.TimeoutExpired:
+                with suppress(ProcessLookupError):
+                    os.killpg(child.pid, signal.SIGKILL)
+                child.wait()
+
+
+def _ready(child: subprocess.Popen[bytes], path: Path) -> Iterator[None]:
+    until = time.monotonic() + 90
+    while time.monotonic() < until and child.poll() is None:
+        yield
+        time.sleep(0.1)
+    raise RuntimeError(f"Service did not start. Inspect {path}")
+
+
+@dataclass(frozen=True)
+class Journal:
+    """Isolate SDK observation, private reads and owner actions for one run."""
+
+    directory: Path
+    url: str
+    read_token: str = field(repr=False)
+    database: str = field(repr=False)
+
+    @property
+    def capture(self) -> Path:
+        """Location of the local source registration. Never mounted in the guest."""
+        return self.directory / _CAPTURE
+
+    def connect(self) -> None:
+        """Exercise the public SDK handshake without fabricating a task."""
+        sdk = MemScope(
+            url=self.url, token=text(record(read(self.capture)["sdk"])["token"])
+        )
+        try:
+            if not sdk.wait_until_ready(8):
+                raise RuntimeError("The SDK could not verify this registration")
+        finally:
+            sdk.finish()
+
+    def environment(self) -> dict[str, str]:
+        """Authorize the local owner, who supplies only an SDK grant to guests."""
+        return {
+            **_environment(),
+            "MEM0_DIR": str(self.directory / "mem0"),
+            "MEMSCOPE_URL": self.url,
+            "MEMSCOPE_READ_TOKEN": self.read_token,
+            "DATABASE_URL": self.database,
+        }
+
+
+class Deployment:
+    """Start a fresh, independently authorized Journal for each experiment arm."""
+
+    def __init__(self, directory: Path, resources: ExitStack) -> None:
+        """Allocate a unique project name before starting any services."""
+        self.directory = directory
+        self.resources = resources
+        self.project = f"memscope-walkthrough-{secrets.token_hex(6)}"
+        self.password = directory / "postgres-password"
+
+    def _compose(self, *args: str) -> str:
+        return subprocess.run(
+            [
+                "docker",
+                "compose",
+                "--progress",
+                "quiet",
+                "--env-file",
+                "/dev/null",
+                "--project-directory",
+                str(ROOT),
+                "--file",
+                str(ROOT / "deploy/compose.yaml"),
+                "--project-name",
+                self.project,
+                *args,
+            ],
+            env={
+                **_environment(),
+                "MEMSCOPE_POSTGRES_PASSWORD_FILE": str(self.password),
+                "MEMSCOPE_POSTGRES_PORT": "0",
+            },
+            text=True,
+            stdout=subprocess.PIPE,
+            check=True,
+            timeout=120,
+        ).stdout.strip()
+
+    def start(self) -> Journal:
+        """Reserve one UI and launch a private PostgreSQL database and model router."""
+        if not _available(5700):
+            raise RuntimeError(
+                "Port 5700 is busy. Stop the current Workbench first."
+            )
+        if _available(8080):
+            child = self.resources.enter_context(
+                process(
+                    self.directory,
+                    "models",
+                    [sys.executable, str(_AGENT / "tools/serve_models.py")],
+                    _environment(),
+                )
+            )
+            for _ in _ready(child, self.directory / "models.log"):
+                if not _available(8080):
+                    break
+        verify_models("http://127.0.0.1:8080/v1")
+        self.password.write_text(secrets.token_hex(24))
+        self.resources.callback(self.password.unlink, missing_ok=True)
+        self.resources.callback(self._compose, "down", "--volumes")
+        self._compose(
+            "up", "--detach", "--wait", "--wait-timeout", "60", "postgres"
+        )
+        self.address = self._compose("port", "postgres", "5432")
+        return self.journal("shipping", workbench=True)
+
+    def journal(self, name: str, *, workbench: bool = False) -> Journal:
+        """Issue distinct grants for a new database. Only the origin serves UI files."""
+        folder = self.directory / name
+        folder.mkdir()
+        (folder / "mem0").mkdir()
+        self._compose(
+            "exec", "-T", "postgres", "createdb", "-U", "memscope", name
+        )
+        capture = folder / _CAPTURE
+        subprocess.run(
+            [
+                sys.executable,
+                str(_AGENT / "tools/provision_capture.py"),
+                str(capture),
+                name,
+                "--complete-context-mapping",
+            ],
+            env={
+                **_environment(),
+                "MEMSCOPE_SDK_TOKEN": secrets.token_urlsafe(32),
+            },
+            check=True,
+        )
+        self.resources.callback(capture.unlink, missing_ok=True)
+        token = secrets.token_urlsafe(32)
+        database = f"postgresql://memscope:{self.password.read_text()}@{self.address}/{name}"
+        web = ROOT / "web/dist" if workbench else folder / "no-ui"
+        if not workbench:
+            web.mkdir()
+        port = 5700 if workbench else 0
+        child = self.resources.enter_context(
+            process(
+                folder,
+                "journal",
+                [
+                    str(CLI),
+                    "serve",
+                    "--listen",
+                    f"127.0.0.1:{port}",
+                    "--web-dir",
+                    str(web),
+                    *(["--allow-write-review"] if workbench else []),
+                ],
+                {
+                    "PATH": os.environ["PATH"],
+                    "DATABASE_URL": database,
+                    "MEMSCOPE_READ_TOKEN": token,
+                },
+            )
+        )
+        log = folder / "journal.log"
+        for _ in _ready(child, log):
+            for line in log.read_text().splitlines():
+                if line.startswith("MemScope listening on http://127.0.0.1:"):
+                    return Journal(folder, line.split()[-1], token, database)
+        raise RuntimeError("No Journal listener")

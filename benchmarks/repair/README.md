@@ -12,6 +12,10 @@ ingestion. Mem0 issues its normal extraction request and writes to Qdrant
 and SQLite. The embeddings and all task answers come from the pinned local
 models. The seeded provider closes before the first task.
 
+For the interactive flow, use [the guided walkthrough](../walkthrough/README.md).
+It starts with an empty Workbench and a review in the browser. The following
+commands exercise individual owner operations.
+
 ## Prepare the owner shell
 
 Use the [locked Benchmark Agent](../../examples/benchmark-agent/README.md)
@@ -95,7 +99,7 @@ uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
 ```
 
 Only an independent authorized owner can decide whether to approve.
-[Approve the exact comparison revision, demo ID and expiry](../../docs/runner-isolation.md).
+[Approve the exact comparison revision, target ID and expiry](../../docs/runner-isolation.md).
 Approval permits one dispatch. For application and fresh checks, work in
 the empty demo Journal's directory with its URL and read token. Set
 `MEMSCOPE_RECHECK_DATABASE_URL` to its owner connection. Keep `DATABASE_URL`

@@ -1,5 +1,19 @@
 # MemScope
 
+## Try a repair from an empty Workbench
+
+Install the [walkthrough prerequisites](benchmarks/walkthrough/README.md#start).
+Run this in an interactive terminal at the repository root.
+
+```sh
+./scripts/demo
+```
+
+Open [Setup](http://127.0.0.1:5700/setup) with the temporary token.
+Follow [the walkthrough](benchmarks/walkthrough/README.md#follow-the-evidence)
+to connect the SDK, review a missing condition and test a repair on a
+disposable copy.
+
 ## Run the local preview
 
 Install the pinned Rust and Node.js versions, pnpm, Docker with Compose, and uv. Download the pinned HaluMem-Medium source file and start llama.cpp with the pinned local models from the example setup. [Example prerequisites](examples/benchmark-agent/README.md#before-you-begin)
