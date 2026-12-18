@@ -62,7 +62,7 @@ impl Journal {
         request: PrepareCheck,
     ) -> Result<CheckPreparation, CheckError> {
         let actor = self.workbench_actor(token)?;
-        prepare(&self.pool, &actor, request).await
+        prepare(&self.pool, &actor, request, self.allow_write_review).await
     }
 
     /// Register a local operator's check with optional independent reference approval.
@@ -85,7 +85,7 @@ impl CheckAdministration {
     /// # Errors
     /// Rejects unknown or out-of-scope check revisions and observations.
     pub async fn prepare(&self, request: PrepareCheck) -> Result<CheckPreparation, CheckError> {
-        prepare(&self.pool, &self.actor, request).await
+        prepare(&self.pool, &self.actor, request, false).await
     }
 
     /// Submit through the same atomic operation used by Workbench.
@@ -102,6 +102,7 @@ async fn prepare(
     pool: &PgPool,
     actor: &CheckActor,
     request: PrepareCheck,
+    allow_write_review: bool,
 ) -> Result<CheckPreparation, CheckError> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
@@ -109,6 +110,17 @@ async fn prepare(
         .await?;
     let approved = binding(&mut tx, actor, &request.check, false).await?;
     let through = committed(&mut tx).await?;
+    let registration = super::latest(&mut tx, &request.check, &request.subject).await?;
+    let can_run = approved.superseded_through.is_none();
+    let review_job = registration
+        .as_ref()
+        .filter(|receipt| receipt.status == memscope_protocol::check::CheckStatus::Pending)
+        .and_then(|receipt| receipt.job_id.as_deref())
+        .filter(|_| {
+            allow_write_review
+                && can_run
+                && approved.profile.preset == memscope_protocol::check::CheckPreset::SourceFidelity
+        });
     let observation = subject(&mut tx, &approved, &request.subject, through).await?;
     let current = reference::current(&mut tx, &request.check, &request.subject).await?;
     let evidence = SubjectEvidence {
@@ -118,22 +130,27 @@ async fn prepare(
         input: current.as_ref().map(|value| &value.input),
         data: current.as_ref().map(|value| &value.reference),
     };
-    let preview = QualifiedCheck::resolve(
-        &mut tx,
-        approved.profile,
-        &approved.registered_question,
-        evidence,
-        None,
-    )
-    .await?
-    .preview()?;
-    let can_run = approved.superseded_through.is_none();
+    let (preview, review) = if let Some(job_id) = review_job {
+        crate::checks::review::workbench::prepare(&mut tx, actor, job_id).await?
+    } else {
+        (
+            QualifiedCheck::resolve(
+                &mut tx,
+                approved.profile,
+                &approved.registered_question,
+                evidence,
+                None,
+            )
+            .await?
+            .preview()?,
+            None,
+        )
+    };
     let reusable = if can_run && approved.profile.requires_reference() {
         reference::reusable(&mut tx, &request.check).await?
     } else {
         Vec::new()
     };
-    let registration = super::latest(&mut tx, &request.check, &request.subject).await?;
     tx.commit().await?;
     Ok(CheckPreparation {
         check: summary(&approved, request.check),
@@ -146,6 +163,7 @@ async fn prepare(
         gaps: preview.gaps.clone(),
         preview,
         registration,
+        review,
     })
 }
 

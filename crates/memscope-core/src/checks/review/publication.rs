@@ -46,13 +46,23 @@ pub(crate) struct ReviewEvidence {
     input: WriteEvidence,
 }
 
+/// Locate an exact user passage. Labels on another input (including a date
+/// or a retrieved memory) never establish what the user said in this turn.
+pub(super) fn source_turn<'a>(
+    input: &'a WriteEvidence,
+    explanation: &FindingExplanation,
+) -> Option<&'a str> {
+    let excerpt = explanation.source_excerpt.as_ref()?;
+    let body = input.conversation(excerpt.slot)?;
+    let start = body.find(&excerpt.text)?;
+    user_turn(body, start, start + excerpt.text.len())
+}
+
 impl ReviewEvidence {
     /// Exact user message and approved selection, if the review located one.
     pub(crate) fn source_message(&self) -> Option<(&EventRef, &str, &str)> {
         let excerpt = self.explanation.source_excerpt.as_ref()?;
-        let body = self.input.conversation(excerpt.slot)?;
-        let start = body.find(&excerpt.text)?;
-        let message = user_turn(body, start, start + excerpt.text.len())?;
+        let message = source_turn(&self.input, &self.explanation)?;
         Some((&self.input.extraction, message, &excerpt.text))
     }
 

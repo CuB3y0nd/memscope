@@ -13,8 +13,8 @@ pub(crate) use administration::visible_check;
 pub use administration::{CheckAdministration, CheckError};
 pub(crate) use reference::approved as approved_reference;
 pub(crate) use reference::planned::correlated_start;
+pub use review::PendingCheck;
 pub(crate) use review::publication as finding_explanation;
-pub use review::{PendingCheck, VerifiedCheck, VerifiedDecision};
 
 use memscope_protocol::check::CheckResult;
 use sqlx::types::Json;

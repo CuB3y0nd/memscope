@@ -13,7 +13,8 @@ import {
   type ReferenceApproval,
 } from "../../journal/evidence/check";
 import { EvidencePreview } from "../preview";
-import { OwnerReview } from "./owner-review";
+import { ReviewedCheck } from "../review/receipt";
+import { WriteReview } from "../review/write-review";
 import { Loading, ReadError } from "../../ui/status";
 import { ReferenceForm, ReferenceSummary } from "./reference";
 
@@ -120,6 +121,17 @@ export function PreparedCheck({
 
   if (prepared.isError) return <ReadError error={prepared.error} />;
   const latest = prepared.data?.registration;
+  if (prepared.data?.review && latest?.job_id && latest.status === "pending") {
+    return (
+      <WriteReview
+        key={latest.job_id}
+        offer={prepared.data.review}
+        preview={prepared.data.preview}
+        job={latest.job_id}
+        onDirty={onDirty}
+      />
+    );
+  }
   return (
     <>
       {prepared.isPending && (
@@ -148,14 +160,14 @@ export function PreparedCheck({
           {latest.status === "pending" && (
             <p role="status">Registered. Awaiting independent review.</p>
           )}
-          {latest.job_id && latest.status === "pending" && (
-            <OwnerReview key={latest.job_id} job={latest.job_id} />
-          )}
-          {latest.check_id && (
-            <EvidenceLink reference={{ kind: "check", id: latest.check_id }}>
-              Open check result
-            </EvidenceLink>
-          )}
+          {latest.check_id &&
+            (check.subject_kind === "mutation" ? (
+              <ReviewedCheck subject={subject} id={latest.check_id} />
+            ) : (
+              <EvidenceLink reference={{ kind: "check", id: latest.check_id }}>
+                Open check result
+              </EvidenceLink>
+            ))}
         </section>
       )}
       {staleDraft && (
@@ -211,6 +223,7 @@ function CheckActions({
     <>
       <EvidencePreview
         preview={preparation.preview}
+        completed={preparation.registration?.status === "evaluated"}
         sourceCheck={preparation.check.subject_kind === "mutation"}
       />
       {preparation.gaps

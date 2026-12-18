@@ -224,7 +224,7 @@ test("authors a registered check with independent investigation settings", async
   await expect(page.getByRole("link", { name: title })).toHaveCount(0);
 });
 
-test("authors a registered check directly from the stored write and returns to pending review", async ({
+test("authors a registered check from a write and publishes the independently reviewed excerpts", async ({
   page,
 }) => {
   test.skip(!process.env["MEMSCOPE_TEST_CHECKS"]);
@@ -250,9 +250,7 @@ test("authors a registered check directly from the stored write and returns to p
     run.getByRole("region", { name: "Check evidence preview" }),
   ).toContainText(memory);
   await run.getByRole("button", { name: "Run check", exact: true }).click();
-  await expect(
-    run.getByText("Registered. Awaiting independent review."),
-  ).toBeVisible();
+  await expect(run.getByText("Your assessment")).toBeVisible();
   await run.getByRole("button", { name: "Close Run check" }).click();
   await page.getByRole("link", { name: "Checks", exact: true }).click();
   await page.reload();
@@ -263,10 +261,33 @@ test("authors a registered check directly from the stored write and returns to p
     .filter({ hasText: name });
   await work.getByRole("button", { name: "Review evidence" }).click();
   const pending = page.getByRole("dialog", { name: "Review check" });
-  await expect(pending).toContainText(
-    "Registered. Awaiting independent review.",
-  );
   await expect(pending).toContainText(memory);
+  await pending.getByRole("radio", { name: "Meaning changed" }).check();
+  const publish = pending.getByRole("button", { name: "Publish finding" });
+  await pending
+    .getByLabel("Why was this flagged?")
+    .fill(
+      "A train ticket was never booked\nThe user explicitly denied booking anything.",
+    );
+  await expect(publish).toBeDisabled();
+  await pending.getByRole("button", { name: "Use full memory" }).click();
+  await pending.getByText("Paste an exact excerpt").click();
+  const excerpt = pending.getByLabel("Conversation input excerpt");
+  await excerpt.fill("I bought a ticket.");
+  await excerpt.blur();
+  await expect(pending.getByRole("alert")).toContainText("exact words");
+  await expect(publish).toBeDisabled();
+  await excerpt.fill("I have not booked anything.");
+  await excerpt.blur();
+  await expect(pending.locator("mark")).toHaveText([
+    memory,
+    "I have not booked anything.",
+  ]);
+  await publish.click();
+  await expect(
+    pending.getByRole("link", { name: "Open finding" }),
+  ).toBeVisible();
+  await expect(work).toHaveCount(0);
   await pending.getByRole("button", { name: "Close Run check" }).click();
   await page
     .getByRole("article", { name })

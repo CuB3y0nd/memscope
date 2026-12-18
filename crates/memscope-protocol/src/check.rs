@@ -1,6 +1,7 @@
 //! Transport-neutral references and requests for checks on actual observations.
 
 mod reference;
+pub mod review;
 mod semantic;
 
 pub use reference::{
@@ -296,6 +297,8 @@ pub struct CheckPreparation {
     pub gaps: Vec<String>,
     /// Existing selection and latest durable work identifiers, if selected.
     pub registration: Option<CheckRegistration>,
+    /// Only a granted, active public write review provides a submission binding.
+    pub review: Option<review::WriteReview>,
 }
 
 /// Durable registration for one logical check and its submitted revision.

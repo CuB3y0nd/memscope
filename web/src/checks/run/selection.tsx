@@ -142,7 +142,7 @@ function RunCheckSheet({
     "subject" in entry ? entry.subject : (entry.recording ?? recording);
 
   function canLeave() {
-    if (dirty && !window.confirm("Discard the unsent reference?")) return false;
+    if (dirty && !window.confirm("Discard your unsaved changes?")) return false;
     setDirty(false);
     return true;
   }

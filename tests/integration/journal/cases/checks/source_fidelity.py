@@ -30,14 +30,17 @@ def record_extraction() -> tuple[
     prompts = import_module("mem0.configs.prompts")
     messages = [
         {"role": "user", "content": "I am considering taking the train."},
+        {"role": "assistant", "content": "Have you booked a ticket?"},
         {"role": "user", "content": DENIAL},
     ]
+    # Match Mem0's actual call boundary, including role prefixes and newlines.
+    conversation = import_module("mem0.memory.utils").parse_messages(messages)
     prompt = prompts.generate_additive_extraction_prompt(
         summary="The user is planning a trip.",
         last_k_messages=[{"role": "user", "content": "I like trains."}],
         recently_extracted_memories=[],
         existing_memories=[],
-        new_messages=messages,
+        new_messages=conversation,
         current_date="2026-05-10",
     )
     provider_request = {
@@ -54,7 +57,7 @@ def record_extraction() -> tuple[
     operation["sequence"] = "1"
     write["sequence"] = "2"
     operation["payload"]["inputs"] = {
-        "new_messages": {"status": "available", "text": json.dumps(messages)},
+        "new_messages": {"status": "available", "text": conversation},
         "recent_messages": {
             "status": "available",
             "text": "user: I like trains.",
@@ -127,23 +130,57 @@ def verify_pair(job: str, other: str, premises: list[str]) -> WireObject:
         ],
         "publication": publication,
     }
-    check(
-        "verify",
-        "-",
-        "--job-id",
-        job,
-        success=False,
-        data=verification
+    url = f"checks/reviews/{job}"
+    prepared = request(
+        "checks/prepare",
+        token=READ_TOKEN,
+        body={"check": pending["check"], "subject": pending["subject"]},
+    )
+    assert prepared["review"] == {
+        "request_sha256": pending["request_sha256"],
+        "support": "source",
+    }
+    frozen = prepared["preview"]
+    assert frozen["through"] == pending["through"]
+    assert not any(slot["truncated"] for slot in frozen["evidence"])
+    request(url, 403, token=INGEST_TOKEN, body=verification)
+    request(
+        url,
+        400,
+        token=READ_TOKEN,
+        body=verification
         | {
             "publication": publication
             | {"source_excerpt": {"slot": 3, "text": DENIAL}}
+        },
+    )
+    request(
+        url,
+        400,
+        token=READ_TOKEN,
+        body=verification
+        | {"publication": publication | {"write_excerpt": None}},
+    )
+    request(
+        url,
+        400,
+        token=READ_TOKEN,
+        body=verification
+        | {
+            "publication": publication
+            | {
+                "source_excerpt": {
+                    "slot": 4,
+                    "text": "Have you booked a ticket?",
+                }
+            }
         },
     )
     sibling = check("pending", "--job-id", other)
     assert sibling["requests"] == [
         {"kind": "entails", "premises": premises, "claim": SIBLING}
     ]
-    check("verify", "-", "--job-id", other, success=False, data=verification)
+    request(f"checks/reviews/{other}", 400, token=READ_TOKEN, body=verification)
     faithful = check_json(
         "verify",
         {
@@ -160,7 +197,11 @@ def verify_pair(job: str, other: str, premises: list[str]) -> WireObject:
         other,
     )
     assert faithful["outcome"] == "satisfied"
-    result = check_json("verify", verification, "--job-id", job)
+    result: WireObject = request(url, token=READ_TOKEN, body=verification)
+    assert request(url, token=READ_TOKEN, body=verification) == result
+    request(
+        url, 409, token=READ_TOKEN, body=verification | {"publication": None}
+    )
     assert (
         result["method"] == "independent_review"
         and result["outcome"] == "violated"
@@ -256,6 +297,12 @@ def replace_question(
     )
     assert checked["check"] == revised and checked["outcome"] == "violated"
     request("checks/approvals/revoke", token=READ_TOKEN, body=revised)
+    request(
+        f"checks/reviews/{job}",
+        404,
+        token=READ_TOKEN,
+        body={"request_sha256": pending["request_sha256"], "decisions": []},
+    )
 
 
 def await_registration(
@@ -344,6 +391,18 @@ def main() -> None:
         and registration["status"] == "pending"
     )
     other = await_registration(approval, sibling, "pending")
+    hidden = check_json(
+        "approve",
+        settings
+        | {"request_id": identity(), "private": True, "mode": "selected"},
+    )
+    held = check_json("run", run_body(hidden, subject))
+    request(
+        f"checks/reviews/{held['job_id']}",
+        404,
+        token=READ_TOKEN,
+        body={"request_sha256": "0" * 64, "decisions": []},
+    )
     result = verify_pair(registration["job_id"], other["job_id"], premises)
     verify_usage(result["check_id"])
     assert result["check"] == approval and read_result(initial) == unresolved

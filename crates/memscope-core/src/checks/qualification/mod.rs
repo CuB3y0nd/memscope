@@ -20,10 +20,10 @@ use sqlx::PgConnection;
 
 use super::administration::{CheckError, valid_text};
 use super::profile::Profile;
-use super::review::VerifiedDecision;
 use super::submission::fingerprint;
 use crate::evidence::content::task_output;
 use crate::evidence::extraction::{self, WriteEvidence};
+use memscope_protocol::check::review::VerifiedDecision;
 
 /// Bound the complete text materialized for review, including all repeated premises.
 const MAX_REVIEW_BYTES: usize = 64 * 1024;

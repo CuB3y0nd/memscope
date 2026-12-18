@@ -48,6 +48,7 @@ identifies one immutable result from that registration.
 | `GET /v1/checks/approvals/{id}/{revision}` | Returns the preset, stored question, resolved `statement`, reference policy, and investigation settings, including for an earlier public revision. |
 | `POST /v1/checks/approvals/revoke` | Takes a `CheckRef` directly. Disables that public approval and returns the same reference. |
 | `POST /v1/checks/prepare` | Takes `check` and `subject`. Returns the approval, current input, up to eight reusable references, `can_run`, evidence preview, gaps, and latest registration. This is a read-only operation. |
+| `POST /v1/checks/reviews/{job_id}` | Requires a deployment grant and current Workbench authority. Accepts the [same verified decision](../crates/memscope-protocol/src/check/review.rs) as owner review for one public write. Returns its immutable `CheckResult`. |
 | `POST /v1/checks/inputs` | Freezes independent `texts` and provenance for the specified check and source scope. Use a `Planned` slot or an explicit `Subject` binding. Returns `data` and any applicable `input` with HTTP 202. |
 | `POST /v1/checks` | Takes `check`, `subject`, `expected_input`, and UUID `request_id`. Core binds any approved reference, selects the Journal boundary, and registers the attempt atomically. Returns a registration with HTTP 202. |
 | `GET /v1/checks/pending` | Lists up to 50 active public registrations whose latest attempt is pending or inconclusive, pending first. Each item identifies `check`, `subject`, `through`, and `age_seconds`. A null `check_id` denotes pending work. `truncated` indicates more items. |
@@ -152,6 +153,24 @@ unknown or hidden subjects return 404, and unsupported evidence capabilities
 return 422 (`check_capability_unavailable`). HTTP decoding and size failures
 use transport errors. See the [check types](../crates/memscope-protocol/src/check.rs)
 and [reference types](../crates/memscope-protocol/src/check/reference.rs).
+
+### Review one public write
+
+With `memscope serve --allow-write-review` the local operator may judge active,
+public memory integrity jobs. For an eligible pending subject, `checks/prepare`
+returns `review.request_sha256` and `review.support`. The preview now contains
+all admitted inputs in original slot order at the frozen job cutoff. Otherwise
+`review` is null. The ordinary preview limits still apply outside a granted review.
+
+Submit one decision. A positive answer cites a nonempty source slot for
+`source` or the single actual claim at index zero for `stored_memory`.
+A negative or uncertain answer has no positive witness. The optional
+`publication` on a violation requires a reason and unambiguous literal
+excerpts from the write and a user turn of the submitted conversation.
+A missing publication keeps the independent basis private.
+An identical retry returns the retained result. A different decision
+conflicts. Other families and held jobs cannot be reviewed through this
+operation. [Review a write](checks.md#review-a-write-in-workbench)
 
 ### Read usage and set the review budget
 

@@ -11,7 +11,8 @@ function sameEvent(event: EventRef, other: EventRef | undefined) {
 
 type Field = CheckPreview["evidence"][number];
 
-function label(role: string) {
+/** Human-readable labels for the original extraction slots. */
+export function fieldLabel(role: string) {
   switch (role) {
     case "New Messages":
       return "Conversation input";
@@ -42,20 +43,25 @@ function rank(field: Field) {
   return field.role === "New Messages" ? 1 : 2;
 }
 
+/** Keep the write next to the conversation, retaining original slot indices. */
+export function writeFields(evidence: Field[]) {
+  return evidence
+    .filter((field) => !emptyInput(field))
+    .sort((a, b) => rank(a) - rank(b));
+}
+
 /** Pair each write with its conversation while preserving positions within each role. */
 export function EvidencePreview({
   preview,
   sourceCheck,
+  completed = false,
 }: {
   preview: CheckPreview;
   sourceCheck: boolean;
+  completed?: boolean;
 }) {
   const { requests, evidence, through, subject } = preview;
-  const fields = sourceCheck
-    ? evidence
-        .filter((field) => !emptyInput(field))
-        .sort((a, b) => rank(a) - rank(b))
-    : evidence;
+  const fields = sourceCheck ? writeFields(evidence) : evidence;
   const empty = sourceCheck ? evidence.filter(emptyInput) : [];
   const occurrences = new Map<string, number>();
   for (const { role } of evidence) {
@@ -70,11 +76,13 @@ export function EvidencePreview({
             Only the inputs to this write are compared with the stored memory.
           </p>
         )}
-        <p className="mt-1 text-sm text-muted">
-          {requests === 0
-            ? "No review request"
-            : `${String(requests)} independent review ${requests === 1 ? "request" : "requests"}`}
-        </p>
+        {!completed && (
+          <p className="mt-1 text-sm text-muted">
+            {requests === 0
+              ? "No review request"
+              : `${String(requests)} independent review ${requests === 1 ? "request" : "requests"}`}
+          </p>
+        )}
       </div>
       {preview.gaps.map((gap) => (
         <Unknown key={gap}>{gap}</Unknown>
@@ -86,7 +94,7 @@ export function EvidencePreview({
               <li key={index} className="grid min-w-0 gap-1 px-3 py-2">
                 <div className="flex flex-wrap items-baseline justify-between gap-1 text-sm">
                   <span className="font-semibold">
-                    {label(role)}
+                    {fieldLabel(role)}
                     {(occurrences.get(role) ?? 0) > 1 &&
                       ` · Position ${String(slot + 1)}`}
                   </span>
@@ -133,7 +141,7 @@ export function EvidencePreview({
             {empty.length === 1 ? "input" : "inputs"}
           </summary>
           <p className="mt-1">
-            {empty.map((field) => label(field.role)).join(" · ")}
+            {empty.map((field) => fieldLabel(field.role)).join(" · ")}
           </p>
         </details>
       )}

@@ -1,15 +1,17 @@
 //! Authorize an independent review and verify its decision against the original evidence.
 
 pub(crate) mod publication;
+pub(in crate::checks) mod workbench;
 
+use memscope_protocol::check::CheckPreset;
+use memscope_protocol::check::review::VerifiedCheck;
 use memscope_protocol::check::{
     ApprovedReference, CheckOutcome, CheckRef, CheckResult, SemanticRequest,
 };
 use memscope_protocol::evidence::EventRef;
-use memscope_protocol::finding::FindingExplanation;
 use memscope_protocol::observation::Observation;
-use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, PgConnection, types::Json};
+use serde::Serialize;
+use sqlx::{FromRow, PgConnection, PgPool, types::Json};
 
 use super::access::CheckActor;
 use super::administration::{Binding, CheckAdministration, CheckError, binding, position, subject};
@@ -35,32 +37,6 @@ pub struct PendingCheck {
     pub request_sha256: String,
     /// Exact ordered predicates with original data slots.
     pub requests: Vec<SemanticRequest>,
-}
-
-/// An independently verified batch for an exact pending request.
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct VerifiedCheck {
-    /// Fingerprint returned by the owner-only preparation.
-    pub request_sha256: String,
-    /// Decisions in the frozen request order.
-    pub decisions: Vec<VerifiedDecision>,
-    /// Additional text explicitly approved for readers of a public write violation.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub publication: Option<FindingExplanation>,
-}
-
-/// Verified evidence sufficiency of one semantic predicate.
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct VerifiedDecision {
-    /// True, false or unresolved after independent review.
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub holds: Option<bool>,
-    /// Actual evidence positions used to establish positive support.
-    pub witnesses: Vec<usize>,
-    /// The verifier's independent reason and evidence basis.
-    pub basis: String,
 }
 
 /// Job identity and the exact inputs originally chosen by Core.
@@ -133,60 +109,74 @@ impl CheckAdministration {
         job_id: &str,
         verified: VerifiedCheck,
     ) -> Result<CheckResult, CheckError> {
-        let mut tx = self.pool.begin().await?;
-        let job = load_job(&mut tx, job_id).await?;
-        let (selection, approved, event, data) = job.evidence(&mut tx, &self.actor, true).await?;
-        let job = load_job(&mut tx, job_id).await?;
-        let check = selection
-            .resolve(
-                &mut tx,
-                &approved,
-                &event,
-                data.as_ref(),
-                Some(job.recall_complete),
-            )
-            .await?;
-        if verified.request_sha256 != job.digest(&selection, &check)? {
-            return Err(CheckError::InvalidJudgment);
-        }
-        let proof = serde_json::json!({
-            "reviewer": self.actor.principal,
-            "method": "independent_review",
-            "method_version": METHOD_VERSION,
-            "verification": verified,
-        });
-        if let Some(Json(existing)) = job.result {
-            let stored: Json<serde_json::Value> =
-                sqlx::query_scalar("SELECT proof FROM check_attempts WHERE attempt_id = $1")
-                    .bind(&job.attempt_id)
-                    .fetch_one(&mut *tx)
-                    .await?;
-            if stored.0 == proof {
-                return Ok(existing);
-            }
-            return Err(CheckError::Conflict);
-        }
-        let decision = check.decide(&verified.decisions)?;
-        let result = result(&job.attempt_id, &selection, &approved, decision)?;
-        if let Some(explanation) = &verified.publication
-            && (approved.private
-                || result.outcome != CheckOutcome::Violated
-                || !check
-                    .write()
-                    .is_some_and(|input| publication::matches(explanation, input)))
-        {
-            return Err(CheckError::InvalidJudgment);
-        }
-        sqlx::query("UPDATE check_attempts SET result = $2, proof = $3 WHERE attempt_id = $1")
-            .bind(&job.attempt_id)
-            .bind(Json(&result))
-            .bind(Json(proof))
-            .execute(&mut *tx)
-            .await?;
-        crate::findings::record(&mut tx, &result, approved.private).await?;
-        tx.commit().await?;
-        Ok(result)
+        verify(&self.pool, &self.actor, job_id, verified).await
     }
+}
+
+/// Resolve the original request again under its binding lock. Replaying the
+/// identical proof is safe, while a second reviewer cannot replace it.
+async fn verify(
+    pool: &PgPool,
+    actor: &CheckActor,
+    job_id: &str,
+    verified: VerifiedCheck,
+) -> Result<CheckResult, CheckError> {
+    let mut tx = pool.begin().await?;
+    let job = load_job(&mut tx, job_id).await?;
+    let (selection, approved, event, data) = job.evidence(&mut tx, actor, true).await?;
+    let job = load_job(&mut tx, job_id).await?;
+    let check = selection
+        .resolve(
+            &mut tx,
+            &approved,
+            &event,
+            data.as_ref(),
+            Some(job.recall_complete),
+        )
+        .await?;
+    if verified.request_sha256 != job.digest(&selection, &check)? {
+        return Err(CheckError::InvalidJudgment);
+    }
+    if !actor.owner {
+        workbench::validate(&check, &verified)?;
+    }
+    let proof = serde_json::json!({
+        "reviewer": actor.principal,
+        "method": "independent_review",
+        "method_version": METHOD_VERSION,
+        "verification": verified,
+    });
+    if let Some(Json(existing)) = job.result {
+        let stored: Json<serde_json::Value> =
+            sqlx::query_scalar("SELECT proof FROM check_attempts WHERE attempt_id = $1")
+                .bind(&job.attempt_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if stored.0 == proof {
+            return Ok(existing);
+        }
+        return Err(CheckError::Conflict);
+    }
+    let decision = check.decide(&verified.decisions)?;
+    let result = result(&job.attempt_id, &selection, &approved, decision)?;
+    if let Some(explanation) = &verified.publication
+        && (approved.private
+            || result.outcome != CheckOutcome::Violated
+            || !check
+                .write()
+                .is_some_and(|input| publication::matches(explanation, input)))
+    {
+        return Err(CheckError::InvalidJudgment);
+    }
+    sqlx::query("UPDATE check_attempts SET result = $2, proof = $3 WHERE attempt_id = $1")
+        .bind(&job.attempt_id)
+        .bind(Json(&result))
+        .bind(Json(proof))
+        .execute(&mut *tx)
+        .await?;
+    crate::findings::record(&mut tx, &result, approved.private).await?;
+    tx.commit().await?;
+    Ok(result)
 }
 
 /// Resolve one durable job without accepting text or decisions from browser data.
@@ -220,6 +210,13 @@ impl Job {
             input: check_input(self.input_id.clone(), self.input_revision),
         };
         let approved = binding(tx, actor, &selection.check, lock).await?;
+        if !actor.owner
+            && (approved.profile.preset != CheckPreset::SourceFidelity
+                || approved.superseded_through.is_some()
+                || selection.input.is_some())
+        {
+            return Err(CheckError::NotFound);
+        }
         let event = subject(tx, &approved, &selection.subject, selection.through).await?;
         let data = match &selection.input {
             Some(input) => {

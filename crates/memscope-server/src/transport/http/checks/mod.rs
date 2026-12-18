@@ -32,6 +32,7 @@ pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
         .route("/checks/approvals/revoke", post(revoke))
         .route("/checks/inputs", post(import_reference))
         .route("/checks/prepare", post(prepare))
+        .route("/checks/reviews/{job_id}", post(review_write))
         .route(
             "/findings/{id}/{revision}/investigation",
             post(prepare_investigation),
@@ -169,6 +170,20 @@ async fn check_explanation(
             .check_explanation(operator.token(), &check)
             .await?,
     ))
+}
+
+/// Confirm a frozen write review under the launch-time operator grant.
+async fn review_write(
+    operator: Operator,
+    Path(job_id): Path<String>,
+    Json(proof): Json<memscope_protocol::check::review::VerifiedCheck>,
+) -> Result<Json<memscope_protocol::check::CheckResult>, HttpCheckError> {
+    let result = operator
+        .journal
+        .review_write(operator.token(), &job_id, proof)
+        .await?;
+    operator.updates.notify();
+    Ok(Json(result))
 }
 
 /// Resolve actual preparation without registering a check.

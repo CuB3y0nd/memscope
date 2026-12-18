@@ -15,11 +15,25 @@ const PREVIEW_BYTES: usize = 4096;
 impl QualifiedCheck<'_> {
     /// Report review demand in text bytes, distinct from any eventual provider usage.
     pub(crate) fn preview(&self) -> Result<CheckPreview, CheckError> {
+        self.project(PREVIEW_BYTES, EXCERPT_BYTES)
+    }
+
+    /// Only an already qualified, size-bounded write may expose its full operands.
+    /// A reviewer must never decide from the shorter preview at a later cutoff.
+    pub(in crate::checks) fn write_review(&self) -> Result<CheckPreview, CheckError> {
+        if self.write().is_none() || self.requests().len() != 1 {
+            return Err(CheckError::InvalidJudgment);
+        }
+        self.project(super::MAX_REVIEW_BYTES, super::MAX_REVIEW_BYTES)
+    }
+
+    /// Project the same ordered evidence slots for previews and admitted reviews.
+    fn project(&self, total: usize, per_slot: usize) -> Result<CheckPreview, CheckError> {
         let subject = self.scope.subject;
         let mut evidence = Vec::new();
-        let mut remaining = PREVIEW_BYTES;
+        let mut remaining = total;
         let mut append = |event: &EventRef, role: &str, slot: usize, text: &str| {
-            let end = text.floor_char_boundary(remaining.min(EXCERPT_BYTES).min(text.len()));
+            let end = text.floor_char_boundary(remaining.min(per_slot).min(text.len()));
             remaining -= end;
             evidence.push(CheckEvidenceSlot {
                 event: event.clone(),

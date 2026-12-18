@@ -192,6 +192,12 @@ export const checkPreparation = z.strictObject({
   empty_reference_allowed: z.boolean(),
   gaps: z.array(z.string()),
   registration: checkRegistration.nullable(),
+  review: z
+    .strictObject({
+      request_sha256: z.string().regex(/^[a-f0-9]{64}$/),
+      support: z.enum(["source", "stored_memory"]),
+    })
+    .nullable(),
   preview: checkPreview,
 });
 /** A selected observation and the admissible ways to check it. */

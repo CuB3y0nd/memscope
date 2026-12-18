@@ -27,6 +27,7 @@ pub async fn serve(
     web_dir: &Path,
     capture_config: &Path,
     native_write_registration: Option<&Path>,
+    allow_write_review: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if !address.ip().is_loopback() {
         return Err("the local workbench requires a loopback listen address".into());
@@ -38,6 +39,11 @@ pub async fn serve(
         operator_token.clone(),
     )
     .await?;
+    let journal = if allow_write_review {
+        journal.with_public_write_review()
+    } else {
+        journal
+    };
     let listener = tokio::net::TcpListener::bind(address).await?;
     let local_address = listener.local_addr()?;
     let checks = journal.clone();

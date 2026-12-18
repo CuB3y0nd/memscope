@@ -9,3 +9,10 @@ Public references preserve the meaning and scope of their original evidence inde
 Core resolves a fixed, registered evidence profile. The caller chooses a supported question, source and trigger. Approving the check, supplying any independent reference, selecting a subject and running an investigation have distinct permissions. Core derives applicable evidence and time from the authorized Journal. MCP can read the evidence covered by its grant. It cannot administer checks or execute repairs. [Registered checks](0008-configure-registered-checks.md)
 
 For the local MVP, one Workbench credential authorizes investigation, public check management, and submission of checks and eligible independent references. Browser operations use a same-origin session and CSRF protection. The Workbench credential is confined to the Journal, trusted local clients, and the login exchange. Capture sources, the Analyst relay, held evaluation, and native repair have their own authorization boundaries.
+
+An explicit launch grant can add independent review of an active public
+write to this local operator. The check must already have a frozen review
+request. Use the same Core validation, proof and retry path as the owner.
+Confirm the digest again under the approval lock. The grant excludes held
+evidence, all other check families and native actions. Removing it only
+requires restarting without the flag.

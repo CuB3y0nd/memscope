@@ -237,17 +237,7 @@ test("runs an approved reference from an observed task", async ({ page }) => {
   await expect(
     review.getByText("The text ends with Second line.", { exact: true }),
   ).toBeVisible();
-  await review.getByText("How to complete the review").click();
-  await expect(
-    review.locator("code").filter({ hasText: "memscope check pending" }),
-  ).toHaveText(`memscope check pending --job-id ${job_id}`);
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await review
-    .getByRole("button", { name: "Copy pending review command" })
-    .click();
-  await expect
-    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe(`memscope check pending --job-id ${job_id}`);
+  await expect(review.getByText("Your assessment")).toHaveCount(0);
   const options = {
     env: { DATABASE_URL: databaseUrl },
     encoding: "utf8",

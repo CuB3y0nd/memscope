@@ -288,6 +288,12 @@ def verify_recall() -> None:
 
 def main() -> None:
     """Replace one check at the exact commit boundary and retain the prior result."""
+    request(
+        "checks/reviews/disabled",
+        403,
+        token=READ_TOKEN,
+        body={"request_sha256": "0" * 64, "decisions": []},
+    )
     settings = approval_settings(
         "task_completion", EXECUTION_SOURCE, name="completes"
     )

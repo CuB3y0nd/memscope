@@ -536,6 +536,8 @@ stop_server
 "${compose[@]}" exec -T postgres createdb --username memscope check_settings
 start_server check_settings
 DATABASE_URL="$database_base/check_settings" run_smoke checks.management
+stop_server
+start_server check_settings --allow-write-review
 (
     cd "$scratch"
     MEM0_TELEMETRY=false MEM0_DIR="$scratch/check-mem0" DATABASE_URL="$database_base/check_settings" \

@@ -33,6 +33,8 @@ pub struct Journal {
     pub(super) read_token: String,
     /// Per-instance key that authenticates continuation tokens.
     pub(super) cursor_key: [u8; 32],
+    /// A launch-time grant for the Workbench operator. Never set by an API call.
+    pub(super) allow_write_review: bool,
 }
 
 impl Journal {
@@ -70,6 +72,7 @@ impl Journal {
             sources: Arc::new(sources),
             read_token,
             cursor_key: rand::random(),
+            allow_write_review: false,
         })
     }
 

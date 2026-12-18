@@ -16,8 +16,9 @@ Target.
 
 The owner commands in this guide require the `memscope` executable and
 `DATABASE_URL` for the initialized Journal. Only the owner can approve
-private checks, load held benchmark evidence, or inspect and verify a pending
-review. Private checks and their results stay out of the public queue and
+private checks, load held benchmark evidence, and review other check
+families. The operator can review public write checks when explicitly
+authorized at startup. Private checks and their results stay out of the public queue and
 Finding inbox.
 
 ## Choose a question
@@ -201,6 +202,29 @@ approved decision valid at that instant. A date alone cannot establish an
 instant. Missing or conflicting authority leaves permission unknown. The
 registered presets do not decide whether a historical read was authorized.
 See [task authentication](journal-contract.md#register-a-task-authentication-boundary).
+
+## Review a write in Workbench
+
+A deployment owner can add `--allow-write-review` to `memscope serve`.
+Enable it only when the local operator can independently judge public write
+checks. The default keeps that decision with the owner.
+
+1. Open **Overview**, follow the outstanding check count and choose **Review
+   evidence**. Read the approved question, the stored text and all supplied
+   inputs. Scroll inside a long field. Empty inputs keep their original positions.
+2. For a supported write, select **Meaning preserved** and its supporting
+   input. For a custom question, assess the stored text against that question.
+   Use **Can't tell** for missing or conflicting evidence.
+3. For an unsupported write, select **Meaning changed**. To show the mismatch,
+   highlight the exact words in one user message and the write. Select enough
+   of each passage to identify it uniquely. The first line of the reason is
+   the headline. Add a second line for the explanation.
+4. Check who can see the text before selecting **Publish finding**.
+   Uncheck the sharing option to record a public violation with the reviewer
+   notes and excerpts withheld. A pass or uncertainty creates no Finding.
+
+When the grant is absent, review with the independent owner workflow below.
+Both paths use one recorded request and reject changes to an existing decision.
 
 ## Review an independent request
 
