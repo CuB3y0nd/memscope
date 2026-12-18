@@ -82,7 +82,7 @@ def register(binary: Path, approved: Path, journal: Path, output: Path) -> None:
             else:
                 detail = check_command(
                     binary,
-                    "read-check",
+                    "read",
                     "--check-id",
                     text(receipt["check_id"]),
                 )

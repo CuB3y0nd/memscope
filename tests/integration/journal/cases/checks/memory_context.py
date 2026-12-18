@@ -135,11 +135,11 @@ def check_case(
     )
     if expected == "inconclusive":
         assert registered["status"] == "evaluated"
-        checked = check("read-check", "--check-id", registered["check_id"])
+        checked = check("read", "--check-id", registered["check_id"])
         assert checked["gaps"]
     else:
         if registered["status"] != "pending":
-            observed = check("read-check", "--check-id", registered["check_id"])
+            observed = check("read", "--check-id", registered["check_id"])
             raise AssertionError((mode, observed["outcome"], observed["gaps"]))
         pending = check("pending", "--job-id", registered["job_id"])
         assert pending["requests"] == [

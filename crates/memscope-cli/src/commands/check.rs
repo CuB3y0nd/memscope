@@ -59,7 +59,7 @@ pub(super) enum Action {
         job_id: String,
     },
     /// Read a retained result with the owner's Journal connection.
-    ReadCheck {
+    Read {
         /// Immutable result identity.
         #[arg(long)]
         check_id: String,
@@ -124,7 +124,7 @@ impl Action {
                 Self::Verify { file, job_id } => {
                     serde_json::to_value(admin.verify(&job_id, read_json(&file)?).await?)?
                 }
-                Self::ReadCheck { check_id } => serde_json::to_value(admin.read(&check_id).await?)?,
+                Self::Read { check_id } => serde_json::to_value(admin.read(&check_id).await?)?,
                 Self::Revoke {
                     approval_id,
                     revision,

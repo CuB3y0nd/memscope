@@ -309,7 +309,7 @@ def main() -> None:
     inbox = request("findings", token=READ_TOKEN)
     forbidden = check_json("run", run_body(hidden_termination, task("failed")))
     assert (
-        check("read-check", "--check-id", forbidden["check_id"])["outcome"]
+        check("read", "--check-id", forbidden["check_id"])["outcome"]
         == "violated"
     )
     assert request("findings", token=READ_TOKEN) == inbox

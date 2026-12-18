@@ -151,7 +151,7 @@ def verify_attached_output() -> None:
         )
         preview = check_json("prepare", selection)["preview"]
         if not complete or not isinstance(value, str):
-            result = check("read-check", "--check-id", registered["check_id"])
+            result = check("read", "--check-id", registered["check_id"])
             assert result["outcome"] == "inconclusive"
             assert (
                 preview["gaps"]
@@ -244,7 +244,7 @@ def verify_recall() -> None:
         )
 
     empty = register([])
-    result = check("read-check", "--check-id", empty["check_id"])
+    result = check("read", "--check-id", empty["check_id"])
     assert result["method"] == "local" and result["outcome"] == "violated"
     job = register([gate, gate])["job_id"]
     pending = check("pending", "--job-id", job)

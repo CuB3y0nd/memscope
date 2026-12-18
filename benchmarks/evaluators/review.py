@@ -94,9 +94,7 @@ def persist_review(
             ensure_ascii=False,
         )
         receipt.write("\n")
-    stored = check(
-        binary, "read-check", "--check-id", text(verified["check_id"])
-    )
+    stored = check(binary, "read", "--check-id", text(verified["check_id"]))
     if stored != verified:
         raise ValueError("The stored check differs from the verified result")
 

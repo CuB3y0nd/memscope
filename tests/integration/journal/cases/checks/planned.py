@@ -265,7 +265,7 @@ def _review_planned_task(
         report = json.loads(output.read_text(encoding="utf-8"))
         assert report["verification"] == verification
         assert output.stat().st_mode & 0o777 == 0o600
-        result = check("read-check", "--check-id", report["result"]["check_id"])
+        result = check("read", "--check-id", report["result"]["check_id"])
         assert report["result"] == result
         assert result["through"] == pending["through"]
         return result

@@ -229,7 +229,7 @@ def register(
         report["pending"] = pending
     else:
         report["result"] = check(
-            binary, "read-check", "--check-id", text(receipt["check_id"])
+            binary, "read", "--check-id", text(receipt["check_id"])
         )
     save_private(output, report)
 

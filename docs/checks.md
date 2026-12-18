@@ -6,6 +6,15 @@ locally. If the question requires a judgment about meaning, an independent
 reviewer must decide it. A violation can identify a specific discrepancy.
 Establishing its effect on an answer requires separate evidence.
 
+## Where to work
+
+| Goal | Start here |
+| --- | --- |
+| Inspect or review a write | Open **Overview** → **Checks** or pick a write in **Browse activity**. The [walkthrough](../benchmarks/walkthrough/README.md) starts with an empty Journal. |
+| Choose a question, queue future writes or stop a check | Use **Checks** in the Workbench. Approval applies to one source and one version of the settings. |
+| Explain the fault or inspect a tested change | Open the Finding, follow its evidence and select **Verification**. A prepared [Analyst investigation](analyst-runtime.md#investigate-a-prepared-finding) can suggest a change. It has no repair authority. |
+| Deploy an instance, handle withheld labels or authorize a native write | Use the corresponding owner or executor command outside the Target. The browser receives neither database credentials nor an execution grant. |
+
 ## Before you begin
 
 Sign in to the [local Workbench](journal-contract.md#open-the-local-workbench)
@@ -146,7 +155,7 @@ jq --arg request "$(uuidgen)" \
   '. + {request_id: $request, expected_input: null}' \
   selection.json > run.json
 memscope check run run.json > registration.json
-memscope check read-check --check-id "$(jq -r .check_id registration.json)"
+memscope check read --check-id "$(jq -r .check_id registration.json)"
 ```
 
 The result has `method: "local"`. A completed task yields `satisfied`.
@@ -278,7 +287,7 @@ Submit the complete batch and inspect the immutable result.
 
 ```sh
 memscope check verify decision.json --job-id "$JOB_ID" > result.json
-memscope check read-check --check-id "$(jq -r .check_id result.json)"
+memscope check read --check-id "$(jq -r .check_id result.json)"
 ```
 
 Core checks the current grant and reproduces the frozen requests before

@@ -107,7 +107,7 @@ def persist_termination_checks(
                 "expected_input": None,
             },
         )
-        result = check("read-check", "--check-id", registration["check_id"])
+        result = check("read", "--check-id", registration["check_id"])
         assert result["subject"] == {
             "source_id": EXECUTION_SOURCE,
             "event_id": event_id,
