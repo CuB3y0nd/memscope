@@ -107,7 +107,7 @@ class TaskEvidence:
             and type(input_value) in (dict, list, tuple)
             else None
         )
-        return self.collector._offer(
+        return self.collector.offer(
             {"kind": "task_started", "input": capture},
             self.session_id,
             run_id=self.run_id,
@@ -129,7 +129,7 @@ class TaskEvidence:
     ) -> str | None:
         """Queue each actual client request and its submitted memory mapping."""
         attachments: dict[str, FrozenContent] = {}
-        budget = self.collector._content_budget // 2
+        budget = self.collector.content_budget // 2
         payload: dict[str, object] = {
             "kind": "context_use",
             "invocation_id": str(uuid.uuid4()),
@@ -152,7 +152,7 @@ class TaskEvidence:
         }
         if type(model) is str and bounded_text(model, 128):
             payload["model"] = model
-        return self.collector._offer(
+        return self.collector.offer(
             payload, self.session_id, run_id=self.run_id, content=attachments
         )
 
@@ -163,7 +163,7 @@ class TaskEvidence:
         if self.source.capture_output and output is not None:
             try:
                 captured = FrozenContent.structured(
-                    output, self.collector._content_budget
+                    output, self.collector.content_budget
                 )
                 if captured.complete and len(captured.body) <= CHUNK_BYTES:
                     frozen_value = json.loads(captured.body)
@@ -171,7 +171,7 @@ class TaskEvidence:
                     attachments["task_output"] = captured
             except TypeError, ValueError, RuntimeError:
                 self.gap()
-        return self.collector._offer(
+        return self.collector.offer(
             {
                 "kind": "task_result",
                 "outcome": outcome,
@@ -191,7 +191,7 @@ class TaskEvidence:
     ) -> str | None:
         """Queue the actual tool operation and its authorized returned output."""
         attachments: dict[str, FrozenContent] = {}
-        return self.collector._offer(
+        return self.collector.offer(
             {
                 "kind": "operation",
                 "name": "tool",
@@ -208,7 +208,7 @@ class TaskEvidence:
                     if self.source.capture_output and status == "returned"
                     else None,
                     "tool_output",
-                    self.collector._content_budget,
+                    self.collector.content_budget,
                     attachments,
                 ),
             },

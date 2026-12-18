@@ -8,6 +8,7 @@ from fixtures.content import attachment
 from memscope import MemScope
 from memscope.capture.collector import Collector
 from memscope.capture.evidence.types import capture_text
+from memscope.capture.memory import record_extraction
 from memscope.delivery import http_delivery
 from transport.http import (
     BASE_URL,
@@ -135,7 +136,8 @@ def verify_sdk() -> None:
 
     backend = Collector(http_delivery(BASE_URL, INGEST_TOKEN))
     try:
-        extraction_id = backend.record_extraction(
+        extraction_id = record_extraction(
+            backend,
             operation_id=str(uuid.uuid4()),
             session_id=session,
             status="returned",

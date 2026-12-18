@@ -12,6 +12,7 @@ from memscope.capture.evidence.fields import (
     bounded_text,
 )
 from memscope.capture.evidence.types import NativeWrite
+from memscope.capture.memory import record_deletion, record_write
 from memscope.instrumentation.instances import Placement, argument, attach
 from memscope.instrumentation.mem0.operation import MemoryCall
 
@@ -69,7 +70,8 @@ def observe_receipts(
             and extracted.inserting
             else None
         )
-        call.collector.record_write(
+        record_write(
+            call.collector,
             native_id,
             text,
             session_id=call.session_id,
@@ -94,7 +96,8 @@ def observe_receipts(
             if native_id is None:
                 call.record_gap()
                 continue
-            call.collector.record_deletion(
+            record_deletion(
+                call.collector,
                 native_id,
                 operation_id=call.operation_id,
                 session_id=call.session_id,

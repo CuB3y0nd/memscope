@@ -11,14 +11,19 @@ if TYPE_CHECKING:
     from benchmark_agent.memory.store import Memory
 
 
+@pytest.fixture(autouse=True)
+def no_external_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep local provider fixtures independent of the host proxy settings."""
+    for proxy in ("ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY"):
+        monkeypatch.delenv(proxy, raising=False)
+        monkeypatch.delenv(proxy.lower(), raising=False)
+
+
 @pytest.fixture
 def native_memory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator["Memory"]:
     """Open real Mem0 and local Qdrant with deterministic offline embeddings."""
-    for proxy in ("ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY"):
-        monkeypatch.delenv(proxy, raising=False)
-        monkeypatch.delenv(proxy.lower(), raising=False)
     monkeypatch.setenv("MEM0_TELEMETRY", "false")
     monkeypatch.setenv("MEM0_DIR", str(tmp_path / "mem0"))
 

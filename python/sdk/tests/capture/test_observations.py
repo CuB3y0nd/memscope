@@ -10,6 +10,7 @@ from uuid import uuid4
 from memscope.capture.collector import Collector
 from memscope.capture.evidence.authentication import TaskAuthentication
 from memscope.capture.evidence.types import RecallHit
+from memscope.capture.memory import record_recall, record_write
 from memscope.capture.task import TaskEvidence
 from memscope.configuration import ExecutionSource, Source
 
@@ -127,12 +128,16 @@ class ObservationTests(unittest.TestCase):
         collector = Collector(send)
         try:
             self.assertIsNotNone(
-                collector.record_recall(
-                    "query", (late, early, late), operation_id=str(uuid4())
+                record_recall(
+                    collector,
+                    "query",
+                    (late, early, late),
+                    operation_id=str(uuid4()),
                 )
             )
             self.assertIsNone(
-                collector.record_recall(
+                record_recall(
+                    collector,
                     "query",
                     cast(list[RecallHit], native_stream()),
                     operation_id=str(uuid4()),
@@ -176,20 +181,21 @@ class ObservationTests(unittest.TestCase):
         collector = Collector(send)
         try:
             self.assertIsNotNone(
-                collector.record_recall("query", [], operation_id=str(uuid4()))
+                record_recall(collector, "query", [], operation_id=str(uuid4()))
             )
             self.assertIsNotNone(
-                collector.record_recall(
-                    "query", [hit] * 20, operation_id=str(uuid4())
+                record_recall(
+                    collector, "query", [hit] * 20, operation_id=str(uuid4())
                 )
             )
             self.assertIsNone(
-                collector.record_recall(
-                    "query", [hit] * 21, operation_id=str(uuid4())
+                record_recall(
+                    collector, "query", [hit] * 21, operation_id=str(uuid4())
                 )
             )
             self.assertIsNotNone(
-                collector.record_recall(
+                record_recall(
+                    collector,
                     "query",
                     [hit],
                     operation_id=str(uuid4()),
@@ -197,12 +203,13 @@ class ObservationTests(unittest.TestCase):
                 )
             )
             self.assertIsNone(
-                collector.record_recall(
-                    "é" * 2049, [hit], operation_id=str(uuid4())
+                record_recall(
+                    collector, "é" * 2049, [hit], operation_id=str(uuid4())
                 )
             )
             self.assertIsNone(
-                collector.record_recall(
+                record_recall(
+                    collector,
                     "query",
                     [
                         {
@@ -218,8 +225,8 @@ class ObservationTests(unittest.TestCase):
                 )
             )
             self.assertIsNone(
-                collector.record_recall(
-                    "query", [hit], operation_id="invalid-id"
+                record_recall(
+                    collector, "query", [hit], operation_id="invalid-id"
                 )
             )
         finally:
@@ -328,7 +335,8 @@ class ObservationTests(unittest.TestCase):
 
         collector = Collector(send)
         try:
-            event_id = collector.record_write(
+            event_id = record_write(
+                collector,
                 "native-record",
                 "Observed text",
                 operation_id=str(uuid4()),

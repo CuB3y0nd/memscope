@@ -9,6 +9,7 @@ from uuid import UUID
 
 from memscope.capture.collector import Collector
 from memscope.capture.evidence.types import RecallHit, RecallSlot
+from memscope.capture.memory import record_recall
 from memscope.capture.task import TaskEvidence
 from memscope.configuration import ExecutionSource, Source
 from pydantic import TypeAdapter
@@ -104,7 +105,8 @@ class ContractTests(unittest.TestCase):
                     ),
                     session,
                 )
-                backend.record_recall(
+                record_recall(
+                    backend,
                     expected_recall["payload"]["query"],
                     hits,
                     operation_id=expected_recall["operation_id"],

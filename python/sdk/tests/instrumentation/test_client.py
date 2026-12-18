@@ -65,13 +65,8 @@ def test_locally_rejected_model_request_has_no_submission(
 
 def test_model_wraps_instance_once_and_captures_actual_requests(
     recorded: tuple[MemScope, list[dict[str, object]]],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Pair each actual native request with its return under one Task Scope."""
-    for proxy in ("ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY"):
-        monkeypatch.delenv(proxy, raising=False)
-        monkeypatch.delenv(proxy.lower(), raising=False)
-
     sdk, events = recorded
     requests: list[dict[str, object]] = []
 

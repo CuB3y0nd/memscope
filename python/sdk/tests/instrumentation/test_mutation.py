@@ -64,13 +64,8 @@ def test_write_source_is_the_extraction_that_produced_it(
 def test_shared_provider_does_not_publish_native_extraction_as_model_context(
     recorded: tuple[MemScope, list[dict[str, object]]],
     native_memory: "Memory",
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Exercise both observer roles when Mem0 and the application share a client."""
-    for proxy in ("ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY"):
-        monkeypatch.delenv(proxy, raising=False)
-        monkeypatch.delenv(proxy.lower(), raising=False)
-
     sdk, events = recorded
     requests: list[dict[str, object]] = []
 

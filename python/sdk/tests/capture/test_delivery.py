@@ -8,6 +8,7 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from memscope.capture.collector import Collector
+from memscope.capture.memory import record_recall, record_write
 
 
 class DeliveryTests(unittest.TestCase):
@@ -26,16 +27,19 @@ class DeliveryTests(unittest.TestCase):
         try:
             with patch("memscope.capture.collector.getpid", return_value=-1):
                 self.assertIsNone(
-                    collector.record_write(
-                        "note", "child write", operation_id=str(uuid4())
+                    record_write(
+                        collector,
+                        "note",
+                        "child write",
+                        operation_id=str(uuid4()),
                     )
                 )
                 collector.record_gap()
                 self.assertFalse(collector.close(timeout=0))
                 self.assertIsNone(collector.finish(timeout=0))
             self.assertIsNotNone(
-                collector.record_write(
-                    "note", "parent write", operation_id=str(uuid4())
+                record_write(
+                    collector, "note", "parent write", operation_id=str(uuid4())
                 )
             )
         finally:
@@ -137,8 +141,11 @@ class DeliveryTests(unittest.TestCase):
         collector = Collector(send)
         try:
             self.assertIsNotNone(
-                collector.record_write(
-                    "note", "Observed text", operation_id=str(uuid4())
+                record_write(
+                    collector,
+                    "note",
+                    "Observed text",
+                    operation_id=str(uuid4()),
                 )
             )
             self.assertTrue(entered.wait(2))
@@ -167,8 +174,11 @@ class DeliveryTests(unittest.TestCase):
         collector = Collector(send, capacity=1)
         try:
             self.assertTrue(
-                collector.record_write(
-                    "note", "Observed text", operation_id=str(uuid4())
+                record_write(
+                    collector,
+                    "note",
+                    "Observed text",
+                    operation_id=str(uuid4()),
                 )
             )
             self.assertTrue(entered.wait(2))
@@ -242,7 +252,8 @@ class DeliveryTests(unittest.TestCase):
         collector = Collector(send)
         operation_id = str(uuid4())
         self.assertIsNotNone(
-            collector.record_recall(
+            record_recall(
+                collector,
                 "original query",
                 [],
                 operation_id=operation_id,
@@ -282,7 +293,8 @@ class DeliveryTests(unittest.TestCase):
         run_id = "827871d8-0b24-4186-91a5-ade3266fa172"
         collector = Collector(send)
         try:
-            first = collector.record_recall(
+            first = record_recall(
+                collector,
                 "before",
                 [],
                 operation_id=str(uuid4()),
@@ -296,7 +308,8 @@ class DeliveryTests(unittest.TestCase):
                     run_id=run_id,
                 )
             )
-            last = collector.record_recall(
+            last = record_recall(
+                collector,
                 "after",
                 [],
                 operation_id=str(uuid4()),
@@ -334,8 +347,11 @@ class DeliveryTests(unittest.TestCase):
             with patch("memscope.capture.stream._MAX_SEQUENCE", 1):
                 for native_id in ("first", "last", "next"):
                     self.assertIsNotNone(
-                        collector.record_write(
-                            native_id, "text", operation_id=str(uuid4())
+                        record_write(
+                            collector,
+                            native_id,
+                            "text",
+                            operation_id=str(uuid4()),
                         )
                     )
         finally:

@@ -9,6 +9,7 @@ from memscope.capture.evidence.types import (
     OperationStatus,
     capture_text,
 )
+from memscope.capture.memory import record_extraction
 from memscope.instrumentation.instances import Placement
 from memscope.instrumentation.mem0.operation import MemoryCall
 from memscope.instrumentation.openai_chat import (
@@ -106,7 +107,8 @@ def observe_extraction(
                 return
             message, truncated = response_message(response)
             text = message.get("content") if message is not None else None
-            identity = call.collector.record_extraction(
+            identity = record_extraction(
+                call.collector,
                 operation_id=call.operation_id,
                 session_id=call.session_id,
                 run_id=call.run_id,

@@ -10,6 +10,7 @@ from unittest.mock import patch
 from benchmark_agent.memory.store import Memory, connect_store, open_store
 from memscope.capture.collector import Collector
 from memscope.capture.evidence.types import NativeWrite
+from memscope.capture.memory import record_write
 from qdrant_client.models import Record
 
 from backends.mem0.suite.native.lifecycle import (
@@ -94,7 +95,8 @@ def capture_single_writer_update(
         "scope_lifecycle": scope_lifecycle,
         "position": str(initial),
     }
-    earlier_event = collector.record_write(
+    earlier_event = record_write(
+        collector,
         native_id,
         original,
         session_id="native-session",
@@ -106,7 +108,8 @@ def capture_single_writer_update(
     update_operation = str(uuid.uuid4())
     before, committed = _observe_update(store, native_id, UPDATED)
     assert before == original and committed > initial
-    later_event = collector.record_write(
+    later_event = record_write(
+        collector,
         native_id,
         UPDATED,
         session_id="native-session",

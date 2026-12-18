@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 from memscope.capture.collector import Collector
+from memscope.capture.memory import record_write
 from memscope.delivery import http_delivery
 from transport.http import (
     BASE_URL,
@@ -36,19 +37,22 @@ def smoke() -> None:
     with delivery_relay(BASE_URL, choose_fault) as (url, attempts):
         collector = Collector(http_delivery(url, INGEST_TOKEN))
         try:
-            recovered = collector.record_write(
+            recovered = record_write(
+                collector,
                 "recovered-delivery",
                 "Observed text",
                 operation_id=str(uuid4()),
                 session_id=SESSION,
             )
-            exhausted = collector.record_write(
+            exhausted = record_write(
+                collector,
                 "exhausted-delivery",
                 "Undelivered text",
                 operation_id=str(uuid4()),
                 session_id=SESSION,
             )
-            subsequent = collector.record_write(
+            subsequent = record_write(
+                collector,
                 "subsequent-delivery",
                 "Still observed",
                 operation_id=str(uuid4()),

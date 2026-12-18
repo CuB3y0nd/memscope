@@ -16,6 +16,7 @@ from memscope.capture.evidence.fields import (
     bounded_text,
 )
 from memscope.capture.evidence.types import RecallHit, RecallSlot
+from memscope.capture.memory import record_recall
 from memscope.configuration import BackendSource
 from memscope.instrumentation.context import RecallEvidence
 from memscope.instrumentation.instances import (
@@ -341,7 +342,8 @@ def _observe_recall(
                 ),
             }
         )
-    event = collector.record_recall(
+    event = record_recall(
+        collector,
         query,
         captured,
         operation_id=str(uuid.uuid4()),

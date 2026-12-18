@@ -5,6 +5,7 @@ import threading
 from uuid import uuid4
 
 from memscope.capture.collector import Collector
+from memscope.capture.memory import record_write
 
 
 def test_finish_identifies_the_final_allocated_position() -> None:
@@ -17,8 +18,8 @@ def test_finish_identifies_the_final_allocated_position() -> None:
 
     collector = Collector(send)
     try:
-        assert collector.record_write(
-            "note", "Observed note", operation_id=str(uuid4())
+        assert record_write(
+            collector, "note", "Observed note", operation_id=str(uuid4())
         )
         collector.record_gap(session_id="session")
         report = collector.finish()
@@ -51,8 +52,8 @@ def test_finish_preserves_an_empty_closed_stream() -> None:
     assert first.delivery == "drained"
 
     assert (
-        collector.record_write(
-            "late", "Workload has stopped", operation_id=str(uuid4())
+        record_write(
+            collector, "late", "Workload has stopped", operation_id=str(uuid4())
         )
         is None
     )
@@ -71,8 +72,8 @@ def test_finish_reports_unsettled_observations_at_timeout() -> None:
 
     collector = Collector(send)
     try:
-        assert collector.record_write(
-            "note", "Observed note", operation_id=str(uuid4())
+        assert record_write(
+            collector, "note", "Observed note", operation_id=str(uuid4())
         )
         assert entered.wait(2)
         timed = collector.finish(timeout=0)
