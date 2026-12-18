@@ -69,7 +69,7 @@ def verify_visible_scope(
     session_ids: tuple[str, ...],
     entity_collection: str | None = None,
 ) -> None:
-    """Reject visible native data outside one admitted Reference Target history.
+    """Reject visible native data outside one admitted Benchmark Agent history.
 
     The trusted caller maintains quiescence and supplies stores created for
     exclusive authorized use. This checks the pinned schema's live, readable

@@ -1,6 +1,5 @@
 """Launch a fixed offline fixture in a disposable Runner container."""
 
-import re
 import subprocess
 import uuid
 from collections.abc import Callable
@@ -9,26 +8,22 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal
 
-from runner.gateway import MODEL_SOCKET
+from memscope_runner.docker import (
+    CONTAINER_ID,
+    DOCKER_TIMEOUT,
+    IMAGE_ID,
+    OWNER_LABEL,
+    PROXY_VARIABLES,
+    docker,
+    remove_attempt,
+)
+
+from benchmarks.runner.gateway import MODEL_SOCKET
 
 type Fixture = Literal["complete", "hold", "gateway", "gateway-deadline"]
 type Outcome = Literal["completed", "failed", "timed_out"]
 
-DOCKER_TIMEOUT = 15
 EXECUTION_DEADLINE = 3
-IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
-CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
-OWNER_LABEL = "org.memscope.runner.preflight"
-PROXY_VARIABLES = (
-    "ALL_PROXY",
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "NO_PROXY",
-    "all_proxy",
-    "http_proxy",
-    "https_proxy",
-    "no_proxy",
-)
 
 
 @dataclass(frozen=True)
@@ -39,53 +34,6 @@ class Attempt:
     exit_code: int | None
     stdout: bytes
     stderr: bytes
-
-
-def _docker(
-    arguments: list[str], *, timeout: int = DOCKER_TIMEOUT, check: bool = True
-) -> subprocess.CompletedProcess[bytes]:
-    """Bound the lifetime of a local Docker client and capture its diagnostics."""
-    return subprocess.run(
-        ["docker", *arguments],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        timeout=timeout,
-        check=check,
-    )
-
-
-def _containers(owner: str) -> list[str]:
-    """Find containers belonging only to one freshly allocated attempt."""
-    result = _docker(
-        [
-            "container",
-            "ls",
-            "--all",
-            "--quiet",
-            "--no-trunc",
-            "--filter",
-            f"label={owner}",
-        ]
-    )
-    return result.stdout.decode().splitlines()
-
-
-def _remove(owner: str) -> None:
-    """Remove the attempt's process tree and require an empty ownership query."""
-    try:
-        containers = _containers(owner)
-        if len(containers) > 1 or any(
-            not CONTAINER_ID.fullmatch(value) for value in containers
-        ):
-            raise RuntimeError("Ambiguous Runner container identity")
-        if containers:
-            _docker(["rm", "--force", containers[0]])
-        if _containers(owner):
-            raise RuntimeError("A container still belongs to this attempt")
-    except (OSError, subprocess.SubprocessError, RuntimeError) as error:
-        raise RuntimeError(
-            f"Runner cleanup was not confirmed for {owner}"
-        ) from error
 
 
 def run_fixture(
@@ -149,7 +97,7 @@ def run_fixture(
         canary = Path(scratch) / "host-only"
         canary.touch()
         try:
-            created = _docker(
+            created = docker(
                 [
                     "create",
                     "--label",
@@ -199,7 +147,7 @@ def run_fixture(
                     "Docker did not return a Runner container ID"
                 )
             try:
-                result = _docker(
+                result = docker(
                     ["start", "--attach", container],
                     timeout=timeout,
                     check=False,
@@ -217,4 +165,4 @@ def run_fixture(
                 outcome, result.returncode, result.stdout, result.stderr
             )
         finally:
-            _remove(owner)
+            remove_attempt(owner)

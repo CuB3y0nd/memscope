@@ -3,26 +3,14 @@
 import argparse
 import json
 import os
-import secrets
-import subprocess
-import time
-import uuid
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
-from urllib.request import urlopen
 
-import jwt
 from backends.mem0.suite.native.queries import search_hits
 from backends.mem0.suite.observations.model import FixedEmbeddingClient
-from backends.mem0.suite.snapshots.replacement import (
-    Replacement,
-    read_points,
-    replace_content,
-)
-from benchmark_agent.memory.native_collections import entity_collection_name
 from benchmark_agent.memory.store import Memory, connect_store
 from benchmark_agent.profile import PROFILE
 from benchmark_agent.protocol import MAX_FRAME_BYTES
@@ -30,209 +18,37 @@ from memscope_runner.artifacts import ArtifactStore
 from memscope_runner.storage import SealedBaseline, seal_baseline
 
 from benchmarks.inputs.json_fields import text
-from runner.model import build_reference_image
-from runner.restored.acceptance import (
-    AttemptJournal,
-    comparison_journals,
+from benchmarks.runner.image import build_agent_image
+from benchmarks.runner.journal import AttemptJournal, comparison_journals
+from benchmarks.runner.mem0.qdrant import (
+    COLLECTION,
+    COPY_BUDGET,
+    issue_recall_credential,
+    require_port,
+    vector_store,
+    write_native_auth,
+)
+from benchmarks.runner.mem0.replacement import (
+    Replacement,
+    read_points,
+    replace_content,
+)
+from benchmarks.runner.restored.launch import (
+    run_restored,
+)
+from benchmarks.runner.restored.verification import (
     verify_restored_capture,
 )
-from runner.restored.launch import qualify_protected_recall, run_restored
-from runner.worker import CONTAINER_ID, OWNER_LABEL, _docker, _remove
+from runner.experiments.qualify import qualify_protected_recall
 
-# The locked Qdrant release used by the native backend controls.
-_IMAGE = (
-    "qdrant/qdrant@sha256:"
-    "688a2aad51c5d5321b475f797ba54d706c712988b80a20d4a56bc70b321f3649"
-)
-_COLLECTION = "cold_copy_control"
 _SCOPE = "cold-control"
 _MESSAGE_SCOPE = f"user_id={_SCOPE}"
 _HISTORY = "history"
 _SQLITE = "history.sqlite"
 _TEXT = "The office opens at nine."
 _TURN = "Preserve this scoped history."
-_BUDGET = 2 * 1024 * 1024 * 1024
+
 _QUESTIONS = ("When does the office open?", "What are its opening hours?")
-_NATIVE_TIMEOUT = 35
-
-
-def _write_native_auth(scratch: Path) -> tuple[Path, str]:
-    """Write a private disposable Qdrant signing configuration."""
-    master = secrets.token_hex(32)
-    service = scratch / "protected-qdrant.yaml"
-    service.touch(mode=0o600)
-    service.write_text(
-        f"service:\n  api_key: {master}\n  jwt_rbac: true\n", encoding="utf-8"
-    )
-    return service, master
-
-
-def _issue_recall_credential(scratch: Path, master: str) -> Path:
-    """Issue a short-lived token for the restored collections before guest launch."""
-    credential = scratch / "native-access"
-    credential.touch(mode=0o600)
-    credential.write_text(
-        jwt.encode(
-            {
-                "exp": int(time.time()) + 120,
-                "access": [
-                    {"collection": name, "access": "rw"}
-                    for name in (
-                        _COLLECTION,
-                        entity_collection_name(_COLLECTION),
-                    )
-                ],
-            },
-            master,
-            algorithm="HS256",
-        ),
-        encoding="utf-8",
-    )
-    # Rootless Docker's guest UID needs read access to this per-copy token.
-    # The 0700 scratch directory still excludes other host users.
-    credential.chmod(0o444)
-    return credential
-
-
-@contextmanager
-def _vector_store(
-    state: Path,
-    *,
-    confined: bool = False,
-    snapshot: Path | None = None,
-    auth_config: Path | None = None,
-) -> Iterator[tuple[str, int | None]]:
-    """Start and stop one Qdrant with an independent bind-mounted tree."""
-    name = f"memscope-cold-check-{uuid.uuid4().hex[:12]}"
-    storage = state / "qdrant"
-    storage.mkdir(exist_ok=True)
-    network = (
-        ["--pull", "never", "--network", "none", "--log-driver", "none"]
-        if confined
-        else ["--publish", "127.0.0.1::6333"]
-    )
-    if snapshot is not None and (
-        (not confined and auth_config is None)
-        or not snapshot.is_absolute()
-        or "," in str(snapshot)
-    ):
-        raise ValueError(
-            "Snapshot startup requires a confined or authenticated restore"
-        )
-    if auth_config is not None and (
-        not auth_config.is_absolute() or "," in str(auth_config)
-    ):
-        raise ValueError(
-            "Native authentication requires a private configuration file"
-        )
-    snapshot_mount = (
-        [
-            "--entrypoint",
-            "/qdrant/qdrant",
-            "--mount",
-            f"type=bind,src={snapshot},dst=/approved.snapshot,readonly",
-        ]
-        if snapshot is not None
-        else []
-    )
-    snapshot_args = (
-        ["--snapshot", f"/approved.snapshot:{_COLLECTION}"]
-        if snapshot is not None
-        else []
-    )
-    auth_mount = (
-        [
-            "--mount",
-            f"type=bind,src={auth_config},dst=/runner-qdrant.yaml,readonly",
-            *(
-                []
-                if snapshot is not None
-                else ["--entrypoint", "/qdrant/qdrant"]
-            ),
-        ]
-        if auth_config is not None
-        else []
-    )
-    auth_args = (
-        ["--config-path", "/runner-qdrant.yaml"]
-        if auth_config is not None
-        else []
-    )
-    owner = f"{OWNER_LABEL}={uuid.uuid4().hex}"
-    try:
-        # RootlessKit can race with another loopback port allocation.
-        for retry in range(3):
-            created = _docker(
-                [
-                    "create",
-                    "--label",
-                    owner,
-                    "--name",
-                    name,
-                    *network,
-                    "--env",
-                    "QDRANT__TELEMETRY_DISABLED=true",
-                    "--env",
-                    "QDRANT__STORAGE__WAL__WAL_CAPACITY_MB=1",
-                    "--mount",
-                    f"type=bind,source={storage},target=/qdrant/storage",
-                    *snapshot_mount,
-                    *auth_mount,
-                    _IMAGE,
-                    *snapshot_args,
-                    *auth_args,
-                ],
-                timeout=_NATIVE_TIMEOUT,
-            )
-            container = created.stdout.decode().strip()
-            if not CONTAINER_ID.fullmatch(container):
-                raise RuntimeError(
-                    "Docker did not return a Qdrant container ID"
-                )
-            try:
-                _docker(["start", container], timeout=_NATIVE_TIMEOUT)
-            except subprocess.CalledProcessError as error:
-                diagnostic = error.stderr.decode(errors="replace").strip()
-                if (
-                    confined
-                    or retry == 2
-                    or "address already in use" not in diagnostic
-                ):
-                    raise RuntimeError(
-                        f"Unable to start the disposable Qdrant instance: {diagnostic}"
-                    ) from error
-                _remove(owner)
-            else:
-                break
-        try:
-            if confined:
-                yield container, None
-                return
-            port = int(
-                _docker(["port", container, "6333/tcp"])
-                .stdout.decode()
-                .strip()
-                .rsplit(":", 1)[-1]
-            )
-            deadline = time.monotonic() + 20
-            while time.monotonic() < deadline:
-                try:
-                    with urlopen(
-                        f"http://127.0.0.1:{port}/readyz", timeout=0.6
-                    ) as reply:
-                        if reply.status == 200:
-                            break
-                except OSError:
-                    time.sleep(0.10)
-            else:
-                raise RuntimeError("Qdrant did not become ready")
-            yield container, port
-        finally:
-            # Complete writes before taking the cold cut.
-            _docker(["stop", "--time", "10", container])
-    finally:
-        # Create or start can time out after Docker has allocated the attempt.
-        _remove(owner)
 
 
 @contextmanager
@@ -240,23 +56,17 @@ def _memory(state: Path) -> Iterator[Memory]:
     history = state / _HISTORY
     history.mkdir(exist_ok=True)
     with (
-        _vector_store(state) as (_, port),
+        vector_store(state) as (_, port),
         closing(
             connect_store(
                 history / _SQLITE,
                 "http://127.0.0.1:1/v1",
-                _require_port(port),
-                _COLLECTION,
+                require_port(port),
+                COLLECTION,
             )
         ) as store,
     ):
         yield store
-
-
-def _require_port(port: int | None) -> int:
-    if port is None:
-        raise RuntimeError("The native copy control requires a loopback port")
-    return port
 
 
 def _recall(store: Memory) -> list[tuple[str, str]]:
@@ -264,6 +74,21 @@ def _recall(store: Memory) -> list[tuple[str, str]]:
         (text(hit["id"]), text(hit["memory"]))
         for hit in search_hits(store, _SCOPE, "office hours")
     ]
+
+
+def _verify_peer_denials(journal: AttemptJournal, peer: AttemptJournal) -> None:
+    """Prove either peer's read and ingest grants are rejected."""
+    from transport.http import request
+
+    request("events", 401, origin=journal.origin, token=peer.read_token)
+    for role in ("backend", "execution"):
+        request(
+            "events",
+            401,
+            origin=journal.origin,
+            token=peer.capture[role]["ingest_token"],
+            events=[],
+        )
 
 
 def _reject_changed_native_precondition(store: Memory, native_id: str) -> None:
@@ -307,7 +132,7 @@ def _register_application(
     startup = scratch / "startup.json"
     startup.write_text(
         json.dumps(
-            {"collection": _COLLECTION, "history": _HISTORY, "profile": PROFILE}
+            {"collection": COLLECTION, "history": _HISTORY, "profile": PROFILE}
         ),
         encoding="utf-8",
     )
@@ -329,9 +154,11 @@ def _register_application(
         image_id=image,
         startup=startup,
         task_contract=contract,
-        byte_limit=_BUDGET,
+        byte_limit=COPY_BUDGET,
     )
-    resolved = ArtifactStore(scratch).open(registered.id, byte_limit=_BUDGET)
+    resolved = ArtifactStore(scratch).open(
+        registered.id, byte_limit=COPY_BUDGET
+    )
     assert resolved == registered
     print(
         "Registered and reopened the sealed state and ordinary Target launch."
@@ -344,12 +171,12 @@ def _verify_origin(
 ) -> None:
     """Remeasure both closed native stores against the sealed baseline."""
     final_source = seal_baseline(
-        source, directory / "source-final", byte_limit=_BUDGET
+        source, directory / "source-final", byte_limit=COPY_BUDGET
     )
     assert final_source.manifest_sha256 == baseline.manifest_sha256, (
         "The original cold native state changed during the comparison"
     )
-    baseline.verify(byte_limit=_BUDGET)
+    baseline.verify(byte_limit=COPY_BUDGET)
 
 
 def _verify_revision_evidence() -> None:
@@ -374,9 +201,7 @@ def _verify_revision_evidence() -> None:
         assert hit["text"] == write["payload"]["text"]
         revision = hit["native_revision"]
         assert revision["scope_lifecycle"] == receipt["scope_lifecycle"]
-        assert (
-            revision["native_scope"] == receipt["native_scope"] == _COLLECTION
-        )
+        assert revision["native_scope"] == receipt["native_scope"] == COLLECTION
         assert (revision["position"] == receipt["position"]) == (
             expected is not None
         )
@@ -404,15 +229,13 @@ def _qualify_protected_copy(
     image: str, scratch: Path, baseline: SealedBaseline, source: Path
 ) -> None:
     """Check revision links through the SDK and a fresh authorized Journal."""
-    from transport.http import BASE_URL, CAPTURE, READ_TOKEN
-
-    journal = AttemptJournal(BASE_URL, READ_TOKEN, CAPTURE)
+    journal = AttemptJournal.from_environment()
     canary = scratch / "host-file-canary"
     canary.touch()
-    config, master = _write_native_auth(scratch)
+    config, master = write_native_auth(scratch)
     with (
-        baseline.clone(scratch, byte_limit=_BUDGET) as attempt,
-        _vector_store(attempt.directory, confined=True, auth_config=config) as (
+        baseline.clone(scratch, byte_limit=COPY_BUDGET) as attempt,
+        vector_store(attempt.directory, confined=True, auth_config=config) as (
             container,
             _,
         ),
@@ -422,9 +245,9 @@ def _qualify_protected_copy(
             image,
             container,
             attempt.directory / _HISTORY,
-            _COLLECTION,
+            COLLECTION,
             canary,
-            _issue_recall_credential(scratch, master),
+            issue_recall_credential(scratch, master),
             capture,
         )
     _verify_revision_evidence()
@@ -455,7 +278,7 @@ def main() -> None:
     ):
         scratch = Path(volume)
         image = (
-            build_reference_image(scratch)
+            build_agent_image(scratch)
             if args.application
             or args.protected_recall
             or args.live_answer is not None
@@ -476,7 +299,7 @@ def main() -> None:
             (original,) = _recall(store)
             assert original[1] == _TEXT
         baseline = seal_baseline(
-            source, scratch / "baseline", byte_limit=_BUDGET
+            source, scratch / "baseline", byte_limit=COPY_BUDGET
         )
         if image is not None:
             image = _register_application(scratch, baseline, image)
@@ -484,17 +307,22 @@ def main() -> None:
             _qualify_protected_copy(image, scratch, baseline, source)
             return
         with (
-            baseline.clone(scratch, byte_limit=_BUDGET) as first,
-            baseline.clone(Path(second_volume), byte_limit=_BUDGET) as second,
+            baseline.clone(scratch, byte_limit=COPY_BUDGET) as first,
+            baseline.clone(
+                Path(second_volume), byte_limit=COPY_BUDGET
+            ) as second,
         ):
             if args.live_answer is not None and image is not None:
                 canary = scratch / "host-file-canary"
                 canary.touch()
                 captured = []
+                journals = comparison_journals()
+                _verify_peer_denials(journals[0], journals[1])
+                _verify_peer_denials(journals[1], journals[0])
                 for attempt, journal in zip(
-                    (first, second), comparison_journals(), strict=True
+                    (first, second), journals, strict=True
                 ):
-                    with _vector_store(attempt.directory, confined=True) as (
+                    with vector_store(attempt.directory, confined=True) as (
                         container,
                         _,
                     ):
@@ -503,7 +331,7 @@ def main() -> None:
                                 image,
                                 container,
                                 attempt.directory / _HISTORY,
-                                _COLLECTION,
+                                COLLECTION,
                                 _SCOPE,
                                 _QUESTIONS[0],
                                 original,
@@ -529,7 +357,7 @@ def main() -> None:
                     (first, _QUESTIONS[:1]),
                     (second, _QUESTIONS),
                 ):
-                    with _vector_store(restore.directory, confined=True) as (
+                    with vector_store(restore.directory, confined=True) as (
                         container,
                         _,
                     ):
@@ -537,7 +365,7 @@ def main() -> None:
                             image,
                             container,
                             restore.directory / _HISTORY,
-                            _COLLECTION,
+                            COLLECTION,
                             _SCOPE,
                             questions,
                             canary,

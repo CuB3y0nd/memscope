@@ -1,4 +1,4 @@
-"""Exercise feedback through the ordinary Reference Target transport."""
+"""Exercise feedback through the ordinary Benchmark Agent transport."""
 
 import asyncio
 import json
@@ -7,7 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from runner.restored.feedback import FeedbackExchange, load_plan, run_feedback
+from benchmarks.runner.restored.feedback import (
+    FeedbackExchange,
+    load_plan,
+    run_feedback,
+)
 
 _PLAN = """{
   "policy": "completed_answer",

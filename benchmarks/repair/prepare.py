@@ -12,16 +12,6 @@ from tempfile import TemporaryDirectory
 from time import monotonic_ns
 from typing import Literal
 
-from backends.mem0.suite.snapshots.paired import (
-    WorkloadBinding,
-    capture_pair,
-    restore_pair,
-)
-from backends.mem0.suite.snapshots.replacement import (
-    bodies,
-    points_digest,
-    read_points,
-)
 from benchmark_agent.memory.store import connect_store
 from benchmark_agent.model.inventory import verify_models
 from journal_evidence import journal_reader
@@ -31,21 +21,31 @@ from benchmarks.application import ingestion_requests
 from benchmarks.evaluators.journal import save_private
 from benchmarks.inputs.json_fields import record, text
 from benchmarks.inputs.prepared import read_prepared
-from runner.experiments.checkpoint_evidence import (
+from benchmarks.repair.comparison.evidence import (
     confirmed_replacement,
     register_original,
     retain_native_journal,
 )
-from runner.experiments.cold_copy import (
-    _COLLECTION,
-    _require_port,
-    _vector_store,
+from benchmarks.repair.comparison.plan import frozen_comparison
+from benchmarks.repair.seed import seeded_extraction
+from benchmarks.runner.image import ROOT
+from benchmarks.runner.journal import AttemptJournal
+from benchmarks.runner.mem0.paired import (
+    WorkloadBinding,
+    capture_pair,
+    restore_pair,
 )
-from runner.experiments.experiment_plan import frozen_comparison
-from runner.fixture.extraction import seeded_extraction
-from runner.model import ROOT
-from runner.restored.acceptance import AttemptJournal
-from runner.restored.responses import correlate
+from benchmarks.runner.mem0.qdrant import (
+    COLLECTION,
+    require_port,
+    vector_store,
+)
+from benchmarks.runner.mem0.replacement import (
+    bodies,
+    points_digest,
+    read_points,
+)
+from benchmarks.runner.restored.responses import correlate
 
 
 def _ingest(
@@ -95,7 +95,7 @@ def _ingest(
                 "--history-db",
                 str(history_db),
                 "--collection",
-                _COLLECTION,
+                COLLECTION,
                 "--capture-completion-output",
                 str(scratch / "capture-completion.json"),
             ],
@@ -144,7 +144,7 @@ def _ingest(
     if not rows:
         raise ValueError("No committed original observations are available")
     with closing(
-        connect_store(history_db, base_url, port, _COLLECTION)
+        connect_store(history_db, base_url, port, COLLECTION)
     ) as store:
         points = read_points(store, binding.scope, with_vectors=True)
         captured = datetime.now(UTC).isoformat()
@@ -166,7 +166,7 @@ def _ingest(
             "models": models,
         },
     )
-    register_original(journal, artifact, _COLLECTION, values, captured, rows)
+    register_original(journal, artifact, COLLECTION, values, captured, rows)
 
 
 def _treatment(
@@ -256,9 +256,9 @@ def prepare(
     try:
         with TemporaryDirectory(prefix="memscope-ingest-") as temp:
             scratch = Path(temp)
-            with _vector_store(scratch) as (_, exposed):
+            with vector_store(scratch) as (_, exposed):
                 url = f"http://127.0.0.1:{model_port}/v1"
-                port = _require_port(exposed)
+                port = require_port(exposed)
                 if action == "capture":
                     _ingest(
                         source, output, journal, scratch, url, port, seed, calls
@@ -288,15 +288,13 @@ def prepare(
 
 def main() -> None:
     """Use a fresh Journal and native environment for each owner-authorized step."""
-    from transport.http import BASE_URL, CAPTURE, READ_TOKEN
-
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("capture", "treatment"))
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()
-    journal = AttemptJournal(BASE_URL, READ_TOKEN, CAPTURE)
+    journal = AttemptJournal.from_environment()
     prepare(args.action, args.source, args.output, journal, args.port)
 
 

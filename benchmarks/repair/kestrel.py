@@ -15,10 +15,10 @@ from benchmarks.evaluators.journal import check, private_output, save_private
 from benchmarks.evaluators.review import persist_review
 from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.inputs.schema import DatasetRef, History, Message, Session
+from benchmarks.repair.prepare import prepare
 from benchmarks.repair.workload import approve_preset
-from runner.experiments.prepare import prepare
-from runner.model import ROOT
-from runner.restored.acceptance import AttemptJournal
+from benchmarks.runner.image import ROOT
+from benchmarks.runner.journal import AttemptJournal
 
 _CASE = ROOT / "benchmarks/repair/kestrel.json"
 
@@ -29,8 +29,6 @@ def _read(path: Path) -> dict[str, object]:
 
 def _origin(root: Path, journal: AttemptJournal, port: int) -> None:
     """Approve and review one actual seeded write before any task execution."""
-    from cases.queries.source_fidelity import await_registration
-
     root.mkdir(mode=0o700)
     case = _read(_CASE)
     save_private(root / "case.json", case)
@@ -71,7 +69,7 @@ def _origin(root: Path, journal: AttemptJournal, port: int) -> None:
     if record(write["payload"])["native_id"] != native_id:
         raise ValueError("The original mutation differs from the live readback")
     subject = {"source_id": backend, "event_id": write["event_id"]}
-    request = await_registration(approved, subject, "pending")
+    request = journal.pending_registration(approved, subject)
     timeline["observed_pending"] = datetime.now(UTC).isoformat()
     save_private(root / "request.json", request)
     pending = check(binary, "pending", "--job-id", text(request["job_id"]))
@@ -206,8 +204,6 @@ def _treatment(root: Path, journal: AttemptJournal, port: int) -> None:
 
 def main() -> None:
     """Prepare the two synthetic development artifacts in separate Journals."""
-    from transport.http import BASE_URL, CAPTURE, READ_TOKEN
-
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("origin", "treatment"))
     parser.add_argument("directory", type=Path)
@@ -216,9 +212,7 @@ def main() -> None:
     if not args.directory.is_absolute():
         parser.error("Choose an absolute private workspace")
     action = _origin if args.action == "origin" else _treatment
-    action(
-        args.directory, AttemptJournal(BASE_URL, READ_TOKEN, CAPTURE), args.port
-    )
+    action(args.directory, AttemptJournal.from_environment(), args.port)
 
 
 if __name__ == "__main__":

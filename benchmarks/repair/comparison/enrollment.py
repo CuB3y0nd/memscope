@@ -1,0 +1,196 @@
+"""Bind independent state and behavior checks to the real subjects in one trial."""
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import BinaryIO
+from uuid import uuid4
+
+from benchmarks.evaluators.journal import save_private
+from benchmarks.evaluators.review import persist_review
+from benchmarks.inputs.json_fields import items, record, text
+from benchmarks.repair.comparison.execution import (
+    AppliedDemo,
+    execute,
+    owner_connection,
+    warm_models,
+)
+from benchmarks.repair.comparison.plan import (
+    checkpoint,
+)
+from benchmarks.repair.workload import VerificationSlot
+from benchmarks.runner.journal import AttemptJournal
+from benchmarks.runner.mem0.qdrant import COLLECTION
+from benchmarks.runner.restored.launch import task_frame
+from benchmarks.runner.restored.verification import (
+    CapturedRun,
+)
+
+
+@dataclass(frozen=True)
+class Arm:
+    """Keep each attempt's identity and approval credentials on the owner side."""
+
+    name: str
+    journal: AttemptJournal
+    database: str
+    directory: Path
+
+
+@dataclass(frozen=True)
+class Review:
+    """Review one execution using its actual observation and immutable input."""
+
+    arm: Arm
+    completion: dict[str, object]
+    jobs: dict[str, tuple[dict[str, object], dict[str, object]]]
+
+    def binding(self, binary: Path, reviewer: BinaryIO) -> dict[str, object]:
+        """Persist each independent decision before binding its exact result."""
+        bound: dict[str, object] = {
+            "arm": self.arm.name,
+            "capture_completion": self.completion,
+        }
+        with owner_connection(self.arm.database):
+            for slot, (registration, pending) in self.jobs.items():
+                output = self.arm.directory / f"{slot}-review.json"
+                persist_review(binary, registration, pending, output, reviewer)
+                result = record(
+                    record(json.loads(output.read_bytes()))["result"]
+                )
+                bound[f"{slot}_check_id"] = result["check_id"]
+        return bound
+
+
+@dataclass(frozen=True)
+class Enrollment:
+    """Reserve the same checks and ordered tasks for a pair or a fresh demo."""
+
+    arm: Arm
+    plan: dict[str, object]
+    slots: dict[str, VerificationSlot]
+    requests: tuple[str, ...]
+    normal: str | None
+
+    @classmethod
+    def prepare(
+        cls,
+        binary: Path,
+        arm: Arm,
+        workload: dict[str, object],
+        state: list[str],
+        provenance: dict[str, object] | None,
+        demo: AppliedDemo | None = None,
+    ) -> "Enrollment":
+        """Approve all references and reserve distinct request IDs before use."""
+        artifact = checkpoint(workload, arm.name if demo is None else "control")
+        scope = artifact.verified_manifest()["workload"].scope
+        tasks = [workload]
+        if workload.get("regression") is not None:
+            tasks.append(record(workload["regression"]))
+        questions = [text(task["question"]) for task in tasks]
+        frames = [
+            task_frame(uuid4().hex, scope, question, index)
+            for index, question in enumerate(questions)
+        ]
+        with owner_connection(arm.database):
+            slots = {
+                "state": VerificationSlot.approve(
+                    binary,
+                    "effective_state",
+                    arm.journal.capture["backend"]["id"],
+                    state,
+                    provenance,
+                )
+            }
+            for slot, task in zip(
+                ("behavior", "regression")[: len(tasks)], tasks, strict=True
+            ):
+                slots[slot] = VerificationSlot.approve(
+                    binary,
+                    "task_behavior",
+                    arm.journal.capture["execution"]["id"],
+                    list(map(text, items(task["reference"]))),
+                    provenance,
+                )
+        normal = questions[1] if len(questions) == 2 else None
+        return cls(
+            arm,
+            {
+                "checkpoint_sha256": artifact.sha256
+                if demo is None
+                else demo.verify(),
+                "native_scope": COLLECTION,
+                "task": frames[0],
+                "state": slots["state"].plan(),
+                "behavior": slots["behavior"].plan(),
+                "regression": {
+                    "task": frames[1],
+                    "behavior": slots["regression"].plan(),
+                }
+                if normal is not None
+                else None,
+            },
+            slots,
+            tuple(frame["request_id"] for frame in frames),
+            normal,
+        )
+
+    def execute(
+        self,
+        binary: Path,
+        workload: dict[str, object],
+        image: str,
+        scratch: Path,
+        port: int,
+        digest: str,
+        expected: dict[str, object],
+        demo: AppliedDemo | None = None,
+    ) -> tuple[CapturedRun, Review]:
+        """Run the ordinary application, then request each scoped independent check."""
+        arm = self.arm
+        arm.directory.mkdir(mode=0o700)
+        warm_models(port)
+        with owner_connection(arm.database):
+            runs, subject, inventory = execute(
+                workload,
+                arm.name,
+                image,
+                scratch,
+                arm.journal,
+                port,
+                arm.directory / "journal.json",
+                expected,
+                self.requests,
+                self.normal,
+                demo,
+            )
+            jobs = {}
+            for slot, approved in self.slots.items():
+                run = runs[1] if slot == "regression" else runs[0]
+                observed = (
+                    subject
+                    if slot == "state"
+                    else {
+                        "source_id": arm.journal.capture["execution"]["id"],
+                        "event_id": run.result_event_id,
+                    }
+                )
+                registration, pending = approved.pending(
+                    binary,
+                    observed,
+                    inventory if slot == "state" else run.answer,
+                )
+                save_private(
+                    arm.directory / f"{slot}-check.json",
+                    {
+                        "plan_sha256": digest,
+                        "image": image,
+                        "request_id": run.request_id,
+                        "run_id": run.run_id,
+                        "registration": registration,
+                        "pending": pending,
+                    },
+                )
+                jobs[slot] = (registration, pending)
+        return runs[0], Review(arm, runs[0].capture_completion, jobs)

@@ -28,13 +28,13 @@ from backends.mem0.suite.snapshots.entities import (
     embedding_offset,
     verify_entity_snapshot,
 )
-from backends.mem0.suite.snapshots.paired import (
+from benchmarks.inputs.json_fields import items, record
+from benchmarks.runner.mem0.paired import (
     PairedSnapshot,
     WorkloadBinding,
     capture_pair,
     restore_pair,
 )
-from benchmarks.inputs.json_fields import items, record
 
 _SCOPE = lifecycle.HISTORY
 _SESSION = "native-session"

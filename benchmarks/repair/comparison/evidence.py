@@ -6,18 +6,22 @@ from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
-from backends.mem0.suite.snapshots.paired import PairedSnapshot
-from backends.mem0.suite.snapshots.replacement import bodies, points_digest
-from cases.queries.comparison import Comparison
-from fixtures.snapshots import import_snapshot
 from journal_evidence import journal_reader, save_journal
 from memscope.capture.completion import ProducerCompletion
 from qdrant_client.models import Record
 
 from benchmarks.evaluators.journal import save_private
 from benchmarks.inputs.json_fields import items, record, text
-from runner.restored.acceptance import AttemptJournal, CapturedRun
-from runner.restored.checkpoint import CHECKPOINT_FILE, MAX_CHECKPOINT_BYTES
+from benchmarks.runner.journal import AttemptJournal
+from benchmarks.runner.mem0.comparison import Comparison
+from benchmarks.runner.mem0.paired import PairedSnapshot
+from benchmarks.runner.mem0.replacement import bodies, points_digest
+from benchmarks.runner.restored.checkpoint import (
+    CHECKPOINT_FILE,
+    MAX_CHECKPOINT_BYTES,
+)
+from benchmarks.runner.restored.verification import CapturedRun
+from benchmarks.runner.snapshot import import_snapshot
 
 
 def retain_native_journal(

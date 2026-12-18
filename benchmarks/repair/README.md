@@ -24,7 +24,7 @@ umask 077
 repo=$PWD
 work="$repo/benchmarks/results/kestrel-$(date +%s)"
 export MEMSCOPE_CLI="$repo/target/debug/memscope"
-export PYTHONPATH="$repo/tests/integration/journal:$repo/tests/integration:$repo/examples/benchmark-agent:$repo/examples/benchmark-agent/tools:$repo/python/runner/src:$repo"
+export PYTHONPATH="$repo/examples/benchmark-agent:$repo/examples/benchmark-agent/tools:$repo/python/runner/src:$repo"
 export MEM0_TELEMETRY=false
 ```
 
@@ -44,7 +44,7 @@ In the origin Journal's owner shell, keep the connection for publication.
 ```sh
 export MEMSCOPE_FINDING_DATABASE_URL=$DATABASE_URL
 uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
-  python -m runner.experiments.kestrel origin "$work"
+  python -m benchmarks.repair.kestrel origin "$work"
 ```
 
 The owner approves one continuous source fidelity check. The Journal
@@ -61,7 +61,7 @@ sealed baseline. The original native ID and previous body must match.
 
 ```sh
 uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
-  python -m runner.experiments.kestrel treatment "$work"
+  python -m benchmarks.repair.kestrel treatment "$work"
 ```
 
 From the repository root, with the origin connection still in
@@ -90,7 +90,7 @@ The demo stays stopped between commands.
 ```sh
 export DATABASE_URL=$MEMSCOPE_FINDING_DATABASE_URL
 uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
-  python -m runner.experiments.demo prepare "$work/plan.json" "$work/pair" "$work/demo" --label "Kestrel test"
+  python -m benchmarks.repair.demo prepare "$work/plan.json" "$work/pair" "$work/demo" --label "Kestrel test"
 "$MEMSCOPE_CLI" repair register-demo "$work/demo/registration.json"
 ```
 
@@ -103,9 +103,9 @@ on the origin.
 
 ```sh
 uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
-  python -m runner.experiments.demo apply "$work/plan.json" "$work/pair" "$work/demo"
+  python -m benchmarks.repair.demo apply "$work/plan.json" "$work/pair" "$work/demo"
 uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
-  python -m runner.experiments.demo recheck "$work/plan.json" "$work/pair" "$work/demo"
+  python -m benchmarks.repair.demo recheck "$work/plan.json" "$work/pair" "$work/demo"
 ```
 
 Inspect `demo/receipt.json` and `demo/application.json` before rechecking.

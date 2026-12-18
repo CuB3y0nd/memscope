@@ -1,4 +1,4 @@
-"""Feed a prepared historical workload to the Reference Target application."""
+"""Feed a prepared historical workload to the Benchmark Agent."""
 
 import argparse
 import json
@@ -163,7 +163,7 @@ def main() -> None:
         else:
             verify_responses(args.requests, args.responses)
     except (OSError, ValueError, KeyError) as error:
-        parser.exit(1, f"Reference Target transport error: {error}\n")
+        parser.exit(1, f"Benchmark Agent transport error: {error}\n")
 
 
 if __name__ == "__main__":

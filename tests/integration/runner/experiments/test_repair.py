@@ -5,23 +5,23 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from backends.mem0.suite.snapshots.paired import PairedSnapshot
-from backends.mem0.suite.snapshots.replacement import (
-    PartialReplacement,
-    Replacement,
-    points_digest,
-    replace_content,
-)
 from benchmark_agent.profile import PROFILE
 from httpx import Client
 from qdrant_client.models import Record
 
 from benchmarks.inputs.json_fields import record
+from benchmarks.repair.comparison.evidence import register_original
+from benchmarks.repair.seed import seeded_extraction
 from benchmarks.repair.workload import VerificationSlot
-from runner.experiments.checkpoint_evidence import register_original
-from runner.fixture.extraction import seeded_extraction
+from benchmarks.runner.journal import AttemptJournal
+from benchmarks.runner.mem0.paired import PairedSnapshot
+from benchmarks.runner.mem0.replacement import (
+    PartialReplacement,
+    Replacement,
+    points_digest,
+    replace_content,
+)
 from runner.fixture.provider import provider
-from runner.restored.acceptance import AttemptJournal
 
 
 def test_authorization_expires_after_final_readback() -> None:
@@ -157,7 +157,7 @@ def test_ingestion_readback_never_claims_a_task_start(
         (directory / "journal-import.json").write_text(json.dumps(manifest))
 
     monkeypatch.setattr(
-        "runner.experiments.checkpoint_evidence.import_snapshot", observe
+        "benchmarks.repair.comparison.evidence.import_snapshot", observe
     )
     rows: list[dict[str, object]] = [
         {

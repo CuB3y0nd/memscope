@@ -2,7 +2,10 @@
 
 import pytest
 
-from runner.restored.responses import correlate, split_capture_completion
+from benchmarks.runner.restored.responses import (
+    correlate,
+    split_capture_completion,
+)
 
 FIRST = (
     b'{"request_id":"first","status":"completed","result":{"answer":"Nine."}}\n'

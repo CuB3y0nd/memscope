@@ -5,13 +5,12 @@ from enum import StrEnum
 from hashlib import file_digest, sha256
 from pathlib import Path
 
-from backends.mem0.suite.snapshots.paired import PairedSnapshot
-from backends.mem0.suite.snapshots.replacement import Replacement
-from cases.queries.comparison import Comparison
-
 from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.inputs.prepared import read_prepared
 from benchmarks.loaders.halumem import parse_selector, read_rows
+from benchmarks.runner.mem0.comparison import Comparison
+from benchmarks.runner.mem0.paired import PairedSnapshot
+from benchmarks.runner.mem0.replacement import Replacement
 
 
 class BehaviorGoal(StrEnum):

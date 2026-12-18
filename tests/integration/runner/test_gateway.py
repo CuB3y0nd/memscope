@@ -7,13 +7,13 @@ from threading import Event, Thread
 import httpx
 import pytest
 
+from benchmarks.runner.gateway import answer_gateway
 from runner.fixture.provider import (
     PendingResponse,
     answer_profile,
     embedding_profile,
     provider,
 )
-from runner.gateway import answer_gateway
 
 MODEL = "test-answer"
 ANSWER = answer_profile(MODEL)
@@ -219,7 +219,7 @@ def test_truncated_provider_reply_retains_status_without_token_counts() -> None:
 
 def test_embedding_grant_accepts_only_the_frozen_query_once() -> None:
     """The isolated attempt can embed its approved query and cannot embed other text."""
-    from runner.gateway import EmbeddingGrant
+    from benchmarks.runner.gateway import EmbeddingGrant
 
     embedding = EmbeddingGrant(
         embedding_profile("test-embedding"), "Approved question"
@@ -271,7 +271,7 @@ def test_embedding_grant_rejects_an_invalid_provider_vector(
     values: list[float | int],
 ) -> None:
     """Malformed dimension or coordinate remains a failed, spent embedding."""
-    from runner.gateway import EmbeddingGrant
+    from benchmarks.runner.gateway import EmbeddingGrant
 
     grant = EmbeddingGrant(embedding_profile("test-embedding"), "Question")
     with (

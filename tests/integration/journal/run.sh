@@ -11,13 +11,13 @@ if [[ "$cargo_target" != /* ]]; then
 fi
 python_version=$(<.python-version)
 usage() {
-    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--profile-uses|--task-authentication|--protected-recall|--restored-gateway LLAMA_PORT|--restored-verification LLAMA_PORT PLAN OUTPUT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
+    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--observation|--profile-uses|--task-authentication|--protected-recall|--restored-gateway LLAMA_PORT|--restored-verification LLAMA_PORT PLAN OUTPUT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
     exit 2
 }
 
 case "${1-}" in
     "") (( $# == 0 )) || usage ;;
-    --analyst|--browser|--continued-delivery|--profile-uses|--task-authentication|--protected-recall)
+    --analyst|--browser|--continued-delivery|--observation|--profile-uses|--task-authentication|--protected-recall)
         (( $# == 1 )) || usage
         ;;
     --restored-gateway)
@@ -290,6 +290,32 @@ if [[ $# == 0 || "${1:-}" == --browser ]]; then
 else
     start_server memscope
 fi
+if [[ ${1:-} == --observation ]]; then
+    (
+        cd "$scratch"
+        env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
+            MEMSCOPE_CHECK_TARGET_DIR="$repository/target" \
+            MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
+            DATABASE_URL="$database_base/memscope" \
+            PYTHONPATH="$repository/examples/benchmark-agent:$repository/tests/integration:$repository/python/runner/src:$repository" \
+            uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
+            python -m runner.experiments.observation
+    )
+    # Continuous admission starts after arm two, leaving two sets of eligible results.
+    for ((attempt = 0; attempt < 30; attempt++)); do
+        counts=$("${compose[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U memscope -d memscope -c \
+            "SELECT (SELECT count(*) FROM journal_events),
+                    (SELECT count(*) FROM check_attempts WHERE result IS NOT NULL),
+                    (SELECT count(*) FROM journal_capture_gaps)")
+        if [[ $counts == '900|200|0' ]]; then
+            printf 'Verified 900 events, 200 checked task results and no gaps.\n'
+            exit 0
+        fi
+        sleep 0.1
+    done
+    printf 'Unexpected observations, checked tasks or capture gaps: %s\n' "$counts" >&2
+    exit 1
+fi
 if [[ ${1:-} == --analyst ]]; then
     cargo test --locked -p memscope-core --test analyst_stdio
     cargo build --locked -p memscope-core --example app-server-preflight
@@ -315,7 +341,7 @@ if [[ "${1:-}" == --restored-gateway || "${1:-}" == --restored-verification ]]; 
     module=runner.experiments.cold_copy
     args=(--live-answer "$2")
     if [[ $1 == --restored-verification ]]; then
-        module=runner.experiments.experiment
+        module=benchmarks.repair.comparison
         args=("$2" "$3" "$4")
     fi
     (

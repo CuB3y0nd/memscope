@@ -1,4 +1,4 @@
-"""Serve the Reference Target's bounded JSON Lines application entry."""
+"""Serve the Benchmark Agent's bounded JSON Lines application entry."""
 
 import json
 import logging

@@ -5,7 +5,7 @@ from hashlib import md5
 import pytest
 from qdrant_client.models import Record
 
-from backends.mem0.suite.snapshots.replacement import (
+from benchmarks.runner.mem0.replacement import (
     Replacement,
     require_fresh_dense_index,
 )

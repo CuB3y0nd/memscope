@@ -11,7 +11,7 @@ from typing import ClassVar
 
 import httpx
 
-from runner.restored.capture_socket import capture_gateway
+from benchmarks.runner.restored.capture_socket import capture_gateway
 
 AUTH = "Bearer backend-fixture-token"
 SDK_AUTH = "Bearer sdk-fixture-token"

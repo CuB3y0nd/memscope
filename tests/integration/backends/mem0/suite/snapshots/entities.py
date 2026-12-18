@@ -19,13 +19,13 @@ from qdrant_client import QdrantClient
 from qdrant_client.models import Record
 
 from backends.mem0.suite.native.queries import search_hits
-from backends.mem0.suite.snapshots.paired import (
+from benchmarks.inputs.json_fields import items, record, text
+from benchmarks.runner.mem0.paired import (
     PairedSnapshot,
     WorkloadBinding,
     capture_pair,
     restore_pair,
 )
-from benchmarks.inputs.json_fields import items, record, text
 
 _SCOPE = "entity-index-history"
 _SESSION = "entity-index-session"

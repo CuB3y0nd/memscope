@@ -16,7 +16,7 @@ from benchmark_agent.protocol import (
     read_request_id,
 )
 
-from runner.restored.responses import correlate, decode_object
+from benchmarks.runner.restored.responses import correlate, decode_object
 
 
 @dataclass(frozen=True)

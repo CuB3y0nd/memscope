@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from runner.restored.checkpoint import run_after_checkpoint
+from benchmarks.runner.restored.checkpoint import run_after_checkpoint
 
 _CHILD = """\
 import os
@@ -48,7 +48,7 @@ def test_rejects_unexpected_reply_during_checkpoint_admission(
     tmp_path: Path,
 ) -> None:
     """The owning launcher accepts only one supervisor frame before release."""
-    from runner.restored.checkpoint import read_checkpoint
+    from benchmarks.runner.restored.checkpoint import read_checkpoint
 
     frames = tmp_path / "frames"
     frames.write_bytes(b'{"points":[]}\n{"unexpected":"task reply"}\n')

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from runner.experiments.cold_copy import _vector_store
+from benchmarks.runner.mem0.qdrant import vector_store
 
 _CONTAINER = "b" * 64
 
@@ -47,7 +47,7 @@ def test_cleans_up_qdrant_when_docker_startup_times_out(
     monkeypatch.setattr(subprocess, "run", docker)
     with (
         pytest.raises(subprocess.TimeoutExpired),
-        _vector_store(tmp_path, confined=True),
+        vector_store(tmp_path, confined=True),
     ):
         pytest.fail("An unconfirmed start cannot yield a native dependency")
     assert not allocated

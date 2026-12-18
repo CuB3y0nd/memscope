@@ -25,8 +25,8 @@ from qdrant_client.models import (
     VectorParams,
 )
 
-from runner.restored.capture_socket import guest_capture
-from runner.restored.provider_entry import (
+from benchmarks.runner.restored.capture_socket import guest_capture
+from benchmarks.runner.restored.provider_entry import (
     _NATIVE_PORT,
     _PROVIDER_PORT,
     Provider,

@@ -1,38 +1,24 @@
-"""Invoke the actual local snapshot administrator command in tests."""
+"""Check exact failure responses from the real snapshot owner command."""
 
-import json
-import os
 import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from transport.http import WireObject
+from transport.http import WireObject
+
+from benchmarks.runner import snapshot
 
 
 def import_snapshot(
     directory: Path, manifest: WireObject, error: str | None = None
 ) -> WireObject:
-    """Invoke the local admin command and assert its receipt or expected failure."""
-    path = directory / "journal-import.json"
-    path.write_text(json.dumps(manifest))
-    result = subprocess.run(
-        [
-            os.environ["MEMSCOPE_CLI"],
-            "snapshot",
-            "import",
-            "--manifest",
-            path,
-            "--artifact-dir",
-            directory,
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if error is not None:
-        assert result.returncode == 1 and error in result.stderr, result.stderr
+    """Run the real importer while allowing a test to name one expected rejection."""
+    if error is None:
+        return snapshot.import_snapshot(directory, manifest)
+    try:
+        snapshot.import_snapshot(directory, manifest)
+    except subprocess.CalledProcessError as failure:
+        assert failure.returncode == 1 and error in failure.stderr, (
+            failure.stderr
+        )
         return {}
-    assert result.returncode == 0, result.stderr
-    receipt: WireObject = json.loads(result.stdout)
-    return receipt
+    raise AssertionError("Unexpected snapshot admission")

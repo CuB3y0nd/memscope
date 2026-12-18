@@ -2,7 +2,6 @@
 
 import json
 import os
-import shutil
 import subprocess
 from dataclasses import asdict
 from pathlib import Path
@@ -10,63 +9,18 @@ from tempfile import TemporaryDirectory
 
 from benchmark_agent.profile import PROFILE
 
+from benchmarks.runner.gateway import answer_gateway
+from benchmarks.runner.image import build_agent_image
 from runner.fixture.entry import DEADLINE_MODEL
 from runner.fixture.provider import PendingResponse, answer_profile, provider
-from runner.gateway import answer_gateway
 from runner.worker import run_fixture
 
-ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = Path(__file__).resolve().with_name("fixture")
-
-
-def build_reference_image(scratch: Path) -> str:
-    """Build from the locked Reference Target and return a local image ID."""
-    context = scratch / "reference"
-    for directory in (
-        "examples/benchmark-agent/benchmark_agent",
-        "python/sdk",
-    ):
-        shutil.copytree(
-            ROOT / directory,
-            context / directory,
-            ignore=shutil.ignore_patterns(
-                "__pycache__", ".pytest_cache", ".venv"
-            ),
-        )
-    for file in (
-        "examples/benchmark-agent/pyproject.toml",
-        "examples/benchmark-agent/uv.lock",
-        "examples/benchmark-agent/model-profile.json",
-        "examples/benchmark-agent/memory-profile.json",
-        "examples/benchmark-agent/run.py",
-    ):
-        destination = context / file
-        shutil.copyfile(ROOT / file, destination)
-        # Public build inputs must remain readable by the container's non-root user.
-        destination.chmod(0o644)
-    identity = scratch / "image-id"
-    subprocess.run(
-        [
-            "docker",
-            "build",
-            "--force-rm",
-            "--iidfile",
-            str(identity),
-            "-f",
-            str(ROOT / "deploy/containers/benchmark-agent.Dockerfile"),
-            str(context),
-        ],
-        check=True,
-        timeout=300,
-    )
-    reference = identity.read_text(encoding="utf-8").strip()
-    identity.unlink()
-    return reference
 
 
 def _build(scratch: Path) -> str:
     """Build the direct-answer fixture on the pinned application image."""
-    reference = build_reference_image(scratch)
+    reference = build_agent_image(scratch)
     identity = scratch / "image-id"
     subprocess.run(
         [

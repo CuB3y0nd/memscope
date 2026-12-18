@@ -9,30 +9,33 @@ from tempfile import TemporaryFile
 from time import monotonic
 from uuid import uuid4
 
-from runner.gateway import MODEL_SOCKET, ModelCapability
-from runner.restored.capture_socket import CAPTURE_ORIGIN, CAPTURE_SOCKET
-from runner.restored.checkpoint import read_checkpoint
-from runner.restored.responses import correlate, split_capture_completion
-from runner.worker import (
+from memscope_runner.docker import (
     CONTAINER_ID,
     DOCKER_TIMEOUT,
     IMAGE_ID,
     OWNER_LABEL,
-    PROXY_VARIABLES,
-    _docker,
-    _remove,
+    docker,
+    remove_attempt,
+)
+
+from benchmarks.runner.gateway import MODEL_SOCKET, ModelCapability
+from benchmarks.runner.restored.capture_socket import (
+    CAPTURE_ORIGIN,
+    CAPTURE_SOCKET,
+)
+from benchmarks.runner.restored.checkpoint import read_checkpoint
+from benchmarks.runner.restored.container import (
+    container_arguments,
+    prepare_history,
+)
+from benchmarks.runner.restored.responses import (
+    correlate,
+    split_capture_completion,
 )
 
 # Includes confinement and native readiness, separate from the application budget.
 _ATTEMPT_TIMEOUT = 55
 _LIVE_ATTEMPT_TIMEOUT = 75
-_QUALIFICATION = Path(__file__).parent.resolve()
-_GUEST_FILES = (
-    "provider_entry.py",
-    "capture_socket.py",
-    "checkpoint.py",
-    "responses.py",
-)
 
 
 @dataclass(frozen=True)
@@ -64,147 +67,6 @@ class RestoredWorkload:
     capture_completion: dict[str, object]
 
 
-def _restored_container_arguments(
-    owner: str,
-    vector_container: str,
-    history: Path,
-    guest_files: tuple[str, ...] = _GUEST_FILES,
-) -> list[str]:
-    """Use the same confined guest policy for restored application controls."""
-    return [
-        "create",
-        "--label",
-        owner,
-        "--pull",
-        "never",
-        "--interactive",
-        "--init",
-        "--user",
-        "65532:65532",
-        "--read-only",
-        "--network",
-        f"container:{vector_container}",
-        "--ipc",
-        "none",
-        "--log-driver",
-        "none",
-        "--cap-drop",
-        "ALL",
-        "--security-opt",
-        "no-new-privileges:true",
-        "--cgroupns",
-        "private",
-        "--cpus",
-        "1",
-        "--memory",
-        "512m",
-        "--memory-swap",
-        "512m",
-        "--pids-limit",
-        "64",
-        "--tmpfs",
-        "/work:uid=65532,gid=65532,mode=0700,nosuid,nodev,noexec,size=16m",
-        "--mount",
-        f"type=bind,src={history},dst=/native",
-        *[
-            item
-            for name in guest_files
-            for item in (
-                "--mount",
-                f"type=bind,src={_QUALIFICATION / name},"
-                f"dst=/qualification/runner/restored/{name},readonly",
-            )
-        ],
-        "--env",
-        "PYTHONPATH=/qualification",
-        "--env",
-        "MEM0_DIR=/work",
-        "--env",
-        "TMPDIR=/work",
-        "--env",
-        "MEM0_TELEMETRY=false",
-        *[item for name in PROXY_VARIABLES for item in ("--env", f"{name}=")],
-    ]
-
-
-def _writable_history(history: Path) -> None:
-    """Assign only the disposable SQLite directory to the mapped guest."""
-    history.chmod(0o777)
-    (history / "history.sqlite").chmod(0o666)
-
-
-def qualify_protected_recall(
-    image: str,
-    vector_container: str,
-    history: Path,
-    collection: str,
-    canary: Path,
-    credential: Path,
-    capture: Path,
-) -> None:
-    """Run the native authorization control with only the guest credential."""
-    if not (
-        IMAGE_ID.fullmatch(image)
-        and CONTAINER_ID.fullmatch(vector_container)
-        and history.is_absolute()
-        and credential.is_absolute()
-        and capture.is_absolute()
-        and "," not in str(capture)
-        and "," not in str(history)
-        and "," not in str(credential)
-        and "," not in str(_QUALIFICATION)
-    ):
-        raise ValueError(
-            "Expected a verified image, native copy and credential"
-        )
-    _writable_history(history)
-    owner = f"{OWNER_LABEL}={uuid4().hex}"
-    try:
-        created = _docker(
-            [
-                *_restored_container_arguments(
-                    owner,
-                    vector_container,
-                    history,
-                    (*_GUEST_FILES, "native_access.py"),
-                ),
-                "--mount",
-                f"type=bind,src={credential},dst=/run/native-access,readonly",
-                "--mount",
-                f"type=bind,src={capture},dst={CAPTURE_SOCKET},readonly",
-                "--env",
-                f"MEMSCOPE_URL={CAPTURE_ORIGIN}",
-                "--env",
-                "MEMSCOPE_SDK_TOKEN",
-                "--entrypoint",
-                "/opt/target/.venv/bin/python",
-                image,
-                "-m",
-                "runner.restored.native_access",
-                collection,
-                str(canary),
-            ],
-        )
-        container = created.stdout.decode().strip()
-        if not CONTAINER_ID.fullmatch(container):
-            raise RuntimeError("Docker did not return a Runner container ID")
-        executed = _docker(
-            ["start", "--attach", container],
-            timeout=_ATTEMPT_TIMEOUT,
-            check=False,
-        )
-        if (
-            executed.returncode != 0
-            or executed.stdout != b"Protected native recall verified.\n"
-        ):
-            raise RuntimeError(
-                "The restored guest did not qualify protected native recall: "
-                f"{executed.stderr.decode(errors='replace')}"
-            )
-    finally:
-        _remove(owner)
-
-
 def run_restored(
     image: str,
     vector_container: str,
@@ -229,7 +91,6 @@ def run_restored(
         and CONTAINER_ID.fullmatch(vector_container)
         and history.is_absolute()
         and "," not in str(history)
-        and "," not in str(_QUALIFICATION)
         and len(questions) in (1, 2)
     ):
         raise ValueError("Expected a verified image, native copy and workload")
@@ -253,7 +114,7 @@ def run_restored(
                 "MEMSCOPE_SDK_TOKEN",
             )
         )
-    _writable_history(history)
+    prepare_history(history)
     owner = f"{OWNER_LABEL}={uuid4().hex}"
     reserved = capabilities.request_ids if capabilities is not None else ()
     if reserved and (
@@ -272,17 +133,15 @@ def run_restored(
     )
     workload_timeout = _LIVE_ATTEMPT_TIMEOUT + (len(questions) - 1) * 40
     try:
-        created = _docker(
+        created = docker(
             [
-                *_restored_container_arguments(
-                    owner, vector_container, history
-                ),
+                *container_arguments(owner, vector_container, history),
                 *extra_mounts,
                 "--entrypoint",
                 "/opt/target/.venv/bin/python",
                 image,
                 "-m",
-                "runner.restored.provider_entry",
+                "benchmarks.runner.restored.provider_entry",
                 collection,
                 str(canary),
                 str(len(questions)),
@@ -335,7 +194,7 @@ def run_restored(
     finally:
         if capabilities is not None:
             capabilities.model.interrupt()
-        _remove(owner)
+        remove_attempt(owner)
 
 
 def task_frame(
@@ -370,7 +229,10 @@ def _with_checkpoint(
         ) as process,
     ):
         try:
-            assert process.stdout is not None
+            if process.stdout is None:
+                raise RuntimeError(
+                    "The restored Target has no response channel"
+                )
             verify(read_checkpoint(process.stdout, timeout=25))
             stdout, _ = process.communicate(
                 requests, timeout=max(0.1, deadline - monotonic())

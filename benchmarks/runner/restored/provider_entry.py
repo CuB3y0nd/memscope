@@ -17,9 +17,18 @@ from benchmark_agent.profile import PROFILE
 from benchmark_agent.protocol import MAX_FRAME_BYTES
 from httpx import Client, HTTPTransport, TransportError
 
-from runner.restored.capture_socket import CAPTURE_SOCKET, guest_capture
-from runner.restored.checkpoint import capture_checkpoint, run_after_checkpoint
-from runner.restored.responses import MAX_COMPLETION_BYTES, decode_object
+from benchmarks.runner.restored.capture_socket import (
+    CAPTURE_SOCKET,
+    guest_capture,
+)
+from benchmarks.runner.restored.checkpoint import (
+    capture_checkpoint,
+    run_after_checkpoint,
+)
+from benchmarks.runner.restored.responses import (
+    MAX_COMPLETION_BYTES,
+    decode_object,
+)
 
 _MODEL_SOCKET = "/run/memscope-model.sock"
 _PROVIDER_PORT = 18080
@@ -167,7 +176,7 @@ def _verify_before_start(canary: Path) -> None:
         or statuses["NoNewPrivs"].strip() != "1"
         or statuses["Seccomp"].strip() != "2"
     ):
-        raise RuntimeError("Reference Target isolation did not qualify")
+        raise RuntimeError("Benchmark Agent isolation did not qualify")
     deadline = time.monotonic() + _READINESS
     while time.monotonic() < deadline:
         try:

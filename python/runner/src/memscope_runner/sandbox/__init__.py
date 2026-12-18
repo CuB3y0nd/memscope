@@ -1,4 +1,4 @@
-"""Isolated execution for the optional Reference Target compute tool."""
+"""Isolated execution for the optional Benchmark Agent compute tool."""
 
 from memscope_runner.sandbox.runtime import (
     MAX_OUTPUT_BYTES as MAX_OUTPUT_BYTES,

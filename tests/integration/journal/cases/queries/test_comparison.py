@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from cases.queries.comparison import Comparison
+from benchmarks.runner.mem0.comparison import Comparison
 
 
 def test_plan_rejects_an_unapproved_reference(tmp_path: Path) -> None:

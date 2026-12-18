@@ -12,17 +12,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import UUID, uuid4
 
-from backends.mem0.suite.snapshots.paired import PairedSnapshot
-from backends.mem0.suite.snapshots.replacement import (
-    PartialReplacement,
-    points_digest,
-    read_points,
-    replace_content,
-)
 from benchmark_agent.memory.store import Memory, connect_store
 from benchmark_agent.model.inventory import verify_models
-from cases.queries.comparison import Comparison
 from memscope import MemScope
+from memscope_runner.docker import IMAGE_ID, docker
 from memscope_runner.repair import (
     ApprovedReplacement,
     RepairOwner,
@@ -33,23 +26,31 @@ from qdrant_client import QdrantClient
 
 from benchmarks.evaluators.journal import save_private
 from benchmarks.inputs.json_fields import record, text
-from benchmarks.repair.usage import record_usage
-from runner.experiments.checkpoint_evidence import confirmed_replacement
-from runner.experiments.cold_copy import (
-    _BUDGET,
-    _COLLECTION,
-    _require_port,
-    _vector_store,
-    _write_native_auth,
-)
-from runner.experiments.experiment import AppliedDemo, Arm, Enrollment
-from runner.experiments.experiment_plan import (
+from benchmarks.repair.comparison.enrollment import Arm, Enrollment
+from benchmarks.repair.comparison.evidence import confirmed_replacement
+from benchmarks.repair.comparison.execution import AppliedDemo
+from benchmarks.repair.comparison.plan import (
     checkpoint,
     frozen_comparison,
     write_recovery_inputs,
 )
-from runner.restored.acceptance import AttemptJournal
-from runner.worker import IMAGE_ID, _docker
+from benchmarks.repair.usage import record_usage
+from benchmarks.runner.journal import AttemptJournal
+from benchmarks.runner.mem0.comparison import Comparison
+from benchmarks.runner.mem0.paired import PairedSnapshot
+from benchmarks.runner.mem0.qdrant import (
+    COLLECTION,
+    COPY_BUDGET,
+    require_port,
+    vector_store,
+    write_native_auth,
+)
+from benchmarks.runner.mem0.replacement import (
+    PartialReplacement,
+    points_digest,
+    read_points,
+    replace_content,
+)
 
 
 @contextmanager
@@ -60,16 +61,16 @@ def _stores(
 ) -> Iterator[Memory]:
     """Require a fresh owner credential for every isolated native startup."""
     with TemporaryDirectory(prefix="demo-access-") as private:
-        config, secret = _write_native_auth(Path(private))
+        config, secret = write_native_auth(Path(private))
         with (
-            _vector_store(state, snapshot=snapshot, auth_config=config) as (
+            vector_store(state, snapshot=snapshot, auth_config=config) as (
                 _,
                 exposed,
             ),
             closing(
                 QdrantClient(
                     host="127.0.0.1",
-                    port=_require_port(exposed),
+                    port=require_port(exposed),
                     https=False,
                     api_key=secret,
                     trust_env=False,
@@ -79,8 +80,8 @@ def _stores(
                 connect_store(
                     state / "native" / "history.sqlite",
                     f"http://127.0.0.1:{port}/v1",
-                    _require_port(exposed),
-                    _COLLECTION,
+                    require_port(exposed),
+                    COLLECTION,
                     qdrant=client,
                 )
             ) as store,
@@ -106,7 +107,7 @@ def _precondition(
         artifact.sha256,
         comparison.digest,
         image,
-        _COLLECTION,
+        COLLECTION,
         replacement.native_id,
         replacement.previous,
         replacement.content,
@@ -167,7 +168,7 @@ def prepare_demo(
         target: dict[str, object] = {
             "target_id": str(target_id),
             "label": label,
-            "native_scope": _COLLECTION,
+            "native_scope": COLLECTION,
             "baseline_sha256": artifact.sha256,
         }
         save_private(directory / "registration.json", target)
@@ -179,7 +180,7 @@ def prepare_demo(
                 "image_sha256": image,
                 "comparison_sha256": change.comparison_sha256,
                 "native_sha256": sha256(
-                    cold_manifest(state, byte_limit=_BUDGET)
+                    cold_manifest(state, byte_limit=COPY_BUDGET)
                 ).hexdigest(),
             },
         )
@@ -215,7 +216,7 @@ def apply_demo(
             stopped["instance"] != instance
             or stopped["image_sha256"] != image
             or stopped["comparison_sha256"] != change.comparison_sha256
-            or sha256(cold_manifest(state, byte_limit=_BUDGET)).hexdigest()
+            or sha256(cold_manifest(state, byte_limit=COPY_BUDGET)).hexdigest()
             != stopped["native_sha256"]
             or (directory / "receipt.json").exists()
         ):
@@ -278,7 +279,7 @@ def apply_demo(
                 journal, completed, comparison, directory / "mutation.json"
             )
             with (directory / "committed-manifest.json").open("xb") as manifest:
-                manifest.write(cold_manifest(state, byte_limit=_BUDGET))
+                manifest.write(cold_manifest(state, byte_limit=COPY_BUDGET))
             comparison.baseline.verified_manifest()
             receipt["commit"] = "committed"
         finally:
@@ -401,7 +402,7 @@ def main() -> None:
     image = text(admitted["image_sha256"])
     if (
         not IMAGE_ID.fullmatch(image)
-        or _docker(["image", "inspect", "--format", "{{.Id}}", image])
+        or docker(["image", "inspect", "--format", "{{.Id}}", image])
         .stdout.decode()
         .strip()
         != image
@@ -413,7 +414,6 @@ def main() -> None:
         target = prepare_demo(args.demo, plan, image, args.label, args.port)
         print(json.dumps(target))
         return
-    from transport.http import BASE_URL, CAPTURE, READ_TOKEN
 
     verify_models(f"http://127.0.0.1:{args.port}/v1")
     owner = RepairOwner(
@@ -421,7 +421,7 @@ def main() -> None:
         os.environ["DATABASE_URL"],
         os.environ["MEMSCOPE_RECHECK_DATABASE_URL"],
     )
-    journal = AttemptJournal(BASE_URL, READ_TOKEN, CAPTURE)
+    journal = AttemptJournal.from_environment()
     if args.action == "apply":
         apply_demo(
             args.demo, plan, image, publication, args.port, owner, journal

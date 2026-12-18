@@ -12,16 +12,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
-from backends.mem0.suite.snapshots.paired import (
-    PairedSnapshot,
-    WorkloadBinding,
-    capture_pair,
-    restore_pair,
-)
-from backends.mem0.suite.snapshots.replacement import (
-    bodies,
-    read_points,
-)
 from benchmark_agent.application import BenchmarkAgent
 from benchmark_agent.ingestion import ingest
 from benchmark_agent.memory.store import open_store
@@ -49,8 +39,18 @@ from benchmarks.evaluators.journal import save_private
 from benchmarks.evaluators.review import persist_review
 from benchmarks.inputs.json_fields import items, record
 from benchmarks.inputs.prepared import read_workload
+from benchmarks.runner.mem0.comparison import Comparison
+from benchmarks.runner.mem0.paired import (
+    PairedSnapshot,
+    WorkloadBinding,
+    capture_pair,
+    restore_pair,
+)
+from benchmarks.runner.mem0.replacement import (
+    bodies,
+    read_points,
+)
 from cases.queries.checks import identity, run_body
-from cases.queries.comparison import Comparison
 from cases.queries.snapshot_checks import approve
 
 

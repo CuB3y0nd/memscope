@@ -22,7 +22,7 @@ def main() -> None:
     parser.add_argument(
         "--complete-context-mapping",
         action="store_true",
-        help="Qualify the Reference Target's supported tool-free capture boundary.",
+        help="Qualify the Benchmark Agent's supported tool-free capture boundary.",
     )
     args = parser.parse_args()
     profile_path = Path(__file__).resolve().parents[1] / "memory-profile.json"
