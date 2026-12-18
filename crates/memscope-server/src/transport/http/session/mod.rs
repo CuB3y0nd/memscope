@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::extract::{DefaultBodyLimit, Request, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header, request::Parts};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -183,22 +183,23 @@ impl BrowserAccess {
     /// secret. An explicit bearer request supplies its own credential.
     pub(super) fn credential<'a>(
         &'a self,
-        headers: &'a HeaderMap,
-        post: bool,
+        parts: &'a Parts,
     ) -> Result<&'a HeaderValue, StatusCode> {
+        let headers = &parts.headers;
+        let write = !matches!(parts.method, Method::GET | Method::HEAD);
         if let Some(bearer) = headers.get(header::AUTHORIZATION) {
             return self
                 .same_origin(headers, false)
                 .then_some(bearer)
                 .ok_or(StatusCode::FORBIDDEN);
         }
-        if !self.same_origin(headers, post) {
+        if !self.same_origin(headers, write) {
             return Err(StatusCode::FORBIDDEN);
         }
         let session = session_cookie(headers)
             .and_then(|id| self.current(id, Instant::now()))
             .ok_or(StatusCode::UNAUTHORIZED)?;
-        if post
+        if write
             && !headers
                 .get("x-csrf-token")
                 .and_then(|value| value.to_str().ok())

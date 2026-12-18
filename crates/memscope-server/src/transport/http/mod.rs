@@ -7,18 +7,39 @@ mod ingest;
 mod reads;
 mod session;
 
+use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use axum::extract::{DefaultBodyLimit, State};
-use axum::http::{StatusCode, header};
+use axum::extract::{DefaultBodyLimit, FromRequestParts, State};
+use axum::http::{HeaderValue, StatusCode, header, request::Parts};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use memscope_core::{Error, Journal};
 
-use super::bearer;
+use super::credential;
 use session::{BrowserAccess, Updates};
+
+/// Only the supplied credential crosses into a handler. A missing or malformed
+/// value stays empty so that each Core operation verifies its own grant.
+struct Bearer(Option<HeaderValue>);
+
+impl Bearer {
+    /// Borrow the original credential without formatting it or cloning request headers.
+    fn token(&self) -> &str {
+        self.0.as_ref().and_then(credential).unwrap_or_default()
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for Bearer {
+    type Rejection = Infallible;
+
+    /// Browser reads may already have a session header. Ingest never does.
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Infallible> {
+        Ok(Self(parts.headers.get(header::AUTHORIZATION).cloned()))
+    }
+}
 
 /// Mount the Journal endpoints below `/v1` with a shared incoming body limit.
 ///

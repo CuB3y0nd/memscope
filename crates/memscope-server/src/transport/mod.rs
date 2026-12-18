@@ -51,7 +51,14 @@ pub(super) fn router(
 fn bearer(headers: &HeaderMap) -> &str {
     headers
         .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
+        .and_then(credential)
         .unwrap_or_default()
+}
+
+/// Decode only a Bearer header without accepting a second credential syntax.
+fn credential(value: &HeaderValue) -> Option<&str> {
+    value
+        .to_str()
+        .ok()
+        .and_then(|value| value.strip_prefix("Bearer "))
 }

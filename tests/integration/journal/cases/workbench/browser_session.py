@@ -63,6 +63,16 @@ def main() -> None:
             ][0]["event_id"],
         },
     }
+    # The same session can list checks but a POST also needs its own CSRF
+    # token, even when the request only previews evidence.
+    browser_request(
+        "POST",
+        "/v1/checks/preview",
+        403,
+        cookie=cookie,
+        origin=BASE_URL,
+        data=document,
+    )
     browser_request(
         "POST",
         "/v1/checks/preview",

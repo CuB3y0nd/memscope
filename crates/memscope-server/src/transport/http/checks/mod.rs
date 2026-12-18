@@ -1,7 +1,7 @@
 //! Workbench check requests delegate authorization and admission to Core.
 
-use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::Path;
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -12,18 +12,13 @@ use memscope_protocol::check::{
     ImportReference, ImportedReference, PrepareCheck, RunCheck,
 };
 use memscope_protocol::finding::FindingRef;
+use memscope_protocol::investigation::InvestigationPreview;
+
+mod operator;
+use operator::{Checks, Operator};
 
 use super::ApiError;
 use super::session::BrowserAccess;
-
-/// Request state for checks made by the local operator.
-#[derive(Clone)]
-struct Checks {
-    /// The one Core responsible for check operations.
-    journal: Journal,
-    /// Same-origin session authentication.
-    access: BrowserAccess,
-}
 
 /// Mount the read-only prepare and explicit register operations.
 pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
@@ -47,92 +42,80 @@ pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
 
 /// Update local limits without authorizing model dispatch or publishing private work.
 async fn set_budget(
-    State(api): State<Checks>,
-    headers: HeaderMap,
+    operator: Operator,
     Json(request): Json<memscope_protocol::operations::ReviewBudget>,
-) -> Response {
-    let token = match workbench_token(&api.access, &headers, true) {
-        Ok(token) => token,
-        Err(err) => return err.into_response(),
-    };
-    match api.journal.set_budget(token, request).await {
-        Ok(summary) => Json(summary).into_response(),
-        Err(err) => ApiError::from(err).into_response(),
-    }
+) -> Result<Json<memscope_protocol::operations::Operations>, ApiError> {
+    Ok(Json(
+        operator
+            .journal
+            .set_budget(operator.token(), request)
+            .await?,
+    ))
 }
 
 /// Read the operator-facing starting points for authoring a check.
 async fn templates(
-    State(api): State<Checks>,
-    headers: HeaderMap,
+    operator: Operator,
 ) -> Result<Json<Vec<memscope_protocol::check::CheckTemplate>>, HttpCheckError> {
-    let token = workbench_token(&api.access, &headers, false)?;
-    Ok(Json(api.journal.check_templates(token)?))
+    Ok(Json(operator.journal.check_templates(operator.token())?))
 }
 
 /// Return sources this operator can bind to registered checks.
 async fn sources(
-    State(api): State<Checks>,
-    headers: HeaderMap,
+    operator: Operator,
 ) -> Result<Json<Vec<memscope_protocol::check::BindingSource>>, HttpCheckError> {
-    let token = workbench_token(&api.access, &headers, false)?;
-    Ok(Json(api.journal.check_sources(token).await?))
+    Ok(Json(
+        operator.journal.check_sources(operator.token()).await?,
+    ))
 }
 
 /// Preview an authorized observation without approving settings or dispatching a model.
 async fn preview(
-    State(api): State<Checks>,
-    headers: HeaderMap,
+    operator: Operator,
     Json(request): Json<memscope_protocol::check::PreviewCheck>,
 ) -> Result<Json<memscope_protocol::check::CheckPreview>, HttpCheckError> {
-    let token = workbench_token(&api.access, &headers, true)?;
-    let result = api
+    let result = operator
         .journal
-        .preview_check(token, &request.approval, &request.subject)
+        .preview_check(operator.token(), &request.approval, &request.subject)
         .await?;
     Ok(Json(result))
 }
 
 /// Activate a verified observation profile with the operator's check settings.
 async fn approve(
-    State(api): State<Checks>,
-    headers: HeaderMap,
+    operator: Operator,
     Json(request): Json<memscope_protocol::check::ApproveRegisteredCheck>,
 ) -> Result<(StatusCode, Json<CheckRef>), HttpCheckError> {
-    let token = workbench_token(&api.access, &headers, true)?;
-    let approval = api.journal.approve_registered_check(token, request).await?;
-    api.access.updates.notify();
+    let approval = operator
+        .journal
+        .approve_registered_check(operator.token(), request)
+        .await?;
+    operator.updates.notify();
     Ok((StatusCode::CREATED, Json(approval)))
 }
 
 /// Record the local operator's explicit request to prepare an investigation.
 async fn prepare_investigation(
-    State(api): State<Checks>,
-    Path((id, revision)): Path<(String, String)>,
-    headers: HeaderMap,
-) -> Response {
-    let token = match workbench_token(&api.access, &headers, true) {
-        Ok(token) => token,
-        Err(error) => return error.into_response(),
-    };
-    let result = api
+    operator: Operator,
+    Path(finding): Path<FindingRef>,
+) -> Result<Json<InvestigationPreview>, ApiError> {
+    let result = operator
         .journal
-        .prepare_investigation(token, &FindingRef { id, revision })
-        .await;
-    if result.is_ok() {
-        api.access.updates.notify();
-    }
-    result.map(Json).map_err(ApiError::from).into_response()
+        .prepare_investigation(operator.token(), &finding)
+        .await?;
+    operator.updates.notify();
+    Ok(Json(result))
 }
 
 /// Freeze independent data through the same authority and content ownership approvals.
 async fn import_reference(
-    State(api): State<Checks>,
-    headers: HeaderMap,
+    operator: Operator,
     Json(request): Json<ImportReference>,
 ) -> Result<(StatusCode, Json<ImportedReference>), HttpCheckError> {
-    let token = workbench_token(&api.access, &headers, true)?;
-    let reference = api.journal.import_reference(token, request).await?;
+    let reference = operator
+        .journal
+        .import_reference(operator.token(), request)
+        .await?;
     Ok((StatusCode::ACCEPTED, Json(reference)))
 }
 
@@ -168,79 +151,60 @@ impl IntoResponse for HttpCheckError {
     }
 }
 
-/// Resolve the operator token from a bearer or a same-origin browser session.
-///
-/// Browser POSTs require a session CSRF token. Core verifies the resolved bearer.
-pub(super) fn workbench_token<'a>(
-    access: &'a BrowserAccess,
-    headers: &'a HeaderMap,
-    post: bool,
-) -> Result<&'a str, HttpCheckError> {
-    let credential = access.credential(headers, post).map_err(|status| {
-        HttpCheckError(
-            status,
-            if status == StatusCode::UNAUTHORIZED {
-                "unauthorized"
-            } else {
-                "invalid_origin_or_csrf"
-            },
-        )
-    })?;
-    Ok(credential
-        .to_str()
-        .ok()
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .unwrap_or_default())
-}
-
 /// List ready visible bindings for selecting a check.
-async fn approvals(
-    State(api): State<Checks>,
-    headers: HeaderMap,
-) -> Result<Json<Vec<CheckApproval>>, HttpCheckError> {
-    let token = workbench_token(&api.access, &headers, false)?;
-    Ok(Json(api.journal.check_approvals(token).await?))
+async fn approvals(operator: Operator) -> Result<Json<Vec<CheckApproval>>, HttpCheckError> {
+    Ok(Json(
+        operator.journal.check_approvals(operator.token()).await?,
+    ))
 }
 
 /// Explain one approved revision using the same read authority as the check list.
 async fn check_explanation(
-    State(api): State<Checks>,
-    Path((id, revision)): Path<(String, String)>,
-    headers: HeaderMap,
+    operator: Operator,
+    Path(check): Path<CheckRef>,
 ) -> Result<Json<CheckExplanation>, HttpCheckError> {
-    let token = workbench_token(&api.access, &headers, false)?;
-    let check = CheckRef { id, revision };
-    Ok(Json(api.journal.check_explanation(token, &check).await?))
+    Ok(Json(
+        operator
+            .journal
+            .check_explanation(operator.token(), &check)
+            .await?,
+    ))
 }
 
 /// Resolve actual preparation without registering a check.
 async fn prepare(
-    State(api): State<Checks>,
-    headers: HeaderMap,
+    operator: Operator,
     Json(request): Json<PrepareCheck>,
 ) -> Result<Json<CheckPreparation>, HttpCheckError> {
-    let token = workbench_token(&api.access, &headers, true)?;
-    Ok(Json(api.journal.prepare_check(token, request).await?))
+    Ok(Json(
+        operator
+            .journal
+            .prepare_check(operator.token(), request)
+            .await?,
+    ))
 }
 
 /// Register an authorized check and optional independent reference atomically.
 async fn run(
-    State(api): State<Checks>,
-    headers: HeaderMap,
+    operator: Operator,
     Json(request): Json<RunCheck>,
 ) -> Result<(StatusCode, Json<CheckRegistration>), HttpCheckError> {
-    let token = workbench_token(&api.access, &headers, true)?;
-    let result = api.journal.run_check(token, request).await?;
+    let result = operator
+        .journal
+        .run_check(operator.token(), request)
+        .await?;
     Ok((StatusCode::ACCEPTED, Json(result)))
 }
 
+/// Stop registering new work against this approval without losing its history.
 async fn revoke(
-    State(state): State<Checks>,
-    headers: HeaderMap,
+    operator: Operator,
     Json(check): Json<CheckRef>,
 ) -> Result<Json<CheckRef>, HttpCheckError> {
-    let token = workbench_token(&state.access, &headers, true)?;
-    state.journal.revoke_public_check(token, &check).await?;
-    state.access.updates.notify();
+    operator
+        .journal
+        .revoke_public_check(operator.token(), &check)
+        .await?;
+    operator.updates.notify();
     Ok(Json(check))
 }

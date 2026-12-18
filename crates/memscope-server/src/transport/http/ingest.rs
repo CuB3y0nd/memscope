@@ -1,7 +1,7 @@
 //! HTTP ingest restricted to the source's reporting credential.
 
 use axum::extract::State;
-use axum::http::{HeaderMap, header};
+use axum::http::header;
 use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::{Json, Router};
@@ -10,7 +10,7 @@ use memscope_core::journal::Receipt;
 use memscope_protocol::observation::EventBatch;
 
 use super::session::Updates;
-use super::{ApiError, bearer};
+use super::{ApiError, Bearer};
 
 /// Mount SDK reporting routes independently of browser session access.
 pub(super) fn router(journal: Journal, updates: Updates) -> Router {
@@ -32,9 +32,9 @@ struct Ingest {
 /// Exchange a deployment token only for its approved SDK grants.
 async fn connect_sdk(
     State(ingest): State<Ingest>,
-    headers: HeaderMap,
+    bearer: Bearer,
 ) -> Result<impl IntoResponse, ApiError> {
-    let connection = ingest.journal.connect_sdk(bearer(&headers)).await?;
+    let connection = ingest.journal.connect_sdk(bearer.token()).await?;
     ingest.updates.notify();
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(connection)))
 }
@@ -50,10 +50,10 @@ async fn connect_sdk(
 /// observations that reuse a stored identity.
 async fn append(
     State(ingest): State<Ingest>,
-    headers: HeaderMap,
+    bearer: Bearer,
     Json(batch): Json<EventBatch>,
 ) -> Result<Json<Vec<Receipt>>, ApiError> {
-    let receipts = ingest.journal.append(bearer(&headers), batch).await?;
+    let receipts = ingest.journal.append(bearer.token(), batch).await?;
     ingest.updates.notify();
     Ok(Json(receipts))
 }
