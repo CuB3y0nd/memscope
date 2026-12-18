@@ -2,35 +2,36 @@
 
 import hashlib
 import json
-import shutil
 import sqlite3
 from contextlib import closing, nullcontext
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 from benchmark_agent.memory.store import Memory, connect_store, open_store
-from benchmark_agent.profile import PROFILE
 from qdrant_client.http.exceptions import ResponseHandlingException
-from qdrant_client.models import Distance, VectorParams, VectorStructOutput
+from qdrant_client.models import VectorStructOutput
 
 from backends.mem0.suite.native import lifecycle
-from backends.mem0.suite.native.queries import search_hits
 from backends.mem0.suite.native.vector_order import (
     completed_positions,
     observe_receipts,
     point_versions,
 )
 from backends.mem0.suite.observations.model import FixedEmbeddingClient
+from backends.mem0.suite.snapshots.admission import (
+    assert_recall,
+    verify_preparation_guards,
+    verify_rejections,
+)
 from backends.mem0.suite.snapshots.entities import (
     embedding_offset,
     verify_entity_snapshot,
 )
 from benchmarks.inputs.json_fields import items, record
 from benchmarks.runner.mem0.paired import (
-    PairedSnapshot,
     WorkloadBinding,
     capture_pair,
     restore_pair,
@@ -92,13 +93,6 @@ class _FixtureEmbeddingClient(FixedEmbeddingClient):
         return [1.0, embedding_offset(text)] + [0.0] * (dimensions - 2)
 
 
-def _assert_recall(store: Memory, native_id: str, expected: str) -> None:
-    hits = search_hits(store, _SCOPE, lifecycle.QUESTION)
-    assert [(hit["id"], hit["memory"]) for hit in hits] == [
-        (native_id, expected)
-    ]
-
-
 def _update(store: Memory, native_id: str, text: str) -> int:
     with observe_receipts(store.vector_store.client, "upsert") as receipts:
         store.update(native_id, text=text)
@@ -145,254 +139,6 @@ def _binding(fixture_embeddings: bool) -> WorkloadBinding:
     )
 
 
-def _copy_baseline(artifact: PairedSnapshot, directory: Path) -> PairedSnapshot:
-    """Keep a trusted artifact intact while preparing an invalid copy."""
-    shutil.copytree(artifact.directory, directory)
-    return replace(artifact, directory=directory)
-
-
-def _change_manifest(
-    artifact: PairedSnapshot, directory: Path, field: str
-) -> PairedSnapshot:
-    """Keep the native bytes but clear one required manifest mapping."""
-    copy = _copy_baseline(artifact, directory)
-    manifest = copy.directory / "manifest.json"
-    document = record(json.loads(manifest.read_bytes()))
-    document[field] = {}
-    content = json.dumps(document).encode()
-    manifest.chmod(0o600)
-    manifest.write_bytes(content)
-    return replace(copy, sha256=hashlib.sha256(content).hexdigest())
-
-
-def _verify_rejections(
-    artifact: PairedSnapshot,
-    workload: WorkloadBinding,
-    scratch: Path,
-    restore_dir: Path,
-    base_url: str,
-    qdrant_port: int,
-) -> None:
-    """Exercise admission guards and failure after a native upload."""
-    restore = partial(
-        restore_pair,
-        scratch=restore_dir,
-        base_url=base_url,
-        qdrant_port=qdrant_port,
-    )
-    for wrong in (
-        replace(workload, history_sha256="0" * 64),
-        replace(workload, scope=lifecycle.OTHER_HISTORY),
-        replace(workload, session_ids=("alternate-session",)),
-        replace(workload, ingestion_policy="different-batching"),
-        replace(
-            workload,
-            embedding_source="llama.cpp"
-            if workload.embedding_source == "fixture"
-            else "fixture",
-        ),
-    ):
-        with pytest.raises(ValueError, match="approved workload"):
-            with restore(artifact, wrong):
-                raise AssertionError("Mismatched workload was admitted")
-
-    corrupt = _copy_baseline(artifact, scratch / "corrupted-artifact")
-    corrupt_history = corrupt.directory / "history.sqlite"
-    corrupt_history.chmod(0o600)
-    corrupt_history.write_bytes(b"not the approved SQLite backup")
-    for bad_artifact, message in (
-        (replace(artifact, sha256="0" * 64), "approved digest"),
-        (corrupt, "does not match its manifest"),
-        (
-            _change_manifest(
-                artifact, scratch / "bad-runtime-artifact", "runtime"
-            ),
-            "running native profile",
-        ),
-        (
-            _change_manifest(artifact, scratch / "bad-index-artifact", "index"),
-            "Restored index",
-        ),
-    ):
-        with pytest.raises(ValueError, match=message):
-            with restore(bad_artifact, workload):
-                raise AssertionError("A changed artifact was admitted")
-
-
-def _verify_reopened_payload_indexes(
-    source: Memory,
-    scratch: Path,
-    workload: WorkloadBinding,
-    base_url: str,
-    qdrant_port: int,
-) -> None:
-    """Reject a restore if Mem0 rebuilds a missing index when reopening it."""
-    client = source.vector_store.client
-    collection = source.vector_store.collection_name
-    client.delete_payload_index(collection, "actor_id", wait=True)
-    assert "actor_id" not in client.get_collection(collection).payload_schema
-    artifact = capture_pair(
-        source,
-        scratch / "missing-payload-index",
-        workload,
-        qdrant_port,
-        base_url=base_url,
-    )
-    collections_before = {
-        item.name for item in client.get_collections().collections
-    }
-    restore_dir = scratch / "rejected-index-restores"
-    restore_dir.mkdir()
-    with pytest.raises(ValueError, match="Reopened index"):
-        with restore_pair(
-            artifact,
-            workload,
-            scratch=restore_dir,
-            base_url=base_url,
-            qdrant_port=qdrant_port,
-        ):
-            pytest.fail("Mem0 changed the payload index on restore")
-    assert not list(restore_dir.iterdir())
-    assert {
-        item.name for item in client.get_collections().collections
-    } == collections_before
-
-
-def _verify_preparation_guards(
-    scratch: Path, base_url: str, qdrant_port: int, workload: WorkloadBinding
-) -> None:
-    """Keep out-of-scope fixture state out of the admitted baseline."""
-    destination = scratch / "rejected-baseline"
-    history = scratch / "rejected-source.sqlite"
-    with (
-        open_store(history, base_url, qdrant_port) as (source, _),
-        closing(source),
-    ):
-        expected = lifecycle.add_record(source, lifecycle.ORIGINAL, _SCOPE)
-        lifecycle.add_record(
-            source, lifecycle.ORIGINAL, lifecycle.OTHER_HISTORY
-        )
-        lifecycle.add_record(
-            source, lifecycle.ORIGINAL, _SCOPE, user_id=lifecycle.OTHER_HISTORY
-        )
-        _assert_recall(source, expected, lifecycle.ORIGINAL)
-        with pytest.raises(ValueError, match="out-of-scope Qdrant point"):
-            capture_pair(
-                source,
-                destination,
-                workload,
-                qdrant_port,
-                base_url=base_url,
-            )
-        assert not destination.exists()
-
-        source.reset()
-        source.add(
-            lifecycle.ORIGINAL,
-            user_id=_SCOPE,
-            run_id="unapproved",
-            metadata={"history_id": _SCOPE},
-            infer=False,
-        )
-        with pytest.raises(ValueError, match="out-of-scope Qdrant point"):
-            capture_pair(
-                source,
-                destination,
-                workload,
-                qdrant_port,
-                base_url=base_url,
-            )
-        assert not destination.exists()
-
-        source.reset()
-        lifecycle.add_record(source, lifecycle.ORIGINAL, _SCOPE)
-        source.db.save_messages(
-            [{"role": "user", "content": "Unapproved conversation"}],
-            f"run_id=another-session&user_id={_SCOPE}",
-        )
-        with pytest.raises(ValueError, match="unapproved SQLite session"):
-            capture_pair(
-                source,
-                destination,
-                workload,
-                qdrant_port,
-                base_url=base_url,
-            )
-        assert not destination.exists()
-
-        source.reset()
-        retired = lifecycle.add_record(source, lifecycle.ORIGINAL, _SCOPE)
-        source.delete(retired)
-        with pytest.raises(ValueError, match="unverified SQLite history"):
-            capture_pair(
-                source,
-                destination,
-                workload,
-                qdrant_port,
-                base_url=base_url,
-            )
-        assert not destination.exists()
-
-        source.reset()
-        entities = f"{source.vector_store.collection_name}_entities"
-        native = source.vector_store.client
-        native.create_collection(entities, vectors_config={})
-        try:
-            with pytest.raises(ValueError, match="auxiliary entity collection"):
-                capture_pair(
-                    source,
-                    destination,
-                    workload,
-                    qdrant_port,
-                    base_url=base_url,
-                )
-        finally:
-            native.delete_collection(entities)
-        assert not destination.exists()
-
-        with patch.object(source.llm.config, "model", "unapproved:4b"):
-            with pytest.raises(ValueError, match="approved Mem0 configuration"):
-                capture_pair(
-                    source,
-                    destination,
-                    workload,
-                    qdrant_port,
-                    base_url=base_url,
-                )
-        assert not destination.exists()
-
-        with pytest.raises(ValueError, match="Qdrant endpoint"):
-            capture_pair(source, destination, workload, 1, base_url=base_url)
-        assert not destination.exists()
-
-        _verify_reopened_payload_indexes(
-            source, scratch, workload, base_url, qdrant_port
-        )
-        primary = source.vector_store.collection_name
-        previous = native.get_collection(primary).config.params
-        native.delete_collection(primary)
-        native.create_collection(
-            primary,
-            vectors_config=VectorParams(
-                size=PROFILE["embedding"]["dimensions"] + 1,
-                distance=Distance.COSINE,
-                on_disk=True,
-            ),
-            sparse_vectors_config=previous.sparse_vectors,
-        )
-        with pytest.raises(
-            ValueError, match="primary collection vector layout"
-        ):
-            capture_pair(
-                source,
-                destination,
-                workload,
-                qdrant_port,
-                base_url=base_url,
-            )
-        assert not destination.exists()
-
-
 def verify_snapshot(
     scratch: Path,
     base_url: str,
@@ -431,7 +177,7 @@ def verify_snapshot(
         client = source.vector_store.client
         params = client.get_collection(collection).config.params
         assert params.shard_number == params.replication_factor == 1
-        _verify_preparation_guards(scratch, base_url, qdrant_port, workload)
+        verify_preparation_guards(scratch, base_url, qdrant_port, workload)
         native_id = lifecycle.add_record(source, lifecycle.ORIGINAL, _SCOPE)
         source.db.save_messages(
             [{"role": "user", "content": _EARLY_TURN}], _MESSAGE_SCOPE
@@ -472,7 +218,7 @@ def verify_snapshot(
         collections = {
             item.name for item in client.get_collections().collections
         }
-        _verify_rejections(
+        verify_rejections(
             artifact, workload, scratch, restore_dir, base_url, qdrant_port
         )
         assert {
@@ -493,14 +239,14 @@ def verify_snapshot(
             # Use one restored copy for extra native searches and hold the other
             # for the same subsequent recall from the same frozen state.
             for _ in range(3):
-                _assert_recall(restored, native_id, lifecycle.ORIGINAL)
+                assert_recall(restored, native_id, lifecycle.ORIGINAL)
 
             for copy, copy_name in (
                 (restored, copy_collection),
                 (second, second_collection),
             ):
                 assert _read_state(copy, native_id) == baseline
-                _assert_recall(copy, native_id, lifecycle.ORIGINAL)
+                assert_recall(copy, native_id, lifecycle.ORIGINAL)
                 assert _read_state(copy, native_id) == baseline
                 assert (
                     point_versions(
@@ -529,14 +275,14 @@ def verify_snapshot(
                 restored, native_id, lifecycle.CONTROL, _FIRST_COPY_TURN
             )
             assert _read_state(second, native_id) == baseline
-            _assert_recall(second, native_id, lifecycle.ORIGINAL)
+            assert_recall(second, native_id, lifecycle.ORIGINAL)
 
             second_position, _ = _write_copy(
                 second, native_id, _SECOND_COPY_MEMORY, _SECOND_COPY_TURN
             )
             assert _read_state(restored, native_id) == updated_copy
-            _assert_recall(restored, native_id, lifecycle.CONTROL)
-            _assert_recall(second, native_id, _SECOND_COPY_MEMORY)
+            assert_recall(restored, native_id, lifecycle.CONTROL)
+            assert_recall(second, native_id, _SECOND_COPY_MEMORY)
             assert _read_state(source, native_id) == after_snapshot
 
         assert {
