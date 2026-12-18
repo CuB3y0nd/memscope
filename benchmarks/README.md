@@ -6,6 +6,8 @@ For a single inspectable fault, [replay a missing dispatch condition](repair/REA
 For independently checked effects on safety, [compare the five consequence controls](controls/README.md).
 One candidate repairs a public draft and breaks a private task. These
 trials use the ordinary application without executing the drafts.
+To measure investigation work separately, [compare direct evidence,
+lookup and grouped review](compare/README.md).
 
 ## Get the pinned files
 

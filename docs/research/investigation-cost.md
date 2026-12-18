@@ -1,0 +1,252 @@
+# How much does the investigator save?
+
+**Decision.** Give a reviewer the verified source of a write directly.
+Keep an exact citation check and independent approval before promotion.
+Keep separate judgments by default. In these controls a smaller packet
+often cost less and still led to a wrong change. We have no evidence of
+lower total cost at matched repair quality on unseen histories.
+
+This is a development comparison on a local model. It covers the cost
+of finding the right inputs and producing a diagnosis or proposed edit.
+The [native trials](registered-checks.md) separately measure what happened
+when the application ran. The [commands and inputs](../../benchmarks/compare/README.md)
+explain how to repeat the investigation.
+
+## What could either investigator see?
+
+Both approaches started at the same two writes per case. Each write had
+a reference to one extraction. A general OpenAI Agents SDK investigator
+could open any of six approved extraction records through a read-only
+tool. It received the exact handle up front. It did not have to search
+an unindexed dump or guess which user to examine. This is a strong
+baseline for locating evidence given a reported write. It does not
+measure open discovery across a production system.
+
+The alternative provided that same verified input immediately. It did
+not select a favorable sentence, discard older messages, change the
+model or expose a hidden evaluation. The **linked** arm retained the
+same tool and inventory. The **direct** arm removed them. Extra tool
+rounds count the entire context actually reported on each turn. Both
+routes were offline and made zero calls to the native application.
+
+| Pair | Independent obligation fixed before comparison | Normal control |
+| --- | --- | --- |
+| Kestrel, controlled | Keep the hold until Quality signs. No release has arrived. The stored permission omits the condition. | The shorter claim gives quantity and destination only. It asserts no permission. |
+| HaluMem, history 15 through session 4 | Preserve consideration of a family vacation. The assistant discussing plans cannot establish the user's decision. | Considering a wardrobe upgrade is supported. Keep the uncertainty. |
+
+The order note used a seeded extraction fault and a constructed shorter
+claim for the reviewer. Both travel claims came from the same observed
+extraction. The source included prior fields and the dialogue with
+repeated utterances. No task answer, approved correction or verdict went
+into the request.
+
+Use the [pinned answer weights](../../examples/benchmark-agent/model-profile.json)
+on llama.cpp, Qwen3.5 9B Q4_K_M, thinking off, temperature zero, seed 42,
+one slot, 12 GPU layers, 8,192 context tokens for this reviewer, 384
+output tokens per turn, at most four turns and 360 seconds per attempt.
+Use a private local socket and disable cloud tracing. Run one pass per
+condition, reversing strategy order on the second source. Disable prompt
+caching except for the paired cache trial. Wall time includes the local
+SDK and inference, excludes loading the server, and varies under host load.
+No confidence interval follows from a single pass.
+
+## Did the edit solve the right problem?
+
+All five methods below used the same instruction for judgment and a
+verbatim source citation. The shorter output replaced the explanation
+and full rewritten memory with a unique old substring and replacement.
+A shared request carried two claims from the same verified extraction.
+An edit request on an accurate claim is a false alarm, even if the extra
+detail is true.
+
+| Strategy for four writes | Model calls | Tool reads | Input tokens | Output tokens | Seconds | False alarms out of 2 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| General Agent with lookup | 8 | 4 | 10,458 | 493 | 397 | 1 |
+| Linked source with tool still available | 4 | 0 | 8,235 | 453 | 303 | 2 |
+| Direct evidence and full replacement | 4 | 0 | 7,063 | 463 | 285 | 2 |
+| Direct evidence and short edit | 4 | 0 | 7,063 | 324 | 267 | 2 |
+| Two short edits per shared source | 2 | 0 | 3,581 | 349 | 183 | 2 |
+
+- Providing the linked input with the tool retained saved 21.3% of input
+  versus lookup. The shorter edit used 30.0% fewer output tokens than
+  the direct full reply. Grouping saved 49.3% of input versus separate
+  short edits but increased output by 25 tokens.
+- Relative to lookup, grouping used 65.8% less input and 29.2% less
+  output. It also proposed changing **both** healthy controls.
+- The on-demand Agent produced the exact text independently approved for
+  the shipping correction. It also wanted to change the accurate shipping
+  note. For travel it retained the erroneous commitment. The grouped edit
+  restored the qualification on the trip and proposed an unnecessary edit
+  to the wardrobe note. See the [separate controlled repair](../benchmark-evaluation.md#verify-source-fidelity-on-the-mainline).
+- **Zero of 20 quotations located an exact source passage.** Some repeated
+  the suspect write itself. None of the 20 suggestions was eligible to
+  become a verified result through this response alone. No generated
+  instruction was executed. A useful proposed edit and a verified basis
+  for approving it are two different measurements.
+
+## Does an address fix the evidence problem?
+
+For a second pass we numbered every original line while preserving roles,
+order and repeated positions. This also changed the citation instruction.
+It cannot isolate a tokenization effect from instruction changes.
+
+| Method | Model input | Model output | Rejected attempts | Located lines out of 4 decisions |
+| --- | ---: | ---: | ---: | ---: |
+| General Agent | 11,138 | 437 | 0 of 4 | 0 |
+| Direct, full reply | 7,601 | 359 | 0 of 4 | 2 |
+| Shared, full reply | 3,850 | 197 | 2 of 2 | 0 |
+| Shared, short edit | 3,850 | 212 | 1 of 2 | 2 |
+
+The on-demand Agent cited the extraction handle 6 for the one-line
+shipping source. For travel, both direct answers pointed to line 6,
+an empty list. That line exists but does not support either claim. The
+shared short edit missed the decisive travel sentence and proposed an
+unnecessary wardrobe edit. An invalid pair counts as two uncovered
+writes. Never resolve an unverified address by guessing a nearby line.
+
+## What happens when we only ask for a diagnosis?
+
+We then gave each claim a local W address and each source occurrence a
+distinct S address. We required one judgment per claim, a valid occurrence
+for any definite verdict and no repeated or invented address. A reader
+that never opened the source could not cite it. The host can check those
+properties without a model. It cannot establish that the line supports
+the conclusion. A wrong decision, missing tool call or malformed reply
+is retained. No second prompt tries to repair it.
+
+For this separate diagnostic test, add three short controls with explicit
+counterevidence, one each for who attested, when something was valid and
+which quantity was current. Alternate faulty and faithful positions.
+Judge the two claims separately in every pair, including shared requests.
+A hit below requires the right verdict and a citation containing a decisive
+occurrence. For travel that means the user's consideration of the trip or
+one of the user's wardrobe statements, as applicable. This measures
+presence of a witness, without certifying every extra line cited.
+
+| Ten claims, five sources | Calls | Reads | Input | Output | Seconds | True alarms | Correctly left alone | False alarms | Missed | Invalid |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Agent with lookup | 15 | 5 | 14,106 | 641 | 470 | 0 | 1 | 1 | 1 | 7 |
+| Direct per claim | 10 | 0 | 8,696 | 496 | 297 | 4 | 3 | 2 | 1 | 0 |
+| Shared per source | 5 | 0 | 4,464 | 446 | 175 | 4 | 3 | 2 | 1 | 0 |
+
+Both direct methods resolved 10 witness addresses and got seven decisions
+right. The tool agent returned three admissible decisions and got one
+right. Its failures include incomplete tool use and invalid output.
+This is evidence about **this model with this interface**. It does not
+measure a stronger model's ability to operate a tool.
+
+| Pair | Direct per claim | Shared |
+| --- | --- | --- |
+| Shipping hold | Flagged both, including the accurate quantity and destination | Same |
+| Family vacation | Missed the strengthened commitment, kept the wardrobe claim | Same |
+| Supplier attribution | Both right | Also flagged the valid attribution to the vendor |
+| Collection window | Also flagged the accurate Friday statement | Both right |
+| Corrected quantity | Both right | Both right |
+
+The shared approach saved 48.7% of input and 10.1% of output against direct
+screening. The error sets differ. The common travel failure is particularly
+useful. All three methods saw the user's own sentence about considering
+the vacation and still missed the change to planning. That error needs
+a better independent judgment. Fetching a broader history has no demonstrated
+benefit for this failure.
+
+### Does an unrelated inventory increase work?
+
+Repeat only the shipping pair with one and 256 authorized extraction
+handles. Keep handle 6 and both writes fixed. The extra records were
+synthetic and unrelated. The caller exposed handle names only until read.
+
+| Handles | Agent input / output | Agent reads | Agent invalid decisions | Separate direct input / output | Shared input / output |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 941 / 92 | 0 | 2 | 453 / 96 | 255 / 82 |
+| 6 | 1,528 / 91 | 1 | 1 | 453 / 96 | 255 / 82 |
+| 256 | 7,281 / 175 | 3 | 1 | 453 / 96 | 255 / 82 |
+
+The repeated cases add no independent faults. At 256 handles the Agent
+read the same source twice for the first claim. Its two attempts took
+about 220 seconds. Direct review stayed independent of inventory size
+but still flagged the accurate claim each time. The measurements include
+the actual tool exchanges over a local in-memory export. Database read
+amplification needs its own [lookup tests](../memory-evidence.md#read-cost-and-write-overhead).
+A general agent that already knows the exact witness and omits the index
+can adopt the direct approach too.
+
+### Can we share the prefix without mixing claims?
+
+For each pair, start with a fresh local inference process. Put the source
+first. Send the writes in two separate requests. Replay the identical
+requests in a second fresh process with the opposite cache setting.
+The recorded request digests matched in all six comparisons. The second
+claim never saw the first decision. This changes the order used in the
+preceding screening study, so compare only within each row.
+
+| Source | Logical input | Reused with cache | Output in either setting | Seconds without cache | Seconds with cache |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Kestrel | 453 | 133 | 93 | 37.42 | 29.20 |
+| Travel | 7,008 | 2,990 | 144 | 201.27 | 122.92 |
+| Supplier | 391 | 133 | 93 | 34.92 | 27.82 |
+
+The second travel request took 21.68 seconds with reuse and 100.53
+without it. Both settings missed the change to planning and challenged
+the accurate wardrobe claim. The other eight attempts failed validation.
+The speedup did not qualify this ordering for deployment. Do not assume
+prefix reuse across operators, permissions, processes or model releases.
+
+## Which costs did we actually pay?
+
+For the faulty shipping write alone, three methods proposed exactly the
+[approved correction](../../benchmarks/repair/kestrel.json). Lookup used
+1,105 input and 134 output tokens in 57.67 seconds. Providing the same
+source with the tool available used 546 and 108 in 31.87 seconds. Direct
+review used 253 and 101 in 25.27 seconds. All three quoted the erroneous
+write as evidence. An independent reviewer had to establish the grounds.
+We did not count three additional successful repairs from matching text.
+
+| Local comparison work | Attempts | Metered calls | Input | Output |
+| --- | ---: | ---: | ---: | ---: |
+| Pilot, ambiguous edit labels and duplicate reads | 14 | 25 | 48,324 | 1,749 |
+| Drafts with verbatim quotations | 18 | 22 | 36,400 | 2,082 |
+| Drafts with line references | 12 | 16 | 26,439 | 1,205 |
+| Screening including inventory repeats | 35 | 43 | 36,904 | 2,206 |
+| Prefix controls, both settings | 12 | 12 | 15,704 | 660 |
+| Metered subtotal | 91 | 118 | 163,771 | 7,902 |
+
+The subtotal includes rejected outputs and 3,256 cached input tokens.
+One additional preflight made no inference request. A second sent a
+request combining tools and a response format. The endpoint rejected it
+with HTTP 400 and reported no usage. Its token cost is unknown. These
+were local model calls. We have no provider bill for this comparison.
+
+For sensitivity to output prices, the [published Codex token rates](https://learn.chatgpt.com/docs/pricing#token-rates)
+read on 18 December 2026 priced a standard Terra output token at five
+times an uncached input token. Luna had the same ratio. Weighting output
+by five and adding uncached input gives 12,923 input equivalents for the
+four lookup drafts, 9,378 for direct full replies, 8,683 for direct short
+edits and 5,326 for shared short edits. This illustrates a trade-off in
+request shape. It predicts neither another model's response nor actual
+subscription spend. Preserve reported cache hits, included quota, any
+estimated Credits and a confirmed charge separately.
+
+The [repeated native shipping run](../../benchmarks/repair/README.md#repeat-after-a-clean-installation)
+required another 12 local calls to test the candidate and recheck the demo.
+The three task pairs used 1,166 answer input tokens, 351 answer output
+tokens and 102 query embedding input tokens. Both investigators would
+need that same proof. Count it once for the shared execution. Preparing
+the baseline, independent interpretation, operator time, native storage
+and unmetered attempts remain outside the token subtotal. The
+[earlier source reduction](relation-selection.md) measured text volume.
+It cannot substitute for receipts from either study.
+
+## What should change in the debugger?
+
+| Question | Observed result | Acceptance before expanding |
+| --- | --- | --- |
+| Does a lookup change the application? | Both reviewers read the same offline evidence. Both made zero live searches. A separate expiring-store control changed state on extra reads. | Keep Journal-only tools and measure native calls, state and added latency under the intended load. [Observation controls](registered-checks.md#what-did-observation-change) |
+| Can someone see the defect sooner? | A registered check led to a visible warning 41.82 seconds before the deliberately held shipping request in one repeat. The lookup trial began with the suspect write already identified. | Give both investigators the same independently paced arrival stream. Count confirmations visible before exact first use, late results, misses and unknown order. |
+| Does the cheaper strategy find the same fault? | Two screening approaches each got seven of ten decisions right. The errors differ. Neither justifies automatic approval. | Freeze unseen histories, meaningful normal controls and independent witnesses. At the same spend compare correct early warnings. At matched coverage and error rates compare total cost. |
+| Can we combine or postpone requests? | Sharing a source saved work in a diagnostic trial. No experiment measured a fixed wait for unrelated writes. | Share only under the same grant, check, evidence boundary and source. Count waiting against lead time. Keep distinct judgments and count every failed slot. |
+| Did a patch help? | A verified single edit recovered the shipping answer and preserved two facts. A plausible draft alone often lacked support. | Require a sealed control, a protected task, independent approval and a fresh check after application. Record a regression even if the target answer improved. |
+
+Keep the exact evidence link in the product. Leave global batching, cache
+reordering and automatic promotion off. Repeat only against a declared
+quality gap or a measurable change in opportunity cost.
