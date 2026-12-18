@@ -58,6 +58,7 @@ context-use and feedback trials have separate evidence limits.
    cost at matched quality and effective diagnoses at matched cost.
    Include the cost of failures, human review and non-interference controls.
    [Comparison design](benchmark-evaluation.md#verify-source-fidelity-on-the-mainline)
+   · [Measured limits of shorter requests](research/investigation-cost.md)
 
 ## Four-family evaluation
 

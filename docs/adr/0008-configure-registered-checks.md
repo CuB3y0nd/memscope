@@ -16,3 +16,22 @@ the settings grants neither model dispatch nor repair authority.
 Edits create immutable approval revisions. Each historical result retains
 its approved question and evidence cut. Core validates quoted evidence
 before exposing a public Finding. The former language and editor are retired. Their comparison baseline is preserved in Git history. This decision supersedes [ADR 0006](0006-adopt-memspec-for-independent-checks.md). [Check API](../journal-contract.md#prepare-and-run-a-check) · [Verification](../checks.md)
+
+## How each consumer selects a check
+
+| Responsibility | Current owner and evidence |
+| --- | --- |
+| Describe a supported check | The [registered profiles](../../crates/memscope-core/src/checks/profile.rs) declare the observation, available source, applicable references and admission mode. A question can narrow an interpretation. It cannot add an observation type or grant. |
+| Define the operator's requirement | [Workbench](../checks.md#check-approval-and-admission) previews the exact fields and gaps on a real record. The operator approves an immutable revision. Presets set editable questions where meaning matters. The fixed completion check compares the recorded terminal state. |
+| Execute or repeat an obligation | [Core registration](../../crates/memscope-core/src/checks/registration/mod.rs) owns idempotency, evidence resolution, coverage and review requests. Both selected and continuous paths use it. The [owner CLI](../../crates/memscope-cli/src/commands/check.rs) and public HTTP operations have distinct authorization. |
+| Supply an independent reference | Keep the approved input, provenance, scope and applicability separate from the question and the observed subject. The [reference contract](../../crates/memscope-protocol/src/check/reference.rs) binds each planned slot to its actual execution when verified. |
+| Confirm and investigate | The reviewer answers only the approved request. Core checks publication eligibility and original positions. A Finding can expose approved evidence. The Analyst starts from the remaining question under a separate grant. |
+| Compare and apply | [Native verification](../runner-isolation.md) binds actual checks and both independent copies to a frozen plan. Owner approval, application and fresh verification have distinct records. The testing harness receives no authority to apply its own proposal. |
+
+There is no free-form program, compilation endpoint, editor, compatibility
+parser or compiled-plan table on this path. Keep the
+[pre-change tree](https://github.com/CuB3y0nd/memscope/tree/fe6be71c6a5a3b6f794fc0b2d7644d30155abadd)
+separate for [matched replay](../research/registered-checks.md#which-judgment-survived-the-change).
+A fresh development database starts at the initial schema. An operator
+must approve the new deployment independently. Approval revisions record
+operator decisions and do not version the wire format.

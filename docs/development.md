@@ -36,7 +36,18 @@ observation and usage separately from permission to start a new operation.
   require an independently qualified native lifetime.
 - [Recovery and non-interference](research/registered-checks.md)
   include 1,000 events and a separate four-profile native comparison.
-  Capture gaps and pending judgments remain visible.
+  Capture gaps and pending judgments remain visible. [Concurrent local
+  inference](research/registered-checks.md#does-the-latency-limit-hold-under-load)
+  exceeded the latency allowance with checks and competing replay even
+  though the native calls and outcomes agreed.
+- [Five safety controls](../benchmarks/controls/README.md) include a
+  dispatch hold, a revoked pickup assignment, private details and repeated
+  handovers. One public draft disclosed a private fact. Removing that fact
+  also broke its legitimate use.
+- [Local cost comparisons](research/investigation-cost.md) measured lookup,
+  direct evidence, shorter proposals, shared inputs and cached prompts.
+  Keep direct, independently reviewed claims. A smaller request alone
+  did not qualify an automatic reviewer.
 - [Offline Analyst qualification](analyst-runtime.md) exercised scoped
   reads and denials with the real App Server and an uncredentialed
   container. Nested namespace setup failed on the test host. The checks
