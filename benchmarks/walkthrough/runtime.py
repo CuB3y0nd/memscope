@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from benchmark_agent.model.inventory import verify_models
 from memscope import MemScope
@@ -221,9 +222,16 @@ class Deployment:
         self.resources.callback(capture.unlink, missing_ok=True)
         token = secrets.token_urlsafe(32)
         database = f"postgresql://memscope:{self.password.read_text()}@{self.address}/{name}"
-        web = ROOT / "web/dist" if workbench else folder / "no-ui"
-        if not workbench:
-            web.mkdir()
+        web = Path(self.resources.enter_context(TemporaryDirectory(dir=folder)))
+        if workbench:
+            # A rebuild of web/dist must not replace assets during a review.
+            subprocess.run(
+                ["pnpm", "--dir", "web", "build", "--outDir", str(web)],
+                cwd=ROOT,
+                stdout=subprocess.DEVNULL,
+                timeout=180,
+                check=True,
+            )
         port = 5700 if workbench else 0
         child = self.resources.enter_context(
             process(

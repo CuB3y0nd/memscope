@@ -17,7 +17,7 @@ check_web() {
     pnpm --dir web lint
     pnpm --dir web format:check
     # The production build checks TypeScript before bundling.
-    pnpm --dir web build
+    pnpm --dir web build "$@"
     pnpm --dir web test
 }
 
@@ -100,11 +100,14 @@ case "${1:-check}" in
         ;;
     browser)
         [[ $# -eq 1 || ( $# -eq 2 && $2 == --install-chromium ) ]] || usage
-        check_web
+        # Pin one bundle through every reload, even if a developer rebuilds.
+        browser_dir=$(mktemp -d)
+        trap 'rm -rf -- "$browser_dir"' EXIT
+        check_web --outDir "$browser_dir"
         if [[ "${2:-}" == --install-chromium ]]; then
             pnpm --dir web exec playwright install --with-deps chromium
         fi
-        exec bash tests/integration/journal/run.sh --browser
+        bash tests/integration/journal/run.sh --browser "$browser_dir"
         ;;
     journal) shift; exec bash tests/integration/journal/run.sh "$@" ;;
     mem0) shift; exec bash tests/integration/backends/mem0/run.sh "$@" ;;

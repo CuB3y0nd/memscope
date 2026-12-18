@@ -17,7 +17,6 @@ docker compose version >/dev/null
 printf 'Preparing the local Workbench and locked Benchmark Agent…\n'
 cargo build --quiet --locked -p memscope-cli --bin memscope
 pnpm --dir web install --frozen-lockfile --silent
-pnpm --dir web build >/dev/null
 export MEMSCOPE_CLI
 MEMSCOPE_CLI="$(realpath "${CARGO_TARGET_DIR:-target}/debug/memscope")"
 export PYTHONPATH="$PWD/examples/benchmark-agent:$PWD/examples/benchmark-agent/tools:$PWD/python/runner/src:$PWD"

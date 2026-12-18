@@ -11,13 +11,18 @@ if [[ "$cargo_target" != /* ]]; then
 fi
 python_version=$(<.python-version)
 usage() {
-    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--observation|--profile-uses|--task-authentication|--protected-recall|--restored-gateway LLAMA_PORT|--restored-verification LLAMA_PORT PLAN OUTPUT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
+    printf 'Usage: %s [--analyst|--browser WEB_DIR|--continued-delivery|--observation|--profile-uses|--task-authentication|--protected-recall|--restored-gateway LLAMA_PORT|--restored-verification LLAMA_PORT PLAN OUTPUT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
     exit 2
 }
 
+web_dir="$repository/web/dist"
 case "${1-}" in
     "") (( $# == 0 )) || usage ;;
-    --analyst|--browser|--continued-delivery|--observation|--profile-uses|--task-authentication|--protected-recall)
+    --browser)
+        [[ $# == 2 && -f "$2/index.html" ]] || usage
+        web_dir=$2
+        ;;
+    --analyst|--continued-delivery|--observation|--profile-uses|--task-authentication|--protected-recall)
         (( $# == 1 )) || usage
         ;;
     --restored-gateway)
@@ -174,7 +179,7 @@ start_server() {
     local log=${server_log:-"$scratch/server.log"}
     : >"$log"
     DATABASE_URL="$database_base/$database" \
-        "$memscope_cli" serve --listen 127.0.0.1:0 --capture-config "$capture_file" \
+        "$memscope_cli" serve --listen 127.0.0.1:0 --web-dir "$web_dir" --capture-config "$capture_file" \
         "$@" >"$log" 2>&1 &
     server_pid=$!
     for ((attempt = 0; attempt < 100; attempt++)); do
