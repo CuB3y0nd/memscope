@@ -32,27 +32,4 @@ impl JournalPosition {
     }
 }
 
-impl TryFrom<String> for JournalPosition {
-    type Error = &'static str;
-
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        parse_nonnegative_bigint(&value).map(Self)
-    }
-}
-
-impl From<JournalPosition> for String {
-    fn from(position: JournalPosition) -> Self {
-        position.0.to_string()
-    }
-}
-
-/// Validate the shared exact decimal encoding for PostgreSQL counter types.
-pub(crate) fn parse_nonnegative_bigint(value: &str) -> Result<i64, &'static str> {
-    let number: i64 = value
-        .parse()
-        .map_err(|_| "expected a nonnegative bigint string")?;
-    if number < 0 || number.to_string() != value {
-        return Err("expected a canonical nonnegative decimal string");
-    }
-    Ok(number)
-}
+crate::decimal::conversions!(JournalPosition);

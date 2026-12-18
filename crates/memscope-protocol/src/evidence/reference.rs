@@ -40,25 +40,7 @@ pub struct MemoryKey {
 #[schemars(with = "String")]
 pub struct Generation(pub u64);
 
-impl TryFrom<String> for Generation {
-    type Error = &'static str;
-
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        let number: u64 = value
-            .parse()
-            .map_err(|_| "expected an unsigned 64-bit decimal string")?;
-        if number.to_string() != value {
-            return Err("expected a canonical decimal string");
-        }
-        Ok(Self(number))
-    }
-}
-
-impl From<Generation> for String {
-    fn from(generation: Generation) -> Self {
-        generation.0.to_string()
-    }
-}
+crate::decimal::conversions!(Generation);
 
 /// A structured backend-native key.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]

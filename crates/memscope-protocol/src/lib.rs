@@ -3,6 +3,8 @@
 //! Import public types from the domain that owns their wire format. Each
 //! module is independent of the storage engine and transport runtime.
 
+mod decimal;
+
 pub mod check;
 pub mod coverage;
 pub mod evidence;

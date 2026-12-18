@@ -1,33 +1,45 @@
-//! Checks the JSON identity contract for resolved memory references.
+//! JSON identities for native generations and exact observation positions.
 
-use memscope_protocol::evidence::{Generation, MemoryRef};
+use memscope_protocol::coverage::ProducerSequence;
+use memscope_protocol::evidence::{Generation, JournalPosition, MemoryRef};
 use serde_json::json;
 
 #[test]
-fn generation_round_trips_as_a_decimal_string_without_losing_precision() {
-    for (number, expected) in [
-        (0, "0"),
-        (9_007_199_254_740_993, "9007199254740993"),
-        (u64::MAX, "18446744073709551615"),
-    ] {
-        let wire = json!(expected);
-        let decoded: Generation = serde_json::from_value(wire.clone()).expect("decode generation");
-        assert_eq!(decoded, Generation(number));
-        assert_eq!(
-            serde_json::to_value(decoded).expect("encode generation"),
-            wire
-        );
+fn decimal_identifiers_respect_their_own_wire_ranges() {
+    for value in ["0", "9007199254740993", "9223372036854775807"] {
+        let wire = json!(value);
+        let sequence: ProducerSequence = serde_json::from_value(wire.clone()).unwrap();
+        let cut: JournalPosition = serde_json::from_value(wire.clone()).unwrap();
+        let generation: Generation = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(sequence.get(), cut.get());
+        assert_eq!(u64::try_from(cut.get()).unwrap(), generation.0);
+        assert_eq!(json!(sequence), wire);
+        assert_eq!(json!(cut), wire);
+        assert_eq!(json!(generation), wire);
     }
+    let max = json!("18446744073709551615");
+    assert!(serde_json::from_value::<ProducerSequence>(max.clone()).is_err());
+    assert!(serde_json::from_value::<JournalPosition>(max.clone()).is_err());
+    assert_eq!(
+        serde_json::from_value::<Generation>(max).unwrap(),
+        Generation(u64::MAX)
+    );
 }
 
 #[test]
-fn generation_rejects_noncanonical_or_out_of_range_values() {
+fn noncanonical_or_overflowing_decimal_identifiers_are_rejected() {
     for wire in [
         json!(1),
+        json!(""),
         json!("01"),
         json!("+1"),
+        json!("-0"),
+        json!("-1"),
+        json!("0 "),
         json!("18446744073709551616"),
     ] {
+        assert!(serde_json::from_value::<ProducerSequence>(wire.clone()).is_err());
+        assert!(serde_json::from_value::<JournalPosition>(wire.clone()).is_err());
         assert!(serde_json::from_value::<Generation>(wire).is_err());
     }
 }
