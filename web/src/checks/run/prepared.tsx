@@ -180,7 +180,6 @@ export function PreparedCheck({
           key={formKey}
           preparation={prepared.data}
           busy={busy || retry !== undefined || staleDraft}
-          pending={latest?.status === "pending"}
           editing={draftRevision !== undefined}
           run={run}
           onDirty={() => {
@@ -196,14 +195,12 @@ export function PreparedCheck({
 function CheckActions({
   preparation,
   busy,
-  pending,
   editing,
   run,
   onDirty,
 }: {
   preparation: CheckPreparation;
   busy: boolean;
-  pending: boolean;
   editing: boolean;
   run: (reference?: ReferenceApproval) => void;
   onDirty: () => void;
@@ -251,20 +248,25 @@ function CheckActions({
             onSubmit={run}
           />
         )}
-      {preparation.can_run && !pending && !editing && !replace && (
-        <button
-          type="button"
-          className={`button ${requiresReference && !preparation.current ? "quiet" : "primary"} self-start`}
-          disabled={busy}
-          onClick={() => {
-            run();
-          }}
-        >
-          {requiresReference && !preparation.current
-            ? "Run without reference"
-            : "Run check"}
-        </button>
-      )}
+      {preparation.can_run &&
+        preparation.registration?.status !== "pending" &&
+        !editing &&
+        !replace && (
+          <button
+            type="button"
+            className={`button ${requiresReference && !preparation.current ? "quiet" : "primary"} self-start`}
+            disabled={busy}
+            onClick={() => {
+              run();
+            }}
+          >
+            {requiresReference && !preparation.current
+              ? "Run without reference"
+              : preparation.registration
+                ? "Check again"
+                : "Run check"}
+          </button>
+        )}
       {!preparation.can_run && (
         <p className="text-muted">This check approval has been replaced.</p>
       )}

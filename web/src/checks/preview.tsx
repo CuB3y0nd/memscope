@@ -9,7 +9,40 @@ function sameEvent(event: EventRef, other: EventRef | undefined) {
   );
 }
 
-/** Preserve the order of fields. Several fields can come from one actual recording. */
+type Field = CheckPreview["evidence"][number];
+
+function label(role: string) {
+  switch (role) {
+    case "New Messages":
+      return "Conversation input";
+    case "Last k Messages":
+      return "Recent messages";
+    case "Recently Extracted Memories":
+      return "Recently extracted memories";
+    case "Existing Memories":
+      return "Existing memories";
+    case "Observation Date":
+      return "Observation date";
+    default:
+      return role;
+  }
+}
+
+function emptyInput({ text, role, truncated }: Field) {
+  if (truncated || text === null) return false;
+  if (role === "Summary" || role === "Last k Messages") return text === "";
+  return (
+    (role === "Recently Extracted Memories" || role === "Existing Memories") &&
+    text === "[]"
+  );
+}
+
+function rank(field: Field) {
+  if (field.role === "Stored memory") return 0;
+  return field.role === "New Messages" ? 1 : 2;
+}
+
+/** Pair each write with its conversation while preserving positions within each role. */
 export function EvidencePreview({
   preview,
   sourceCheck,
@@ -17,7 +50,13 @@ export function EvidencePreview({
   preview: CheckPreview;
   sourceCheck: boolean;
 }) {
-  const { review_bytes: bytes, requests, evidence, through, subject } = preview;
+  const { requests, evidence, through, subject } = preview;
+  const fields = sourceCheck
+    ? evidence
+        .filter((field) => !emptyInput(field))
+        .sort((a, b) => rank(a) - rank(b))
+    : evidence;
+  const empty = sourceCheck ? evidence.filter(emptyInput) : [];
   const occurrences = new Map<string, number>();
   for (const { role } of evidence) {
     occurrences.set(role, (occurrences.get(role) ?? 0) + 1);
@@ -25,35 +64,33 @@ export function EvidencePreview({
   return (
     <section className="detail-stack" aria-label="Check evidence preview">
       <div>
-        <h3>What this check would read</h3>
+        <h3>Check evidence</h3>
         {sourceCheck && requests > 0 && (
           <p className="mt-1 max-w-[70ch] text-sm">
             Only the inputs to this write are compared with the stored memory.
-            An earlier message or memory is included if the extractor saw it.
-            Other sessions are not searched.
           </p>
         )}
         <p className="mt-1 text-sm text-muted">
           {requests === 0
             ? "No review request"
-            : `${String(requests)} independent review ${requests === 1 ? "request" : "requests"} · ${bytes.toLocaleString()} bytes of review text`}
+            : `${String(requests)} independent review ${requests === 1 ? "request" : "requests"}`}
         </p>
       </div>
       {preview.gaps.map((gap) => (
         <Unknown key={gap}>{gap}</Unknown>
       ))}
-      {evidence.length > 0 && (
+      {fields.length > 0 && (
         <ol className="max-h-96 divide-y divide-rule overflow-y-auto rounded-md border border-rule">
-          {evidence.map(
+          {fields.map(
             ({ event, role, slot, text, truncated, bytes: size }, index) => (
               <li key={index} className="grid min-w-0 gap-1 px-3 py-2">
                 <div className="flex flex-wrap items-baseline justify-between gap-1 text-sm">
                   <span className="font-semibold">
-                    {role === "Last k Messages" ? "Recent messages" : role}
+                    {label(role)}
                     {(occurrences.get(role) ?? 0) > 1 &&
                       ` · Position ${String(slot + 1)}`}
                   </span>
-                  {!sameEvent(event, evidence[index - 1]?.event) && (
+                  {!sameEvent(event, fields[index - 1]?.event) && (
                     <EvidenceLink
                       reference={capturedEvent(
                         event.source_id,
@@ -88,6 +125,17 @@ export function EvidencePreview({
             ),
           )}
         </ol>
+      )}
+      {empty.length > 0 && (
+        <details className="text-sm text-muted">
+          <summary>
+            {empty.length} empty extraction{" "}
+            {empty.length === 1 ? "input" : "inputs"}
+          </summary>
+          <p className="mt-1">
+            {empty.map((field) => label(field.role)).join(" · ")}
+          </p>
+        </details>
       )}
     </section>
   );
