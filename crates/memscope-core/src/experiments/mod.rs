@@ -12,7 +12,7 @@ pub use delivery::{
     AttemptCompletion, CaptureEnd, CaptureEndGap, CaptureReportIssue, ProducerEnding, SourceEnding,
 };
 pub use memscope_protocol::experiment::{BehaviorGoal, VerificationOutcome};
-pub(crate) use publication::current_finding;
+pub(crate) use publication::origin::current_finding;
 pub use types::{
     Arm, ArmPlan, ArmVerification, BindArm, CheckEvidence, CheckPlan, ExperimentAdmission,
     ExperimentPlan, ExperimentScope, ExperimentVerification, JournalAdmission, RegressionEvidence,
