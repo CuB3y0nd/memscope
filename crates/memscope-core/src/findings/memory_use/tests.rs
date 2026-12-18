@@ -8,6 +8,7 @@ use memscope_protocol::check::{
 use memscope_protocol::evidence::EventRef;
 use memscope_protocol::finding::FindingRef;
 use memscope_protocol::investigation::evidence::{Citation, Origin, Passage, ReadLinkedEvidence};
+use memscope_protocol::investigation::proposal::SubmitHypothesis;
 use memscope_protocol::investigation::{
     InvestigationEvidenceKind, InvestigationSettings, InvestigationTrigger,
 };
@@ -445,14 +446,44 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
     }
     let mut investigation = journal.open_investigation(READ, reference()).await.unwrap();
     let start = investigation.initial().await.unwrap();
-    assert!(matches!(&start.initial_evidence[0].passage,
-        Passage::Read{citation:1,text:Some(text),..} if text==BODY));
+    assert!(matches!(
+        &start.initial_evidence[0].passage,
+        Passage::Read { citation: 1, text: Some(text), .. } if text == BODY
+    ));
     let use_evidence = investigation.read(actual_use()).await.unwrap();
-    assert!(matches!(use_evidence.passage,Passage::Read{
-        citation:2,
-        location:Citation{origin:Origin::Recording{event,slot:Some(_),..},..},
-        text:None,same_text_as:Some(1),..
-    } if event==witnessed.context));
+    assert!(matches!(
+        use_evidence.passage,
+        Passage::Read {
+            citation: 2,
+            text: None,
+            same_text_as: Some(1),
+            ..
+        }
+    ));
+    // Only the text was shared. The second handle must still resolve to the
+    // model input in Workbench, even though the peer never received its ID.
+    investigation
+        .submit(SubmitHypothesis {
+            hypothesis: "The submitted locker location may affect the answer.".into(),
+            test: "Compare the answers with and without that location.".into(),
+            prediction: "Only the first answer names locker A.".into(),
+            replacement: None,
+            citations: vec![2],
+        })
+        .await
+        .unwrap();
+    let proposal = journal
+        .investigation_proposal(READ, &reference())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        proposal.citations.as_slice(),
+        [Citation {
+            origin: Origin::Recording { event, slot: Some(_), .. },
+            ..
+        }] if event == &witnessed.context
+    ));
 
     let (later_recall, later_context) = recorded_use(Some(&first["payload"]["native_write"]), BODY);
     submit(&journal, EXECUTE, &context).await;
