@@ -2,6 +2,11 @@
 
 Use public benchmark inputs to exercise real memory behavior. Measure whether MemScope can detect a memory fault, find the evidence for it, and help validate a scoped repair that preserves normal behavior. Track question-answering quality separately. A well-functioning debugger can explain a fault even when the Target happens to answer correctly. [Architecture](architecture.md) · [MVP scope and minimum evaluation](roadmap.md)
 
+For examples of how to classify a held task, a harmful change, a protected
+behavior and a negative control, see [independent copy trials](../benchmarks/controls/README.md).
+The [security evidence review](research/security-benchmark-evidence.md)
+records which questions each public source can settle.
+
 ## Select a memory scenario
 
 Prioritize the four fault families below when selecting cases. Before running

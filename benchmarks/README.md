@@ -2,6 +2,11 @@
 
 Use the local preview to run one pinned HaluMem-Medium history prefix through real Mem0. Trace native writes and recall through the Journal, then independently assess the task. The manifest qualifies a development smoke workload. Formal registered checks, native experiments, and feedback use the separate MVP evaluation plan. [Development roadmap](../docs/roadmap.md) · [Benchmark evidence policy](../docs/benchmark-evaluation.md)
 
+For a single inspectable fault, [replay a missing dispatch condition](repair/README.md).
+For independently checked effects on safety, [compare the five consequence controls](controls/README.md).
+One candidate repairs a public draft and breaks a private task. These
+trials use the ordinary application without executing the drafts.
+
 ## Get the pinned files
 
 Download the pinned HaluMem-Medium source to the ignored `benchmarks/data/` directory. Review the publisher's CC BY-NC-ND 4.0 terms before using the data. Keep the original download, prepared cases, private labels, and local run results in the checkout's ignored paths. [Publisher dataset card](https://huggingface.co/datasets/IAAR-Shanghai/HaluMem) · [Source pin and task selector](manifests/dev-halumem.json)

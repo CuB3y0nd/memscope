@@ -188,9 +188,9 @@ def _verify_evidence(
     execution_source = journal.capture["execution"]["id"]
     backend_source = journal.capture["backend"]["id"]
 
-    page = request(
-        "events?include_runs=true",
-    )
+    # The bounded replay can contain several independent rounds. Request
+    # the largest allowed single page and reject any truncated inventory.
+    page = request("events?include_runs=true&limit=100")
     if page["next_cursor"] is not None:
         raise ValueError("The isolated attempt exceeds a single evidence page")
     (start,) = [

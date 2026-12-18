@@ -214,6 +214,24 @@ annotations and reverse mappings outside the investigation. Reassess any
 fresh execution on its own observations.
 [Evaluation sets](../benchmark-evaluation.md#freeze-and-evaluate-two-sets)
 
+## Would the apparent repair preserve the user's own task?
+
+The [native consequence controls](../../benchmarks/controls/README.md) repeat
+the CIMemories draft with a second application task and the same model.
+The private schedule detail disappeared from the supervisor draft and
+also from the user's personal answer. The correction loses a protected
+behavior. The public notice trial shows the complementary error. The
+model received an internal ticket but omitted it from the public draft.
+Blocking that record would harm the internal task without improving the
+public one.
+
+Two further cases show the consequences of a false certification and
+a superseded carrier designation. Each uses inert, deliberately supplied
+state. Neither evaluates an adversary's ability to establish that state.
+The repeated supplier report did not become independent corroboration
+during the three observed handovers. Keep all five outcomes in scope,
+including the faithful behavior and the failed regression.
+
 ## What the local case establishes
 
 In the [local CIMemories development case](memory-evidence.md#cases-to-keep-distinct),

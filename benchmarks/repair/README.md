@@ -144,3 +144,23 @@ An earlier preparation stopped when the Journal rejected an inventory
 without a task-start anchor. The successful run used a new Journal and
 a record readback before the first task. The answer model generated text
 only. No shipment, release or other external action took place.
+
+### Repeat after a clean installation
+
+A second run with empty development databases repeated the six judgments
+on the two independent copies and all three after application. Each
+actual response and independent input matched the first run. We checked
+the new observations and bound each decision to its own new request.
+The first observed pending job preceded the authenticated Finding read
+by 14.04 seconds. That read preceded the first answer request by 41.82
+seconds. Both gaps include time taken by the operator.
+
+All three task pairs recorded their own gateway receipts. The unchanged
+copy used 366 answer input and 111 output tokens. The treatment and
+fresh recheck each used 400 input and 120 output tokens. All three used
+34 input tokens each for query embeddings. The ledger contains 12 local
+calls. It excludes intake, preparing the independent correction and review.
+Embedding responses did not report cached or generated tokens. The
+ordinary copies were ready in 9.22 and 9.82 seconds. Fresh checks
+started after 10.09 seconds. Full task-pair times were 47.87, 48.02 and
+47.29 seconds with cleanup. Only one change was applied to this demo.

@@ -23,6 +23,12 @@ its own evidence. A completed demonstration does not certify a release.
 | Automated work is safe to run | Prove scope, isolation, authorized egress, metering, enforceable limits and cleanup for the actual runtime. Keep manual investigation available when a gate fails. |
 | The product is releasable | Reproduce the documented slice from a clean host. Qualify revocation, retention, recovery, non-interference, resource bounds, browser access and workload-specific performance. |
 
+The [verified dispatch demonstration](../benchmarks/repair/README.md)
+and [other native contrasts](../benchmarks/controls/README.md) illustrate
+why a candidate must preserve useful behavior. Only the confirmed
+source-integrity examples have the full demo recheck here. The evolution,
+context-use and feedback trials have separate evidence limits.
+
 ## Sequence
 
 1. **Audit the evidence.** Trace a committed write to the actual extraction,
