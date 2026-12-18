@@ -12,12 +12,12 @@ import {
 } from "./registered/profiles";
 import { RegisteredCheckEditor } from "./registered/editor";
 import { investigationTriggerLabels } from "./registered/settings";
-import { PendingChecks } from "./pending";
+import { PendingChecks } from "./pending/list";
 import { RunCheckButton } from "./run/selection";
 
 /** Review approved checks and choose one to test against a recorded observation. */
 export function Checks() {
-  const { check, queue } = useSearch({ from: "/checks" });
+  const { check, queue, recording } = useSearch({ from: "/checks" });
   const navigate = useNavigate({ from: "/checks" });
   const [editing, setEditing] = useState<"create" | CheckApproval["check"]>();
   const approved = useApprovedChecks();
@@ -62,7 +62,11 @@ export function Checks() {
         />
       )}
       {approved.isSuccess && (bindings.length > 0 || queue) && (
-        <PendingChecks approvals={bindings} expanded={queue === true} />
+        <PendingChecks
+          approvals={bindings}
+          expanded={queue === true}
+          recording={queue ? recording : undefined}
+        />
       )}
       {approved.isPending && <Loading>Loading approved checks…</Loading>}
       {approved.isError && <ReadError error={approved.error} />}

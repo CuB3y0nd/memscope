@@ -1,3 +1,5 @@
+import type { ReviewPage } from "../../checks/pending/queue";
+import { ReviewLink } from "../../checks/pending/link";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -14,9 +16,11 @@ const checkedTime: Intl.DateTimeFormatOptions = {
 
 /** List confirmed findings and link to their exact investigations. */
 export function FindingList({
+  queue,
   available,
   error,
 }: {
+  queue: ReviewPage | undefined;
   available: boolean | undefined;
   error: Error | null;
 }) {
@@ -42,7 +46,10 @@ export function FindingList({
 
   return (
     <section className="findings" aria-labelledby="findings-title">
-      <h2 id="findings-title">Findings</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="findings-title">Findings</h2>
+        <ReviewLink page={queue} />
+      </div>
       {error && <ReadError error={error} />}
       {!error && available === undefined && (
         <Loading>Checking availability…</Loading>

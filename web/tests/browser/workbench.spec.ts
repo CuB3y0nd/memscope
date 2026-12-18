@@ -179,6 +179,69 @@ test("shows only authorized checks and clears stale status on denial", async ({
   await expect(checks.getByRole("region", { name: "Triggers" })).toHaveCount(0);
 });
 
+test("separates pending checks from gaps on the same event ID at another source", async ({
+  page,
+}) => {
+  const observation = observations.events[0];
+  const { event_id } = eventFixture.parse(observation);
+  const item = {
+    check: { id: "approved", revision: "1" },
+    through: "1",
+    age_seconds: "17",
+  };
+  await page.route("**/v1/checks/pending", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          { ...item, subject: { source_id: source, event_id }, check_id: null },
+          {
+            ...item,
+            subject: { source_id: execution, event_id },
+            check_id: "unrelated",
+          },
+        ],
+        truncated: false,
+      },
+    }),
+  );
+  await page.route("**/v1/events?*", (route) =>
+    route.fulfill({
+      json: {
+        events: [
+          {
+            source_id: source,
+            position: "1",
+            received_at: "2026-10-07 13:00:00",
+            observation,
+            recall_versions: [],
+          },
+        ],
+        through: "1",
+        next_cursor: null,
+      },
+    }),
+  );
+  await page.goto(credentials().baseUrl);
+  await signIn(page);
+  await expect(
+    page.getByRole("link", {
+      name: "Checks · 1 awaiting review · 1 inconclusive",
+    }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Browse activity" }).click();
+  await page
+    .getByRole("row")
+    .getByRole("link", { name: "1 awaiting review", exact: true })
+    .click();
+  await expect(
+    page.getByText("Checks for this recording · 1 pending · 0 inconclusive"),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "All outstanding checks" }).click();
+  await expect(
+    page.getByText("Outstanding checks · 1 pending · 1 inconclusive"),
+  ).toBeVisible();
+});
+
 test("shows one Inspector at desktop and narrow widths", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const first = eventFixture.parse(observations.events[0]);

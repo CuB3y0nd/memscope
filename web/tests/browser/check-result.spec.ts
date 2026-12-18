@@ -218,8 +218,8 @@ test("runs an approved reference from an observed task", async ({ page }) => {
     sheet.getByText("The text ends with Second line.", { exact: true }),
   ).toBeVisible();
   await sheet.getByRole("button", { name: "Close Run check" }).click();
-  await page.getByRole("link", { name: "Setup", exact: true }).click();
-  await page.getByRole("link", { name: "Review outstanding checks" }).click();
+  await page.getByRole("link", { name: "Overview", exact: true }).click();
+  await page.getByRole("link", { name: /Checks .*awaiting review/ }).click();
   const queue = page.getByRole("list", { name: "Outstanding checks" });
   const current = queue
     .getByRole("listitem")

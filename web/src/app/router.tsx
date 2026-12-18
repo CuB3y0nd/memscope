@@ -9,6 +9,7 @@ import {
   Outlet,
 } from "@tanstack/react-router";
 import { z } from "zod";
+import { eventReference } from "../journal/evidence/references";
 import { checkReference } from "../journal/evidence/check";
 import { readWorkbenchSearch } from "../workbench/location";
 import { Workbench } from "../workbench/workbench";
@@ -48,6 +49,7 @@ const setupGuideRoute = createRoute({
 });
 
 const checksSearch = z.object({
+  recording: eventReference.optional().catch(undefined),
   queue: z.boolean().optional().catch(undefined),
   check: checkReference.optional().catch(undefined),
 });

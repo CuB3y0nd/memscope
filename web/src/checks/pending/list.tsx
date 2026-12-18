@@ -1,16 +1,16 @@
-import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { EvidenceLink } from "../evidence/links";
-import { readJournal } from "../journal/client";
-import {
-  pendingChecks,
-  type CheckApproval,
-  type PendingCheck,
-} from "../journal/evidence/check";
-import { capturedEvent } from "../journal/evidence/references";
-import { Loading, ReadError } from "../ui/status";
-import { checkLabel } from "./approval";
-import { QueuedCheckSheet } from "./run/selection";
+import { EvidenceLink } from "../../evidence/links";
+import type {
+  EventRef,
+  CheckApproval,
+  PendingCheck,
+} from "../../journal/evidence/check";
+import { capturedEvent } from "../../journal/evidence/references";
+import { Loading, ReadError } from "../../ui/status";
+import { checkLabel } from "../approval";
+import { QueuedCheckSheet } from "../run/selection";
+import { checksFor, useReviewQueue } from "./queue";
 
 function age(seconds: string) {
   const elapsed = BigInt(seconds);
@@ -24,21 +24,20 @@ function age(seconds: string) {
 export function PendingChecks({
   approvals,
   expanded,
+  recording,
 }: {
   approvals: CheckApproval[];
   expanded: boolean;
+  recording: EventRef | undefined;
 }) {
   const [selected, setSelected] = useState<PendingCheck>();
-  const work = useQuery({
-    queryKey: ["pending-checks"],
-    queryFn: ({ signal }) =>
-      readJournal("checks/pending", pendingChecks, signal),
-    refetchInterval: (query) =>
-      query.state.data?.items.length ? 30_000 : false,
-  });
+  const work = useReviewQueue(true, true);
   if (work.isPending) return <Loading>Reading outstanding checks…</Loading>;
   if (work.isError) return <ReadError error={work.error} />;
-  const { items, truncated } = work.data;
+  const { truncated } = work.data;
+  const items = recording
+    ? checksFor(work.data.items, recording)
+    : work.data.items;
   function approval(item: PendingCheck) {
     return approvals.find(
       ({ check, source_id }) =>
@@ -54,9 +53,13 @@ export function PendingChecks({
     <>
       <details className="content-field mt-4 bg-surface" open={expanded}>
         <summary>
-          Outstanding checks ·{" "}
+          {recording ? "Checks for this recording" : "Outstanding checks"} ·{" "}
           {truncated ? (
-            "First 50 shown"
+            recording ? (
+              "From the first 50 checks"
+            ) : (
+              "First 50 shown"
+            )
           ) : (
             <>
               {pending} pending · {items.length - pending} inconclusive
@@ -64,9 +67,18 @@ export function PendingChecks({
           )}
         </summary>
         <div className="content-part detail-stack">
+          {recording && (
+            <Link
+              className="evidence-link text-sm"
+              to="/checks"
+              search={{ queue: true }}
+            >
+              All outstanding checks
+            </Link>
+          )}
           <p className="text-sm text-muted">
             {items.length === 0
-              ? "No checks await review or further evidence."
+              ? "No outstanding checks in this view."
               : "Pending checks await independent review. Open an inconclusive result to see which evidence is missing."}
           </p>
           <ul

@@ -2,6 +2,8 @@ import { skipToken, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Activity as ActivityIcon, Search } from "lucide-react";
 import { lazy, Suspense, useRef, useState } from "react";
+import { useReviewQueue } from "../checks/pending/queue";
+import { ReviewLink } from "../checks/pending/link";
 import { EvidenceLookup } from "../evidence/lookup";
 import { findingHeadline } from "./findings/title";
 import { useFindingEvidence } from "./findings/use-evidence";
@@ -39,6 +41,9 @@ export function Workbench() {
           ? { kind, id, source, ...(through === undefined ? {} : { through }) }
           : undefined;
   const { capabilities, deployment } = useSettings();
+  const checks = deployment?.checks === "available";
+  const queue = useReviewQueue(checks);
+  const work = checks && queue.isSuccess ? queue.data : undefined;
   const findings = deployment?.findings;
   const selected = findings === "available" ? finding : undefined;
   const detail = useQuery({
@@ -123,17 +128,23 @@ export function Workbench() {
         <div id="workbench-memory-search" hidden={!searchOpen}>
           <EvidenceLookup />
         </div>
+        {checks && queue.isError && (
+          <p role="status" className="text-sm text-muted">
+            Outstanding checks could not be read.
+          </p>
+        )}
         {home && (
           <Suspense fallback={<Loading>Loading findings…</Loading>}>
             <FindingList
               available={findings && findings === "available"}
               error={capabilities.error}
+              queue={work}
             />
           </Suspense>
         )}
         {activity && (
           <Suspense fallback={<Loading>Loading recorded activity…</Loading>}>
-            <Activity registration={deployment?.capture_sources} />
+            <Activity registration={deployment?.capture_sources} queue={work} />
           </Suspense>
         )}
         {finding && (
@@ -148,6 +159,9 @@ export function Workbench() {
               </p>
             )}
             {detail.isError && <ReadError error={detail.error} />}
+            {detail.isSuccess && (
+              <ReviewLink page={work} subject={detail.data.finding.subject} />
+            )}
             {detail.isSuccess && (
               <Suspense
                 fallback={<Loading>Loading the investigation…</Loading>}

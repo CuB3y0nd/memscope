@@ -1,3 +1,5 @@
+import type { ReviewPage } from "../../checks/pending/queue";
+import { ReviewLink } from "../../checks/pending/link";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { readJournal } from "../../journal/client";
@@ -12,8 +14,10 @@ import { EvidenceLink } from "../links";
 
 /** A bounded window onto real observations, ordered by Journal receipt. */
 export function Activity({
+  queue,
   registration,
 }: {
+  queue: ReviewPage | undefined;
   registration: CaptureSources | undefined;
 }) {
   const [cursor, setCursor] = useState<string>();
@@ -80,6 +84,13 @@ export function Activity({
                               </p>
                             </div>
                           )}
+                          <ReviewLink
+                            page={queue}
+                            subject={{
+                              source_id: event.source_id,
+                              event_id: id,
+                            }}
+                          />
                         </td>
                         <td className="text-muted" title={event.source_id}>
                           {captureRole(event.source_id, registration)}
