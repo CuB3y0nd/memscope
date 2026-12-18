@@ -53,19 +53,11 @@ mount. Using its actual client, the guest verified HTTP 403 for
 `delete_collection` and `create_collection` on that collection. An anonymous
 `get_collection` returned HTTP 401. [Qdrant access control](https://qdrant.tech/documentation/security/#table-of-access)
 
-The same authenticated client performed an ordinary Mem0 write and search
-with fixed embeddings. The completed native upsert ID matched the
-revision on the scored point from the original Qdrant query. The recall
-used one query. During recall the counts for `retrieve`, `scroll`, and
-`get_collection` were all zero. The returned
-Mem0 hit contained that point's identity and content. The sealed baseline
-and the stopped source stores retained their manifests.
+The Runner creates a new lifetime for this instance, registers it in a fresh PostgreSQL Journal and gives the guest the SDK bootstrap grant through the existing private relay. The guest writes and searches with the real Mem0 and Qdrant clients and fixed embeddings. The SDK captures the completed upsert and the original scored result. Core resolves the first search to the observed write and follows the exact submitted fragment back to that slot. The control uses a local fixed Chat Completions response to isolate capture from answer generation.
 
-This qualifies a version comparison inside the protected single-shard
-copy. The control calls the Benchmark Agent's pinned Mem0 dependencies
-with a supplied native client. Wiring the restricted credential and
-collection incarnation into the ordinary application launch and SDK
-registration requires separate acceptance. [Native collision control](mem0-capture.md#check-delivery-during-a-continued-conversation)
+A separate metadata-only change advances the native revision while leaving the point ID, text and native timestamps intact. The next search retains its slot and model input with no write-version link. The first version's reverse-use query still returns only the first invocation. Each search makes one native query and zero additional point, scroll or collection reads. The sealed baseline and stopped source retain their manifests.
+
+This qualifies the protected guest boundary. The ordinary Benchmark Agent preview lacks that lifetime guarantee. Attaching this policy to the full application launch needs its own positive, recreation and restart controls before enabling the capability there. [Native collision control](../tests/integration/backends/mem0/README.md#qualify-retrieval-identity-across-a-native-lifetime-change) · [Journal admission](journal-contract.md#verify-which-version-a-search-returned)
 
 ### Verify cleanup after a model deadline
 
@@ -146,7 +138,7 @@ checkpoint directory.
 
 Use an absolute plan path and a new absolute output directory. The local owner
 admits both previously verified states and the original question and cutoff.
-Before dispatch, the owner approves both MemSpec rules and freezes all
+Before dispatch, the owner approves the required checks and freezes all
 independent reference text in the local plan. The owner binds each frozen
 reference through Core once its actual Journal subject is available. Each arm restores separate native state and
 uses its own Journal. The Benchmark Agent signals readiness from its normal
@@ -170,8 +162,8 @@ A missing or undecidable slot leaves this screen inconclusive. Each arm also
 requires reconciled capture endings from its Backend Adapter and Execution
 Hook. A decisive mismatch fails the screen. The command returns a nonzero
 status for an inconclusive or failed screen. A passing development screen establishes that the control
-reproduced the state violation, treatment met the state rule, and both arms
-met the normal task rule. Formal Worker authority, broader coverage,
+reproduced the state violation, treatment met the state check, and both arms
+met the normal task requirement. Formal Worker authority, broader coverage,
 regression and authorization to apply a Patch remain separate gates.
 
 ### Compare the original task
@@ -198,7 +190,7 @@ task in both arms. The same state and capture requirements apply to both goals.
 
 With the expected state checks and both endings verified, two satisfactory
 answers yield `control_not_reproduced`.
-If the treatment violates the rule, Core retains `not_met` and the actual
+If the treatment violates the check, Core retains `not_met` and the actual
 check results. An unresolved check or missing capture leaves the comparison
 `inconclusive`. The command exits successfully only for `passed`.
 
@@ -256,7 +248,7 @@ and dedicated Worker.
 ## Read a retained development experiment
 
 The paired verification command admits the plan in Core before dispatch. It
-reserves the two exact task frames and records the admitted rule and
+reserves the two exact task frames and records the admitted check and
 independent input revisions, native artifacts, two Journal identities, and their
 before-dispatch positions. It binds each arm only after verifying both stored
 checks, including the state anchor tied to the exact start and the terminal
@@ -287,8 +279,8 @@ memscope experiment read EXPERIMENT_ID
 The Runner supplies the control Journal DSN as `DATABASE_URL` and the
 treatment Journal owner DSN as `MEMSCOPE_TREATMENT_DATABASE_URL` for admission
 and binding. They stay outside the plan and Target. The local owner prepares
-each private rule's input with `memscope spec freeze-reference` before admission.
-The retained aggregate evaluates the four scoped checks. The development
+each private check's input with `memscope check freeze-reference` before admission.
+The retained aggregate evaluates every required slot, including the normal task when planned. The development
 Runner verifies the sealed baseline and the actual native readback.
 
 For a disposable qualification, read the exported `verification.json` and
@@ -301,9 +293,9 @@ admission and authorization to apply a patch remain separate steps.
 
 An administrator can admit a new comparison for an exact applicable public
 Finding. Use distinct Journals for the original Finding, control and treatment.
-Each arm uses public rules and independently approved external excerpts. Use
-`memscope spec freeze-comparison-reference FILE` in each arm to approve its
-ordered reference before execution. The Finding's rule and independent facts
+Each arm uses public checks and independently approved external excerpts. Use
+`memscope check freeze-comparison-reference FILE` in each arm to approve its
+ordered reference before execution. The Finding's check and independent facts
 must match the comparison slot for its subject type. The origin also needs a
 qualified snapshot in the same native scope and its actual task entry. Core
 checks that entry at the Finding's immutable evidence cut against the full
@@ -365,7 +357,7 @@ publication, it verifies the exact write against both complete
 inventories and requires one changed body with the same native ID. Both
 model requests must use that record at the same recall position and
 match outside its injected text. Control must reproduce the problem,
-treatment must recover, and the normal task must satisfy its own rule
+treatment must recover, and the normal task must satisfy its own check
 in both copies. The Workbench shows the approved result on the
 Finding's Verification tab. The scoped native Runner also checks the
 full point readback and its single write receipt. Unsuccessful or
@@ -392,7 +384,7 @@ For the [family vacation development case](benchmark-evaluation.md#verify-source
 freeze the two neutral vacation questions and the distinct raise question
 before execution. Evaluate each primary wording in a fresh pair of copies.
 This qualifies a review that was visible before a scheduled use. Automatic
-semantic dispatch and applying a repair require separate acceptance.
+semantic dispatch and applying a repair each require separate evidence.
 
 ### Approve a verified change for a stopped demo
 
@@ -415,3 +407,33 @@ fresh comparison. Verification displays the approved demo and expiry through
 the existing read permission. The approval records intent. Native execution
 must separately prove current authorization, quiescence, and the exact
 live preconditions, then retain the application and fresh recheck.
+
+### Verify application and fresh behavior
+
+The [owner runbook](../benchmarks/repair/README.md) walks through the
+one-record control. Keep the application Journal separate from the origin,
+control and treatment. Set its owner connection in
+`MEMSCOPE_RECHECK_DATABASE_URL`. The Workbench session does not grant
+native write access.
+
+1. The stopped demo executor calls `memscope repair claim` for the comparison,
+   revision and target. The owner records a single-use claim. A lost receipt
+   requires reconciliation. Repeated calls cannot mint a new permit.
+2. Check the quiescent instance, scope, native precondition and expiry
+   before writing. Stop on drift. Record the observed outcome with
+   `memscope repair record`. A native write alone leaves verification open.
+3. Run the affected and normal tasks with fresh identifiers. Use
+   `memscope repair prepare-recheck` and `memscope repair recheck` to bind
+   the new inventory, actual tasks, independent inputs, judgments and
+   capture completion to that application. A different plan, incomplete
+   evidence, stale task or failed normal control cannot verify the repair.
+4. In Overview open the Finding, then **View comparison**. Check the native
+   diff and the two pairs of answers. The demo panel reports approval,
+   execution and the fresh checks separately.
+
+A source check keeps its own historical cutoff. The owner may seal the
+cold baseline afterward. Admission pins an exact later owner readback of
+the same record and text against that manifest and rejects an intervening
+observed mutation of the record through the snapshot cut. Publication
+revalidates the pinned witness. Later readback cannot supply a missing fact
+to the original source check.

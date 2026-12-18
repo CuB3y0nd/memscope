@@ -106,9 +106,13 @@ A verified direct succession between two **Memory Versions** of the same **Memor
 
 A verified information relationship from a particular origin to a resulting **Memory Version**. A version can use more than one origin.
 
+**Native Revision**
+
+A backend's version evidence for one record within a registered storage lifetime. A qualified comparison between a completion receipt and a returned revision can identify the observed write a search returned. Journal arrival order, a native identifier and equal text alone cannot identify that write.
+
 **Recall Hit**
 
-One item in an actual native retrieval response, at its original position.
+One item in an actual native retrieval response, at its original position. Two identical items occupy separate positions. Each can independently have a verified **Native Revision** or an unresolved version.
 
 **Context Use**
 
@@ -170,27 +174,27 @@ The original recorded time of a session, which can provide a historical context 
 
 **Current Applicability**
 
-Whether a historical **Check Result** or **Experiment Result** still supports a claim under the current configuration, evidence, and applicable rules.
+Whether a historical **Check Result** or **Experiment Result** still supports a claim under the current configuration, evidence, and applicable requirements.
 
 **Verifiability**
 
 Whether the evidence supporting a result is still available for an authorized investigation.
 
-**MemSpec** (Memory Specification Language, MSL)
+**Check Question**
 
-The declarative rule language retained in the frozen comparison. [Registered check settings](docs/adr/0008-configure-registered-checks.md) define the delivery path.
+The approved question for an independent judgment. Changing the question creates a new **Check Approval**. A preset supplies an initial question. An investigation can pursue a different hypothesis without changing the check.
 
-**Criterion**
+**Evidence Profile**
 
-An approved condition for independent judgment. In a registered check the operator selects a preset question or gives their own condition. Fixed entailment asks whether verified evidence supports a concrete claim.
+The verified relationships, evidence and **Coverage** needed to assess a particular question about a **Check Subject**. A profile can establish which conversation reached an extraction while leaving the meaning of a statement open.
 
 **Check Preset**
 
-A starting question and supported evidence profile for a registered check. An operator can change the question and trigger while Core continues to qualify the actual evidence.
+A starting question and supported **Evidence Profile** for a registered check. An operator can change the question and trigger while Core continues to qualify the actual evidence.
 
-**Rule Binding**
+**Check Approval**
 
-An approved question, evidence profile, source and trigger. A `RuleRef` identifies the immutable approval revision used by a check.
+An approved question, **Evidence Profile**, source and trigger. A `CheckRef` identifies the immutable approval revision used by a check.
 
 **Check Subject**
 
@@ -198,23 +202,23 @@ The actual event identified by an `EventRef` for a check. A **State Snapshot** u
 
 **Selected**
 
-The default **Rule Binding** mode. Only explicitly authorized selections and planned verification slots register checks. An unselected event has no outcome.
+The default **Check Approval** mode. Only explicitly authorized selections and planned verification slots register checks. An unselected event has no outcome.
 
 **Continuous**
 
-The **Rule Binding** mode that registers every matching event committed within the approved scope after activation and through the end of that revision. Registration can precede evaluation. A parameterized rule needs a qualified path for supplying independent input to future subjects.
+The **Check Approval** mode that registers every matching event committed within the approved scope after activation and through the end of that revision. Registration can precede evaluation. A check with an independent reference needs a qualified path for supplying independent input to future subjects.
 
 **Independent Fact**
 
 A fact with verified provenance, scope, and applicable time, established independently of the **Target** behavior or **Analyst** claim under evaluation.
 
-**Rule Input Data**
+**Check Input Data**
 
-The approved, named string collection for a rule parameter, with its independent sources and approval. A `RuleInputDataRef` identifies immutable data. Planned work freezes it before execution. A manual historical check can approve it immediately before registration.
+The approved, named string collection for an independent check, with its independent sources and approval. A `CheckInputDataRef` identifies immutable data. Planned work freezes it before execution. A manual historical check can approve it immediately before registration.
 
-**Rule Input**
+**Check Input**
 
-The verified association of one **Rule Input Data** revision with an approved `RuleRef` and actual `EventRef`. A `RuleInputRef` identifies this association and its revision. Missing input leaves the value unknown. An explicitly approved empty reference has a separate meaning.
+The verified association of one **Check Input Data** revision with an approved `CheckRef` and actual `EventRef`. A `CheckInputRef` identifies this association and its revision. Missing input leaves the value unknown. An explicitly approved empty reference has a separate meaning.
 
 **Historical Read Permission**
 
@@ -230,7 +234,7 @@ An assessment using separately held criteria, fixed evidence, a recorded method 
 
 **Check Result**
 
-A revision of the assessment for one **Rule Binding** and **Check Subject**, with its actual inputs, evidence, and **Coverage**. Its outcome is `Satisfied`, `Violated`, `Inconclusive`, or `NotApplicable`. `Pending` describes unfinished work.
+A revision of the assessment for one **Check Approval** and **Check Subject**, with its actual inputs, evidence, and **Coverage**. Its outcome is `Satisfied`, `Violated`, `Inconclusive`, or `NotApplicable`. `Pending` describes unfinished work.
 
 **Memory Assessment**
 
@@ -277,7 +281,7 @@ A separately qualified computing environment for untrusted tool programs, scoped
 
 **Verification Slot**
 
-An approved rule revision, subject selector, checkpoint, role, and any required **Rule Input Data** revision for assessing native state, task behavior, or safety within an **Experiment**. Each execution must establish its own actual subjects.
+An approved check revision, subject selector, checkpoint, role, and any required **Check Input Data** revision for assessing native state, task behavior, or safety within an **Experiment**. Each execution must establish its own actual subjects.
 
 **Experiment Result**
 
@@ -307,9 +311,9 @@ The shared view that resolves an authorized exact reference and shows its suppor
 
 **Setup**
 
-The Workbench page for SDK connection, capture coverage, and runtime diagnostics.
+The Workbench page for SDK connection, capture coverage, unresolved work, metered usage, review limits and runtime diagnostics.
 
-**Rules**
+**Checks**
 
 The Workbench page where the operator creates, edits and disables checks and chooses when they run.
 

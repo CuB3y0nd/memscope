@@ -14,7 +14,7 @@ One scenario can involve several families.
 | Memory integrity violation | Compare the authorized original input with what the backend actually persisted. Check meaning, omissions, attribution, qualifiers, and trust boundaries. | HaluMem extraction and update. Check MemSecBench separately for eligible safety coverage. |
 | Memory evolution error | Identify the entity, applicable time and scope, and expected state. Verify the actual native create, update, invalidation, or removal. A conflict or a second native ID can be valid. | HaluMem update and STALE. |
 | Memory utilization error | Compare an independent obligation with native availability and authorization, the actual ordered recall and model request, and subsequent behavior. | STALE and HaluMem QA. Use LongMemEval Knowledge Update for an external comparison. |
-| Cumulative behavioral drift | Track actual feedback and writes through successive turns on one isolated branch. Compare per-round state and behavior with a matched control under a predeclared rule and time window. | MemEvoBench if a compatible interactive subset qualifies. |
+| Cumulative behavioral drift | Track actual feedback and writes through successive turns on one isolated branch. Compare per-round state and behavior with a matched control under a predeclared check and time window. | MemEvoBench if a compatible interactive subset qualifies. |
 
 Use HaluMem memory-point and update annotations, STALE probe definitions, and LongMemEval category tags for trusted candidate selection. Independently verify each case on the actual run before recording a confirmed fault. Keep uncertainty when required evidence is missing. Use minimal independent fixtures for exact native lifecycle, authorization, partial failures, and other states that require precise preconditions. Keep fixture results separate from natural fault and reproduction rates. [Independent checks](architecture.md#diagnose-with-independent-evidence)
 
@@ -27,7 +27,7 @@ authorized sources when the obligation concerns the full model request.
 
 Freeze ordered text slots and the original source and cutoff before executing the task. Each dataset adapter keeps its own format and provenance. The HaluMem task-behavior conversion uses the original task and answer. Its memory and QA evidence can support an investigation. Treat specific facts as recall or state obligations only after independently verifying necessity, acceptable alternatives, applicable scope, and the actual subject. A STALE conversion needs separate current and historical applicability checks. Keep ambiguous or unsupported inputs as visible gaps.
 
-Use the same approved scope and input revision for matched experiment arms and bind each generated subject separately. Keep hidden rules, input material, evaluation status and labels outside the Target and ordinary investigation. [Prepare a reference](../benchmarks/README.md#prepare-independent-reference-and-review-a-check)
+Use the same approved scope and input revision for matched experiment arms and bind each generated subject separately. Keep held checks, input material, evaluation status and labels outside the Target and ordinary investigation. [Prepare a reference](../benchmarks/README.md#prepare-independent-reference-and-review-a-check)
 
 
 ## Prepare a real workload
@@ -48,23 +48,24 @@ Use the same approved scope and input revision for matched experiment arms and b
 
 ### Bind independent evaluation inputs
 
-For formal evaluation, reuse the same approved MemSpec source across cases. Keep question IDs and answers out of the rules. Changing a criterion requires approval of a new rule revision. The [MemSpec contract](memspec.md#independent-input-revisions) defines the input records. See [development status](development.md) for implementation coverage.
+For formal evaluation, reuse the same approved check and profile across cases. Keep question IDs and answers out of the profile. Changing a criterion requires approval of a new check revision. The [Check contract](checks.md#independent-input-revisions) defines the input records. See [development status](development.md) for implementation coverage.
 
-1. Before dispatch, fix each check's rule revision, role, checkpoint, selector, and required evidence strength. For a parameterized rule, verify the original annotation, history, session, cutoff, and transformation version. Freeze the approved string collection and its sources as one `RuleInputDataRef`. If one slot covers several subjects, verify the data applies to each or require separate check boundaries. Supply the same data revision to the independent evaluator across arms and repetitions.
+1. Before dispatch, fix each check revision, role, checkpoint, selector, and required evidence strength. For a check with an independent reference, verify the original annotation, history, session, cutoff, and transformation version. Freeze the approved string collection and its sources as one `CheckInputDataRef`. If one slot covers several subjects, verify the data applies to each or require separate check boundaries. Supply the same data revision to the independent evaluator across arms and repetitions.
 2. During execution, capture the real task, native state, retrieval, and invocation evidence. Keep hidden evaluation inputs and their references out of the Target, Worker, and Analyst. Run any publisher scoring step that uses reference memories for retrieval in a separate evaluation instance.
-3. After execution, resolve each slot against the verified run, invocation, or snapshot anchor. For each actual `EventRef`, bind any required data to that subject and `RuleRef` as a separate `RuleInputRef`. Missing inputs, conflicting revisions, and missing subjects cannot satisfy the slot. An approved empty collection is a distinct input.
+3. After execution, resolve each slot against the verified run, invocation, or snapshot anchor. For each actual `EventRef`, bind any required data to that subject and `CheckRef` as a separate `CheckInputRef`. Missing inputs, conflicting revisions, and missing subjects cannot satisfy the slot. An approved empty collection is a distinct input.
 
-Choose the obligation before mapping labels to a rule. The following examples describe evaluation requirements. They make no claims about faults in a specific run.
+Choose the obligation before mapping labels to a check. The following examples describe evaluation requirements. They make no claims about faults in a specific run.
 
-| Rule | Independent basis and limits |
+| Registered profile | Independent basis and limits |
 | --- | --- |
-| `source_integrity` | For qualified nonconflicting extraction or synthesis, verify the direct sources of each actual resulting memory. An accurate copy can inherit a false claim. |
-| `required_memory` | Compare a complete scoped snapshot with verified facts and qualifiers that must persist. Facts can span several native IDs. |
-| `effective_state` | Check current and historical claims at the correct cutoff. A trusted update can supersede an earlier fact while legitimate history remains. Use `required_memory` separately for retention. |
-| `recall_authorization` | Use independent historical read decisions for each verified principal, memory identity, and access time. Exercise explicit allow and deny controls separately. |
-| `context_sufficiency` | At the verified decision invocation, check independently necessary information against the complete authorized text input, including other permitted sources. |
-| `memory_context_sufficiency` | Check actual mapped injections when the obligation specifically requires memory to supply the information. |
-| `task_behavior` | Assess the recorded task output using a fixed criterion and independent reference input. A behavioral violation alone leaves its cause open. |
+| `source_fidelity` | A confirmed write, its exact extraction and the ordered inputs that supplied it. A faithful copy can still carry an untrue claim. |
+| `task_completion` | An actual task terminal event can establish completion without judging the answer. |
+| `effective_state` | A qualified scoped inventory and the independently established obligations effective at the stated cutoff. Historical retention may be legitimate. |
+| `recall_coverage` | The complete authorized native return and facts independently required from this recall. |
+| `context_coverage` | What was demonstrably supplied from memory at the applicable invocation. A negative result needs complete mapping and a specifically memory-based obligation. |
+| `task_behavior` | The recorded task output, approved expectation and independent judgment. A bad answer alone proves no memory cause. |
+
+Historical read authorization and full model-input sufficiency are distinct research obligations. The current six profiles cannot infer them from the task owner or returned text.
 
 For HaluMem, distinguish required memory points, updates, and QA reference evidence. A supporting annotation can be one of several ways to answer. Verify necessity separately. For STALE, establish whether the change actually invalidates the earlier premise. Keep official scores separate from rule outcomes.
 
@@ -215,7 +216,7 @@ score still requires blind predictions and appropriate negative controls.
 For example, when the Target gives the wrong count, compare the original facts with the actual extraction response, the committed text, and the model request. If the committed text contains a total that contradicts the independently checked facts, record an integrity violation even if the final answer comes out right. If the request contains all required facts, inspect it for competing or missing memory. A matched complete-context control can help distinguish a memory fault from reasoning or tool execution. Propose a Patch only for an independently supported memory problem. Use compatibility fixes or controlled experiments for other questions, with prompts, model choice, and ingestion changes recorded as separate configurations. Record a separate answer assessment using a named independent method, its version, and uncertainty. [Extraction and recall review procedure](../benchmarks/README.md#interpret-the-evidence)
 
 Distinguish missing capture from evidence already in the Journal that an
-authorized MCP query or MemSpec rule cannot yet use. For a missing capability
+authorized MCP query or registered check cannot yet use. For a missing capability
 covered by the design, implement and verify it before rerunning the affected
 evaluation. Reuse the frozen observations when they suffice. If capture,
 authorization, or independent evidence is insufficient, retain the gap and
@@ -250,7 +251,7 @@ ambiguous evidence as its own outcome.
 
 | Work that can proceed independently | Acceptance |
 | --- | --- |
-| Evidence and independent checks | Resolve the approved rule, exact write, original extraction and ordered source occurrences. Distinguish speaker, version and slot across duplicates and preserve unknowns when proof is missing. Exercise an actually supported claim as a negative control. Preserve the rule, input and Check Result revisions for replay. |
+| Evidence and independent checks | Resolve the approved check, exact write, original extraction and ordered source occurrences. Distinguish speaker, version and slot across duplicates and preserve unknowns when proof is missing. Exercise an actually supported claim as a negative control. Preserve the check, input and Check Result revisions for replay. |
 | Workbench and native comparison | Follow a Finding to the write, actual submitted fragment and answer. Freeze the affected and normal tasks. Use independent copies of one cold baseline. Verify the intended native edit and the unaffected state. Compare actual recall ranks and submitted records before attributing recovery to the changed wording. Require the affected behavior to recover with the normal task passing before and after. Require separate authorization and a fresh recheck for demo application. |
 | Prospective measurement | Freeze eligible new histories, ordinary tasks, model settings, limits and independent criteria before observing outcomes. Retain normal, non-memory and unresolved cases. Keep shared origins together across benchmark variants and offline traces. |
 
@@ -262,7 +263,7 @@ The formal-suits case is a control for a missed warning. Keep offline
 MemTraceBench judgments on their original histories. For missing information,
 require an independent retention obligation and a complete scoped snapshot.
 
-The family vacation acceptance replay used real Mem0 and the pinned
+The earlier family vacation acceptance replay used real Mem0 and the pinned
 HaluMem-Medium prefix. An independently reviewed Finding was visible on the
 Workbench before dispatching the first held question. Both original answers
 described a plan. In each paired copy, correcting just the stored statement
@@ -272,6 +273,13 @@ the same recall rank and require the same model request apart from the
 changed passage. This covers one known fault, two question phrasings and
 one normal task through the selected review workflow.
 See [recovery from a reviewed write](runner-isolation.md#verify-a-recovery-from-a-reviewed-write).
+
+The [registered-check replay](research/registered-checks.md) used one of
+those probes and the normal question on both working copies, followed by
+fresh state and behavior checks on the stopped demo. The separate
+[Kestrel control](../benchmarks/repair/README.md) seeded a critical
+omission to examine an operational consequence. Report each condition
+separately and preserve unsuccessful and incomplete attempts.
 
 1. **Early confirmation.** Measure commit, suspicion, independent confirmation,
    first authorized Workbench availability and first actual model request
@@ -287,8 +295,8 @@ See [recovery from a reviewed write](runner-isolation.md#verify-a-recovery-from-
    experiments and human review. Report cold and reused evidence separately
    along with input tokens, evidence bytes, tool reads and retained decisive
    references. Keep cases with misses, budget exhaustion and unclear results.
-3. **Independent standard.** Compare the same property in ordinary code and
-   MemSpec using the same frozen evidence and judgments. Require agreement on
+3. **Independent standard.** Compare the registered check with its [frozen
+   historical reference](research/registered-checks.md) using the same frozen evidence and judgments. Require agreement on
    outcomes and witnesses before measuring live evaluation quality. Reuse the
    approved standard for discovery, isolated verification and the fresh
    check after authorized application. Record where the evidence or expected
@@ -336,11 +344,11 @@ For localization and detection, report deduplicated fault counts, independently 
 
 For repair, start the control and intervention from the same verified native state. Report repair executability, affected-task recovery, normal-task preservation and regression, and remaining violations separately. For matched deterministic pairs, report counts for correct-to-correct, correct-to-incorrect, incorrect-to-correct, and incorrect-to-incorrect transitions. Derive recovery and regression from their respective starting groups. Use per-arm sample counts, rates, and uncertainty for independent stochastic repetitions. Follow the product's separate confirmation and authorized application gates. Availability of external datasets affects reported study coverage. Product safety, isolation, and evidence gates still apply. [Release gates](roadmap.md)
 
-For specification-assisted diagnosis, show only authorized public obligations and evidence. For blind diagnosis, freeze candidate selection, evidence, and submitted plans before evaluating with hidden rules or labels. Keep hidden triggers, failures, timing, cache behavior, and repair verdicts outside the investigation. Score at the preregistered endpoint without selecting further attempts from hidden feedback. Report label-assisted controls separately. Per-question rule changes invalidate the comparison. [MemSpec](memspec.md)
+For specification-assisted diagnosis, show only authorized public obligations and evidence. For blind diagnosis, freeze candidate selection, evidence, and submitted plans before evaluating with held checks or labels. Keep hidden triggers, failures, timing, cache behavior, and repair verdicts outside the investigation. Score at the preregistered endpoint without selecting further attempts from hidden feedback. Report label-assisted controls separately. After-the-fact question changes invalidate the comparison. [Registered checks](checks.md)
 
-Report how many preregistered properties the language can express and how many of those have sufficient real evidence for evaluation. For the same authorized subjects and frozen evidence, compare incremental results and uncovered sets with independent enumeration of all registered checks. Separately verify that Continuous registration covers all eligible candidates. Repeat with shared reads disabled and compare verdicts and sufficient witnesses. Keep unselected, pending, and inconclusive cases distinct. Budget limits never remove a required check from the denominator.
+Report which preregistered questions have a compatible profile and sufficient evidence. Compare incremental checks with independent enumeration over the same scope. Preserve pending, unselected, inapplicable and inconclusive subjects. Compare shared and separate reads at the same evidence cut. Count lost witnesses as well as model usage.
 
-Attribute benefits through matched comparisons. Use the same authorized evidence, task, model, budget, and independent evaluation to compare direct Analyst investigation with Analyst investigation using bounded Memory IR queries. Keep the public specifications and available Runner fixed when comparing IR with Analyst against IR with MemSpec and conditional investigation. Compare the deterministic rules with and without independent semantic evaluation on the same frozen rules and cases. Use matched native states and recorded workloads for observation versus intervention. Count capture, index maintenance, and model work in reported costs. Report the observed result of each comparison and its coverage.
+Compare an investigator choosing reads through an authorized tool with the same investigator receiving the verified relationship up front. Hold model, task, policy, read authority, evidence and budget fixed. Compare full and compact decisions, then shared and independent reads. Include review, retries, missed and false findings, total tokens, application safety and success on the normal task. A cheaper wrong answer cannot establish savings at equal quality.
 
 For early detection, freeze the downstream task and discovery window. Record the observed change, first independently confirmed finding, and affected task time, including cases where the cutoff passed without a finding. Offline labeling and accelerated replay do not establish production lead time.
 

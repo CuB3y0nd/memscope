@@ -18,7 +18,7 @@ Run the preflight from a Linux host with a local Docker Engine, the Compose plug
 
 The command starts a disposable Journal on a temporary loopback port. For each App Server operation, the host-side `AnalystRuntime` creates a fresh container through the local Docker Engine. Before starting it, the runtime inspects the daemon-applied configuration. The driver receives an immutable local image ID from the pinned build. Runtime creation disables image pulls and Docker log storage. The container has no network interface beyond loopback, a read-only root, a dedicated non-root identity, dropped capabilities, no-new-privileges, CPU and memory limits, disabled swap, a PID limit, and bounded temporary filesystems. Its only host mount is a read-only private Unix socket. An in-container entrypoint checks the effective policy before launching App Server.
 
-The Rust preflight opens an ephemeral Thread and verifies that MCP lists only `get_finding` and `inspect_evidence`. A host fixture uses the ordinary Journal CLI to approve a public rule and check two recorded task results at one historical position. The private relay authorizes one exact Finding revision, its supporting Check, and the associated Run at that position. The App Server receives the same Finding and check result as HTTP, along with the admitted task's entry, outcome, and coverage. A later report stays outside the task's approved view. The relay rejects the sibling Finding, Check, and Run, a substituted revision, and an unpinned task read. Reading the Check's event or expanding its content requires its own grant. The socket mount carries neither the Journal read token nor the database owner credential. The container also cannot see the host canary file or Docker socket. [Runtime](../crates/memscope-core/src/analyst/runtime.rs) · [Preflight](../tests/integration/journal/cases/analyst/probe.py)
+The Rust preflight opens an ephemeral Thread and verifies that MCP lists only `get_finding` and `inspect_evidence`. A host fixture uses the ordinary Journal CLI to approve a public rule and check two recorded task results at one historical position. The private relay authorizes one exact Finding revision, its supporting Check, and the associated Run at that position. The App Server receives the same Finding and check result as HTTP, along with the admitted task's entry, outcome, and coverage. A later report stays outside the task's approved view. The relay rejects the sibling Finding, Check, and Run, a substituted revision, and an unpinned task read. Reading the Check's event or expanding its content requires its own grant. The socket mount carries neither the Journal read token nor the database owner credential. The container also cannot see the host canary file or Docker socket. [Runtime](../crates/memscope-core/src/analyst/runtime/mod.rs) · [Preflight](../tests/integration/journal/cases/analyst/probe.py)
 
 Each App Server request has a 20-second deadline and a 16 KiB frame limit. App Server work and stdio shutdown share a 180-second deadline. Docker create and inspect each have a 30-second deadline. Container exit and verified removal each have a 15-second deadline. The preflight launcher allows up to 285 seconds for the driver. Caller cancellation leaves the cleanup supervisor active while the Rust process is running. If the driver exits with a leftover container, the launcher removes that attempt by its exact name and fails the preflight. This disposable check assumes a running local Docker daemon and supervisor. Product recovery after host or daemon failure requires durable attempt tracking.
 
@@ -49,7 +49,11 @@ An Analyst investigation starts when localization, behavior, or repair still
 needs an answer. Start it with that question, the checked subject and result,
 any verified gaps, and exact references to the nearest authorized evidence.
 Include a short approved excerpt when it makes the question understandable.
-Use the evidence profile to choose the starting references.
+Use the approved check revision to choose the starting evidence. Workbench
+previews the selected fields under **Analyst evidence**. For a memory write,
+operators can select the stored version, the reviewed source message, and
+verified text sent to a model. An empty selection provides the question
+and Finding reference. Missing relations are reported explicitly.
 
 | Investigation | Starting evidence | Expand when a specific question remains |
 | --- | --- | --- |
@@ -58,24 +62,23 @@ Use the evidence profile to choose the starting references.
 | Utilization | The task, actual recall slots, submitted fragments, and the recorded outcome when relevant. | Open the exact version or an adjacent invocation to resolve a missing or inappropriate use. |
 | Drift | The first verified feedback link and the outcomes of the affected rounds. | Read the implicated rounds and their matched control before attributing accumulated impact. |
 
-The dispatch settings should let an operator confirm the proposed evidence
-scope, including the run or subject, historical boundary, and permitted
-evidence kinds. Preview which verified references and excerpts would be sent,
-and show any unavailable evidence and the limits applied by Core. Core
-selects the minimum useful evidence for the question. A follow-up read
-targets a specific evidence gap and requests only the fields needed to close
-it. For the first workflow, follow a verified relation from the exact
-write to its captured input or another directly linked observation. An
-unverified relation leaves a visible gap. Scope expansion for broader
-search needs separate approval. Use the applicable time to interpret older
-records. Core enforces read and egress grants and accounts for evidence
-bytes and expansions across the
-investigation. A user-authored question changes the inquiry. The registered
-check editor shows the evidence required to reach a check result.
+The trusted local launcher can open MCP stdio for a prepared Finding with
+`memscope analyst evidence --finding ID --revision REVISION`. It uses the
+Journal deployment's existing environment and capture configuration.
+`investigation_context` returns the approved starting context.
+`read_linked_evidence` accepts one linked evidence kind and a concrete
+question. It follows that relation at the connection's fixed Journal cut and
+returns a bounded portion of one field. The connection has a shared read
+limit and rechecks current approval before each read. Peers have access
+only to this Finding and these two tools. Provider dispatch and evidence
+egress require a separate qualified runtime and budget. Check evaluation
+continues to use its approved required evidence.
 [Evidence selection ADR](adr/0009-minimize-analyst-evidence.md)
 
-Choose the investigation mode independently of the check trigger. A
-matching write registers a check. Automatic Analyst dispatch depends on a
+Choose manual preparation or preparation after a confirmed issue. A matching
+write registers a check. A current independently confirmed violation can
+record one automatic preparation for its exact Finding revision. Automatic
+Analyst dispatch depends on a
 new verifiable signal, qualified evidence, current grants, and an available
 enforceable budget. Reuse results when the question, subject, and
 applicable evidence still agree. A check can remain queued or inconclusive
@@ -108,8 +111,11 @@ qualified use is available to show. The Workbench refreshes after a
 committed witness. The isolated Analyst receives context references only
 under its separate exact investigation grant.
 
-Run `./scripts/check journal` to verify admission with concrete version
-references, late delivery, replays, ambiguous origins, and private checks.
+Run `./scripts/check journal` to verify admission with native revisions,
+late delivery, replays, ambiguous origins, overlaps and private checks.
+For a verbatim exposure, Core requires one verified origin and a unique
+occurrence in the text messages of the actual submitted request. Other
+fields, including the requested model, cannot establish an exposure.
 The Mem0 adapter keeps the actual recall slot and injected text, with
 unknown write-version provenance when the native response lacks it. Such
 uses receive no exact-version signal. [Recall evidence](journal-contract.md#observation-fields)

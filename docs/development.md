@@ -1,21 +1,46 @@
 # Development status and acceptance
 
-This page records what the development preview has verified and what remains for release. A local replay can create real Mem0 observations in PostgreSQL and show them in the preview browser UI. Each result applies to its recorded workload and configuration. [Architecture](architecture.md) · [Preview Journal API](journal-contract.md) · [Release criteria](roadmap.md#release-criteria) · [Benchmark evaluation](benchmark-evaluation.md)
+Start with the [roadmap](roadmap.md) for release criteria. This page reports
+what a maintainer can verify on the development branch. The
+[operator walkthrough](../benchmarks/repair/README.md) covers one real native
+edit on a stopped, disposable demo. Public observations are scoped to the
+deployment and approved evidence.
 
 ## Verified local development
 
-- The registered Memory integrity profile was configured in Workbench and enabled for future memory writes on a fresh Journal. A replay of two authentic committed Mem0 writes from the pinned HaluMem vacation history automatically queued two checks under the same operator question. Independent review confirmed that the vacation write strengthened tentative intent and accepted the wardrobe write that preserved it. Chromium verified the resulting Finding, the exact quoted explanation, and the extraction disclosures. The replay used captured native evidence and involved no provider dispatch. [Registered checks](journal-contract.md#check-whether-a-write-preserves-its-source)
-- A native snapshot control verified exact scoped after-state and retained uncertainty when proof was inadequate. Two isolated Mem0 restores through the ordinary Benchmark Agent verified ordered recall, actual submitted context, the terminal result, and peer-access denial. The frozen vacation comparison plan separately verified its common baseline, exact replacement receipt, affected question and independent normal control. [Native evidence](mem0-capture.md) · [Runner acceptance](runner-isolation.md)
-- The pinned public HaluMem case runs through the Benchmark Agent with native OpenAI Agents SDK and the three pinned local GGUF files. The Journal connects the submitted text to its actual Mem0 recall slot and records the completed task. Tests verify fresh SQLite sessions for independent questions and preserved conversation state for continuing tasks. [Run the Benchmark Agent](../examples/benchmark-agent/README.md)
-- The offline Analyst transport read authorized evidence at a pinned Journal position, denied sibling access, and removed its temporary runtime. Credentialed turns, provider egress, and persistent recovery still have their own gates. [Offline Analyst preflight](analyst-runtime.md)
-- A disposable PostgreSQL control registered one known-memory-use signal for an independently reviewed write. A late recall resolved the exact witness. Duplicate delivery, another use of the same version, ambiguous origins, unidentified versions, and private checks produced no extra signal. The signal records exposure evidence for investigation admission. [Known memory use](analyst-runtime.md#qualify-a-known-memory-use)
-- A fresh run of the pinned HaluMem development manifest recorded 14 Mem0 writes, three native recall hits, one mapped fragment in the submitted model request, and a completed task. All three hits lacked an exact write-version reference. The run qualifies the observed use of a recall slot and leaves version attribution open. [Reproduce the replay](../examples/benchmark-agent/README.md#run-a-case)
-- The Workbench exposes a qualified model request on a current Finding through the operator's read grant. A PostgreSQL control verified positive readback, notification after admission, and loss of access after release of the request attachment. The browser control followed the link at its saved evidence cut after a change notice. The HaluMem preview displayed the unverified-use state on desktop and narrow screens. [Finding evidence reads](journal-contract.md#journal-api)
-- A cold-restored single-shard Qdrant control matched an original Mem0 recall's scored point revision to its completed write receipt. The authenticated guest could write and search. Its collection creation and deletion requests returned 403. Fixed embeddings isolate the native permission and revision check. [Protected Runner recall](runner-isolation.md#qualify-exact-recall-inside-a-protected-native-copy)
-- The cold-storage control restored one quiescent real Mem0 state into independent writable copies. Reflink and ordinary copy both preserved native identity, recall, and SQLite history. The copies accepted distinct updates without changing the sealed baseline. The control used fixed embeddings for the filesystem and storage qualification. [Cold-copy procedure](runner-isolation.md#check-cold-native-storage)
-- Controlled Journal checks cover exact authorization, immutable versions, retries, conflicting payloads, late links, fixed pagination, receipt uncertainty, and offline reconstruction. The read-only reconciliation check compares a claimed producer prefix with actual events at a fixed Journal boundary. Verified stream completeness still requires a trusted execution identity and expected source list. [Coverage and reconciliation](journal-contract.md#report-capture-coverage)
-- Native controls with the pinned Mem0, Qdrant, and SQLite profile cover scope filters, extraction limits, update and delete boundaries, post-restart state, ordered recall, and independent vector and SQLite outcomes. Evidence from one writer does not establish ordering for concurrent writers. [Native controls](mem0-capture.md)
-- The pinned STALE preparation retained a 31-session development prefix, original message order and time, and separate independent evaluation inputs for two probes. The publisher's 50-session condition has a separate identity. [STALE preparation](../benchmarks/README.md#prepare-the-stale-development-workload)
+Two development cases reached a fresh recheck after the native edit.
+In each, the operator inspected the original words and stored claim,
+compared the affected and normal tasks, authorized one edit to a stopped
+demo and checked the resulting state and both tasks again.
+
+| Evidence | Observed fault | Outcome and limit |
+| --- | --- | --- |
+| [HaluMem history 15](research/registered-checks.md#what-changed-for-the-user) | The user was considering a trip. An observed Mem0 write said they were planning one. | The answer recovered the uncertainty and kept the raise. This run restored previously acquired native state and used fresh questions on independent copies. |
+| [Kestrel](../benchmarks/repair/README.md#development-evidence) | A deliberately abbreviated extraction dropped the requirement for a signed release. | After one change the desk recommended holding the order and retained the destination and quantity. The early warning preceded a deliberately held question. It measures sequencing. |
+
+Open **Overview**, choose a Finding, compare its source and stored wording,
+then select **View comparison**. In Verification check the exact change,
+the two actual answers, the normal task and the fresh demo outcome.
+The owner explicitly publishes those excerpts. A private comparison gives
+a reader no access to either isolated Journal. Use **Checks** to inspect an
+approved question, trigger and evidence settings. **Setup** reports
+observation and usage separately from permission to start a new operation.
+
+- A [frozen replay](research/registered-checks.md#which-judgment-survived-the-change)
+  gave identical review inputs for 28 writes before and after removing
+  the compiler. A late-input replay kept 14 unresolved writes inconclusive
+  until their extraction inputs were available.
+- [Memory evidence](memory-evidence.md) covers exact links, historical
+  positions, scope, late delivery and readback. An ordinary observed
+  Mem0 search preserves each returned position. Exact revision links
+  require an independently qualified native lifetime.
+- [Recovery and non-interference](research/registered-checks.md)
+  include 1,000 events and a separate four-profile native comparison.
+  Capture gaps and pending judgments remain visible.
+- [Offline Analyst qualification](analyst-runtime.md) exercised scoped
+  reads and denials with the real App Server and an uncredentialed
+  container. Nested namespace setup failed on the test host. The checks
+  do not qualify unattended model dispatch.
 
 ### Earlier benchmark evidence
 
@@ -25,23 +50,21 @@ The ordinary Python application, unified SDK attachment, tool-free default, and 
 
 ## Current implementation boundaries
 
-| Area | Implementation and remaining release work |
+| Capability | Operational boundary |
 | --- | --- |
-| Observation and Journal | The SDK instruments supported clients and establishes one Task Scope per actual task. A run can carry a verified session and business time evidence. Each observed submitted model request has its own invocation identity. The SDK numbers capture attempts within each producer epoch. Journal coverage reads distinguish reported loss from uncertain delivery at a fixed boundary. Task reads expose only reports attached to the exact run and its session. HTTP and the offline App Server preflight verify the same coverage, including denial of a sibling outside the relay grant. Complete observation coverage, the remaining event variants, multi-Target authorization, native generations and generated cross-language schemas need separate qualification. [Capture coverage](journal-contract.md#report-capture-coverage) |
-| Evidence queries | Workbench, HTTP and current MCP queries read the Journal. Task inspection accepts a fixed Journal position for observations, resolved recall links and capture reports. The Workbench exposes this position as a link and attached content for those visible events follows current availability. Event and memory-use collections have one paged HTTP path each. Exact event reads are independent of the page filter. Typed reference expansion, bounded comparison and version history remain in #4, #37 and #39. [Task inspection](journal-contract.md#journal-api) |
-| Workbench | Start at an authorized Finding to open its checked observation, approved rule and any published comparison. Approved write recoveries show the native memory diff, the actual answers from both copies, and access to their independent checks. Other comparisons show their retained decisions and evidence gaps. Search memory text, open linked evidence, and pin a run in its browser URL. Task start uses the recorded question or request as the preview. The local Workbench sign-in permits source checks and formatting, drafts, public binding approval and revocation, mode replacement, and checks with explicitly approved independent references. Rules shows the approved source, referenced criteria and actual binding mode. Broader rule coverage reporting, experiment submission and authorized application remain release work. |
-| MemSpec and independent evaluation | The static checker validates MemSpec v0.1, including both premise types for fixed entailment. The local evaluator handles exact native recall slots and qualified plain-text task results. A shared CLI and Web workflow prepares and registers Selected checks and accepts owner-reviewed semantic jobs. CLI-approved Continuous checks cover deterministic rules with no independent inputs. Historical authority, full output provenance, and broader Continuous admission remain open. [Selected and Continuous checks](memspec.md#run-a-selected-check) |
-| Cold native state | Two independent copies of one stopped Mem0 baseline started the Benchmark Agent and sent identical answer requests through the scoped llama.cpp gateway. The copies used fixture embeddings, denied peer Journal credentials, and preserved the sealed origin. Checkpointing an already active conversation and admitting the optional Sandbox to restored attempts remain open. [Cold copy procedure](runner-isolation.md#check-cold-native-storage) |
-| Paired development verification | A real HaluMem experiment ran the same normal task on two independent Mem0 restores. Core retained the approved plan, reconciled each arm's two producer endings, and verified one pre-task state and one normal behavior check per arm. The control reproduced the state violation, the treatment satisfied the state rule, and both normal tasks passed. Formal Worker dispatch, broader coverage qualification, safety regression, and authorized application remain open. [Inspect a retained experiment](runner-isolation.md#read-a-retained-development-experiment) |
-| Demo repair approval | A local owner registered a stopped demo restored from the verified family vacation baseline and approved the exact published replacement with an expiry. Workbench updated from waiting to approved and retained that status across reload. The native files remained identical. Applying the change and rechecking fresh observations remain open. [Approval procedure](runner-isolation.md#approve-a-verified-change-for-a-stopped-demo) |
-| Original-task behavior | The HaluMem retirement question ran on the same verified control and replacement states. Both completed answers omitted the published retirement status. The provider received identical requests. Native recall contained two retirement hits in each arm, and the application submitted the first, unrelated profile hit. A behavior check in each Journal recorded the unsatisfied answer. The comparison shows how context selection limited the effect of the state correction. [Compare the original task](runner-isolation.md#compare-the-original-task) |
-| Sandbox and tool evidence | The Benchmark Agent let Qwen3.5 9B invoke Bash through the isolated gVisor path. The Journal matched the tool reply with the next actual model request, and the task completed with the expected result. Earlier controls verified the Workbench can load attached tool output over 4 KiB by event and part. Freeze and admit the Sandbox runtime and root filesystem with the restored application in #6. [Sandbox qualification](runner-isolation.md#qualify-the-sandbox) |
-| Analyst | The isolated Codex transport is in Core. The offline preflight proves restricted Journal access and cleanup. A real authenticated model turn, provider egress, hard accounting and durable recovery remain in #9. [Offline runtime](analyst-runtime.md) |
-| External evaluation and release | The structural MemTraceBench graph preflight is evidence for that graph. Original-trace localization, formal cohorts, privacy recovery, non-interference, performance and release claims require their separate acceptance. [Release criteria](roadmap.md#release-criteria) |
-
-Run inspection can verify dates, precise instants, and known timezones from exact fields of the current task's captured input. Verification works across application input shapes. Configuration, other operation inputs, and later resolution of an unavailable basis remain open in the observation contract. [Preview business time](journal-contract.md#observation-fields) · [Observation contract](https://github.com/CuB3y0nd/memscope/issues/41)
+| SDK and Journal | Observe supported memory and execution calls. Preserve original task input, submitted content, ordered recall, tool evidence and terminal outcome within the configured capture policy. Each producer reports its own gaps. [Journal contract](journal-contract.md) |
+| Historical reads | Workbench, HTTP and MCP share authorized Core queries. An exact task cut fixes observed events and known links. Access to content is evaluated at read time. Broader history paging and comparisons remain tracked by [#37](https://github.com/CuB3y0nd/memscope/issues/37) and [#39](https://github.com/CuB3y0nd/memscope/issues/39). |
+| Checks | Use [registered profiles](checks.md). Approved write and completion profiles support continuous admission. Evidence and trigger settings do not grant inference. Independent judgments about meaning still need attributable review. |
+| Workbench | Inspect one finding, the supplied evidence and any approved comparison or recheck. A qualified use indicates that a version reached a request. It cannot establish downstream impact alone. [Investigation](architecture.md#workbench) |
+| Experiments | One affected task and one independent regression can be checked on independent native copies. A failed control prevents a recovery claim. A [retirement example](runner-isolation.md#compare-the-original-task) changed stored state while the submitted fragment remained unrelated. |
+| Repair | Only the independent owner can authorize one specific native replacement on the registered quiescent demo. Workbench reads recorded results. Ambiguous execution blocks automatic retry. [Application and fresh checks](runner-isolation.md#verify-application-and-fresh-behavior) |
+| Sandbox | Earlier local controls verified optional Bash isolation, large outputs and the next actual model input. Admitting that runtime with the restored Benchmark Agent requires separate qualification. [Sandbox](runner-isolation.md#qualify-the-sandbox) |
+| Time | Verify the exact input value supplied as the business reference. Preserve date-only precision and missing time zones. The clock at the Journal cannot determine when a remembered statement was valid. |
+| Evaluation | Previously observed cases support development and diagnosis. Reserve untouched histories and their independent references for formal claims. [Evidence policy](benchmark-evaluation.md) |
 
 ### Source integrity during memory writes
+
+The following results describe earlier evaluations, including the archived compiler. Use the [current check settings](checks.md) for new work.
 
 The first original HaluMem-Medium session produced six confirmed Mem0 writes.
 The same MemSpec rule checked each immutable write against the content of
@@ -103,7 +126,7 @@ A separately authorized manual Codex subscription turn reviewed that one predica
 
 A fresh run of the same HaluMem development workload retained 18 observations and registered one held task predicate. An independent review of the actual returned text and frozen reference established that the response omitted the required title. The replay stored a Violated CheckResult and read back the exact result from the same PostgreSQL Journal before teardown. The approved result and review stay in private evidence. Memory attribution, automatic subscription dispatch and formal benchmark acceptance remain open. [Review a pending check](../benchmarks/README.md#prepare-independent-reference-and-review-a-check)
 
-A HaluMem-Medium employment transition replay confirmed that a stale unemployment claim remained in a complete 95-record Mem0 inventory alongside the later employment. In an independently restored copy, a Continuous rule over the original native text recorded a Finding before the next preregistered original question was dispatched. The original evidence, exact rule, immutable snapshot and subsequent task establish the temporal order. The later task still received an unrelated first recall slot. A separate native replacement satisfied the state obligation while leaving the actual task request and answer unchanged. The original behavior did not qualify this candidate for authorized application. [Evolution workload](../benchmarks/manifests/dev-halumem-evolution.json) · [Continuous admission](memspec.md#rule-approval-and-check-admission)
+A HaluMem-Medium employment transition replay confirmed that a stale unemployment claim remained in a complete 95-record Mem0 inventory alongside the later employment. In an independently restored copy, a Continuous rule over the original native text recorded a Finding before the next preregistered original question was dispatched. The original evidence, exact rule, immutable snapshot and subsequent task establish the temporal order. The later task still received an unrelated first recall slot. A separate native replacement satisfied the state obligation while leaving the actual task request and answer unchanged. The original behavior did not qualify this candidate for authorized application. [Evolution workload](../benchmarks/manifests/dev-halumem-evolution.json) · [Historical admission](https://github.com/CuB3y0nd/memscope/tree/fe6be71c6a5a3b6f794fc0b2d7644d30155abadd/docs/memspec.md#rule-approval-and-check-admission)
 
 The two-session HaluMem utilization workload independently required a previously stated employment fact at the sole decision request. Real Mem0 returned the fact at recall position two. The tool-free Target injected position one only. Core matched the approved task and capture boundary, resolved the injected origin, and retained a private Violated check over the actual submitted memory. The application completed with an abstention. This verifies one memory-use obligation, while answer causation and a qualified repair need a separate comparison. [Reproduce the memory-context check](../benchmarks/README.md#verify-a-memory-context-obligation)
 
@@ -134,11 +157,19 @@ Release qualification requires four comparable runs covering no capture, capture
 
 ## Remaining acceptance gates
 
-| Gate | Evidence still needed |
-| --- | --- |
-| Benchmark Agent and SDK | Requalify the pinned STALE workload on the new application and extend native capture and multi-source coverage beyond the HaluMem and scoped controls. Keep later Harness and Store compatibility tests independent. Retain negative and inconclusive cases. [Target capture](https://github.com/CuB3y0nd/memscope/issues/3) · [Model feasibility](mem0-feasibility.md) |
-| Memory IR and Journal | Exercise the nine-event observation contract, exact content and business-time provenance, distinct invocations and task termination, capture failures, authorized historical evidence, and consistent read scopes across SDK, HTTP, MCP and Web. [Architecture](architecture.md#journal-and-historical-queries) · [Preview API](journal-contract.md) |
-| Independent evaluation | Verify MemSpec with Selected and Continuous admission, approved subject-bound inputs, historical read permissions, actual observation and snapshot boundaries, held-label isolation, sound incomplete-evidence results and conformance. Audit the original MemTraceBench traces separately from new runs. [MemSpec](memspec.md) · [Offline attribution](https://github.com/CuB3y0nd/memscope/issues/12) |
-| Runner and Patch | The Runner preflight verified a bounded real llama.cpp request, scoped denials, timeout and teardown on rootless Docker. It is a component check. Release requires real cold baselines, independent writable copies, ordinary application startup, per-request and per-source evidence, and an actual native patch with independent control, normal regression and safety checks. [Native restore](mem0-capture.md#verify-a-paired-native-snapshot) · [Runner preflight](https://github.com/CuB3y0nd/memscope/pull/31) |
-| Finding, Analyst and Workbench | The offline App Server preflight verified effective container limits, one authorized Journal read, a denied tool and cleanup on both the local rootless test host and hosted CI. Credentials, provider egress and durable recovery require separate acceptance. Selected checks already produce public Findings for the Workbench. Verify automatic early risk discovery, scoped model turns and stopping rules, then exercise Verification and the Rules lifecycle with actual authorized records. [Analyst preflight](analyst-runtime.md) · [Verified isolation preflight](https://github.com/CuB3y0nd/memscope/pull/34) · [Workbench](architecture.md#workbench) |
-| Release | Verify native application and state and behavior rechecks on an independently approved quiescent demo, evidence retention and recovery, deployment and supply-chain checks, actual safety controls, and finite feedback on qualified data. Verify availability and terms separately for MemEvoBench and any external safety data. Publish formal counts, gaps and the verified release level. [Release criteria](roadmap.md#release-criteria) · [Evaluation policy](benchmark-evaluation.md) |
+- **Broader evidence.** Qualify another original input format on the current
+  application, explicit absence and identity reuse, actual feedback edges
+  and independent read permissions. Rebuild under current revocation,
+  retention and erasure requirements.
+- **Early discovery.** Report pending work and misses across a frozen,
+  independently paced cohort. A staged warning, retrospective label or
+  previously known sentence cannot establish a rate on new faults.
+- **Cost.** Compare evidence, proposal safety and coverage at matched cost.
+  Include actual inference, local work, failures, independent reviews and
+  operator time. Distinguish a usage estimate from confirmed billing.
+- **Operations.** Exercise provider egress and enforceable dispatch limits,
+  recovery after ambiguous external effects and interrupted workers,
+  qualified clean-host packaging, dependency review and larger load profiles.
+- **Release.** Publish only the verified [release level](roadmap.md#release-criteria).
+  External attribution, adverse feedback, safety subsets and cross-family
+  generalization need their own denominators and negative controls.

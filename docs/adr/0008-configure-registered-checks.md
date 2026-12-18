@@ -15,7 +15,4 @@ the settings grants neither model dispatch nor repair authority.
 
 Edits create immutable approval revisions. Each historical result retains
 its approved question and evidence cut. Core validates quoted evidence
-before exposing a public Finding. The original MemSpec implementation is
-retained in the frozen comparison revision. Remaining specification-only
-surfaces have a tracked cutover. [Journal API](../journal-contract.md#prepare-and-run-a-check) ·
-[Release cutover](https://github.com/CuB3y0nd/memscope/issues/11)
+before exposing a public Finding. The former language and editor are retired. Their comparison baseline is preserved in Git history. This decision supersedes [ADR 0006](0006-adopt-memspec-for-independent-checks.md). [Check API](../journal-contract.md#prepare-and-run-a-check) · [Verification](../checks.md)

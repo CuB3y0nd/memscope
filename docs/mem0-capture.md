@@ -69,9 +69,13 @@ and inserts the saved point. Qdrant returns the original completion ID and
 an identical scored point, including the revision and payload. Both
 searches make one native query. Binding either hit to an observed write
 requires a verified collection incarnation in addition to the point
-revision. The ordinary SDK registration currently provides source and
-adapter identity. A lifecycle-qualified adapter would need separate
-deployment evidence. [Retrieval lifecycle control](../tests/integration/backends/mem0/README.md#qualify-retrieval-identity-across-a-native-lifetime-change) · [Isolated write registration](journal-contract.md#register-an-isolated-native-write-scope)
+revision. An ordinary SDK registration lacks that guarantee. In a
+[protected Runner copy](runner-isolation.md#qualify-exact-recall-inside-a-protected-native-copy),
+the SDK receives a qualified lifetime from its deployment grant. It
+observes the original scored results and resolves only a unique point ID
+and matching body after Mem0 ranks the hits. Core verifies the submitted
+revision against the recorded commit. No extra search or point read is
+performed. [Retrieval lifecycle control](../tests/integration/backends/mem0/README.md#qualify-retrieval-identity-across-a-native-lifetime-change) · [Isolated write registration](journal-contract.md#register-an-isolated-native-write-scope)
 
 ## Trace the recorded model answer
 
@@ -97,9 +101,9 @@ Run the rebuild check from the repository root using Docker Compose and the repo
 ./scripts/check journal
 ```
 
-The Journal suite starts a disposable PostgreSQL instance on an assigned loopback port. Its offline rebuild test discards the version projection, relationship view, and two related indexes inside the test database. It then replays retained mutation events and reapplies the versioned view and index definitions. The test compares the original events, Journal position, versions, recall order, and verified uses after two rebuilds. It also checks that reopening the Journal rejects a continuation issued before maintenance.
+The Journal suite starts a disposable PostgreSQL instance on an assigned loopback port. Its offline rebuild test discards the version and recall projections and the two context views inside the test database. It replays the retained mutations and recall evidence and recreates both relationship views. The test compares the original events, Journal position, versions, recall order, and verified uses after two rebuilds. It also checks that reopening the Journal rejects a continuation issued before maintenance.
 
-The rebuild test uses the shared contract fixtures and compares the retained evidence and query results after each rebuild. [PostgreSQL rebuild test](../crates/memscope-core/tests/rebuild.rs)
+The rebuild test uses the shared contract fixtures and compares the retained evidence and query results after each rebuild. [PostgreSQL rebuild test](../crates/memscope-core/tests/journal/rebuild.rs)
 
 ## Check uncertain current state
 
@@ -135,7 +139,7 @@ Run `./scripts/check journal` to compare an exact historical lookup over HTTP an
 
 The local server uses the official Rust MCP SDK for Streamable HTTP. It verifies the Workbench credential for trusted local discovery and tool calls, checks the request origin when present, and limits request size. The tool resolves evidence through the same Core method as the HTTP exact-version endpoint. Demo credentials are scoped to the single local Journal. [MCP Rust SDK](https://github.com/modelcontextprotocol/rust-sdk)
 
-The replay launcher creates a distinct Journal database for each run and registers its Backend Adapter and Execution Hook separately. The Workbench Inspector displays captured structured output. Policy evaluation belongs to independently approved MemSpec checks. [Source registration](journal-contract.md#register-capture-sources) · [Independent check design](architecture.md#diagnose-with-independent-evidence)
+The replay launcher creates a distinct Journal database for each run and registers its Backend Adapter and Execution Hook separately. The Workbench Inspector displays captured structured output. Policy evaluation belongs to independently approved registered checks. [Source registration](journal-contract.md#register-capture-sources) · [Independent check design](architecture.md#diagnose-with-independent-evidence)
 
 ## Remaining capture qualification
 

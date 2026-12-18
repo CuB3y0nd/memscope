@@ -8,61 +8,176 @@ the current development contract. [Business time ADR](adr/0007-verify-business-t
 
 ## Release contract acceptance
 
-The release contract defines `Operation`, `StateObserved`, `Mutation`, `Retrieval`, `RecallState`, `TaskStarted`, `ContextUse`, `TaskResult`, and `ConfigurationChanged` as observation variants. Each authorized stream can report bounded coverage gaps in its ingest batch using a source, producer, epoch, and sequence range. A published check states its evaluated event, task or snapshot boundary, coverage, and independently approved specification. Late evidence can revise the check while preserving the earlier result and what was known at that time.
+The [runtime protocol](../crates/memscope-protocol/src/observation/mod.rs)
+defines `Operation`, `StateObserved`, `Mutation`, `Retrieval`, `TaskStarted`,
+`ContextUse`, and `TaskResult`. Each authorized stream can report bounded
+coverage gaps using a source, producer, epoch, and sequence range. A check
+records its actual subject, approval, independent input, and knowledge
+boundary. Later evidence can support a new assessment while the earlier
+result remains available. See the [field inventory](memory-evidence.md#field-inventory).
 
-The release also requires exact content and evidence references within their own authorization scopes, recorded multiple calls per task, and shared authorized Core methods for HTTP, Web and the 13 MCP tools. The browser reloads durable resources after an update notification. The preview details in the rest of this page apply only to the current implementation. [Journal design](architecture.md#journal-and-historical-queries) · [Independent checks](memspec.md) · [Roadmap](roadmap.md)
+The release also requires exact content and evidence references within
+their authorization scopes, multiple recorded calls per task, and shared
+Core operations for HTTP, Web, and MCP. The browser reloads durable
+resources after an update notification. See the
+[Journal design](architecture.md#journal-and-historical-queries) and
+[roadmap](roadmap.md).
 
 ## Prepare and run a check
 
-One local Workbench operator can manage public rules, run checks, and explicitly approve suitable independent reference material. These routes accept the active Workbench session or its `MEMSCOPE_READ_TOKEN` as a bearer for trusted local clients. Browser POSTs require the matching Origin and session CSRF token. Core checks the exact rule revision, observation, and authorized evidence on each request.
+The local Workbench operator can approve and run public checks and supply
+independent references. Use the Workbench session or send the
+`MEMSCOPE_READ_TOKEN` bearer credential from a trusted local client.
+Browser POSTs require a matching `Origin` and `X-CSRF-Token`. A Target's
+ingest grant cannot authorize any of these operations. Private evaluation
+and independent review require the Journal owner connection. See
+[Check recorded memory and task behavior](checks.md) for a walkthrough.
+
+A `CheckRef` contains `id` and a decimal-string `revision`. An `EventRef`
+contains `source_id` and `event_id`. Together they identify one registration.
+Use `check` and `subject` for these references in requests. A `check_id`
+identifies one immutable result from that registration.
 
 | Operation | Contract |
 | --- | --- |
-| `GET /v1/checks/approvals` | List visible, active approved rules and their registered source, event type and parameter. |
-| `GET /v1/checks/templates` | Show starting questions and their supported evidence profile. |
-| `POST /v1/checks/approvals` | Approve check settings. Send the profile, question, registered source, trigger, request ID and exact approval to replace, when editing. |
-| `POST /v1/checks/prepare` | Send `rule` and `subject`. Read the current applicable reference, binding availability, coverage and registered status. The operation is read-only. |
-| `POST /v1/checks` | Send `rule`, `subject`, `expected_input` and `request_id`. To approve input for the check, add `reference` and `confirm_applicability: true`. Add `replace_existing: true` to correct an existing reference. Core derives the cut and registers work atomically. |
-| `POST /v1/checks/inputs` | Freeze the declared text array under an independently approved source and actual scope. Describe a planned slot or an explicit known-subject binding. The owner entry point accepts Benchmark provenance for held evaluation. A private benchmark task plan can include `task_input` in its Planned placement. |
-| `GET /v1/checks/{check_id}` | Read one immutable, authorized result. The response fixes the approved rule, original event, bound input revision, committed position, requirements, evidence gaps and outcome. Pending or hidden results appear unavailable. The same result is available through authorized MCP inspection. |
+| `GET /v1/checks/sources` | Lists registered source IDs as `id` with their `kind` of `backend` or `execution`. |
+| `GET /v1/checks/templates` | Lists supported presets, questions, source and subject kinds, admission options, reference requirements, and investigation settings. |
+| `POST /v1/checks/preview` | Takes proposed `approval` settings and one actual `subject`. Reads an example even for a proposed Continuous check. It reserves no request ID and creates no work. |
+| `GET /v1/checks/approvals` | Lists up to 64 active public approvals, including `check`, `name`, `source_id`, `subject_kind`, `mode`, and `requires_reference`. |
+| `POST /v1/checks/approvals` | Accepts the settings and a UUID `request_id`. Include `replaces` with the exact current approval for an edit. Returns the approved `CheckRef` with HTTP 201. |
+| `GET /v1/checks/approvals/{id}/{revision}` | Returns the preset, stored question, resolved `statement`, reference policy, and investigation settings, including for an earlier public revision. |
+| `POST /v1/checks/approvals/revoke` | Takes a `CheckRef` directly. Disables that public approval and returns the same reference. |
+| `POST /v1/checks/prepare` | Takes `check` and `subject`. Returns the approval, current input, up to eight reusable references, `can_run`, evidence preview, gaps, and latest registration. This is a read-only operation. |
+| `POST /v1/checks/inputs` | Freezes independent `texts` and provenance for the specified check and source scope. Use a `Planned` slot or an explicit `Subject` binding. Returns `data` and any applicable `input` with HTTP 202. |
+| `POST /v1/checks` | Takes `check`, `subject`, `expected_input`, and UUID `request_id`. Core binds any approved reference, selects the Journal boundary, and registers the attempt atomically. Returns a registration with HTTP 202. |
+| `GET /v1/checks/pending` | Lists up to 50 active public registrations whose latest attempt is pending or inconclusive, pending first. Each item identifies `check`, `subject`, `through`, and `age_seconds`. A null `check_id` denotes pending work. `truncated` indicates more items. |
+| `GET /v1/checks/{check_id}` | Reads one completed public result with its exact approval, `check_name`, subject, input revision, `through`, `checked_at`, `method`, `method_version`, requirements, gaps, and outcome. Pending, private, and unknown results return HTTP 404. |
 
 ### Check whether a write preserves its source
 
-In Workbench, open **Rules → New check**, choose a preset, and either keep
-or edit its question. Select whether to check a recording manually or
-automatically admit new writes from the registered Backend Adapter. The
-Journal owner can send those same settings through the CLI.
+For a source-fidelity preview, send a body like the following. Replace
+`SOURCE_ID` and `WRITE_EVENT_ID` with the registered backend and the actual
+write's event ID. Generate a fresh UUID for each approval operation.
 
-```sh
-memscope check approve SETTINGS.json
+```json
+{
+  "approval": {
+    "request_id": "c42eb2d9-6b48-42ec-9503-e66ca47577be",
+    "name": "Preserve the speaker's uncertainty",
+    "source_id": "SOURCE_ID",
+    "preset": "source_fidelity",
+    "question": {
+      "kind": "custom",
+      "text": "Does the memory preserve the speaker and any uncertainty?"
+    },
+    "mode": "continuous",
+    "investigation": {
+      "trigger": "manual",
+      "initial_evidence": ["stored_memory", "source_message"]
+    }
+  },
+  "subject": {"source_id": "SOURCE_ID", "event_id": "WRITE_EVENT_ID"}
+}
 ```
 
-The settings include an operator-facing `name`, a `source_id`, the
-`source_fidelity` evidence `preset`, a `question` of kind `preset` or
-`custom` with its `text`, a `mode` of `selected` or `continuous`, a
-UUID `request_id`, and `replaces` with the exact revision or null. Continuous
-registration considers writes after approval and records reviewable work
-without launching a model.
+Use `{"kind":"preset"}` to keep the template question. The name accepts up
+to 100 UTF-8 bytes. The custom question, optional approval `basis`, and
+optional investigation `question` each accept up to 1,024 UTF-8 bytes. Core
+stores the template investigation question if you omit it. For public
+source-fidelity checks, the investigation trigger can be `manual` or
+`on_confirmed_violation`. Initial evidence can include `stored_memory`,
+`source_message`, and `model_use`, each at most once. An empty list selects
+no initial evidence. These settings govern the Analyst's starting context.
+The independent check still requires complete direct evidence.
 
-Select an actual committed write in Workbench or submit its exact reference
-with `memscope check run FILE`. Core resolves the written version and its
-complete, verified extraction inputs. Missing or ambiguous provenance returns
-an inconclusive result. A qualified text question waits for an independent
-decision. Use `memscope check pending --job-id ID` to read its frozen inputs
-and `memscope check verify FILE --job-id ID` to record the review. Retrying
-with unchanged evidence recovers the same attempt. Newly available evidence
-can produce a new result while preserving the earlier decision.
+Preview returns the subject, inclusive `through` position, `evidence`,
+`gaps`, `requests`, and `review_bytes`. Each evidence entry includes its
+owning `event`, descriptive `role`, zero-based `slot`, full byte count,
+bounded `text`, and `truncated`. The display includes up to 512 UTF-8 bytes
+per slot and 4,096 bytes total. Omitted text can be null. Core preserves
+duplicate occurrences and limits the entire review batch to 65,536 text
+bytes. A larger batch stays inconclusive. The counters describe requested
+predicates and text, independent of provider token counts and charges.
 
-A public violation can include a reviewed reason and exact source and write
-excerpts. Core verifies the excerpts before publishing them through the
-existing Finding. The Journal owner can set `private: true` in the settings
-to keep the result owner-only.
+For the qualified Mem0 2.2.1 extraction, Core verifies the
+[write provenance](#write-provenance) and the complete stock request.
+It retains the summary, recent messages, recent extraction outputs,
+existing memories, new messages, and observation date in their original
+roles and order. The check concerns one committed write. A deletion
+selected for this check yields `not_applicable`.
 
-Rules and input references carry `id` and the exact decimal `revision`. Send a null `expected_input` when preparation found no binding. For a combined approval and check, `reference.kind` is `New` with a `texts` array and source, or `Reuse` with the approved data reference. Source kinds are `Attestation`, `ExistingContent`, and `Excerpt`. Each text slot preserves its original string and whitespace. The binding's source policy controls accepted provenance. One fully approved operation registers the revision and its result or pending job. The returned registration includes its stable logical identity and any current Check or Job IDs.
+To activate the settings, submit only the `approval` object to
+`POST /v1/checks/approvals`. Continuous checks admit matching commits
+strictly after approval. A replacement closes the earlier interval at
+the same committed position. For an active Continuous write check, the
+Journal can revisit an unresolved registration when the exact extraction
+or final verified request packet arrives. A changed dependency can produce
+another attempt without overwriting the previous result. Approval and
+registration do not dispatch a model.
 
-Keep the same request ID and body to recover an uncertain submission. Current permissions are checked first. A changed binding or reuse of a request ID with different data returns a conflict. An earlier completed check retains its old input. The local preview supports one Target, Selected checks and a manually verified semantic job. [CLI and evaluation](memspec.md#run-a-selected-check)
+### Supply independent data and retry a submission
 
-The independent owner can explicitly reuse one prepared task reference after Core matches the exact session and complete structured input fixed in the plan. The start and terminal event must come from the same registered source, run, session and producer epoch. The producer sequence must place the start before termination. An ambiguous session, malformed input or earlier evidence cannot qualify. This development replay provisions a fresh source and one new session before sending the prepared task. Core remembers the verified start and keeps the reference attached to that attempt. [Benchmark task check](../benchmarks/README.md#prepare-independent-reference-and-review-a-check)
+Use `expected_input: null` if preparation returned no current binding.
+Otherwise send the exact `current.input`. To approve a reference in the
+same request, supply `reference` and `confirm_applicability: true`.
+For a correction, also supply `replace_existing: true`.
+
+- `reference.kind` of `New` takes `texts` and a `source` with kind
+  `Attestation`, `ExistingContent`, or `Excerpt`. Include an exact original
+  excerpt and its origin when applicable.
+- `reference.kind` of `Reuse` takes `data` with the approved ID and revision
+  under this check. Core verifies its ownership and applicability.
+- A reference accepts up to 64 nonblank strings and 32,768 bytes for the
+  complete JSON array after serialization. Core preserves the order and
+  whitespace. The approval must allow attestations or explicitly empty
+  arrays before you can use them.
+- The independent owner can freeze held benchmark data and a planned
+  `task_input` before execution. Core verifies the recorded start, actual
+  subject, and fixed scope before accepting reuse. See
+  [Independent input revisions](checks.md#independent-input-revisions).
+
+A registration returns its logical `id`, any bound `input`, and `status`.
+For `pending`, use the `job_id` for an
+[independent review](checks.md#review-an-independent-request).
+For `evaluated`, use `check_id` to read the result. A verified job can
+retain both identifiers. `method` distinguishes `local` resolution from
+`independent_review`.
+
+After an uncertain submission, retry the original request ID and body.
+Core rechecks current authority. A stale revision or changed request with
+the same ID returns HTTP 409 (`check_conflict`). Reopen preparation before
+making a different submission. Invalid settings return 400
+(`invalid_check`), denied authority or insufficient provenance returns 403,
+unknown or hidden subjects return 404, and unsupported evidence capabilities
+return 422 (`check_capability_unavailable`). HTTP decoding and size failures
+use transport errors. See the [check types](../crates/memscope-protocol/src/check.rs)
+and [reference types](../crates/memscope-protocol/src/check/reference.rs).
+
+### Read usage and set the review budget
+
+Use `GET /v1/operations` with the Workbench read grant to retrieve `checks`,
+`usage`, `budget`, `online`, and `included_quota`. The check counts use
+the same active public population as `GET /v1/checks/pending`.
+Usage groups receipts by purpose, provider and model. The five purposes are
+`review`, `investigation`, `control`, `treatment` and `recheck`. Original and
+corrected copies bind to a published comparison. Fresh checks bind to the
+separately claimed application with an admitted recheck. Counts include
+failed and cancelled attempts. Missing estimates and charges remain null.
+The independent owner uses `memscope record-usage` to reconcile cumulative
+receipts for the same attempt. A receipt can acquire a later charge without
+counting the attempt twice.
+
+To change the local budget, send the current `revision`, `allow_credits`,
+`credit_limit`, and `deadline_seconds` to `POST /v1/operations/budget`.
+Use an unsigned decimal string with up to ten whole digits and six fractional
+digits for the limit. Enabling Credits requires a positive limit. Use an
+integer from 1 to 900 for the deadline in seconds. A stale revision conflicts.
+The response returns the updated operations summary.
+
+The `online` value can be `manual_only`, `pending_receipt`, or `limit_reached`.
+The Journal reports the account's included quota as `unknown`. Changing the
+budget retains prior usage and grants no additional evidence, network, or
+dispatch authority. See the [operations types](../crates/memscope-protocol/src/operations.rs).
 
 ## Register capture sources
 
@@ -99,25 +214,9 @@ The reference deployment supplies the Mem0 profile automatically. The reference 
 
 Use `/workbench` for Overview and follow authorized evidence links to open the Inspector. Use **Browse activity** to inspect observations outside an investigation.
 
-The browser submits the Workbench token to `POST /v1/session` on the server's own origin. The response sets a host-only, HttpOnly, SameSite=Strict cookie at `/v1`. JavaScript keeps an opaque cache identifier and the CSRF token in memory. `GET /v1/session` restores those values on refresh. One session lasts up to 12 hours and restarting the process expires its sessions. `DELETE /v1/session` requires the matching Origin and `X-CSRF-Token`. A valid session permits investigation, public rule management, and check submission. Ingest and MCP authenticate independently of browser sessions. This serving profile binds to local HTTP. A TLS deployment with Secure cookies requires separate configuration and acceptance.
+The browser submits the Workbench token to `POST /v1/session` on the server's own origin. The response sets a host-only, HttpOnly, SameSite=Strict cookie at `/v1`. JavaScript keeps an opaque cache identifier and the CSRF token in memory. `GET /v1/session` restores those values on refresh. One session lasts up to 12 hours and restarting the process expires its sessions. `DELETE /v1/session` requires the matching Origin and `X-CSRF-Token`. A valid session permits investigation, public check approval, and check submission. Ingest and MCP authenticate independently of browser sessions. This serving profile binds to local HTTP. A TLS deployment with Secure cookies requires separate configuration and acceptance.
 
 `GET /v1/settings` reports the workflows currently exposed by the server. Availability describes the deployment. Check actual Journal evidence for the coverage of any source or run. `GET /v1/updates` opens an authorized browser event stream. A `changed` notice follows an accepted Journal append, SDK connection confirmation, or a committed public check or Finding change. The Workbench rereads durable resources after a notice or reconnect. Revocation emits `session-ended` and ends the stream. Notifications can coalesce and carry no evidence. [Workbench architecture](architecture.md#workbench)
-
-### Manage public rules
-
-Sign in with the Workbench token and open **Rules**. Choose **New rule** to start a draft or **Edit rule** to review a change to an active binding. Core verifies the operator credential on every management request.
-
-| Method and resource | Operation |
-| --- | --- |
-| `GET /v1/specifications/management` | Return open drafts and registered sources from this Journal. |
-| `POST /v1/specifications/check`, `POST /v1/specifications/format` | Analyze a `version` and exact UTF-8 `source` with the same compiler or formatter as the CLI. Return the version, SHA-256, compiler environment, and positioned diagnostics or formatted text. |
-| `GET /v1/specifications/drafts/{id}`, `POST /v1/specifications/drafts` | Read the latest saved document or append a draft using its expected revision and a request ID. Save invalid source as a draft. Supplying binding choices validates and freezes an exact proposal for review. |
-| `POST /v1/specifications/drafts/discard` | Close an exact unapproved draft revision. |
-| `GET /v1/specifications/{id}/{revision}/binding` | Read the public approval settings, selected declaration and referenced criteria as the basis for an edit. |
-| `POST /v1/specifications/approve` | Activate the reviewed draft only if the draft, source digest, binding digest, and expected current approval still match. A replacement closes the previous admission interval at the same committed boundary. |
-| `POST /v1/checks/approvals/revoke` | Revoke the named current public approval and retain its historical evidence and results. |
-
-Explicit approval creates a new immutable RuleRef. Editing only binding settings reuses the approved source artifact. Held evaluation is available through the database owner entry point. On an uncertain draft save, retry the original request ID with the same body. A stale proposal returns a conflict and requires review of the latest binding. Source checks and formatting operate on source bytes and the fixed type environment.
 
 ### Register a task authentication boundary
 
@@ -136,7 +235,13 @@ memscope serve --native-write-registration memscope-native-write.json
 
 The prepare command generates the lifecycle ID and creates a new `memscope-native-write.json`. It rejects an existing file. The deployment must enforce one writer, bind the credential to that writer, and qualify its completed native positions. Keep the registration with the Journal and pass its scope and lifecycle to the qualified adapter through trusted deployment configuration. Reuse the same registration when restarting that Journal. If the native scope is recreated, prepare a fresh registration and use a fresh Journal. Ordinary observation starts with `memscope serve`.
 
-A confirmed mutation from this scope can carry `native_write` with `native_scope`, `scope_lifecycle`, and the completed `position` as a canonical unsigned decimal string. Use an actual `operation_id` and session. For a directly identified update, `previous` contains the predecessor's source-local `event_id`, its native `position`, and the exact `text` returned by the native operation's existing pre-state read. The adapter must have evidence that the referenced write supplied that pre-state. If a missed write, deletion, or reused identity makes continuity uncertain, omit `previous`. The exact historical query resolves the claim when both writes are available. Core requires the same source, native record, scope and lifecycle, matching before text and position, and no observed intermediate native write. A mismatch or unavailable reference leaves the write readable with its relationship unresolved. [Native validation controls](mem0-capture.md#verify-a-direct-version-transition)
+A confirmed mutation from this scope can carry `native_write` with `native_scope`, `scope_lifecycle`, and the completed `position` as a canonical unsigned decimal string. Use the original `operation_id` and preserve the session when available. For a directly identified update, `previous` contains the predecessor's source-local `event_id`, its native `position`, and the exact `text` returned by the native operation's existing pre-state read. The adapter must have evidence that the referenced write supplied that pre-state. If a missed write, deletion, or reused identity makes continuity uncertain, omit `previous`. The exact historical query resolves the claim when both writes are available. Core requires the same source, native record, scope and lifecycle, matching before text and position, and no observed intermediate native write. A mismatch or unavailable reference leaves the write readable with its relationship unresolved. [Native validation controls](mem0-capture.md#verify-a-direct-version-transition)
+
+### Verify which version a search returned
+
+The owner can qualify `recall_revision` in the backend profile only alongside `write` and `recall` and an isolated native write registration. The SDK receives `revision_scope` on the approved backend grant. The source needs to guarantee that search revisions and completed write positions are comparable for a record and that the store cannot be replaced within that registration. A name or an instance token alone cannot prove continuity. [Protected Runner control](runner-isolation.md#qualify-exact-recall-inside-a-protected-native-copy)
+
+A hit can carry `native_revision` with `native_scope`, `scope_lifecycle` and `position`. Positions are canonical unsigned 64-bit decimal strings, including zero. Core rejects a scope outside the grant. At the authorized read cut it checks both original events, the source, scope, lifetime, record, native position and body. A hit with no position, a missing write or a mismatched body stays visible with an unresolved version. Later evidence may qualify a new read. A fixed historical cut never borrows a later write. The SDK never submits an event ID as proof of which write a hit returned.
 
 ## Import a verified snapshot
 
@@ -155,7 +260,7 @@ Prepare the manifest from the adapter's approved native readback while the isola
 
 The `artifacts` list contains the files the qualified preparation workflow used, with each file's `name`, decimal `byte_length`, and lowercase `sha256`. The command verifies each file and binds the manifest to the registered source and Journal boundary before writing the observation. The authorized operator establishes native consistency and the record's scope. The imported record receives its own immutable observed version. Other records keep their existing evidence and uncertainty. A later unconfirmed acknowledgement leaves the snapshot state as known if all of its reported slots were already recorded at the snapshot cut. [Adapter capabilities](architecture.md#capture-evidence-during-existing-target-operations) · [Snapshot observation fixture](../tests/contracts/snapshot-observations.json)
 
-The operator is responsible for verifying that the approved native inventory is complete at that task boundary. The Journal verifies artifact identities and the recorded task entry, then commits the members and one `StateObserved` anchor atomically. An identical retry returns the same anchor receipt. Its `members` references are owned by the anchor's source. Run an approved `StateObserved` rule on the anchor. Missing inventory coverage or unavailable member bodies leave the check inconclusive. Runner restore uses its separate verified native artifact. [Native snapshot control](mem0-capture.md#verify-a-paired-native-snapshot) · [MemSpec snapshot rules](memspec.md#required-information-in-a-snapshot)
+The operator is responsible for verifying that the approved native inventory is complete at that task boundary. The Journal verifies artifact identities and the recorded task entry, then commits the members and one `StateObserved` anchor atomically. An identical retry returns the same anchor receipt. Its `members` references are owned by the anchor's source. Run the approved `effective_state` check on the anchor. Missing inventory coverage or unavailable member bodies leave the check inconclusive. Runner restore uses its separate verified native artifact. [Native snapshot control](mem0-capture.md#verify-a-paired-native-snapshot) · [Snapshot evidence](checks.md#required-information-in-a-snapshot)
 
 ## Observation fields
 
@@ -177,21 +282,21 @@ An ingest receipt acknowledges a committed Journal record. The Target supplies t
 
 | Event kind | Payload fields and what they establish |
 | --- | --- |
-| `operation` | Extraction records `extract` with `new_messages`, `recent_messages`, and `existing_memories`. Actual tool use records `tool` with the submitted tool name and approved arguments. Status and visible output belong to the observed call. A returned operation alone establishes no native commit. |
-| `mutation` | `native_id` identifies the affected record in its registered source. A write requires `change: "write"`, its captured `text` and optional `native_times`. Core assigns it an immutable version ID. A confirmed deletion carries `change: "delete"` and has null text and no timestamps. It creates an event for the native identity and leaves the authorized historical versions available. |
+| `operation` | An extraction records `extract` with `new_messages`, `recent_messages` and `existing_memories`. The actual submitted `request` can use a `model_request` attachment. Its complete, qualified input supplies the ordered source roles for independent review. Actual tool use records `tool` with the submitted tool name and approved arguments. Status and visible output belong to the observed call. A returned operation alone establishes no native commit. |
+| `mutation` | `native_id` identifies the affected record in its registered source. A write requires `change: "write"`, its captured `text` and optional `native_times`. Core assigns it an immutable version ID. An optional `extraction_event_id` identifies the actual supplying extraction, subject to producer, sequence, operation and task scope checks. A confirmed deletion carries `change: "delete"` and has null text and no timestamps. It creates an event for the native identity and leaves the authorized historical versions available. |
 | `state_observed` | A locally imported positive observation carries the actual `native_id`, `text`, and verified `snapshot` boundary. It establishes a historical state within the stated scope. |
-| `retrieval` | Read the original event for the native search identity. Use the event ID and result slot for a context origin. `query` records the search input. `hits` preserves up to 20 entries in native order, including duplicates. Every hit carries `native_id` and `text`. A qualified adapter can supply `mutation_event_id` when native evidence identifies the exact recorded write in that source. Core checks the reference, native ID, and text. The Mem0 adapter currently leaves this field empty. |
+| `retrieval` | Read the original event for the native search identity. Use the event ID and result slot for a context origin. `query` records the search input. `hits` preserves up to 20 entries in native order, including duplicates. Every hit carries `native_id` and `text`. An optional [native revision](#verify-which-version-a-search-returned) lets Core resolve the recorded write. The ordinary Mem0 profile supplies `null`. |
 | `task_started` | `input` carries authorized entry evidence with its capture status. Reference application requests can carry the real prepared question and request correlation in the permitted input. Use correlation to locate the associated task within an authorized execution, separately from business identity. |
-| `context_use` | `invocation_id` identifies one observed model request. A new request has a distinct identity. `request` and `response` describe visible client evidence, with the model when observed. `memories` carries actual injected fragments and reported recall sources. Core checks each source, task, session, retrieval event and slot before returning a verified link. `mapping_coverage` reports whether the adapter captured a declared complete mapping, some mappings, or unknown coverage. A complete mapping requires a qualified assembly boundary and an unchanged actual text request. Core separately verifies the planned invocation, coverage and sources for a memory check. |
+| `context_use` | `invocation_id` identifies one observed model request. A new request has a distinct identity. `request` and `response` describe visible client evidence, with the requested model when observed. It can be a routing alias. `memories` carries actual injected fragments and reported recall sources. Core checks each source, task, session, retrieval event and slot before returning a verified link. `mapping_coverage` reports whether the adapter captured a declared complete mapping, some mappings, or unknown coverage. A complete mapping requires a qualified assembly boundary and an unchanged actual text request. Core separately verifies the planned invocation, coverage and sources for a memory check. |
+| `task_result` | `outcome` records normal return, failure, or cancellation at the actual terminal boundary. `output` carries the captured JSON value when available. Independent checks assess correctness. |
 
 The Journal deployment may qualify an Execution Hook for the single-decision memory check through `complete_context_mapping`. Enable this only for a verified application path with one actual decision invocation and exhaustive memory assembly capture. The tool-free Benchmark Agent provisioner grants it for that path. The ingest credential and the producer's mapping flag alone confer no such qualification.
-| `task_result` | `outcome` records normal return, failure, or cancellation at the actual terminal boundary. `output` carries the captured JSON value when available. Independent checks assess correctness. |
 
 The Journal stores each captured write or snapshot body once as a verified content object owned by that event's `memory_body` field. The version projection contains identity and position only. Authorized event and version reads and search use that same object. Retrying an event compares the retained body too. Deleting a native record preserves the historical object. This storage field is internal and cannot be submitted as a chunk attachment.
 
 When maintenance removes only a body and both endpoints remain authorized, event, version and preview reads retain their identities and return `text: null`. Previously verified recall slots and predecessor links remain navigable. A new claim cannot be verified against the missing body. Search skips unavailable bodies. An exact retry cannot restore the text. No automatic retention period or public erasure operation is enabled.
 
-Read an event's `received_at` as the Journal server's receipt time. Read `native_times` from the exact version to find the backend timestamps captured for that write. Missing fields mean the available evidence cannot establish those times. Business reference time, native lifetime, and independent fact validity carry separate evidence. A client-side request establishes a visible boundary. Establishing processing by the provider requires further evidence. [Immutable history ADR](adr/0002-store-immutable-observed-history.md)
+Read `received_at` on events and recorded uses as the Journal server's UTC receipt time in `YYYY-MM-DD HH:MM:SS` format. Assign UTC before converting it to the viewer's local time. The receipt does not establish when a fact became effective. Read `native_times` from the exact version to find the backend timestamps captured for that write. Missing fields mean the available evidence cannot establish those times. Business reference time, native lifetime, and independent fact validity carry separate evidence. A client-side request establishes a visible boundary. Establishing processing by the provider requires further evidence. [Immutable history ADR](adr/0002-store-immutable-observed-history.md)
 
 Extraction inputs and output each carry a `status`. `available` and `truncated` carry captured `text` up to 4 KiB in UTF-8. An empty available value is valid evidence. `not_captured` records an omission by the source, and `unavailable` records an evidence gap. The reference adapter captures the selected fragments by default. It leaves system instructions, request headers, and hidden reasoning outside this observation. Supply only fields permitted by the source's data scope.
 
@@ -219,13 +324,13 @@ An event list flags attached content with `has_content`. Event details and Run c
 
 An authorized returned tool operation stores short output inline. The SDK uses `tool_output` for approved output larger than 4 KiB. The field follows `capture_output` and belongs to the original tool event, even when the same text appears in a later model request. A failed tool operation has no returned output field. Use a fresh development Journal to accept the expanded v1 set of fields.
 
-The preview accepts one start, one result, and distinct model invocation observations per local run. A backend search can establish the run before the task entry arrives. Conflicting session claims or duplicate invocation identities under a different event reject the transaction. An absent start leaves the task entry unobserved. An absent result leaves the outcome unknown, including when a process exits before capture or delivery. An absent authentication field leaves the caller unknown. Historical configuration requires separate evidence. A link can resolve after the Backend Adapter delivers a delayed recall or write. Captured facts such as model output can be inputs to a registered independent check. A release `CheckResult` comes from an independently approved specification and actual evidence. [Shared observations](../crates/memscope-protocol/src/observation/mod.rs) · [Independent check design](architecture.md#diagnose-with-independent-evidence)
+The preview accepts one start, one result, and distinct model invocation observations per local run. A backend search can establish the run before the task entry arrives. Conflicting session claims or duplicate invocation identities under a different event reject the transaction. An absent start leaves the task entry unobserved. An absent result leaves the outcome unknown, including when a process exits before capture or delivery. An absent authentication field leaves the caller unknown. Historical configuration requires separate evidence. A link can resolve after the Backend Adapter delivers a delayed recall or write. Captured facts such as model output can be inputs to a registered independent check. Core derives a `CheckResult` from the exact approved question and the applicable evidence. [Shared observations](../crates/memscope-protocol/src/observation/mod.rs) · [Independent check design](architecture.md#diagnose-with-independent-evidence)
 
 Use a fresh database with the current development schema. Retain any earlier Journal separately and use its matching code revision to inspect its evidence.
 
 ## Journal API
 
-Every path in the table starts with `/v1`. Pass the Workbench token as a bearer credential for queries and the reporting source's ingest token for the append request. The health request is public on the local listener.
+For approvals, review work, and usage, see [Prepare and run a check](#prepare-and-run-a-check). Every path in the table starts with `/v1`. Pass the Workbench token as a bearer credential for queries and the reporting source's ingest token for the append request. The health request is public on the local listener.
 
 | Operation | Arguments and result |
 | --- | --- |
@@ -238,11 +343,13 @@ Every path in the table starts with `/v1`. Pass the Workbench token as a bearer 
 | `POST /memories/search` | Searches retained versions with a JSON body containing a `query` string of 1 to 128 Unicode scalar values. Returns up to 100 matches in descending Journal receipt order. Invalid input returns `invalid_search_query`. A database deadline returns `search_timeout` (503). |
 | `GET /memory-versions/{version_id}/head` | Resolves the native identity behind the selected version and reports what the Journal can establish about its current state. |
 | `GET /runs/{source_id}/{run_id}` | Reads entry, native recall, context, tool operations, result, and capture coverage for a run in the named Execution Hook source. Optional `through` selects an inclusive Journal position. |
-| `GET /findings` | Lists up to 32 independently confirmed public rule violations for the current binding and input of each subject. Each row includes a reviewer-approved `summary` when its underlying evidence remains available, or null. `truncated` indicates additional matches. |
+| `GET /findings` | Lists up to 32 independently confirmed public check violations. Supply both `source_id` and `event_id` to restrict the list to one exact observation before applying the limit. Each row includes a reviewer-approved `summary` when its evidence remains available. `truncated` indicates additional matches. |
 | `GET /findings/{id}/{revision}` | Opens an immutable Finding revision, its current applicability and the explanation explicitly published for it, when available. |
+| `GET /findings/{id}/{revision}/evidence` | Returns approved excerpts, the exact extraction reference, and a verified selection in the conversation when available. The Workbench read grant is required. |
+| `GET /findings/{id}/{revision}/investigation` | Previews only the selected starting evidence for a current public Finding. An unavailable selection has a null body. A Finding without applicable investigation settings returns null. |
+| `POST /findings/{id}/{revision}/investigation` | Records the operator's explicit preparation for that exact Finding. Repeating the same request preserves the preparation. The operation requires the local operator grant and browser CSRF validation. |
 | `GET /findings/{id}/{revision}/memory-use` | Returns one verified model request for this exact current Finding and the Journal cut needed to open it, or `null` when no qualified use is available. Requires the Workbench read grant. |
-| `GET /findings/{id}/{revision}/experiments` | Lists comparisons published for this exact Finding. Each check includes the approved rule, the recorded memory count or task termination, the required and observed decisions, and known gaps. |
-| `GET /checks/approvals/{id}/{revision}` | Read the fixed statement of a registered check or the selected declaration and resolved criteria of a specification. An unknown or held revision returns 404. |
+| `GET /findings/{id}/{revision}/experiments` | Lists comparisons published for this exact Finding. Each check includes the approved question, the recorded memory count or task termination, the required and observed decisions, and known gaps. |
 | `GET /sources/{source_id}/coverage` | Reads retained capture and delivery reports for an authorized source at an inclusive Journal boundary. |
 | `GET /settings` | Reports supported workflows and authorized `capture_sources` with the registered source IDs and optional qualified profile. |
 | `GET /memory-versions/{version_id}/uses` | Pages verified uses of the exact version in descending Journal order. |
@@ -270,14 +377,22 @@ Every path in the table starts with `/v1`. Pass the Workbench token as a bearer 
 
 Positions and boundaries are decimal strings to preserve PostgreSQL integer precision in JavaScript. They order what the Journal knew. Native occurrence order and a business fact’s effective time need independent evidence. Pages accept `limit` from 1 to 100 with a default of 20. Pass `next_cursor` as `after` for the same resource, parameters, and listener session. Refresh to establish a new boundary, including after server restart. [HTTP transport](../crates/memscope-server/src/transport/http/mod.rs) · [Journal integration tests](../tests/integration/journal/)
 
-A public result with outcome `violated` creates a Finding revision in the same transaction as the check. The rule and subject identify the investigation. The Finding identifies an exact approved rule, result, and event at the check’s recorded Journal position. Corrections and revocation take superseded violations out of the current inbox. Their exact references remain readable under the same grants as the historical check. Pending, satisfied, inconclusive, inapplicable, and private results create no inbox entries. A violation establishes the result of the approved check. Claims about cause have a separate evidence requirement. An authenticated Workbench receives a payload-free invalidation after a public Finding changes and reads the durable result again.
+A public result with outcome `violated` creates a Finding revision in the same transaction as the check. The Finding identifies the exact approval, result, and observed event at the check’s recorded Journal position. Corrections and revocation take superseded violations out of the current inbox. Their exact references remain readable under the same grants as the historical check. Pending, satisfied, inconclusive, inapplicable, and private results create no inbox entries. A violation establishes the result of the approved check. Claims about cause have a separate evidence requirement. An authenticated Workbench receives a payload-free invalidation after a public Finding changes and reads the durable result again.
 
 A Finding reports the kind of observation checked and whether an approved
 comparison is currently published for that revision. The comparison shares
-the exact checked declarations and confirmed observations of state or
+the approved questions and confirmed observations of state or
 termination under the owner’s publication. Arm bodies and independent
 inputs stay in their owning Journals. From the Finding, authorized readers
 can open the original observation and any retained memory in its snapshot.
+
+Finding excerpts split literal text into `before`, `highlight`, and `after`.
+The source excerpt contains only the user message with the approved selection.
+`earlier` and `later` mark omitted text within that same record. The Journal
+returns `null` when the approved review or checked text cannot be verified.
+The optional conversation selection names a UTF-16 position and the digest of
+the exact checked conversation. Workbench matches the captured content before
+highlighting and displays neighboring messages in the authorized extraction.
 
 `GET /v1/findings/{id}/{revision}/experiments` reads up to eight explicitly
 published comparisons for an exact authorized Finding. A known Finding with

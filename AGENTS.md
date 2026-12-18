@@ -8,6 +8,7 @@ Read and follow [CONTRIBUTING.md](CONTRIBUTING.md) before changing the repositor
 - **Production observation.** Capture evidence at existing Target operation boundaries. Preserve native call counts, arguments, results, and exceptions. Queue evidence without waiting for ingestion or analysis. Serve debug queries from the Journal and its indexes.
 - **Experiments and repair.** Run approved workloads and validate native repairs on independent copies from one verified cold baseline. For the MVP, apply patches only to independently authorized, quiescent demo instances after checking native preconditions.
 - **Evidence.** Use immutable references for historical observations. Distinguish observed facts, independent check results, and Analyst hypotheses. Mark insufficient evidence as inconclusive.
+- **Memory IR and Journal.** Review and refine the evidence model as real cases reveal recurring patterns across the [four memory problem families](docs/architecture.md#diagnose-with-independent-evidence). Resolve verifiable claims in Core using recorded facts and applicable requirements. Use semantic analysis for unresolved questions of meaning, with the smallest sufficient evidence set.
 - **Shared contracts.** Follow the [protocol and transport ADR](docs/adr/0004-share-core-across-transports.md) when changing shared types, authorization, or a transport.
 
 ## Task references

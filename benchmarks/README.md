@@ -1,6 +1,6 @@
 # Replay a pinned memory workload
 
-Use the local preview to run one pinned HaluMem-Medium history prefix through real Mem0. Trace native writes and recall through the Journal, then independently assess the task. The manifest qualifies a development smoke workload. Formal MemSpec checks, native experiments, and feedback use the separate MVP evaluation plan. [Development roadmap](../docs/roadmap.md) · [Benchmark evidence policy](../docs/benchmark-evaluation.md)
+Use the local preview to run one pinned HaluMem-Medium history prefix through real Mem0. Trace native writes and recall through the Journal, then independently assess the task. The manifest qualifies a development smoke workload. Formal registered checks, native experiments, and feedback use the separate MVP evaluation plan. [Development roadmap](../docs/roadmap.md) · [Benchmark evidence policy](../docs/benchmark-evaluation.md)
 
 ## Get the pinned files
 
@@ -86,7 +86,7 @@ Codex account. Review the returned basis against the original Journal
 evidence before recording a verified violation. The candidate files keep
 provider usage and stay in the ignored results directory.
 
-Use `python -m benchmarks.evaluators.integrity_report PLAN REPLAY_DIRECTORY` to
+Use `python -m benchmarks.evaluators.fidelity.report PLAN REPLAY_DIRECTORY` to
 read the aggregate coverage and check counts during or after the scan.
 
 Compare input size on the same recorded writes before requesting a model turn.
@@ -94,12 +94,12 @@ Use the checks and Journal export from the same run.
 
 ```sh
 recorded="$trial/replay/batch-001/history-001"
-uv run --no-project --no-env-file python -m benchmarks.evaluators.source_integrity \
+uv run --no-project --no-env-file python -m benchmarks.evaluators.fidelity.scan \
   estimate-input "$recorded/checks.jsonl" --journal "$recorded/journal.json"
 ```
 
 The estimate compares complete serialized inputs in bytes. Shared inputs
-must belong to the same source, extraction, approved rule revision and
+must belong to the same source, extraction, approved check revision and
 Journal cutoff, with the same ordered text slots. Each turn carries at
 most six claims.
 The local result excludes model instructions, provider framing, caching
@@ -142,7 +142,7 @@ For a shared reproduction, publish the manifest or permitted source selector, te
 The preview QA review command binds the independent label to the trace and reports a pending judgment. Record the assessment method, version, and uncertainty on the evaluator side.
 
 ```sh
-uv run --no-project --no-env-file python -m benchmarks.evaluators.qa \
+uv run --no-project --no-env-file python -m benchmarks.evaluators.behavior.qa \
   benchmarks/results/halumem-trace.json benchmarks/results/halumem-evaluation
 ```
 
@@ -184,7 +184,7 @@ Save the replay trace and the Journal export from the same run. Run the review o
 
 ```sh
 umask 077
-uv run --no-project --no-env-file python -m benchmarks.evaluators.extraction_review \
+uv run --no-project --no-env-file python -m benchmarks.evaluators.fidelity.extraction_review \
   TRACE_JSON JOURNAL_JSON SOURCE_FACT_JSON > REVIEW_JSON
 ```
 
@@ -201,7 +201,7 @@ Use the same private source fact, replay trace, Journal export, and candidate ID
 
 ```sh
 umask 077
-uv run --no-project --no-env-file python -m benchmarks.evaluators.recall_review \
+uv run --no-project --no-env-file python -m benchmarks.evaluators.behavior.recall_review \
   TRACE_JSON JOURNAL_JSON SOURCE_FACT_JSON --candidate 0 --candidate 1 > REVIEW_JSON
 ```
 
@@ -234,13 +234,13 @@ Freeze a separate development cohort before evaluating a model change. Keep inde
 
 ## Prepare formal evaluation
 
-Use tracked manifests or permitted source selectors to reproduce workloads. Keep frozen formal cases separate from development and demos. Reuse approved MemSpec rule bindings across cases. Select each actual subject from Journal observations, a qualified native snapshot or Runner evidence. Bind any required independent inputs to that subject using their approved versions. Reserve hidden gold labels and results for independent scoring after plans are frozen. [Evaluation plan and sample floors](../docs/benchmark-evaluation.md#freeze-and-evaluate-two-sets) · [MemSpec](../docs/memspec.md)
+Use tracked manifests or permitted source selectors to reproduce workloads. Keep frozen formal cases separate from development and demos. Reuse approved check approvals across cases. Select each actual subject from Journal observations, a qualified native snapshot or Runner evidence. Bind any required independent inputs to that subject using their approved versions. Reserve hidden gold labels and results for independent scoring after plans are frozen. [Evaluation plan and sample floors](../docs/benchmark-evaluation.md#freeze-and-evaluate-two-sets) · [Registered checks](../docs/checks.md)
 
 Use the original MemTraceBench graph preflight for offline trace qualification. Those mappings describe its original execution only. Qualify the limited feedback protocol before formal execution. Each independent arm starts from the same immutable baseline and keeps its own evolving state across rounds. [Original graph preflight](../docs/benchmark-evaluation.md#verify-one-original-mem0-graph) · [Runner architecture](../docs/architecture.md#validate-and-apply-a-repair)
 
 ## Prepare independent reference and review a check
 
-Use the same standalone rule across a study. Freeze the source answer and task requirements before a HaluMem replay. The conversion preserves the pinned original artifact, cutoff and annotation paths. Supporting annotations remain leads for diagnosis. An explicit independently verified obligation is required before using the separate recall coverage rule.
+Use the same registered check across a study. Freeze the source answer and task requirements before a HaluMem replay. The conversion preserves the pinned original artifact, cutoff and annotation paths. Supporting annotations remain leads for diagnosis. An explicit independently verified obligation is required before using the separate recall coverage rule.
 
 ```sh
 umask 077
@@ -249,16 +249,13 @@ uv run --no-project --no-env-file python -m benchmarks.run \
   --trace-output benchmarks/results/task-behavior-trace.json \
   --journal-output benchmarks/results/task-behavior-journal.json \
   --check-output benchmarks/results/task-behavior-check.json
-
-memscope spec check benchmarks/rules/task-behavior.mspec
-memscope spec check benchmarks/rules/recall-coverage.mspec
 ```
 
-This local control approves a held rule and freezes the independent reference for a freshly prepared task session before starting the disposable Target. The launcher checks the original sample and cutoff against the workload provenance. Core verifies the complete entry and producer order for the same run, session and producer as the terminal event. The application returns an answer string at its task boundary and puts that text inside the transport response. The launcher compares the two. The private check file retains the exact rule, reference source, verified start and result events, and the Core registration with its pending predicate or stored result. A replay that ends during ingestion or answering can still retain the Journal and trace for investigation.
+This local control approves a held check and freezes the independent reference for a freshly prepared task session before starting the disposable Target. The launcher checks the original sample and cutoff against the workload provenance. Core verifies the complete entry and producer order for the same run, session and producer as the terminal event. The application returns an answer string at its task boundary and puts that text inside the transport response. The launcher compares the two. The private check file retains the exact check approval, reference source, verified start and result events, and the Core registration with its pending predicate or stored result. A replay that ends during ingestion or answering can still retain the Journal and trace for investigation.
 
 Append `--review-output benchmarks/results/task-behavior-review.json` to keep that disposable Journal live while an independent reviewer checks the pending predicate. Open the private check file in the evaluator environment. Evaluate the exact recorded answer against the frozen independent reference and criterion. Submit one JSON line on the replay command's stdin with the pending `request_sha256` and ordered `decisions`. Each decision contains `holds`, `witnesses`, and the reviewer's written `basis`. Use `null` for `holds` when the evidence leaves the question unresolved.
 
-Core validates the submission and stores the result. The launcher saves the committed response with the submitted review in the new owner-only output file, then reads the result back from the same Journal before teardown. A failed readback returns an error and leaves the receipt available. The launcher prints the file locations without displaying held material. Submit the current request from this exact run. End input without submitting to leave the check pending. A verdict addresses the approved task requirement and establishes no memory cause by itself. [Decision format](../docs/memspec.md#run-a-selected-check)
+Core validates the submission and stores the result. The launcher saves the committed response with the submitted review in the new owner-only output file, then reads the result back from the same Journal before teardown. A failed readback returns an error and leaves the receipt available. The launcher prints the file locations without displaying held material. Submit the current request from this exact run. End input without submitting to leave the check pending. A verdict addresses the approved task requirement and establishes no memory cause by itself. [Decision format](../docs/checks.md#run-a-selected-check)
 
 For a qualified pending job on a live owner Journal, provision an independent evaluator key in `OPENAI_API_KEY` and explicitly approve egress of its selected public evidence. GPT-6.1 Terra uses low reasoning and standard service. The evaluator refreshes the job through Core, checks text and token limits, and records the actual model and usage for each predicate. The batch control above exports the pending work and then disposes of its Journal. Subscription-based hard-budget dispatch has its own qualification requirements. [Subscription request limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
 
@@ -268,13 +265,13 @@ uv run --no-project --no-env-file python -m benchmarks.evaluators.semantic \
   --job-id "$job_id" --max-requests 4 --approve-egress >"$private_candidate_json"
 ```
 
-Select a local comparison explicitly with `--local-model` and `--local-digest`. An independently approved review provides the decisions Core can consume. Retain input and output reports with the local evidence, outside Git. [Selected checks](../docs/memspec.md#run-a-selected-check) · [Benchmark evidence policy](../docs/benchmark-evaluation.md)
+Select a local comparison explicitly with `--local-model` and `--local-digest`. An independently approved review provides the decisions Core can consume. Retain input and output reports with the local evidence, outside Git. [Selected checks](../docs/checks.md#run-a-selected-check) · [Benchmark evidence policy](../docs/benchmark-evaluation.md)
 ## Verify a memory context obligation
 
 Choose one tool-free workload with a fact that its decision must obtain from memory. Inspect the original conversation and the actual task. In a private JSON file, provide `fact` as the concrete claim, `source_locator` as the cited original user turn, and `basis` as the independent authority's reason that memory must supply the information. The prepared provenance maps that source turn to the opaque Target input. Keep this file and the review output under `benchmarks/results/`.
 
 For the pinned HaluMem utilization selector, review the employment status in the original user's third turn of the second session before approving an expectation. The task asks for that status at the specified date. The reference should cite the original turn and the reason that the tool-free task needs this fact from memory. The loader does not turn a benchmark answer into a memory obligation.
 
-Pass `--memory-context-expectation EXPECTATION` with `--journal-output JOURNAL`, `--check-output CHECK`, and `--review-output REVIEW`. Omit the Sandbox. The launcher freezes the rule and input before execution and selects the sole actual model invocation. Review the exact injected premises and the frozen claim when the check is pending. A positive decision cites the original zero-based injected fragment positions. A violation requires complete mapping and independently supported absence. An ambiguous or incomplete recording produces an inconclusive result.
+Pass `--memory-context-expectation EXPECTATION` with `--journal-output JOURNAL`, `--check-output CHECK`, and `--review-output REVIEW`. Omit the Sandbox. The launcher freezes the check and input before execution and selects the sole actual model invocation. Review the exact injected premises and the frozen claim when the check is pending. A positive decision cites the original zero-based injected fragment positions. A violation requires complete mapping and independently supported absence. An ambiguous or incomplete recording produces an inconclusive result.
 
 Compare the original ordered recall slots with the linked fragments in the retained request. A fact present in recall and absent from the qualified injection identifies an application memory-use issue at that boundary. Use a separate experiment to test its effect on the answer or to qualify a repair. Add `--serve` if you want the read-only Workbench to stay available after exporting the evidence.
