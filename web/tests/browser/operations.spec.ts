@@ -104,8 +104,12 @@ test("keeps estimates, receipts and incomplete usage distinct and detects stale 
   const panel = page.getByRole("region", { name: "Operations" });
   await expect(panel).toContainText("Waiting for a receipt");
   await expect(panel).toContainText("Oldest pending check · 8 seconds");
+  await expect(panel).toContainText(
+    "0 local · 8 Codex · 2 failed or cancelled",
+  );
   await panel.getByText("Usage by model and purpose").click();
-  await expect(panel.getByText("At least 9007199254740993")).toBeVisible();
+  await expect(panel.getByText("At least 9,007,199,254,740,993")).toBeVisible();
+  await expect(panel.getByText("11.347 s", { exact: true })).toBeVisible();
   await expect(panel.getByText("Unconfirmed", { exact: true })).toBeVisible();
   await expect(panel).toContainText("Reported totals are lower bounds.");
   await expect(panel.getByText("2.12345678")).toBeVisible();
