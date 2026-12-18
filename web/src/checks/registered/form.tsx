@@ -354,5 +354,10 @@ function PreviewRead({
   });
   if (preview.isPending) return <Loading>Reading check evidence…</Loading>;
   if (preview.isError) return <ReadError error={preview.error} />;
-  return <EvidencePreview preview={preview.data} />;
+  return (
+    <EvidencePreview
+      preview={preview.data}
+      sourceCheck={approval.preset === "source_fidelity"}
+    />
+  );
 }

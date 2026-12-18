@@ -156,6 +156,11 @@ test("authors a registered check with independent investigation settings", async
   await expect(preview).toContainText("1 independent review request");
   const fields = preview.getByRole("listitem");
   await expect(fields).toHaveCount(7);
+  await expect(preview.getByRole("link")).toHaveCount(2);
+  await expect(
+    preview.getByRole("link", { name: "Open extraction" }),
+  ).toBeVisible();
+  await expect(preview).toContainText("Only the inputs to this write");
   await expect(fields.nth(0)).toContainText("The user booked a train ticket.");
   await expect(fields.nth(3)).toContainText("Recently Extracted Memories");
   await expect(fields.nth(4)).toContainText("Existing Memories");

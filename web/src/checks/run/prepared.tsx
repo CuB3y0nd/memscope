@@ -212,7 +212,10 @@ function CheckActions({
   const requiresReference = preparation.check.requires_reference;
   return (
     <>
-      <EvidencePreview preview={preparation.preview} />
+      <EvidencePreview
+        preview={preparation.preview}
+        sourceCheck={preparation.check.subject_kind === "mutation"}
+      />
       {preparation.gaps
         .filter((gap) => !preparation.preview.gaps.includes(gap))
         .map((gap) => (
