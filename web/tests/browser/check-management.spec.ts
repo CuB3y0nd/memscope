@@ -1,0 +1,268 @@
+import { expect, test } from "@playwright/test";
+import {
+  checkReference,
+  registeredDefinition,
+} from "../../src/journal/evidence/check";
+import {
+  completionDefinition,
+  credentials,
+  execution,
+  inspector,
+  url,
+  signIn,
+} from "./workbench";
+
+test("manages a completion check through approval, revision and revocation", async ({
+  page,
+}) => {
+  test.skip(!process.env["MEMSCOPE_TEST_CHECKS"]);
+  const { baseUrl } = credentials();
+  await page.goto(`${baseUrl}/checks`);
+  await signIn(page);
+  await page.getByRole("button", { name: "New check" }).click();
+  const editor = page.getByRole("dialog");
+  await editor.getByRole("radio", { name: /Task completion/ }).check();
+  const question = editor.getByLabel("Check question");
+  await expect(question).toHaveValue(completionDefinition.statement);
+  await expect(question).not.toBeEditable();
+  await expect(editor.getByText("Analyst investigation")).toHaveCount(0);
+  const name = "Completion in a browser";
+  await editor.getByLabel("Check name").fill(name);
+  const trigger = editor.getByLabel("Queue a check");
+  await expect(trigger).toHaveValue("selected");
+  const denied = await page.request.post(`${baseUrl}/v1/checks/approvals`, {
+    headers: { Origin: baseUrl },
+    data: {
+      name,
+      preset: "task_completion",
+      question: { kind: "preset" },
+      source_id: execution,
+      mode: "selected",
+      request_id: crypto.randomUUID(),
+      replaces: null,
+      investigation: completionDefinition.investigation,
+    },
+  });
+  expect(denied.status()).toBe(403);
+  const approval = () =>
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/v1/checks/approvals") &&
+        response.request().method() === "POST",
+    );
+  const created = approval();
+  await editor.getByRole("button", { name: "Approve check" }).click();
+  const original = checkReference.parse(await (await created).json());
+  const detail = page.getByRole("article", { name });
+  await expect(detail.getByRole("region", { name: "Triggers" })).toContainText(
+    "When I select a recording",
+  );
+  await detail.getByRole("button", { name: "Edit check" }).click();
+  await trigger.selectOption("continuous");
+  await page.setViewportSize({ width: 390, height: 800 });
+  expect(
+    await editor.evaluate((element) => element.scrollWidth),
+  ).toBeLessThanOrEqual(391);
+  const changed = approval();
+  await editor.getByRole("button", { name: "Approve revision" }).click();
+  const next = checkReference.parse(await (await changed).json());
+  expect(next.revision).toBe("2");
+  await expect(detail.getByRole("region", { name: "Triggers" })).toContainText(
+    "On matching task results after approval",
+  );
+  const historical = await page.request.get(
+    `${baseUrl}/v1/checks/approvals/${original.id}/${original.revision}`,
+  );
+  expect(historical.ok()).toBe(true);
+  expect(registeredDefinition.parse(await historical.json()).statement).toBe(
+    completionDefinition.statement,
+  );
+  await detail.getByRole("button", { name: "Edit check" }).click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await editor.getByRole("button", { name: "Disable check" }).click();
+  await expect(page.getByRole("link", { name })).toHaveCount(0);
+});
+
+test("opens Checks after signing in to the Workbench", async ({ page }) => {
+  test.skip(!process.env["MEMSCOPE_TEST_CHECKS"]);
+  const { baseUrl } = credentials();
+  await page.goto(`${baseUrl}/checks`);
+  await expect(page.getByLabel("Workbench access token")).toBeVisible();
+  await expect(page.getByRole("button", { name: "New check" })).toHaveCount(0);
+  const denied = await page.request.get(`${baseUrl}/v1/checks/sources`);
+  expect(denied.status()).toBe(401);
+  await signIn(page);
+  await page.getByRole("button", { name: "New check" }).click();
+  const editor = page.getByRole("dialog");
+  await editor.getByRole("radio", { name: /Task behavior/ }).check();
+  await expect(editor.getByLabel("Queue a check")).toBeDisabled();
+  await expect(editor.getByLabel("Check question")).toBeEditable();
+  await expect(
+    editor.getByRole("group", { name: "Independent reference" }),
+  ).toBeVisible();
+  await expect(
+    editor.getByLabel("Allow my independent statement as a reference"),
+  ).not.toBeChecked();
+  await editor.getByRole("radio", { name: /Effective state/ }).check();
+  await expect(editor.getByLabel("Check question")).toHaveValue(
+    /Preserve current facts/,
+  );
+});
+
+test("authors a registered check with independent investigation settings", async ({
+  page,
+}) => {
+  test.skip(!process.env["MEMSCOPE_TEST_CHECKS"]);
+  const { baseUrl } = credentials();
+  await page.goto(`${baseUrl}/checks`);
+  await signIn(page);
+  await page.getByRole("button", { name: "New check" }).click();
+  const editor = page.getByRole("dialog");
+  await editor.getByRole("radio", { name: /Memory integrity/ }).check();
+  const question =
+    "Does the memory keep the original speaker and any uncertainty?";
+  const inquiry =
+    "What would distinguish a mistaken speaker from a missing qualification?";
+  const title = "Speaker and uncertainty";
+  await editor.getByLabel("Check name").fill(title);
+  const condition = editor.getByRole("textbox", {
+    name: "Check question",
+    exact: true,
+  });
+  const investigation = editor.getByLabel("Investigation question (optional)");
+  await condition.fill(question);
+  await investigation.fill(inquiry);
+  const queue = editor.getByLabel("Queue a check");
+  const prepare = editor.getByLabel("Prepare an investigation");
+  await expect(queue.locator("option")).toHaveText([
+    "When I select a recording",
+    "On matching writes after approval",
+  ]);
+  await expect(prepare.locator("option")).toHaveText([
+    "When I request it from a finding",
+    "After an independent check confirms an issue",
+  ]);
+  await queue.selectOption("continuous");
+  await prepare.selectOption("on_confirmed_violation");
+  await editor.getByText("Preview on recorded evidence").click();
+  await editor
+    .getByRole("radio", { name: /The user booked a train ticket/ })
+    .check();
+  const previewButton = editor.getByRole("button", { name: "Preview check" });
+  await previewButton.click();
+  const preview = editor.getByRole("region", {
+    name: "Check evidence preview",
+  });
+  await expect(preview).toContainText("1 independent review request");
+  const fields = preview.getByRole("listitem");
+  await expect(fields).toHaveCount(7);
+  await expect(fields.nth(0)).toContainText("The user booked a train ticket.");
+  await expect(fields.nth(3)).toContainText("Recently Extracted Memories");
+  await expect(fields.nth(4)).toContainText("Existing Memories");
+  for (const index of [3, 4])
+    await expect(
+      fields.nth(index).getByText("[]", { exact: true }),
+    ).toBeVisible();
+  await expect(fields.nth(5)).toContainText("I have not booked anything.");
+  await expect(fields.nth(6)).toContainText("2026-05-10");
+  const reviewed = await preview.innerText();
+  await editor
+    .getByRole("checkbox", { name: /Reviewed source message/ })
+    .uncheck();
+  await editor.getByRole("checkbox", { name: /Verified model use/ }).check();
+  await expect(preview).toHaveCount(0);
+  await previewButton.click();
+  await expect(preview).toHaveText(reviewed, { useInnerText: true });
+  await editor.getByRole("button", { name: "Approve check" }).click();
+
+  const detail = page.getByRole("article", { name: title });
+  const savedTriggers = detail.getByRole("region", { name: "Triggers" });
+  await expect(editor).toHaveCount(0);
+  await expect(detail.getByText(question, { exact: true })).toBeVisible();
+  await expect(savedTriggers).toContainText(
+    "On matching writes after approval",
+  );
+  const analyst = detail.getByRole("region", { name: "Analyst investigation" });
+  await expect(analyst).toContainText("Stored memory, Verified model use");
+  await expect(analyst).toContainText(inquiry);
+  await expect(savedTriggers).toContainText(
+    "After an independent check confirms an issue",
+  );
+  await page.reload();
+  await detail.getByRole("button", { name: "Edit check" }).click();
+  await expect(condition).toHaveValue(question);
+  await expect(investigation).toHaveValue(inquiry);
+  await expect(queue).toHaveValue("continuous");
+  await expect(
+    editor.getByRole("checkbox", { name: /Reviewed source message/ }),
+  ).not.toBeChecked();
+  await expect(
+    editor.getByRole("checkbox", { name: /Verified model use/ }),
+  ).toBeChecked();
+  await expect(prepare).toHaveValue("on_confirmed_violation");
+  await queue.selectOption("selected");
+  await editor.getByRole("button", { name: "Approve revision" }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(savedTriggers).toContainText("When I select a recording");
+  await expect(savedTriggers).toContainText(
+    "After an independent check confirms an issue",
+  );
+  await detail.getByRole("button", { name: "Edit check" }).click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await editor.getByRole("button", { name: "Disable check" }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(page.getByRole("link", { name: title })).toHaveCount(0);
+});
+
+test("authors a registered check directly from the stored write and returns to pending review", async ({
+  page,
+}) => {
+  test.skip(!process.env["MEMSCOPE_TEST_CHECKS"]);
+  const name = "Booking certainty";
+  const memory = "The user booked a train ticket.";
+  await page.goto(url());
+  await signIn(page);
+  const row = page.getByRole("row").filter({ hasText: memory });
+  await row.getByRole("link", { name: "Memory write" }).click();
+  await inspector(page)
+    .getByRole("button", { name: "Create a check for this recording" })
+    .click();
+  const editor = page.getByRole("dialog", { name: "New check" });
+  await expect(
+    editor.getByRole("radio", { name: /Memory integrity/ }),
+  ).toBeChecked();
+  await expect(editor.getByRole("radio")).toHaveCount(1);
+  await editor.getByLabel("Check name").fill(name);
+  await editor.getByRole("button", { name: "Approve check" }).click();
+  const run = page.getByRole("dialog", { name: "Check this memory write" });
+  await expect(run.getByRole("heading", { name })).toBeVisible();
+  await expect(
+    run.getByRole("region", { name: "Check evidence preview" }),
+  ).toContainText(memory);
+  await run.getByRole("button", { name: "Run check", exact: true }).click();
+  await expect(
+    run.getByText("Registered. Awaiting independent review."),
+  ).toBeVisible();
+  await run.getByRole("button", { name: "Close Run check" }).click();
+  await page.getByRole("link", { name: "Checks", exact: true }).click();
+  await page.reload();
+  await page.getByText(/^Outstanding checks ·/).click();
+  const work = page
+    .getByRole("list", { name: "Outstanding checks" })
+    .getByRole("listitem")
+    .filter({ hasText: name });
+  await work.getByRole("button", { name: "Review evidence" }).click();
+  const pending = page.getByRole("dialog", { name: "Review check" });
+  await expect(pending).toContainText(
+    "Registered. Awaiting independent review.",
+  );
+  await expect(pending).toContainText(memory);
+  await pending.getByRole("button", { name: "Close Run check" }).click();
+  await page
+    .getByRole("article", { name })
+    .getByRole("button", { name: "Edit check" })
+    .click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Disable check" }).click();
+  await expect(work).toHaveCount(0);
+});

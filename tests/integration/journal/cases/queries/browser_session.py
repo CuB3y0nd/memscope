@@ -4,7 +4,14 @@ import json
 from http.client import HTTPConnection, HTTPResponse
 from urllib.parse import urlsplit
 
-from transport.http import BASE_URL, FIXTURE, INGEST_TOKEN, READ_TOKEN
+from fixtures.selected_checks import approval_settings
+from transport.http import (
+    BASE_URL,
+    FIXTURE,
+    INGEST_TOKEN,
+    READ_TOKEN,
+    SOURCE_ID,
+)
 
 
 def browser_request(
@@ -55,7 +62,7 @@ def main() -> None:
     """Exercise operator login, isolated capture credentials, and revocation."""
     session = "/v1/session"
     settings = "/v1/settings"
-    management = "/v1/specifications/management"
+    management = "/v1/checks/sources"
     login: dict[str, object] = {"token": READ_TOKEN}
     browser_request("GET", session, 401)
     browser_request("GET", settings, 401)
@@ -90,10 +97,18 @@ def main() -> None:
     refreshed, _ = browser_request("GET", session, 200, cookie=cookie)
     assert json.loads(refreshed) == credentials
     browser_request("GET", management, 200, cookie=cookie)
-    document = {"version": 1, "source": ""}
+    document: dict[str, object] = {
+        "approval": approval_settings("source_fidelity", SOURCE_ID),
+        "subject": {
+            "source_id": SOURCE_ID,
+            "event_id": json.loads(FIXTURE.read_text(encoding="utf-8"))[
+                "events"
+            ][0]["event_id"],
+        },
+    }
     browser_request(
         "POST",
-        "/v1/specifications/check",
+        "/v1/checks/preview",
         403,
         cookie=cookie,
         origin="https://other.example",
@@ -102,7 +117,7 @@ def main() -> None:
     )
     browser_request(
         "POST",
-        "/v1/specifications/check",
+        "/v1/checks/preview",
         200,
         cookie=cookie,
         origin=BASE_URL,
@@ -117,8 +132,8 @@ def main() -> None:
     assert state == {
         "observations": "available",
         "findings": "available",
-        "rules": "unavailable",
-        "experiments": "unavailable",
+        "checks": "available",
+        "experiments": "available",
         "analyst": "unavailable",
         "apply": "unavailable",
     }

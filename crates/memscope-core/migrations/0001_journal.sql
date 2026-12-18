@@ -1,4 +1,6 @@
 CREATE TABLE journal_cursor (
+    -- Registered source names may legitimately recur on separate deployments.
+    identity uuid NOT NULL DEFAULT gen_random_uuid(),
     singleton boolean PRIMARY KEY CHECK (singleton),
     position bigint NOT NULL CHECK (position >= 0)
 );
@@ -72,10 +74,6 @@ CREATE UNIQUE INDEX journal_run_invocations
 CREATE INDEX journal_run_contexts
     ON journal_events (source_id, run_id, position DESC)
     WHERE observation #>> '{payload,kind}' = 'context_use';
-
-CREATE INDEX journal_events_by_run
-    ON journal_events (run_id, position)
-    WHERE run_id IS NOT NULL;
 
 CREATE INDEX journal_recall_searches_by_run
     ON journal_events (source_id, run_id, (observation ->> 'session_id'), position DESC)
@@ -200,29 +198,141 @@ CREATE TABLE retained_version_links (
 );
 CREATE INDEX retained_version_links_by_consumer ON retained_version_links (consumer_position);
 
--- Resolve original recall positions without filling unknowns from current state.
-CREATE FUNCTION resolve_recall_slots(recall_source text, recall_position bigint, hits jsonb, first_slot bigint, knowledge_boundary bigint)
-RETURNS TABLE (ordinality bigint, native_id text, body text, version_id text)
-LANGUAGE sql STABLE
-AS $$
-    SELECT hit.ordinality, hit.value ->> 'native_id', hit.value ->> 'text', version.version_id
-      FROM jsonb_array_elements(hits) WITH ORDINALITY AS hit(value, ordinality)
-      LEFT JOIN journal_events capture
-        ON capture.source_id = recall_source
-       AND capture.event_id = hit.value ->> 'mutation_event_id'
-       AND capture.observation #>> '{payload,kind}' = 'mutation'
-      LEFT JOIN memory_version_content version
-        ON version.source_id = capture.source_id
-       AND version.position = capture.position
-       AND version.native_id = hit.value ->> 'native_id'
-       AND (version.body = hit.value ->> 'text' OR EXISTS (
-            SELECT 1 FROM retained_version_links link
-             WHERE link.capture_position = version.position
-               AND link.consumer_position = recall_position
-               AND link.slot = first_slot + hit.ordinality - 1
-       ))
-       AND (knowledge_boundary IS NULL OR version.position <= knowledge_boundary)
+-- Project the small lookup key of each qualified hit. Rebuild from the
+-- immutable return slots, including duplicates. Keep bodies under their
+-- original field owners. Neither arrival order nor this index proves a link.
+CREATE FUNCTION reported_recall_revisions(event jsonb)
+RETURNS TABLE (slot integer, native_id text, native_position numeric)
+LANGUAGE sql IMMUTABLE STRICT AS $$
+    SELECT (hit.ordinality - 1)::integer, hit.value ->> 'native_id',
+           (hit.value #>> '{native_revision,position}')::numeric
+    FROM jsonb_array_elements(event #> '{payload,hits}') WITH ORDINALITY hit
+    WHERE hit.value #>> '{native_revision,position}' IS NOT NULL
 $$;
+
+CREATE TABLE recall_revisions (
+    retrieval_position bigint NOT NULL REFERENCES journal_events (position) ON DELETE CASCADE,
+    slot integer NOT NULL CHECK (slot >= 0),
+    source_id text NOT NULL,
+    native_id text NOT NULL,
+    native_position numeric(20, 0) NOT NULL,
+    PRIMARY KEY (retrieval_position, slot)
+);
+
+CREATE INDEX recall_revisions_by_commit
+    ON recall_revisions (source_id, native_id, native_position, retrieval_position);
+
+CREATE FUNCTION index_recall_revisions() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO recall_revisions
+    SELECT NEW.position, slot, NEW.source_id, native_id, native_position
+    FROM reported_recall_revisions(NEW.observation);
+    RETURN NULL;
+END
+$$;
+
+CREATE TRIGGER index_reported_revisions
+AFTER INSERT ON journal_events FOR EACH ROW
+WHEN (NEW.observation #>> '{payload,kind}' = 'retrieval'
+      AND jsonb_path_exists(NEW.observation #> '{payload,hits}',
+                            '$[*].native_revision.position'))
+EXECUTE FUNCTION index_recall_revisions();
+
+-- Index distinct native revisions per request only for qualified sources.
+-- The execution hook can arrive first. A missing revision is a candidate
+-- for later verification, never a wildcard granting a version match.
+-- The point lookup uses the original recall event and slot. Neither table
+-- copies bodies or needs a synchronous scan when late evidence arrives.
+CREATE FUNCTION reported_context_keys(event jsonb)
+RETURNS TABLE (source_id text, native_id text, native_position numeric)
+LANGUAGE sql STABLE STRICT AS $$
+    SELECT DISTINCT origin.value ->> 'source_id', origin.value ->> 'native_id', (
+        SELECT receipt.native_position
+        FROM journal_events recall
+        JOIN recall_revisions receipt ON receipt.retrieval_position = recall.position
+            AND receipt.slot = (origin.value ->> 'position')::integer
+        WHERE recall.source_id = origin.value ->> 'source_id' AND recall.event_id = origin.value ->> 'event_id'
+    )
+    FROM jsonb_path_query(event, '$.payload.memories[*].sources[*]') origin(value)
+    WHERE origin.value ->> 'source_id' = (
+        SELECT backend.source_id FROM journal_sources backend
+        WHERE backend.kind = 'backend' AND backend.backend_profile -> 'observations' ? 'recall_revision'
+    )
+$$;
+
+CREATE TABLE context_memory_keys (
+    source_id text NOT NULL,
+    native_id text NOT NULL,
+    native_position numeric(20, 0),
+    context_position bigint NOT NULL REFERENCES journal_events (position) ON DELETE CASCADE,
+    CONSTRAINT context_memory_lookup UNIQUE NULLS NOT DISTINCT (source_id, native_id, native_position, context_position)
+);
+
+CREATE FUNCTION index_context_memory_keys() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO context_memory_keys
+    SELECT source_id, native_id, native_position, NEW.position
+    FROM reported_context_keys(NEW.observation);
+    RETURN NULL;
+END
+$$;
+
+CREATE TRIGGER index_context_memory_references
+AFTER INSERT ON journal_events FOR EACH ROW
+WHEN (NEW.observation #>> '{payload,kind}' = 'context_use'
+      AND NEW.observation #> '{payload,memories}' <> '[]'::jsonb)
+EXECUTE FUNCTION index_context_memory_keys();
+
+-- The deployment certifies that native positions identify completed writes
+-- in this storage lifetime. Check the original slot and both receipts again
+-- even when using the reverse index. Callers bound both positions at read time.
+CREATE VIEW verified_recall_versions AS
+SELECT key.source_id, key.retrieval_position, key.slot, version.version_id,
+       capture.position AS write_position, capture.event_id AS write_event_id
+FROM recall_revisions key
+JOIN journal_sources backend ON backend.source_id = key.source_id AND backend.kind = 'backend'
+    AND backend.backend_profile -> 'observations' ? 'recall_revision'
+-- Bound verification to the indexed slot even for reverse reads by commit.
+CROSS JOIN LATERAL (
+    SELECT recall.observation #> '{payload,hits}' -> key.slot AS value
+      FROM journal_events recall
+     WHERE recall.source_id = key.source_id AND recall.position = key.retrieval_position
+       AND recall.observation #>> '{payload,kind}' = 'retrieval'
+     LIMIT 1
+) hit
+JOIN journal_events capture ON capture.source_id = key.source_id
+    AND capture.observation #>> '{payload,kind}' = 'mutation'
+    AND capture.observation #>> '{payload,change}' = 'write'
+    AND capture.observation #>> '{payload,native_id}' = key.native_id
+    AND capture.observation #> '{payload,native_write}' IS NOT NULL
+    AND (capture.observation #>> '{payload,native_write,position}')::numeric = key.native_position
+    AND capture.observation #>> '{payload,native_write,native_scope}' = backend.native_write_scope
+    AND capture.observation #>> '{payload,native_write,scope_lifecycle}' = backend.native_write_lifecycle
+JOIN memory_version_content version ON version.source_id = key.source_id
+    AND version.position = capture.position AND version.native_id = key.native_id
+WHERE hit.value ->> 'native_id' = key.native_id
+  AND hit.value #>> '{native_revision,native_scope}' = backend.native_write_scope
+  AND hit.value #>> '{native_revision,scope_lifecycle}' = backend.native_write_lifecycle
+  AND hit.value #>> '{native_revision,position}' = capture.observation #>> '{payload,native_write,position}'
+  AND (version.body = hit.value ->> 'text' OR EXISTS (
+      SELECT 1 FROM retained_version_links retained
+       WHERE retained.capture_position = capture.position
+         AND retained.consumer_position = key.retrieval_position
+         AND retained.slot = key.slot
+  ));
+
+-- Preserve every original occurrence. A missing or late proof cannot remove a hit.
+CREATE VIEW recall_slots AS
+SELECT recall.source_id, recall.event_id, recall.position AS retrieval_position,
+       recall.run_id, recall.session_id, (hit.ordinality - 1)::integer AS slot,
+       hit.value ->> 'native_id' AS native_id, hit.value ->> 'text' AS body,
+       resolved.version_id, resolved.write_position
+FROM journal_events recall
+CROSS JOIN LATERAL jsonb_array_elements(recall.observation #> '{payload,hits}')
+    WITH ORDINALITY AS hit(value, ordinality)
+LEFT JOIN verified_recall_versions resolved ON resolved.retrieval_position = recall.position
+    AND resolved.slot = hit.ordinality - 1
+WHERE recall.observation #>> '{payload,kind}' = 'retrieval';
 
 CREATE VIEW verified_version_transitions AS
 SELECT later.source_id, later.position, earlier.observed_version_id AS previous_version_id
@@ -266,15 +376,9 @@ BEGIN
      WHERE source_id = OLD.source_id AND event_id = OLD.event_id;
     IF capture.observation #>> '{payload,kind}' = 'mutation' THEN
         INSERT INTO retained_version_links (capture_position, consumer_position, slot)
-        SELECT capture.position, recall.position, hit.ordinality - 1
-          FROM journal_events recall
-         CROSS JOIN LATERAL resolve_recall_slots(recall.source_id, recall.position,
-             recall.observation #> '{payload,hits}', 0, NULL) hit
-         WHERE recall.source_id = capture.source_id
-           AND recall.observation #>> '{payload,kind}' = 'retrieval'
-           AND recall.observation #> '{payload,hits}' @> jsonb_build_array(
-               jsonb_build_object('mutation_event_id', capture.event_id))
-           AND hit.version_id = capture.observed_version_id
+        SELECT capture.position, hit.retrieval_position, hit.slot
+          FROM verified_recall_versions hit
+         WHERE hit.source_id = capture.source_id AND hit.write_position = capture.position
         UNION ALL
         SELECT capture.position, transition.position, 0
           FROM verified_version_transitions transition
@@ -288,3 +392,23 @@ $$;
 CREATE TRIGGER preserve_links_on_body_release
 BEFORE DELETE ON content_refs FOR EACH ROW
 WHEN (OLD.field = 'memory_body') EXECUTE FUNCTION retain_verified_links();
+
+-- Index retained text for literal Unicode caseless search in the Journal.
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+CREATE INDEX memory_body_by_search_text
+    ON content_objects USING gin ((casefold(memory_body COLLATE pg_catalog.pg_unicode_fast)) gin_trgm_ops)
+    WHERE memory_body IS NOT NULL;
+
+-- An authorized task read selects only reports explicitly naming its run and session.
+CREATE INDEX journal_capture_gaps_by_run
+    ON journal_capture_gaps (source_id, (report ->> 'run_id'), (report ->> 'session_id'), position DESC);
+
+-- For coverage status, skip acknowledgement-only reports even when their history is long.
+CREATE INDEX journal_definite_capture_gaps_by_run
+    ON journal_capture_gaps (source_id, (report ->> 'run_id'), (report ->> 'session_id'), position)
+    WHERE definite;
+
+-- Check whether a run had any observation at the requested Journal position.
+CREATE INDEX journal_run_observations_by_position
+    ON journal_events (run_id, position) WHERE run_id IS NOT NULL;

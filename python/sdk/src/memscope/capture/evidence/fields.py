@@ -61,3 +61,41 @@ def event_id(value: object) -> TypeGuard[str]:
         return str(uuid.UUID(value)) == value
     except ValueError:
         return False
+
+
+def _position(value: object) -> TypeGuard[str]:
+    """Accept exactly the decimal spelling of an unsigned 64-bit position."""
+    return (
+        type(value) is str
+        and 1 <= len(value) <= 20
+        and value.isascii()
+        and value.isdecimal()
+        and (value == "0" or value[0] != "0")
+        and int(value) < 1 << 64
+    )
+
+
+def native_revision(value: object, *, write: bool = False) -> bool:
+    """Validate a bounded receipt. Only a write may carry its prior state."""
+    if type(value) is not dict:
+        return False
+    position = value.get("position")
+    if (
+        not bounded_text(value.get("native_scope"), 128)
+        or not event_id(value.get("scope_lifecycle"))
+        or not _position(position)
+    ):
+        return False
+    if len(value) == 3:
+        return True
+    previous = value.get("previous")
+    if not write or len(value) != 4 or type(previous) is not dict:
+        return False
+    earlier = previous.get("position")
+    return (
+        len(previous) == 3
+        and event_id(previous.get("event_id"))
+        and _position(earlier)
+        and int(earlier) < int(position)
+        and bounded_text(previous.get("text"), MAX_MEMORY_TEXT_BYTES)
+    )

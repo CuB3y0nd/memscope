@@ -13,6 +13,7 @@ import {
 } from "../../journal/evidence/references";
 import { Loading, ReadError, Unknown } from "../../ui/status";
 import { RecordedText } from "./content";
+import { ReceiptTime } from "../receipt-time";
 import { EvidenceLink } from "../links";
 
 const unknownHead = {
@@ -156,7 +157,9 @@ function RecordedUses({ id }: { id: string }) {
           <ul className="reference-list">
             {uses.data.uses.map((use) => (
               <li key={`${use.source_id}/${use.context_event_id}`}>
-                <p className="text-muted">{use.received_at}</p>
+                <p className="text-muted">
+                  <ReceiptTime value={use.received_at} />
+                </p>
                 <div className="flex flex-wrap gap-3">
                   <EvidenceLink
                     reference={capturedRun(use.source_id, use.run_id)}

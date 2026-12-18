@@ -1,9 +1,9 @@
 //! Seal comparison summaries for one public Finding without granting arm access.
 
 use memscope_protocol::{
-    BehaviorGoal, CheckOutcome, CheckResult, ComparedObservation, DemoRepairApproval,
-    ExperimentArm, ExperimentCheck, ExperimentRef, ExperimentReport, FindingExperiments,
-    Observation, ObservationEvent, RecoveryEvidence, RuleInputDataRef, VerificationOutcome,
+    BehaviorGoal, CheckInputDataRef, CheckOutcome, CheckResult, ComparedObservation,
+    DemoRepairApproval, ExperimentArm, ExperimentCheck, ExperimentRef, ExperimentReport,
+    FindingExperiments, Observation, ObservationEvent, RecoveryEvidence, VerificationOutcome,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -15,7 +15,7 @@ use super::{
     ExperimentAdministration, ExperimentAdmission, ExperimentError, ExperimentPlan,
     ExperimentScope, evidence, journal_scope, mutation, recovery, same_scope, verification,
 };
-use crate::checks::{approved_reference, correlated_start, visible_rule};
+use crate::checks::{approved_reference, correlated_start};
 use crate::{Error, Journal};
 
 /// Bound the comparison history returned with one Finding revision.
@@ -61,7 +61,7 @@ impl ExperimentAdministration {
     /// The owner connection names the origin Journal. No observation or check
     /// is copied, and each arm requires its own independently approved inputs.
     /// # Errors
-    /// Rejects missing or superseded Findings, incompatible approved rules,
+    /// Rejects missing or superseded Findings, incompatible approved checks,
     /// held inputs and any origin Journal reused as an experiment arm.
     pub async fn admit_for_finding(
         &self,
@@ -86,19 +86,20 @@ impl ExperimentAdministration {
                 "the Finding has unresolved evidence",
             ));
         }
-        let scope = ExperimentScope::Finding {
+        let scope = |baseline_readback| ExperimentScope::Finding {
             journal_id,
             finding_id: id.to_owned(),
             revision: revision.to_owned(),
             check_id: result.check_id.clone(),
+            baseline_readback,
         };
         let slot = match subject_kind.as_str() {
             "state_observed" => &plan.control.state,
             "task_result" => &plan.control.behavior,
             "mutation" => {
-                mutation::origin(&mut tx, &result, &plan).await?;
+                let (_, readback) = mutation::origin(&mut tx, &result, &plan, None).await?;
                 tx.commit().await?;
-                return self.admit_in_scope(plan, scope).await;
+                return self.admit_in_scope(plan, scope(Some(readback))).await;
             }
             _ => {
                 return Err(ExperimentError::Invalid(
@@ -109,13 +110,13 @@ impl ExperimentAdministration {
         verify_origin_workload(&mut tx, &result, &subject_kind, &plan).await?;
         let input = result.input.as_ref().ok_or(ExperimentError::NotFound)?;
         let data_id = sqlx::query_scalar(
-            "SELECT data_id FROM rule_inputs
-             WHERE input_id = $1 AND revision::text = $2 AND rule_id = $3
+            "SELECT data_id FROM check_inputs
+             WHERE input_id = $1 AND revision::text = $2 AND approval_id = $3
                AND source_id = $4 AND event_id = $5",
         )
         .bind(&input.id)
         .bind(&input.revision)
-        .bind(&result.rule.id)
+        .bind(&result.check.id)
         .bind(&result.subject.source_id)
         .bind(&result.subject.event_id)
         .fetch_optional(&mut *tx)
@@ -123,8 +124,8 @@ impl ExperimentAdministration {
         .ok_or(ExperimentError::NotFound)?;
         let original_input = approved_reference(
             &mut tx,
-            &result.rule,
-            &RuleInputDataRef {
+            &result.check,
+            &CheckInputDataRef {
                 id: data_id,
                 revision: "1".into(),
             },
@@ -133,32 +134,32 @@ impl ExperimentAdministration {
         .await?;
         tx.commit().await?;
         let mut control = arm_read(&self.control).await?;
-        let same_rule: bool = sqlx::query_scalar(
+        let same_definition: bool = sqlx::query_scalar(
             "SELECT EXISTS (
-                 SELECT 1 FROM rule_bindings WHERE rule_id = $1 AND revision::text = $2
-                   AND rule_name = $3 AND definition_digest = $4
+                 SELECT 1 FROM check_bindings WHERE approval_id = $1 AND revision::text = $2
+                   AND check_name = $3 AND definition_digest = $4
              )",
         )
-        .bind(&slot.rule.id)
-        .bind(&slot.rule.revision)
-        .bind(&result.rule_name)
+        .bind(&slot.check.id)
+        .bind(&slot.check.revision)
+        .bind(&result.check_name)
         .bind(digest)
         .fetch_one(&mut *control)
         .await?;
-        if !same_rule {
+        if !same_definition {
             return Err(ExperimentError::Invalid(
-                "the comparison does not test the Finding's approved rule",
+                "the comparison does not test the Finding's approved check",
             ));
         }
         let comparison_input =
-            approved_reference(&mut control, &slot.rule, &slot.reference, false).await?;
+            approved_reference(&mut control, &slot.check, &slot.reference, false).await?;
         if original_input.texts != comparison_input.texts {
             return Err(ExperimentError::Invalid(
                 "the Finding and comparison require different independent facts",
             ));
         }
         control.commit().await?;
-        self.admit_in_scope(plan, scope).await
+        self.admit_in_scope(plan, scope(None)).await
     }
 
     /// Seal the actual independently bound results in the original Finding Journal.
@@ -183,6 +184,7 @@ impl ExperimentAdministration {
             finding_id,
             revision,
             check_id,
+            baseline_readback,
         } = &report.admission.scope
         else {
             return Err(ExperimentError::NotFound);
@@ -224,7 +226,7 @@ impl ExperimentAdministration {
         if origin_id != *journal_id || original.check_id != *check_id {
             return Err(ExperimentError::NotFound);
         }
-        let mut repair_native_id = None;
+        let mut candidate = None;
         if kind == "mutation" {
             let (Some(before), Some(after), VerificationOutcome::Passed) =
                 (&report.control, &report.treatment, report.outcome)
@@ -233,7 +235,12 @@ impl ExperimentAdministration {
                     "a write recovery requires decisive passing control, correction, and regression checks",
                 ));
             };
-            let write = mutation::origin(&mut tx, &original, &report.admission.plan).await?;
+            let readback = baseline_readback
+                .as_ref()
+                .ok_or(ExperimentError::NotFound)?;
+            let (write, _) =
+                mutation::origin(&mut tx, &original, &report.admission.plan, Some(readback))
+                    .await?;
             let replacement = mutation::verify_comparison(
                 (&mut control, &report.admission.control, before),
                 (&mut treatment, &report.admission.treatment, after),
@@ -259,7 +266,16 @@ impl ExperimentAdministration {
                     )
                     .await?,
                 );
-                repair_native_id = Some(write.native_id);
+                let contract = super::recheck::RecheckContract::seal(
+                    &mut treatment,
+                    origin_id,
+                    &report.admission,
+                    after,
+                    &write.native_id,
+                    &replacement,
+                )
+                .await?;
+                candidate = Some((write.native_id, contract));
             }
         } else {
             if recovery_task_text.is_some() {
@@ -291,18 +307,20 @@ impl ExperimentAdministration {
         if withdrawn || saved != published || finding_revision != version {
             return Err(ExperimentError::Conflict);
         }
-        if let Some(native_id) = repair_native_id {
+        if let Some((native_id, contract)) = candidate {
             let plan = &report.admission.plan;
             sqlx::query(
                 "INSERT INTO repair_candidates
-                    (comparison_revision, baseline_sha256, comparison_sha256, native_scope, native_id)
-                 VALUES ($1, $2, $3, $4, $5) ON CONFLICT (comparison_revision) DO NOTHING",
+                    (comparison_revision, baseline_sha256, comparison_sha256, native_scope, native_id, image_sha256, recheck_contract)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (comparison_revision) DO NOTHING",
             )
             .bind(saved_revision)
             .bind(&plan.baseline_sha256)
             .bind(&plan.comparison_sha256)
             .bind(&plan.control.native_scope)
             .bind(native_id)
+            .bind(&plan.image_sha256)
+            .bind(Json(&contract))
             .execute(&mut *tx)
             .await?;
         }
@@ -404,7 +422,7 @@ async fn arm_read(pool: &sqlx::PgPool) -> Result<Transaction<'_, Postgres>, Expe
     Ok(tx)
 }
 
-/// Resolve an explicitly authorized applicable public Finding with its rule.
+/// Resolve an explicitly authorized applicable public Finding with its check.
 pub(crate) async fn current_finding(
     tx: &mut PgConnection,
     id: &str,
@@ -412,11 +430,11 @@ pub(crate) async fn current_finding(
 ) -> Result<(Uuid, CheckResult, String, Vec<u8>), ExperimentError> {
     // Corrections and revocations take this same binding lock. Read the
     // current revision in a new statement after any competing edit commits.
-    let rule_id: String = sqlx::query_scalar(
-        "SELECT b.rule_id FROM finding_revisions f
+    let approval_id: String = sqlx::query_scalar(
+        "SELECT b.approval_id FROM finding_revisions f
          JOIN check_attempts a ON a.attempt_id = f.check_id
          JOIN check_registrations r USING (registration_id)
-         JOIN rule_bindings b USING (rule_id)
+         JOIN check_bindings b USING (approval_id)
          WHERE f.finding_id = $1 AND f.revision = $2 AND NOT b.private
          FOR SHARE OF b",
     )
@@ -429,14 +447,14 @@ pub(crate) async fn current_finding(
         sqlx::query_as::<_, (Uuid, Json<CheckResult>, String, Vec<u8>)>(
             "SELECT c.identity, f.result, b.subject_kind, b.definition_digest
              FROM public_finding_revisions f
-             JOIN rule_bindings b ON b.rule_id = f.result #>> '{rule,id}'
+             JOIN check_bindings b ON b.approval_id = f.result #>> '{check,id}'
              CROSS JOIN journal_cursor c
-             WHERE f.finding_id = $1 AND f.revision = $2 AND b.rule_id = $3
+             WHERE f.finding_id = $1 AND f.revision = $2 AND b.approval_id = $3
                AND f.current AND c.singleton",
         )
         .bind(id)
         .bind(revision)
-        .bind(rule_id)
+        .bind(approval_id)
         .fetch_optional(tx)
         .await?
         .ok_or(ExperimentError::NotFound)?;
@@ -451,7 +469,7 @@ fn decimal_revision(raw: &str) -> Option<i64> {
 }
 
 /// Bind the real origin task and its native scope at the Finding's knowledge cut.
-/// Rule text alone does not identify which task, history or state was observed.
+/// Check text alone does not identify which task, history or state was observed.
 async fn verify_origin_workload(
     tx: &mut PgConnection,
     result: &CheckResult,
@@ -537,7 +555,7 @@ async fn visible_arm(
     if !same_scope(scope, &journal_scope(tx).await?) {
         return Err(ExperimentError::NotFound);
     }
-    evidence::validate_rules(tx, plan, scope, false).await?;
+    evidence::validate_checks(tx, plan, scope, false).await?;
     let Some(retained) = retained else {
         return Ok(None);
     };
@@ -635,7 +653,7 @@ fn capture_gap(gap: CaptureEndGap) -> &'static str {
     }
 }
 
-/// Project the original public rule and confirmed subject without copying arm bodies.
+/// Project the original public check and confirmed subject without copying arm bodies.
 async fn visible_check(
     tx: &mut PgConnection,
     plan: &CheckPlan,
@@ -648,7 +666,7 @@ async fn visible_check(
     if current != *retained {
         return Err(ExperimentError::NotFound);
     }
-    let (rule_name, explanation) = visible_rule(tx, &plan.rule).await?;
+    let (check_name, explanation) = crate::checks::visible_check(tx, &plan.check).await?;
     let (_, value) = evidence::observation(tx, &current.subject, &current, scope).await?;
     let observation: Observation = serde_json::from_value(value)?;
     let observed = match observation.payload {
@@ -663,8 +681,8 @@ async fn visible_check(
     };
     Ok(ExperimentCheck {
         check_id: current.check_id,
-        rule: plan.rule.clone(),
-        rule_name,
+        check: plan.check.clone(),
+        check_name,
         explanation,
         observed,
         through: current.through,

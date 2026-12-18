@@ -130,7 +130,7 @@ function OriginalExtraction({
   }
   return (
     <EvidenceLink reference={capturedEvent(source, id, through)}>
-      Open original extraction
+      View conversation
     </EvidenceLink>
   );
 }

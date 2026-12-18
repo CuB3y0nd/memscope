@@ -62,14 +62,10 @@ impl RunEvidence {
                             'source_id', recall.retrieval_source_id,
                             'event_id', recall.retrieval_event_id,
                             'position', recall.recall_position,
-                            'version_id', known_write.version_id
+                            'version_id', CASE WHEN recall.write_position <= $3 THEN recall.version_id END
                         )
                     )) AS resolved
                     FROM verified_context_recalls recall
-                    LEFT JOIN memory_versions known_write
-                      ON known_write.source_id = recall.retrieval_source_id
-                     AND known_write.version_id = recall.version_id
-                     AND known_write.position <= $3
                     WHERE recall.source_id = e.source_id
                       AND recall.context_event_id = e.event_id
                       AND recall.retrieval_position <= $3

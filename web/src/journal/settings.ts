@@ -2,6 +2,14 @@ import { z } from "zod";
 
 const availability = z.enum(["available", "unavailable"]);
 
+const backendObservation = z.enum([
+  "extract",
+  "write",
+  "recall",
+  "recall_revision",
+  "delete",
+]);
+
 /** Registered input sources visible under the browser read session. */
 export const captureSources = z.object({
   backend_source_id: z.string(),
@@ -13,8 +21,8 @@ export const captureSources = z.object({
       adapter: z.string(),
       version: z.string(),
       observations: z
-        .array(z.enum(["extract", "write", "recall", "delete"]))
-        .max(4),
+        .array(backendObservation)
+        .max(backendObservation.options.length),
     })
     .nullable()
     .optional(),
@@ -37,7 +45,7 @@ export function captureRole(
 export const settings = z.object({
   observations: availability,
   findings: availability,
-  rules: availability,
+  checks: availability,
   experiments: availability,
   analyst: availability,
   apply: availability,

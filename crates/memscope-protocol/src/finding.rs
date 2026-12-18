@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{EventRef, JournalPosition, RuleRef};
+use crate::{CheckRef, EventRef, JournalPosition};
 
 /// Exact request to read a public Finding under the caller's current grant.
 #[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -20,17 +20,17 @@ pub struct FindingRef {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Finding {
-    /// Stable identity for the rule and actual subject.
+    /// Stable identity for the check and actual subject.
     pub id: String,
     /// Exact positive decimal revision of the recorded violation.
     pub revision: String,
     /// Independently evaluated check that supports the Finding.
     pub check_id: String,
     /// Exact approved binding.
-    pub rule: RuleRef,
+    pub check: CheckRef,
     /// Name of its approved declaration.
-    pub rule_name: String,
-    /// Kind of evidence evaluated by the approved rule.
+    pub check_name: String,
+    /// Kind of evidence evaluated by the approved check.
     pub subject_kind: String,
     /// At least one comparison is currently published for this exact revision.
     pub has_comparison: bool,
@@ -42,7 +42,7 @@ pub struct Finding {
     pub checked_at: String,
 }
 
-/// Bounded inbox of Findings whose rule and input still apply to their subjects.
+/// Bounded inbox of Findings whose check and input still apply to their subjects.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FindingInbox {
@@ -68,10 +68,54 @@ pub struct FindingInboxEntry {
 pub struct FindingDetail {
     /// The exact public Finding revision requested.
     pub finding: Finding,
-    /// The approved rule and input still apply to this observed subject.
+    /// The approved check and input still apply to this observed subject.
     pub current: bool,
     /// Explanation explicitly shared by the independent reviewer, when readable.
     pub explanation: Option<FindingExplanation>,
+}
+
+/// The checked source and stored memory at one immutable Finding revision.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FindingEvidence {
+    /// The qualified extraction linked to the checked write at its saved cut.
+    pub extraction: EventRef,
+    /// Text from the user turn that contains the approved source selection.
+    pub source: Option<FindingExcerpt>,
+    /// The stored memory with its approved selection, when available.
+    pub memory: Option<FindingExcerpt>,
+    /// Exact selection in a qualified recorded conversation, when available.
+    pub conversation: Option<ConversationHighlight>,
+}
+
+/// Locates a checked selection in the existing authorized conversation attachment.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConversationHighlight {
+    /// SHA-256 of the checked conversation's literal UTF-8 bytes.
+    pub sha256: String,
+    /// Length of those bytes, allowing a reader to reject a truncated capture.
+    pub byte_length: usize,
+    /// Position of the selection in UTF-16 code units for the Workbench.
+    pub start: usize,
+    /// Exactly the text at the selection's position.
+    pub text: String,
+}
+
+/// Literal recorded text surrounding a reviewer-approved highlight.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FindingExcerpt {
+    /// Verbatim text before the selection.
+    pub before: String,
+    /// The approved verbatim selection.
+    pub highlight: String,
+    /// Verbatim text after the selection.
+    pub after: String,
+    /// Earlier text from the same record is outside this excerpt.
+    pub earlier: bool,
+    /// Later text from the same record is outside this excerpt.
+    pub later: bool,
 }
 
 /// A verified submission of the reviewed memory version to a model.

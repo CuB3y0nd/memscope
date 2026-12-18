@@ -1,9 +1,8 @@
 """Verify the authority and completeness of one actual decision invocation."""
 
 import json
-from pathlib import Path
 
-from fixtures.selected_checks import spec, spec_json
+from fixtures.selected_checks import approval_settings, check, check_json
 from transport.http import (
     EXECUTION_SOURCE,
     EXECUTION_TOKEN,
@@ -18,15 +17,11 @@ from transport.http import (
 
 from cases.queries.checks import identity, run_body
 
-RULE = (
-    Path(__file__).resolve().parents[5]
-    / "benchmarks/rules/memory-context-sufficiency.mspec"
-)
 FACT = "The key is upstairs."
 
 
 def check_case(
-    rule: WireObject,
+    approval: WireObject,
     mode: str,
     expected: str,
     *,
@@ -35,10 +30,10 @@ def check_case(
     """Freeze the requirement before observing independent evidence for one task."""
     session, run, producer, epoch = (identity() for _ in range(4))
     task = {"request_id": identity(), "question": "Where is the key?"}
-    reference = spec_json(
+    reference = check_json(
         "import-reference",
         {
-            "rule": rule,
+            "check": approval,
             "scope": EXECUTION_SOURCE,
             "texts": list(facts),
             "source": {
@@ -130,10 +125,10 @@ def check_case(
         "source_id": EXECUTION_SOURCE,
         "event_id": invocation["event_id"],
     }
-    registered = spec_json(
+    registered = check_json(
         "run",
         run_body(
-            rule,
+            approval,
             subject,
             reference={"kind": "Reuse", "data": reference["data"]},
             confirm_applicability=True,
@@ -141,17 +136,17 @@ def check_case(
     )
     if expected == "inconclusive":
         assert registered["status"] == "evaluated"
-        checked = spec("read-check", "--check-id", registered["check_id"])
+        checked = check("read-check", "--check-id", registered["check_id"])
         assert checked["gaps"]
     else:
         if registered["status"] != "pending":
-            observed = spec("read-check", "--check-id", registered["check_id"])
+            observed = check("read-check", "--check-id", registered["check_id"])
             raise AssertionError((mode, observed["outcome"], observed["gaps"]))
-        pending = spec("pending", "--job-id", registered["job_id"])
+        pending = check("pending", "--job-id", registered["job_id"])
         assert pending["requests"] == [
             {"kind": "entails", "premises": [fragment], "claim": FACT}
         ]
-        checked = spec_json(
+        checked = check_json(
             "verify",
             {
                 "request_sha256": pending["request_sha256"],
@@ -172,22 +167,20 @@ def check_case(
 
 def main() -> None:
     """Exercise independent verification and deny unsupported absence claims."""
-    rule = spec(
+    approval = check_json(
         "approve",
-        str(RULE),
-        "--rule",
-        "memory_context_sufficiency",
-        "--source",
-        EXECUTION_SOURCE,
-        "--basis",
-        "The fixture's one model request must receive the key location from memory.",
-        "--private",
-        "--fact-supply",
-        "--allow-empty-reference",
+        approval_settings(
+            "context_coverage",
+            EXECUTION_SOURCE,
+            private=True,
+            basis="The fixture's one model request must receive the key location from memory.",
+            fact_supply_verified=True,
+            empty_reference_allowed=True,
+        ),
     )
-    check_case(rule, "present", "satisfied")
-    check_case(rule, "absent", "violated")
-    check_case(rule, "partial", "inconclusive", facts=())
+    check_case(approval, "present", "satisfied")
+    check_case(approval, "absent", "violated")
+    check_case(approval, "partial", "inconclusive", facts=())
     for mode in (
         "partial",
         "withheld",
@@ -195,7 +188,7 @@ def main() -> None:
         "sequence_gap",
         "invalid_origin",
     ):
-        check_case(rule, mode, "inconclusive")
+        check_case(approval, mode, "inconclusive")
     print(
         "Memory context checks verified positive, negative and incomplete evidence."
     )

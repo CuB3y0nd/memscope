@@ -1,4 +1,5 @@
 import {
+  MutationCache,
   QueryCache,
   QueryClient,
   QueryClientProvider,
@@ -61,15 +62,8 @@ export function WorkbenchSession({ children }: { children: ReactNode }) {
   const endSession = useCallback(
     (message?: string) => {
       const { pathname } = router.state.location;
-      if (pathname === "/workbench" || pathname === "/rules") {
+      if (pathname === "/workbench" || pathname === "/checks") {
         void router.navigate({ to: pathname, search: {}, replace: true });
-      } else if (pathname === "/rules/edit") {
-        void router.navigate({
-          to: "/rules",
-          search: {},
-          replace: true,
-          ignoreBlocker: true,
-        });
       }
       setAccess((current) =>
         current.state === "active" && current.session.id === activeId
@@ -196,20 +190,19 @@ function SessionScope({
   onEnd: (message?: string) => void;
   children: ReactNode;
 }) {
-  const [queryClient] = useState(
-    () =>
-      new QueryClient({
-        queryCache: new QueryCache({
-          onError: (error) => {
-            if (error instanceof JournalError && error.status === 401)
-              onEnd(error.message);
-          },
-        }),
-        defaultOptions: {
-          queries: { retry: false, gcTime: 0, refetchOnWindowFocus: "always" },
-        },
-      }),
-  );
+  const [queryClient] = useState(() => {
+    function onError(error: Error) {
+      if (error instanceof JournalError && error.status === 401)
+        onEnd(error.message);
+    }
+    return new QueryClient({
+      queryCache: new QueryCache({ onError }),
+      mutationCache: new MutationCache({ onError }),
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0, refetchOnWindowFocus: "always" },
+      },
+    });
+  });
   const [busy, setBusy] = useState(false);
   const [updatesDisconnected, setUpdatesDisconnected] = useState(false);
   const [error, setError] = useState<string>();
@@ -284,6 +277,12 @@ function SessionScope({
         <div className="app-session">
           <header className="product-header">
             <WorkbenchNavigation />
+            {updatesDisconnected && (
+              <p className="updates-status" role="status">
+                Live updates disconnected. Reads remain available when the
+                Journal responds.
+              </p>
+            )}
             <div className="session-actions">
               {error && (
                 <p role="alert" className="text-danger">
@@ -302,12 +301,6 @@ function SessionScope({
             </div>
           </header>
           <div className="app-content">{children}</div>
-          {updatesDisconnected && (
-            <p className="updates-status" role="status">
-              Live updates disconnected. Reads remain available when the Journal
-              responds.
-            </p>
-          )}
         </div>
       </QueryClientProvider>
     </SessionContext.Provider>

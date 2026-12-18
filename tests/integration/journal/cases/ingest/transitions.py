@@ -32,6 +32,8 @@ def fixture_write(index: int) -> WireObject:
 def check_denied() -> None:
     """An ordinary registered Backend Adapter cannot submit native position evidence."""
     request("events", 401, token=INGEST_TOKEN, events=[fixture_write(0)])
+    recall = json.loads(FIXTURE.read_text())["events"][1]
+    request("events", 401, token=INGEST_TOKEN, events=[recall])
 
 
 def check_transitions(registration_path: Path) -> None:
@@ -39,6 +41,11 @@ def check_transitions(registration_path: Path) -> None:
     registration = json.loads(registration_path.read_text(encoding="utf-8"))
     assert registration["native_scope"] == "version-collection"
     assert uuid.UUID(registration["scope_lifecycle"]).version == 4
+
+    # An approved write scope alone grants no authority over search revisions.
+    recall = json.loads(FIXTURE.read_text())["events"][1]
+    recall["payload"]["hits"][0]["native_revision"].update(registration)
+    request("events", 401, token=INGEST_TOKEN, events=[recall])
 
     def qualified_write(index: int) -> WireObject:
         event = fixture_write(index)

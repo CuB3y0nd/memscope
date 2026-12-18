@@ -147,7 +147,8 @@ def test_model_wraps_instance_once_and_captures_actual_requests(
         with sdk.task(input="question", session_id="actual-session") as scope:
             for prompt in ("first", "second"):
                 reply = client.chat.completions.create(
-                    model="test", messages=[{"role": "user", "content": prompt}]
+                    model=f"requested-{prompt}",
+                    messages=[{"role": "user", "content": prompt}],
                 )
                 assert (reply.choices[0].message.model_extra or {})[
                     "thinking"
@@ -175,6 +176,9 @@ def test_model_wraps_instance_once_and_captures_actual_requests(
     for payload, request in zip((first, second), requests[:2], strict=True):
         captured_request = cast("dict[str, str]", payload["request"])
         response = cast("dict[str, str]", payload["response"])
+        # The provider replies with "test" for two distinct requested models.
+        # Preserve what each client invocation requested without inferring routing.
+        assert payload["model"] == request["model"] != "test"
         assert json.loads(captured_request["text"]) == request
         assert json.loads(response["text"]) == {"content": "Observed response"}
         assert payload["memories"] == []
@@ -574,7 +578,7 @@ def test_recall_preserves_the_native_order_without_inferred_versions(
             {
                 "native_id": hit["id"],
                 "text": hit["memory"],
-                "mutation_event_id": None,
+                "native_revision": None,
             }
             for hit in returned["results"]
         ]

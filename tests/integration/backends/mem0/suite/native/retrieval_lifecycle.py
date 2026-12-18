@@ -196,7 +196,7 @@ def verify_retrieval_lifecycle(
         assert record(hit) == {
             "native_id": key,
             "text": ORIGINAL,
-            "mutation_event_id": None,
+            "native_revision": None,
         }
     return {
         "authenticated_entries": 4,

@@ -1,8 +1,8 @@
 //! Owner-facing plan and immutable evidence references for a paired experiment.
 
 use memscope_protocol::{
-    BehaviorGoal, CheckOutcome, EventRef, JournalPosition, RuleInputDataRef, RuleInputRef, RuleRef,
-    VerificationOutcome,
+    BehaviorGoal, CheckInputDataRef, CheckInputRef, CheckOutcome, CheckRef, EventRef,
+    JournalPosition, VerificationOutcome,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -58,14 +58,14 @@ pub struct RegressionPlan {
     pub behavior: CheckPlan,
 }
 
-/// Independently approved rule and its fixed ordered input identity.
+/// Independently approved check and its fixed ordered input identity.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CheckPlan {
-    /// Actual immutable rule approval in the selected Journal.
-    pub rule: RuleRef,
+    /// Actual immutable check approval in the selected Journal.
+    pub check: CheckRef,
     /// Exact independent data revision approved before dispatch in this Journal.
-    pub reference: RuleInputDataRef,
+    pub reference: CheckInputDataRef,
 }
 
 /// Scope and knowledge boundary fixed at admission.
@@ -110,6 +110,9 @@ pub enum ExperimentScope {
         revision: String,
         /// Original independently established public violation.
         check_id: String,
+        /// The owner readback proving the selected write was present at freeze.
+        /// It is admitted separately and cannot move the original check cutoff.
+        baseline_readback: Option<EventRef>,
     },
 }
 
@@ -165,7 +168,7 @@ pub struct CheckEvidence {
     /// Actual observed subject selected by that check.
     pub subject: EventRef,
     /// Exact applicability binding recorded by the check.
-    pub input: RuleInputRef,
+    pub input: CheckInputRef,
     /// Fixed Journal boundary of that check revision.
     pub through: JournalPosition,
     /// Retained independent decision.
@@ -200,7 +203,7 @@ pub struct RegressionEvidence {
 
 impl ArmVerification {
     /// Compare a retry with the immutable original input, including absent reports.
-    pub(super) fn matches_binding(&self, binding: &BindArm) -> Result<bool, serde_json::Error> {
+    pub(crate) fn matches_binding(&self, binding: &BindArm) -> Result<bool, serde_json::Error> {
         Ok(self.state.check_id == binding.state_check_id
             && self.behavior.check_id == binding.behavior_check_id
             && self.regression.as_ref().map(|task| &task.behavior.check_id)

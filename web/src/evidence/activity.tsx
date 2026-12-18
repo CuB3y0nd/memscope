@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { readJournal } from "../journal/client";
-import { eventPage } from "../journal/evidence/event";
+import { type Event, eventPage } from "../journal/evidence/event";
 import { capturedEvent } from "../journal/evidence/references";
 import { captureRole, type CaptureSources } from "../journal/settings";
 import { Loading, ReadError, Unknown } from "../ui/status";
 import { eventPreview, eventTitle } from "./event-title";
 import { ActivityTasks } from "./activity-tasks";
+import { ReceiptTime } from "./receipt-time";
 import { EvidenceLink } from "./links";
 
 /** A bounded window onto real observations, ordered by Journal receipt. */
@@ -44,38 +45,51 @@ export function Activity({
                 <thead>
                   <tr>
                     <th>Observation</th>
-                    <th>Source</th>
+                    <th>Captured by</th>
                     <th>Received at</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {page.data.events.map((event) => (
-                    <tr
-                      key={`${event.source_id}/${event.observation.event_id}`}
-                    >
-                      <td>
-                        <EvidenceLink
-                          reference={capturedEvent(
-                            event.source_id,
-                            event.observation.event_id,
+                  {page.data.events.map((event) => {
+                    const { payload, event_id: id } = event.observation;
+                    const isExtraction =
+                      payload.kind === "operation" &&
+                      payload.name === "extract";
+                    const preview =
+                      isExtraction && "text" in payload.inputs.new_messages
+                        ? payload.inputs.new_messages.text
+                        : eventPreview(payload);
+                    const label = previewLabel(payload);
+                    return (
+                      <tr key={`${event.source_id}/${id}`}>
+                        <td>
+                          <EvidenceLink
+                            reference={capturedEvent(event.source_id, id)}
+                          >
+                            {eventTitle(payload)}
+                          </EvidenceLink>
+                          {preview && (
+                            <div className="detail-stack mt-1">
+                              {label && (
+                                <p className="text-xs font-medium text-muted">
+                                  {label}
+                                </p>
+                              )}
+                              <p className="line-clamp-2 max-w-[48ch] wrap-anywhere text-muted">
+                                {preview}
+                              </p>
+                            </div>
                           )}
-                        >
-                          {eventTitle(event.observation.payload)}
-                        </EvidenceLink>
-                        <p className="line-clamp-2 max-w-[48ch] wrap-anywhere text-muted">
-                          {eventPreview(event.observation.payload)}
-                        </p>
-                      </td>
-                      <td className="text-muted" title={event.source_id}>
-                        {captureRole(event.source_id, registration)}
-                      </td>
-                      <td>
-                        <time dateTime={event.received_at}>
-                          {new Date(event.received_at).toLocaleString()}
-                        </time>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="text-muted" title={event.source_id}>
+                          {captureRole(event.source_id, registration)}
+                        </td>
+                        <td>
+                          <ReceiptTime value={event.received_at} />
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -108,4 +122,24 @@ export function Activity({
       )}
     </section>
   );
+}
+
+/** Name the displayed text independently of the component that captured it. */
+function previewLabel(
+  payload: Event["observation"]["payload"],
+): string | undefined {
+  switch (payload.kind) {
+    case "operation":
+      return payload.name === "extract" ? "Conversation input" : undefined;
+    case "mutation":
+      return "Stored memory";
+    case "task_started":
+      return "Task input";
+    case "task_result":
+      return "Task output";
+    case "retrieval":
+      return "Search query";
+    default:
+      return undefined;
+  }
 }

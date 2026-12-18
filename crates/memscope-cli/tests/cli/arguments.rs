@@ -9,7 +9,14 @@ fn advertises_the_public_commands_and_binary_version() {
     assert!(output.stderr.is_empty());
     let help = String::from_utf8(output.stdout).expect("help text");
     assert!(help.contains("Usage: memscope"));
-    for command in ["serve", "spec", "snapshot", "native-write-scope"] {
+    for command in [
+        "serve",
+        "check",
+        "experiment",
+        "repair",
+        "snapshot",
+        "native-write-scope",
+    ] {
         assert!(help.contains(command));
     }
 
@@ -60,7 +67,7 @@ fn reports_missing_and_unknown_flags_on_standard_error() {
     assert!(missing.stdout.is_empty());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("--artifact-dir"));
 
-    let unknown = invoke(&["spec", "fmt", "--unknown"]);
+    let unknown = invoke(&["check", "approve", "--unknown"]);
     assert_eq!(unknown.status.code(), Some(2));
     assert!(unknown.stdout.is_empty());
     assert!(String::from_utf8_lossy(&unknown.stderr).contains("--unknown"));

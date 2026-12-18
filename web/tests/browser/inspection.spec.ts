@@ -7,8 +7,10 @@ import runObservations from "../../../tests/contracts/run-observations.json" wit
 import authenticatedObservations from "../../../tests/contracts/task-authentication-observations.json" with { type: "json" };
 import snapshotObservations from "../../../tests/contracts/snapshot-observations.json" with { type: "json" };
 import taskStartObservations from "../../../tests/contracts/task-start-observations.json" with { type: "json" };
+import { journalEvent } from "../../src/journal/evidence/event";
 import { journalPosition } from "../../src/journal/evidence/schema";
 import {
+  credentials,
   eventFixture,
   execution,
   inspector,
@@ -89,67 +91,138 @@ test("clears the Inspector between views and preserves direct evidence links", a
   expect(memoryReads).toHaveLength(0);
 });
 
-test("shows the exact business time and links to the recorded task input", async ({
-  page,
-}) => {
-  await page.goto(
-    url("run", "73cd9a25-9454-495f-a5c7-e500bb5f6807", execution),
-  );
-  await signIn(page);
-  const detail = inspector(page);
-  const instant = "2024-03-11T03:30:00.123456789Z";
-  await expect(
-    detail.locator("time").filter({ hasText: instant }),
-  ).toHaveAttribute("datetime", instant);
-  await expect(
-    detail.getByText("Business reference date 2024-03-10"),
-  ).toBeVisible();
-  await expect(
-    detail.getByText(`Business reference time ${instant} (America/New_York)`),
-  ).toBeVisible();
-  await detail.getByRole("link", { name: "Open task start event" }).click();
-  await expect(
-    detail.getByRole("heading", { name: "Task started" }),
-  ).toBeVisible();
-  await expect(
-    detail.locator("pre > code").filter({ hasText: instant }),
-  ).toBeHidden();
-  await detail.getByText("View recorded input", { exact: true }).click();
-  await expect(
-    detail.locator("pre > code").filter({ hasText: instant }),
-  ).toBeVisible();
+test.describe("Journal receipt and task time", () => {
+  test.use({ timezoneId: "Asia/Shanghai", locale: "en-US" });
+  test("shows the exact business time and links to the recorded task input", async ({
+    page,
+  }) => {
+    await page.goto(
+      url("run", "73cd9a25-9454-495f-a5c7-e500bb5f6807", execution),
+    );
+    await signIn(page);
+    const detail = inspector(page);
+    const instant = "2024-03-11T03:30:00.123456789Z";
+    await expect(
+      detail.locator("time").filter({ hasText: instant }),
+    ).toHaveAttribute("datetime", instant);
+    await expect(
+      detail.getByText("Business reference date 2024-03-10"),
+    ).toBeVisible();
+    await expect(
+      detail.getByText(`Business reference time ${instant} (America/New_York)`),
+    ).toBeVisible();
+    await page.route("**/v1/events/" + execution + "/*", async (route) => {
+      const response = await route.fetch();
+      const start = journalEvent.parse(await response.json());
+      await route.fulfill({
+        response,
+        json: { ...start, received_at: "2024-03-11 18:30:00" },
+      });
+    });
+    await detail.getByRole("link", { name: "Open task start event" }).click();
+    await expect(
+      detail.locator('time[datetime="2024-03-11T18:30:00Z"]'),
+    ).toHaveText("3/12/2024, 2:30:00 AM");
+    await expect(
+      detail.getByRole("heading", { name: "Task started" }),
+    ).toBeVisible();
+    await expect(
+      detail.locator("pre > code").filter({ hasText: instant }),
+    ).toBeHidden();
+    await detail.getByText("View recorded input", { exact: true }).click();
+    await expect(
+      detail.locator("pre > code").filter({ hasText: instant }),
+    ).toBeVisible();
+  });
 });
 
 test("follows extraction through a confirmed write and back to the operation", async ({
   page,
+  request,
 }) => {
   const operation = eventFixture.parse(extractionObservations.events[0]);
   const write = eventFixture.parse(extractionObservations.events[1]);
   const unlinked = eventFixture.parse(extractionObservations.events[2]);
-  const ruleRef = { id: "4ff8a493-ae9a-4bad-a43f-d334f8af6509", revision: "1" };
+  const { baseUrl, token } = credentials();
+  const observations = await Promise.all(
+    [write, operation].map(async ({ event_id }) => {
+      const response = await request.get(
+        `${baseUrl}/v1/events/${source}/${event_id}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+      expect(response.ok()).toBe(true);
+      return journalEvent.parse(await response.json());
+    }),
+  );
+  const [latest] = observations;
+  if (!latest) throw new Error("The Journal is missing the recorded write");
+  // Use the real receipts and their actual bodies in a small activity window.
+  await page.route("**/v1/events?include_runs=true&limit=12", (route) =>
+    route.fulfill({
+      json: {
+        events: observations,
+        through: latest.position,
+        next_cursor: null,
+      },
+    }),
+  );
+  const checkRef = {
+    id: "4ff8a493-ae9a-4bad-a43f-d334f8af6509",
+    revision: "1",
+  };
   await page.route("**/v1/checks/approvals", (route) =>
     route.fulfill({
       json: [
         {
-          rule: ruleRef,
+          check: checkRef,
           name: "source_integrity",
           source_id: source,
           subject_kind: "mutation",
-          parameter: null,
+          requires_reference: false,
           mode: "selected",
         },
       ],
     }),
   );
-  await page.goto(url("event", operation.event_id, source));
+  await page.goto(url());
   await signIn(page);
+  const activity = page.getByRole("region", { name: "Recorded activity" });
+  await expect(
+    activity.getByRole("columnheader", { name: "Captured by" }),
+  ).toBeVisible();
+  const writeRow = activity.getByRole("row").filter({
+    has: page.getByRole("link", { name: "Memory write" }),
+  });
+  await expect(
+    writeRow.getByText("Stored memory", { exact: true }),
+  ).toBeVisible();
+  await expect(writeRow).toContainText("The notebook is in the east locker.");
+  const inputRow = activity.getByRole("row").filter({
+    has: page.getByRole("link", { name: "Memory extraction" }),
+  });
+  await expect(
+    inputRow.getByText("Conversation input", { exact: true }),
+  ).toBeVisible();
+  await expect(inputRow).toContainText("I need to find my notebook.");
+  await expect(
+    activity.getByRole("cell", { name: "Backend Adapter" }),
+  ).toHaveCount(2);
+  await inputRow.getByRole("link", { name: "Memory extraction" }).click();
   const detail = inspector(page);
   await expect(
-    detail.getByRole("heading", { name: "New messages" }),
+    detail.getByRole("heading", {
+      name: "Memories written by this extraction",
+    }),
   ).toBeVisible();
-  await expect(
-    detail.getByRole("heading", { name: "Confirmed writes" }),
-  ).toBeVisible();
+  const transcript = detail.getByRole("region", { name: "Conversation input" });
+  await expect(transcript).toHaveCount(0);
+  await detail
+    .getByText("View extraction conversation", { exact: true })
+    .click();
+  await expect(transcript.locator("pre")).toHaveCount(0);
+  await expect(transcript.getByRole("listitem")).toHaveCount(3);
   const existing = detail.getByText("User kept a notebook in the west locker.");
   const response = detail.getByText("Notebook moved east.", { exact: true });
   await expect(existing).toBeHidden();
@@ -171,17 +244,24 @@ test("follows extraction through a confirmed write and back to the operation", a
   );
   await detail.getByRole("button", { name: "Check this memory write" }).click();
   expect((await preparation).postDataJSON()).toEqual({
-    rule: ruleRef,
+    check: checkRef,
     subject: { source_id: source, event_id: write.event_id },
   });
   await page.getByRole("button", { name: "Close Run check" }).click();
-  await detail.getByRole("link", { name: "Open extraction" }).click();
+  await expect(transcript).toHaveCount(0);
   await expect(
-    detail.getByRole("heading", { name: "Confirmed writes" }),
+    detail.getByRole("heading", {
+      name: "Memories written by this extraction",
+    }),
+  ).toHaveCount(0);
+  await detail
+    .getByRole("link", { name: "Open source extraction", exact: true })
+    .click();
+  await expect(
+    detail.getByRole("heading", {
+      name: "Memories written by this extraction",
+    }),
   ).toBeVisible();
-  await expect(
-    detail.getByRole("link", { name: "Open observed version", exact: true }),
-  ).toHaveCount(1);
 
   await page.goto(url("event", unlinked.event_id, source));
   await expect(
@@ -191,7 +271,7 @@ test("follows extraction through a confirmed write and back to the operation", a
     detail.getByRole("link", { name: "Open observed version", exact: true }),
   ).toBeVisible();
   await expect(
-    detail.getByRole("link", { name: "Open extraction" }),
+    detail.getByRole("link", { name: "Open source extraction", exact: true }),
   ).toHaveCount(0);
 });
 
@@ -330,6 +410,9 @@ test("keeps a run fixed across reload and opens other evidence at the latest pos
   const detail = inspector(page);
   const recover = detail.getByRole("link", { name: "Open current task" });
   const saved = detail.getByText("Viewing this run at a saved point.");
+  await expect(
+    detail.getByRole("link", { name: "Open submitted version" }),
+  ).toBeVisible();
   const response = await page.request.get(
     new URL(`/v1/runs/${execution}/${run.run_id}`, live).toString(),
   );
@@ -526,4 +609,48 @@ test("keeps the event and version navigable with an unavailable body", async ({
     ).toBeVisible();
     await expect(detail.getByText("Content is unavailable.")).toBeVisible();
   }
+});
+
+test("withholds incomplete extraction inputs before approving a check", async ({
+  page,
+}) => {
+  const write = eventFixture.parse(extractionObservations.events[1]);
+  const unlinked = eventFixture.parse(extractionObservations.events[2]);
+  const registrations: string[] = [];
+  page.on("request", (request) => {
+    const endpoint = new URL(request.url()).pathname;
+    if (
+      request.method() === "POST" &&
+      (endpoint === "/v1/checks" || endpoint === "/v1/checks/approvals")
+    )
+      registrations.push(endpoint);
+  });
+  await page.goto(url("event", write.event_id, source));
+  await signIn(page);
+  const create = inspector(page).getByRole("button", {
+    name: "Create a check for this recording",
+  });
+  await create.click();
+  const editor = page.getByRole("dialog");
+  const preview = editor.getByRole("region", {
+    name: "Check evidence preview",
+  });
+  const read = editor.getByRole("button", { name: "Preview check" });
+  await read.click();
+  await expect(preview).toContainText("No review request");
+  await expect(preview).toContainText(/complete direct inputs/i);
+  await expect(preview).not.toContainText("I need to find my notebook.");
+  const before = await preview.innerText();
+  await editor
+    .getByRole("checkbox", { name: /Reviewed source message/ })
+    .uncheck();
+  await read.click();
+  await expect(preview).toHaveText(before, { useInnerText: true });
+  await page.goto(url("event", unlinked.event_id, source));
+  await create.click();
+  await read.click();
+  await expect(preview).toContainText("No review request");
+  await expect(preview).toContainText(/complete direct inputs/i);
+  await expect(preview).not.toContainText("I need to find my notebook.");
+  expect(registrations).toEqual([]);
 });

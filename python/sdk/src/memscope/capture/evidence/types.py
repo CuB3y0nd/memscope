@@ -1,6 +1,6 @@
 """Typed text, operation, recall, and write evidence from existing boundaries."""
 
-from typing import Literal, NotRequired, Required, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 
 class TextFragment(TypedDict):
@@ -78,18 +78,30 @@ def valid_capture(value: CapturedText) -> bool:
             return False
 
 
+class NativeRevision(TypedDict):
+    """One position inside an explicitly qualified storage incarnation.
+
+    Positions are decimal strings so that JSON transports preserve all 64 bits.
+    Only the Journal may resolve a returned revision to a particular write.
+    """
+
+    native_scope: str
+    scope_lifecycle: str
+    position: str
+
+
 class RecallHit(TypedDict):
     """One materialized item from the original native response.
 
     Attributes:
         native_id: Record identity in the reporting backend.
         text: Text returned at this recall position.
-        mutation_event_id: Source-local write event when its origin was observed.
+        native_revision: Original search revision in a qualified scope, if known.
     """
 
     native_id: str
     text: str
-    mutation_event_id: str | None
+    native_revision: NativeRevision | None
 
 
 class RecallSlot(TypedDict):
@@ -122,7 +134,7 @@ class PreviousWrite(TypedDict):
     text: str
 
 
-class NativeWrite(TypedDict, total=False):
+class NativeWrite(NativeRevision):
     """Commit evidence for a source with a registered isolated write scope.
 
     Supply the scope, lifecycle, and completed position together. Include
@@ -130,7 +142,4 @@ class NativeWrite(TypedDict, total=False):
     exact captured predecessor.
     """
 
-    native_scope: Required[str]
-    scope_lifecycle: Required[str]
-    position: Required[str]
-    previous: PreviousWrite
+    previous: NotRequired[PreviousWrite]

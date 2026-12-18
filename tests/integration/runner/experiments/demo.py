@@ -1,0 +1,440 @@
+"""Reopen one owner-only Mem0 demo under native exclusion for a verified edit."""
+
+import argparse
+import json
+import os
+import shutil
+import sys
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import UUID, uuid4
+
+from backends.mem0.suite.snapshots.paired import PairedSnapshot
+from backends.mem0.suite.snapshots.replacement import (
+    PartialReplacement,
+    points_digest,
+    read_points,
+    replace_content,
+)
+from benchmark_agent.memory.store import Memory, connect_store
+from benchmark_agent.model.inventory import verify_models
+from cases.queries.comparison import Comparison
+from memscope import MemScope
+from memscope_runner.repair import (
+    ApprovedReplacement,
+    RepairOwner,
+    stopped_demo,
+)
+from memscope_runner.storage import cold_manifest
+from qdrant_client import QdrantClient
+
+from benchmarks.evaluators.journal import save_private
+from benchmarks.inputs.json_fields import record, text
+from benchmarks.repair.usage import record_usage
+from runner.experiments.checkpoint_evidence import confirmed_replacement
+from runner.experiments.cold_copy import (
+    _BUDGET,
+    _COLLECTION,
+    _require_port,
+    _vector_store,
+    _write_native_auth,
+)
+from runner.experiments.experiment import AppliedDemo, Arm, Enrollment
+from runner.experiments.experiment_plan import (
+    checkpoint,
+    frozen_comparison,
+    write_recovery_inputs,
+)
+from runner.restored.acceptance import AttemptJournal
+from runner.worker import IMAGE_ID, _docker
+
+
+@contextmanager
+def _stores(
+    state: Path,
+    port: int,
+    snapshot: Path | None = None,
+) -> Iterator[Memory]:
+    """Require a fresh owner credential for every isolated native startup."""
+    with TemporaryDirectory(prefix="demo-access-") as private:
+        config, secret = _write_native_auth(Path(private))
+        with (
+            _vector_store(state, snapshot=snapshot, auth_config=config) as (
+                _,
+                exposed,
+            ),
+            closing(
+                QdrantClient(
+                    host="127.0.0.1",
+                    port=_require_port(exposed),
+                    https=False,
+                    api_key=secret,
+                    trust_env=False,
+                )
+            ) as client,
+            closing(
+                connect_store(
+                    state / "native" / "history.sqlite",
+                    f"http://127.0.0.1:{port}/v1",
+                    _require_port(exposed),
+                    _COLLECTION,
+                    qdrant=client,
+                )
+            ) as store,
+        ):
+            yield store
+
+
+def _precondition(
+    plan: dict[str, object], target_id: UUID, image: str
+) -> tuple[ApprovedReplacement, Comparison]:
+    """Resolve the exact owner-frozen comparison, including the physical cut."""
+    frozen, comparison = frozen_comparison(Path(text(plan["comparison_file"])))
+    inventory = record(frozen["inventory"])
+    artifact = checkpoint(plan, "control")
+    if (
+        comparison.baseline != artifact
+        or inventory["workload_sha256"] != plan["workload_sha256"]
+    ):
+        raise ValueError("The approved workload and baseline differ")
+    replacement = comparison.replacement
+    return ApprovedReplacement(
+        target_id,
+        artifact.sha256,
+        comparison.digest,
+        image,
+        _COLLECTION,
+        replacement.native_id,
+        replacement.previous,
+        replacement.content,
+        text(inventory["points_sha256"]),
+    ), comparison
+
+
+def _history(artifact: PairedSnapshot) -> str:
+    manifest = artifact.verified_manifest()
+    if (
+        manifest.get("entity_index") is not None
+        or manifest["workload"].embedding_source != "llama.cpp"
+    ):
+        raise ValueError(
+            "Demo repair requires the qualified dense-only model profile"
+        )
+    return manifest["workload"].scope
+
+
+def prepare_demo(
+    directory: Path,
+    plan: dict[str, object],
+    image: str,
+    label: str,
+    port: int,
+) -> dict[str, object]:
+    """Provision and stop a new independent demo from the sealed control.
+
+    The owner registers the returned target and separately authorizes any
+    edit. This operation invokes neither approval nor a memory update.
+    """
+    target_id = uuid4()
+    change, comparison = _precondition(plan, target_id, image)
+    artifact = comparison.baseline
+    scope = _history(artifact)
+    directory.mkdir(mode=0o700)
+    with stopped_demo(directory) as instance:
+        state = directory / "state"
+        history = state / "native" / "history.sqlite"
+        history.parent.mkdir(parents=True, mode=0o700)
+        shutil.copyfile(artifact.directory / "history.sqlite", history)
+        if (
+            sha256(history.read_bytes()).hexdigest()
+            != artifact.verified_manifest()["files"]["sqlite"]["sha256"]
+        ):
+            raise ValueError(
+                "The demo history differs from the sealed native baseline"
+            )
+        with _stores(
+            state, port, artifact.directory / "collection.snapshot"
+        ) as store:
+            before = read_points(store, scope, with_vectors=True)
+            if points_digest(before) != change.previous_points_sha256:
+                raise ValueError(
+                    "The restored demo differs from the approved native inventory"
+                )
+        artifact.verified_manifest()
+        target: dict[str, object] = {
+            "target_id": str(target_id),
+            "label": label,
+            "native_scope": _COLLECTION,
+            "baseline_sha256": artifact.sha256,
+        }
+        save_private(directory / "registration.json", target)
+        save_private(
+            directory / "stopped.json",
+            {
+                "instance": instance,
+                "target_id": str(target_id),
+                "image_sha256": image,
+                "comparison_sha256": change.comparison_sha256,
+                "native_sha256": sha256(
+                    cold_manifest(state, byte_limit=_BUDGET)
+                ).hexdigest(),
+            },
+        )
+        return target
+
+
+def _load(path: Path) -> dict[str, object]:
+    return record(json.loads(path.read_bytes()))
+
+
+def apply_demo(
+    directory: Path,
+    plan: dict[str, object],
+    image: str,
+    publication: dict[str, object],
+    port: int,
+    owner: RepairOwner,
+    journal: AttemptJournal,
+) -> None:
+    """Consume one independently authorized permit and retain every outcome.
+
+    A stopped/private deployment, matching physical state and a current
+    approval are required before any update. An ambiguous write can never
+    trigger an automatic retry. This method grants no approval itself.
+    """
+    with stopped_demo(directory) as instance:
+        stopped = _load(directory / "stopped.json")
+        target = UUID(text(stopped["target_id"]))
+        change, comparison = _precondition(plan, target, image)
+        state = directory / "state"
+        scope = _history(comparison.baseline)
+        if (
+            stopped["instance"] != instance
+            or stopped["image_sha256"] != image
+            or stopped["comparison_sha256"] != change.comparison_sha256
+            or sha256(cold_manifest(state, byte_limit=_BUDGET)).hexdigest()
+            != stopped["native_sha256"]
+            or (directory / "receipt.json").exists()
+        ):
+            raise ValueError(
+                "The stopped demo no longer matches its registration"
+            )
+        reference = record(publication["reference"])
+        grant = owner.call(
+            "claim",
+            text(reference["id"]),
+            text(reference["revision"]),
+            str(target),
+        )
+        receipt: dict[str, object] = {
+            "application_id": text(grant["application_id"]),
+            "commit": "rejected",
+            "before_points_sha256": None,
+            "after_points_sha256": None,
+            "mutation_event": None,
+        }
+        try:
+            with _stores(state, port) as store:
+                capture = MemScope(
+                    url=journal.origin, token=journal.capture["sdk"]["token"]
+                )
+                try:
+                    backend = journal.capture["backend"]["id"]
+                    if (
+                        not capture.wait_until_ready(3)
+                        or capture.instrument(store) is not store
+                        or capture.source_of(store) != backend
+                    ):
+                        raise ValueError(
+                            "The demo has no qualified mutation capture"
+                        )
+                    before = read_points(store, scope, with_vectors=True)
+                    digest = points_digest(before)
+                    receipt["before_points_sha256"] = digest
+
+                    def authorize_update() -> None:
+                        change.require_match(grant, digest)
+                        receipt["commit"] = "unknown"
+
+                    try:
+                        after = replace_content(
+                            store,
+                            scope,
+                            before,
+                            comparison.replacement,
+                            before_update=authorize_update,
+                        )
+                    except PartialReplacement as partial:
+                        receipt["commit"] = "partial"
+                        receipt["after_points_sha256"] = partial.points_sha256
+                        raise
+                    receipt["after_points_sha256"] = points_digest(after)
+                finally:
+                    completed = capture.finish()
+            receipt["mutation_event"] = confirmed_replacement(
+                journal, completed, comparison, directory / "mutation.json"
+            )
+            with (directory / "committed-manifest.json").open("xb") as manifest:
+                manifest.write(cold_manifest(state, byte_limit=_BUDGET))
+            comparison.baseline.verified_manifest()
+            receipt["commit"] = "committed"
+        finally:
+            original = sys.exception()
+            try:
+                save_private(directory / "receipt.json", receipt)
+                recorded = owner.call("record", data=receipt)
+                save_private(directory / "application.json", recorded)
+                if recorded["state"] != receipt["commit"]:
+                    raise ValueError(
+                        "The owner returned a different commitment"
+                    )
+            except Exception as error:
+                if original is None:
+                    raise
+                original.add_note(
+                    f"Recording the native outcome also failed: {error}"
+                )
+
+
+def recheck_demo(
+    directory: Path,
+    plan: dict[str, object],
+    digest: str,
+    image: str,
+    port: int,
+    owner: RepairOwner,
+    journal: AttemptJournal,
+) -> dict[str, object]:
+    """Run fresh checks on the actual applied demo, without a second update."""
+    with stopped_demo(directory) as instance:
+        if _load(directory / "stopped.json")["instance"] != instance:
+            raise ValueError("The applied demo deployment has changed")
+        receipt = _load(directory / "receipt.json")
+        if receipt["commit"] != "committed":
+            raise ValueError("A fresh check requires a verified native commit")
+        demo = AppliedDemo(
+            directory / "state",
+            directory / "committed-manifest.json",
+            text(receipt["after_points_sha256"]),
+        )
+        _, state = write_recovery_inputs(plan)
+        source = record(record(plan["origin_finding"])["reference_source"])
+        arm = Arm(
+            "treatment",
+            journal,
+            "MEMSCOPE_RECHECK_DATABASE_URL",
+            directory / "fresh",
+        )
+        enrolled = Enrollment.prepare(
+            owner.binary, arm, plan, state, source, demo
+        )
+        application = {"application_id": receipt["application_id"]}
+        prepared = owner.call(
+            "prepare-recheck", data={**application, "arm": enrolled.plan}
+        )
+        save_private(directory / "recheck-plan.json", prepared)
+        with TemporaryDirectory(prefix="demo-recheck-") as scratch:
+            _, review = enrolled.execute(
+                owner.binary,
+                plan,
+                image,
+                Path(scratch),
+                port,
+                digest,
+                {
+                    "records": plan["records"],
+                    "comparison": {
+                        "task_entry_points_sha256": demo.points_sha256
+                    },
+                },
+                demo,
+            )
+        print(
+            "Review the fresh state, affected task and normal task in that order.",
+            flush=True,
+        )
+        binding = review.binding(owner.binary, sys.stdin.buffer)
+        save_private(directory / "recheck-binding.json", binding)
+        result = owner.call("recheck", data={**application, "binding": binding})
+        save_private(directory / "recheck.json", result)
+        record_usage(
+            owner.binary,
+            owner.origin,
+            directory / "fresh" / "execution.json",
+            {"kind": "recheck", **application},
+        )
+        return result
+
+
+def main() -> None:
+    """Prepare, apply or recheck one verified Mem0 demo from the owner shell."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("prepare", "apply", "recheck"))
+    parser.add_argument("plan", type=Path)
+    parser.add_argument("comparison", type=Path)
+    parser.add_argument("demo", type=Path)
+    parser.add_argument("--label")
+    parser.add_argument("--port", type=int, default=8080)
+    args = parser.parse_args()
+    if not args.demo.is_absolute() or not 0 < args.port <= 65535:
+        parser.error("Use an absolute demo directory and valid loopback port")
+    content = args.plan.read_bytes()
+    digest = sha256(content).hexdigest()
+    plan = record(json.loads(content))
+    publication = _load(args.comparison / "publication.json")
+    report = _load(args.comparison / "verification.json")
+    verification = record(report["verification"])
+    admitted = record(record(verification["admission"])["plan"])
+    if (
+        report["plan_sha256"] != digest
+        or verification["outcome"] != "passed"
+        or publication["outcome"] != "passed"
+        or not publication.get("recovery")
+        or record(publication["reference"])["id"] != admitted["id"]
+    ):
+        parser.error(
+            "Use the exact plan and verified published native recovery"
+        )
+    image = text(admitted["image_sha256"])
+    if (
+        not IMAGE_ID.fullmatch(image)
+        or _docker(["image", "inspect", "--format", "{{.Id}}", image])
+        .stdout.decode()
+        .strip()
+        != image
+    ):
+        parser.error("The verified application image is unavailable")
+    if args.action == "prepare":
+        if not args.label:
+            parser.error("Supply a dedicated demo name using --label")
+        target = prepare_demo(args.demo, plan, image, args.label, args.port)
+        print(json.dumps(target))
+        return
+    from transport.http import BASE_URL, CAPTURE, READ_TOKEN
+
+    verify_models(f"http://127.0.0.1:{args.port}/v1")
+    owner = RepairOwner(
+        Path(os.environ["MEMSCOPE_CLI"]),
+        os.environ["DATABASE_URL"],
+        os.environ["MEMSCOPE_RECHECK_DATABASE_URL"],
+    )
+    journal = AttemptJournal(BASE_URL, READ_TOKEN, CAPTURE)
+    if args.action == "apply":
+        apply_demo(
+            args.demo, plan, image, publication, args.port, owner, journal
+        )
+        print("Native commit recorded. Fresh verification is still required.")
+    else:
+        result = recheck_demo(
+            args.demo, plan, digest, image, args.port, owner, journal
+        )
+        print(json.dumps(result))
+        if result["state"] != "verified":
+            raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

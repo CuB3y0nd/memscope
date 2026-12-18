@@ -6,7 +6,6 @@ mod checks;
 mod ingest;
 mod reads;
 mod session;
-mod specifications;
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -41,7 +40,6 @@ pub(super) fn router(
         .merge(ingest::router(journal.clone(), access.updates.clone()))
         .merge(reads::router(journal.clone(), access.clone()))
         .merge(checks::router(journal.clone(), access.clone()))
-        .merge(specifications::router(journal.clone(), access.clone()))
         .merge(session::router(journal, access))
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(DefaultBodyLimit::max(64 * 1024));

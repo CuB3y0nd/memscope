@@ -117,12 +117,12 @@ class ObservationTests(unittest.TestCase):
         late: RecallHit = {
             "native_id": "last",
             "text": "Returned first",
-            "mutation_event_id": None,
+            "native_revision": None,
         }
         early: RecallHit = {
             "native_id": "first",
             "text": "Returned second",
-            "mutation_event_id": None,
+            "native_revision": None,
         }
         collector = Collector(send)
         try:
@@ -167,7 +167,11 @@ class ObservationTests(unittest.TestCase):
         hit: RecallHit = {
             "native_id": "known",
             "text": "Returned memory",
-            "mutation_event_id": "827871d8-0b24-4186-91a5-ade3266fa172",
+            "native_revision": {
+                "native_scope": "controlled",
+                "scope_lifecycle": "827871d8-0b24-4186-91a5-ade3266fa172",
+                "position": "18446744073709551615",
+            },
         }
         collector = Collector(send)
         try:
@@ -200,7 +204,16 @@ class ObservationTests(unittest.TestCase):
             self.assertIsNone(
                 collector.record_recall(
                     "query",
-                    [{**hit, "mutation_event_id": "unverified-id"}],
+                    [
+                        {
+                            **hit,
+                            "native_revision": {
+                                "native_scope": "controlled",
+                                "scope_lifecycle": "827871d8-0b24-4186-91a5-ade3266fa172",
+                                "position": "01",
+                            },
+                        }
+                    ],
                     operation_id=str(uuid4()),
                 )
             )

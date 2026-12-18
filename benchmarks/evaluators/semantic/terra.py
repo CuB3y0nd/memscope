@@ -47,7 +47,7 @@ class TerraReview:
             "text": {
                 "format": {
                     "type": "json_schema",
-                    "name": "memspec_satisfaction",
+                    "name": "check_decision",
                     "schema": SCHEMA,
                     "strict": True,
                 }

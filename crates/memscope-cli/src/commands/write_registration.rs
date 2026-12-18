@@ -4,7 +4,7 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
 
-use memscope_core::NativeWriteScope;
+use memscope_protocol::NativeRevisionScope;
 
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
@@ -20,7 +20,13 @@ pub(super) fn prepare(
     native_scope: String,
     output: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let registration = NativeWriteScope::prepare(native_scope)?;
+    let registration = NativeRevisionScope {
+        native_scope,
+        scope_lifecycle: uuid::Uuid::new_v4().to_string(),
+    };
+    if !registration.valid() {
+        return Err(memscope_core::Error::InvalidSource.into());
+    }
     let mut bytes = serde_json::to_vec_pretty(&registration)?;
     bytes.push(b'\n');
     let mut options = OpenOptions::new();

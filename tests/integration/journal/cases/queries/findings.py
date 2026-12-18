@@ -1,15 +1,12 @@
 """Exercise the bounded Finding inbox and cross-process invalidation."""
 
 from http.client import HTTPConnection
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 from fixtures.selected_checks import (
-    TERMINATION_RULE,
-    spec,
-    spec_command,
-    spec_json,
+    approval_settings,
+    check_command,
+    check_json,
 )
 from transport.http import (
     BASE_URL,
@@ -26,22 +23,18 @@ from cases.queries.checks import identity, run_body
 
 
 def main() -> None:
-    """Read retained violations across truncation, then revoke the active rule."""
+    """Read retained violations across truncation, then revoke the active approval."""
     before = request("findings", token=READ_TOKEN)
     assert not before["truncated"]
-    with TemporaryDirectory() as directory:
-        source = Path(directory, "completion.mspec")
-        source.write_text(TERMINATION_RULE, encoding="utf-8")
-        rule = spec(
-            "approve",
-            str(source),
-            "--rule",
-            "completes",
-            "--source",
+    approval = check_json(
+        "approve",
+        approval_settings(
+            "task_completion",
             EXECUTION_SOURCE,
-            "--basis",
-            "The Finding control requires task completion.",
-        )
+            basis="The Finding control requires task completion.",
+            name="Completes",
+        ),
+    )
     events = [
         {
             "event_id": identity(),
@@ -64,10 +57,10 @@ def main() -> None:
         with connection.getresponse() as stream:
             assert stream.status == 200
             ids = [
-                spec_json(
+                check_json(
                     "run",
                     run_body(
-                        rule,
+                        approval,
                         {
                             "source_id": EXECUTION_SOURCE,
                             "event_id": event["event_id"],
@@ -90,6 +83,9 @@ def main() -> None:
     use_path = f"{path}/memory-use"
     assert request(use_path, token=READ_TOKEN) is None
     request(use_path, 401, token=EXECUTION_TOKEN)
+    evidence_path = f"{path}/evidence"
+    assert request(evidence_path, token=READ_TOKEN) is None
+    request(evidence_path, 401, token=EXECUTION_TOKEN)
     lookup = finding_request(newest["id"], newest["revision"])
     result = rpc("tools/call", lookup)["result"]
     assert result["isError"] is False
@@ -100,6 +96,11 @@ def main() -> None:
         rpc("tools/call", lookup, token=token, status=401)
 
     older = inbox["findings"][1]
+    request(
+        f"findings/{newest['id']}/{older['revision']}/evidence",
+        404,
+        token=READ_TOKEN,
+    )
     request(
         f"findings/{newest['id']}/{older['revision']}/memory-use",
         404,
@@ -113,8 +114,12 @@ def main() -> None:
     rejected = rpc("tools/call", invalid)
     assert "error" in rejected or rejected["result"]["isError"] is True
 
-    revoked = spec_command(
-        "revoke", "--rule-id", rule["id"], "--revision", rule["revision"]
+    revoked = check_command(
+        "revoke",
+        "--approval-id",
+        approval["id"],
+        "--revision",
+        approval["revision"],
     )
     assert revoked.returncode == 0, revoked.stderr
     assert request("findings", token=READ_TOKEN) == before

@@ -3,6 +3,7 @@ import observations from "../../../tests/contracts/observations.json" with { typ
 import { settings } from "../../src/journal/settings";
 import {
   credentials,
+  completionDefinition,
   eventFixture,
   execution,
   inspector,
@@ -91,47 +92,45 @@ test("browses activity and literal memory search from the Overview", async ({
     2,
   );
   await expect(
-    page.getByRole("heading", { name: "Rules", exact: true }),
+    page.getByRole("heading", { name: "Checks", exact: true }),
   ).toHaveCount(0);
   const runtime = page.getByRole("region", { name: "Diagnostics" });
   await expect(runtime.getByText("Storage", { exact: true })).toBeVisible();
   await expect(runtime.getByText("Reachable", { exact: true })).toBeVisible();
-  await expect(runtime.getByText("Available", { exact: true })).toHaveCount(2);
+  await expect(runtime.getByText("Available", { exact: true })).toHaveCount(4);
   await expect(runtime.getByText("Unavailable", { exact: true })).toHaveCount(
-    3,
+    2,
   );
+  await expect(runtime).toContainText("View comparisons from a finding");
+  await expect(runtime).toContainText("Prepare investigations from a finding");
   await expect(runtime).toContainText(
-    "View approved comparisons from a Finding",
-  );
-  await expect(runtime).toContainText("Investigations are manual");
-  await expect(runtime).toContainText(
-    "Repair approval, application, and rechecks are unavailable",
+    "An operator applies the repair outside Workbench",
   );
   await expect(runtime.getByRole("button")).toHaveCount(0);
-  await page.getByRole("link", { name: "Rules", exact: true }).click();
-  await expect(nav.getByRole("link", { name: "Rules" })).toHaveAttribute(
+  await page.getByRole("link", { name: "Checks", exact: true }).click();
+  await expect(nav.getByRole("link", { name: "Checks" })).toHaveAttribute(
     "aria-current",
     "page",
   );
   await expect(
-    page.getByRole("heading", { name: "Rules", exact: true }),
+    page.getByRole("heading", { name: "Checks", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("main")).toContainText(
-    "No approved rules are available.",
+    "No approved checks are available.",
   );
 });
 
-test("shows only authorized rules and clears stale status on denial", async ({
+test("shows only authorized checks and clears stale status on denial", async ({
   page,
 }) => {
-  const ruleId = "acda4084-10be-4f6e-b8a0-d1bf3c21786d";
+  const checkId = "acda4084-10be-4f6e-b8a0-d1bf3c21786d";
   let denied = false;
   await page.route("**/v1/settings", async (route) => {
     const response = await route.fetch();
     const deployment = settings.parse(await response.json());
     await route.fulfill({
       response,
-      json: { ...deployment, findings: "available", rules: "available" },
+      json: { ...deployment, findings: "available", checks: "available" },
     });
   });
   await page.route("**/v1/checks/approvals", (route) =>
@@ -140,23 +139,19 @@ test("shows only authorized rules and clears stale status on denial", async ({
       : route.fulfill({
           json: [
             {
-              rule: { id: ruleId, revision: "1" },
+              check: { id: checkId, revision: "1" },
               name: "completion_watch",
               source_id: execution,
               subject_kind: "task_result",
-              parameter: null,
+              requires_reference: false,
               mode: "continuous",
             },
           ],
         }),
   );
-  await page.route(`**/v1/checks/approvals/${ruleId}/1`, (route) =>
+  await page.route(`**/v1/checks/approvals/${checkId}/1`, (route) =>
     route.fulfill({
-      json: {
-        declaration:
-          "rule completion_watch { on TaskResult as e; require e.payload.outcome == TaskOutcome.Completed; }",
-        criteria: [],
-      },
+      json: completionDefinition,
     }),
   );
   await page.goto(credentials().baseUrl);
@@ -164,23 +159,23 @@ test("shows only authorized rules and clears stale status on denial", async ({
   await expect(
     page.getByText("No confirmed problems in this scope."),
   ).toBeVisible();
-  await expect(page.getByText(/registered rule coverage/)).toHaveCount(0);
-  await page.getByRole("link", { name: "Rules", exact: true }).click();
-  const rules = page.getByRole("main");
-  await expect(rules.getByRole("region", { name: "Binding" })).toContainText(
-    "Continuous",
+  await expect(page.getByText(/registered check coverage/)).toHaveCount(0);
+  await page.getByRole("link", { name: "Checks", exact: true }).click();
+  const checks = page.getByRole("main");
+  await expect(checks.getByRole("region", { name: "Triggers" })).toContainText(
+    "On matching task results after approval",
   );
   await expect(
-    rules.getByRole("region", { name: "Specification" }),
-  ).toContainText("rule completion_watch");
+    checks.getByRole("region", { name: "Check question" }),
+  ).toContainText(completionDefinition.statement);
 
   denied = true;
   await page.reload();
-  await expect(rules.getByRole("alert")).toHaveText(
+  await expect(checks.getByRole("alert")).toHaveText(
     "This evidence is outside your access.",
   );
-  await expect(rules).not.toContainText("rule completion_watch");
-  await expect(rules.getByRole("region", { name: "Binding" })).toHaveCount(0);
+  await expect(checks).not.toContainText(completionDefinition.statement);
+  await expect(checks.getByRole("region", { name: "Triggers" })).toHaveCount(0);
 });
 
 test("shows one Inspector at desktop and narrow widths", async ({ page }) => {

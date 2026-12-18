@@ -5,6 +5,8 @@
 mod http;
 mod mcp;
 
+pub(crate) use mcp::serve_investigation;
+
 use std::net::SocketAddr;
 use std::path::Path;
 
@@ -31,8 +33,7 @@ pub(super) fn router(
     let app = Router::new()
         .nest("/v1", http)
         .route_service("/workbench", index.clone())
-        .route_service("/rules", index.clone())
-        .route_service("/rules/edit", index.clone())
+        .route_service("/checks", index.clone())
         .route_service("/setup", index.clone())
         .route_service("/setup/connect", index)
         .merge(mcp::router(journal, local_address))

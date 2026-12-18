@@ -32,6 +32,7 @@ from memscope_runner.storage import SealedBaseline, seal_baseline
 from benchmarks.inputs.json_fields import text
 from runner.model import build_reference_image
 from runner.restored.acceptance import (
+    AttemptJournal,
     comparison_journals,
     verify_restored_capture,
 )
@@ -111,13 +112,19 @@ def _vector_store(
         else ["--publish", "127.0.0.1::6333"]
     )
     if snapshot is not None and (
-        not confined or not snapshot.is_absolute() or "," in str(snapshot)
+        (not confined and auth_config is None)
+        or not snapshot.is_absolute()
+        or "," in str(snapshot)
     ):
-        raise ValueError("Snapshot startup requires one confined restore")
+        raise ValueError(
+            "Snapshot startup requires a confined or authenticated restore"
+        )
     if auth_config is not None and (
-        not confined or not auth_config.is_absolute() or "," in str(auth_config)
+        not auth_config.is_absolute() or "," in str(auth_config)
     ):
-        raise ValueError("Native authentication requires a confined restore")
+        raise ValueError(
+            "Native authentication requires a private configuration file"
+        )
     snapshot_mount = (
         [
             "--entrypoint",
@@ -345,10 +352,61 @@ def _verify_origin(
     baseline.verify(byte_limit=_BUDGET)
 
 
+def _verify_revision_evidence() -> None:
+    """Check both the direct and reverse paths through authorized reads."""
+    from transport.http import (
+        EXECUTION_SOURCE,
+        READ_TOKEN,
+        SOURCE_ID,
+        captured_version,
+        request,
+    )
+
+    feed = request("events", token=READ_TOKEN)["events"]
+    write, first, second = (event["observation"] for event in reversed(feed))
+    assert write["payload"]["kind"] == "mutation"
+    version = captured_version(write["event_id"])
+    receipt = write["payload"]["native_write"]
+    for recall, expected in ((first, version), (second, None)):
+        assert recall["payload"]["kind"] == "retrieval"
+        (hit,) = recall["payload"]["hits"]
+        assert hit["native_id"] == write["payload"]["native_id"]
+        assert hit["text"] == write["payload"]["text"]
+        revision = hit["native_revision"]
+        assert revision["scope_lifecycle"] == receipt["scope_lifecycle"]
+        assert (
+            revision["native_scope"] == receipt["native_scope"] == _COLLECTION
+        )
+        assert (revision["position"] == receipt["position"]) == (
+            expected is not None
+        )
+        detail = request(
+            f"events/{SOURCE_ID}/{recall['event_id']}", token=READ_TOKEN
+        )
+        assert detail["recall_versions"] == [expected]
+        run = request(
+            f"runs/{EXECUTION_SOURCE}/{recall['run_id']}", token=READ_TOKEN
+        )
+        (context,) = run["contexts"]
+        (fragment,) = context["memories"]
+        assert fragment["injected"]["text"] == hit["text"]
+        (origin,) = fragment["sources"]
+        assert origin["event_id"] == recall["event_id"]
+        assert origin["position"] == 0
+        assert origin.get("version_id") == expected
+    (use,) = request(f"memory-versions/{version}/uses", token=READ_TOKEN)[
+        "uses"
+    ]
+    assert use["run_id"] == first["run_id"]
+
+
 def _qualify_protected_copy(
     image: str, scratch: Path, baseline: SealedBaseline, source: Path
 ) -> None:
-    """Run a separate protected restore with its own native authorization."""
+    """Check revision links through the SDK and a fresh authorized Journal."""
+    from transport.http import BASE_URL, CAPTURE, READ_TOKEN
+
+    journal = AttemptJournal(BASE_URL, READ_TOKEN, CAPTURE)
     canary = scratch / "host-file-canary"
     canary.touch()
     config, master = _write_native_auth(scratch)
@@ -358,6 +416,7 @@ def _qualify_protected_copy(
             container,
             _,
         ),
+        journal.guest_capture(scratch) as capture,
     ):
         qualify_protected_recall(
             image,
@@ -366,11 +425,14 @@ def _qualify_protected_copy(
             _COLLECTION,
             canary,
             _issue_recall_credential(scratch, master),
+            capture,
         )
+    _verify_revision_evidence()
     _verify_origin(source, scratch, baseline)
     print(
-        "Protected Qdrant allowed an observed Mem0 write and original recall "
-        "in the restored Target, and denied guest collection management."
+        "Protected Mem0 recall reached Journal and the actual model request. "
+        "The metadata-only edit broke the version link, retained the recall "
+        "slot, and left the original baseline intact."
     )
 
 

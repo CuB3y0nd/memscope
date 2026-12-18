@@ -3,7 +3,7 @@
 use std::{env, error::Error, path::PathBuf};
 
 use clap::Subcommand;
-use memscope_core::repairs::{approve_demo, register_demo};
+use memscope_core::repairs;
 use uuid::Uuid;
 
 use super::input::read_json;
@@ -11,6 +11,30 @@ use super::input::read_json;
 /// Register the restored demo and approve one exact published native replacement.
 #[derive(Subcommand)]
 pub(super) enum Action {
+    /// Consume one approval against a new, empty demo Journal before native dispatch.
+    Claim {
+        /// Published experiment identity.
+        experiment: Uuid,
+        /// Exact comparison revision approved by the owner.
+        revision: i64,
+        /// Stopped demo deployment identity.
+        demo: Uuid,
+    },
+    /// Record an executor receipt, including a failed or uncertain outcome.
+    Record {
+        /// Receipt JSON, or a dash for stdin.
+        file: PathBuf,
+    },
+    /// Reserve the frozen tasks and independent inputs after a confirmed commit.
+    PrepareRecheck {
+        /// Recheck reservation JSON, or a dash for stdin.
+        file: PathBuf,
+    },
+    /// Bind the fresh state, original behavior and normal regression evidence.
+    Recheck {
+        /// Fresh check references and final capture claims, or a dash for stdin.
+        file: PathBuf,
+    },
     /// Register a dedicated, stopped demo from a qualified native baseline.
     RegisterDemo {
         /// Reviewed registration JSON, or a dash for stdin.
@@ -38,9 +62,26 @@ impl Action {
     pub(super) fn run(self) -> Result<(), Box<dyn Error>> {
         let origin = env::var("DATABASE_URL")?;
         tokio::runtime::Runtime::new()?.block_on(async {
+            let demo_url = || env::var("MEMSCOPE_RECHECK_DATABASE_URL");
             let value = match self {
+                Self::Claim {
+                    experiment,
+                    revision,
+                    demo,
+                } => serde_json::to_value(
+                    repairs::claim(&origin, &demo_url()?, experiment, revision, demo).await?,
+                )?,
+                Self::Record { file } => serde_json::to_value(
+                    repairs::record(&origin, demo_url().ok().as_deref(), read_json(&file)?).await?,
+                )?,
+                Self::PrepareRecheck { file } => serde_json::to_value(
+                    repairs::prepare_recheck(&origin, &demo_url()?, read_json(&file)?).await?,
+                )?,
+                Self::Recheck { file } => serde_json::to_value(
+                    repairs::recheck(&origin, &demo_url()?, read_json(&file)?).await?,
+                )?,
                 Self::RegisterDemo { file } => {
-                    serde_json::to_value(register_demo(&origin, read_json(&file)?).await?)?
+                    serde_json::to_value(repairs::register_demo(&origin, read_json(&file)?).await?)?
                 }
                 Self::Approve {
                     experiment,
@@ -48,7 +89,7 @@ impl Action {
                     demo,
                     expires_at,
                 } => serde_json::to_value(
-                    approve_demo(&origin, experiment, revision, demo, expires_at).await?,
+                    repairs::approve_demo(&origin, experiment, revision, demo, expires_at).await?,
                 )?,
             };
             println!("{}", serde_json::to_string(&value)?);

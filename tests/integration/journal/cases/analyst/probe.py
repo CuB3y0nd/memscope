@@ -287,7 +287,7 @@ def verify_app_server(
             "goal": "Use the granted run and check to report a falsifiable hypothesis and any evidence gaps.",
             "finding": finding_refs[0],
             "check_id": check["check_id"],
-            "rule": check["rule"],
+            "check": check["check"],
             "subject": check["subject"],
             "through": through,
             "current": True,

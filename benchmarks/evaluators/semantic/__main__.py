@@ -1,11 +1,11 @@
-"""Review an authorized MemSpec job without submitting a formal judgment."""
+"""Review an authorized check without submitting a formal judgment."""
 
 import argparse
 import json
 import subprocess
 from pathlib import Path
 
-from benchmarks.evaluators.journal import spec
+from benchmarks.evaluators.journal import check
 from benchmarks.evaluators.semantic.llama_cpp import LlamaCppReview
 from benchmarks.evaluators.semantic.prompt import METHOD_VERSION, predicate_text
 from benchmarks.evaluators.semantic.review import check_witnesses
@@ -15,7 +15,7 @@ from benchmarks.inputs.json_fields import items, text
 
 def prepare(binary: Path, job: str) -> dict[str, object]:
     """Resolve the exact pending work from the owner Journal before dispatch."""
-    selected = spec(binary, "pending", "--job-id", job)
+    selected = check(binary, "pending", "--job-id", job)
     if selected["job_id"] != job:
         raise ValueError("The response refers to a different job")
     return selected

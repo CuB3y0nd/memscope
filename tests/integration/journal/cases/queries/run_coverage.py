@@ -164,6 +164,7 @@ def verify_sequence_scope_conflicts() -> None:
     session_id = "sequence-scope"
     record_task_starts(session_id=session_id, run_ids=(run_id, sibling_id))
     original = json.loads(FIXTURE.read_text())["events"][0]
+    original["payload"].pop("native_write")
 
     def observation(sequence: int, run: str) -> WireObject:
         """Reuse the original write shape with an independent stream slot."""

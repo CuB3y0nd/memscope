@@ -1,0 +1,185 @@
+//! Shared review allowance and evidence-scoped metering.
+//!
+//! Journal reads expose public workloads in aggregate. Only the independent
+//! owner can reconcile a provider receipt. An approved check never grants
+//! permission to send its evidence outside the local deployment.
+
+mod receipts;
+
+pub use receipts::{UsageReceipt, record_usage};
+
+use memscope_protocol::operations::{
+    CheckQueue, IncludedQuota, OnlineReview, Operations, ReviewBudget, ReviewItem, ReviewQueue,
+    UsageSummary,
+};
+use sqlx::{PgConnection, types::Json};
+
+use crate::{Error, Journal};
+
+impl Journal {
+    /// Resolve public work to exact event references, with pending judgments
+    /// first. A page never grants new read authority or schedules analysis.
+    ///
+    /// # Errors
+    /// Requires the Workbench operator's grant and current database access.
+    pub async fn pending_checks(&self, token: &str) -> Result<ReviewQueue, Error> {
+        const PAGE_SIZE: u16 = 50;
+        self.authorize_read(token)?;
+        let rows = sqlx::query_scalar::<_, Json<ReviewItem>>(
+            "SELECT jsonb_build_object(
+                'check', jsonb_build_object('id', approval_id, 'revision', revision::text),
+                'subject', jsonb_build_object('source_id', source_id, 'event_id', event_id),
+                'through', through::text, 'check_id', CASE WHEN NOT pending THEN attempt_id END,
+                'age_seconds', floor(extract(epoch FROM statement_timestamp() - created_at))::bigint::text)
+             FROM public_check_work
+             ORDER BY pending DESC, created_at, attempt_id LIMIT $1",
+        )
+        .bind(i64::from(PAGE_SIZE) + 1)
+        .fetch_all(&self.pool).await?;
+        let truncated = rows.len() > usize::from(PAGE_SIZE);
+        let items = rows
+            .into_iter()
+            .take(usize::from(PAGE_SIZE))
+            .map(|Json(row)| row)
+            .collect();
+        Ok(ReviewQueue { items, truncated })
+    }
+
+    /// Read active review backlog, all attributable usage and current allowance.
+    ///
+    /// # Errors
+    /// Requires the Workbench operator's grant and a consistent Journal read.
+    pub async fn operations(&self, token: &str) -> Result<Operations, Error> {
+        self.authorize_read(token)?;
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        let summary = summary(&mut tx).await?;
+        tx.commit().await?;
+        Ok(summary)
+    }
+
+    /// Replace a known budget revision. Edits never erase historical spend or
+    /// authorize a new account, network route, investigation or model request.
+    ///
+    /// # Errors
+    /// Rejects stale revisions, malformed decimal values and unbounded settings.
+    pub async fn set_budget(&self, token: &str, next: ReviewBudget) -> Result<Operations, Error> {
+        self.authorize_read(token)?;
+        if !decimal(&next.credit_limit)
+            || (next.allow_credits
+                && !next
+                    .credit_limit
+                    .contains(['1', '2', '3', '4', '5', '6', '7', '8', '9']))
+            || !(1..=900).contains(&next.deadline_seconds)
+        {
+            return Err(Error::InvalidEvidenceRequest);
+        }
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("LOCK TABLE review_budgets IN SHARE ROW EXCLUSIVE MODE")
+            .execute(&mut *tx)
+            .await?;
+        let changed = sqlx::query(
+            "INSERT INTO review_budgets (allow_credits, credit_limit, deadline_seconds)
+             SELECT $1, $2::text::numeric, $3 WHERE $4 = (SELECT max(revision)::text FROM review_budgets)",
+        )
+        .bind(next.allow_credits)
+        .bind(next.credit_limit)
+        .bind(i32::try_from(next.deadline_seconds).map_err(|_| Error::InvalidEvidenceRequest)?)
+        .bind(next.revision)
+        .execute(&mut *tx).await?;
+        if changed.rows_affected() != 1 {
+            return Err(Error::Conflict);
+        }
+        let value = summary(&mut tx).await?;
+        tx.commit().await?;
+        Ok(value)
+    }
+}
+
+/// Fixed point only. Do not permit signed amounts, non-finite values,
+/// exponents, or silent rounding of a smaller approval into a larger one.
+fn decimal(raw: &str) -> bool {
+    let (whole, fraction) = raw
+        .split_once('.')
+        .map_or((raw, None), |(w, f)| (w, Some(f)));
+    (1..=10).contains(&whole.len())
+        && (whole.len() == 1 || !whole.starts_with('0'))
+        && whole.bytes().all(|b| b.is_ascii_digit())
+        && fraction
+            .is_none_or(|f| (1..=6).contains(&f.len()) && f.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Display known counters even when rates or final counters are unavailable.
+/// An unfinished or unpriced online turn prevents further Credit spending.
+async fn summary(tx: &mut PgConnection) -> Result<Operations, Error> {
+    let Json(budget) = sqlx::query_scalar::<_, Json<ReviewBudget>>(
+        "SELECT jsonb_build_object('revision', revision::text, 'credit_limit', trim_scale(credit_limit)::text,
+                  'allow_credits', allow_credits, 'deadline_seconds', deadline_seconds)
+         FROM review_budgets ORDER BY revision DESC LIMIT 1",
+    ).fetch_one(&mut *tx).await?;
+    let (open, reached): (bool, bool) = sqlx::query_as(
+        "SELECT coalesce(bool_or(NOT final OR (estimate IS NULL AND charged_credits IS NULL)), false),
+                coalesce(sum(coalesce(charged_credits,estimate)), 0) >= $1::text::numeric
+         FROM measured_work WHERE provider = 'codex'",
+    ).bind(&budget.credit_limit).fetch_one(&mut *tx).await?;
+    let online = if open {
+        OnlineReview::PendingReceipt
+    } else if reached && budget.allow_credits {
+        OnlineReview::LimitReached
+    } else {
+        OnlineReview::ManualOnly
+    };
+    let usage = sqlx::query_scalar::<_, Json<UsageSummary>>(
+        "SELECT jsonb_build_object(
+          'purpose', purpose, 'provider', provider, 'model', model,
+          'attempts', count(*)::text, 'failed', (count(*) FILTER (WHERE outcome IN ('failed','cancelled')))::text,
+          'incomplete', (count(*) FILTER (WHERE NOT final OR input_tokens IS NULL OR cached_input_tokens IS NULL OR output_tokens IS NULL))::text,
+          'input_tokens', coalesce(sum(input_tokens),0)::text, 'cached_input_tokens', coalesce(sum(cached_input_tokens),0)::text,
+          'output_tokens', coalesce(sum(output_tokens),0)::text, 'elapsed_ms', sum(elapsed_ms)::text,
+          'estimated_credits', CASE WHEN bool_and(final AND estimate IS NOT NULL) THEN trim_scale(sum(estimate))::text END,
+          'charged_credits', CASE WHEN bool_and(final AND charged_credits IS NOT NULL) THEN trim_scale(sum(charged_credits))::text END)
+         FROM measured_work GROUP BY purpose, provider, model ORDER BY purpose, provider, model",
+    ).fetch_all(&mut *tx).await?.into_iter().map(|Json(row)|row).collect();
+    let Json(checks) = sqlx::query_scalar::<_, Json<CheckQueue>>(
+        "SELECT jsonb_build_object(
+           'pending', (count(*) FILTER (WHERE pending))::text,
+           'oldest_seconds', floor(extract(epoch FROM statement_timestamp() - (min(created_at) FILTER (WHERE pending))))::bigint::text,
+           'inconclusive', (count(*) FILTER (WHERE NOT pending))::text)
+         FROM public_check_work",
+    ).fetch_one(tx).await?;
+    Ok(Operations {
+        budget,
+        online,
+        included_quota: IncludedQuota::Unknown,
+        usage,
+        checks,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decimal;
+
+    #[test]
+    fn admission_requires_an_exact_unsigned_amount() {
+        for valid in ["0", "0.25", "0.000001", "9999999999.999999"] {
+            assert!(decimal(valid));
+        }
+        for invalid in [
+            "",
+            ".1",
+            "1.",
+            "0.0000001",
+            "00.1",
+            "-1",
+            "+2",
+            "1e4",
+            "NaN",
+            "12345678901",
+        ] {
+            assert!(!decimal(invalid), "{invalid}");
+        }
+    }
+}

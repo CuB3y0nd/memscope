@@ -39,15 +39,15 @@ The command reports each phase and prints the results directory. The default is 
 
 The launcher removes temporary storage at exit. The reports describe controlled native behavior. [Interpret the capture evidence](../../../../docs/mem0-capture.md)
 
-To verify a state rule on a restored benchmark workload, provide absolute paths for the prepared input, the independently frozen JSON array of reference strings, and a new private report. Use the pinned local llama.cpp inventory and a context window large enough for the original extraction request.
+To verify a state check on a restored benchmark workload, provide absolute paths for the prepared input, the independently frozen JSON array of reference strings, and a new private report. Use the pinned local llama.cpp inventory and a context window large enough for the original extraction request.
 
 ```sh
 ./scripts/check journal --snapshot-benchmark INPUT REFERENCE REPORT
 ```
 
-The check ingests the original sessions, seals a native Qdrant and SQLite pair, and runs the existing application entry on an independent restore. It reads the entire native collection before the task and verifies that the task preserved the same record bodies. It registers the complete inventory against the actual task entry and compares the queued MemSpec operands with that readback and independent reference. The private report includes the input digests, ordered native records, and pending check.
+The check ingests the original sessions, seals a native Qdrant and SQLite pair, and runs the existing application entry on an independent restore. It reads the entire native collection before the task and verifies that the task preserved the same record bodies. It registers the complete inventory against the actual task entry and compares the queued review evidence with that readback and independent reference. The private report includes the input digests, ordered native records, and pending check.
 
-Pass `--journal JOURNAL_PATH` to retain observed writes, retrieval, model inputs, termination, and coverage. Pass `--review RESULT_PATH` to submit an explicit independent judgment before the disposable Journal stops. Use new absolute paths in a private results directory. Once the pending report is ready, supply one JSON line with its `request_sha256` and a `decisions` array. Each decision includes `holds`, `witnesses`, and `basis`. Use a null `holds` when the evidence leaves the criterion undecided. The launcher stores the reviewed result through the Journal owner connection and verifies exact readback. The benchmark rule, reference, and result stay private. [Benchmark evidence policy](../../../../docs/benchmark-evaluation.md#bind-independent-evaluation-inputs)
+Pass `--journal JOURNAL_PATH` to retain observed writes, retrieval, model inputs, termination, and coverage. Pass `--review RESULT_PATH` to submit an explicit independent judgment before the disposable Journal stops. Use new absolute paths in a private results directory. Once the pending report is ready, supply one JSON line with its `request_sha256` and a `decisions` array. Each decision includes `holds`, `witnesses`, and `basis`. Use a null `holds` when the evidence leaves the criterion undecided. The launcher stores the reviewed result through the Journal owner connection and verifies exact readback. The benchmark check, reference, and result stay private. [Benchmark evidence policy](../../../../docs/benchmark-evaluation.md#bind-independent-evaluation-inputs)
 
 ## Compare one native content replacement
 
@@ -103,12 +103,17 @@ original results. The SDK retains all four original recall slots with
 unresolved write references. An access decision requires independently
 verified identity and continuity through the read.
 
+For the complementary positive control, run `./scripts/check runner --protected-recall`.
+It qualifies the original scored response in a protected lifetime and
+checks both directions of the version link after a metadata-only change.
+[Protected copy acceptance](../../../../docs/runner-isolation.md#qualify-exact-recall-inside-a-protected-native-copy)
+
 A verified task-entry inventory supplies the collection incarnation and
 record membership at that position. Applying a record's history to a later
 recall requires continuity through that read. The current restore control
 starts the regular application with writable native stores. Historical
 permission checks still need an authenticated principal at the JSON Lines
-task entry and proof of per-record continuity. [Historical read permissions](../../../../docs/memspec.md#historical-read-permission)
+task entry and proof of per-record continuity. [Historical read permissions](../../../../docs/checks.md#historical-read-permission)
 
 ## Inspect a benchmark extraction
 

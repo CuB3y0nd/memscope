@@ -1,0 +1,64 @@
+-- A budget edits prospective dispatch only. Old receipts and shared spend
+-- survive an edit, so changing a setting cannot reset the allowance.
+CREATE TABLE review_budgets (
+    revision bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    allow_credits boolean NOT NULL,
+    credit_limit numeric(16, 6) NOT NULL CHECK (credit_limit >= 0),
+    deadline_seconds integer NOT NULL CHECK (deadline_seconds BETWEEN 1 AND 900),
+    changed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CHECK (NOT allow_credits OR credit_limit > 0)
+);
+INSERT INTO review_budgets (allow_credits, credit_limit, deadline_seconds)
+VALUES (false, 0, 60);
+
+-- One owner-issued identity per actual attempt. Cumulative interim counters
+-- are replaced, never added, and each terminal receipt is immutable.
+CREATE TABLE work_receipts (
+    attempt_id uuid PRIMARY KEY,
+    subject jsonb NOT NULL,
+    provider text NOT NULL CHECK (provider IN ('codex', 'local')),
+    model text NOT NULL,
+    receipt jsonb NOT NULL,
+    final boolean NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX work_receipts_incomplete ON work_receipts (provider) WHERE NOT final;
+
+-- Compute decimal Credits once from the observed token buckets and a pinned
+-- per-million rate. The quoted prices already include any applicable multiplier.
+CREATE VIEW measured_work AS
+SELECT attempt_id, subject ->> 'kind' AS purpose, provider, model, final,
+       receipt ->> 'outcome' AS outcome,
+       (receipt ->> 'elapsed_ms')::numeric AS elapsed_ms,
+       (receipt #>> '{tokens,input}')::numeric AS input_tokens,
+       (receipt #>> '{tokens,cached_input}')::numeric AS cached_input_tokens,
+       (receipt #>> '{tokens,output}')::numeric AS output_tokens,
+       (receipt ->> 'charged_credits')::numeric AS charged_credits,
+       (((receipt #>> '{tokens,input}')::numeric - (receipt #>> '{tokens,cached_input}')::numeric)
+            * (receipt #>> '{rates,input}')::numeric
+          + (receipt #>> '{tokens,cached_input}')::numeric * (receipt #>> '{rates,cached_input}')::numeric
+          + (receipt #>> '{tokens,output}')::numeric * (receipt #>> '{rates,output}')::numeric)
+          / 1000000::numeric AS estimate
+FROM work_receipts;
+
+CREATE TRIGGER notify_budget
+AFTER INSERT ON review_budgets FOR EACH ROW EXECUTE FUNCTION notify_finding_change();
+CREATE TRIGGER notify_usage
+AFTER INSERT OR UPDATE ON work_receipts FOR EACH ROW EXECUTE FUNCTION notify_finding_change();
+
+-- Workbench and cost reporting see exactly the same active review population.
+-- Only the most recent attempt is actionable. Earlier gaps remain historical.
+CREATE INDEX check_attempts_latest
+    ON check_attempts (registration_id, created_at DESC, attempt_id DESC);
+CREATE VIEW public_check_work AS
+SELECT b.approval_id, b.revision, r.source_id, r.event_id, latest.attempt_id,
+       latest.through, latest.created_at, latest.result IS NULL AS pending
+FROM check_registrations r JOIN check_bindings b USING (approval_id)
+CROSS JOIN LATERAL (
+    SELECT a.attempt_id, a.through, a.created_at, a.result
+    FROM check_attempts a
+    WHERE a.registration_id = r.registration_id
+    ORDER BY a.created_at DESC, a.attempt_id DESC LIMIT 1
+) latest
+WHERE NOT b.private AND b.revoked_at IS NULL AND b.superseded_through IS NULL
+  AND (latest.result IS NULL OR latest.result ->> 'outcome' = 'inconclusive');

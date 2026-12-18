@@ -1,15 +1,15 @@
 //! Freeze independent reference data and associate it with a planned or real subject.
 
 use memscope_protocol::{
-    ApprovedReference, ImportReference, ImportSource, ImportedReference, LoaderSource,
-    ReferencePlacement, ReferenceProvenance, RuleInputDataRef, RuleInputRef,
+    ApprovedReference, CheckInputDataRef, CheckInputRef, ImportReference, ImportSource,
+    ImportedReference, LoaderSource, ReferencePlacement, ReferenceProvenance,
 };
 use sqlx::PgPool;
 use sqlx::types::Json;
 
 use super::access::CheckActor;
 use super::administration::{
-    RuleAdministration, RuleError, binding, committed, cursor, subject, valid_text,
+    CheckAdministration, CheckError, binding, committed, cursor, subject, valid_text,
 };
 use super::{evaluation, reference};
 use crate::Journal;
@@ -23,13 +23,13 @@ impl Journal {
         &self,
         token: &str,
         request: ImportReference,
-    ) -> Result<ImportedReference, RuleError> {
+    ) -> Result<ImportedReference, CheckError> {
         let actor = self.workbench_actor(token)?;
         commit(&self.pool, &actor, request).await
     }
 }
 
-impl RuleAdministration {
+impl CheckAdministration {
     /// Use the same reference contract from the authenticated independent loader.
     ///
     /// # Errors
@@ -37,7 +37,7 @@ impl RuleAdministration {
     pub async fn import_reference(
         &self,
         request: ImportReference,
-    ) -> Result<ImportedReference, RuleError> {
+    ) -> Result<ImportedReference, CheckError> {
         commit(&self.pool, &self.actor, request).await
     }
 }
@@ -47,9 +47,9 @@ async fn commit(
     pool: &PgPool,
     actor: &CheckActor,
     request: ImportReference,
-) -> Result<ImportedReference, RuleError> {
+) -> Result<ImportedReference, CheckError> {
     if matches!(request.source, ImportSource::Loader(_)) && !actor.owner {
-        return Err(RuleError::Forbidden);
+        return Err(CheckError::Forbidden);
     }
     let fingerprint = evaluation::fingerprint(&request)?;
     let mut tx = pool.begin().await?;
@@ -65,14 +65,14 @@ async fn commit(
     } else {
         committed(&mut tx).await?
     };
-    let approved = binding(&mut tx, actor, &request.rule, true).await?;
+    let approved = binding(&mut tx, actor, &request.check, true).await?;
     if approved.source_id != request.scope {
-        return Err(RuleError::NotFound);
+        return Err(CheckError::NotFound);
     }
     if matches!(&request.source, ImportSource::Loader(_))
         && matches!(request.placement, ReferencePlacement::Subject { .. })
     {
-        return Err(RuleError::Unsupported);
+        return Err(CheckError::Unsupported);
     }
     let offered_subject = match &request.placement {
         ReferencePlacement::Planned { slot, task_input } => {
@@ -85,7 +85,7 @@ async fn commit(
                             "task_result" | "context_use"
                         )))
             {
-                return Err(RuleError::Invalid);
+                return Err(CheckError::Invalid);
             }
             None
         }
@@ -93,28 +93,31 @@ async fn commit(
             Some(subject(&mut tx, &approved, event, through).await?)
         }
     };
-    type Replay = (Vec<u8>, String, Option<Json<RuleInputRef>>);
+    type Replay = (Vec<u8>, String, Option<Json<CheckInputRef>>);
     let replay: Option<Replay> = sqlx::query_as(
         "SELECT fingerprint, data_id, input FROM reference_submissions WHERE actor = $1 AND request_id = $2",
     ).bind(&actor.principal).bind(request.request_id).fetch_optional(&mut *tx).await?;
     if let Some((digest, id, input)) = replay {
         if digest != fingerprint {
-            return Err(RuleError::Conflict);
+            return Err(CheckError::Conflict);
         }
         return Ok(ImportedReference {
-            data: RuleInputDataRef {
+            data: CheckInputDataRef {
                 id,
                 revision: "1".into(),
             },
             input: input.map(|input| input.0),
         });
     }
+    if approved.superseded_through.is_some() {
+        return Err(CheckError::Conflict);
+    }
     let data = match request.source {
         ImportSource::Human(source) => {
             reference::approve(
                 &mut tx,
                 actor,
-                &request.rule,
+                &request.check,
                 &approved,
                 request.texts,
                 source,
@@ -147,7 +150,7 @@ async fn commit(
                     .as_ref()
                     .is_some_and(|time| !valid_text(time, 128))
             {
-                return Err(RuleError::Invalid);
+                return Err(CheckError::Invalid);
             }
             let bytes = reference::reference_bytes(&approved, &request.texts)?;
             let provenance = ReferenceProvenance::Benchmark {
@@ -157,7 +160,7 @@ async fn commit(
             let data = reference::insert(
                 &mut tx,
                 actor,
-                &request.rule,
+                &request.check,
                 &bytes,
                 &provenance,
                 Some(&origin),
@@ -177,7 +180,7 @@ async fn commit(
             .map(|task| super::planned::input_digest(&task.session_id, &task.input))
             .transpose()?;
         sqlx::query(
-            "UPDATE rule_input_data SET planned_slot = $2, task_input_digest = $3,
+            "UPDATE check_input_data SET planned_slot = $2, task_input_digest = $3,
              planned_through = $4 WHERE data_id = $1",
         )
         .bind(&data.data.id)
@@ -196,19 +199,19 @@ async fn commit(
     } = request.placement
         && let Some(event) = offered_subject
     {
-        let current = reference::current(&mut tx, &request.rule, &subject).await?;
+        let current = reference::current(&mut tx, &request.check, &subject).await?;
         let existing = current.as_ref().map(|value| &value.input);
         if existing != expected_input.as_ref() {
-            return Err(RuleError::Conflict);
+            return Err(CheckError::Conflict);
         }
         if !confirm_applicability || replace_existing != existing.is_some() {
-            return Err(RuleError::Invalid);
+            return Err(CheckError::Invalid);
         }
         input = Some(
             reference::bind(
                 &mut tx,
                 actor,
-                &request.rule,
+                &request.check,
                 &subject,
                 existing,
                 &data.data,
@@ -216,7 +219,7 @@ async fn commit(
             )
             .await?,
         );
-        if evaluation::latest(&mut tx, &request.rule, &subject)
+        if evaluation::latest(&mut tx, &request.check, &subject)
             .await?
             .is_some()
         {
@@ -224,13 +227,12 @@ async fn commit(
                 &mut tx,
                 actor,
                 &evaluation::Selection {
-                    rule: request.rule,
+                    check: request.check,
                     subject,
                     through,
                     input: input.clone(),
                 },
                 &approved,
-                &approved.evaluator()?,
                 &event,
                 Some(&data),
             )

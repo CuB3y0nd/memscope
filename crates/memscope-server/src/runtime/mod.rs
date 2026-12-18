@@ -7,6 +7,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 
 use memscope_core::Journal;
+use memscope_protocol::FindingRef;
 
 use crate::transport;
 
@@ -39,15 +40,36 @@ pub async fn serve(
     .await?;
     let listener = tokio::net::TcpListener::bind(address).await?;
     let local_address = listener.local_addr()?;
-    let rules = journal.clone();
+    let checks = journal.clone();
     let investigation = journal.clone();
     let (app, finding_watch) = transport::router(journal, local_address, web_dir, &operator_token)?;
     eprintln!("MemScope listening on http://{local_address}");
     tokio::select! {
         result = axum::serve(listener, app) => result?,
         () = finding_watch => {},
-        () = rules.watch_continuous_checks() => {},
+        () = checks.watch_continuous_checks() => {},
         () = investigation.watch_finding_use_signals() => {},
     }
     Ok(())
+}
+
+/// Serve MCP stdio for a single investigator-prepared Finding.
+/// The operator credential remains in this trusted local process; the MCP peer
+/// receives only the admitted evidence and cannot request a different subject.
+///
+/// # Errors
+/// Returns a configuration, authorization, or scoped MCP failure.
+pub async fn serve_analyst_evidence(
+    finding: FindingRef,
+    capture_config: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let operator_token = env::var("MEMSCOPE_READ_TOKEN")?;
+    let journal = Journal::open(
+        &env::var("DATABASE_URL")?,
+        deployment::capture_sources(capture_config, None)?,
+        operator_token.clone(),
+    )
+    .await?;
+    let investigation = journal.open_investigation(&operator_token, finding).await?;
+    transport::serve_investigation(investigation, tokio::io::stdin(), tokio::io::stdout()).await
 }

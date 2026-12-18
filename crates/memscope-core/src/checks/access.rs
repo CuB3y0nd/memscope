@@ -2,9 +2,9 @@
 
 use crate::Journal;
 
-use super::RuleError;
+use super::CheckError;
 
-/// Authenticated caller of a Journal check or specification operation.
+/// Authenticated caller of a Journal check operation.
 #[derive(Clone)]
 pub(super) struct CheckActor {
     /// Identity retained for audit and idempotency.
@@ -25,9 +25,9 @@ impl CheckActor {
 
 impl Journal {
     /// Authenticate the single local operator without opening held evaluation data.
-    pub(super) fn workbench_actor(&self, token: &str) -> Result<CheckActor, RuleError> {
+    pub(super) fn workbench_actor(&self, token: &str) -> Result<CheckActor, CheckError> {
         self.authorize_read(token)
-            .map_err(|_| RuleError::Forbidden)?;
+            .map_err(|_| CheckError::Forbidden)?;
         Ok(CheckActor {
             principal: "workbench".to_owned(),
             owner: false,

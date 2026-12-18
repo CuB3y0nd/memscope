@@ -147,7 +147,9 @@ pub(super) fn valid(event: &Observation) -> bool {
                     && hits.iter().all(|hit| {
                         text(&hit.native_id, 128)
                             && text(&hit.text, MAX_CAPTURED_CONTENT_BYTES)
-                            && hit.mutation_event_id.as_deref().is_none_or(valid_event_id)
+                            && hit.native_revision.as_ref().is_none_or(|revision| {
+                                transitions::native_position(&revision.position).is_some()
+                            })
                     })
             }
             ObservationEvent::StateObserved { .. } => false,

@@ -16,6 +16,9 @@ pub enum BackendObservation {
     Write,
     /// Actual ordered retrieval result from the native call.
     Recall,
+    /// A revision returned with a hit identifies the commit position of that
+    /// record in a protected native lifetime, qualified separately from recall.
+    RecallRevision,
     /// Single-record removal confirmed by the native commit boundary.
     Delete,
 }
@@ -50,7 +53,12 @@ impl BackendProfile {
                 .configuration
                 .iter()
                 .all(|(name, value)| valid_text(name) && valid_text(value))
-            && (1..=4).contains(&self.observations.len())
+            && !self.observations.is_empty()
+            && (!self
+                .observations
+                .contains(&BackendObservation::RecallRevision)
+                || (self.observations.contains(&BackendObservation::Write)
+                    && self.observations.contains(&BackendObservation::Recall)))
             && self.observations.iter().collect::<BTreeSet<_>>().len() == self.observations.len()
     }
 }

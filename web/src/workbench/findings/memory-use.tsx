@@ -34,7 +34,8 @@ export function FindingMemoryUse({ selection }: { selection: string }) {
         </>
       ) : (
         <p className="text-muted">
-          No verified use is available for this finding.
+          No model request in the original recording has been linked to this
+          exact version.
         </p>
       )}
     </section>

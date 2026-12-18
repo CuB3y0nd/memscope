@@ -48,7 +48,7 @@ def _assert_snapshot_is_not_a_write(
         {
             "native_id": observation["payload"]["native_id"],
             "text": observation["payload"]["text"],
-            "mutation_event_id": observation["event_id"],
+            "native_revision": recall["payload"]["hits"][0]["native_revision"],
         }
     ]
     submit([recall])
@@ -75,6 +75,7 @@ def snapshots() -> None:
     )["events"]
     native = observation["payload"]
     write = json.loads(FIXTURE.read_text())["events"][0]
+    write["payload"].pop("native_write")
     write["event_id"] = str(uuid.uuid4())
     write["sequence"] = "0"
     write["payload"].update(native_id=native["native_id"], text=native["text"])

@@ -5,6 +5,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 
 from memscope.capture.collector import Collector
+from memscope.configuration import RevisionScope
 from memscope.instrumentation.scope import TaskScope
 
 
@@ -14,6 +15,7 @@ class MemoryCapture:
 
     source: str
     collector: Collector
+    revision_scope: RevisionScope | None = None
 
 
 @dataclass(slots=True)
@@ -33,6 +35,7 @@ class MemoryCall:
     session_id: str | None
     run_id: str | None
     collector: Collector
+    revision_scope: RevisionScope | None = None
     extracted_writes: ExtractedWrites | None = None
 
     def record_gap(self) -> None:

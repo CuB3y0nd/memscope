@@ -6,6 +6,7 @@ import socket
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from http.client import HTTPConnection, HTTPException, HTTPResponse
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -46,6 +47,10 @@ class Usage:
     output_tokens: int | None
     elapsed_seconds: float
     operation: str
+    submitted_at: str | None
+    model: str
+    completed: bool
+    cached_input_tokens: int | None
 
 
 @dataclass(frozen=True)
@@ -68,6 +73,15 @@ def _usage(reply: object, field: str) -> int | None:
     usage = reply.get("usage") if isinstance(reply, dict) else None
     value = usage.get(field) if isinstance(usage, dict) else None
     return value if type(value) is int and value >= 0 else None
+
+
+def _cached_input(reply: object, total: int | None) -> int | None:
+    usage = reply.get("usage") if isinstance(reply, dict) else None
+    if not isinstance(usage, dict) or total is None:
+        return None
+    details = usage.get("prompt_tokens_details")
+    value = details.get("cached_tokens") if isinstance(details, dict) else None
+    return value if type(value) is int and 0 <= value <= total else None
 
 
 def _bounded_response(
@@ -223,7 +237,7 @@ class _Gateway(UnixStreamServer):
         return (path, question if self.questions else "")
 
     def forward(
-        self, reservation: tuple[str, str], body: bytes
+        self, reservation: tuple[str, str], body: bytes, model: str
     ) -> tuple[int, bytes]:
         """Reserve before forwarding and count failure and disconnects."""
         path, _ = reservation
@@ -232,6 +246,9 @@ class _Gateway(UnixStreamServer):
         self.reserved.add(reservation)
         request_id = uuid4().hex
         started = monotonic()
+        submitted_at = None
+        completed = False
+        cached = None
         provider_status = None
         input_tokens = None
         output_tokens = None
@@ -252,6 +269,7 @@ class _Gateway(UnixStreamServer):
                 provider.request(
                     "POST", path, body, {"Content-Type": "application/json"}
                 )
+                submitted_at = datetime.now(UTC).isoformat()
                 with provider.getresponse() as response:
                     provider_status = response.status
                     if provider_status == 200:
@@ -261,6 +279,7 @@ class _Gateway(UnixStreamServer):
                         document = json.loads(reply)
                         if path == EMBED and self._embedding_reply(document):
                             input_tokens = _usage(document, "prompt_tokens")
+                            completed = True
                             return 200, reply
                         if (
                             path == CHAT
@@ -271,6 +290,8 @@ class _Gateway(UnixStreamServer):
                             output_tokens = _usage(
                                 document, "completion_tokens"
                             )
+                            cached = _cached_input(document, input_tokens)
+                            completed = True
                             return 200, reply
         except (
             OSError,
@@ -291,6 +312,10 @@ class _Gateway(UnixStreamServer):
                     output_tokens,
                     monotonic() - started,
                     path,
+                    submitted_at,
+                    model,
+                    completed,
+                    cached,
                 )
             )
         return 502, b'{"error":"Pinned model request failed"}'
@@ -361,7 +386,7 @@ class _Request(BaseHTTPRequestHandler):
         if len(body) != length or reservation is None:
             self._reply(403, b'{"error":"Unregistered model request"}')
             return
-        self._reply(*server.forward(reservation, body))
+        self._reply(*server.forward(reservation, body, request["model"]))
 
 
 @contextmanager

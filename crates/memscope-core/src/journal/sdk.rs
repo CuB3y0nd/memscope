@@ -56,6 +56,7 @@ impl Journal {
                 source: source_grant(&self.sources.backend),
                 adapter: profile.adapter.clone(),
                 version: profile.version.clone(),
+                revision_scope: self.sources.recall_scope().cloned(),
             })
         } else {
             None

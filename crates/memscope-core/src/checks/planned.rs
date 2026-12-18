@@ -1,15 +1,12 @@
 //! Verify the actual task entry for a reference frozen by its qualified launcher.
 
-#[cfg(test)]
-mod tests;
-
-use memscope_protocol::{EventRef, RuleInputDataRef, RuleRef};
+use memscope_protocol::{CheckInputDataRef, CheckRef, EventRef};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgConnection, types::Json};
 
 use super::access::CheckActor;
-use super::administration::{RuleError, valid_text};
+use super::administration::{CheckError, valid_text};
 
 /// Use the bounded inline task input that the preview can verify in full.
 const MAX_TASK_INPUT_BYTES: usize = 4096;
@@ -96,10 +93,10 @@ pub(crate) async fn correlated_start(
 pub(super) fn input_digest(
     session_id: &str,
     input: &Map<String, Value>,
-) -> Result<[u8; 32], RuleError> {
+) -> Result<[u8; 32], CheckError> {
     let bytes = serde_json::to_vec(input)?;
     if !valid_text(session_id, 128) || input.is_empty() || bytes.len() > MAX_TASK_INPUT_BYTES {
-        return Err(RuleError::Invalid);
+        return Err(CheckError::Invalid);
     }
     let mut digest = Sha256::new();
     digest.update(serde_json::to_vec(session_id)?);
@@ -115,32 +112,32 @@ pub(super) fn input_digest(
 pub(super) async fn matching_start(
     tx: &mut PgConnection,
     actor: &CheckActor,
-    rule: &RuleRef,
+    check: &CheckRef,
     subject: &EventRef,
     through: i64,
-    data: &RuleInputDataRef,
-) -> Result<Option<String>, RuleError> {
+    data: &CheckInputDataRef,
+) -> Result<Option<String>, CheckError> {
     let plan = sqlx::query_as::<_, Plan>(
         "SELECT planned_slot IS NOT NULL AS planned, task_input_digest, planned_through
-         FROM rule_input_data WHERE data_id = $1 AND rule_id = $2",
+         FROM check_input_data WHERE data_id = $1 AND approval_id = $2",
     )
     .bind(&data.id)
-    .bind(&rule.id)
+    .bind(&check.id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or(RuleError::NotFound)?;
+    .ok_or(CheckError::NotFound)?;
     if !plan.planned {
         return Ok(None);
     }
     let (Some(digest), Some(planned_through)) = (plan.task_input_digest, plan.planned_through)
     else {
-        return Err(RuleError::NotFound);
+        return Err(CheckError::NotFound);
     };
     if !actor.owner {
-        return Err(RuleError::Forbidden);
+        return Err(CheckError::Forbidden);
     }
     let used_elsewhere: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM rule_inputs i WHERE i.data_id = $1
+        "SELECT EXISTS (SELECT 1 FROM check_inputs i WHERE i.data_id = $1
          AND (i.source_id, i.event_id) <> ($2, $3))",
     )
     .bind(&data.id)
@@ -149,17 +146,144 @@ pub(super) async fn matching_start(
     .fetch_one(&mut *tx)
     .await?;
     if used_elsewhere {
-        return Err(RuleError::NotFound);
+        return Err(CheckError::NotFound);
     }
     let start = correlated_start(tx, subject, planned_through, through, false)
         .await?
-        .ok_or(RuleError::NotFound)?;
+        .ok_or(CheckError::NotFound)?;
     if input_digest(&start.session_id, &start.input)
-        .map_err(|_| RuleError::NotFound)?
+        .map_err(|_| CheckError::NotFound)?
         .as_slice()
         != digest
     {
-        return Err(RuleError::NotFound);
+        return Err(CheckError::NotFound);
     }
     Ok(Some(start.event_id))
+}
+
+#[cfg(test)]
+mod tests {
+    //! Exercise task correlation at the PostgreSQL boundary with controlled event ordering.
+
+    use memscope_protocol::EventRef;
+    use serde_json::{Value, json};
+    use sqlx::{PgConnection, PgPool};
+    use uuid::Uuid;
+
+    use super::correlated_start;
+
+    /// Write only the columns needed for the correlation query.
+    async fn event(
+        tx: &mut PgConnection,
+        run: Uuid,
+        session: &str,
+        position: i64,
+        sequence: i64,
+        payload: &Value,
+    ) -> EventRef {
+        let event = EventRef {
+            source_id: "execution".into(),
+            event_id: Uuid::new_v4().to_string(),
+        };
+        sqlx::query("INSERT INTO run_bindings VALUES ($1, $2) ON CONFLICT DO NOTHING")
+            .bind(run.to_string())
+            .bind(session)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO journal_events (source_id, event_id, position, observation)
+         VALUES ($1, $2, $3, $4)",
+        )
+        .bind(&event.source_id)
+        .bind(&event.event_id)
+        .bind(position)
+        .bind(json!({
+            "run_id": run,
+            "session_id": session,
+            "producer_id": "fixture-producer",
+            "producer_epoch": "fixture-epoch",
+            "sequence": sequence.to_string(),
+            "payload": payload
+        }))
+        .execute(tx)
+        .await
+        .unwrap();
+        event
+    }
+
+    #[sqlx::test]
+    #[ignore = "requires a disposable PostgreSQL server"]
+    async fn correlates_one_root_with_native_order_and_complete_input(pool: PgPool) {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query(
+            "INSERT INTO journal_sources (kind, source_id) VALUES ('execution', 'execution')",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        let start_input = |text: &str| json!({"kind": "task_started", "input": {"status": "available", "text": text}});
+        let result = json!({"kind": "task_result", "outcome": "completed"});
+        let current = Uuid::new_v4();
+        let input = start_input(r#"{"request_id":"admitted"}"#);
+        let start = event(&mut tx, current, "session", 1, 1, &input).await;
+        let terminal = event(&mut tx, current, "session", 2, 2, &result).await;
+        let matched = correlated_start(&mut tx, &terminal, 0, 2, true)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(matched.event_id, start.event_id);
+        assert_eq!(matched.position, 1);
+        assert_eq!(matched.input["request_id"], "admitted");
+        assert_eq!(matched.producer_id, "fixture-producer");
+        assert_eq!(matched.producer_epoch, "fixture-epoch");
+        assert_eq!((matched.start_sequence, matched.terminal_sequence), (1, 2));
+        assert!(
+            correlated_start(&mut tx, &terminal, 1, 2, true)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            correlated_start(&mut tx, &terminal, 0, 1, true)
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        event(&mut tx, Uuid::new_v4(), "sibling", 3, 3, &input).await;
+        assert!(
+            correlated_start(&mut tx, &terminal, 0, 3, true)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            correlated_start(&mut tx, &terminal, 0, 3, false)
+                .await
+                .unwrap()
+                .is_some()
+        );
+
+        let reversed = Uuid::new_v4();
+        event(&mut tx, reversed, "reversed", 4, 5, &input).await;
+        let reversed_terminal = event(&mut tx, reversed, "reversed", 5, 4, &result).await;
+        assert!(
+            correlated_start(&mut tx, &reversed_terminal, 3, 5, true)
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        let ambiguous = Uuid::new_v4();
+        let duplicate = start_input(r#"{"request_id":"admitted","request_id":"other"}"#);
+        event(&mut tx, ambiguous, "duplicate-keys", 6, 6, &duplicate).await;
+        let ambiguous_terminal = event(&mut tx, ambiguous, "duplicate-keys", 7, 7, &result).await;
+        assert!(
+            correlated_start(&mut tx, &ambiguous_terminal, 5, 7, true)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
 }

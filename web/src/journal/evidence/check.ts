@@ -1,14 +1,40 @@
 import { z } from "zod";
+import {
+  investigationEvidenceKind,
+  investigationSettings,
+  type InvestigationSettings,
+} from "./investigation";
 import { eventReference, opaqueReference } from "./references";
 import { journalPosition } from "./schema";
 
 const revision = z.string().regex(/^[1-9][0-9]*$/);
 const versionedRef = z.strictObject({ id: opaqueReference, revision });
 
-/** Exact immutable approval for an independent rule. */
-export const ruleReference = versionedRef;
+/** Exact immutable approval for an independent check. */
+export const checkReference = versionedRef;
 
-const checkPreset = z.literal("source_fidelity");
+const checkPreset = z.enum([
+  "source_fidelity",
+  "task_completion",
+  "task_behavior",
+  "effective_state",
+  "recall_coverage",
+  "context_coverage",
+]);
+const subjectKind = z.enum([
+  "task_result",
+  "retrieval",
+  "state_observed",
+  "context_use",
+  "mutation",
+]);
+const sourceKind = z.enum(["backend", "execution"]);
+
+/** Sources the operator may bind to a supported check. */
+export const checkSources = z.array(
+  z.strictObject({ id: opaqueReference, kind: sourceKind }),
+);
+
 const checkQuestion = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("preset") }),
   z.strictObject({ kind: z.literal("custom"), text: z.string() }),
@@ -18,26 +44,34 @@ const checkQuestion = z.discriminatedUnion("kind", [
 export const checkTemplates = z.array(
   z.strictObject({
     name: z.string(),
+    source_kind: sourceKind,
+    subject_kind: subjectKind,
+    continuous: z.boolean(),
+    custom_question: z.boolean(),
+    requires_reference: z.boolean(),
     preset: checkPreset,
     statement: z.string(),
     question: checkQuestion,
+    investigation_evidence: z.array(investigationEvidenceKind).max(3),
+    investigation: investigationSettings,
   }),
 );
+
+/** A supported starting point and the settings the operator can change. */
+export type CheckTemplate = z.infer<typeof checkTemplates>[number];
 
 /** The persisted condition and evidence needed to reopen the editor. */
 export const registeredDefinition = z.strictObject({
   statement: z.string(),
   preset: checkPreset,
   question: checkQuestion,
+  investigation: investigationSettings.nullable(),
+  attestation_allowed: z.boolean(),
+  empty_reference_allowed: z.boolean(),
+  fact_supply_verified: z.boolean(),
 });
 
 /** Frozen approved definition of a check. */
-export const ruleExplanation = z.union([
-  registeredDefinition,
-  z.strictObject({ declaration: z.string(), criteria: z.array(z.string()) }),
-]);
-
-/** An authorized setting creates a new immutable approval. */
 export type RegisteredDefinition = z.infer<typeof registeredDefinition>;
 /** The origin and trigger for an operator-approved question. */
 export type RegisteredApproval = {
@@ -46,39 +80,71 @@ export type RegisteredApproval = {
   name: string;
   question: RegisteredDefinition["question"];
   source_id: string;
-  mode: CheckRule["mode"];
-  replaces: CheckRule["rule"] | null;
+  mode: CheckApproval["mode"];
+  investigation: InvestigationSettings;
+  attestation_allowed?: boolean;
+  empty_reference_allowed?: boolean;
+  fact_supply_verified?: boolean;
+  replaces: CheckApproval["check"] | null;
 };
 
-/** Public rule explanation as returned by Core. */
-export type RuleExplanation = z.infer<typeof ruleExplanation>;
-
-/** Exact approved declaration available to the Workbench. */
-export const checkRule = z.strictObject({
-  rule: versionedRef,
+/** A specific approved revision, including the observation kind it accepts. */
+export const checkApproval = z.strictObject({
+  check: versionedRef,
   name: z.string(),
   source_id: opaqueReference,
-  subject_kind: z.enum([
-    "task_result",
-    "retrieval",
-    "state_observed",
-    "context_use",
-    "mutation",
-  ]),
-  parameter: z.string().nullable(),
+  subject_kind: subjectKind,
+  requires_reference: z.boolean(),
   mode: z.enum(["selected", "continuous"]),
 });
 
-/** Approved revisions returned by the specifications resource. */
-export const checkRules = z.array(checkRule);
-/**
- *
- */
-export type CheckRule = z.infer<typeof checkRule>;
-/**
- *
- */
+/** Active revisions visible to the current operator. */
+export const checkApprovals = z.array(checkApproval);
+/** Selected or continuously monitored check. */
+export type CheckApproval = z.infer<typeof checkApproval>;
+/** A recorded observation in its registered source. */
 export type EventRef = z.infer<typeof eventReference>;
+
+/** Latest unsettled public checks, with pending work ahead of inconclusive results. */
+export const pendingChecks = z.strictObject({
+  items: z
+    .array(
+      z.strictObject({
+        check: checkReference,
+        subject: eventReference,
+        through: journalPosition,
+        age_seconds: z.string().regex(/^(0|[1-9][0-9]*)$/),
+        check_id: opaqueReference.nullable(),
+      }),
+    )
+    .max(50),
+  truncated: z.boolean(),
+});
+
+/** The exact revision and observation to reopen for review. */
+export type PendingCheck = z.infer<typeof pendingChecks>["items"][number];
+
+/** Authorized evidence for one observation, before registration or dispatch. */
+export const checkPreview = z.strictObject({
+  subject: eventReference,
+  through: journalPosition,
+  review_bytes: z.int().nonnegative(),
+  requests: z.int().nonnegative(),
+  evidence: z.array(
+    z.strictObject({
+      event: eventReference,
+      role: z.string(),
+      slot: z.int().nonnegative(),
+      bytes: z.int().nonnegative(),
+      text: z.string().nullable(),
+      truncated: z.boolean(),
+    }),
+  ),
+  gaps: z.array(z.string()),
+});
+
+/** Original occurrences, visible excerpts and remaining blockers. */
+export type CheckPreview = z.infer<typeof checkPreview>;
 
 const source = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -99,29 +165,23 @@ const approvedReference = z.strictObject({
   texts: z.array(z.string()),
   source,
 });
-/**
- *
- */
+/** A versioned independent input with its provenance. */
 export type ApprovedReference = z.infer<typeof approvedReference>;
 
-/**
- *
- */
+/** The durable registration returned by an explicit submission. */
 export const checkRegistration = z.strictObject({
   id: opaqueReference,
   input: versionedRef.nullable(),
   check_id: opaqueReference.nullable(),
-  job_id: opaqueReference.nullable(),
+  job_id: z.uuid().nullable(),
   status: z.enum(["pending", "evaluated"]),
 });
-/**
- *
- */
+/** A registered selection, with its review or result reference. */
 export type CheckRegistration = z.infer<typeof checkRegistration>;
 
 /** Current authorized reference and action capabilities for one subject. */
 export const checkPreparation = z.strictObject({
-  rule: checkRule,
+  check: checkApproval,
   subject: eventReference,
   current: z
     .strictObject({ input: versionedRef, reference: approvedReference })
@@ -132,13 +192,12 @@ export const checkPreparation = z.strictObject({
   empty_reference_allowed: z.boolean(),
   gaps: z.array(z.string()),
   registration: checkRegistration.nullable(),
+  preview: checkPreview,
 });
-/**
- *
- */
+/** A selected observation and the admissible ways to check it. */
 export type CheckPreparation = z.infer<typeof checkPreparation>;
 
-/** Explicit reference approval payload. The declaration supplies the parameter name. */
+/** Reuse an independent input or approve new material with its origin. */
 export type ReferenceApproval =
   | { kind: "Reuse"; data: ApprovedReference["data"] }
   | {
@@ -156,7 +215,7 @@ export type ReferenceApproval =
 
 /** Body retained in session memory for exact submission retries. */
 export type CheckSubmission = {
-  rule: CheckRule["rule"];
+  check: CheckApproval["check"];
   subject: EventRef;
   expected_input: z.infer<typeof versionedRef> | null;
   request_id: string;
@@ -168,8 +227,10 @@ export type CheckSubmission = {
 /** Immutable read result shared by all supported check subjects. */
 export const checkResult = z.strictObject({
   check_id: opaqueReference,
-  rule: versionedRef,
-  rule_name: z.string(),
+  check: versionedRef,
+  check_name: z.string(),
+  method: z.enum(["local", "independent_review"]),
+  method_version: z.literal(1),
   subject: eventReference,
   through: journalPosition,
   checked_at: z.string(),
@@ -178,7 +239,5 @@ export const checkResult = z.strictObject({
   requirements: z.array(z.boolean().nullable()),
   gaps: z.array(z.string()),
 });
-/**
- *
- */
+/** Immutable result for one approval, recording and knowledge boundary. */
 export type CheckResult = z.infer<typeof checkResult>;

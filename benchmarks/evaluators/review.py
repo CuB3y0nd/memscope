@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from benchmarks.evaluators.finding_summary import summarize
-from benchmarks.evaluators.journal import private_output, spec
+from benchmarks.evaluators.journal import check, private_output
 from benchmarks.evaluators.llama_cpp import LlamaCppModel
 from benchmarks.inputs.json_fields import items, record, text
 
@@ -85,7 +85,7 @@ def persist_review(
                 "reason": f"{headline}\n{reason}",
             }
             report["headline_generation"] = usage
-        verified = spec(
+        verified = check(
             binary, "verify", "-", "--job-id", job, data=verification
         )
         json.dump(
@@ -94,7 +94,7 @@ def persist_review(
             ensure_ascii=False,
         )
         receipt.write("\n")
-    stored = spec(
+    stored = check(
         binary, "read-check", "--check-id", text(verified["check_id"])
     )
     if stored != verified:
@@ -130,7 +130,7 @@ def main() -> None:
         else None
     )
     try:
-        pending = spec(args.memscope, "pending", "--job-id", args.job_id)
+        pending = check(args.memscope, "pending", "--job-id", args.job_id)
         persist_review(
             args.memscope,
             {"status": "pending", "job_id": args.job_id},

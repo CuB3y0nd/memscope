@@ -39,6 +39,10 @@ from memscope.instrumentation.mem0.receipts import (
     observe_receipts,
     point_identity,
 )
+from memscope.instrumentation.mem0.revisions import (
+    SearchRevisions,
+    observe_candidates,
+)
 from memscope.instrumentation.openai_chat import qualified_sync_client
 from memscope.instrumentation.scope import TaskScope
 
@@ -88,8 +92,18 @@ def instrument(
     ):
         return None
 
+    # Embedded Qdrant returns placeholder positions. Even a valid registration
+    # cannot turn its counters into comparable server-side revisions.
+    remote = concrete(
+        getattr(qdrant, "_client", None),
+        "qdrant_client.qdrant_remote",
+        "QdrantRemote",
+    )
     calls: ContextVar[MemoryCall | None] = ContextVar(
         "memscope_memory_operation", default=None
+    )
+    searches: ContextVar[SearchRevisions | None] = ContextVar(
+        "memscope_search_revisions", default=None
     )
     methods = {
         name: _mutation_call(
@@ -115,24 +129,33 @@ def instrument(
                 run_id=scope.run_id if scope is not None else None,
             )
 
+        registration = binding.revision_scope if remote else None
+        revisions = (
+            SearchRevisions(registration)
+            if registration is not None
+            and registration.native_scope == collection
+            else None
+        )
+        token = searches.set(revisions)
         native_token = native_memory_call.set(gap)
         try:
             result = search(*args, **kwargs)
         finally:
             native_memory_call.reset(native_token)
+            searches.reset(token)
         try:
             query = argument(args, kwargs, 0, "query")
             if not bounded_text(
                 query, MAX_RECALL_QUERY_BYTES
             ) or not _observe_recall(
-                collector, binding.source, query, result, scope
+                collector, binding.source, query, result, scope, revisions
             ):
                 gap()
         except Exception:
             gap()
         return result
 
-    observe_receipts(qdrant, marker, collection, calls)
+    observe_receipts(qdrant, marker, collection, calls, remote=remote)
     provider = extraction_client(store)
 
     def attach_extraction() -> None:
@@ -144,6 +167,20 @@ def instrument(
         attach_extraction()
     add_vectors = getattr(store, "_add_to_vector_store", None)
     persist = getattr(vector, "insert", None)
+    vector_methods: dict[str, object] = {}
+    dense = getattr(vector, "search", None)
+    if (
+        remote
+        and callable(dense)
+        and placement(vector) is None
+        and getattr(dense, "__func__", None)
+        is getattr(type(vector), "search", None)
+        and getattr(search, "__func__", None)
+        is getattr(type(store), "search", None)
+    ):
+        vector_methods["search"] = observe_candidates(
+            dense, searches, vector, qdrant
+        )
     if (
         callable(add_vectors)
         and callable(persist)
@@ -156,9 +193,9 @@ def instrument(
         methods["_add_to_vector_store"] = _observe_additive_writes(
             add_vectors, calls
         )
-        attach(
-            vector, marker, {"insert": _observe_vector_insert(persist, calls)}
-        )
+        vector_methods["insert"] = _observe_vector_insert(persist, calls)
+    if vector_methods:
+        attach(vector, marker, vector_methods)
     attach(store, marker, {**methods, "search": observed_search})
     return attach_extraction
 
@@ -233,6 +270,7 @@ def _mutation_call(
             session,
             scope.run_id if scope is not None else None,
             collector,
+            revision_scope=binding.revision_scope,
         )
         token = calls.set(call)
         marker = native_memory_call.set(call.record_gap)
@@ -270,11 +308,12 @@ def _observe_recall(
     query: str,
     result: object,
     scope: TaskScope | None,
+    revisions: SearchRevisions | None,
 ) -> bool:
-    """Keep original positions and text from the native Mem0 return.
+    """Always preserve the actual returned order, even without a revision.
 
-    Mem0 omits the Qdrant point revision. The hit retains its native identity
-    and emitted recall slot while the persisted version remains unknown.
+    Mem0 drops the point revision while ranking. Only a qualified native
+    response from this call can supply the optional position for Core.
     """
     if type(result) is not dict:
         return False
@@ -295,7 +334,11 @@ def _observe_recall(
             {
                 "native_id": native_id,
                 "text": text,
-                "mutation_event_id": None,
+                "native_revision": (
+                    revisions.resolve(native_id, text)
+                    if revisions is not None
+                    else None
+                ),
             }
         )
     event = collector.record_recall(

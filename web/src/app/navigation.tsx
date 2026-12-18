@@ -13,8 +13,8 @@ export function WorkbenchNavigation() {
         <Link to="/workbench" search={{}}>
           <Home size={16} aria-hidden="true" /> Overview
         </Link>
-        <Link to="/rules" search={{}}>
-          <ShieldCheck size={16} aria-hidden="true" /> Rules
+        <Link to="/checks" search={{}}>
+          <ShieldCheck size={16} aria-hidden="true" /> Checks
         </Link>
         <Link to="/setup">
           <Settings size={16} aria-hidden="true" /> Setup

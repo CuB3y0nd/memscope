@@ -25,8 +25,11 @@ def pages_match_snapshot() -> None:
     write["event_id"] = str(uuid.uuid4())
     recall["event_id"] = str(uuid.uuid4())
     recall["operation_id"] = str(uuid.uuid4())
-    recall["payload"]["hits"][0]["mutation_event_id"] = write["event_id"]
-    second = {**write, "event_id": str(uuid.uuid4())}
+    write["payload"]["native_write"]["position"] = "4"
+    recall["payload"]["hits"][0]["native_revision"]["position"] = "4"
+    second = copy.deepcopy(write)
+    second["event_id"] = str(uuid.uuid4())
+    second["payload"]["native_write"]["position"] = "5"
     submit([write, second, recall])
     version_id = captured_version(write["event_id"])
     second_id = captured_version(second["event_id"])
@@ -53,6 +56,13 @@ def pages_match_snapshot() -> None:
         task() for _ in range(3)
     ]
     late_context, late_recall = task()
+    # One submission cites two searches of the same revision. Only one
+    # search is present at first. Neither historical page may count it twice.
+    middle_copy = copy.deepcopy(middle)
+    second_origin = recall_for(middle_copy, recall)
+    middle["payload"]["memories"][0]["sources"].append(
+        middle_copy["payload"]["memories"][0]["sources"][0]
+    )
     submit([old_recall, middle_recall, latest_recall])
     submit([old, late_context, middle, latest], EXECUTION_TOKEN)
 
@@ -85,7 +95,7 @@ def pages_match_snapshot() -> None:
     newer, newer_recall = task()
     submit([newer_recall])
     submit([newer], EXECUTION_TOKEN)
-    submit([late_recall])
+    submit([late_recall, second_origin])
     submit([middle], EXECUTION_TOKEN)
 
     last = page(after=continuation)

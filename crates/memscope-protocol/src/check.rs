@@ -1,18 +1,20 @@
 //! Transport-neutral references and requests for checks on actual observations.
 
+mod reference;
 mod semantic;
 
-pub use semantic::{SemanticJudgment, SemanticRequest, SemanticText};
+pub use reference::*;
+pub use semantic::{SemanticRequest, SemanticText};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{EventRef, JournalPosition};
+use crate::{EventRef, InvestigationEvidenceKind, InvestigationSettings, JournalPosition};
 
 /// Approved binding with its immutable revision.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct RuleRef {
+pub struct CheckRef {
     /// Core-assigned identity of this approved binding revision.
     pub id: String,
     /// Exact positive decimal revision.
@@ -21,53 +23,31 @@ pub struct RuleRef {
 
 /// The approved check definition without independent inputs.
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(untagged, deny_unknown_fields)]
-pub enum RuleExplanation {
-    /// Fixed description of a registered check.
-    Registered {
-        /// What the independently evaluated check establishes.
-        statement: String,
-        /// Profile used to locate the authorized evidence.
-        preset: CheckPreset,
-        /// Condition retained from approval.
-        question: CheckQuestion,
-    },
-    /// The selected declaration and its authored criteria.
-    Specification {
-        /// Referenced declarations and selected rule in frozen source order.
-        declaration: String,
-        /// Resolved criterion texts used by this declaration.
-        criteria: Vec<String>,
-    },
-}
-
-/// Approved independent data that may be bound to more than one subject.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct RuleInputDataRef {
-    /// Core-assigned data identity.
-    pub id: String,
-    /// Exact positive decimal revision.
-    pub revision: String,
+pub struct CheckExplanation {
+    /// Condition for this approval, with any preset question resolved.
+    pub statement: String,
+    /// Profile used to locate the authorized evidence.
+    pub preset: CheckPreset,
+    /// Exact condition retained from approval.
+    pub question: CheckQuestion,
+    /// Analyst settings explicitly approved for this revision.
+    pub investigation: Option<InvestigationSettings>,
+    /// Personal statements may serve as independent references.
+    pub attestation_allowed: bool,
+    /// This approval accepts explicitly empty independent references.
+    pub empty_reference_allowed: bool,
+    /// Approval established the obligation to supply these facts.
+    pub fact_supply_verified: bool,
 }
 
-/// Applicable independent reference for one rule and observation.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RuleInputRef {
-    /// Core-assigned subject binding identity, shared by its corrections.
-    pub id: String,
-    /// Exact positive decimal revision.
-    pub revision: String,
-}
-
-/// Decision from applying one approved rule to one actual subject.
+/// Decision from applying one approved check to one actual subject.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CheckOutcome {
-    /// The rule applied and every requirement was true.
+    /// The check applied and every requirement was true.
     Satisfied,
-    /// The rule applied and a requirement was false.
+    /// The check applied and a requirement was false.
     Violated,
     /// Evidence could not establish applicability or the result.
     Inconclusive,
@@ -75,7 +55,7 @@ pub enum CheckOutcome {
     NotApplicable,
 }
 
-/// How subjects become eligible for an approved rule binding.
+/// How subjects become eligible for an approved check binding.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CheckMode {
@@ -92,6 +72,16 @@ pub enum CheckMode {
 pub enum CheckPreset {
     /// A confirmed memory write and its complete, qualified original inputs.
     SourceFidelity,
+    /// The selected task reached a completed terminal outcome.
+    TaskCompletion,
+    /// Complete task output assessed against the independent expectations.
+    TaskBehavior,
+    /// A complete state inventory assessed against applicable independent facts.
+    EffectiveState,
+    /// The qualified retrieval must supply the independently required facts.
+    RecallCoverage,
+    /// Verified memory fragments at a planned invocation must supply the facts.
+    ContextCoverage,
 }
 
 /// The condition chosen by the operator for the approved evidence profile.
@@ -107,6 +97,16 @@ pub enum CheckQuestion {
     },
 }
 
+/// Source identity and registered role available to a check operator.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BindingSource {
+    /// Registered Journal source.
+    pub id: String,
+    /// Backend or execution hook.
+    pub kind: String,
+}
+
 /// Starting point displayed in the registered check editor.
 #[derive(Debug, Serialize)]
 pub struct CheckTemplate {
@@ -114,10 +114,24 @@ pub struct CheckTemplate {
     pub name: &'static str,
     /// Evidence available to the question.
     pub preset: CheckPreset,
+    /// Required role of the source.
+    pub source_kind: &'static str,
+    /// Matching observation kind on the Journal wire.
+    pub subject_kind: &'static str,
+    /// Whether future matching commits can be selected automatically.
+    pub continuous: bool,
+    /// Whether independent review supports a custom question.
+    pub custom_question: bool,
+    /// Whether an independent reference must be supplied.
+    pub requires_reference: bool,
     /// Initial question when the template is selected.
     pub statement: String,
     /// Exact condition that the template submits.
     pub question: CheckQuestion,
+    /// Available evidence choices for this profile.
+    pub investigation_evidence: Vec<InvestigationEvidenceKind>,
+    /// Suggested startup context and investigation trigger.
+    pub investigation: InvestigationSettings,
 }
 
 /// Save a registered check and choose the committed observations that trigger it.
@@ -132,68 +146,84 @@ pub struct ApproveRegisteredCheck {
     pub name: String,
     /// Condition to review.
     pub question: CheckQuestion,
-    /// Authorized Backend Adapter source.
+    /// Authorized source in the role required for the preset.
     pub source_id: String,
     /// Admission mode.
     pub mode: CheckMode,
+    /// Initial Analyst evidence and timing, separate from independent checking.
+    pub investigation: InvestigationSettings,
     /// Hold the check and all results for the local owner.
     #[serde(default)]
     pub private: bool,
+    /// Independent reason for applying the check in this scope.
+    pub basis: Option<String>,
+    /// Allow explicitly approved personal statements as reference data.
+    #[serde(default)]
+    pub attestation_allowed: bool,
+    /// Accept an independently approved empty collection, distinct from missing data.
+    #[serde(default)]
+    pub empty_reference_allowed: bool,
+    /// Independent approval confirms this scope must supply the required facts.
+    #[serde(default)]
+    pub fact_supply_verified: bool,
     /// Exact approval being replaced, if this is an edit.
-    pub replaces: Option<RuleRef>,
+    pub replaces: Option<CheckRef>,
 }
 
-/// Inspect the current authorized inputs and registration for a rule and event.
+/// Inspect one permitted observation before approving the proposed settings.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewCheck {
+    /// Proposed settings. Preview never persists an approval or consumes a request ID.
+    pub approval: ApproveRegisteredCheck,
+    /// Actual event selected for a read-only example.
+    pub subject: EventRef,
+}
+
+/// Ordered input occurrence in a preview. Repeated bodies retain separate slots.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckEvidenceSlot {
+    /// Owner of this observation at the preview boundary.
+    pub event: EventRef,
+    /// Relationship to the subject, such as a supplied extraction input.
+    pub role: String,
+    /// Original zero-based occurrence within the owning evidence.
+    pub slot: usize,
+    /// Byte length of the available original text.
+    pub bytes: usize,
+    /// Authorized excerpt, or none when there is no remaining display allowance.
+    pub text: Option<String>,
+    /// Whether the preview omits part or all of the available text.
+    pub truncated: bool,
+}
+
+/// Evidence and local work estimate before registration. Preview never dispatches a model.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckPreview {
+    /// Actual source and event.
+    pub subject: EventRef,
+    /// Inclusive Journal position used to qualify the evidence.
+    pub through: JournalPosition,
+    /// UTF-8 text bytes in the proposed review requests, excluding transport framing.
+    pub review_bytes: usize,
+    /// Number of independent judgments required with the available evidence.
+    pub requests: usize,
+    /// Ordered excerpts from the permitted observations.
+    pub evidence: Vec<CheckEvidenceSlot>,
+    /// Missing prerequisites and unavailable evidence.
+    pub gaps: Vec<String>,
+}
+
+/// Inspect the current authorized inputs and registration for a check and event.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PrepareCheck {
     /// Exact approved revision.
-    pub rule: RuleRef,
+    pub check: CheckRef,
     /// Immutable recorded event.
     pub subject: EventRef,
-}
-
-/// Source of a human-supplied reference. Authority is resolved by Core.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(tag = "kind", deny_unknown_fields)]
-pub enum ReferenceSource {
-    /// Authenticated independent statement where the approved policy permits it.
-    Attestation {
-        /// Optional attribution supplied by the actual approver.
-        note: Option<String>,
-    },
-    /// Text from an already approved independent content owner.
-    ExistingContent {
-        /// Exact existing independent data revision.
-        owner: RuleInputDataRef,
-        /// Zero-based text position within that owner.
-        slot: usize,
-    },
-    /// Original external text and a locator independently verified by the approver.
-    Excerpt {
-        /// Source, edition and locator sufficient to find the original.
-        origin: String,
-        /// Original text, preserved separately from any transformed reference.
-        excerpt: String,
-    },
-}
-
-/// Explicit approval of new text or reuse of a known independent revision.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(tag = "kind", deny_unknown_fields)]
-pub enum ReferenceInput {
-    /// New independently supplied texts.
-    New {
-        /// Complete authorized ordered string array.
-        texts: Vec<String>,
-        /// Source with its original material or exact independent owner.
-        source: ReferenceSource,
-    },
-    /// Existing approved independent data.
-    Reuse {
-        /// Core validates its rule, scope and availability.
-        data: RuleInputDataRef,
-    },
 }
 
 /// Register an explicit historical check using the current approved reference.
@@ -201,12 +231,12 @@ pub enum ReferenceInput {
 #[serde(deny_unknown_fields)]
 pub struct RunCheck {
     /// Exact approved revision selected for this observation.
-    pub rule: RuleRef,
+    pub check: CheckRef,
     /// Actual source and event.
     pub subject: EventRef,
     /// The currently visible binding, or null if there is none.
-    #[serde(deserialize_with = "required_nullable")]
-    pub expected_input: Option<RuleInputRef>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub expected_input: Option<CheckInputRef>,
     /// Client-generated submission identity, retained when retrying.
     pub request_id: Uuid,
     /// The operator explicitly approves this data for the selected observation.
@@ -219,70 +249,13 @@ pub struct RunCheck {
     pub replace_existing: bool,
 }
 
-/// Enforce presence of a nullable precondition.
-fn required_nullable<'de, D: serde::Deserializer<'de>>(
-    source: D,
-) -> Result<Option<RuleInputRef>, D::Error> {
-    Option::deserialize(source)
-}
-
-/// Visible source metadata. Original material is owned within the reference.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(tag = "kind", deny_unknown_fields)]
-pub enum ReferenceProvenance {
-    /// An explicitly identified independent approver's own statement.
-    Attestation {
-        /// Optional author-supplied source note.
-        note: Option<String>,
-    },
-    /// Independently approved text at a fixed slot.
-    ExistingContent {
-        /// Original independent data revision.
-        owner: RuleInputDataRef,
-        /// Position in the original reference.
-        slot: usize,
-    },
-    /// Independently checked external material.
-    Excerpt {
-        /// Location and version of the original text.
-        origin: String,
-    },
-    /// Data approved by the independent benchmark loader.
-    Benchmark {
-        /// Location in the published dataset.
-        sample_locator: String,
-    },
-}
-
-/// Authorized reference content already stored by Core.
+/// One active check available for selection.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct ApprovedReference {
-    /// Approved independent data revision eligible for explicit reuse.
-    pub data: RuleInputDataRef,
-    /// Actual text slots retained byte-for-byte.
-    pub texts: Vec<String>,
-    /// Visible provenance of the reference.
-    pub source: ReferenceProvenance,
-}
-
-/// Current reference binding and visible independent text.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct BoundReference {
-    /// Exact binding precondition needed for a correction.
-    pub input: RuleInputRef,
-    /// Independently approved text and provenance.
-    pub reference: ApprovedReference,
-}
-
-/// One selectable rule kept separate from an installed source draft.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct CheckRule {
+pub struct CheckApproval {
     /// Actual approved binding revision.
-    pub rule: RuleRef,
-    /// Declaration name shown to the operator.
+    pub check: CheckRef,
+    /// Check name shown to the operator.
     pub name: String,
     /// Actual registered source required by this binding.
     pub source_id: String,
@@ -290,25 +263,27 @@ pub struct CheckRule {
     pub subject_kind: String,
     /// Admission mode fixed at approval time.
     pub mode: CheckMode,
-    /// Compiled parameter name, if the declaration has one.
-    pub parameter: Option<String>,
+    /// Whether qualification requires independently approved reference data.
+    pub requires_reference: bool,
 }
 
 /// Read-only preparation for checking an actual subject.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CheckPreparation {
-    /// Approved binding and parameter.
-    pub rule: CheckRule,
+    /// Approved binding and reference policy.
+    pub check: CheckApproval,
     /// Actual selected observation.
     pub subject: EventRef,
+    /// Evidence available at this preparation boundary.
+    pub preview: CheckPreview,
     /// Currently applicable authorized independent input.
     pub current: Option<BoundReference>,
-    /// Same-rule approved references that this caller can explicitly reuse.
+    /// Same-check approved references that this caller can explicitly reuse.
     pub reusable: Vec<ApprovedReference>,
     /// Whether the binding accepts a check for this subject.
     pub can_run: bool,
-    /// Whether the approved rule accepts a personal statement.
+    /// Whether the approved check accepts a personal statement.
     pub attestation_allowed: bool,
     /// Whether the approved obligation permits explicitly empty reference data.
     pub empty_reference_allowed: bool,
@@ -325,7 +300,7 @@ pub struct CheckRegistration {
     /// Logical identity shared across approved input revisions.
     pub id: String,
     /// Exact frozen subject input.
-    pub input: Option<RuleInputRef>,
+    pub input: Option<CheckInputRef>,
     /// Retained result when already evaluated.
     pub check_id: Option<String>,
     /// Durable independent work, when a semantic decision is required.
@@ -344,6 +319,16 @@ pub enum CheckStatus {
     Evaluated,
 }
 
+/// How Core reached the recorded result.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckMethod {
+    /// Recorded facts or an evidence gap determined the outcome.
+    Local,
+    /// Independent assessment over the exact admitted evidence.
+    IndependentReview,
+}
+
 /// Immutable result under the same authorization for HTTP and MCP.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -351,9 +336,9 @@ pub struct CheckResult {
     /// Opaque result identity assigned by Core.
     pub check_id: String,
     /// Actual approved binding.
-    pub rule: RuleRef,
-    /// Name of the selected declaration.
-    pub rule_name: String,
+    pub check: CheckRef,
+    /// Name of the selected check.
+    pub check_name: String,
     /// Actual source-local subject.
     pub subject: EventRef,
     /// Inclusive Journal knowledge boundary chosen by Core.
@@ -361,118 +346,15 @@ pub struct CheckResult {
     /// Recorded evaluation time.
     pub checked_at: String,
     /// Exact independent input, when available.
-    pub input: Option<RuleInputRef>,
-    /// Outcome of applying the approved rule.
+    pub input: Option<CheckInputRef>,
+    /// Method that established this outcome.
+    pub method: CheckMethod,
+    /// Version of the method used for this outcome.
+    pub method_version: u16,
+    /// Outcome of applying the approved check.
     pub outcome: CheckOutcome,
-    /// Truth of each evaluated requirement in source order.
+    /// Truth of each evaluated requirement in the approved order.
     pub requirements: Vec<Option<bool>>,
     /// Explanation of known evidence limits.
     pub gaps: Vec<String>,
-}
-
-/// The actual cutoff of one independent benchmark annotation.
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ReferenceCutoff {
-    /// Original number of eligible sessions.
-    pub session_count: usize,
-    /// Original time representation and precision, when supplied by the corpus.
-    pub original_time: Option<String>,
-}
-
-/// Provenance from the qualified independent loader.
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(tag = "kind", deny_unknown_fields)]
-pub enum LoaderSource {
-    /// Original dataset artifact and exact annotation selection.
-    Benchmark {
-        /// Original pinned dataset revision.
-        dataset_revision: String,
-        /// SHA-256 of the input file checked by the loader.
-        file_digest: String,
-        /// Original sample identity.
-        sample_locator: String,
-        /// Exact annotation path within that sample.
-        annotation_locator: String,
-        /// Original history and clock boundary.
-        cutoff: ReferenceCutoff,
-        /// Approved deterministic conversion revision.
-        conversion_version: String,
-    },
-}
-
-/// Independent data can originate from a human approval or qualified loader.
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(untagged)]
-pub enum ImportSource {
-    /// The same source types available in Run check.
-    Human(ReferenceSource),
-    /// Benchmark provenance is accepted only from the independent owner.
-    Loader(LoaderSource),
-}
-
-/// Expected task entry for one prepared session in the selected scope.
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PlannedTaskInput {
-    /// Session assigned to this prepared attempt by its qualified launcher.
-    pub session_id: String,
-    /// Complete entry object expected at the application's task boundary.
-    pub input: serde_json::Map<String, serde_json::Value>,
-}
-
-/// Planned input preparation or explicit binding to an actual observation.
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(tag = "kind", deny_unknown_fields)]
-pub enum ReferencePlacement {
-    /// Freeze data for one planned subject before its execution.
-    Planned {
-        /// Actual plan slot or study locator.
-        slot: String,
-        /// Exact task-entry object fixed by a qualified, independently authorized launcher.
-        /// A slot without an actual entry stays frozen until a qualified attempt is available.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        task_input: Option<PlannedTaskInput>,
-    },
-    /// Bind independently approved data to an already captured subject.
-    Subject {
-        /// Actual event.
-        subject: EventRef,
-        /// Current binding on which the operator based this decision.
-        #[serde(deserialize_with = "required_nullable")]
-        expected_input: Option<RuleInputRef>,
-        /// Explicit applicability confirmation for the actual event.
-        confirm_applicability: bool,
-        /// Explicitly preserve the existing input as a historical revision.
-        #[serde(default)]
-        replace_existing: bool,
-    },
-}
-
-/// Freeze independent data without selecting a previously unselected subject.
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ImportReference {
-    /// Exact approved revision and its independent parameter declaration.
-    pub rule: RuleRef,
-    /// Actual registered source within the approved rule's scope.
-    pub scope: String,
-    /// Authorized ordered text slots.
-    pub texts: Vec<String>,
-    /// Retained independent source.
-    pub source: ImportSource,
-    /// Planned or already observed use of the reference.
-    pub placement: ReferencePlacement,
-    /// Exact retry identity.
-    pub request_id: Uuid,
-}
-
-/// Frozen data and its actual subject binding, if one was requested.
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ImportedReference {
-    /// Approved immutable data revision.
-    pub data: RuleInputDataRef,
-    /// Applicable reference for the real subject, when supplied.
-    pub input: Option<RuleInputRef>,
 }

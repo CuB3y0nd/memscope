@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{CheckOutcome, JournalPosition, RuleExplanation, RuleRef, TaskOutcome};
+use crate::{CheckExplanation, CheckOutcome, CheckRef, JournalPosition, TaskOutcome};
 
 /// Which behavior the owner approves this paired experiment to verify.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -11,7 +11,7 @@ use crate::{CheckOutcome, JournalPosition, RuleExplanation, RuleRef, TaskOutcome
 pub enum BehaviorGoal {
     /// Both copies should satisfy an independently approved normal task.
     Preservation,
-    /// The original task should violate the rule in control and satisfy it after treatment.
+    /// The original task should violate the check in control and satisfy it after treatment.
     Recovery,
 }
 
@@ -45,12 +45,12 @@ pub struct ExperimentRef {
 pub struct ExperimentCheck {
     /// Exact CheckResult identifier in the owning arm Journal.
     pub check_id: String,
-    /// Exact immutable approved rule in the same arm Journal.
-    pub rule: RuleRef,
+    /// Exact immutable approved check in the same arm Journal.
+    pub check: CheckRef,
     /// Name of the approved declaration.
-    pub rule_name: String,
+    pub check_name: String,
     /// The declaration and authored conditions frozen for this comparison.
-    pub explanation: RuleExplanation,
+    pub explanation: CheckExplanation,
     /// Facts established by the subject observation, without private arm content.
     pub observed: ComparedObservation,
     /// Inclusive knowledge boundary for this check in its arm Journal.
@@ -63,7 +63,7 @@ pub struct ExperimentCheck {
     pub gaps: Vec<String>,
 }
 
-/// What was checked in a public comparison, independently of the rule verdict.
+/// What was checked in a public comparison, independently of the check verdict.
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ComparedObservation {
@@ -129,9 +129,40 @@ pub enum DemoApprovalState {
     Expired,
     /// The original Finding no longer has a current decision.
     Stale,
+    /// Issued the only execution permit. A lost receipt must be reconciled.
+    Applying,
+    /// A native precondition failed before the application could commit.
+    Rejected,
+    /// The executor could not determine whether the edit committed.
+    Unknown,
+    /// Only part of the native operation was confirmed.
+    Partial,
+    /// A new, matching native write was observed. Behavior still needs verification.
+    Committed,
+    /// Approved fresh tasks were reserved on the repaired demo.
+    Rechecking,
+    /// The new state and both fresh tasks passed with complete evidence.
+    Verified,
+    /// Verification did not establish recovery and preservation.
+    Failed,
 }
 
-/// Workbench view of independent demo authorization. It never means applied.
+/// Newly observed effects of the authorized native edit on the demo.
+/// These outcomes come from a separate run after the actual commit.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemoRecheck {
+    /// Independently checked state of the target at fresh task entry.
+    pub state: CheckOutcome,
+    /// Outcome of the original task after application.
+    pub behavior: CheckOutcome,
+    /// Outcome of the unchanged, previously passing task.
+    pub regression: CheckOutcome,
+    /// Whether both producers reconciled all submitted activity.
+    pub capture_complete: bool,
+}
+
+/// Independent authorization and follow-up progress for a single demo.
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct DemoRepairApproval {
@@ -141,6 +172,9 @@ pub struct DemoRepairApproval {
     pub expires_at: String,
     /// Current disposition with respect to expiry and Finding validity.
     pub state: DemoApprovalState,
+    /// Only populated after fresh checks. No executor permissions or raw data.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recheck: Option<DemoRecheck>,
 }
 
 /// A sealed comparison with no grants for arm Journal resources.

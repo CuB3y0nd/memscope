@@ -12,22 +12,27 @@ from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic_ns
+from typing import BinaryIO
 from urllib.parse import quote, urlencode
 from uuid import uuid4
 
 from benchmark_agent.profile import PROFILE
 from httpx import Client
 from journal_evidence import journal_reader, save_journal
+from memscope_runner.storage import cold_manifest
 
-from benchmarks.evaluators.journal import save_private, spec
+from benchmarks.evaluators.journal import save_private
 from benchmarks.evaluators.review import persist_review
 from benchmarks.inputs.json_fields import items, record, text
+from benchmarks.repair.usage import record_usage
+from benchmarks.repair.workload import VerificationSlot
 from runner.experiments.checkpoint_evidence import (
     ObservedCheckpoint,
     register_checkpoint,
     retain_checkpoint,
 )
-from runner.experiments.cold_copy import _COLLECTION, _vector_store
+from runner.experiments.cold_copy import _BUDGET, _COLLECTION, _vector_store
 from runner.experiments.experiment_plan import (
     BehaviorGoal,
     checkpoint,
@@ -36,7 +41,7 @@ from runner.experiments.experiment_plan import (
     verify_task,
     write_recovery_inputs,
 )
-from runner.model import ROOT, build_reference_image
+from runner.model import build_reference_image
 from runner.restored.acceptance import (
     AttemptJournal,
     CapturedRun,
@@ -84,6 +89,22 @@ def _warm_models(port: int) -> None:
             client.post("/models/load", json={"model": name}).raise_for_status()
 
 
+@dataclass(frozen=True)
+class AppliedDemo:
+    """A stopped demo and its post-commit native inventory, held exclusively."""
+
+    state: Path
+    manifest: Path
+    points_sha256: str
+
+    def verify(self) -> str:
+        """Reject a changed deployment before running any fresh tasks."""
+        contents = self.manifest.read_bytes()
+        if cold_manifest(self.state, byte_limit=_BUDGET) != contents:
+            raise ValueError("The stopped demo changed after application")
+        return sha256(contents).hexdigest()
+
+
 def _execute(
     plan: dict[str, object],
     arm: str,
@@ -95,8 +116,9 @@ def _execute(
     approved: dict[str, object],
     requests: tuple[str, ...],
     normal_question: str | None,
+    demo: AppliedDemo | None,
 ) -> tuple[tuple[CapturedRun, ...], dict[str, object], list[str]]:
-    artifact = checkpoint(plan, arm)
+    artifact = checkpoint(plan, arm if demo is None else "control")
     manifest = artifact.verified_manifest()
     if (
         manifest["workload"].history_sha256 != plan["workload_sha256"]
@@ -110,28 +132,36 @@ def _execute(
         raise ValueError(
             "An independently verified inventory count is required"
         )
-    attempt = directory / arm
+    started = monotonic_ns()
+    attempt = directory / arm if demo is None else demo.state
     native = attempt / "native"
-    native.mkdir(parents=True)
-    history = shutil.copyfile(
-        artifact.directory / "history.sqlite", native / "history.sqlite"
-    )
-    if (
-        sha256(history.read_bytes()).hexdigest()
-        != manifest["files"]["sqlite"]["sha256"]
-    ):
-        raise ValueError(
-            "The staged SQLite file differs from the approved checkpoint"
+    snapshot = None
+    if demo is None:
+        native.mkdir(parents=True)
+        history = shutil.copyfile(
+            artifact.directory / "history.sqlite", native / "history.sqlite"
         )
-    canary = attempt / "host-only"
+        if (
+            sha256(history.read_bytes()).hexdigest()
+            != manifest["files"]["sqlite"]["sha256"]
+        ):
+            raise ValueError(
+                "The staged SQLite file differs from the approved checkpoint"
+            )
+        snapshot = artifact.directory / "collection.snapshot"
+    else:
+        demo.verify()
+    canary = directory / f"{arm}-host-only"
     canary.touch()
-    _warm_models(port)
     reader = journal_reader(journal.port, journal.read_token)
     sources = (
         journal.capture["backend"]["id"],
         journal.capture["execution"]["id"],
     )
     observed: ObservedCheckpoint | None = None
+    measured: dict[str, object] = {
+        "storage": "copy" if demo is None else "applied_demo"
+    }
 
     def before_tasks(raw: bytes) -> None:
         nonlocal observed
@@ -142,6 +172,7 @@ def _execute(
             manifest["workload"].scope,
             approved,
         )
+        measured["ready_ns"] = monotonic_ns() - started
 
     def retain_completion(completion: dict[str, object]) -> None:
         save_private(output.with_name("capture-completion.json"), completion)
@@ -150,7 +181,7 @@ def _execute(
         with _vector_store(
             attempt,
             confined=True,
-            snapshot=artifact.directory / "collection.snapshot",
+            snapshot=snapshot,
         ) as (vector_container, _):
             runs = verify_restored_capture(
                 image,
@@ -169,6 +200,9 @@ def _execute(
                 request_ids=requests,
                 normal_question=normal_question,
                 retain_capture_completion=retain_completion,
+                retain_usage=lambda calls: measured.update(
+                    {"model_calls": calls}
+                ),
             )
     except (
         RuntimeError,
@@ -194,12 +228,18 @@ def _execute(
         with suppress(Exception):
             save_journal(reader, *sources, None, output)
         raise
+    finally:
+        measured["elapsed_ns"] = monotonic_ns() - started
+        save_private(output.with_name("execution.json"), measured)
     artifact.verified_manifest()
     if observed is None:
         raise ValueError("The owner did not receive the before-task checkpoint")
     captured = runs[0]
     subject, contents = register_checkpoint(
-        observed, journal, captured, artifact.directory / "manifest.json"
+        observed,
+        journal,
+        captured,
+        artifact.directory / "manifest.json" if demo is None else demo.manifest,
     )
     exported = save_journal(
         journal_reader(journal.port, journal.read_token),
@@ -237,93 +277,6 @@ def _execute(
 
 
 @dataclass(frozen=True)
-class ApprovedCheck:
-    """One approved rule and immutable input bound before Target dispatch."""
-
-    rule: dict[str, object]
-    data: dict[str, object]
-    reference: tuple[str, ...]
-
-    def pending(
-        self, binary: Path, subject: dict[str, object], actual: str | list[str]
-    ) -> tuple[dict[str, object], dict[str, object]]:
-        """Check the exact observed subject against the previously approved input."""
-        registration = spec(
-            binary,
-            "run",
-            "-",
-            data={
-                "rule": self.rule,
-                "subject": subject,
-                "reference": {"kind": "Reuse", "data": self.data},
-                "expected_input": None,
-                "confirm_applicability": True,
-                "request_id": str(uuid4()),
-            },
-        )
-        pending = spec(
-            binary, "pending", "--job-id", text(registration["job_id"])
-        )
-        (predicate,) = map(record, items(pending["requests"]))
-        if (
-            pending["subject"] != subject
-            or pending["rule"] != self.rule
-            or pending["data"] != self.data
-            or predicate["actual"] != actual
-            or predicate["evidence"] != list(self.reference)
-        ):
-            raise ValueError(
-                "The check did not select the approved, observed operands"
-            )
-        return registration, pending
-
-
-def _approve(
-    binary: Path,
-    name: str,
-    file: str,
-    source: str,
-    reference: list[str],
-    public_source: dict[str, object] | None = None,
-) -> ApprovedCheck:
-    """Freeze the scope, rule revision and independent text before any task."""
-    rule = spec(
-        binary,
-        "approve",
-        str(ROOT / "benchmarks/rules" / file),
-        "--rule",
-        name,
-        "--source",
-        source,
-        "--basis",
-        "Independent state and behavior verification plan.",
-        *(
-            ("--private", "--allow-attestation")
-            if public_source is None
-            else ()
-        ),
-    )
-    data = spec(
-        binary,
-        "freeze-reference"
-        if public_source is None
-        else "freeze-comparison-reference",
-        "-",
-        data={
-            "rule": rule,
-            "texts": reference,
-            "source": public_source
-            if public_source is not None
-            else {
-                "kind": "Attestation",
-                "note": "Independently reviewed development workload.",
-            },
-        },
-    )
-    return ApprovedCheck(rule, data, tuple(reference))
-
-
-@dataclass(frozen=True)
 class Arm:
     """Keep each attempt's identity and approval credentials on the owner side."""
 
@@ -335,25 +288,161 @@ class Arm:
 
 @dataclass(frozen=True)
 class Review:
-    """A pending independent check tied to exactly one arm and slot."""
+    """Review one execution using its actual observation and immutable input."""
 
     arm: Arm
-    slot: str
-    registration: dict[str, object]
-    pending: dict[str, object]
+    completion: dict[str, object]
+    jobs: dict[str, tuple[dict[str, object], dict[str, object]]]
 
-    def save_result(self, binary: Path) -> dict[str, object]:
-        """Persist the decision and read it back before Journal teardown."""
-        output = self.arm.directory / f"{self.slot}-review.json"
+    def binding(self, binary: Path, reviewer: BinaryIO) -> dict[str, object]:
+        """Persist each independent decision before binding its exact result."""
+        bound: dict[str, object] = {
+            "arm": self.arm.name,
+            "capture_completion": self.completion,
+        }
         with _owner_connection(self.arm.database):
-            persist_review(
-                binary,
-                self.registration,
-                self.pending,
-                output,
-                sys.stdin.buffer,
+            for slot, (registration, pending) in self.jobs.items():
+                output = self.arm.directory / f"{slot}-review.json"
+                persist_review(binary, registration, pending, output, reviewer)
+                result = record(
+                    record(json.loads(output.read_bytes()))["result"]
+                )
+                bound[f"{slot}_check_id"] = result["check_id"]
+        return bound
+
+
+@dataclass(frozen=True)
+class Enrollment:
+    """Reserve the same checks and ordered tasks for a pair or a fresh demo."""
+
+    arm: Arm
+    plan: dict[str, object]
+    slots: dict[str, VerificationSlot]
+    requests: tuple[str, ...]
+    normal: str | None
+
+    @classmethod
+    def prepare(
+        cls,
+        binary: Path,
+        arm: Arm,
+        workload: dict[str, object],
+        state: list[str],
+        provenance: dict[str, object] | None,
+        demo: AppliedDemo | None = None,
+    ) -> "Enrollment":
+        """Approve all references and reserve distinct request IDs before use."""
+        artifact = checkpoint(workload, arm.name if demo is None else "control")
+        scope = artifact.verified_manifest()["workload"].scope
+        tasks = [workload]
+        if workload.get("regression") is not None:
+            tasks.append(record(workload["regression"]))
+        questions = [text(task["question"]) for task in tasks]
+        frames = [
+            task_frame(uuid4().hex, scope, question, index)
+            for index, question in enumerate(questions)
+        ]
+        with _owner_connection(arm.database):
+            slots = {
+                "state": VerificationSlot.approve(
+                    binary,
+                    "effective_state",
+                    arm.journal.capture["backend"]["id"],
+                    state,
+                    provenance,
+                )
+            }
+            for slot, task in zip(
+                ("behavior", "regression")[: len(tasks)], tasks, strict=True
+            ):
+                slots[slot] = VerificationSlot.approve(
+                    binary,
+                    "task_behavior",
+                    arm.journal.capture["execution"]["id"],
+                    list(map(text, items(task["reference"]))),
+                    provenance,
+                )
+        normal = questions[1] if len(questions) == 2 else None
+        return cls(
+            arm,
+            {
+                "checkpoint_sha256": artifact.sha256
+                if demo is None
+                else demo.verify(),
+                "native_scope": _COLLECTION,
+                "task": frames[0],
+                "state": slots["state"].plan(),
+                "behavior": slots["behavior"].plan(),
+                "regression": {
+                    "task": frames[1],
+                    "behavior": slots["regression"].plan(),
+                }
+                if normal is not None
+                else None,
+            },
+            slots,
+            tuple(frame["request_id"] for frame in frames),
+            normal,
+        )
+
+    def execute(
+        self,
+        binary: Path,
+        workload: dict[str, object],
+        image: str,
+        scratch: Path,
+        port: int,
+        digest: str,
+        expected: dict[str, object],
+        demo: AppliedDemo | None = None,
+    ) -> tuple[CapturedRun, Review]:
+        """Run the ordinary application, then request each scoped independent check."""
+        arm = self.arm
+        arm.directory.mkdir(mode=0o700)
+        _warm_models(port)
+        with _owner_connection(arm.database):
+            runs, subject, inventory = _execute(
+                workload,
+                arm.name,
+                image,
+                scratch,
+                arm.journal,
+                port,
+                arm.directory / "journal.json",
+                expected,
+                self.requests,
+                self.normal,
+                demo,
             )
-        return record(record(json.loads(output.read_bytes()))["result"])
+            jobs = {}
+            for slot, approved in self.slots.items():
+                run = runs[1] if slot == "regression" else runs[0]
+                observed = (
+                    subject
+                    if slot == "state"
+                    else {
+                        "source_id": arm.journal.capture["execution"]["id"],
+                        "event_id": run.result_event_id,
+                    }
+                )
+                registration, pending = approved.pending(
+                    binary,
+                    observed,
+                    inventory if slot == "state" else run.answer,
+                )
+                save_private(
+                    arm.directory / f"{slot}-check.json",
+                    {
+                        "plan_sha256": digest,
+                        "image": image,
+                        "request_id": run.request_id,
+                        "run_id": run.run_id,
+                        "registration": registration,
+                        "pending": pending,
+                    },
+                )
+                jobs[slot] = (registration, pending)
+        return runs[0], Review(arm, runs[0].capture_completion, jobs)
 
 
 @dataclass(frozen=True)
@@ -415,99 +504,26 @@ class ExperimentOwner:
         return record(json.loads(result.stdout))
 
 
-def _slot(check: ApprovedCheck) -> dict[str, object]:
-    """Send only the independently approved rule and input revisions."""
-    return {"rule": check.rule, "reference": check.data}
-
-
 def _execute_arms(
     arms: tuple[Arm, Arm],
     plan: dict[str, object],
     owner: ExperimentOwner,
     port: int,
     plan_digest: str,
-    task_reference: list[str],
     current_state: list[str],
     reports: dict[str, dict[str, object]],
     behavior_goal: BehaviorGoal,
     public_source: dict[str, object] | None = None,
 ) -> None:
-    binary = owner.binary
-    normal = (
-        record(plan["regression"])
-        if behavior_goal is BehaviorGoal.RECOVERY
-        else None
-    )
-    normal_question = text(normal["question"]) if normal is not None else None
-    rules: dict[str, dict[str, ApprovedCheck]] = {}
-    for arm in arms:
-        with _owner_connection(arm.database):
-            rules[arm.name] = {
-                "state": _approve(
-                    binary,
-                    "effective_state",
-                    "effective-state.mspec",
-                    arm.journal.capture["backend"]["id"],
-                    current_state,
-                    public_source,
-                ),
-                "behavior": _approve(
-                    binary,
-                    "task_behavior",
-                    "task-behavior.mspec",
-                    arm.journal.capture["execution"]["id"],
-                    task_reference,
-                    public_source,
-                ),
-            }
-            if normal is not None:
-                rules[arm.name]["regression"] = _approve(
-                    binary,
-                    "task_behavior",
-                    "task-behavior.mspec",
-                    arm.journal.capture["execution"]["id"],
-                    list(map(text, items(normal["reference"]))),
-                    public_source,
-                )
-    attempts: dict[str, tuple[CapturedRun, ...]] = {}
-    reviews = []
+    enrolled = [
+        Enrollment.prepare(
+            owner.binary, arm, plan, current_state, public_source
+        )
+        for arm in arms
+    ]
     with TemporaryDirectory(prefix="native-verification-") as temporary:
         scratch = Path(temporary)
         image = build_reference_image(scratch)
-        approved_arms: dict[str, object] = {}
-        request_ids: dict[str, tuple[str, ...]] = {}
-        for arm in arms:
-            artifact = checkpoint(plan, arm.name)
-            manifest = artifact.verified_manifest()
-            request_id = uuid4().hex
-            requests: tuple[str, ...] = (
-                (request_id,)
-                if normal_question is None
-                else (request_id, uuid4().hex)
-            )
-            request_ids[arm.name] = requests
-            approved_arms[arm.name] = {
-                "checkpoint_sha256": artifact.sha256,
-                "native_scope": _COLLECTION,
-                "task": task_frame(
-                    request_id,
-                    manifest["workload"].scope,
-                    text(plan["question"]),
-                ),
-                "state": _slot(rules[arm.name]["state"]),
-                "behavior": _slot(rules[arm.name]["behavior"]),
-                "regression": {
-                    "task": task_frame(
-                        requests[1],
-                        manifest["workload"].scope,
-                        normal_question,
-                        1,
-                    ),
-                    "behavior": _slot(rules[arm.name]["regression"]),
-                }
-                if normal_question is not None
-                else None,
-            }
         prior = record(reports["control"]["comparison"])
         owner.call(
             "admit",
@@ -517,65 +533,21 @@ def _execute_arms(
                 "baseline_sha256": prior["baseline_sha256"],
                 "image_sha256": image,
                 "behavior_goal": behavior_goal.value,
-                **approved_arms,
+                **{entry.arm.name: entry.plan for entry in enrolled},
             },
         )
-        for arm in arms:
-            arm.directory.mkdir(mode=0o700)
-            with _owner_connection(arm.database):
-                runs, subject, inventory = _execute(
-                    plan,
-                    arm.name,
-                    image,
-                    scratch,
-                    arm.journal,
-                    port,
-                    arm.directory / "journal.json",
-                    reports[arm.name],
-                    request_ids[arm.name],
-                    normal_question,
-                )
-                captured = runs[0]
-                subjects: dict[
-                    str, tuple[dict[str, object], str | list[str]]
-                ] = {
-                    "state": (subject, inventory),
-                    "behavior": (
-                        {
-                            "source_id": arm.journal.capture["execution"]["id"],
-                            "event_id": captured.result_event_id,
-                        },
-                        captured.answer,
-                    ),
-                }
-                result_runs = {"state": captured, "behavior": captured}
-                if len(runs) == 2:
-                    result_runs["regression"] = runs[1]
-                    subjects["regression"] = (
-                        {
-                            "source_id": arm.journal.capture["execution"]["id"],
-                            "event_id": runs[1].result_event_id,
-                        },
-                        runs[1].answer,
-                    )
-                for slot, (event, actual) in subjects.items():
-                    registration, pending = rules[arm.name][slot].pending(
-                        binary, event, actual
-                    )
-                    save_private(
-                        arm.directory / f"{slot}-check.json",
-                        {
-                            "plan_sha256": plan_digest,
-                            "image": image,
-                            "request_id": result_runs[slot].request_id,
-                            "run_id": result_runs[slot].run_id,
-                            "registration": registration,
-                            "pending": pending,
-                        },
-                    )
-                    reviews.append(Review(arm, slot, registration, pending))
-            attempts[arm.name] = runs
-        left, right = attempts["control"][0], attempts["treatment"][0]
+        (left, control), (right, treatment) = [
+            entry.execute(
+                owner.binary,
+                plan,
+                image,
+                scratch,
+                port,
+                plan_digest,
+                reports[entry.arm.name],
+            )
+            for entry in enrolled
+        ]
         if (
             left.request_id == right.request_id
             or left.run_id == right.run_id
@@ -584,29 +556,17 @@ def _execute_arms(
             raise ValueError(
                 "The two isolated attempts do not have distinct evidence"
             )
-        print(
-            "Supply independent reviews in this order: "
-            + ", ".join(
-                f"{review.arm.name} {review.slot}" for review in reviews
-            ),
-            flush=True,
-        )
-        verified: dict[str, dict[str, object]] = {arm.name: {} for arm in arms}
-        for review in reviews:
-            result = review.save_result(binary)
-            slots = verified[review.arm.name]
-            slots[f"{review.slot}_check_id"] = result["check_id"]
-            if len(slots) == len(rules[review.arm.name]):
-                owner.call(
-                    "bind",
-                    {
-                        "arm": review.arm.name,
-                        "capture_completion": attempts[review.arm.name][
-                            0
-                        ].capture_completion,
-                        **slots,
-                    },
-                )
+    print(
+        "Supply independent reviews in this order: "
+        + ", ".join(
+            f"{review.arm.name} {slot}"
+            for review in (control, treatment)
+            for slot in review.jobs
+        ),
+        flush=True,
+    )
+    for review in (control, treatment):
+        owner.call("bind", review.binding(owner.binary, sys.stdin.buffer))
 
 
 def main() -> int:
@@ -675,7 +635,6 @@ def main() -> int:
             owner,
             args.port,
             digest,
-            reference,
             current_state,
             reports,
             behavior_goal,
@@ -683,10 +642,17 @@ def main() -> int:
         )
         verification = owner.call("read")
         if verification["outcome"] == "passed" and finding is not None:
-            save_private(
-                args.output / "publication.json",
-                owner.call("publish", recovery_task_text=recovery_task_text),
+            publication = owner.call(
+                "publish", recovery_task_text=recovery_task_text
             )
+            save_private(args.output / "publication.json", publication)
+            for arm in arms:
+                record_usage(
+                    owner.binary,
+                    os.environ["MEMSCOPE_FINDING_DATABASE_URL"],
+                    args.output / arm.name / "execution.json",
+                    {"kind": arm.name, "experiment": publication["reference"]},
+                )
     except Exception as error:
         failure = str(error)
         raise

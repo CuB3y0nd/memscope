@@ -4,8 +4,9 @@
 //! transport and process isolation have separate entry points.
 
 mod app_server;
+mod investigation;
 mod runtime;
-mod signals;
 
 pub use app_server::{AppServer, AppServerError};
+pub use investigation::Investigation;
 pub use runtime::{AnalystOperation, AnalystRuntime, AnalystRuntimeError};

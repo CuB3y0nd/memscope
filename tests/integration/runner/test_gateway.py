@@ -95,6 +95,10 @@ def test_only_sends_and_accounts_for_one_approved_request() -> None:
     assert not capability.address.exists()
     assert [json.loads(item) for item in posted] == [body]
     assert len(capability.usage) == 1
+    assert capability.usage[0].model == MODEL
+    assert capability.usage[0].submitted_at is not None
+    assert capability.usage[0].completed
+    assert capability.usage[0].cached_input_tokens == 4
     assert capability.usage[0].provider_status == 200
     assert capability.usage[0].input_tokens == 10
     assert capability.usage[0].output_tokens == 3
@@ -121,6 +125,7 @@ def test_provider_failure_consumes_the_reservation() -> None:
     assert not capability.address.exists()
     assert len(posted) == len(capability.usage) == 1
     assert capability.usage[0].provider_status == 503
+    assert not capability.usage[0].completed
     assert (
         capability.usage[0].input_tokens
         is capability.usage[0].output_tokens
@@ -207,6 +212,8 @@ def test_truncated_provider_reply_retains_status_without_token_counts() -> None:
     assert len(posted) == len(capability.usage) == 1
     (usage,) = capability.usage
     assert usage.provider_status == 200
+    assert not usage.completed
+    assert usage.cached_input_tokens is None
     assert usage.input_tokens is usage.output_tokens is None
 
 
@@ -253,6 +260,10 @@ def test_embedding_grant_accepts_only_the_frozen_query_once() -> None:
             == 200
         )
     assert [json.loads(body) for body in posted] == [allowed, _request()]
+    embedded, answered = capability.usage
+    assert embedded.model == embedding.profile["name"]
+    assert embedded.completed and embedded.cached_input_tokens is None
+    assert answered.model == MODEL and answered.completed
 
 
 @pytest.mark.parametrize("values", [[0.1], [0.1, 10**400, 0.3]])

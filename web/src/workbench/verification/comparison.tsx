@@ -1,7 +1,9 @@
 import type { ExperimentReport } from "../../journal/evidence/experiment";
+import { DemoApplication } from "./application";
 import { ComparisonChecks } from "./checks";
 
-const outcomes = {
+/** Decision published for a single isolated comparison. */
+export const outcomes = {
   passed: "The required comparison checks passed",
   control_not_reproduced: "The original copy did not reproduce the problem",
   not_met: "The proposed change did not pass verification",
@@ -63,12 +65,14 @@ export function Comparison({
   writeRecovery: boolean;
 }) {
   const { control, treatment } = report;
-  const recovered = writeRecovery && report.outcome === "passed";
+  const verification = `comparison-${report.reference.id}-${report.reference.revision}`;
+  const recovered =
+    writeRecovery && report.goal === "recovery" && report.outcome === "passed";
   return (
-    <article className="comparison">
+    <article className="comparison" id={verification}>
       <h3>
         {recovered
-          ? "Changing one memory corrected the answer"
+          ? "Changing one memory corrected the answer on the isolated copies"
           : outcomes[report.outcome]}
       </h3>
       {recovered && (
@@ -81,6 +85,9 @@ export function Comparison({
       )}
       <CaptureLimits control={control} treatment={treatment} />
       <ComparisonChecks report={report} />
+      {report.demo_approval && (
+        <DemoApplication approval={report.demo_approval} />
+      )}
     </article>
   );
 }

@@ -4,6 +4,7 @@ mod delivery;
 mod evidence;
 mod mutation;
 mod publication;
+pub(crate) mod recheck;
 mod recovery;
 mod types;
 
@@ -45,7 +46,7 @@ pub enum ExperimentError {
     Evidence(#[from] serde_json::Error),
     /// Core could not resolve the authorized independent reference.
     #[error("experiment reference evidence is unavailable")]
-    Reference(#[from] crate::RuleError),
+    Reference(#[from] crate::CheckError),
     /// Capture coverage could not be reconciled in the authorized Journal.
     #[error("experiment capture reconciliation failed")]
     Capture(#[from] crate::Error),
@@ -95,7 +96,7 @@ impl ExperimentAdministration {
 
     /// Freeze the held plan and both Journal cutoffs before dispatch.
     /// # Errors
-    /// Rejects wrong or public rules, unqualified inputs, the same Journal in
+    /// Rejects wrong or public checks, unqualified inputs, the same Journal in
     /// both arms, and reuse of an identity with different approval.
     pub async fn admit(
         &self,
@@ -128,12 +129,12 @@ impl ExperimentAdministration {
             ));
         }
         let held = matches!(scope, ExperimentScope::Held);
-        if evidence::validate_rules(&mut control, &plan.control, &control_scope, held).await?
-            != evidence::validate_rules(&mut treatment, &plan.treatment, &treatment_scope, held)
+        if evidence::validate_checks(&mut control, &plan.control, &control_scope, held).await?
+            != evidence::validate_checks(&mut treatment, &plan.treatment, &treatment_scope, held)
                 .await?
         {
             return Err(ExperimentError::Invalid(
-                "the arms must use equivalent approved rules and inputs",
+                "the arms must use equivalent approved checks and inputs",
             ));
         }
         let id = plan.id;

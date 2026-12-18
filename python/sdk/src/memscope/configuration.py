@@ -6,7 +6,8 @@ from dataclasses import dataclass, field
 from typing import cast
 from urllib.parse import urlsplit
 
-from memscope.capture.evidence.fields import bounded_text
+from memscope.capture.evidence.fields import bounded_text, event_id
+from memscope.capture.evidence.types import NativeRevision
 
 _SOURCE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
@@ -55,12 +56,31 @@ class ExecutionSource:
 
 
 @dataclass(frozen=True)
+class RevisionScope:
+    """One deployment-qualified native scope, renewed on replacement."""
+
+    native_scope: str
+    scope_lifecycle: str
+
+    def revision(self, position: object) -> NativeRevision | None:
+        """Preserve a returned integer exactly or omit unsupported evidence."""
+        if type(position) is not int or not 0 <= position < 1 << 64:
+            return None
+        return {
+            "native_scope": self.native_scope,
+            "scope_lifecycle": self.scope_lifecycle,
+            "position": str(position),
+        }
+
+
+@dataclass(frozen=True)
 class BackendSource:
     """One backend grant paired with its qualified adapter and version."""
 
     source: Source
     adapter: str
     version: str
+    revision_scope: RevisionScope | None = None
 
 
 @dataclass(frozen=True)
@@ -171,7 +191,19 @@ def _execution(value: object) -> ExecutionSource:
 
 def _backend(value: object) -> BackendSource:
     """Read a qualified backend without trusting client-supplied identity."""
-    table = _record(value, {"source", "adapter", "version"})
+    fields = {"source", "adapter", "version"}
+    scope = None
+    if type(value) is dict and "revision_scope" in value:
+        fields.add("revision_scope")
+        registered = _record(
+            value["revision_scope"], {"native_scope", "scope_lifecycle"}
+        )
+        collection = registered["native_scope"]
+        lifecycle = registered["scope_lifecycle"]
+        if not bounded_text(collection, 128) or not event_id(lifecycle):
+            raise ValueError("Invalid native revision registration")
+        scope = RevisionScope(collection, lifecycle)
+    table = _record(value, fields)
     adapter, version = table["adapter"], table["version"]
     if (
         type(adapter) is not str
@@ -179,4 +211,4 @@ def _backend(value: object) -> BackendSource:
         or not bounded_text(version, 128)
     ):
         raise ValueError("Invalid adapter qualification")
-    return BackendSource(_source(table["source"]), adapter, version)
+    return BackendSource(_source(table["source"]), adapter, version, scope)

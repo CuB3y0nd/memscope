@@ -11,13 +11,13 @@ if [[ "$cargo_target" != /* ]]; then
 fi
 python_version=$(<.python-version)
 usage() {
-    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--task-authentication|--restored-gateway LLAMA_PORT|--restored-verification LLAMA_PORT PLAN OUTPUT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
+    printf 'Usage: %s [--analyst|--browser|--continued-delivery|--profile-uses|--task-authentication|--protected-recall|--restored-gateway LLAMA_PORT|--restored-verification LLAMA_PORT PLAN OUTPUT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
     exit 2
 }
 
 case "${1-}" in
     "") (( $# == 0 )) || usage ;;
-    --analyst|--browser|--continued-delivery|--task-authentication)
+    --analyst|--browser|--continued-delivery|--profile-uses|--task-authentication|--protected-recall)
         (( $# == 1 )) || usage
         ;;
     --restored-gateway)
@@ -63,7 +63,7 @@ cleanup() {
         "$scratch/check-id" "$scratch/run-check-event" "$scratch/compose.log" "$scratch/config.json" \
         "$scratch/analyst-host-canary" "$scratch/analyst-journal.sock" \
         "$scratch/restored-capture.json" "$scratch/restored-server.log" "$scratch/snapshot-event"
-    rm -rf -- "$scratch/comparison"
+    rm -rf -- "$scratch/comparison" "$scratch/check-mem0"
     rmdir -- "$scratch"
     if [[ -n "$cli_dir" ]]; then
         rm -f -- "$cli_dir/memscope"
@@ -112,6 +112,26 @@ Path(sys.argv[1]).write_text(json.dumps({
 PY
 }
 write_capture_config "$capture_file" contract-source task-source both complete
+
+# Only controlled native histories qualify for a comparison between a
+# returned revision and a completed write. Reuse the same credentials.
+revision_scope="$repository/tests/contracts/registration/revision-scope.json"
+set_revision_profile() {
+    uv run --no-project --no-env-file python - "$capture_file" "$1" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+file = Path(sys.argv[1])
+capture = json.loads(file.read_text(encoding="utf-8"))
+observations = capture["backend_profile"]["observations"]
+if sys.argv[2] == "qualified":
+    observations.append("recall_revision")
+else:
+    observations.remove("recall_revision")
+file.write_text(json.dumps(capture), encoding="utf-8")
+PY
+}
 
 set_authentication() {
     uv run --no-project --no-env-file python - "$capture_file" "$1" <<'PY'
@@ -208,6 +228,30 @@ verify_comparison() {
     export MEMSCOPE_URL="$origin"
 }
 
+if [[ "${1:-}" == --profile-uses ]]; then
+    start_postgres
+    # Profile the exact Core query in disposable storage without starting a
+    # Target. Roll back the schema and data between the two distributions.
+    for distribution in popular sparse; do
+        {
+            printf 'BEGIN;\n'
+            cat crates/memscope-core/migrations/*.sql
+            cat tests/integration/journal/scale/uses.sql
+            printf '\nPREPARE page(text, text, bigint, bigint, bigint) AS\n'
+            cat crates/memscope-core/src/evidence/uses/page.sql
+            printf ';\n'
+            cat <<'PLAN'
+EXPLAIN (ANALYZE, BUFFERS, TIMING OFF) EXECUTE page('store', 'version-1', NULL, NULL, 21);
+SET LOCAL plan_cache_mode = force_generic_plan;
+EXPLAIN (ANALYZE, BUFFERS, TIMING OFF) EXECUTE page('store', 'version-1', NULL, NULL, 21);
+ROLLBACK;
+PLAN
+        } | "${compose[@]}" exec -T postgres psql -X -q -v ON_ERROR_STOP=1 \
+                -U memscope -d memscope -v distribution="$distribution" -v size=10000
+    done
+    exit 0
+fi
+
 # Use the same workspace feature set for the server and the rebuild test.
 cargo build --locked --workspace
 # Keep the serving process and later owner commands on the same build.
@@ -222,7 +266,30 @@ database_base="postgresql://memscope:$password@$database_address"
 if [[ "${1:-}" == --task-authentication ]]; then
     set_authentication local-entry
 fi
-start_server memscope
+if [[ "${1:-}" == --protected-recall ]]; then
+    # One fresh lifetime per isolated restore. Only the guest writes to this
+    # collection, and its scoped native credential cannot recreate it.
+    revision_scope="$scratch/memscope-native-write.json"
+    "$memscope_cli" native-write-scope prepare cold_copy_control --output "$revision_scope"
+    set_revision_profile qualified
+    start_server memscope --native-write-registration "$revision_scope"
+    (
+        cd "$scratch"
+        env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
+            MEMSCOPE_CHECK_TARGET_DIR="$repository/target" \
+            MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
+            PYTHONPATH="$repository/tests/integration/journal:$repository/examples/benchmark-agent:$repository/tests/integration:$repository/python/runner/src:$repository" \
+            uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
+            python -m runner.experiments.cold_copy --protected-recall
+    )
+    exit
+fi
+if [[ $# == 0 || "${1:-}" == --browser ]]; then
+    set_revision_profile qualified
+    start_server memscope --native-write-registration "$revision_scope"
+else
+    start_server memscope
+fi
 if [[ ${1:-} == --analyst ]]; then
     cargo test --locked -p memscope-core --test analyst_stdio
     cargo build --locked -p memscope-core --example app-server-preflight
@@ -314,7 +381,6 @@ PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.content
 run_smoke queries.version_uses
 run_smoke queries.observed_head
 run_smoke ingest.source_scopes
-run_smoke ingest.transitions denied
 PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.delivery
 run_smoke ingest.producer_coverage
 run_smoke queries.run_history
@@ -354,13 +420,17 @@ fi
 stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope search
+set_revision_profile ordinary
 start_server search
+run_smoke ingest.transitions denied
 run_smoke queries.search
 stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope timeline
-start_server timeline
+set_revision_profile qualified
+start_server timeline --native-write-registration "$revision_scope"
 run_smoke queries.timeline
+set_revision_profile ordinary
 stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope transitions
@@ -389,7 +459,7 @@ fi
 grep -Fq 'observation sources do not match the local Journal' "$scratch/server.log"
 stop_server
 
-if start_server memscope --native-write-registration "$registration" >/dev/null; then
+if start_server search --native-write-registration "$registration" >/dev/null; then
     printf '%s\n' 'An existing ordinary Journal unexpectedly accepted a new write scope.' >&2
     exit 1
 fi
@@ -397,10 +467,10 @@ grep -Fq 'observation sources do not match the local Journal' "$scratch/server.l
 stop_server
 
 DATABASE_URL="$database_base/memscope" \
-    cargo test --locked -p memscope-core --lib --test rebuild --test capture_reconciliation --test experiment -- --ignored
+    cargo test --locked -p memscope-core --lib --test journal --test experiment -- --ignored
 
 set_authentication local-entry
-if start_server memscope >/dev/null; then
+if start_server search >/dev/null; then
     printf '%s\n' 'An existing Journal unexpectedly accepted a new authentication grant.' >&2
     exit 1
 fi
@@ -425,7 +495,7 @@ fi
 grep -Fq 'observation sources do not match the local Journal' "$scratch/server.log"
 stop_server
 
-# The published comparison owns its own rule approvals and origin Journal.
+# The published comparison owns its own check approvals and origin Journal.
 "${compose[@]}" exec -T postgres createdb --username memscope comparison_origin
 write_capture_config "$capture_file" contract-source task-source both complete
 start_server comparison_origin
@@ -437,14 +507,21 @@ else
 fi
 stop_server
 
-"${compose[@]}" exec -T postgres createdb --username memscope rule_editor
-start_server rule_editor
-run_smoke queries.rule_management
-[[ $("${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -At -U memscope -d rule_editor -c \
+"${compose[@]}" exec -T postgres createdb --username memscope check_settings
+start_server check_settings
+DATABASE_URL="$database_base/check_settings" run_smoke queries.check_management
+(
+    cd "$scratch"
+    MEM0_TELEMETRY=false MEM0_DIR="$scratch/check-mem0" DATABASE_URL="$database_base/check_settings" \
+    PYTHONOPTIMIZE=0 PYTHONPATH="$repository/tests/integration/journal:$repository" \
+        uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
+        python -m cases.queries.source_fidelity
+)
+[[ $("${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -At -U memscope -d check_settings -c \
     "SELECT count(*) = 2 AND count(DISTINCT definition_digest) = 1
-     FROM rule_bindings WHERE rule_name = 'completes'") == t ]]
+     FROM check_bindings WHERE check_name = 'completes'") == t ]]
 if [[ "${1:-}" == --browser ]]; then
-    MEMSCOPE_TEST_RULE_EDITOR=1 pnpm --dir web test:e2e --grep 'manages a public rule|opens the rule editor after signing in|authors a registered check'
+    MEMSCOPE_TEST_CHECKS=1 pnpm --dir web test:e2e --grep 'manages a completion check|opens Checks after signing in|authors a registered check'
 fi
 stop_server
 

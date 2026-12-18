@@ -1,0 +1,123 @@
+"""Owner-side verification slots for restored comparisons and fresh checks."""
+
+from dataclasses import dataclass
+from pathlib import Path
+from uuid import uuid4
+
+from benchmarks.evaluators.journal import check
+from benchmarks.inputs.json_fields import items, record, text
+
+
+def approve_preset(
+    binary: Path,
+    preset: str,
+    source: str,
+    *,
+    private: bool,
+    continuous: bool = False,
+) -> dict[str, object]:
+    """Register one owner-selected check on its exact observation source."""
+    return check(
+        binary,
+        "approve",
+        "-",
+        data={
+            "request_id": str(uuid4()),
+            "preset": preset,
+            "name": preset.replace("_", " ").capitalize(),
+            "question": {"kind": "preset"},
+            "source_id": source,
+            "mode": "continuous" if continuous else "selected",
+            "investigation": {
+                "trigger": "manual",
+                "initial_evidence": ["stored_memory", "source_message"]
+                if preset == "source_fidelity"
+                else [],
+            },
+            "private": private,
+            "attestation_allowed": private,
+        },
+    )
+
+
+@dataclass(frozen=True)
+class VerificationSlot:
+    """Approve a question and independent input before any Target dispatch."""
+
+    approval: dict[str, object]
+    data: dict[str, object]
+    reference: tuple[str, ...]
+
+    @classmethod
+    def approve(
+        cls,
+        binary: Path,
+        preset: str,
+        source: str,
+        reference: list[str],
+        provenance: dict[str, object] | None,
+    ) -> "VerificationSlot":
+        """Freeze a registered check and its evidence in the owning Journal.
+
+        Only a reviewed excerpt can enter a public comparison. Owner-held
+        references are kept private and cannot be published.
+        """
+        private = provenance is None
+        approval = approve_preset(binary, preset, source, private=private)
+        data = check(
+            binary,
+            "freeze-reference" if private else "freeze-comparison-reference",
+            "-",
+            data={
+                "check": approval,
+                "texts": reference,
+                "source": provenance
+                if provenance is not None
+                else {
+                    "kind": "Attestation",
+                    "note": "Independently reviewed development workload.",
+                },
+            },
+        )
+        return cls(approval, data, tuple(reference))
+
+    def plan(self) -> dict[str, object]:
+        """Bind the approved revisions without copying reference bodies."""
+        return {"check": self.approval, "reference": self.data}
+
+    def pending(
+        self, binary: Path, subject: dict[str, object], actual: str | list[str]
+    ) -> tuple[dict[str, object], dict[str, object]]:
+        """Verify that Core selects the exact observed and approved operands."""
+        registration = check(
+            binary,
+            "run",
+            "-",
+            data={
+                "check": self.approval,
+                "subject": subject,
+                "reference": {"kind": "Reuse", "data": self.data},
+                "expected_input": None,
+                "confirm_applicability": True,
+                "request_id": str(uuid4()),
+            },
+        )
+        if registration["status"] != "pending":
+            raise ValueError(
+                "The observed subject could not enter independent review"
+            )
+        pending = check(
+            binary, "pending", "--job-id", text(registration["job_id"])
+        )
+        (predicate,) = map(record, items(pending["requests"]))
+        if (
+            pending["subject"] != subject
+            or pending["check"] != self.approval
+            or pending["data"] != self.data
+            or predicate["actual"] != actual
+            or predicate["evidence"] != list(self.reference)
+        ):
+            raise ValueError(
+                "The check did not select the approved, observed operands"
+            )
+        return registration, pending

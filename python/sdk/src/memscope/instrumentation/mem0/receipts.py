@@ -11,6 +11,7 @@ from memscope.capture.evidence.fields import (
     MAX_NATIVE_ID_BYTES,
     bounded_text,
 )
+from memscope.capture.evidence.types import NativeWrite
 from memscope.instrumentation.instances import Placement, argument, attach
 from memscope.instrumentation.mem0.operation import MemoryCall
 
@@ -32,6 +33,8 @@ def observe_receipts(
     marker: Placement,
     collection: str,
     calls: ContextVar[MemoryCall | None],
+    *,
+    remote: bool,
 ) -> None:
     """Observe completed writes without issuing any reads or retrying writes.
 
@@ -47,6 +50,7 @@ def observe_receipts(
         payload: object,
         *,
         from_insert: bool = False,
+        receipt: NativeWrite | None = None,
     ) -> None:
         native_id = point_identity(point)
         if native_id is None or type(payload) is not dict:
@@ -73,6 +77,7 @@ def observe_receipts(
             created_at=payload.get("created_at"),
             updated_at=payload.get("updated_at"),
             operation_id=call.operation_id,
+            native_write=receipt,
             extraction_event_id=extraction_event_id,
         )
 
@@ -96,17 +101,41 @@ def observe_receipts(
                 run_id=call.run_id,
             )
 
-    def upsert(call: MemoryCall, points: object) -> None:
+    def upsert(call: MemoryCall, points: object, position: object) -> None:
+        """Attach one completed position to each unambiguous point in the batch."""
         if (
             type(points) is not list and type(points) is not tuple
         ) or not 0 < len(points) <= _MAX_RECEIPT_POINTS:
             call.record_gap()
             return
+        receipt = None
+        scope = call.revision_scope if remote else None
+        if scope is not None and scope.native_scope == collection:
+            revision = scope.revision(position)
+            # A batch may reuse one position across distinct points, but a
+            # repeated ID has no unique payload at that position.
+            identities = {
+                point_identity(point.id)
+                for point in points
+                if type(point) is PointStruct
+            }
+            if (
+                revision is not None
+                and None not in identities
+                and len(identities) == len(points)
+            ):
+                receipt = NativeWrite(
+                    native_scope=revision["native_scope"],
+                    scope_lifecycle=revision["scope_lifecycle"],
+                    position=revision["position"],
+                )
         for point in points:
             if type(point) is not PointStruct:
                 call.record_gap()
                 return
-            write(call, point.id, point.payload, from_insert=True)
+            write(
+                call, point.id, point.payload, from_insert=True, receipt=receipt
+            )
 
     def set_payload(call: MemoryCall, points: object, payload: object) -> None:
         if (
@@ -152,7 +181,11 @@ def observe_receipts(
                 elif name == "delete":
                     delete(call, argument(args, kwargs, 1, "points_selector"))
                 elif name == "upsert":
-                    upsert(call, argument(args, kwargs, 1, "points"))
+                    upsert(
+                        call,
+                        argument(args, kwargs, 1, "points"),
+                        result.operation_id,
+                    )
                 else:
                     set_payload(
                         call,

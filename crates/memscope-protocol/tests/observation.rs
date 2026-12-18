@@ -36,6 +36,16 @@ fn round_trip_observations() {
 }
 
 #[test]
+fn a_recall_hit_cannot_nominate_a_write_by_event_id() {
+    let source = include_str!("../../../tests/contracts/observations.json");
+    let mut batch: Value = serde_json::from_str(source).expect("valid fixture");
+    let write = batch["events"][0]["event_id"].clone();
+    let hit = &mut batch["events"][1]["payload"]["hits"][1];
+    hit["mutation_event_id"] = write;
+    assert!(serde_json::from_value::<EventBatch>(batch).is_err());
+}
+
+#[test]
 fn task_output_preserves_json_values_independently_of_model_calls() {
     let source = include_str!("../../../tests/contracts/run-observations.json");
     let mut batch: Value = serde_json::from_str(source).expect("valid fixture");

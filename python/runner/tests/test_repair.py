@@ -1,0 +1,104 @@
+"""Check offline demo exclusion and the exact independently claimed edit."""
+
+import time
+from dataclasses import asdict
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from memscope_runner.repair import (
+    ApprovedReplacement,
+    RepairOwner,
+    stopped_demo,
+)
+from memscope_runner.storage import cold_manifest
+
+
+def test_rejects_substituted_or_expired_native_preconditions() -> None:
+    """Matching text alone cannot authorize a change to another native state."""
+    target = uuid4()
+    change = ApprovedReplacement(
+        target,
+        "a" * 64,
+        "b" * 64,
+        "sha256:" + "c" * 64,
+        "collection",
+        "record",
+        "original",
+        "replacement",
+        "d" * 64,
+    )
+    permit: dict[str, object] = {
+        **asdict(change),
+        "application_id": str(uuid4()),
+        "target_id": str(target),
+        "expires_at_seconds": int(time.time()) + 3600,
+    }
+    digest = str(permit.pop("previous_points_sha256"))
+    change.require_match(permit, digest)
+    for field in permit.keys() - {"expires_at_seconds", "application_id"}:
+        with pytest.raises(ValueError, match="differs"):
+            change.require_match({**permit, field: "substitution"}, digest)
+    with pytest.raises(ValueError, match="differs"):
+        change.require_match(permit, "e" * 64)
+    for expiry in (None, False, 0, int(time.time()), "invalid"):
+        with pytest.raises(ValueError, match="expired"):
+            change.require_match(
+                {**permit, "expires_at_seconds": expiry}, digest
+            )
+
+
+def test_exclusive_owner_and_immutable_demo_cut(tmp_path: Path) -> None:
+    """Reject concurrent use, aliases and a changed history at identical size."""
+    root = tmp_path / "registered"
+    root.mkdir(mode=0o700)
+    history = root / "history.sqlite"
+    history.write_bytes(b"before")
+    with stopped_demo(root) as identity:
+        sealed = cold_manifest(root, byte_limit=64)
+        with pytest.raises(BlockingIOError), stopped_demo(root):
+            pytest.fail("A second owner reached native dispatch")
+    history.write_bytes(b"edited")
+    with stopped_demo(root) as reopened:
+        assert identity == reopened
+        assert cold_manifest(root, byte_limit=64) != sealed
+    copy = tmp_path / "copied"
+    copy.mkdir(mode=0o700)
+    (copy / "history.sqlite").write_bytes(b"before")
+    with stopped_demo(copy) as duplicate:
+        assert identity != duplicate
+    alias = tmp_path / "alias"
+    alias.symlink_to(root)
+    with pytest.raises(OSError), stopped_demo(alias):
+        pytest.fail("Accepted an alias as the registered demo")
+    root.chmod(0o755)
+    with pytest.raises(ValueError, match="owner-only"), stopped_demo(root):
+        pytest.fail("Accepted a shared directory")
+
+
+def test_claim_requires_distinct_journal_and_never_retries(
+    tmp_path: Path,
+) -> None:
+    """A missing claim response must not produce another authorization attempt."""
+    binary = tmp_path / "owner"
+    calls = tmp_path / "dispatch"
+    binary.write_text(
+        "#!/bin/sh\n"
+        'test "$DATABASE_URL" = origin && test "$MEMSCOPE_RECHECK_DATABASE_URL" = fresh || exit 3\n'
+        'test -z "$MEMSCOPE_READ_TOKEN" || exit 4\n'
+        f'printf "%s\\n" "$*" >> "{calls}"\n'
+        "exit 1\n"
+    )
+    binary.chmod(0o700)
+    with pytest.raises(ValueError, match="grant"):
+        RepairOwner(binary, "origin", "fresh").call("approve")
+    for other in ("", "origin"):
+        with pytest.raises(ValueError, match="fresh"):
+            RepairOwner(binary, "origin", other).call(
+                "claim", "experiment", "1", "demo"
+            )
+    with pytest.raises(RuntimeError, match="claim"):
+        RepairOwner(binary, "origin", "fresh").call(
+            "claim", "experiment", "1", "demo"
+        )
+    assert calls.read_text() == "repair claim experiment 1 demo\n"

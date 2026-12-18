@@ -19,48 +19,71 @@ pub(super) async fn origin(
     tx: &mut PgConnection,
     result: &CheckResult,
     plan: &ExperimentPlan,
-) -> Result<OriginWrite, ExperimentError> {
-    if plan.behavior_goal != BehaviorGoal::Recovery
+    readback: Option<&EventRef>,
+) -> Result<(OriginWrite, EventRef), ExperimentError> {
+    if readback.is_some_and(|event| event.source_id != result.subject.source_id)
+        || plan.behavior_goal != BehaviorGoal::Recovery
         || plan.baseline_sha256 != plan.control.checkpoint_sha256
     {
         return Err(ExperimentError::Invalid(
             "a write recovery requires the original native checkpoint as control",
         ));
     }
-    let (native_id, body) = sqlx::query_as(
-        "SELECT original.native_id, original.body
+    // Continuous checks are pinned at commit. The cold copy is necessarily
+    // taken later. Pin the first matching owner readback at admission and
+    // require that exact witness again before publishing a comparison.
+    let (native_id, body, event_id) = sqlx::query_as(
+        "SELECT original.native_id, original.body, witness.event_id
          FROM journal_events write
          JOIN memory_version_content original ON original.source_id = write.source_id
             AND original.position = write.position
          JOIN check_attempts check_result ON check_result.attempt_id = $4
-         WHERE write.source_id = $1 AND write.event_id = $2 AND write.position <= $3
-           AND write.observation #>> '{payload,kind}' = 'mutation'
-           AND write.observation #>> '{payload,change}' = 'write'
-           AND original.body IS NOT NULL
-           AND check_result.proof ->> 'method' = 'independent_review'
-           AND check_result.proof #>> '{verification,publication,reason}' IS NOT NULL
-           AND EXISTS (
-               SELECT 1 FROM journal_events snapshot
+         JOIN check_bindings check_config ON check_config.approval_id = $6
+           AND check_config.registered_check = 'source_fidelity'
+         JOIN LATERAL (
+               SELECT snapshot.event_id FROM journal_events snapshot
                JOIN memory_version_content state ON state.source_id = snapshot.source_id
                   AND state.position = snapshot.position
                WHERE snapshot.source_id = write.source_id AND snapshot.producer_id IS NULL
-                 AND snapshot.position > write.position AND snapshot.position <= $3
+                 AND snapshot.position > write.position
+                 AND ($7::text IS NULL OR snapshot.event_id = $7)
                  AND snapshot.observation #>> '{payload,kind}' = 'state_observed'
                  AND (snapshot.observation #>> '{payload,snapshot,through}')::bigint >= write.position
                  AND state.native_id = original.native_id AND state.body = original.body
                  AND snapshot.observation #> '{payload,snapshot,artifacts}' @>
                      jsonb_build_array(jsonb_build_object('name', 'manifest.json', 'sha256', $5::text))
-           )",
+                 AND NOT EXISTS (
+                     SELECT FROM journal_events changed
+                     WHERE changed.source_id = write.source_id
+                       AND changed.position > write.position
+                       AND changed.position <= (snapshot.observation #>> '{payload,snapshot,through}')::bigint
+                       AND changed.observation #>> '{payload,kind}' = 'mutation'
+                       AND changed.observation #>> '{payload,native_id}' = original.native_id
+                 )
+               ORDER BY snapshot.position LIMIT 1
+         ) witness ON true
+         WHERE write.source_id = $1 AND write.event_id = $2 AND write.position <= $3
+           AND write.observation #>> '{payload,kind}' = 'mutation'
+           AND write.observation #>> '{payload,change}' = 'write'
+           AND original.body IS NOT NULL
+           AND check_result.proof ->> 'method' = 'independent_review'
+           AND check_result.proof #>> '{verification,publication,reason}' IS NOT NULL",
     )
     .bind(&result.subject.source_id)
     .bind(&result.subject.event_id)
     .bind(result.through.get())
     .bind(&result.check_id)
     .bind(&plan.baseline_sha256)
+    .bind(&result.check.id)
+    .bind(readback.map(|event| event.event_id.as_str()))
     .fetch_optional(tx)
     .await?
     .ok_or(ExperimentError::Invalid("the origin write is absent from its approved baseline"))?;
-    Ok(OriginWrite { native_id, body })
+    let witness = EventRef {
+        source_id: result.subject.source_id.clone(),
+        event_id,
+    };
+    Ok((OriginWrite { native_id, body }, witness))
 }
 
 /// Require complete verified inventories with one changed body and the same
@@ -101,7 +124,7 @@ pub(super) async fn verify_comparison(
 }
 
 /// Resolve every original inventory member using its own immutable body.
-async fn inventory(
+pub(super) async fn inventory(
     tx: &mut PgConnection,
     anchor: &EventRef,
 ) -> Result<BTreeMap<String, String>, ExperimentError> {
@@ -156,39 +179,30 @@ fn single_replacement(
 
 /// Recover the actual submitted request and its verified native recall rank.
 /// Compare the request with one exact instance of the mapped text removed.
-async fn submitted(
+pub(super) async fn submitted(
     tx: &mut PgConnection,
     scope: &JournalAdmission,
     run: &ArmVerification,
     native_id: &str,
     body: &str,
 ) -> Result<(i32, serde_json::Value), ExperimentError> {
-    let rows: Vec<(i32, Option<String>)> = sqlx::query_as(
-        "SELECT linked.recall_position,
-            CASE context.observation #>> '{payload,request,status}'
-              WHEN 'available' THEN context.observation #>> '{payload,request,text}'
-              WHEN 'not_captured' THEN (
-                SELECT convert_from(string_agg(chunk.bytes, ''::bytea ORDER BY chunk.chunk_index), 'UTF8')
-                FROM content_refs reference
-                JOIN content_objects object USING (content_id)
-                JOIN content_chunks chunk USING (content_id)
-                WHERE reference.source_id = context.source_id AND reference.event_id = context.event_id
-                  AND reference.field = 'model_request' AND object.verified AND object.source_complete
-                  AND object.byte_length <= 262144
-              )
-            END AS submitted
+    let rows: Vec<(i32, Option<String>, Option<i32>)> = sqlx::query_as(
+        "SELECT linked.recall_position, request.body, unique_message_index(request.body, $7)
          FROM journal_events context
+         JOIN reviewable_model_requests request ON request.position = context.position
          JOIN journal_sources source ON source.source_id = context.source_id
             AND source.complete_context_mapping
-         JOIN verified_context_recalls linked ON linked.source_id = context.source_id
+         JOIN verified_context_origins linked ON linked.source_id = context.source_id
             AND linked.context_event_id = context.event_id
          WHERE context.source_id = $1 AND context.run_id = $2
            AND context.position > $3 AND context.position <= $4
            AND linked.retrieval_position > $3 AND linked.retrieval_position <= $4
            AND linked.retrieval_source_id = $5
-           AND linked.recall_hits -> linked.recall_position::int ->> 'native_id' = $6
-           AND linked.recall_hits -> linked.recall_position::int ->> 'text' = $7
+           AND linked.native_id = $6
+           AND linked.recalled_text = $7
            AND context.observation #>> '{payload,mapping_coverage}' = 'complete'
+           AND jsonb_array_length(context.observation #> '{payload,memories}'
+               -> linked.memory_index::int -> 'sources') = 1
            AND context.observation #> '{payload,memories}' -> linked.memory_index::int
                #>> '{injected,text}' = $7
            AND NOT EXISTS (
@@ -206,34 +220,37 @@ async fn submitted(
     .bind(body)
     .fetch_all(tx)
     .await?;
-    let [(rank, Some(request))] = rows.as_slice() else {
+    let [(rank, Some(request), Some(message))] = rows.as_slice() else {
         return Err(ExperimentError::Invalid(
             "the task did not submit one verified recall of the reviewed record",
         ));
     };
     let mut request: serde_json::Value = serde_json::from_str(request)?;
-    if mask(&mut request, body) != 1 {
-        return Err(ExperimentError::Invalid(
-            "the exact injected text is missing or ambiguous in the actual request",
-        ));
-    }
+    let index = usize::try_from(*message)
+        .map_err(|_| ExperimentError::Invalid("invalid message position"))?;
+    mask_injection(&mut request, index, body)?;
     Ok((*rank, request))
 }
 
-/// Walk values only. A memory cannot be a request field or match other keys.
-fn mask(value: &mut serde_json::Value, body: &str) -> usize {
-    match value {
-        serde_json::Value::Object(items) => items.values_mut().map(|item| mask(item, body)).sum(),
-        serde_json::Value::Array(items) => items.iter_mut().map(|item| mask(item, body)).sum(),
-        serde_json::Value::String(text) => {
-            let matches = text.matches(body).count();
-            if matches == 1 {
-                *text = text.replacen(body, "", 1);
-            }
-            matches
-        }
-        _ => 0,
-    }
+/// Keep both sides of the verified span distinct. Deleting just the text
+/// could make two different injection positions look like the same request.
+fn mask_injection(
+    request: &mut serde_json::Value,
+    message: usize,
+    body: &str,
+) -> Result<(), ExperimentError> {
+    let missing = || ExperimentError::Invalid("the submitted memory span is unavailable");
+    let content = request
+        .get_mut("messages")
+        .and_then(|messages| messages.get_mut(message))
+        .and_then(|item| item.get_mut("content"))
+        .ok_or_else(missing)?;
+    let (before, after) = content
+        .as_str()
+        .and_then(|text| text.split_once(body))
+        .ok_or_else(missing)?;
+    *content = serde_json::json!([before, after]);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -264,20 +281,18 @@ mod tests {
     }
 
     #[test]
-    fn masking_one_exact_injection_preserves_other_request_content() {
-        let mut original =
-            json!({"messages": ["Retrieved: original", "Question"], "model": "pinned"});
-        let mut corrected =
-            json!({"messages": ["Retrieved: corrected", "Question"], "model": "pinned"});
-        assert_eq!(mask(&mut original, "original"), 1);
-        assert_eq!(mask(&mut corrected, "corrected"), 1);
+    fn masking_one_exact_injection_preserves_its_message_position_and_model() {
+        let request = |content: &str| json!({"messages": [{"content": content}, {"content": "Question"}], "model": "pinned"});
+        let mut original = request("Retrieved: original");
+        let mut corrected = request("Retrieved: corrected");
+        mask_injection(&mut original, 0, "original").unwrap();
+        mask_injection(&mut corrected, 0, "corrected").unwrap();
         assert_eq!(original, corrected);
 
-        let mut repeated = json!({"messages": ["original", "Question about original"]});
-        assert_eq!(mask(&mut repeated, "original"), 2);
-        let mut altered =
-            json!({"messages": ["Retrieved: corrected", "Other question"], "model": "pinned"});
-        assert_eq!(mask(&mut altered, "corrected"), 1);
-        assert_ne!(altered, original);
+        let mut moved = request("correctedRetrieved: ");
+        mask_injection(&mut moved, 0, "corrected").unwrap();
+        assert_ne!(moved, original);
+        assert!(mask_injection(&mut request("unrelated"), 0, "pinned").is_err());
+        assert!(mask_injection(&mut request("original"), 1, "original").is_err());
     }
 }

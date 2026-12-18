@@ -140,6 +140,7 @@ def qualify_protected_recall(
     collection: str,
     canary: Path,
     credential: Path,
+    capture: Path,
 ) -> None:
     """Run the native authorization control with only the guest credential."""
     if not (
@@ -147,6 +148,8 @@ def qualify_protected_recall(
         and CONTAINER_ID.fullmatch(vector_container)
         and history.is_absolute()
         and credential.is_absolute()
+        and capture.is_absolute()
+        and "," not in str(capture)
         and "," not in str(history)
         and "," not in str(credential)
         and "," not in str(_QUALIFICATION)
@@ -167,6 +170,12 @@ def qualify_protected_recall(
                 ),
                 "--mount",
                 f"type=bind,src={credential},dst=/run/native-access,readonly",
+                "--mount",
+                f"type=bind,src={capture},dst={CAPTURE_SOCKET},readonly",
+                "--env",
+                f"MEMSCOPE_URL={CAPTURE_ORIGIN}",
+                "--env",
+                "MEMSCOPE_SDK_TOKEN",
                 "--entrypoint",
                 "/opt/target/.venv/bin/python",
                 image,

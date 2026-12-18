@@ -1,4 +1,8 @@
 import type { Event } from "../../../journal/evidence/event";
+import type {
+  ConversationHighlight,
+  FindingDetail,
+} from "../../../journal/evidence/finding";
 import {
   capturedEvent,
   capturedMemory,
@@ -6,20 +10,31 @@ import {
 } from "../../../journal/evidence/references";
 import { Unknown } from "../../../ui/status";
 import { eventTitle } from "../../event-title";
+import { ReceiptTime } from "../../receipt-time";
 import { EvidenceLink } from "../../links";
 import { SnapshotRecords } from "../../snapshot-records";
-import { CapturedValue, ContentFields, RecordedText } from "../content";
+import {
+  CapturedValue,
+  ContentFields,
+  RecordedText,
+  RequestedModel,
+} from "../content";
+import { TaskInput } from "../task-input";
 import { ExtractionDetail } from "./extraction";
 import { VersionLinks } from "./versions";
-import { TaskInput } from "../task-input";
+import { WriteDetail } from "./write";
 
 /** Show an exact event and preserve any saved Journal position on its run link. */
 export function EventDetail({
   event,
   runThrough,
+  conversation,
+  checkedFinding,
 }: {
   event: Event;
   runThrough: string | null | undefined;
+  conversation: ConversationHighlight | null | undefined;
+  checkedFinding: FindingDetail | undefined;
 }) {
   const {
     source_id: source,
@@ -28,36 +43,40 @@ export function EventDetail({
   const isTool = payload.kind === "operation" && payload.name === "tool";
   const isExtraction =
     payload.kind === "operation" && payload.name === "extract";
+  const isWrite = payload.kind === "mutation" && payload.change === "write";
   const historicalWriteEvidence =
     runThrough !== undefined && (payload.kind === "mutation" || isExtraction);
+  const sourceExtraction =
+    isWrite && !historicalWriteEvidence ? event.operation_event_id : undefined;
+  const failure = historicalWriteEvidence ? undefined : event.failure_event_id;
   return (
     <div className="detail-stack">
-      <section>
-        <h3>{eventTitle(payload)}</h3>
-        <p className="text-muted">
-          Recorded{" "}
-          <time dateTime={event.received_at}>
-            {new Date(event.received_at).toLocaleString()}
-          </time>
-        </p>
-        {(payload.kind === "task_started" ||
-          payload.kind === "context_use" ||
-          payload.kind === "task_result" ||
-          isTool) &&
-          run_id && (
-            <EvidenceLink reference={capturedRun(source, run_id, runThrough)}>
-              {runThrough === undefined
-                ? "Open latest run"
-                : "Open run at saved position"}
-            </EvidenceLink>
-          )}
-      </section>
+      {!isWrite && (
+        <section>
+          <h3>{eventTitle(payload)}</h3>
+          <p className="text-muted">
+            Recorded <ReceiptTime value={event.received_at} />
+          </p>
+          {(payload.kind === "task_started" ||
+            payload.kind === "context_use" ||
+            payload.kind === "task_result" ||
+            isTool) &&
+            run_id && (
+              <EvidenceLink reference={capturedRun(source, run_id, runThrough)}>
+                {runThrough === undefined
+                  ? "Open latest run"
+                  : "Open run at saved position"}
+              </EvidenceLink>
+            )}
+        </section>
+      )}
       {isExtraction && (
         <ExtractionDetail
           key={id}
           event={event}
           extraction={payload}
           showWrites={!historicalWriteEvidence}
+          conversation={conversation}
         />
       )}
       {payload.kind === "operation" && payload.name === "memory" && (
@@ -80,37 +99,38 @@ export function EventDetail({
           )}
         </section>
       )}
-      {payload.kind === "mutation" && (
+      {isWrite && (
+        <WriteDetail
+          key={id}
+          source={source}
+          write={id}
+          text={payload.text}
+          extractionVerified={event.operation_event_id !== undefined}
+          historical={historicalWriteEvidence}
+          checkedFinding={checkedFinding}
+        />
+      )}
+      {payload.kind === "mutation" && payload.change === "delete" && (
         <section>
-          <h4>
-            {payload.change === "write" ? "Memory text" : "Deleted memory"}
-          </h4>
-          {payload.change === "write" && <RecordedText text={payload.text} />}
-          {payload.change === "write" &&
-            !historicalWriteEvidence &&
-            !event.operation_event_id && (
-              <Unknown>No extraction could be verified for this write.</Unknown>
+          <h4>Deleted memory</h4>
+          <div className="detail-stack">
+            <h4>Retained observed versions</h4>
+            {event.deletion_history &&
+            event.deletion_history.versions.length > 0 ? (
+              <VersionLinks
+                versions={event.deletion_history.versions}
+                truncated={event.deletion_history.truncated}
+              />
+            ) : (
+              <Unknown>
+                The earlier version was not observed in this view.
+              </Unknown>
             )}
-          {payload.change === "delete" && (
-            <div className="detail-stack">
-              <h4>Retained observed versions</h4>
-              {event.deletion_history &&
-              event.deletion_history.versions.length > 0 ? (
-                <VersionLinks
-                  versions={event.deletion_history.versions}
-                  truncated={event.deletion_history.truncated}
-                />
-              ) : (
-                <Unknown>
-                  The earlier version was not observed in this view.
-                </Unknown>
-              )}
-              <p className="text-muted">
-                Versions listed by Journal receipt. Native write order is
-                unverified.
-              </p>
-            </div>
-          )}
+            <p className="text-muted">
+              Versions listed by Journal receipt. Native write order is
+              unverified.
+            </p>
+          </div>
         </section>
       )}
       {payload.kind === "state_observed" && (
@@ -191,7 +211,7 @@ export function EventDetail({
       {payload.kind === "context_use" && (
         <section>
           <h4>Submitted context</h4>
-          {payload.model && <p className="text-muted">{payload.model}</p>}
+          <RequestedModel name={payload.model} />
           {payload.memories.map((memory, index) => (
             <CapturedValue key={index} value={memory.injected} />
           ))}
@@ -251,27 +271,25 @@ export function EventDetail({
           <ContentFields source={source} event={id} fields={event.contents} />
         </>
       )}
-      <div className="flex flex-wrap gap-3">
-        {event.observed_version_id && (
-          <EvidenceLink reference={capturedMemory(event.observed_version_id)}>
-            Open observed version
-          </EvidenceLink>
-        )}
-        {!historicalWriteEvidence && event.failure_event_id && (
-          <EvidenceLink
-            reference={capturedEvent(source, event.failure_event_id)}
-          >
-            Open failed or cancelled memory call
-          </EvidenceLink>
-        )}
-        {!historicalWriteEvidence && event.operation_event_id && (
-          <EvidenceLink
-            reference={capturedEvent(source, event.operation_event_id)}
-          >
-            Open extraction
-          </EvidenceLink>
-        )}
-      </div>
+      {(sourceExtraction || event.observed_version_id || failure) && (
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          {sourceExtraction && (
+            <EvidenceLink reference={capturedEvent(source, sourceExtraction)}>
+              Open source extraction
+            </EvidenceLink>
+          )}
+          {event.observed_version_id && (
+            <EvidenceLink reference={capturedMemory(event.observed_version_id)}>
+              Open observed version
+            </EvidenceLink>
+          )}
+          {failure && (
+            <EvidenceLink reference={capturedEvent(source, failure)}>
+              Open failed or cancelled memory call
+            </EvidenceLink>
+          )}
+        </div>
+      )}
     </div>
   );
 }

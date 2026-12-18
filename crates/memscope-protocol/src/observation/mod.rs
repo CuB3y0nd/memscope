@@ -2,17 +2,14 @@
 
 mod authentication;
 mod business_time;
-mod native_write;
 mod operation;
-mod types;
+mod revision;
 
 pub use authentication::{PrincipalRef, TaskAuthentication};
 pub use business_time::{BusinessTime, BusinessTimeBasis, BusinessTimeFields, RequestContext};
-pub use native_write::{NativeWrite, PreviousWrite};
 pub use operation::{CapturedText, ExtractionInputs, MemoryAction};
 pub use operation::{OperationInputs, OperationName, OperationStatus};
-pub use types::{OBSERVATION_EVENT_KINDS, OBSERVATION_TYPES_VERSION};
-pub use types::{ObservationField, ObservationType, observation_enum_members};
+pub use revision::{NativeRevision, NativeRevisionScope, NativeWrite, PreviousWrite};
 
 use serde::{Deserialize, Serialize};
 
@@ -133,7 +130,8 @@ pub enum ObservationEvent {
     ContextUse {
         /// Identity assigned at this actual model request boundary.
         invocation_id: String,
-        /// Actual model identifier at the request boundary, when visible.
+        /// Requested model at this invocation. It may be a routing alias and
+        /// does not establish which model weights produced the response.
         #[serde(skip_serializing_if = "Option::is_none")]
         model: Option<String>,
         /// Authorized client-visible request.
@@ -236,6 +234,7 @@ pub struct RecallHit {
     pub native_id: String,
     /// Frozen text returned by the backend.
     pub text: String,
-    /// Source-local confirmed write that the Target associated with this hit, if known.
-    pub mutation_event_id: Option<String>,
+    /// Evidence from this particular search result, if qualified and unambiguous.
+    /// Core resolves the historical write independently at the reader's cut.
+    pub native_revision: Option<NativeRevision>,
 }

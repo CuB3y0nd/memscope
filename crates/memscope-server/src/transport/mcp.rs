@@ -1,5 +1,9 @@
 //! Read-only Journal tools over MCP Streamable HTTP.
 
+mod investigation;
+
+pub(crate) use investigation::serve_investigation;
+
 use std::net::SocketAddr;
 use std::sync::Arc;
 

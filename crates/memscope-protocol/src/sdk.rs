@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::NativeRevisionScope;
+
 /// Capture permissions for optional execution content.
 #[derive(Clone, Copy, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -32,6 +34,9 @@ pub struct SdkBackend {
     pub adapter: String,
     /// Exact qualified adapter version.
     pub version: String,
+    /// Present only for an isolated deployment qualified to compare revisions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revision_scope: Option<NativeRevisionScope>,
 }
 
 /// The execution grant with the approved field policy.

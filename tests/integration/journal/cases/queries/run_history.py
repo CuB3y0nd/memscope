@@ -1,5 +1,6 @@
 """Verify that historical task reads preserve the Journal's knowledge boundary."""
 
+import json
 import uuid
 from urllib.parse import urlencode
 
@@ -7,6 +8,7 @@ from fixtures.task_capture import capture_report, record_task_starts
 from transport.http import (
     EXECUTION_SOURCE,
     EXECUTION_TOKEN,
+    FIXTURE,
     INGEST_TOKEN,
     READ_TOKEN,
     SOURCE_ID,
@@ -81,6 +83,14 @@ def verify_late_evidence() -> None:
     run_id, recall_id, write_id, context_id = (
         str(uuid.uuid4()) for _ in range(4)
     )
+    receipt = {
+        **json.loads(
+            (
+                FIXTURE.parent / "registration" / "revision-scope.json"
+            ).read_text()
+        ),
+        "position": "34",
+    }
     session = "cut-session"
     identity = {"run_id": run_id, "session_id": session}
     text = "The lab stores its calibration weights in the east cabinet."
@@ -131,7 +141,7 @@ def verify_late_evidence() -> None:
                         {
                             "native_id": native_id,
                             "text": text,
-                            "mutation_event_id": write_id,
+                            "native_revision": receipt,
                         }
                     ],
                 },
@@ -147,6 +157,7 @@ def verify_late_evidence() -> None:
                 "payload": {
                     "kind": "mutation",
                     "change": "write",
+                    "native_write": receipt,
                     "native_id": native_id,
                     "text": text,
                 },

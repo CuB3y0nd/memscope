@@ -18,6 +18,7 @@ def search(query: str) -> WireObject:
 def search_boundaries() -> None:
     """Check result order, the 100-row bound, and literal matching."""
     template = json.loads(FIXTURE.read_text(encoding="utf-8"))["events"][0]
+    template["payload"].pop("native_write")
     writes = []
     for index in range(101):
         event = copy.deepcopy(template)

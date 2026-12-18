@@ -1,6 +1,7 @@
 """Qualify a single native content replacement in a quiescent Mem0 copy."""
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import md5, sha256
 from typing import cast
@@ -132,17 +133,29 @@ def _dense_vector(point: Record) -> list[float]:
     return cast("list[float]", value)
 
 
+class PartialReplacement(ValueError):
+    """Readback proves that physical state changed outside the qualified edit."""
+
+    def __init__(self, detail: str, after: dict[str, Record]) -> None:
+        """Preserve the actual readback digest for owner reconciliation."""
+        super().__init__(detail)
+        self.points_sha256 = points_digest(after)
+
+
 def replace_content(
     store: Memory,
     scope: str,
     before: dict[str, Record],
     replacement: Replacement,
+    *,
+    before_update: Callable[[], None] | None = None,
 ) -> dict[str, Record]:
     """Call native update once and confirm the expected vector and SQLite effects.
 
     The caller owns the quiescent restore and has already verified the baseline.
     Recheck the complete point inventory at the write boundary. The caller must
-    hold exclusive native access through the update.
+    hold exclusive native access through the update. An owner can reject
+    an expired authorization immediately before the only native write.
     Reject this qualification when a separate entity index would also need proof.
     Any mismatch or exception stops the attempt before the task is submitted.
     """
@@ -163,12 +176,20 @@ def replace_content(
         raise ValueError(
             "The approved native point inventory changed before update"
         )
+    if before_update is not None:
+        before_update()
     store.update(native_id, text=replacement.content)
     after = read_points(store, scope, with_vectors=True)
+    if after == before:
+        raise ValueError(
+            "No physical effect of the attempted native write was confirmed"
+        )
     if bodies(after) != expected or any(
         point != after[key] for key, point in before.items() if key != native_id
     ):
-        raise ValueError("The native replacement changed an unapproved record")
+        raise PartialReplacement(
+            "The native replacement changed an unapproved record", after
+        )
 
     def protected(point: Record) -> dict[str, object]:
         return {
@@ -178,13 +199,18 @@ def replace_content(
         }
 
     if protected(before[native_id]) != protected(after[native_id]):
-        raise ValueError("The native replacement changed a protected attribute")
-    require_fresh_dense_index(
-        before[native_id], after[native_id], replacement.content
-    )
+        raise PartialReplacement(
+            "The native replacement changed a protected attribute", after
+        )
+    try:
+        require_fresh_dense_index(
+            before[native_id], after[native_id], replacement.content
+        )
+    except ValueError as error:
+        raise PartialReplacement(str(error), after) from error
     if native.client.collection_exists(entities):
-        raise ValueError(
-            "The native replacement has an unqualified index effect"
+        raise PartialReplacement(
+            "The native replacement has an unqualified index effect", after
         )
     written = {
         record(row)["id"]: record(row)
@@ -194,8 +220,8 @@ def replace_content(
     if len(added) != 1 or any(
         written.get(key) != row for key, row in prior_history.items()
     ):
-        raise ValueError(
-            "The native replacement did not preserve SQLite history"
+        raise PartialReplacement(
+            "The native replacement did not preserve SQLite history", after
         )
     (new_id,) = added
     row = written[new_id]
@@ -204,5 +230,7 @@ def replace_content(
         replacement.previous,
         replacement.content,
     ):
-        raise ValueError("SQLite did not record the approved replacement")
+        raise PartialReplacement(
+            "SQLite did not record the approved replacement", after
+        )
     return after

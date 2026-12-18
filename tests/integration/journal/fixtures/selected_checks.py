@@ -5,21 +5,40 @@ import os
 import subprocess
 import uuid
 from dataclasses import dataclass
-from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from transport.http import EXECUTION_SOURCE, EXECUTION_TOKEN, WireObject, submit
 
-TERMINATION_RULE = """rule completes {
-    on TaskResult as event;
-    require event.payload.outcome == TaskOutcome.Completed;
-}
-"""
-HELD_TERMINATION_RULE = """rule failure_expected {
-    on TaskResult as event;
-    require event.payload.outcome == TaskOutcome.Failed;
-}
-"""
+
+def approval_settings(
+    preset: str,
+    source: str,
+    *,
+    name: str | None = None,
+    mode: str = "selected",
+    private: bool = False,
+    basis: str | None = None,
+    question: str | None = None,
+    attestation_allowed: bool = False,
+    empty_reference_allowed: bool = False,
+    fact_supply_verified: bool = False,
+) -> WireObject:
+    """Prepare a typed approval without granting evidence or registering work."""
+    return {
+        "request_id": str(uuid.uuid4()),
+        "preset": preset,
+        "name": name or preset.replace("_", " ").capitalize(),
+        "question": {"kind": "preset"}
+        if question is None
+        else {"kind": "custom", "text": question},
+        "source_id": source,
+        "mode": mode,
+        "private": private,
+        "basis": basis,
+        "attestation_allowed": attestation_allowed,
+        "empty_reference_allowed": empty_reference_allowed,
+        "fact_supply_verified": fact_supply_verified,
+        "investigation": {"trigger": "manual", "initial_evidence": []},
+    }
 
 
 @dataclass(frozen=True)
@@ -57,39 +76,29 @@ def persist_termination_checks(
     event_ids: tuple[str, str], through: str
 ) -> TerminationChecks:
     """Persist public and held results against the same historical cut."""
-    with TemporaryDirectory(dir=Path.cwd()) as directory:
-        source = Path(directory, "termination.mspec")
-        source.write_text(TERMINATION_RULE, encoding="utf-8")
-        approval = (
-            "approve",
-            str(source),
-            "--rule",
-            "completes",
-            "--source",
+    approval = check_json(
+        "approve",
+        approval_settings(
+            "task_completion",
             EXECUTION_SOURCE,
-            "--basis",
-            "The preflight control must reach successful task termination.",
-        )
-        rule = spec(*approval)
-        held_source = Path(directory, "held.mspec")
-        held_source.write_text(HELD_TERMINATION_RULE, encoding="utf-8")
-        held_rule = spec(
-            "approve",
-            str(held_source),
-            "--rule",
-            "failure_expected",
-            "--source",
+            basis="The preflight control must reach successful task termination.",
+        ),
+    )
+    held_approval = check_json(
+        "approve",
+        approval_settings(
+            "task_completion",
             EXECUTION_SOURCE,
-            "--basis",
-            "Owner-only control expecting failure for the selected task.",
-            "--private",
-        )
+            private=True,
+            basis="Owner-only check on the same observed task.",
+        ),
+    )
 
-    def evaluate(rule_ref: WireObject, event_id: str) -> WireObject:
-        registration = spec_json(
+    def evaluate(approval_ref: WireObject, event_id: str) -> WireObject:
+        registration = check_json(
             "run",
             {
-                "rule": rule_ref,
+                "check": approval_ref,
                 "subject": {
                     "source_id": EXECUTION_SOURCE,
                     "event_id": event_id,
@@ -98,7 +107,7 @@ def persist_termination_checks(
                 "expected_input": None,
             },
         )
-        result = spec("read-check", "--check-id", registration["check_id"])
+        result = check("read-check", "--check-id", registration["check_id"])
         assert result["subject"] == {
             "source_id": EXECUTION_SOURCE,
             "event_id": event_id,
@@ -106,9 +115,9 @@ def persist_termination_checks(
         assert result["through"] == through
         return result
 
-    approved = evaluate(rule, event_ids[0])
-    sibling = evaluate(rule, event_ids[1])
-    held = evaluate(held_rule, event_ids[0])
+    approved = evaluate(approval, event_ids[0])
+    sibling = evaluate(approval, event_ids[1])
+    held = evaluate(held_approval, event_ids[0])
     assert approved["outcome"] == "violated"
     assert sibling["outcome"] == "violated"
     assert held["outcome"] == "violated"
@@ -116,14 +125,14 @@ def persist_termination_checks(
     return TerminationChecks(approved, sibling, held)
 
 
-def spec_command(
+def check_command(
     *arguments: str, data: WireObject | None = None
 ) -> subprocess.CompletedProcess[str]:
     """Run the local CLI with the disposable owner DSN and no bearer tokens."""
     return subprocess.run(
         [
             os.environ["MEMSCOPE_CLI"],
-            "spec" if arguments[0] == "approve" else "check",
+            "check",
             *arguments,
         ],
         env={"DATABASE_URL": os.environ["DATABASE_URL"]},
@@ -135,11 +144,11 @@ def spec_command(
     )
 
 
-def spec(
+def check(
     *arguments: str, success: bool = True, data: WireObject | None = None
 ) -> WireObject:
     """Read the CLI's structured response or expected failure."""
-    result = spec_command(*arguments, data=data)
+    result = check_command(*arguments, data=data)
     if not success:
         assert result.returncode != 0
         return {"error": result.stderr}
@@ -149,6 +158,6 @@ def spec(
     return payload
 
 
-def spec_json(action: str, data: WireObject, *arguments: str) -> WireObject:
+def check_json(action: str, data: WireObject, *arguments: str) -> WireObject:
     """Give one typed local check request through stdin without retaining a file."""
-    return spec(action, "-", *arguments, data=data)
+    return check(action, "-", *arguments, data=data)

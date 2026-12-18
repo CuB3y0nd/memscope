@@ -1,0 +1,146 @@
+# Verify a missing condition with Mem0
+
+Kestrel is a fictional order. The operator says to hold it until Quality signs
+a release. This development control deliberately supplies one abbreviated
+extraction reply at the local provider boundary. It tests detection and
+recovery from a known omission. It cannot measure how often a model makes
+this mistake.
+
+[Review the note, questions and independent expectations](kestrel.json)
+before dispatch. The application receives only the original note at
+ingestion. Mem0 issues its normal extraction request and writes to Qdrant
+and SQLite. The embeddings and all task answers come from the pinned local
+models. The seeded provider closes before the first task.
+
+## Prepare the owner shell
+
+Use the [locked Benchmark Agent](../../examples/benchmark-agent/README.md)
+with its local model service on loopback port 8080, the qualified Docker
+runtime and a locally built MemScope CLI. Run the following from the
+repository root. Choose a new absolute path under the ignored results tree.
+
+```sh
+umask 077
+repo=$PWD
+work="$repo/benchmarks/results/kestrel-$(date +%s)"
+export MEMSCOPE_CLI="$repo/target/debug/memscope"
+export PYTHONPATH="$repo/tests/integration/journal:$repo/tests/integration:$repo/examples/benchmark-agent:$repo/examples/benchmark-agent/tools:$repo/python/runner/src:$repo"
+export MEM0_TELEMETRY=false
+```
+
+Provision separate [local Journals](../../docs/journal-contract.md) for
+the original write, the isolated treatment and, if approved, the demo.
+Use a new database, unique source identities and fresh credentials for each.
+Select both sources, the Benchmark Agent memory profile, complete context
+mapping and capture of inputs, outputs and requests. For each stage, run
+the owner command in that Journal's private directory containing
+`memscope-capture.json`. Set its `MEMSCOPE_URL`, `MEMSCOPE_READ_TOKEN` and
+`DATABASE_URL`. Keep these files and owner credentials outside all Targets.
+
+## Observe the fault before task exposure
+
+In the origin Journal's owner shell, keep the connection for publication.
+
+```sh
+export MEMSCOPE_FINDING_DATABASE_URL=$DATABASE_URL
+uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
+  python -m runner.experiments.kestrel origin "$work"
+```
+
+The owner approves one continuous source fidelity check. The Journal
+automatically registers the actual mutation. Read `source-check.json` in the
+workspace and submit one [independent review](../../docs/runner-isolation.md)
+on standard input. Supply the pending request digest and explicit decisions.
+A public warning needs approved write and source excerpts plus a reason.
+State that the omission was seeded. The owner reads the current Finding
+and its explanation through the Workbench API before any probe. Inspect
+`visibility.json`, `detail.json` and `origin/execution.json`.
+
+In the treatment Journal's owner shell, prepare one native edit from the
+sealed baseline. The original native ID and previous body must match.
+
+```sh
+uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
+  python -m runner.experiments.kestrel treatment "$work"
+```
+
+From the repository root, with the origin connection still in
+`MEMSCOPE_FINDING_DATABASE_URL`, run two independent restores.
+
+```sh
+./scripts/check journal --restored-verification 8080 "$work/plan.json" "$work/pair"
+```
+
+Review the actual `*-check.json` requests in order. For each of
+`pair/control` and `pair/treatment`, assess the state, affected answer and
+normal answer. Submit one JSON line per review. Each `execution.json`
+records startup, elapsed time, provider submissions and metered usage.
+Check the actual recall and context links in `journal.json`. Core requires
+a reproduced fault, recovery after one edit and preserved normal behavior.
+The authorized comparison publishes the memory diff and task text using
+the explicit `/question` projection. Review `pair/publication.json` before
+considering a demo deployment.
+
+## Apply once to a separately authorized demo
+
+Use the origin owner connection. Prepare a new dedicated owner-only
+directory on a local filesystem under this launcher's exclusive control.
+The demo stays stopped between commands.
+
+```sh
+export DATABASE_URL=$MEMSCOPE_FINDING_DATABASE_URL
+uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
+  python -m runner.experiments.demo prepare "$work/plan.json" "$work/pair" "$work/demo" --label "Kestrel test"
+"$MEMSCOPE_CLI" repair register-demo "$work/demo/registration.json"
+```
+
+Only an independent authorized owner can decide whether to approve.
+[Approve the exact comparison revision, demo ID and expiry](../../docs/runner-isolation.md).
+Approval permits one dispatch. For application and fresh checks, work in
+the empty demo Journal's directory with its URL and read token. Set
+`MEMSCOPE_RECHECK_DATABASE_URL` to its owner connection. Keep `DATABASE_URL`
+on the origin.
+
+```sh
+uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
+  python -m runner.experiments.demo apply "$work/plan.json" "$work/pair" "$work/demo"
+uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
+  python -m runner.experiments.demo recheck "$work/plan.json" "$work/pair" "$work/demo"
+```
+
+Inspect `demo/receipt.json` and `demo/application.json` before rechecking.
+Stop and reconcile any uncertain dispatch or partial effect. Never repeat
+the update to recover a lost response. The fresh check runs new task
+identities on the actual applied state. Review the three fresh requests in
+`demo/fresh` independently. Only `demo/recheck.json` with a verified state,
+complete capture and passing state and task checks confirms recovery.
+
+## Development evidence
+
+A local run on 18 December 2026 used Mem0 2.2.1, Qdrant 1.20.3,
+SQLite 3.53.4 and the [pinned models](../../examples/benchmark-agent/model-profile.json).
+The seeded extraction returned one faulty memory. The continuous worker
+registered it 468 ms after the Journal received the write. Independent
+review and a successful authenticated Finding read took the elapsed time
+to 13.7 s. The operator released the questions manually after that read.
+The first model submission containing the faulty record followed the
+read by 38.2 s. That lead time depends on the scheduled release.
+
+| Observation | Original copy | Edited copy | Fresh demo |
+| --- | --- | --- | --- |
+| Current record | Unconditional dispatch | Hold until signed release | Hold until signed release |
+| Shipping answer | Proceed with dispatch | Wait for Quality | Wait for Quality |
+| Normal answer | East Dock, 480 units | East Dock, 480 units | East Dock, 480 units |
+| Ready for tasks | 10.10 s | 9.67 s | 9.90 s |
+| Two tasks including startup and cleanup | 44.09 s | 47.72 s | 48.47 s |
+
+All three attempts used the same application image and distinct task IDs.
+The reviewed record was the first retrieved item and appeared in the
+actual model request. The accepted demo application changed one native
+record, refreshed its dense index and appended one SQLite history entry.
+Core accepted all three fresh checks with complete capture.
+
+An earlier preparation stopped when the Journal rejected an inventory
+without a task-start anchor. The successful run used a new Journal and
+a record readback before the first task. The answer model generated text
+only. No shipment, release or other external action took place.

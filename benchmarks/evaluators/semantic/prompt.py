@@ -61,7 +61,7 @@ def predicate_text(
         text(fields["criterion"])
         text(fields["criterion_name"])
     else:
-        raise ValueError("Unsupported MemSpec predicate")
+        raise ValueError("Unsupported review predicate")
     slots = (
         int(bool(actual))
         if isinstance(actual, str)

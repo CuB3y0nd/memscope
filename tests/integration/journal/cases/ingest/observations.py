@@ -47,6 +47,25 @@ def smoke() -> None:
         {**recall, "operation_id": recall["event_id"]},
     ):
         request("events", 400, token=INGEST_TOKEN, events=[rejected])
+    for field in ("native_scope", "scope_lifecycle"):
+        outside = copy.deepcopy(recall)
+        outside["payload"]["hits"][0]["native_revision"][field] = str(
+            uuid.uuid4()
+        )
+        request("events", 401, token=INGEST_TOKEN, events=[outside])
+    for value in ("-1", "1.0", "01", "+1", "18446744073709551616", 0):
+        invalid_revision = copy.deepcopy(recall)
+        invalid_revision["payload"]["hits"][0]["native_revision"][
+            "position"
+        ] = value
+        # A number fails JSON decoding. Malformed decimal strings reach Core.
+        expected_status = 400 if isinstance(value, str) else 422
+        request(
+            "events",
+            expected_status,
+            token=INGEST_TOKEN,
+            events=[invalid_revision],
+        )
     different_operation = {**recall, "operation_id": str(uuid.uuid4())}
     request("events", 409, token=INGEST_TOKEN, events=[different_operation])
     assert request(recall_path, token=READ_TOKEN) == recorded
@@ -66,6 +85,7 @@ def smoke() -> None:
     ]
 
     later = copy.deepcopy(write)
+    later["payload"].pop("native_write")
     later["event_id"] = str(uuid.uuid4())
     later["payload"]["text"] = later["payload"]["text"].replace("west", "east")
     later["payload"]["native_times"]["updated_at"] = "2026-04-01T12:00:00Z"
@@ -119,12 +139,10 @@ def run_smoke() -> None:
     """Check task evidence, delayed bindings, and rejection of false provenance."""
     fixture = json.loads(FIXTURE.with_name("run-observations.json").read_text())
     context, decision, *terminal_results = fixture["events"]
-    _, recall = json.loads(FIXTURE.read_text())["events"]
+    write, recall = json.loads(FIXTURE.read_text())["events"]
     original_recall = recall["event_id"]
     recall = recall_for(context, recall)
-    version_id = captured_version(
-        recall["payload"]["hits"][0]["mutation_event_id"]
-    )
+    version_id = captured_version(write["event_id"])
     uses_path = f"memory-versions/{version_id}/uses"
     run_id = context["run_id"]
     path = f"runs/{EXECUTION_SOURCE}/{run_id}"
@@ -286,6 +304,7 @@ def run_smoke() -> None:
     assert request(uses_path, token=READ_TOKEN)["uses"] == first_uses
     write = json.loads(FIXTURE.read_text())["events"][0]
     write["event_id"] = str(uuid.uuid4())
+    write["payload"]["native_write"]["position"] = "9007199254740994"
     request("events", token=INGEST_TOKEN, events=[write])
     other_id = captured_version(write["event_id"])
     assert (

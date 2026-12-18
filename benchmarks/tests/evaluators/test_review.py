@@ -88,7 +88,7 @@ def test_publish_model_headline_from_public_reason_only(
     monkeypatch.setattr(
         "benchmarks.evaluators.finding_summary.request_json", generate
     )
-    monkeypatch.setattr("benchmarks.evaluators.review.spec", journal)
+    monkeypatch.setattr("benchmarks.evaluators.review.check", journal)
     destination = tmp_path / "review.json"
     persist_review(
         tmp_path / "memscope",

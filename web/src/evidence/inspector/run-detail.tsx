@@ -4,10 +4,15 @@ import {
   capturedMemory,
 } from "../../journal/evidence/references";
 import { Unknown } from "../../ui/status";
-import { CapturedValue, ContentFields, RecordedText } from "./content";
+import {
+  CapturedValue,
+  ContentFields,
+  RecordedText,
+  RequestedModel,
+} from "./content";
 import { TaskInput } from "./task-input";
 import { EvidenceLink } from "../links";
-import { RunCheckButton } from "../../rules/run-check";
+import { RunCheckButton } from "../../checks/run-check";
 import { NativeRecall } from "./run/recall";
 
 /** Inspect the recorded task phases without implying cause or completeness. */
@@ -62,7 +67,7 @@ export function RunDetail({ run }: { run: RunEvidence }) {
               <p className="text-muted" title={context.invocation_id}>
                 Recorded request {index + 1}
               </p>
-              {context.model && <p className="text-muted">{context.model}</p>}
+              <RequestedModel name={context.model} />
               {context.mapping_coverage === "complete" && (
                 <p className="text-muted">
                   The capture source reports a complete memory mapping.
@@ -191,7 +196,6 @@ export function RunDetail({ run }: { run: RunEvidence }) {
               entry={{
                 subject: { source_id: source, event_id: run.result.event_id },
                 kind: "task_result",
-                label: "Observed task result",
               }}
             />
             <ContentFields

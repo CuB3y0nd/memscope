@@ -986,7 +986,6 @@ dependencies = [
  "memscope-core",
  "memscope-protocol",
  "memscope-server",
- "memscope-spec",
  "serde",
  "serde_json",
  "tokio",
@@ -1001,7 +1000,6 @@ dependencies = [
  "hmac",
  "jiff",
  "memscope-protocol",
- "memscope-spec",
  "rand",
  "serde",
  "serde_json",
@@ -1038,17 +1036,6 @@ dependencies = [
  "tokio",
  "tower-http",
  "uuid",
-]
-
-[[package]]
-name = "memscope-spec"
-version = "0.0.1"
-dependencies = [
- "memscope-protocol",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
 ]
 
 [[package]]

@@ -44,3 +44,35 @@ export async function signIn(page: Page, token = credentials().token) {
 export function inspector(page: Page) {
   return page.getByRole("complementary", { name: "Evidence Inspector" });
 }
+
+/** Published task completion question for controls that substitute one read. */
+export const completionDefinition = {
+  preset: "task_completion",
+  statement: "Did the task reach a completed outcome?",
+  question: { kind: "preset" },
+  investigation: { trigger: "manual", initial_evidence: [] },
+  attestation_allowed: false,
+  empty_reference_allowed: false,
+  fact_supply_verified: false,
+};
+
+/** Trigger the real SSE listener after updating controlled Journal responses. */
+export async function enableChangeNotice(page: Page) {
+  await page.addInitScript(() => {
+    const BrowserEventSource = window.EventSource;
+    // Use the production listener with a controlled change notice. The
+    // PostgreSQL acceptance checks the commit notification separately.
+    window.EventSource = class extends BrowserEventSource {
+      constructor(url: string | URL, options?: EventSourceInit) {
+        super(url, options);
+        if (url === "/v1/updates") {
+          window.addEventListener(
+            "journal-commit",
+            () => this.dispatchEvent(new Event("changed")),
+            { once: true },
+          );
+        }
+      }
+    };
+  });
+}

@@ -1,62 +1,55 @@
-//! Read the approved declaration without opening its independent reference data.
+//! Read approved questions without opening their independent reference data.
 
-use memscope_protocol::{RuleExplanation, RuleRef};
+use memscope_protocol::{CheckExplanation, CheckRef};
 use sqlx::PgConnection;
 
-use super::RuleError;
+use super::CheckError;
 use super::administration::Binding;
-use super::source_fidelity;
 use crate::Journal;
 
-/// Verify the source and compiler environment at one exact non-held revision.
-pub(crate) async fn visible_rule(
+/// Resolve the exact public approval, including a retained historical revision.
+pub(crate) async fn visible_check(
     connection: &mut PgConnection,
-    reference: &RuleRef,
-) -> Result<(String, RuleExplanation), RuleError> {
+    reference: &CheckRef,
+) -> Result<(String, CheckExplanation), CheckError> {
     let binding = sqlx::query_as::<_, Binding>(
-        "SELECT * FROM rule_bindings
-         WHERE rule_id = $1 AND revision::text = $2 AND NOT private",
+        "SELECT * FROM check_bindings
+         WHERE approval_id = $1 AND revision::text = $2 AND NOT private",
     )
     .bind(&reference.id)
     .bind(&reference.revision)
     .fetch_optional(connection)
     .await?
-    .ok_or(RuleError::NotFound)?;
-    if binding.registered_check.as_deref() == Some(source_fidelity::NAME) {
-        let question = binding.registered_question.ok_or(RuleError::Unsupported)?;
-        return Ok((binding.rule_name, source_fidelity::explanation(question.0)));
-    }
-    let raw = binding
-        .rule_source
-        .as_deref()
-        .ok_or(RuleError::Unsupported)?;
-    let compiled = binding.compile()?;
-    let declarations = compiled
-        .criterion_source_spans()
-        .chain(std::iter::once(compiled.source_span()))
-        .map(|span| &raw[span])
-        .collect::<Vec<_>>();
-    let explanation = RuleExplanation::Specification {
-        declaration: declarations.join("\n\n"),
-        criteria: compiled.criteria().map(str::to_owned).collect(),
+    .ok_or(CheckError::NotFound)?;
+    binding.verify_definition()?;
+    let explanation = CheckExplanation {
+        statement: binding
+            .profile
+            .question(&binding.registered_question)
+            .to_owned(),
+        preset: binding.profile.preset,
+        question: binding.registered_question.0,
+        investigation: Some(binding.investigation_settings.0),
+        attestation_allowed: binding.attestation_allowed,
+        empty_reference_allowed: binding.empty_reference_allowed,
+        fact_supply_verified: binding.fact_supply_verified,
     };
-    Ok((binding.rule_name, explanation))
+    Ok((binding.check_name, explanation))
 }
 
 impl Journal {
-    /// Read the pinned public declaration used by a rule or a historical check.
+    /// Read the question and settings used by an approved check.
     ///
     /// # Errors
-    /// Denies unknown permits and unavailable or held revisions. Invalid stored
-    /// approvals fail instead of falling back to a different declaration.
-    pub async fn rule_explanation(
+    /// Denies unknown permits and unavailable or held revisions.
+    pub async fn check_explanation(
         &self,
         token: &str,
-        reference: &RuleRef,
-    ) -> Result<RuleExplanation, RuleError> {
+        reference: &CheckRef,
+    ) -> Result<CheckExplanation, CheckError> {
         self.workbench_actor(token)?;
         let mut connection = self.pool.acquire().await?;
-        let (_, explanation) = visible_rule(&mut connection, reference).await?;
+        let (_, explanation) = visible_check(&mut connection, reference).await?;
         Ok(explanation)
     }
 }

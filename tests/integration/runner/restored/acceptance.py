@@ -2,8 +2,9 @@
 
 import json
 import os
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
@@ -38,6 +39,26 @@ class AttemptJournal:
         if port is None or self.origin != f"http://127.0.0.1:{port}":
             raise ValueError("Expected a disposable loopback Journal")
         return port
+
+    @contextmanager
+    def guest_capture(self, scratch: Path) -> Iterator[Path]:
+        """Allow only this attempt's SDK bootstrap and ingest operations."""
+        from transport.sdk import sdk_environment
+
+        authorized = frozenset(
+            f"Bearer {self.capture[role]['ingest_token']}"
+            for role in ("backend", "execution")
+        )
+        with (
+            capture_gateway(
+                scratch,
+                self.port,
+                authorized,
+                f"Bearer {self.capture['sdk']['token']}",
+            ) as capture,
+            sdk_environment(CAPTURE_ORIGIN, capture=self.capture),
+        ):
+            yield capture
 
 
 @dataclass(frozen=True)
@@ -120,6 +141,7 @@ def verify_restored_capture(
     before_tasks: Callable[[bytes], None] | None = None,
     request_ids: tuple[str, ...] = (),
     normal_question: str | None = None,
+    retain_usage: Callable[[list[dict[str, object]]], None] | None = None,
     retain_capture_completion: Callable[[dict[str, object]], None]
     | None = None,
 ) -> tuple[CapturedRun, ...]:
@@ -146,13 +168,12 @@ def verify_restored_capture(
         before_tasks: Verify and retain the supervisor readback before actual dispatch.
         request_ids: Owner-reserved identities in exact task dispatch order.
         normal_question: Approved follow-up normal task, if any.
+        retain_usage: Record actual provider usage, including failed calls.
         retain_capture_completion: Durable owner-side report sink called before cleanup.
 
     Returns:
         Correlated request, Run and observed model input for this attempt.
     """
-    from transport.sdk import sdk_environment
-
     questions = (
         (question,) if normal_question is None else (question, normal_question)
     )
@@ -161,48 +182,43 @@ def verify_restored_capture(
     grant = EmbeddingGrant(embedding, question) if live_embeddings else None
     with TemporaryDirectory(prefix="restored-qualify-") as directory:
         scratch = Path(directory)
-        authorized = frozenset(
-            f"Bearer {journal.capture[role]['ingest_token']}"
-            for role in ("backend", "execution")
-        )
-        with (
-            capture_gateway(
-                scratch,
-                journal.port,
-                authorized,
-                f"Bearer {journal.capture['sdk']['token']}",
-            ) as capture,
-            sdk_environment(CAPTURE_ORIGIN, capture=journal.capture),
-            answer_gateway(
-                model_port,
-                answer,
-                embedding=grant,
-                questions=questions,
-            ) as model,
-        ):
-            workload = run_restored(
-                image,
-                vector_container,
-                history,
-                collection,
-                native_scope,
-                questions,
-                canary,
-                capabilities=RestoredCapabilities(
-                    model,
-                    capture,
-                    live_embeddings=live_embeddings,
-                    expected_records=expected_records,
-                    before_tasks=before_tasks,
-                    request_ids=request_ids,
-                    retain_capture_completion=retain_capture_completion,
-                ),
-            )
+        model = None
+        try:
+            with (
+                journal.guest_capture(scratch) as capture,
+                answer_gateway(
+                    model_port,
+                    answer,
+                    embedding=grant,
+                    questions=questions,
+                ) as model,
+            ):
+                workload = run_restored(
+                    image,
+                    vector_container,
+                    history,
+                    collection,
+                    native_scope,
+                    questions,
+                    canary,
+                    capabilities=RestoredCapabilities(
+                        model,
+                        capture,
+                        live_embeddings=live_embeddings,
+                        expected_records=expected_records,
+                        before_tasks=before_tasks,
+                        request_ids=request_ids,
+                        retain_capture_completion=retain_capture_completion,
+                    ),
+                )
+        finally:
+            if model is not None and retain_usage is not None:
+                retain_usage([asdict(call) for call in model.usage])
         expected_calls = ([EMBED, CHAT] if live_embeddings else [CHAT]) * len(
             questions
         )
         if [call.operation for call in model.usage] != expected_calls or any(
-            call.provider_status != 200 for call in model.usage
+            not call.completed for call in model.usage
         ):
             raise RuntimeError("The approved model calls were not completed")
         usage = model.usage[-1]

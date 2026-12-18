@@ -20,25 +20,33 @@ from transport.mcp import event_reference, inspect_request, rpc
 
 def verify_source_fidelity_gap(write: WireObject) -> None:
     """A confirmed write needs the complete provider request before independent review."""
-    approval = {
+    settings = {
         "request_id": str(uuid.uuid4()),
         "preset": "source_fidelity",
         "name": "Test source fidelity",
         "question": {"kind": "preset"},
         "source_id": SOURCE_ID,
         "mode": "selected",
+        "investigation": {"trigger": "manual", "initial_evidence": []},
         "replaces": None,
     }
-    request("checks/approvals", 403, body=approval, token=EXECUTION_TOKEN)
-    rule = request("checks/approvals", 201, body=approval, token=READ_TOKEN)
+    request("checks/approvals", 403, body=settings, token=EXECUTION_TOKEN)
+    approval = request("checks/approvals", 201, body=settings, token=READ_TOKEN)
     assert (
-        request("checks/approvals", 201, body=approval, token=READ_TOKEN)
-        == rule
+        request("checks/approvals", 201, body=settings, token=READ_TOKEN)
+        == approval
     )
     subject = {"source_id": SOURCE_ID, "event_id": write["event_id"]}
-    selection = {"rule": rule, "subject": subject}
+    selection = {"check": approval, "subject": subject}
     prepared = request("checks/prepare", body=selection, token=READ_TOKEN)
     assert prepared["can_run"] and prepared["gaps"]
+    preview = request(
+        "checks/preview",
+        token=READ_TOKEN,
+        body={"approval": settings, "subject": subject},
+    )
+    assert prepared["preview"] == preview
+    assert preview["requests"] == 0 and preview["gaps"] == prepared["gaps"]
 
     def run() -> WireObject:
         result: WireObject = request(
@@ -58,14 +66,14 @@ def verify_source_fidelity_gap(write: WireObject) -> None:
     checked = request(f"checks/{attempt['check_id']}", token=READ_TOKEN)
     assert checked["outcome"] == "inconclusive" and checked["gaps"]
     assert run() == attempt
-    request("checks/approvals/revoke", 200, body=rule, token=READ_TOKEN)
+    request("checks/approvals/revoke", 200, body=approval, token=READ_TOKEN)
 
     automatic = request(
         "checks/approvals",
         201,
         token=READ_TOKEN,
         body={
-            **approval,
+            **settings,
             "request_id": str(uuid.uuid4()),
             "mode": "continuous",
             "question": {
@@ -85,7 +93,7 @@ def verify_source_fidelity_gap(write: WireObject) -> None:
     }
     submit([later])
     new_selection = {
-        "rule": automatic,
+        "check": automatic,
         "subject": {"source_id": SOURCE_ID, "event_id": later["event_id"]},
     }
     for _ in range(30):
@@ -106,7 +114,7 @@ def verify_source_fidelity_gap(write: WireObject) -> None:
     request(
         "checks/prepare",
         404,
-        body={**selection, "rule": automatic},
+        body={**selection, "check": automatic},
         token=READ_TOKEN,
     )
     request("checks/approvals/revoke", 200, body=automatic, token=READ_TOKEN)

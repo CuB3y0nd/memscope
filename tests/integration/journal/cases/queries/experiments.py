@@ -11,7 +11,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from fixtures.selected_checks import spec, spec_command, spec_json
+from fixtures.selected_checks import (
+    approval_settings,
+    check,
+    check_command,
+    check_json,
+)
 from transport.http import (
     EXECUTION_SOURCE,
     EXECUTION_TOKEN,
@@ -24,14 +29,12 @@ from transport.http import (
 from cases.queries.checks import identity, run_body
 from cases.queries.snapshot_checks import (
     REFERENCE,
-    RULE,
     approve,
     register,
     register_check,
     verify_check,
 )
 
-_BEHAVIOR = RULE.with_name("task-behavior.mspec")
 _STALE = "Current office: South."
 _CURRENT = "Current office: North. The former office was South."
 _TASK_INPUT = {
@@ -69,12 +72,12 @@ class Arm:
     plan: WireObject
 
 
-def freeze(rule: WireObject, *, held: bool) -> WireObject:
+def freeze(approval: WireObject, *, held: bool) -> WireObject:
     """Freeze the same independent reference with its declared visibility."""
-    return spec_json(
+    return check_json(
         "freeze-reference" if held else "freeze-comparison-reference",
         {
-            "rule": rule,
+            "check": approval,
             "texts": REFERENCE,
             "source": {
                 "kind": "Excerpt",
@@ -88,40 +91,38 @@ def freeze(rule: WireObject, *, held: bool) -> WireObject:
 def stage_arm(
     journal: Journal, directory: Path, marker: str, *, held: bool = False
 ) -> Arm:
-    """Fix the two actual rule approvals before the disposable arm observes any task."""
+    """Fix the two actual check approvals before the disposable arm observes any task."""
     slot = directory / marker
     slot.mkdir()
     checkpoint = slot / "checkpoint-manifest.json"
     checkpoint.write_text(json.dumps({"fixture": marker}), encoding="utf-8")
     with patch.dict(os.environ, {"DATABASE_URL": journal.database}):
         state = approve(private=held)
-        behavior = spec(
+        behavior = check_json(
             "approve",
-            str(_BEHAVIOR),
-            "--rule",
-            "task_behavior",
-            "--source",
-            EXECUTION_SOURCE,
-            "--basis",
-            "Controlled comparison behavior.",
-            *(("--private",) if held else ()),
+            approval_settings(
+                "task_behavior",
+                EXECUTION_SOURCE,
+                private=held,
+                basis="Controlled comparison behavior.",
+            ),
         )
         if not held:
-            denied = spec(
+            denied = check(
                 "freeze-comparison-reference",
                 "-",
                 success=False,
                 data={
-                    "rule": state,
+                    "check": state,
                     "texts": REFERENCE,
                     "source": {"kind": "Attestation"},
                 },
             )
             assert "not authorized" in denied["error"].lower(), denied
-        rules = {
-            "state": {"rule": state, "reference": freeze(state, held=held)},
+        approvals = {
+            "state": {"check": state, "reference": freeze(state, held=held)},
             "behavior": {
-                "rule": behavior,
+                "check": behavior,
                 "reference": freeze(behavior, held=held),
             },
         }
@@ -132,7 +133,7 @@ def stage_arm(
             "checkpoint_sha256": sha256(checkpoint.read_bytes()).hexdigest(),
             "native_scope": "state-evaluation-control",
             "task": {"request_id": identity(), **_TASK_INPUT},
-            **rules,
+            **approvals,
             "regression": None,
         },
     )
@@ -147,12 +148,12 @@ def verify(
 ) -> str:
     """Select the real observed subject and return its checked identity."""
     body = run_body(
-        slot["rule"],
+        slot["check"],
         subject,
         reference={"kind": "Reuse", "data": slot["reference"]},
         confirm_applicability=True,
     )
-    registration = spec_json("run", body)
+    registration = check_json("run", body)
     result = verify_check(registration, actual, REFERENCE, holds=holds)
     assert result["outcome"] == ("satisfied" if holds else "violated")
     return str(result["check_id"])
@@ -262,7 +263,7 @@ def main() -> None:
     ]
     with TemporaryDirectory() as temporary:
         directory = Path(temporary)
-        rule = approve()
+        approval = approve()
         entries: list[WireObject] = submit(
             [
                 {
@@ -298,7 +299,7 @@ def main() -> None:
             entry=entry,
         )
         result = verify_check(
-            register_check(rule, subject, REFERENCE),
+            register_check(approval, subject, REFERENCE),
             [_STALE],
             REFERENCE,
             holds=False,
@@ -420,20 +421,20 @@ def main() -> None:
                     "kind": "memory_snapshot",
                     "memories": 1,
                 }
-                declaration = state["explanation"]["declaration"]
-                assert declaration.startswith("criterion current_state = ")
-                assert "rule effective_state" in declaration
+                assert state["explanation"]["preset"] == "effective_state"
                 assert (
                     "Preserve current facts"
-                    in state["explanation"]["criteria"][0]
+                    in state["explanation"]["statement"]
                 )
                 behavior = report[arm]["behavior"]
                 assert behavior["observed"] == {
                     "kind": "task_result",
                     "outcome": "completed",
                 }
-                assert behavior["explanation"]["declaration"].startswith(
-                    "criterion correct_answer = "
+                assert behavior["explanation"]["preset"] == "task_behavior"
+                assert (
+                    "independent reference"
+                    in behavior["explanation"]["statement"]
                 )
             published = json.dumps(report)
             assert "recovery" not in report
@@ -454,12 +455,12 @@ def main() -> None:
                 )
             else:
                 with patch.dict(os.environ, {"DATABASE_URL": origin_db}):
-                    revoked = spec_command(
+                    revoked = check_command(
                         "revoke",
-                        "--rule-id",
-                        rule["id"],
+                        "--approval-id",
+                        approval["id"],
                         "--revision",
-                        rule["revision"],
+                        approval["revision"],
                     )
                     assert revoked.returncode == 0, revoked.stderr
                 assert request(path, token=READ_TOKEN)["experiments"] == [

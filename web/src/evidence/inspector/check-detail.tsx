@@ -1,7 +1,7 @@
 import type { CheckResult } from "../../journal/evidence/check";
 import { capturedEvent } from "../../journal/evidence/references";
-import { ruleLabel } from "../../rules/approval";
-import { ApprovedRule } from "../../rules/explanation";
+import { checkLabel } from "../../checks/approval";
+import { ApprovedCheck } from "../../checks/explanation";
 import { EvidenceLink } from "../links";
 
 const verdicts = {
@@ -17,14 +17,16 @@ export function CheckDetail({ check }: { check: CheckResult }) {
     <section className="detail-stack">
       <h3>{verdicts[check.outcome]}</h3>
       <p className="text-muted">
-        Checked{" "}
+        {check.method === "local"
+          ? "Checked against recorded facts"
+          : "Independently reviewed"}{" "}
         <time dateTime={check.checked_at}>
           {new Date(check.checked_at).toLocaleString()}
         </time>
       </p>
       <div className="detail-stack">
-        <h4>{ruleLabel(check.rule_name)}</h4>
-        <ApprovedRule rule={check.rule} />
+        <h4>{checkLabel(check.check_name)}</h4>
+        <ApprovedCheck check={check.check} />
       </div>
       <EvidenceLink
         reference={capturedEvent(

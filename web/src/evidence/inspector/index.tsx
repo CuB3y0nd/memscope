@@ -4,6 +4,10 @@ import { useEffect, useRef } from "react";
 import { JournalError, readJournal } from "../../journal/client";
 import { checkResult } from "../../journal/evidence/check";
 import { journalEvent } from "../../journal/evidence/event";
+import type {
+  ConversationHighlight,
+  FindingDetail,
+} from "../../journal/evidence/finding";
 import { version } from "../../journal/evidence/memory";
 import {
   capturedRun,
@@ -13,8 +17,9 @@ import {
 import { runEvidence } from "../../journal/evidence/run";
 import { captureRole, type CaptureSources } from "../../journal/settings";
 import { Loading, ReadError } from "../../ui/status";
-import { RunCheckButton } from "../../rules/run-check";
+import { RunCheckButton } from "../../checks/run-check";
 import { eventTitle } from "../event-title";
+import { ReceiptTime } from "../receipt-time";
 import { EvidenceLink } from "../links";
 import { CheckDetail } from "./check-detail";
 import { EventDetail } from "./event/detail";
@@ -32,10 +37,14 @@ const kinds = {
 export default function Inspector({
   reference,
   registration,
+  conversation,
+  checkedFinding,
   close,
 }: {
   reference: EvidenceReference;
   registration: CaptureSources | undefined;
+  conversation: ConversationHighlight | null | undefined;
+  checkedFinding: FindingDetail | undefined;
   close: () => void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
@@ -75,7 +84,13 @@ export default function Inspector({
           },
   });
 
-  const selected = evidence.data;
+  const selected = evidence.isSuccess ? evidence.data : undefined;
+  const event = selected?.kind === "event" ? selected.value : undefined;
+  const payload = event?.observation.payload;
+  const write =
+    payload?.kind === "mutation" && payload.change === "write"
+      ? event
+      : undefined;
   const invalidPosition =
     reference.kind === "run" &&
     reference.through !== undefined &&
@@ -92,11 +107,17 @@ export default function Inspector({
       <div className="inspector-head">
         <div>
           <h2 ref={title} tabIndex={-1}>
-            Inspector
+            {write ? eventTitle(write.observation.payload) : "Inspector"}
           </h2>
           <p className="text-muted">
-            {kinds[reference.kind]}
-            {source && <> · {captureRole(source, registration)}</>}
+            {write ? (
+              <ReceiptTime value={write.received_at} />
+            ) : (
+              <>
+                {kinds[reference.kind]}
+                {source && <> · {captureRole(source, registration)}</>}
+              </>
+            )}
           </p>
         </div>
         <button
@@ -139,41 +160,42 @@ export default function Inspector({
             )}
             {evidence.data.kind === "event" && (
               <>
-                {(evidence.data.value.observation.payload.kind ===
-                  "task_result" ||
-                  evidence.data.value.observation.payload.kind ===
-                    "retrieval" ||
-                  evidence.data.value.observation.payload.kind ===
-                    "context_use" ||
-                  (evidence.data.value.observation.payload.kind ===
-                    "mutation" &&
-                    evidence.data.value.observation.payload.change ===
-                      "write") ||
-                  (evidence.data.value.observation.payload.kind ===
-                    "state_observed" &&
-                    evidence.data.value.observation.payload.members !==
-                      undefined)) && (
-                  <RunCheckButton
-                    key={evidence.data.value.observation.event_id}
-                    entry={{
-                      subject: {
-                        source_id: evidence.data.value.source_id,
-                        event_id: evidence.data.value.observation.event_id,
-                      },
-                      kind: evidence.data.value.observation.payload.kind,
-                      label: eventTitle(
-                        evidence.data.value.observation.payload,
-                      ),
-                    }}
-                  />
-                )}
                 <EventDetail
                   key={path}
                   event={evidence.data.value}
+                  conversation={conversation}
+                  checkedFinding={checkedFinding}
                   runThrough={
                     reference.kind === "event" ? reference.through : undefined
                   }
                 />
+                {reference.kind === "event" &&
+                  reference.through === undefined &&
+                  (evidence.data.value.observation.payload.kind ===
+                    "task_result" ||
+                    evidence.data.value.observation.payload.kind ===
+                      "retrieval" ||
+                    evidence.data.value.observation.payload.kind ===
+                      "context_use" ||
+                    (evidence.data.value.observation.payload.kind ===
+                      "mutation" &&
+                      evidence.data.value.observation.payload.change ===
+                        "write") ||
+                    (evidence.data.value.observation.payload.kind ===
+                      "state_observed" &&
+                      evidence.data.value.observation.payload.members !==
+                        undefined)) && (
+                    <RunCheckButton
+                      key={evidence.data.value.observation.event_id}
+                      entry={{
+                        subject: {
+                          source_id: evidence.data.value.source_id,
+                          event_id: evidence.data.value.observation.event_id,
+                        },
+                        kind: evidence.data.value.observation.payload.kind,
+                      }}
+                    />
+                  )}
               </>
             )}
             {evidence.data.kind === "memory" && (

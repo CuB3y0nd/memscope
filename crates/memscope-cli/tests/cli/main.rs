@@ -1,8 +1,6 @@
 //! Verifies observable behavior at the public command line.
 
 mod arguments;
-mod formatting;
-mod spec;
 
 use std::process::{Command, Output};
 

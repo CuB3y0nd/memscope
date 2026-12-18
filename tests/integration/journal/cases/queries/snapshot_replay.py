@@ -29,7 +29,7 @@ from benchmark_agent.model.client import answer_client
 from benchmark_agent.model.inventory import verify_models
 from benchmark_agent.profile import model_url
 from benchmark_agent.protocol import IngestRequest, parse_request
-from fixtures.selected_checks import spec, spec_json
+from fixtures.selected_checks import check, check_json
 from fixtures.snapshots import import_snapshot
 from journal_evidence import journal_reader, save_journal
 from memscope import MemScope
@@ -66,7 +66,7 @@ def task_entry(run: WireObject) -> WireObject:
 
 
 def main() -> None:
-    """Freeze the full native state and verify the exact submitted rule operands."""
+    """Freeze the full native state and verify the exact submitted approval operands."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workload", type=Path)
     parser.add_argument("reference", type=Path)
@@ -135,11 +135,11 @@ def main() -> None:
     with TemporaryDirectory() as scratch:
         directory = Path(scratch)
         bundle = directory / "baseline"
-        rule = approve(private=True)
-        independent_input = spec_json(
+        approval = approve(private=True)
+        independent_input = check_json(
             "freeze-reference",
             {
-                "rule": rule,
+                "check": approval,
                 "texts": reference,
                 "source": {
                     "kind": "Attestation",
@@ -310,16 +310,16 @@ def main() -> None:
                 },
             },
         )
-        registration = spec_json(
+        registration = check_json(
             "run",
             run_body(
-                rule,
+                approval,
                 {"source_id": SOURCE_ID, "event_id": receipt["event_id"]},
                 reference={"kind": "Reuse", "data": independent_input},
                 confirm_applicability=True,
             ),
         )
-        pending = spec("pending", "--job-id", registration["job_id"])
+        pending = check("pending", "--job-id", registration["job_id"])
         (predicate,) = pending["requests"]
         assert predicate["kind"] == "satisfies"
         assert pending["data"] == independent_input
@@ -359,7 +359,7 @@ def main() -> None:
                 events, args.arm, SOURCE_ID
             )
             if mutation is not None:
-                comparison_evidence["mutation_event_id"] = mutation
+                comparison_evidence["write_event_id"] = mutation
             comparison_evidence["provider"] = provider
         save_private(
             report,

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import extractionObservations from "../../../tests/contracts/extraction-observations.json" with { type: "json" };
 import runObservations from "../../../tests/contracts/run-observations.json" with { type: "json" };
@@ -8,12 +9,15 @@ import {
 } from "../../src/journal/evidence/event";
 import { findingPath } from "../../src/journal/evidence/finding";
 import {
+  completionDefinition,
   credentials,
   eventFixture,
   execution,
   inspector,
   signIn,
+  enableChangeNotice,
   source,
+  url,
 } from "./workbench";
 
 test("opens a persisted finding and its original independent check", async ({
@@ -22,7 +26,7 @@ test("opens a persisted finding and its original independent check", async ({
   test.skip(!process.env["MEMSCOPE_TEST_CHECK"]);
   await page.goto(credentials().baseUrl);
   await signIn(page);
-  const title = "A task result conflicts with a rule";
+  const title = "A task result failed an approved check";
   const inbox = page.getByRole("region", { name: "Findings" });
   await expect(inbox.getByRole("link", { name: title })).toHaveCount(1);
   await inbox.getByRole("link", { name: title }).click();
@@ -30,12 +34,10 @@ test("opens a persisted finding and its original independent check", async ({
 
   const summary = page.getByRole("region", { name: "Finding summary" });
   await expect(
-    summary.getByRole("heading", { name: "Confirmed rule violation" }),
+    summary.getByRole("heading", { name: "Confirmed check violation" }),
   ).toBeVisible();
   await summary.getByText("What was checked", { exact: true }).click();
-  await expect(
-    summary.getByText(/require event.payload.outcome/),
-  ).toBeVisible();
+  await expect(summary.getByText(completionDefinition.statement)).toBeVisible();
   await summary.getByRole("link", { name: "See the evidence" }).click();
   const evidence = page.getByRole("region", { name: "Finding evidence" });
   await evidence.getByRole("link", { name: "Open check result" }).click();
@@ -89,8 +91,8 @@ function writeFinding(write: Event) {
     id: write.observation.event_id,
     revision: "1",
     check_id: "browser-write-check",
-    rule: { id: "browser-write-rule", revision: "1" },
-    rule_name: "source_integrity",
+    check: { id: "browser-write-approval", revision: "1" },
+    check_name: "source_integrity",
     subject_kind: "mutation",
     has_comparison: false,
     subject: {
@@ -135,30 +137,61 @@ test("follows a Finding fixture to the original extraction stored in the Journal
       },
     }),
   );
+  await page.route(
+    `**/v1/findings?source_id=${source}&event_id=${write.event_id}`,
+    (route) =>
+      route.fulfill({
+        json: {
+          findings: [{ ...finding, summary: explanation.reason }],
+          truncated: false,
+        },
+      }),
+  );
   await page.route(`**/v1/findings/${selection}`, (route) =>
     route.fulfill({ json: { finding, current: true, explanation } }),
+  );
+  const comparisonPath = `**/v1/findings/${selection}/evidence`;
+  let comparisonReads = 0;
+  page.on("request", (request) => {
+    if (
+      new URL(request.url()).pathname === `/v1/findings/${selection}/evidence`
+    )
+      comparisonReads += 1;
+  });
+  const input =
+    extractionObservations.events[0]?.payload.inputs?.new_messages.text;
+  if (!input) throw new Error("No captured conversation in the fixture");
+  const comparison = {
+    extraction: { source_id: source, event_id: original.event_id },
+    source: {
+      before: "I ",
+      highlight: "moved my notebook",
+      after: " this morning.",
+      earlier: false,
+      later: false,
+    },
+    memory: {
+      before: "The notebook is in the ",
+      highlight: "east locker",
+      after: ".",
+      earlier: false,
+      later: false,
+    },
+    conversation: {
+      sha256: createHash("sha256").update(input).digest("hex"),
+      byte_length: Buffer.byteLength(input),
+      start: input.indexOf("moved my notebook"),
+      text: "moved my notebook",
+    },
+  };
+  await page.route(comparisonPath, (route) =>
+    route.fulfill({ json: comparison }),
   );
   const memoryUsePath = `**/v1/findings/${selection}/memory-use`;
   await page.route(memoryUsePath, (route) =>
     route.fulfill({ contentType: "application/json", body: "null" }),
   );
-  await page.addInitScript(() => {
-    const BrowserEventSource = window.EventSource;
-    // Use the production listener with a controlled change notice. The
-    // PostgreSQL acceptance checks the commit notification separately.
-    window.EventSource = class extends BrowserEventSource {
-      constructor(url: string | URL, options?: EventSourceInit) {
-        super(url, options);
-        if (url === "/v1/updates") {
-          window.addEventListener(
-            "finding-use-committed",
-            () => this.dispatchEvent(new Event("changed")),
-            { once: true },
-          );
-        }
-      }
-    };
-  });
+  await enableChangeNotice(page);
   await page.goto(baseUrl);
   await signIn(page);
   const inbox = page.getByRole("region", { name: "Findings" });
@@ -179,16 +212,64 @@ test("follows a Finding fixture to the original extraction stored in the Journal
       .getByRole("region", { name: "Why this was flagged" })
       .getByText(headline),
   ).toHaveCount(0);
-  const comparison = summary.getByRole("region", { name: "Source and memory" });
-  await expect(comparison.locator("mark")).toHaveText([
+  const excerpts = summary.getByRole("region", { name: "Source and memory" });
+  await expect(excerpts.locator("mark")).toHaveText([
     "moved my notebook",
     "east locker",
   ]);
+  await expect(
+    excerpts.locator("figure").first().locator("blockquote"),
+  ).toHaveText("I moved my notebook this morning.");
+  await expect(excerpts).toContainText("The notebook is in the east locker.");
+  await excerpts.getByRole("link", { name: "View conversation" }).click();
+  const conversation = inspector(page).getByRole("region", {
+    name: "Conversation input",
+  });
+  const turns = conversation.getByRole("listitem");
+  await expect(turns).toHaveCount(3);
+  await expect(turns.nth(1).locator("mark")).toHaveText("moved my notebook");
+  await expect(turns.first()).toContainText("Think about the last time");
+  await expect(turns.last()).toContainText("Do you remember where you put it?");
+  await expect(turns.first()).not.toContainText("Was the front desk open?");
+  await turns.first().getByRole("button", { name: "Expand message" }).click();
+  await expect(turns.first()).toContainText("Was the front desk open?");
+  await turns.first().getByRole("button", { name: "Show less" }).click();
+  await expect(turns.first()).not.toContainText("Was the front desk open?");
+  await conversation
+    .getByRole("button", { name: "Show earlier messages" })
+    .click();
+  await expect(turns).toHaveCount(4);
+  await conversation
+    .getByRole("button", { name: "Show later messages" })
+    .click();
+  await expect(turns).toHaveCount(5);
+  await page.reload();
+  await expect(turns.nth(1).locator("mark")).toHaveText("moved my notebook");
+  await page.route(comparisonPath, (route) =>
+    route.fulfill({
+      json: {
+        ...comparison,
+        conversation: { ...comparison.conversation, sha256: "0".repeat(64) },
+      },
+    }),
+  );
+  await page.reload();
+  await expect(conversation).toContainText(
+    "The checked wording cannot be located in the recorded conversation.",
+  );
+  await expect(conversation.locator("mark")).toHaveCount(0);
+  await page.unroute(comparisonPath);
+  await page.route(comparisonPath, (route) =>
+    route.fulfill({ json: comparison }),
+  );
+  await page.reload();
   const memoryUse = summary.getByRole("region", {
     name: "Use in a model request",
   });
   await expect(
-    memoryUse.getByText("No verified use is available for this finding."),
+    memoryUse.getByText(
+      "No model request in the original recording has been linked to this exact version.",
+    ),
   ).toBeVisible();
   const context = eventFixture.parse(runObservations.events[0]);
   const recordedContext = await request.get(
@@ -206,9 +287,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
       },
     }),
   );
-  await page.evaluate(() =>
-    window.dispatchEvent(new Event("finding-use-committed")),
-  );
+  await page.evaluate(() => window.dispatchEvent(new Event("journal-commit")));
   await expect(
     memoryUse.getByText("This memory version was sent to a model."),
   ).toBeVisible();
@@ -227,25 +306,35 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     "The notebook is in the east locker.",
   );
   await evidence.getByRole("link", { name: "Open recorded write" }).click();
+  const writeEvidence = detail.getByRole("region", {
+    name: "Memory write evidence",
+  });
+  const related = writeEvidence.getByRole("navigation", {
+    name: "Related findings",
+  });
+  await expect(related.getByRole("link", { name: headline })).toBeVisible();
+  await expect(writeEvidence.locator("mark")).toHaveCount(0);
   await expect(
-    detail.getByText("The notebook is in the east locker.", { exact: true }),
-  ).toBeVisible();
-  await evidence
-    .getByRole("link", { name: "Open original extraction" })
-    .click();
+    writeEvidence.getByText("The notebook is in the east locker.", {
+      exact: true,
+    }),
+  ).toHaveCount(1);
+  await evidence.getByRole("link", { name: "View conversation" }).click();
   const selected = new URL(page.url()).searchParams;
   expect(selected.get("id")).toBe(original.event_id);
   expect(selected.get("source")).toBe(source);
   expect(selected.get("through")).toBe(finding.through);
   expect(selected.get("finding")).toBe(selection);
   await expect(
-    detail.getByRole("heading", { name: "New messages" }),
+    detail.getByRole("heading", { name: "Conversation input" }),
   ).toBeVisible();
   await expect(
-    detail.getByRole("heading", { name: "Confirmed writes" }),
+    detail.getByRole("heading", {
+      name: "Memories written by this extraction",
+    }),
   ).toHaveCount(0);
   await expect(
-    detail.getByText("I moved my notebook to the east locker.", {
+    detail.getByText("I moved my notebook this morning.", {
       exact: true,
     }),
   ).toBeVisible();
@@ -253,6 +342,26 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await expect(
     detail.getByText("Extraction model response", { exact: true }),
   ).toBeVisible();
+
+  const beforeWrite = comparisonReads;
+  await page.goto(url("event", write.event_id, source));
+  await expect(writeEvidence).toContainText(
+    "The notebook is in the east locker.",
+  );
+  const linkedFinding = related.getByRole("link", { name: headline });
+  await expect(linkedFinding).toBeVisible();
+  await expect(writeEvidence.getByText("Original input excerpt")).toHaveCount(
+    0,
+  );
+  await expect(writeEvidence.locator("mark")).toHaveCount(0);
+  expect(comparisonReads).toBe(beforeWrite);
+  await linkedFinding.click();
+  await expect(title).toBeVisible();
+  await expect(detail).toHaveCount(0);
+  await expect(excerpts.locator("mark")).toHaveText([
+    "moved my notebook",
+    "east locker",
+  ]);
 
   const activity = await request.get(`${baseUrl}/v1/events?limit=100`, {
     headers,
@@ -283,13 +392,15 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     evidence.getByText("This extraction arrived after the original check."),
   ).toBeVisible();
   await expect(
-    evidence.getByRole("link", { name: "Open original extraction" }),
+    evidence.getByRole("link", { name: "View conversation" }),
   ).toHaveCount(0);
   await evidence.getByRole("link", { name: "Open recorded write" }).click();
   await expect(
     detail.getByRole("heading", { name: "Memory write" }),
   ).toBeVisible();
   await expect(
-    detail.getByRole("link", { name: "Open extraction" }),
+    detail.getByRole("link", { name: "View conversation" }),
   ).toHaveCount(0);
+  await expect(related.getByRole("link")).toHaveCount(1);
+  await expect(writeEvidence.locator("mark")).toHaveCount(0);
 });

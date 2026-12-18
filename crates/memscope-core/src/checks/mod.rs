@@ -2,26 +2,24 @@
 
 mod access;
 mod administration;
-mod context;
 mod continuous;
 mod evaluation;
 mod explanation;
 pub(crate) mod finding_explanation;
 mod import;
-mod mutation;
 mod planned;
+mod profile;
+mod qualification;
 mod reference;
 mod registered;
-mod rule_management;
-mod source;
-mod source_fidelity;
+mod review;
 mod workflow;
 
-pub use administration::{RuleAdministration, RuleApproval, RuleError};
-pub use evaluation::{PendingCheck, VerifiedCheck, VerifiedDecision};
-pub(crate) use explanation::visible_rule;
+pub use administration::{CheckAdministration, CheckError};
+pub(crate) use explanation::visible_check;
 pub(crate) use planned::correlated_start;
 pub(crate) use reference::approved as approved_reference;
+pub use review::{PendingCheck, VerifiedCheck, VerifiedDecision};
 
 use memscope_protocol::CheckResult;
 use sqlx::types::Json;
@@ -39,7 +37,7 @@ impl Journal {
         let Json(result) = sqlx::query_scalar::<_, Json<CheckResult>>(
             "SELECT a.result FROM check_attempts a
              JOIN check_registrations r USING (registration_id)
-             JOIN rule_bindings b USING (rule_id)
+             JOIN check_bindings b USING (approval_id)
              WHERE a.attempt_id = $1 AND NOT b.private AND a.result IS NOT NULL",
         )
         .bind(check_id)
@@ -50,19 +48,19 @@ impl Journal {
     }
 }
 
-impl RuleAdministration {
+impl CheckAdministration {
     /// Read any retained exact result through the authenticated owner connection.
     ///
     /// # Errors
     /// Reports an unavailable result or storage failure.
-    pub async fn read(&self, check_id: &str) -> Result<CheckResult, RuleError> {
+    pub async fn read(&self, check_id: &str) -> Result<CheckResult, CheckError> {
         let Json(result) = sqlx::query_scalar::<_, Json<CheckResult>>(
             "SELECT result FROM check_attempts WHERE attempt_id = $1 AND result IS NOT NULL",
         )
         .bind(check_id)
         .fetch_optional(&self.pool)
         .await?
-        .ok_or(RuleError::NotFound)?;
+        .ok_or(CheckError::NotFound)?;
         Ok(result)
     }
 }

@@ -10,7 +10,8 @@ use serde_json::Value;
 use tokio::time;
 use uuid::Uuid;
 
-use super::{AnalystRuntime, MEMORY_BYTES, RELAY_TARGET, validate_relay};
+use super::AnalystRuntime;
+use super::container::{MEMORY_BYTES, RELAY_TARGET, validate_relay};
 
 const IMAGE_ID: &str = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
 

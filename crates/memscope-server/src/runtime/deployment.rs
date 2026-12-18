@@ -4,9 +4,9 @@ use std::fs;
 use std::path::Path;
 
 use memscope_core::SdkRegistration;
-use memscope_core::{AuthenticationAuthority, BackendProfile, NativeWriteScope};
+use memscope_core::{AuthenticationAuthority, BackendProfile};
 use memscope_core::{CaptureSource, CaptureSources};
-use memscope_protocol::ExecutionCapture;
+use memscope_protocol::{ExecutionCapture, NativeRevisionScope};
 use serde::Deserialize;
 
 /// Capture registration kept by the Journal deployment.
@@ -47,7 +47,7 @@ pub(super) fn capture_sources(
         serde_json::from_slice(&bytes).map_err(|_| "invalid capture configuration")?;
     let native_write_scope = registration_path
         .map(
-            |path| -> Result<NativeWriteScope, Box<dyn std::error::Error>> {
+            |path| -> Result<NativeRevisionScope, Box<dyn std::error::Error>> {
                 let bytes = fs::read(path)?;
                 serde_json::from_slice(&bytes)
                     .map_err(|_| "invalid native write registration".into())

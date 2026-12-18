@@ -2,8 +2,8 @@ import type {
   ExperimentCheck,
   ExperimentReport,
 } from "../../journal/evidence/experiment";
-import { ruleLabel } from "../../rules/approval";
-import { RuleConditions } from "../../rules/explanation";
+import { checkLabel } from "../../checks/approval";
+import { CheckQuestion } from "../../checks/explanation";
 
 type CheckRow = {
   label: string;
@@ -11,11 +11,12 @@ type CheckRow = {
   after: ExperimentCheck | undefined;
 };
 
-const results = {
+/** Human-readable independent outcomes in a comparison or a fresh demo recheck. */
+export const results = {
   satisfied: "Passed",
-  violated: "Violated the rule",
+  violated: "Failed",
   inconclusive: "Could not verify",
-  not_applicable: "Rule did not apply",
+  not_applicable: "Check did not apply",
 } as const;
 
 function Decision({
@@ -41,16 +42,16 @@ function Decision({
   );
 }
 
-function RuleDetails({ row }: { row: CheckRow }) {
-  const rule = row.before ?? row.after;
-  if (!rule) return row.label;
+function CheckDetails({ row }: { row: CheckRow }) {
+  const check = row.before ?? row.after;
+  if (!check) return row.label;
   const gaps = [row.before, row.after].flatMap((check) => check?.gaps ?? []);
   return (
-    <details className="comparison-rule">
+    <details>
       <summary className="cursor-pointer">{row.label}</summary>
       <div className="space-y-2 pt-2 text-muted">
-        <p className="font-medium">{ruleLabel(rule.rule_name)}</p>
-        <RuleConditions explanation={rule.explanation} />
+        <p className="font-medium">{checkLabel(check.check_name)}</p>
+        <CheckQuestion explanation={check.explanation} />
         {gaps.length > 0 && (
           <ul className="list-disc space-y-1 ps-4 text-warn">
             {Array.from(new Set(gaps), (gap) => (
@@ -98,7 +99,7 @@ export function ComparisonChecks({ report }: { report: ExperimentReport }) {
         {rows.map((row) => (
           <tr key={row.label}>
             <th scope="row" aria-label={row.label}>
-              <RuleDetails row={row} />
+              <CheckDetails row={row} />
             </th>
             <td>
               <Decision check={row.before} original />

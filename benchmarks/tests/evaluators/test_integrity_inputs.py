@@ -32,7 +32,7 @@ def _check(
             "job_id": f"job-{event}",
             "through": "10",
             "request_sha256": f"digest-{event}",
-            "rule": {"id": "fidelity", "revision": "2"},
+            "check": {"id": "fidelity", "revision": "2"},
             "subject": subject,
             "requests": [
                 {"kind": "entails", "claim": text, "premises": premises}

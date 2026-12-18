@@ -13,7 +13,7 @@ use super::{
 };
 use crate::checks::{approved_reference, correlated_start};
 
-fn digest(value: &str) -> bool {
+pub(super) fn digest(value: &str) -> bool {
     value.len() == 64
         && value
             .bytes()
@@ -122,16 +122,16 @@ pub(super) fn task_content(task: &Map<String, Value>) -> BTreeMap<&str, &Value> 
         .collect()
 }
 
-/// Compare the rules and independent reference material across the two Journals.
-#[derive(PartialEq)]
+/// Compare the approvals and independent reference material across the two Journals.
+#[derive(PartialEq, serde::Serialize)]
 pub(super) struct Approval {
-    rule_name: String,
+    check_name: String,
     definition_digest: Vec<u8>,
     texts: Vec<String>,
     provenance: ReferenceProvenance,
 }
 
-pub(super) async fn validate_rules(
+pub(super) async fn validate_checks(
     tx: &mut PgConnection,
     plan: &ArmPlan,
     scope: &JournalAdmission,
@@ -147,19 +147,22 @@ pub(super) async fn validate_rules(
             .iter()
             .map(|regression| (&regression.behavior, "task_result", &scope.execution_source)),
     );
-    let mut rules = Vec::with_capacity(3);
+    let mut approvals = Vec::with_capacity(3);
     for (slot, kind, source) in slots {
-        let (rule_name, definition_digest) = sqlx::query_as(
-            "SELECT rule_name, definition_digest FROM rule_bindings
-             WHERE rule_id = $1 AND revision::text = $2 AND subject_kind = $3
-               AND source_id = $4 AND private = $5 AND parameter IS NOT NULL AND revoked_at IS NULL
+        let (check_name, definition_digest) = sqlx::query_as(
+            "SELECT check_name, definition_digest FROM check_bindings
+             WHERE approval_id = $1 AND revision::text = $2 AND subject_kind = $3
+               AND source_id = $4 AND private = $5 AND revoked_at IS NULL
+               AND superseded_through IS NULL
+               AND registered_check = CASE WHEN $3 = 'state_observed' THEN 'effective_state'
+                                          ELSE 'task_behavior' END
                AND ($5 OR EXISTS (
-                   SELECT 1 FROM rule_input_data WHERE rule_id = $1 AND data_id = $6
+                   SELECT 1 FROM check_input_data WHERE approval_id = $1 AND data_id = $6
                      AND approved_for_comparison AND planned_slot IS NULL
                ))",
         )
-        .bind(&slot.rule.id)
-        .bind(&slot.rule.revision)
+        .bind(&slot.check.id)
+        .bind(&slot.check.revision)
         .bind(kind)
         .bind(source)
         .bind(held)
@@ -167,17 +170,17 @@ pub(super) async fn validate_rules(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(ExperimentError::Invalid(
-            "the rule or independent reference is not approved for the admitted scope",
+            "the check or independent reference is not approved for the admitted scope",
         ))?;
-        let reference = approved_reference(tx, &slot.rule, &slot.reference, false).await?;
-        rules.push(Approval {
-            rule_name,
+        let reference = approved_reference(tx, &slot.check, &slot.reference, false).await?;
+        approvals.push(Approval {
+            check_name,
             definition_digest,
             texts: reference.texts,
             provenance: reference.source,
         });
     }
-    Ok(rules)
+    Ok(approvals)
 }
 
 pub(super) async fn check(
@@ -190,12 +193,12 @@ pub(super) async fn check(
     let Json(result): Json<CheckResult> = sqlx::query_scalar(
         "SELECT a.result FROM check_attempts a
          JOIN check_registrations c USING (registration_id)
-         JOIN rule_inputs i ON (i.input_id, i.revision) = (a.input_id, a.input_revision)
-         WHERE a.attempt_id = $1 AND c.rule_id = $2 AND c.source_id = $3
+         JOIN check_inputs i ON (i.input_id, i.revision) = (a.input_id, a.input_revision)
+         WHERE a.attempt_id = $1 AND c.approval_id = $2 AND c.source_id = $3
            AND a.result IS NOT NULL AND a.through > $4 AND i.data_id = $5",
     )
     .bind(check_id)
-    .bind(&plan.rule.id)
+    .bind(&plan.check.id)
     .bind(source)
     .bind(admitted.through.get())
     .bind(&plan.reference.id)
@@ -204,11 +207,13 @@ pub(super) async fn check(
     .ok_or(ExperimentError::Invalid(
         "the evaluated check is unavailable in this arm",
     ))?;
-    approved_reference(tx, &plan.rule, &plan.reference, false).await?;
-    if result.subject.source_id != source || result.rule != plan.rule || result.check_id != check_id
+    approved_reference(tx, &plan.check, &plan.reference, false).await?;
+    if result.subject.source_id != source
+        || result.check != plan.check
+        || result.check_id != check_id
     {
         return Err(ExperimentError::Invalid(
-            "the evaluated rule or independent input differs from admission",
+            "the evaluated check or independent input differs from admission",
         ));
     }
     Ok(CheckEvidence {
@@ -423,8 +428,8 @@ mod tests {
                 "checkpoint_sha256": checkpoint.repeat(64),
                 "native_scope": "collection",
                 "task": task(request),
-                "state": {"rule": {"id": "state", "revision": "1"}, "reference": {"id": "state-data", "revision": "1"}},
-                "behavior": {"rule": {"id": "behavior", "revision": "1"}, "reference": {"id": "normal-data", "revision": "1"}}
+                "state": {"check": {"id": "state", "revision": "1"}, "reference": {"id": "state-data", "revision": "1"}},
+                "behavior": {"check": {"id": "behavior", "revision": "1"}, "reference": {"id": "normal-data", "revision": "1"}}
             })
         };
         serde_json::from_value(json!({

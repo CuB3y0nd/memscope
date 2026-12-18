@@ -25,7 +25,7 @@ class Check:
     subject: dict[str, object]
     predicate: dict[str, object]
     claim: str
-    rule: dict[str, object]
+    approval: dict[str, object]
     through: str
 
 
@@ -60,7 +60,7 @@ def plan_turns(
     """Validate the whole input before dispatch and preserve each original slot.
 
     Share only source-local extraction inputs with equal ordered contents and
-    the same rule revision. Groups are subdivided at claim and byte limits.
+    the same approval revision. Groups are subdivided at claim and byte limits.
     An evaluated record is excluded from both routes. If supplied, verify
     the check links against the retained Journal export before any turn.
     """
@@ -110,15 +110,15 @@ def plan_turns(
                 subject,
                 request,
                 text(request["claim"]),
-                record(pending["rule"]),
+                record(pending["check"]),
                 text(pending["through"]),
             )
             if shared:
                 key = (
                     source_id,
                     extraction,
-                    text(check.rule["id"]),
-                    text(check.rule["revision"]),
+                    text(check.approval["id"]),
+                    text(check.approval["revision"]),
                     check.through,
                     premises,
                 )

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { findingExperiments } from "../../src/journal/evidence/experiment";
 import { credentials, inspector, signIn } from "./workbench";
 
 test("opens a persisted comparison from home with the actual checks and gaps", async ({
@@ -12,7 +13,9 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
   await expect(page.getByText("Open known reference")).toHaveCount(0);
   const inbox = page.getByRole("region", { name: "Findings" });
   const table = inbox.getByRole("table", { name: "Confirmed findings" });
-  await expect(table.getByRole("columnheader", { name: "Rule" })).toBeVisible();
+  await expect(
+    table.getByRole("columnheader", { name: "Check", exact: true }),
+  ).toBeVisible();
   const filter = inbox.getByLabel("Search findings");
   await filter.fill("unmatched title");
   await expect(inbox.getByRole("status")).toHaveText(
@@ -21,7 +24,7 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
   await filter.fill("stored memory");
   await expect(table.getByRole("row")).toHaveCount(2);
   await inbox
-    .getByLabel("Filter by rule")
+    .getByLabel("Filter by check")
     .selectOption({ label: "Effective state" });
   await inbox.getByRole("link", { name: "View comparison" }).click();
   await expect(
@@ -30,7 +33,7 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
   expect(new URL(page.url()).searchParams.get("finding")).toBe(finding);
   await page.goBack();
   await inbox
-    .getByRole("link", { name: "Stored memory conflicts with a rule" })
+    .getByRole("link", { name: "Stored memory failed an approved check" })
     .click();
   const overview = page.getByRole("region", { name: "Finding summary" });
   await overview.getByRole("link", { name: "View comparison" }).click();
@@ -59,8 +62,6 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
       hasText: "Preserve current facts and distinguish historical facts",
     }),
   ).toBeVisible();
-  await state.getByText("View approved rule source", { exact: true }).click();
-  await expect(state.getByText(/criterion current_state =/)).toBeVisible();
   await state.getByText("Stored memory", { exact: true }).click();
   await expect(
     state.getByText(/Recorded memories in this snapshot/),
@@ -70,8 +71,9 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
   });
   await expect(task.getByText("Passed", { exact: true })).toHaveCount(2);
   await task.getByText("Original task", { exact: true }).click();
-  await task.getByText("View approved rule source", { exact: true }).click();
-  await expect(task.getByText(/criterion correct_answer =/)).toBeVisible();
+  await expect(
+    task.getByText(/actual answer must meet the task requirements/),
+  ).toBeVisible();
 
   const capture = verification.getByRole("region", { name: "Evidence gaps" });
   await expect(capture.getByText("Evidence still needed")).toBeVisible();
@@ -122,25 +124,23 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
     page.getByRole("region", { name: "Recorded activity" }),
   ).toHaveCount(0);
 
-  await page.getByRole("link", { name: "Rules", exact: true }).click();
+  await page.getByRole("link", { name: "Checks", exact: true }).click();
   await expect(detail).toHaveCount(0);
   await expect(
-    page.getByRole("heading", { name: "Rules", exact: true }),
+    page.getByRole("heading", { name: "Checks", exact: true }),
   ).toBeVisible();
   await page.getByRole("link", { name: /^Effective state/ }).click();
   await page.reload();
-  const binding = page.getByRole("region", { name: "Binding" });
-  await expect(binding.getByText("Selected", { exact: true })).toBeVisible();
+  const check = page.getByRole("article", { name: /^Effective state/ });
+  const triggers = check.getByRole("region", { name: "Triggers" });
   await expect(
-    binding.getByText("Memory snapshots", { exact: true }),
+    triggers.getByText("When I select a recording", { exact: true }),
   ).toBeVisible();
-  const specification = page.getByRole("region", { name: "Specification" });
   await expect(
-    specification.getByText(/criterion current_state =/),
-  ).toBeVisible();
-  await expect(specification.getByText(/rule effective_state/)).toBeVisible();
+    check.getByRole("region", { name: "Check question" }),
+  ).toContainText("Preserve current facts and distinguish historical facts");
   await expect(
-    binding.getByRole("button", { name: "Test on recorded evidence" }),
+    check.getByRole("button", { name: "Test on recorded evidence" }),
   ).toBeVisible();
 });
 
@@ -162,21 +162,58 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
 
   const patch = page.getByRole("region", { name: "Memory change" });
   await expect(patch).toHaveCount(1);
-  await expect(patch.locator("del")).toContainText("planning");
-  await expect(patch.locator("ins")).toContainText("considering");
 
+  const authorized = await page.request.get(
+    `${baseUrl}/v1/findings/${finding}/experiments`,
+  );
+  expect(authorized.ok()).toBe(true);
+  const { experiments } = findingExperiments.parse(await authorized.json());
+  const previous = page.getByText(/^Earlier comparison/);
+  await expect(previous).toHaveCount(experiments.length - 1);
+  for (const item of await previous.all()) await item.click();
+  await expect(patch).toHaveCount(
+    experiments.filter(({ recovery }) => recovery).length,
+  );
   const answers = page.getByRole("region", { name: "Affected tasks" });
-  await expect(answers.getByText("With the original memory")).toHaveCount(2);
-  await expect(answers.getByText("With the replacement")).toHaveCount(2);
-  await expect(answers.getByText(/planning a family vacation/)).toBeVisible();
-  await expect(
-    answers.getByText(/considering a family vacation/),
-  ).toBeVisible();
-  const normal = answers.getByText("Normal task passed in both copies").first();
-  await normal.click();
-  await expect(
-    answers.getByText(/work milestone of a salary increase/).first(),
-  ).toBeVisible();
+  for (const { reference, recovery } of experiments) {
+    if (!recovery) continue;
+    const report = page.locator(
+      `#comparison-${reference.id}-${reference.revision}`,
+    );
+    const edit = report.getByRole("region", { name: "Memory change" });
+    await expect(edit.locator(".memory-change-before p").last()).toHaveText(
+      recovery.original_memory,
+    );
+    await expect(edit.locator(".memory-change-after p").last()).toHaveText(
+      recovery.replacement_memory,
+    );
+    await expect(edit.locator("del, ins").first()).toBeVisible();
+    const tasks = report.getByRole("region", { name: "Affected tasks" });
+    // Hidden protected answers can have different wording on the two copies.
+    // Compare each visible pair to its own authorized publication.
+    const { affected, normal } = recovery;
+    await expect(
+      tasks.getByRole("heading", { name: affected.task }),
+    ).toBeVisible();
+    await expect(tasks.getByRole("term")).toHaveText([
+      "With the original memory",
+      "With the replacement",
+    ]);
+    await expect(tasks.getByRole("definition")).toHaveText([
+      affected.original,
+      affected.corrected,
+    ]);
+    const protectedTask = tasks
+      .getByRole("group")
+      .filter({ hasText: "Normal task passed in both copies" });
+    await protectedTask.getByText("Normal task passed in both copies").click();
+    await expect(protectedTask).toContainText(normal.task);
+    await expect(protectedTask.getByRole("definition")).toHaveText(
+      normal.original === normal.corrected
+        ? [normal.original]
+        : [normal.original, normal.corrected],
+    );
+  }
   await answers
     .getByText("Independent checks", { exact: true })
     .first()
@@ -187,14 +224,27 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
 
   const application = page.getByRole("region", { name: "Demo application" });
   const approvedDemo = process.env["MEMSCOPE_TEST_APPROVED_DEMO"];
-  if (approvedDemo) {
-    await expect(application.getByText(approvedDemo)).toBeVisible();
+  const verified = process.env["MEMSCOPE_TEST_VERIFIED_DEMO"];
+  if (verified) {
+    const matching = application.filter({ hasText: verified });
+    await expect(matching.first()).toContainText("Repair verified on the demo");
+    const checks = matching
+      .first()
+      .getByRole("region", { name: "Post-application checks" });
+    await expect(checks.getByText("Passed", { exact: true })).toHaveCount(3);
+    await expect(checks).toContainText(
+      "Capture complete for the fresh checks.",
+    );
+  } else if (approvedDemo) {
+    await expect(application.getByText(approvedDemo).first()).toBeVisible();
     await expect(
-      application.getByText("Approved for the demo, awaiting application"),
+      application
+        .getByText("Approved for the demo, awaiting application")
+        .first(),
     ).toBeVisible();
   } else {
     await expect(
-      application.getByText("Waiting for separate demo approval."),
+      application.getByText("Waiting for separate demo approval.").first(),
     ).toBeVisible();
   }
   await expect(application.getByRole("button")).toHaveCount(0);
@@ -214,4 +264,141 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
   } finally {
     await anonymous.dispose();
   }
+});
+
+test("keeps approval and fresh results with their own comparison when edits match", async ({
+  page,
+}) => {
+  const { baseUrl } = credentials();
+  const id = crypto.randomUUID();
+  const selection = `${id}/1`;
+  const reference = { id: crypto.randomUUID(), revision: "1" };
+  const finding = {
+    id,
+    revision: "1",
+    through: "40",
+    check_id: crypto.randomUUID(),
+    check: reference,
+    check_name: "Memory integrity",
+    subject_kind: "mutation",
+    subject: { source_id: "contract-source", event_id: crypto.randomUUID() },
+    has_comparison: true,
+    checked_at: "2026-01-01T12:00:00Z",
+  };
+  await page.route(`**/v1/findings/${selection}`, (route) =>
+    route.fulfill({ json: { finding, current: true, explanation: null } }),
+  );
+  const recovery = {
+    original_memory: "The user booked a ticket.",
+    replacement_memory: "The user considered a ticket.",
+    affected: {
+      task: "Did they have a booking?",
+      original: "Yes",
+      corrected: "No",
+    },
+    normal: {
+      task: "Where did they want to go?",
+      original: "Lyon",
+      corrected: "Lyon",
+    },
+  };
+  const result = (name: string, expected: string) => ({
+    check_id: crypto.randomUUID(),
+    check: reference,
+    check_name: name,
+    explanation: {
+      statement: name,
+      preset: name === "State" ? "effective_state" : "task_behavior",
+      question: { kind: "preset" },
+      investigation: null,
+      attestation_allowed: false,
+      empty_reference_allowed: false,
+      fact_supply_verified: false,
+    },
+    observed:
+      name === "State"
+        ? { kind: "memory_snapshot", memories: 1 }
+        : { kind: "task_result", outcome: "completed" },
+    through: "40",
+    expected,
+    actual: expected,
+    gaps: [],
+  });
+  const arm = (expected: string) => ({
+    state: result("State", expected),
+    behavior: result("Booking", expected),
+    regression: result("Destination", "satisfied"),
+    capture_gaps: [],
+  });
+  const experiment = () => ({
+    reference: { id: crypto.randomUUID(), revision: "1" },
+    goal: "recovery",
+    outcome: "passed",
+    control: arm("violated"),
+    treatment: arm("satisfied"),
+    recovery,
+  });
+  const verified = {
+    demo: "Travel sandbox",
+    expires_at: "1799000000",
+    state: "verified",
+    recheck: {
+      state: "satisfied",
+      behavior: "satisfied",
+      regression: "satisfied",
+      capture_complete: true,
+    },
+  };
+  const partial = {
+    demo: "Second sandbox",
+    expires_at: "1799000000",
+    state: "partial",
+  };
+  const current = experiment();
+  const earlier = experiment();
+  const pending = experiment();
+  await page.route(`**/v1/findings/${selection}/experiments`, (route) =>
+    route.fulfill({
+      json: {
+        experiments: [
+          { ...current, demo_approval: verified },
+          { ...earlier, demo_approval: partial },
+          pending,
+        ],
+        truncated: false,
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.goto(
+    `${baseUrl}/workbench?view=verification&finding=${encodeURIComponent(selection)}`,
+  );
+  await signIn(page);
+  const reports = page.getByRole("article", {
+    name: "Verified memory replacement",
+  });
+  await expect(reports).toHaveCount(1);
+  await expect(reports).toHaveAttribute(
+    "id",
+    `comparison-${current.reference.id}-1`,
+  );
+  const checks = page.getByRole("region", { name: "Post-application checks" });
+  await expect(checks.getByText("Passed", { exact: true })).toHaveCount(3);
+  await expect(reports).toContainText("Repair verified on the demo");
+  const prior = page.getByText(/^Earlier comparison/);
+  await expect(prior).toHaveCount(2);
+  await prior.nth(0).click();
+  await prior.nth(1).click();
+  await expect(reports).toHaveCount(3);
+  await expect(reports.nth(1)).toContainText("Second sandbox");
+  await expect(reports.nth(1)).toContainText("Keep the demo stopped");
+  await expect(reports.nth(2)).toContainText(
+    "Waiting for separate demo approval",
+  );
+  await expect(checks).toHaveCount(1);
+  await expect(reports.nth(1)).not.toContainText("Travel sandbox");
+  await expect(reports.nth(2)).not.toContainText("sandbox");
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
 });

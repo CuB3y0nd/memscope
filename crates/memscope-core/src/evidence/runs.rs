@@ -97,7 +97,8 @@ pub struct RunContext {
     pub event_id: String,
     /// Actual model invocation identified by the Execution Hook.
     pub invocation_id: String,
-    /// Actual model, if visible at the client boundary.
+    /// Model identifier in the submitted request, when visible. An alias
+    /// need not identify the weights or provider that served this call.
     pub model: Option<String>,
     /// Authorized submitted request.
     pub request: CapturedText,
@@ -277,10 +278,9 @@ async fn read_run_recalls(
                  COALESCE((SELECT jsonb_agg(jsonb_build_object(
                                 'native_id', hit.native_id,
                                 'text', hit.body,
-                                'version_id', hit.version_id
-                            ) ORDER BY hit.ordinality)
-                     FROM resolve_recall_slots($1, recall.position, recall.observation #> '{payload,hits}', 0, $4)
-                          hit), '[]') AS hits
+                                'version_id', CASE WHEN hit.write_position <= $4 THEN hit.version_id END
+                            ) ORDER BY hit.slot)
+                     FROM recall_slots hit WHERE hit.retrieval_position = recall.position), '[]') AS hits
             FROM (
                 SELECT event_id, observation, position FROM journal_events
                  WHERE source_id = $1 AND run_id = $2 AND session_id IS NOT DISTINCT FROM $3

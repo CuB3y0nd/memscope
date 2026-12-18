@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { eventReference } from "./references";
-import { journalPosition, nativeRecordTimes } from "./schema";
+import { journalPosition, nativeRecordTimes, receivedAt } from "./schema";
 
 /** Wire schema for an immutable Journal version. */
 export const version = z.object({
@@ -58,7 +58,7 @@ const use = z.object({
   session_id: z.string().nullable(),
   context_event_id: z.string(),
   position: journalPosition,
-  received_at: z.string(),
+  received_at: receivedAt,
 });
 
 /** One stable, bounded page of confirmed uses of an exact version. */

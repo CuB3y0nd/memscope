@@ -17,6 +17,51 @@ from transport.http import (
 )
 
 
+def distinct_revisions() -> None:
+    """Check the original slot, its full-width receipt and exact native ID."""
+    write, recall = json.loads(FIXTURE.read_text())["events"]
+    write["event_id"] = str(uuid.uuid4())
+    write["payload"]["native_id"] = "revision-boundary"
+    receipt = write["payload"]["native_write"]
+    receipt["position"] = "18446744073709551615"
+    hit = {
+        "native_id": write["payload"]["native_id"],
+        "text": write["payload"]["text"],
+        "native_revision": receipt,
+    }
+    recall["event_id"] = str(uuid.uuid4())
+    recall["operation_id"] = str(uuid.uuid4())
+    recall["run_id"] = str(uuid.uuid4())
+    recall["payload"]["hits"] = [
+        hit,
+        {
+            **hit,
+            "native_revision": {**receipt, "position": "18446744073709551614"},
+        },
+        {**hit, "text": "A distinct record."},
+        {**hit, "native_id": "same-position-elsewhere"},
+        {**hit, "native_revision": None},
+        hit,
+    ]
+    request("events", token=INGEST_TOKEN, events=[write, recall])
+    version = request(
+        f"events/{SOURCE_ID}/{write['event_id']}", token=READ_TOKEN
+    )["observed_version_id"]
+    assert version
+    actual = request(
+        f"events/{SOURCE_ID}/{recall['event_id']}", token=READ_TOKEN
+    )
+    assert actual["observation"] == recall
+    assert actual["recall_versions"] == [
+        version,
+        None,
+        None,
+        None,
+        None,
+        version,
+    ]
+
+
 def cross_source_origin() -> None:
     """Resolve late recall evidence within the task and its registered sources."""
     _, recall = json.loads(FIXTURE.read_text())["events"]
@@ -27,7 +72,7 @@ def cross_source_origin() -> None:
     context["payload"]["invocation_id"] = str(uuid.uuid4())
     recall["event_id"] = context["event_id"]
     recall["operation_id"] = str(uuid.uuid4())
-    recall["payload"]["hits"][0]["mutation_event_id"] = None
+    recall["payload"]["hits"][0]["native_revision"] = None
     context["run_id"] = str(uuid.uuid4())
     recall["run_id"] = context["run_id"]
     context["payload"]["memories"][0]["sources"][0].update(
@@ -223,5 +268,6 @@ def model_invocations() -> None:
 
 if __name__ == "__main__":
     cross_source_origin()
+    distinct_revisions()
     recall_search_limit()
     model_invocations()

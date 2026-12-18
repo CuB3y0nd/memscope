@@ -45,7 +45,7 @@ impl Journal {
         }
         if batch.events.iter().any(|event| {
             !kind.allows(&event.payload)
-                || !self.sources.allows_write_scope(&event.payload)
+                || !self.sources.allows_revisions(&event.payload)
                 || !self.sources.allows_authentication(event)
         }) {
             return Err(Error::Unauthorized);

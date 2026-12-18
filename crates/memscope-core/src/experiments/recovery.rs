@@ -6,6 +6,7 @@ use sqlx::PgConnection;
 
 use super::{ArmVerification, CheckEvidence, ExperimentError, JournalAdmission, evidence};
 use crate::checks::correlated_start;
+use crate::evidence::content::task_output;
 
 /// Keep each exact published value bounded without altering the captured data.
 const MAX_PUBLISHED_TEXT_BYTES: usize = 8192;
@@ -107,21 +108,7 @@ async fn terminal_text(
     if !output.is_null() {
         return Ok(publishable_text(output.as_str())?.to_owned());
     }
-    let body: Option<String> = sqlx::query_scalar(
-        "SELECT convert_from(string_agg(chunk.bytes, ''::bytea ORDER BY chunk.chunk_index), 'UTF8')
-         FROM content_refs reference
-         JOIN content_objects object USING (content_id)
-         JOIN content_chunks chunk USING (content_id)
-         WHERE reference.source_id = $1 AND reference.event_id = $2
-           AND reference.field = 'task_output' AND object.verified AND object.source_complete
-           AND object.byte_length <= $3",
-    )
-    .bind(&check.subject.source_id)
-    .bind(&check.subject.event_id)
-    .bind(MAX_PUBLISHED_TEXT_BYTES as i64)
-    .fetch_one(tx)
-    .await?;
-    let decoded: Option<String> = body.as_deref().map(serde_json::from_str).transpose()?;
+    let decoded = task_output(tx, &check.subject, MAX_PUBLISHED_TEXT_BYTES as i64).await?;
     Ok(publishable_text(decoded.as_deref())?.to_owned())
 }
 

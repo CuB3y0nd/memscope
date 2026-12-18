@@ -20,6 +20,16 @@ export const journalPosition = z
   .regex(/^(0|[1-9][0-9]{0,18})$/)
   .refine((value) => value.length < 19 || value <= "9223372036854775807");
 
+/** Journal receipt timestamps use UTC to the second without an offset suffix. */
+export const receivedAt = z.templateLiteral([
+  z.iso.date(),
+  " ",
+  z.iso.time({ precision: 0 }),
+]);
+
+/** A Journal receipt is independent of task time and backend record times. */
+export type ReceivedAt = z.infer<typeof receivedAt>;
+
 /** A producer's exact sequence slot stored in the same bigint range. */
 export const producerSequence = journalPosition;
 

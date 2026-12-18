@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from benchmarks.application import last_frame
-from benchmarks.evaluators.journal import save_private, spec
+from benchmarks.evaluators.journal import check, save_private
 from benchmarks.evaluators.review import persist_review
 from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.inputs.prepared import read_workload
@@ -80,41 +80,35 @@ def freeze(
             "The frozen reference and actual task request do not match"
         )
     session = text(frame["session_id"])
-    declaration, filename, basis, options = (
-        (
-            "memory_context_sufficiency",
-            "memory-context-sufficiency.mspec",
-            text(payload.pop("approval_basis")),
-            ("--fact-supply",),
-        )
-        if memory_context
-        else (
-            "task_behavior",
-            "task-behavior.mspec",
-            "The prospectively frozen official task and reference from this workload.",
-            (),
-        )
-    )
-    rule = spec(
+    profile = "context_coverage" if memory_context else "task_behavior"
+    approval = check(
         binary,
         "approve",
-        str(Path("benchmarks/rules", filename).resolve()),
-        "--rule",
-        declaration,
-        "--source",
-        source,
-        "--private",
-        "--basis",
-        basis,
-        *options,
+        "-",
+        data={
+            "request_id": str(uuid4()),
+            "preset": profile,
+            "name": "Context coverage" if memory_context else "Task behavior",
+            "source_id": source,
+            "question": {"kind": "preset"},
+            "mode": "selected",
+            "investigation": {"trigger": "manual", "initial_evidence": []},
+            "private": True,
+            "basis": (
+                text(payload.pop("approval_basis"))
+                if memory_context
+                else "The prospectively frozen official task and reference from this workload."
+            ),
+            "fact_supply_verified": memory_context,
+        },
     )
-    reference_data = spec(
+    reference_data = check(
         binary,
         "import-reference",
         "-",
         data={
             **payload,
-            "rule": rule,
+            "check": approval,
             "scope": source,
             "placement": {
                 **placement,
@@ -126,7 +120,7 @@ def freeze(
     save_private(
         output,
         {
-            "rule": rule,
+            "check": approval,
             "data": reference_data["data"],
             "source": source,
             "reference_source": origin,
@@ -196,12 +190,12 @@ def register(
         event = result
     subject = {"source_id": run["source_id"], "event_id": event["event_id"]}
     start = record(run["start"])
-    receipt = spec(
+    receipt = check(
         binary,
         "run",
         "-",
         data={
-            "rule": approved["rule"],
+            "check": approved["check"],
             "subject": subject,
             "reference": {"kind": "Reuse", "data": approved["data"]},
             "expected_input": None,
@@ -225,16 +219,16 @@ def register(
         binding = record(report["binding"])
         binding["invocation_id"] = event["invocation_id"]
     if receipt["status"] == "pending":
-        pending = spec(binary, "pending", "--job-id", text(receipt["job_id"]))
+        pending = check(binary, "pending", "--job-id", text(receipt["job_id"]))
         if (
             pending["subject"] != subject
-            or pending["rule"] != approved["rule"]
+            or pending["check"] != approved["check"]
             or pending["data"] != approved["data"]
         ):
             raise ValueError("The registered predicate has different evidence")
         report["pending"] = pending
     else:
-        report["result"] = spec(
+        report["result"] = check(
             binary, "read-check", "--check-id", text(receipt["check_id"])
         )
     save_private(output, report)

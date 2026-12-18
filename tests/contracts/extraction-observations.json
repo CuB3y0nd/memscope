@@ -14,7 +14,7 @@
         "inputs": {
           "new_messages": {
             "status": "available",
-            "text": "I moved my notebook to the east locker."
+            "text": "user: I need to find my notebook.\nassistant: Think about the last time you used it. You could retrace the steps that brought you from the office to the lockers and see whether you remember where you put it down. If you carried any other things, checking what you did with those may help you remember what happened next. You might have set it aside to get your key or rearranged your bag before you left. Start with what you can remember directly, then ask someone nearby if they happened to see where it went. Was the front desk open?\nuser: I moved my notebook this morning.\nassistant: Do you remember where you put it?\nuser: I'll check after lunch."
           },
           "recent_messages": { "status": "available", "text": "" },
           "existing_memories": {

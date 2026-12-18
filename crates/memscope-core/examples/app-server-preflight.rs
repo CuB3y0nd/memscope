@@ -173,7 +173,7 @@ fn investigation_intake(
     require(
         check.check_id == observation.check_id
             && check.subject == observation.subject
-            && check.rule == observation.rule
+            && check.check == observation.check
             && check.through == observation.through
             && check.outcome == CheckOutcome::Violated,
         "App Server Finding did not identify the admitted violation",
@@ -182,7 +182,7 @@ fn investigation_intake(
         "goal": "Use the granted run and check to report a falsifiable hypothesis and any evidence gaps.",
         "finding": {"id": observation.id, "revision": observation.revision},
         "check_id": check.check_id,
-        "rule": check.rule,
+        "check": check.check,
         "subject": check.subject,
         "through": check.through,
         "current": finding.current,

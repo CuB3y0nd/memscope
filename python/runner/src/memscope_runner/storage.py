@@ -107,6 +107,15 @@ class SealedBaseline:
                 self.verify(byte_limit=byte_limit)
 
 
+def cold_manifest(directory: Path, *, byte_limit: int) -> bytes:
+    """Fingerprint all files of a quiescent, exclusively owned native tree.
+
+    The caller must hold exclusive access until the files are used. Reject
+    links, special files, and concurrent changes under the cold-copy policy.
+    """
+    return _inventory(directory, byte_limit).payload
+
+
 def seal_baseline(
     source: Path,
     destination: Path,

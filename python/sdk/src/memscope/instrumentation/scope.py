@@ -71,6 +71,8 @@ class TaskScope:
 
         Use this hook at an actual request/return boundary that has no model
         Adapter. The request and response must already be materialized.
+        Pass the designation sent with this request as model. Omit it when
+        unknown, even if the response supplies a provider-specific name.
         """
         self._record_context(model, request, response, [])
 

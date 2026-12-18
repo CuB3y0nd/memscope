@@ -1,17 +1,17 @@
 //! Verify immutable approval across two independently initialized PostgreSQL Journals.
 
+use memscope_core::CheckAdministration;
 use memscope_core::experiments::{
     ArmPlan, BehaviorGoal, CheckPlan, ExperimentAdministration, ExperimentError, ExperimentPlan,
     VerificationOutcome,
 };
-use memscope_core::{RuleAdministration, RuleApproval};
-use memscope_protocol::ReferenceSource;
+use memscope_protocol::{
+    ApproveRegisteredCheck, CheckMode, CheckPreset, CheckQuestion, InvestigationSettings,
+    InvestigationTrigger, ReferenceSource,
+};
 use serde_json::json;
 use sqlx::{AssertSqlSafe, ConnectOptions, PgPool};
 use uuid::Uuid;
-
-const STATE: &str = include_str!("../../../../benchmarks/rules/effective-state.mspec");
-const BEHAVIOR: &str = include_str!("../../../../benchmarks/rules/task-behavior.mspec");
 
 /// Register the same source names independently in both databases.
 async fn arm(pool: &PgPool, url: &str, digest_byte: &str) -> ArmPlan {
@@ -22,36 +22,44 @@ async fn arm(pool: &PgPool, url: &str, digest_byte: &str) -> ArmPlan {
     .execute(pool)
     .await
     .unwrap();
-    let owner = RuleAdministration::connect(url).await.unwrap();
+    let owner = CheckAdministration::connect(url).await.unwrap();
 
     let mut checks = Vec::new();
-    for (source, name, declaration) in [
-        ("backend", "effective_state", STATE),
-        ("execution", "task_behavior", BEHAVIOR),
+    for (source, name, preset) in [
+        ("backend", "State", CheckPreset::EffectiveState),
+        ("execution", "Answer", CheckPreset::TaskBehavior),
     ] {
-        let rule = owner
-            .approve(
-                declaration,
-                name,
-                source,
-                "Controlled experiment approval",
-                RuleApproval {
-                    private: true,
-                    attestation_allowed: true,
-                    ..RuleApproval::default()
+        let check = owner
+            .approve_registered_check(ApproveRegisteredCheck {
+                request_id: Uuid::new_v4(),
+                name: name.to_owned(),
+                preset,
+                question: CheckQuestion::Preset,
+                source_id: source.to_owned(),
+                mode: CheckMode::Selected,
+                private: true,
+                attestation_allowed: true,
+                empty_reference_allowed: false,
+                fact_supply_verified: false,
+                basis: Some("Controlled experiment approval".into()),
+                investigation: InvestigationSettings {
+                    question: None,
+                    trigger: InvestigationTrigger::Manual,
+                    initial_evidence: Vec::new(),
                 },
-            )
+                replaces: None,
+            })
             .await
             .unwrap();
         let reference = owner
             .freeze_reference(
-                &rule,
+                &check,
                 vec!["The approved task has an independent expectation.".into()],
                 ReferenceSource::Attestation { note: None },
             )
             .await
             .unwrap();
-        checks.push(CheckPlan { rule, reference });
+        checks.push(CheckPlan { check, reference });
     }
     let [state, behavior] = checks.try_into().expect("state and behavior slots");
     ArmPlan {
@@ -109,13 +117,13 @@ async fn admits_identical_approved_inputs_and_retains_the_original_cut(control: 
     let pair = ExperimentAdministration::connect(control_url.as_str(), treatment_url.as_str())
         .await
         .unwrap();
-    let owner = RuleAdministration::connect(treatment_url.as_str())
+    let owner = CheckAdministration::connect(treatment_url.as_str())
         .await
         .unwrap();
     let mut conflicting_reference = plan.clone();
     conflicting_reference.treatment.state.reference = owner
         .freeze_reference(
-            &plan.treatment.state.rule,
+            &plan.treatment.state.check,
             vec!["The approved task has an independent expectation.".into()],
             ReferenceSource::Attestation {
                 note: Some("Different provenance".into()),

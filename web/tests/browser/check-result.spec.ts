@@ -8,6 +8,7 @@ import {
 } from "../../src/journal/evidence/check";
 import { runEvidence } from "../../src/journal/evidence/run";
 import {
+  completionDefinition,
   eventFixture,
   execution,
   inspector,
@@ -17,7 +18,7 @@ import {
 } from "./workbench";
 
 const checkId = "d0fe6e91-4479-46b9-899e-a4add34e0ac5";
-const ruleId = "4ff8a493-ae9a-4bad-a43f-d334f8af6509";
+const approvalId = "4ff8a493-ae9a-4bad-a43f-d334f8af6509";
 const through = "9007199254740993";
 
 test("opens a stored check and follows the exact observed task result", async ({
@@ -32,8 +33,10 @@ test("opens a stored check and follows the exact observed task result", async ({
       ? route.fulfill({
           json: {
             check_id: checkId,
-            rule: { id: ruleId, revision: "1" },
-            rule_name: "expected_task_outcome",
+            check: { id: approvalId, revision: "1" },
+            check_name: "expected_task_outcome",
+            method: "local",
+            method_version: 1,
             subject: { source_id: execution, event_id: subject.event_id },
             through,
             outcome: "violated",
@@ -45,13 +48,9 @@ test("opens a stored check and follows the exact observed task result", async ({
         })
       : route.fulfill({ status: 403 }),
   );
-  await page.route(`**/v1/checks/approvals/${ruleId}/1`, (route) =>
+  await page.route(`**/v1/checks/approvals/${approvalId}/1`, (route) =>
     route.fulfill({
-      json: {
-        declaration:
-          "rule expected_task_outcome { on TaskResult as event; require event.payload.outcome == TaskOutcome.Completed; }",
-        criteria: [],
-      },
+      json: completionDefinition,
     }),
   );
 
@@ -60,7 +59,7 @@ test("opens a stored check and follows the exact observed task result", async ({
 
   const detail = inspector(page);
   await expect(detail.getByRole("heading", { name: "Violated" })).toBeVisible();
-  await expect(detail.getByText(/require event.payload.outcome/)).toBeVisible();
+  await expect(detail.getByText(completionDefinition.statement)).toBeVisible();
   await expect(detail.getByText(through)).toHaveCount(0);
   await expect(detail.getByText("Check history", { exact: true })).toHaveCount(
     0,
@@ -104,9 +103,7 @@ test("opens a stored check and follows the exact observed task result", async ({
   await expect(detail.getByRole("alert")).toHaveText(
     "This evidence is outside your access.",
   );
-  await expect(detail.getByText(/require event.payload.outcome/)).toHaveCount(
-    0,
-  );
+  await expect(detail.getByText(completionDefinition.statement)).toHaveCount(0);
   await expect(
     detail.getByRole("button", { name: "Copy evidence link" }),
   ).toHaveCount(0);
@@ -185,7 +182,9 @@ test("runs an approved reference from an observed task", async ({ page }) => {
     .getByRole("button", { name: "Check this task result" })
     .click();
   const sheet = page.getByRole("dialog", { name: "Check this task result" });
-  await sheet.getByLabel("Rule").selectOption({ label: "Task behavior" });
+  await sheet
+    .getByRole("combobox", { name: "Check" })
+    .selectOption({ label: "Task behavior" });
   await sheet
     .getByLabel("Reference", { exact: true })
     .fill("First line.\nSecond line.");
@@ -205,10 +204,50 @@ test("runs an approved reference from an observed task", async ({ page }) => {
   await expect(
     sheet.getByText("Registered. Awaiting independent review."),
   ).toBeVisible();
-  await expect(sheet.getByText("First line. Second line.")).toBeVisible();
+  await expect(
+    sheet
+      .getByRole("region", { name: "Check evidence preview" })
+      .getByText("First line. Second line."),
+  ).toBeVisible();
+  await expect(
+    sheet
+      .getByRole("listitem")
+      .filter({ hasText: /^First line[.]\s+Second line[.]$/ }),
+  ).toBeVisible();
   await expect(
     sheet.getByText("The text ends with Second line.", { exact: true }),
   ).toBeVisible();
+  await sheet.getByRole("button", { name: "Close Run check" }).click();
+  await page.getByRole("link", { name: "Setup", exact: true }).click();
+  await page.getByRole("link", { name: "Review outstanding checks" }).click();
+  const queue = page.getByRole("list", { name: "Outstanding checks" });
+  const current = queue
+    .getByRole("listitem")
+    .filter({ hasText: "Task behavior" })
+    .filter({ has: page.locator(`a[href*="${event ?? ""}"]`) });
+  await expect(current).toContainText("Pending");
+  await current.getByRole("button", { name: "Review evidence" }).click();
+  const review = page.getByRole("dialog", { name: "Review check" });
+  await expect(
+    review.getByText("Registered. Awaiting independent review."),
+  ).toBeVisible();
+  await expect(
+    review.getByRole("button", { name: "Run check", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    review.getByText("The text ends with Second line.", { exact: true }),
+  ).toBeVisible();
+  await review.getByText("How to complete the review").click();
+  await expect(
+    review.locator("code").filter({ hasText: "memscope check pending" }),
+  ).toHaveText(`memscope check pending --job-id ${job_id}`);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await review
+    .getByRole("button", { name: "Copy pending review command" })
+    .click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(`memscope check pending --job-id ${job_id}`);
   const options = {
     env: { DATABASE_URL: databaseUrl },
     encoding: "utf8",
@@ -243,18 +282,24 @@ test("runs an approved reference from an observed task", async ({ page }) => {
   );
   const result = checkResult.parse(JSON.parse(reviewed));
   expect(result.outcome).toBe("satisfied");
-  const resultLink = sheet.getByRole("link", { name: "Open check result" });
+  const resultLink = review.getByRole("link", { name: "Open check result" });
   await expect(resultLink).toBeVisible();
   await expect(resultLink).toHaveAttribute("href", new RegExp(result.check_id));
-  await sheet.getByRole("button", { name: "Close Run check" }).click();
+  await review.getByRole("button", { name: "Close Run check" }).click();
+  await expect(current).toHaveCount(0);
+  await page.goto(url("event", event, execution));
   await inspector(page)
     .getByRole("button", { name: "Check this task result" })
     .click();
-  await sheet.getByLabel("Rule").selectOption({ label: "Task behavior" });
+  await sheet
+    .getByRole("combobox", { name: "Check" })
+    .selectOption({ label: "Task behavior" });
   await expect(
     sheet.getByText("Approved reference", { exact: true }),
   ).toBeVisible();
-  await expect(resultLink).toBeVisible();
+  await expect(
+    sheet.getByRole("link", { name: "Open check result" }),
+  ).toBeVisible();
 });
 
 test("checks an approved state snapshot", async ({ page }) => {

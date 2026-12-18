@@ -1,8 +1,11 @@
+import { useState } from "react";
 import type { ContentSummary } from "../../../journal/evidence/content";
 import type { Event, Operation } from "../../../journal/evidence/event";
+import type { ConversationHighlight } from "../../../journal/evidence/finding";
 import type { CapturedText } from "../../../journal/evidence/schema";
 import { Unknown } from "../../../ui/status";
 import { CapturedValue, ContentFields } from "../content";
+import { ConversationInput } from "./conversation";
 import { VersionLinks } from "./versions";
 
 /** Show new input and confirmed writes first, with optional diagnostic context. */
@@ -10,11 +13,14 @@ export function ExtractionDetail({
   event,
   extraction,
   showWrites,
+  conversation,
 }: {
   event: Event;
   extraction: Operation;
   showWrites: boolean;
+  conversation: ConversationHighlight | null | undefined;
 }) {
+  const [showConversation, setShowConversation] = useState(false);
   const {
     source_id: source,
     observation: { event_id: id },
@@ -35,13 +41,9 @@ export function ExtractionDetail({
 
   return (
     <>
-      <section>
-        <h4>New messages</h4>
-        {evidence("extraction_new_messages", inputs.new_messages)}
-      </section>
       {showWrites && (
         <section>
-          <h4>Confirmed writes</h4>
+          <h4>Memories written by this extraction</h4>
           {writes && writes.writes.length > 0 ? (
             <VersionLinks
               versions={writes.writes}
@@ -57,6 +59,31 @@ export function ExtractionDetail({
             </Unknown>
           )}
         </section>
+      )}
+      {showWrites ? (
+        <details
+          className="content-field"
+          onToggle={(event) => {
+            setShowConversation(event.currentTarget.open);
+          }}
+        >
+          <summary>View extraction conversation</summary>
+          {showConversation && (
+            <div className="content-part">
+              <ConversationInput
+                event={event}
+                value={inputs.new_messages}
+                focus={undefined}
+              />
+            </div>
+          )}
+        </details>
+      ) : (
+        <ConversationInput
+          event={event}
+          value={inputs.new_messages}
+          focus={conversation}
+        />
       )}
       <details className="content-field">
         <summary>Context used for extraction</summary>

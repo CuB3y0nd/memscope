@@ -1,18 +1,119 @@
-"""Register a Runner-observed before-task inventory in its own Journal."""
+"""Bind Runner-owned native readbacks and mutation receipts to their Journals."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
+from backends.mem0.suite.snapshots.paired import PairedSnapshot
 from backends.mem0.suite.snapshots.replacement import bodies, points_digest
+from cases.queries.comparison import Comparison
 from fixtures.snapshots import import_snapshot
+from journal_evidence import journal_reader, save_journal
+from memscope.capture.completion import ProducerCompletion
 from qdrant_client.models import Record
 
+from benchmarks.evaluators.journal import save_private
 from benchmarks.inputs.json_fields import items, record, text
 from runner.restored.acceptance import AttemptJournal, CapturedRun
 from runner.restored.checkpoint import CHECKPOINT_FILE, MAX_CHECKPOINT_BYTES
+
+
+def retain_native_journal(
+    journal: AttemptJournal, path: Path
+) -> list[dict[str, object]]:
+    """Retain the authorized source events and their complete content."""
+    save_journal(
+        journal_reader(journal.port, journal.read_token),
+        journal.capture["backend"]["id"],
+        journal.capture["execution"]["id"],
+        None,
+        path,
+    )
+    return list(
+        map(record, items(record(json.loads(path.read_bytes()))["events"]))
+    )
+
+
+def confirmed_replacement(
+    journal: AttemptJournal,
+    completed: dict[str, ProducerCompletion | None],
+    comparison: Comparison,
+    path: Path,
+) -> dict[str, str]:
+    """Require a settled capture and exactly one matching standalone write."""
+    backend = journal.capture["backend"]["id"]
+    save_private(
+        path.with_name("mutation-completion.json"),
+        {
+            source: asdict(report) if report is not None else None
+            for source, report in completed.items()
+        },
+    )
+    events = retain_native_journal(journal, path)
+    if backend not in completed or any(
+        report is None
+        or report.delivery != "drained"
+        or report.earlier_epochs_omitted
+        or report.known_lost
+        or report.unconfirmed
+        or report.unsettled
+        for report in completed.values()
+    ):
+        raise ValueError("The native update lacks settled evidence")
+    event = comparison.mutation_reference(list(events), "treatment", backend)
+    return {"source_id": backend, "event_id": text(event)}
+
+
+def register_original(
+    journal: AttemptJournal,
+    artifact: PairedSnapshot,
+    collection: str,
+    values: dict[str, str],
+    captured: str,
+    rows: list[dict[str, object]],
+) -> None:
+    """Record the approved bodies before any task can provide an inventory anchor."""
+    anchor = max(rows, key=lambda row: int(text(row["position"])))
+    manifest = artifact.directory / "manifest.json"
+    # An inventory anchor requires a real task start. The ingestion-only
+    # baseline instead supplies a record readback for each observed body.
+    lifecycle = str(uuid4())
+    for index, (identity, value) in enumerate(values.items()):
+        import_snapshot(
+            artifact.directory,
+            {
+                "schema_version": 1,
+                "source_id": journal.capture["backend"]["id"],
+                "event_id": str(uuid4()),
+                "readback": {
+                    "kind": "record",
+                    "native_id": identity,
+                    "text": value,
+                },
+                "snapshot": {
+                    "native_scope": collection,
+                    "scope_lifecycle": lifecycle,
+                    "captured_at": captured,
+                    "through": anchor["position"],
+                    "through_event": {
+                        "source_id": anchor["source_id"],
+                        "event_id": record(anchor["observation"])["event_id"],
+                    },
+                    "artifacts": [
+                        {
+                            "name": "manifest.json",
+                            "sha256": artifact.sha256,
+                            "byte_length": str(manifest.stat().st_size),
+                        }
+                    ],
+                },
+            },
+        )
+        (artifact.directory / "journal-import.json").rename(
+            artifact.directory.parent / f"readback-{index}.json"
+        )
 
 
 @dataclass(frozen=True)

@@ -9,7 +9,7 @@ import {
   Outlet,
 } from "@tanstack/react-router";
 import { z } from "zod";
-import { ruleReference } from "../journal/evidence/check";
+import { checkReference } from "../journal/evidence/check";
 import { readWorkbenchSearch } from "../workbench/location";
 import { Workbench } from "../workbench/workbench";
 import { WorkbenchSession } from "./session";
@@ -47,37 +47,24 @@ const setupGuideRoute = createRoute({
   ),
 });
 
-const rulesSearch = z.object({
-  rule: ruleReference.optional().catch(undefined),
+const checksSearch = z.object({
+  queue: z.boolean().optional().catch(undefined),
+  check: checkReference.optional().catch(undefined),
 });
 
-const rulesRoute = createRoute({
+const checksRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/rules",
-  validateSearch: rulesSearch,
-  component: lazyRouteComponent(() => import("../rules/rules"), "Rules"),
+  path: "/checks",
+  validateSearch: checksSearch,
+  component: lazyRouteComponent(() => import("../checks/checks"), "Checks"),
 });
 
-const ruleEditorRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/rules/edit",
-  validateSearch: z.object({
-    draft: z.uuid().optional().catch(undefined),
-    rule: ruleReference.optional().catch(undefined),
-  }),
-  component: lazyRouteComponent(
-    () => import("../rules/editor/page"),
-    "RuleEditorPage",
-  ),
-});
-
-/** Browser routes for investigation, rule approvals, and setup. */
+/** Browser routes for investigation, check approvals, and setup. */
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
     initialRoute,
     workbenchRoute,
-    rulesRoute,
-    ruleEditorRoute,
+    checksRoute,
     setupRoute,
     setupGuideRoute,
   ]),

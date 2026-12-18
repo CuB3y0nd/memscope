@@ -3,4 +3,4 @@
 mod runtime;
 mod transport;
 
-pub use runtime::serve;
+pub use runtime::{serve, serve_analyst_evidence};

@@ -214,6 +214,32 @@ def state_reference(
     return reference
 
 
+def frozen_comparison(path: Path) -> tuple[dict[str, object], Comparison]:
+    """Open the frozen edit and confirm its original sealed workload."""
+    frozen_bytes = path.read_bytes()
+    frozen = record(json.loads(frozen_bytes))
+    edit = record(frozen["replacement"])
+    comparison = Comparison(
+        PairedSnapshot(
+            Path(text(frozen["origin"])) / "native",
+            text(record(frozen["inventory"])["baseline_sha256"]),
+        ),
+        Replacement(
+            text(edit["native_id"]),
+            text(edit["previous"]),
+            text(edit["content"]),
+        ),
+        sha256(frozen_bytes).hexdigest(),
+    )
+    inventory = record(frozen["inventory"])
+    if (
+        comparison.baseline.verified_manifest()["workload"].history_sha256
+        != inventory["workload_sha256"]
+    ):
+        raise ValueError("The comparison identifies a different workload")
+    return frozen, comparison
+
+
 def write_recovery_inputs(
     plan: dict[str, object],
 ) -> tuple[dict[str, dict[str, object]], list[str]]:
@@ -235,36 +261,23 @@ def write_recovery_inputs(
     reference = list(map(text, items(json.loads(content))))
     if not reference or not all(value.strip() for value in reference):
         raise ValueError("A reviewed state reference is required")
-    frozen_bytes = Path(text(plan["comparison_file"])).read_bytes()
-    frozen = record(json.loads(frozen_bytes))
+    frozen, comparison = frozen_comparison(Path(text(plan["comparison_file"])))
     tasks = record(record(frozen["draft"])["tasks"])
     review = record(record(frozen["review"])["review"])
     if (
-        plan["question"] not in (tasks["original"], tasks["variant"])
+        plan["question"] not in (tasks["original"], tasks.get("variant"))
         or normal["question"] != tasks["normal"]
         or any(
             review[criterion] is not True
-            for criterion in ("neutral", "equivalent", "independent_control")
+            for criterion in ("neutral", "independent_control")
         )
+        or ("variant" in tasks and review["equivalent"] is not True)
     ):
         raise ValueError(
             "The tasks must match the independently reviewed probes"
         )
     if Path(text(frozen["workload"])) != workload:
         raise ValueError("The native replacement approved a different history")
-    edit = record(frozen["replacement"])
-    comparison = Comparison(
-        PairedSnapshot(
-            Path(text(frozen["origin"])) / "native",
-            text(record(frozen["inventory"])["baseline_sha256"]),
-        ),
-        Replacement(
-            text(edit["native_id"]),
-            text(edit["previous"]),
-            text(edit["content"]),
-        ),
-        sha256(frozen_bytes).hexdigest(),
-    )
     control = checkpoint(plan, "control")
     treatment = checkpoint(plan, "treatment")
     source = control.verified_manifest()
@@ -285,6 +298,8 @@ def write_recovery_inputs(
         )
         or control.sha256 == treatment.sha256
         or receipt["plan_sha256"] != comparison.digest
+        or receipt["previous_points_sha256"]
+        != record(frozen["inventory"])["points_sha256"]
         or receipt["arm"] != "treatment"
         or receipt["changed_records"] != 1
         or receipt["baseline_sha256"] != control.sha256

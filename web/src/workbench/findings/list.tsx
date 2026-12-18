@@ -3,9 +3,9 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { readJournal } from "../../journal/client";
 import { findingInbox, findingPath } from "../../journal/evidence/finding";
-import { ruleLabel } from "../../rules/approval";
+import { checkLabel } from "../../checks/approval";
 import { Loading, ReadError } from "../../ui/status";
-import { findingHeadline } from "./subject";
+import { findingHeadline } from "../../evidence/finding-title";
 
 const checkedTime: Intl.DateTimeFormatOptions = {
   dateStyle: "medium",
@@ -26,17 +26,17 @@ export function FindingList({
     queryFn: ({ signal }) => readJournal("findings", findingInbox, signal),
   });
   const [query, setQuery] = useState("");
-  const [rule, setRule] = useState("");
+  const [check, setCheck] = useState("");
   const items = inbox.data?.findings ?? [];
-  const rules = [...new Set(items.map((item) => item.rule_name))].sort();
-  const activeRule = rules.includes(rule) ? rule : "";
+  const checks = [...new Set(items.map((item) => item.check_name))].sort();
+  const activeCheck = checks.includes(check) ? check : "";
   const filter = query.trim().toLowerCase();
   const matching = items.filter(
     (item) =>
-      (!activeRule || item.rule_name === activeRule) &&
+      (!activeCheck || item.check_name === activeCheck) &&
       [
         findingHeadline(item.subject_kind, item.summary),
-        ruleLabel(item.rule_name),
+        checkLabel(item.check_name),
       ].some((text) => text.toLowerCase().includes(filter)),
   );
 
@@ -70,17 +70,17 @@ export function FindingList({
               />
             </label>
             <label className="field">
-              <span className="sr-only">Filter by rule</span>
+              <span className="sr-only">Filter by check</span>
               <select
-                value={activeRule}
+                value={activeCheck}
                 onChange={(event) => {
-                  setRule(event.currentTarget.value);
+                  setCheck(event.currentTarget.value);
                 }}
               >
-                <option value="">All rules</option>
-                {rules.map((name) => (
+                <option value="">All checks</option>
+                {checks.map((name) => (
                   <option key={name} value={name}>
-                    {ruleLabel(name)}
+                    {checkLabel(name)}
                   </option>
                 ))}
               </select>
@@ -96,7 +96,7 @@ export function FindingList({
                 <thead>
                   <tr>
                     <th scope="col">Finding</th>
-                    <th scope="col">Rule</th>
+                    <th scope="col">Check</th>
                     <th scope="col">Last checked</th>
                   </tr>
                 </thead>
@@ -125,7 +125,7 @@ export function FindingList({
                             )}
                           </div>
                         </td>
-                        <td>{ruleLabel(item.rule_name)}</td>
+                        <td>{checkLabel(item.check_name)}</td>
                         <td>
                           <time dateTime={item.checked_at}>
                             {new Date(item.checked_at).toLocaleString(

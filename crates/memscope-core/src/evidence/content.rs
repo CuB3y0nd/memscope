@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use memscope_protocol::{CapturedText, Observation, ObservationEvent, OperationStatus};
 use memscope_protocol::{ContentField, ContentManifest, ContentPart, ContentRecord};
-use memscope_protocol::{OperationInputs, OperationName};
+use memscope_protocol::{EventRef, OperationInputs, OperationName};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::types::Json;
@@ -48,6 +48,34 @@ pub struct ContentChunk {
     pub index: u32,
     /// Exact UTF-8 text received for this index.
     pub text: String,
+}
+
+/// Resolve the complete attached output for an already authorized task result.
+/// The SDK stores a JSON value. Only a string can supply a plain-text answer.
+pub(crate) async fn task_output(
+    tx: &mut PgConnection,
+    subject: &EventRef,
+    maximum_bytes: i64,
+) -> Result<Option<String>, sqlx::Error> {
+    let bytes: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT body.bytes
+         FROM content_refs reference
+         JOIN content_objects object USING (content_id)
+         JOIN LATERAL (
+             SELECT string_agg(chunk.bytes, ''::bytea ORDER BY chunk.chunk_index) AS bytes
+             FROM content_chunks chunk WHERE chunk.content_id = object.content_id
+         ) body ON octet_length(body.bytes) = object.byte_length
+            AND encode(sha256(body.bytes), 'hex') = object.sha256
+         WHERE reference.source_id = $1 AND reference.event_id = $2
+           AND reference.field = 'task_output' AND object.verified AND object.source_complete
+           AND object.byte_length <= $3",
+    )
+    .bind(&subject.source_id)
+    .bind(&subject.event_id)
+    .bind(maximum_bytes)
+    .fetch_optional(tx)
+    .await?;
+    Ok(bytes.and_then(|bytes| serde_json::from_slice(&bytes).ok()))
 }
 
 /// Validated manifest grouped by its source-local owner within the ingest batch.

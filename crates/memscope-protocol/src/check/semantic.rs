@@ -57,9 +57,9 @@ pub enum SemanticRequest {
         actual: SemanticText,
         /// The approved independent text slots.
         evidence: Vec<String>,
-        /// Name of the criterion within the fixed declaration.
+        /// Stable name of the approved criterion.
         criterion_name: String,
-        /// Exact text of the declared criterion.
+        /// Exact text of the approved criterion.
         criterion: String,
     },
 }
@@ -92,14 +92,4 @@ impl SemanticRequest {
                 }
             }
     }
-}
-
-/// A decision the host has independently verified for the exact predicate.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SemanticJudgment {
-    /// Exact operand types, values, and applicable criterion.
-    pub request: SemanticRequest,
-    /// Verified support or violation. Null records unresolved evidence.
-    pub holds: Option<bool>,
 }

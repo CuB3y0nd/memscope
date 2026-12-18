@@ -1,4 +1,4 @@
-"""Verify state rules at the exact approved snapshot anchor."""
+"""Verify state approvals at the exact approved snapshot anchor."""
 
 import json
 import os
@@ -7,7 +7,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from fixtures.selected_checks import spec
+from fixtures.selected_checks import approval_settings, check, check_json
 from fixtures.snapshots import import_snapshot
 from transport.http import (
     EXECUTION_SOURCE,
@@ -22,26 +22,20 @@ from transport.http import (
 from benchmarks.evaluators.review import persist_review
 from cases.queries.checks import identity, read_result, run_body
 
-RULE = (
-    Path(__file__).resolve().parents[5]
-    / "benchmarks/rules/effective-state.mspec"
-)
 REFERENCE = ["The current office is North. The former office was South."]
 
 
 def approve(*, private: bool = False) -> WireObject:
-    """Approve the fixed rule independently of the observed native records."""
-    return spec(
+    """Approve the fixed approval independently of the observed native records."""
+    return check_json(
         "approve",
-        str(RULE),
-        "--rule",
-        "effective_state",
-        "--source",
-        SOURCE_ID,
-        "--basis",
-        "Verify the declared current state against the independent reference.",
-        "--allow-attestation",
-        *(("--private",) if private else ()),
+        approval_settings(
+            "effective_state",
+            SOURCE_ID,
+            private=private,
+            attestation_allowed=True,
+            basis="Verify the declared current state against the independent reference.",
+        ),
     )
 
 
@@ -106,11 +100,11 @@ def register(
 
 
 def register_check(
-    rule: WireObject, subject: WireObject, reference: list[str]
+    approval: WireObject, subject: WireObject, reference: list[str]
 ) -> WireObject:
     """Bind the independent input and select the exact authorized subject."""
     body = run_body(
-        rule,
+        approval,
         subject,
         reference={
             "kind": "New",
@@ -134,7 +128,7 @@ def verify_check(
     holds: bool,
 ) -> WireObject:
     """Check the exact collected texts and persist an independent test decision."""
-    pending = spec("pending", "--job-id", receipt["job_id"])
+    pending = check("pending", "--job-id", receipt["job_id"])
     (predicate,) = pending["requests"]
     assert predicate["kind"] == "satisfies"
     assert (
@@ -168,7 +162,7 @@ def main() -> None:
     """Distinguish a true or stale current fact, empty scope and unknown scope."""
     with TemporaryDirectory() as directory:
         fixture = Path(directory)
-        rule = approve()
+        approval = approve()
         for texts, holds in (
             (["Current office: North.", "Former office: South."], True),
             (["Current office: South."], False),
@@ -190,10 +184,10 @@ def main() -> None:
             assert detail["observation"]["payload"]["members"] == [
                 row["event_id"] for row in records
             ]
-            check = register_check(rule, subject, REFERENCE)
-            result = verify_check(check, texts, REFERENCE, holds=holds)
+            registration = register_check(approval, subject, REFERENCE)
+            result = verify_check(registration, texts, REFERENCE, holds=holds)
             assert result == read_result(
-                check | {"check_id": result["check_id"]}
+                registration | {"check_id": result["check_id"]}
             )
             assert result["subject"] == subject
             assert result["outcome"] == ("satisfied" if holds else "violated")
@@ -209,7 +203,7 @@ def main() -> None:
             },
             entry=task_entry(),
         )
-        result = read_result(register_check(rule, single, REFERENCE))
+        result = read_result(register_check(approval, single, REFERENCE))
         assert result["outcome"] == "inconclusive"
         assert "complete snapshot" in " ".join(result["gaps"])
     print(

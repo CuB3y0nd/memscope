@@ -5,8 +5,8 @@ use std::error::Error;
 use std::path::PathBuf;
 
 use clap::Subcommand;
-use memscope_core::RuleAdministration;
-use memscope_protocol::{ReferenceSource, RuleRef};
+use memscope_core::CheckAdministration;
+use memscope_protocol::{CheckRef, ReferenceSource};
 use serde::Deserialize;
 
 use super::input::read_json;
@@ -21,7 +21,7 @@ pub(super) enum Action {
     },
     /// Inspect the current authorized inputs for a Selected check.
     Prepare {
-        /// Request with actual rule and event references.
+        /// Request with actual check and event references.
         file: PathBuf,
     },
     /// Register an authorized check and any explicit reference approval.
@@ -31,17 +31,17 @@ pub(super) enum Action {
     },
     /// Freeze independent material and optionally bind it to an observed subject.
     ImportReference {
-        /// The same independent input request as the specifications resource.
+        /// The same independent input request as the Workbench.
         file: PathBuf,
     },
-    /// Approve independent material before a private rule's subjects exist.
+    /// Approve independent material before a private check's subjects exist.
     FreezeReference {
-        /// Private rule, independent text and its source as JSON.
+        /// Private check, independent text and its source as JSON.
         file: PathBuf,
     },
     /// Approve reviewed independent excerpt text for a public comparison.
     FreezeComparisonReference {
-        /// Public rule, independent text and its approved excerpt as JSON.
+        /// Public check, independent text and its approved excerpt as JSON.
         file: PathBuf,
     },
     /// Refresh a pending job before independently reviewing its predicates.
@@ -68,7 +68,7 @@ pub(super) enum Action {
     Revoke {
         /// Binding identity.
         #[arg(long)]
-        rule_id: String,
+        approval_id: String,
         /// Exact revision shown at approval.
         #[arg(long)]
         revision: String,
@@ -79,7 +79,7 @@ pub(super) enum Action {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FrozenReference {
-    rule: RuleRef,
+    check: CheckRef,
     texts: Vec<String>,
     source: ReferenceSource,
 }
@@ -92,7 +92,7 @@ impl Action {
     pub(super) fn run(self) -> Result<(), Box<dyn Error>> {
         let url = env::var("DATABASE_URL")?;
         tokio::runtime::Runtime::new()?.block_on(async {
-            let admin = RuleAdministration::connect(&url).await?;
+            let admin = CheckAdministration::connect(&url).await?;
             let value = match self {
                 Self::Approve { file } => {
                     serde_json::to_value(admin.approve_registered_check(read_json(&file)?).await?)?
@@ -108,7 +108,7 @@ impl Action {
                     let input: FrozenReference = read_json(&file)?;
                     serde_json::to_value(
                         admin
-                            .freeze_reference(&input.rule, input.texts, input.source)
+                            .freeze_reference(&input.check, input.texts, input.source)
                             .await?,
                     )?
                 }
@@ -116,7 +116,7 @@ impl Action {
                     let input: FrozenReference = read_json(&file)?;
                     serde_json::to_value(
                         admin
-                            .freeze_comparison_reference(&input.rule, input.texts, input.source)
+                            .freeze_comparison_reference(&input.check, input.texts, input.source)
                             .await?,
                     )?
                 }
@@ -125,10 +125,13 @@ impl Action {
                     serde_json::to_value(admin.verify(&job_id, read_json(&file)?).await?)?
                 }
                 Self::ReadCheck { check_id } => serde_json::to_value(admin.read(&check_id).await?)?,
-                Self::Revoke { rule_id, revision } => {
+                Self::Revoke {
+                    approval_id,
+                    revision,
+                } => {
                     admin
-                        .revoke(&RuleRef {
-                            id: rule_id,
+                        .revoke(&CheckRef {
+                            id: approval_id,
                             revision,
                         })
                         .await?;

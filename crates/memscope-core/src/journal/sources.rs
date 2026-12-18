@@ -1,12 +1,14 @@
 //! Registration and ingest grants for the local Target's observation sources.
 
-use memscope_protocol::{ExecutionCapture, Observation, ObservationEvent, TaskAuthentication};
+use memscope_protocol::{
+    ExecutionCapture, NativeRevisionScope, Observation, ObservationEvent, TaskAuthentication,
+};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use subtle::ConstantTimeEq;
 
 use super::sdk::SdkRegistration;
-use crate::{BackendProfile, Error, NativeWriteScope};
+use crate::{BackendObservation, BackendProfile, Error};
 
 /// A source identity and the credential issued to its producer.
 #[derive(Deserialize)]
@@ -31,7 +33,7 @@ pub struct CaptureSources {
     /// Optional deployment qualification for this backend adapter.
     pub backend_profile: Option<BackendProfile>,
     /// Optional isolated scope authorized to supply native write positions.
-    pub native_write_scope: Option<NativeWriteScope>,
+    pub native_write_scope: Option<NativeRevisionScope>,
     /// Optional grant for the Execution Hook to report authentication at task entry.
     pub execution_authentication: Option<AuthenticationAuthority>,
     /// Deployment qualification for a single decision invocation and exhaustive
@@ -125,23 +127,51 @@ impl CaptureSources {
         })
     }
 
-    /// Admit native write evidence only within the registered isolated scope.
-    pub(crate) fn allows_write_scope(&self, observation: &ObservationEvent) -> bool {
+    /// A write grant alone cannot attest which revision a search returned.
+    pub(super) fn recall_scope(&self) -> Option<&NativeRevisionScope> {
+        self.native_write_scope
+            .as_ref()
+            .filter(|_| self.reports_revisions())
+    }
+
+    fn reports_revisions(&self) -> bool {
+        self.backend_profile.as_ref().is_some_and(|profile| {
+            profile
+                .observations
+                .contains(&BackendObservation::RecallRevision)
+        })
+    }
+
+    /// Require the matching deployment grant on every declared native receipt.
+    /// Ordinary observations without a receipt remain useful in either scope.
+    pub(crate) fn allows_revisions(&self, observation: &ObservationEvent) -> bool {
         match observation {
             ObservationEvent::Mutation {
-                native_write: Some(evidence),
+                native_write: Some(write),
                 ..
-            } => self
-                .native_write_scope
-                .as_ref()
-                .is_some_and(|scope| scope.covers(evidence)),
+            } => self.native_write_scope.as_ref().is_some_and(|scope| {
+                scope.native_scope == write.native_scope
+                    && scope.scope_lifecycle == write.scope_lifecycle
+            }),
+            ObservationEvent::Retrieval { hits, .. } => {
+                let approved = self.recall_scope();
+                hits.iter()
+                    .filter_map(|hit| hit.native_revision.as_ref())
+                    .all(|revision| {
+                        approved.is_some_and(|scope| {
+                            scope.native_scope == revision.native_scope
+                                && scope.scope_lifecycle == revision.scope_lifecycle
+                        })
+                    })
+            }
             _ => true,
         }
     }
 
     /// Require distinct valid identities and distinct ingest and read credentials.
     pub(crate) fn validate(&self, read_token: &str) -> Result<(), Error> {
-        if self.backend.id == self.execution.id
+        if (self.reports_revisions() && self.native_write_scope.is_none())
+            || self.backend.id == self.execution.id
             || !valid_source_id(&self.backend.id)
             || !valid_source_id(&self.execution.id)
             || self

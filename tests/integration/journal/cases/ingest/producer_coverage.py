@@ -26,6 +26,7 @@ def smoke() -> None:
     producer = identifier()
     epoch = identifier()
     template = json.loads(FIXTURE.read_text())["events"][0]
+    template["payload"].pop("native_write")
 
     def observation(number: str, *, use_epoch: str = epoch) -> WireObject:
         """Allocate an actual fixture slot in the specified epoch."""

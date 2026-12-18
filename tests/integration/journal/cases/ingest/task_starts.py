@@ -181,7 +181,7 @@ def unbound_session_and_tool() -> None:
                 {
                     "native_id": "inventory",
                     "text": "Two items",
-                    "mutation_event_id": None,
+                    "native_revision": None,
                 }
             ],
         },

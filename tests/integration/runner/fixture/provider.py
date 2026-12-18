@@ -159,7 +159,11 @@ def provider(
                     status,
                     {
                         "model": model,
-                        "usage": {"prompt_tokens": 10, "completion_tokens": 3},
+                        "usage": {
+                            "prompt_tokens": 10,
+                            "completion_tokens": 3,
+                            "prompt_tokens_details": {"cached_tokens": 4},
+                        },
                     },
                     truncate=truncate_reply,
                 )

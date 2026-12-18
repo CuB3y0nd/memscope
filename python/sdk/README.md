@@ -64,6 +64,8 @@ return. The Journal event ID identifies the immutable observation and its
 ordered recall slots. Retrying delivery preserves both IDs. Application
 integrations continue to use the actual recall object for context mapping.
 
+The ordinary Mem0 attachment reports the actual hits even when the exact write is unknown. The [protected Runner profile](../../docs/runner-isolation.md#qualify-exact-recall-inside-a-protected-native-copy) also receives an approved revision scope at startup. It compares the completed upsert and the original scored result through Core without a new native read. Applications pass no revision credentials or write IDs. The requested model stays on its invocation when visible. A model name alone cannot identify a memory or attribute a fault.
+
 ## Qualify the attachment
 
 Test actual adapter behavior on the pinned supported version and with the approved configuration. Verify original calls, arguments, results, exceptions, cancellation, and effects under ordinary use and delivery failures. Record gaps for unsupported fields and unavailable boundaries. Keep Source and Run IDs, transport retry, and queue controls inside SDK and deployment code.

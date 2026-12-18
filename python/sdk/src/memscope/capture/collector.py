@@ -19,6 +19,7 @@ from memscope.capture.evidence.fields import (
     MAX_RECALL_QUERY_BYTES,
     bounded_text,
     event_id,
+    native_revision,
     native_timestamp,
 )
 from memscope.capture.evidence.types import (
@@ -199,7 +200,7 @@ class Collector:
             operation_id: UUID of the observed operation that produced this
                 write, independent of session availability.
             native_write: Commit evidence within an authorized isolated scope.
-                Supply it with the observed operation ID and session.
+                The registration must match the actual storage incarnation.
             extraction_event_id: Direct extraction observed by a qualified
                 native write pipeline using the same source and session.
 
@@ -212,8 +213,12 @@ class Collector:
             or (session_id is not None and not bounded_text(session_id, 128))
             or not event_id(operation_id)
             or (
+                native_write is not None
+                and not native_revision(native_write, write=True)
+            )
+            or (
                 extraction_event_id is not None
-                and not event_id(extraction_event_id)
+                and (not event_id(extraction_event_id) or session_id is None)
             )
         ):
             self.record_gap(session_id=session_id, run_id=run_id)
@@ -405,8 +410,8 @@ class Collector:
 
         Args:
             query: Actual materialized search input, up to 4096 UTF-8 bytes.
-            hits: Up to 20 returned hits in native order. Supply a write
-                reference only when the adapter observed the association.
+            hits: Up to 20 returned hits in native order. Include a revision
+                only when the original search provided qualified evidence.
             operation_id: Source-local UUID assigned to this actual search.
             session_id: Session associated with the search, when known.
             run_id: Trusted task UUID when the search belonged to a run.
@@ -427,18 +432,22 @@ class Collector:
             return None
         captured: list[RecallHit] = []
         for hit in hits:
-            if type(hit) is not dict:
+            if type(hit) is not dict or set(hit) != {
+                "native_id",
+                "text",
+                "native_revision",
+            }:
                 self.record_gap(session_id=session_id, run_id=run_id)
                 return None
             native_id = hit.get("native_id")
             text = hit.get("text")
-            write = hit.get("mutation_event_id")
+            revision = hit.get("native_revision")
             if (
                 native_id is None
                 or not bounded_text(native_id, MAX_NATIVE_ID_BYTES)
                 or text is None
                 or not bounded_text(text, MAX_MEMORY_TEXT_BYTES)
-                or (write is not None and not event_id(write))
+                or (revision is not None and not native_revision(revision))
             ):
                 self.record_gap(session_id=session_id, run_id=run_id)
                 return None
@@ -446,7 +455,7 @@ class Collector:
                 {
                     "native_id": native_id,
                     "text": text,
-                    "mutation_event_id": write,
+                    "native_revision": revision,
                 }
             )
         payload: dict[str, object] = {

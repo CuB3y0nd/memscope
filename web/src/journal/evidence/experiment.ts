@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { checkResult, ruleExplanation, ruleReference } from "./check";
+import { checkResult, registeredDefinition, checkReference } from "./check";
 import { opaqueReference } from "./references";
 import { journalPosition, taskResult } from "./schema";
 
@@ -7,9 +7,9 @@ const outcome = checkResult.shape.outcome;
 
 const experimentCheck = z.strictObject({
   check_id: opaqueReference,
-  rule: ruleReference,
-  rule_name: z.string(),
-  explanation: ruleExplanation,
+  check: checkReference,
+  check_name: z.string(),
+  explanation: registeredDefinition,
   observed: z.discriminatedUnion("kind", [
     z.strictObject({
       kind: z.literal("memory_snapshot"),
@@ -47,11 +47,41 @@ const recoveryEvidence = z.strictObject({
   normal: comparedAnswers,
 });
 
-const demoApproval = z.strictObject({
-  demo: z.string(),
-  expires_at: z.string().regex(/^[1-9][0-9]{0,11}$/),
-  state: z.enum(["approved", "expired", "stale"]),
-});
+const demoApproval = z
+  .strictObject({
+    demo: z.string(),
+    expires_at: z.string().regex(/^[1-9][0-9]{0,11}$/),
+    state: z.enum([
+      "approved",
+      "expired",
+      "stale",
+      "applying",
+      "rejected",
+      "partial",
+      "unknown",
+      "committed",
+      "rechecking",
+      "verified",
+      "failed",
+    ]),
+    recheck: z
+      .strictObject({
+        state: outcome,
+        behavior: outcome,
+        regression: outcome,
+        capture_complete: z.boolean(),
+      })
+      .optional(),
+  })
+  .refine(({ state, recheck }) => {
+    if (!recheck) return state !== "verified" && state !== "failed";
+    const complete =
+      recheck.capture_complete &&
+      recheck.state === "satisfied" &&
+      recheck.behavior === "satisfied" &&
+      recheck.regression === "satisfied";
+    return state === (complete ? "verified" : "failed");
+  });
 
 const comparison = z.strictObject({
   reference: z.strictObject({

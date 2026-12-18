@@ -10,7 +10,11 @@ from threading import Thread
 from unittest.mock import patch
 
 from benchmark_agent.memory.store import connect_store
+from benchmark_agent.model.prompt import MEMORY_PREFIX
 from benchmark_agent.profile import PROFILE
+from memscope import MemScope
+from openai import OpenAI
+from openai.types.chat import ChatCompletionMessageParam
 from qdrant_client import QdrantClient
 from qdrant_client.http.exceptions import UnexpectedResponse
 from qdrant_client.models import (
@@ -21,6 +25,7 @@ from qdrant_client.models import (
     VectorParams,
 )
 
+from runner.restored.capture_socket import guest_capture
 from runner.restored.provider_entry import (
     _NATIVE_PORT,
     _PROVIDER_PORT,
@@ -29,6 +34,7 @@ from runner.restored.provider_entry import (
 )
 
 _CREDENTIAL = Path("/run/native-access")
+_QUESTION = "When does the north entrance open?"
 _RECALL_SCOPE = "protected-recall"
 _RECALL_BODY = "The north entrance opens at eleven."
 
@@ -63,7 +69,6 @@ def _observe_access(collection: str, client: QdrantClient) -> None:
         403,
     )
     assert client.collection_exists(collection)
-    native_write: Callable[..., UpdateResult] = client.upsert
     native_search: Callable[..., QueryResponse] = client.query_points
     receipts: list[UpdateResult] = []
     results: list[QueryResponse] = []
@@ -78,15 +83,24 @@ def _observe_access(collection: str, client: QdrantClient) -> None:
         results.append(result)
         return result
 
-    with closing(
-        connect_store(
-            Path("/native/history.sqlite"),
-            f"http://127.0.0.1:{_PROVIDER_PORT}/v1",
-            _NATIVE_PORT,
-            collection,
-            qdrant=client,
-        )
-    ) as memory:
+    endpoint = f"http://127.0.0.1:{_PROVIDER_PORT}/v1"
+    with (
+        closing(
+            connect_store(
+                Path("/native/history.sqlite"),
+                endpoint,
+                _NATIVE_PORT,
+                collection,
+                qdrant=client,
+            )
+        ) as memory,
+        OpenAI(base_url=endpoint, api_key="local", max_retries=0) as model,
+        guest_capture(),
+    ):
+        sdk = MemScope()
+        sdk.instrument(memory, model)
+        assert sdk.wait_until_ready(4), sdk.issues
+        native_write: Callable[..., UpdateResult] = client.upsert
         with patch.object(
             client, "upsert", side_effect=observe_write
         ) as upsert:
@@ -94,36 +108,84 @@ def _observe_access(collection: str, client: QdrantClient) -> None:
                 _RECALL_BODY, user_id=_RECALL_SCOPE, infer=False
             )["results"]
             upsert.assert_called_once()
-        with (
-            patch.object(
-                client, "query_points", side_effect=observe_search
-            ) as query,
-            patch.object(client, "retrieve", wraps=client.retrieve) as retrieve,
-            patch.object(client, "scroll", wraps=client.scroll) as scroll,
-            patch.object(
-                client, "get_collection", wraps=client.get_collection
-            ) as info,
-        ):
-            (hit,) = memory.search(
-                "When does the north entrance open?",
-                filters={"user_id": _RECALL_SCOPE},
-                top_k=1,
-            )["results"]
-            query.assert_called_once()
-            retrieve.assert_not_called()
-            scroll.assert_not_called()
-            info.assert_not_called()
+        for changed in (False, True):
+            if changed:
+                # A separate legitimate metadata change leaves identity,
+                # content and Mem0 timestamps unchanged.
+                edit = client.set_payload(
+                    collection,
+                    payload={"reviewed": True},
+                    points=[added["id"]],
+                    wait=True,
+                )
+                assert edit.status is UpdateStatus.COMPLETED
+            with (
+                patch.object(
+                    client, "query_points", side_effect=observe_search
+                ) as query,
+                patch.object(
+                    client, "retrieve", wraps=client.retrieve
+                ) as retrieve,
+                patch.object(client, "scroll", wraps=client.scroll) as scroll,
+                patch.object(
+                    client, "get_collection", wraps=client.get_collection
+                ) as info,
+                sdk.task(input=_QUESTION, session_id="review"),
+            ):
+                result = memory.search(
+                    _QUESTION, filters={"user_id": _RECALL_SCOPE}, top_k=1
+                )
+                (hit,) = result["results"]
+                assert hit["id"] == added["id"]
+                assert hit["memory"] == _RECALL_BODY
+                messages: list[ChatCompletionMessageParam] = [
+                    {"role": "user", "content": MEMORY_PREFIX + hit["memory"]},
+                    {"role": "user", "content": _QUESTION},
+                ]
+                with sdk.context(
+                    messages,
+                    origins=[
+                        {
+                            "message_index": 0,
+                            "span": (
+                                len(MEMORY_PREFIX),
+                                len(MEMORY_PREFIX + hit["memory"]),
+                            ),
+                            "sources": [(result, 0)],
+                        }
+                    ],
+                    complete=True,
+                ):
+                    reply = model.chat.completions.create(
+                        model=PROFILE["answer"]["name"], messages=messages
+                    )
+                    assert (reply.choices[0].message.content or "").endswith(
+                        _RECALL_BODY
+                    )
+                query.assert_called_once()
+                retrieve.assert_not_called()
+                scroll.assert_not_called()
+                info.assert_not_called()
+        completions = sdk.finish()
+        assert len(completions) == 2
+        for completion in completions.values():
+            assert completion is not None and completion.delivery == "drained"
+            assert completion.known_lost == completion.unconfirmed == 0
     (receipt,) = receipts
-    (response,) = results
-    (point,) = response.points
+    original, later = results
+    (point,) = original.points
+    (updated,) = later.points
+    assert point.id == updated.id and point.version != updated.version
+    assert updated.payload is not None and point.payload is not None
+    for key in ("data", "created_at", "updated_at"):
+        assert point.payload.get(key) == updated.payload.get(key)
     assert receipt.status is UpdateStatus.COMPLETED
     assert (
         receipt.operation_id is not None
         and receipt.operation_id == point.version
     )
-    assert added["id"] == str(point.id) == hit["id"]
-    assert point.payload is not None and point.payload["data"] == _RECALL_BODY
-    assert hit["memory"] == _RECALL_BODY
+    assert added["id"] == str(point.id)
+    assert point.payload["data"] == _RECALL_BODY
 
 
 def main(collection: str, canary: Path) -> None:

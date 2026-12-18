@@ -23,7 +23,7 @@ def freeze(binary: Path, capture: Path, output: Path) -> None:
     """Approve the registered check before exposing the Target to the workload."""
     config = record(json.loads(capture.read_text(encoding="utf-8")))
     source = text(record(config["backend"])["id"])
-    rule = check_command(
+    approval = check_command(
         binary,
         "approve",
         "-",
@@ -34,18 +34,19 @@ def freeze(binary: Path, capture: Path, output: Path) -> None:
             "question": {"kind": "preset"},
             "source_id": source,
             "mode": "selected",
+            "investigation": {"trigger": "manual", "initial_evidence": []},
             "private": True,
             "replaces": None,
         },
     )
-    save_private(output, {"source": source, "rule": rule})
+    save_private(output, {"source": source, "check": approval})
 
 
-def register(binary: Path, approval: Path, journal: Path, output: Path) -> None:
+def register(binary: Path, approved: Path, journal: Path, output: Path) -> None:
     """Keep every observed write in Journal order, including unresolved ones."""
-    admitted = record(json.loads(approval.read_text(encoding="utf-8")))
+    admitted = record(json.loads(approved.read_text(encoding="utf-8")))
     replay = record(json.loads(journal.read_text(encoding="utf-8")))
-    rule = record(admitted["rule"])
+    approval = record(admitted["check"])
     source = text(admitted["source"])
     with private_output(output) as sink:
         for raw in reversed(items(replay["events"])):
@@ -64,7 +65,7 @@ def register(binary: Path, approval: Path, journal: Path, output: Path) -> None:
                 "run",
                 "-",
                 data={
-                    "rule": rule,
+                    "check": approval,
                     "subject": subject,
                     "expected_input": None,
                     "request_id": str(uuid4()),
@@ -74,7 +75,7 @@ def register(binary: Path, approval: Path, journal: Path, output: Path) -> None:
                 detail = check_command(
                     binary, "pending", "--job-id", text(receipt["job_id"])
                 )
-                if detail["subject"] != subject or detail["rule"] != rule:
+                if detail["subject"] != subject or detail["check"] != approval:
                     raise ValueError(
                         "A pending predicate refers to a different write"
                     )
@@ -166,7 +167,7 @@ def _verify_pending(binary: Path, turn: Turn) -> None:
         pending = check_command(binary, "pending", "--job-id", check.job_id)
         if pending != {
             "job_id": check.job_id,
-            "rule": check.rule,
+            "check": check.approval,
             "subject": check.subject,
             "through": check.through,
             "data": None,

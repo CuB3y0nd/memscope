@@ -374,7 +374,9 @@ class MemScope:
             )
             return
         self._backend_capture = MemoryCapture(
-            binding.source.id, self._collector(binding.source)
+            binding.source.id,
+            self._collector(binding.source),
+            binding.revision_scope,
         )
 
     def _memory_capture(self) -> MemoryCapture | None:

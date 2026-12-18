@@ -45,7 +45,7 @@ def test_verifier_resolves_the_exact_recall_slot_without_a_write(
         ),
         encoding="utf-8",
     )
-    hit = {"native_id": "point", "text": text, "mutation_event_id": None}
+    hit = {"native_id": "point", "text": text, "native_revision": None}
     responses = {
         "/v1/events/backend/recall": {
             "source_id": "backend",

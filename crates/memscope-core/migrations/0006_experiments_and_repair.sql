@@ -1,0 +1,112 @@
+-- One immutable approval lives in the control Journal. The treatment Journal
+-- retains its own evidence and independently authorized checks.
+CREATE TABLE experiments (
+    experiment_id uuid PRIMARY KEY,
+    approval jsonb NOT NULL,
+    approved_by text NOT NULL,
+    approved_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- A verified arm is accepted atomically and cannot replace an earlier binding.
+CREATE TABLE experiment_arms (
+    experiment_id uuid NOT NULL REFERENCES experiments (experiment_id),
+    arm text NOT NULL CHECK (arm IN ('control', 'treatment')),
+    verification jsonb NOT NULL,
+    recorded_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (experiment_id, arm)
+);
+
+-- Retain a scoped, sanitized result in the Finding's own Journal. Never
+-- resolve an isolated arm's evidence under this Journal's read authority.
+CREATE TABLE finding_experiments (
+    revision bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    experiment_id uuid NOT NULL UNIQUE,
+    finding_revision bigint NOT NULL REFERENCES finding_revisions (revision) ON DELETE CASCADE,
+    report jsonb NOT NULL,
+    approved_by text NOT NULL,
+    withdrawn_at timestamptz
+);
+CREATE INDEX finding_experiments_by_finding
+    ON finding_experiments (finding_revision, revision DESC) WHERE withdrawn_at IS NULL;
+
+CREATE TRIGGER notify_finding_experiment
+AFTER INSERT OR UPDATE OR DELETE ON finding_experiments FOR EACH ROW
+EXECUTE FUNCTION notify_finding_change();
+
+-- Keep application prerequisites with the exact publication that proved them.
+CREATE TABLE repair_candidates (
+    comparison_revision bigint PRIMARY KEY REFERENCES finding_experiments (revision) ON DELETE CASCADE,
+    baseline_sha256 text NOT NULL,
+    comparison_sha256 text NOT NULL,
+    native_scope text NOT NULL,
+    native_id text NOT NULL,
+    image_sha256 text NOT NULL,
+    recheck_contract jsonb NOT NULL
+);
+
+-- A local owner identifies a dedicated, stopped instance restored from a
+-- qualified baseline. Registration is immutable and does not dispatch work.
+CREATE TABLE demo_repair_targets (
+    target_id uuid PRIMARY KEY,
+    label text NOT NULL,
+    baseline_sha256 text NOT NULL,
+    native_scope text NOT NULL,
+    registered_by text NOT NULL DEFAULT current_user
+);
+
+CREATE TABLE demo_repair_approvals (
+    comparison_revision bigint PRIMARY KEY REFERENCES repair_candidates (comparison_revision) ON DELETE CASCADE,
+    target_id uuid NOT NULL REFERENCES demo_repair_targets,
+    expires_at_seconds bigint NOT NULL,
+    approved_by text NOT NULL DEFAULT current_user
+);
+
+CREATE TRIGGER notify_demo_repair_approval
+AFTER INSERT OR DELETE ON demo_repair_approvals FOR EACH ROW
+EXECUTE FUNCTION notify_finding_change();
+
+-- The unique target and approval make dispatch single-use even under concurrent
+-- executors. An absent receipt never restores permission to write.
+CREATE TABLE demo_applications (
+    application_id uuid PRIMARY KEY,
+    comparison_revision bigint NOT NULL UNIQUE REFERENCES demo_repair_approvals,
+    target_id uuid NOT NULL UNIQUE REFERENCES demo_repair_targets,
+    issued_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    issued_to text NOT NULL DEFAULT current_user,
+    receipt jsonb,
+    demo_journal uuid NOT NULL UNIQUE,
+    reservation jsonb,
+    verification jsonb,
+    result jsonb,
+    CHECK (reservation IS NULL OR receipt ->> 'commit' IS NOT DISTINCT FROM 'committed'),
+    CHECK ((verification IS NULL) = (result IS NULL)),
+    CHECK (verification IS NULL OR reservation IS NOT NULL)
+);
+
+CREATE TRIGGER notify_demo_application
+AFTER INSERT OR UPDATE ON demo_applications FOR EACH ROW
+EXECUTE FUNCTION notify_finding_change();
+
+-- Project the same bounded status after a local approval and on Workbench reads.
+CREATE FUNCTION demo_repair_approval(comparison bigint, current_finding boolean)
+RETURNS jsonb LANGUAGE sql STABLE AS $$
+    SELECT jsonb_build_object(
+        'demo', t.label,
+        'expires_at', a.expires_at_seconds::text,
+        'state', CASE
+          WHEN app.result IS NOT NULL THEN
+            CASE WHEN app.result @> '{"state":"satisfied","behavior":"satisfied","regression":"satisfied","capture_complete":true}' THEN 'verified'
+                 ELSE 'failed' END
+          WHEN app.reservation IS NOT NULL THEN 'rechecking'
+          WHEN app.receipt IS NOT NULL THEN app.receipt ->> 'commit'
+          WHEN app.application_id IS NOT NULL THEN 'applying'
+          WHEN NOT current_finding THEN 'stale'
+          WHEN a.expires_at_seconds <= extract(epoch FROM statement_timestamp()) THEN 'expired'
+          ELSE 'approved'
+        END,
+        'recheck', app.result
+    )
+    FROM demo_repair_approvals a JOIN demo_repair_targets t USING (target_id)
+    LEFT JOIN demo_applications app ON app.comparison_revision = a.comparison_revision
+    WHERE a.comparison_revision = comparison
+$$;

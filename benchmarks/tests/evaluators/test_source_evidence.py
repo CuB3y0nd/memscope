@@ -164,8 +164,8 @@ def test_evaluated_check_keeps_the_write_when_the_source_is_unavailable() -> (
     row["check"] = {
         "check_id": "confirmed-result",
         "subject": row["subject"],
-        "rule": {"id": "rule", "revision": "1"},
-        "rule_name": "source_integrity",
+        "check": {"id": "check", "revision": "1"},
+        "check_name": "source_integrity",
         "through": "2",
         "input": None,
         "checked_at": "2026-01-01T00:00:00Z",

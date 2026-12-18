@@ -7,6 +7,16 @@ import {
 import type { CapturedText } from "../../journal/evidence/schema";
 import { Loading, ReadError, Unknown } from "../../ui/status";
 
+/** Keep a routing alias distinct from the identity of the serving model. */
+export function RequestedModel({ name }: { name: string | null | undefined }) {
+  if (!name) return null;
+  return (
+    <p className="text-muted wrap-anywhere">
+      Requested model <code>{name}</code>
+    </p>
+  );
+}
+
 /** Recorded evidence formatted as literal text, never evaluated as markup. */
 export function RecordedText({ text }: { text: string | undefined | null }) {
   if (text === null) return <Unknown>Content is unavailable.</Unknown>;
@@ -40,7 +50,7 @@ const contentLabels: Record<ContentSummary["field"], string> = {
   tool_output: "Full recorded tool output",
   model_request: "Full recorded model request",
   model_response: "Full recorded model response",
-  extraction_new_messages: "Full recorded new messages",
+  extraction_new_messages: "Captured conversation parts",
   extraction_recent_messages: "Full recorded recent messages",
   extraction_existing_memories: "Full recorded existing memories",
   extraction_response: "Full recorded extraction response",

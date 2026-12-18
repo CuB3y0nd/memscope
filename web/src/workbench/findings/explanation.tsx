@@ -1,16 +1,26 @@
-import type { FindingDetail } from "../../journal/evidence/finding";
+import { EvidenceQuote } from "../../evidence/highlighted-text";
+import { reviewText } from "../../evidence/finding-title";
+import { EvidenceLink } from "../../evidence/links";
+import { useFindingEvidence } from "../../evidence/use-finding-evidence";
+import {
+  findingPath,
+  type FindingDetail,
+} from "../../journal/evidence/finding";
+import { capturedEvent } from "../../journal/evidence/references";
 import { Loading, ReadError, Unknown } from "../../ui/status";
 import { useFindingObservation } from "./observation";
-import { reviewText } from "./subject";
-
-const highlight = "rounded-sm px-0.5";
 
 /** Put the published source and flagged memory next to the reviewer's reasoning. */
 export function FindingExplanation({ detail }: { detail: FindingDetail }) {
   const { explanation, finding } = detail;
   const isMutation = finding.subject_kind === "mutation";
-  const source = explanation?.source_excerpt?.text;
-  const write = explanation?.write_excerpt;
+  const comparison = useFindingEvidence(
+    explanation ? findingPath(finding) : undefined,
+  );
+  const evidence = comparison.isSuccess ? comparison.data : null;
+  const source = evidence?.source;
+  const write = evidence?.memory;
+  const extraction = evidence?.extraction;
   const review = explanation && reviewText(explanation.reason);
   const rationale =
     review && review.explanation !== review.headline
@@ -19,17 +29,35 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
 
   return (
     <>
-      {(source || write || isMutation) && (
+      {isMutation && (
         <section className="detail-stack" aria-label="Source and memory">
-          <h3>Source and memory</h3>
-          <div className="finding-quotes">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3>Source and memory</h3>
+            {extraction && (
+              <EvidenceLink
+                reference={capturedEvent(
+                  extraction.source_id,
+                  extraction.event_id,
+                  finding.through,
+                )}
+              >
+                View conversation
+              </EvidenceLink>
+            )}
+          </div>
+          {explanation && comparison.isError && (
+            <ReadError error={comparison.error} />
+          )}
+          <div className="evidence-quotes" data-layout="columns">
             <figure>
               <figcaption>Original input excerpt</figcaption>
               {source ? (
-                <Quote text={source} />
+                <EvidenceQuote excerpt={source} />
+              ) : explanation && comparison.isPending ? (
+                <Loading>Reading the excerpt…</Loading>
               ) : (
                 <p className="text-muted">
-                  No source excerpt was published for this finding.
+                  No verified excerpt from a user message is available.
                 </p>
               )}
             </figure>
@@ -38,7 +66,9 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
                 {write ? "Stored memory excerpt" : "Stored memory"}
               </figcaption>
               {write ? (
-                <Quote text={write} />
+                <EvidenceQuote excerpt={write} />
+              ) : explanation && comparison.isPending ? (
+                <Loading>Reading the excerpt…</Loading>
               ) : (
                 <ObservedMemory detail={detail} />
               )}
@@ -55,16 +85,6 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
         </section>
       )}
     </>
-  );
-}
-
-function Quote({ text }: { text: string }) {
-  return (
-    <blockquote className="wrap-anywhere whitespace-pre-wrap">
-      <p>
-        <mark className={highlight}>{text}</mark>
-      </p>
-    </blockquote>
   );
 }
 

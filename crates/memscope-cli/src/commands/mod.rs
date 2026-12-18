@@ -5,7 +5,6 @@ mod experiment;
 mod input;
 mod repair;
 mod snapshot;
-mod spec;
 mod write_registration;
 
 use std::error::Error;
@@ -25,6 +24,12 @@ struct Cli {
 /// Operations exposed by the local executable.
 #[derive(Subcommand)]
 enum Command {
+    /// Open a local, read-only MCP stream for a prepared investigation.
+    #[command(arg_required_else_help = true)]
+    Analyst {
+        #[command(subcommand)]
+        action: AnalystAction,
+    },
     /// Approve and evaluate checks on recorded evidence.
     #[command(arg_required_else_help = true)]
     Check {
@@ -58,17 +63,16 @@ enum Command {
         #[command(subcommand)]
         action: repair::Action,
     },
+    /// Account for one measured review, investigation or experiment attempt.
+    RecordUsage {
+        /// Owner-supplied cumulative or final receipt JSON. Use a dash for stdin.
+        file: PathBuf,
+    },
     /// Work with verified native snapshots.
     #[command(arg_required_else_help = true)]
     Snapshot {
         #[command(subcommand)]
         action: SnapshotAction,
-    },
-    /// Check MemSpec source and manage local Selected rules.
-    #[command(arg_required_else_help = true)]
-    Spec {
-        #[command(subcommand)]
-        action: SpecAction,
     },
     /// Create a Journal registration for a verified isolated single writer.
     #[command(arg_required_else_help = true)]
@@ -79,32 +83,18 @@ enum Command {
 }
 
 #[derive(Subcommand)]
-enum SpecAction {
-    #[command(flatten)]
-    Rule(spec::RuleAction),
-    /// Check one .mspec file offline without saving or activating any rules.
-    Check {
-        /// Standalone MemSpec source.
-        #[arg(value_name = "FILE")]
-        file: PathBuf,
-    },
-    /// Evaluate a standalone rule against one local frozen evidence fixture.
-    Test {
-        /// Standalone MemSpec source.
-        #[arg(value_name = "FILE")]
-        file: PathBuf,
-        /// Local JSON fixture or a dash to read it from stdin.
-        #[arg(long, value_name = "PATH")]
-        fixtures: PathBuf,
-    },
-    /// Format canonical MemSpec source in place.
-    Fmt {
-        /// Report formatting differences without writing files.
+enum AnalystAction {
+    /// Serve the selected Finding's evidence over MCP stdio.
+    Evidence {
+        /// Prepared Finding identity.
         #[arg(long)]
-        check: bool,
-        /// Source files or directories that contain regular .mspec files.
-        #[arg(required = true, value_name = "PATH")]
-        paths: Vec<PathBuf>,
+        finding: String,
+        /// Exact Finding revision.
+        #[arg(long)]
+        revision: String,
+        /// Journal deployment's capture registration.
+        #[arg(long, default_value = "memscope-capture.json", value_name = "FILE")]
+        capture_config: PathBuf,
     },
 }
 
@@ -147,6 +137,30 @@ enum SnapshotAction {
 /// reports invalid arguments before dispatch and exits with a usage error.
 pub(super) fn run() -> Result<(), Box<dyn Error>> {
     match Cli::parse().command {
+        Command::Analyst {
+            action:
+                AnalystAction::Evidence {
+                    finding,
+                    revision,
+                    capture_config,
+                },
+        } => tokio::runtime::Runtime::new()?.block_on(memscope_server::serve_analyst_evidence(
+            memscope_protocol::FindingRef {
+                id: finding,
+                revision,
+            },
+            &capture_config,
+        )),
+        Command::RecordUsage { file } => {
+            let id = tokio::runtime::Runtime::new()?.block_on(
+                memscope_core::operations::record_usage(
+                    &std::env::var("DATABASE_URL")?,
+                    input::read_json(&file)?,
+                ),
+            )?;
+            println!("{}", serde_json::to_string(&id)?);
+            Ok(())
+        }
         Command::Check { action } => action.run(),
         Command::Experiment { action } => action.run(),
         Command::Repair { action } => action.run(),
@@ -168,18 +182,6 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                     artifact_dir,
                 },
         } => snapshot::import(&manifest, &artifact_dir),
-        Command::Spec {
-            action: SpecAction::Rule(action),
-        } => action.run(),
-        Command::Spec {
-            action: SpecAction::Check { file },
-        } => spec::check(&file),
-        Command::Spec {
-            action: SpecAction::Test { file, fixtures },
-        } => spec::fixtures::run(&file, &fixtures),
-        Command::Spec {
-            action: SpecAction::Fmt { check, paths },
-        } => spec::format(&paths, check),
         Command::NativeWriteScope {
             action:
                 NativeWriteScopeAction::Prepare {

@@ -4,8 +4,9 @@ import { readJournal } from "../../journal/client";
 import { findingExperiments } from "../../journal/evidence/experiment";
 import type { FindingDetail } from "../../journal/evidence/finding";
 import { Loading, ReadError, Unknown } from "../../ui/status";
-import { Comparison } from "./comparison";
-import { groupRecoveries, Recovery } from "./recovery";
+import { approvalState } from "./application";
+import { Comparison, outcomes } from "./comparison";
+import { Recovery } from "./recovery";
 
 /** Open authorized sealed comparisons for the currently selected Finding. */
 export function Verification({
@@ -25,15 +26,15 @@ export function Verification({
       ),
     refetchInterval: (query) =>
       query.state.data?.experiments.some(
-        ({ demo_approval }) => demo_approval?.state === "approved",
+        ({ demo_approval }) =>
+          demo_approval &&
+          ["approved", "applying", "committed", "rechecking"].includes(
+            demo_approval.state,
+          ),
       )
         ? 30_000
         : false,
   });
-  const { recoveries, summaries } = groupRecoveries(
-    result.data?.experiments ?? [],
-  );
-
   return (
     <section
       className="surface investigation-panel"
@@ -54,29 +55,37 @@ export function Verification({
       {result.isSuccess && result.data.experiments.length === 0 && (
         <Unknown>No comparison has been published for this finding.</Unknown>
       )}
-      {recoveries.map((reports) => (
-        <Recovery key={reports[0].reference.id} reports={reports} />
-      ))}
-      {summaries.length > 0 && recoveries.length > 0 ? (
-        <details className="comparison-details">
-          <summary>Other comparison results</summary>
-          {summaries.map((report) => (
+      {result.isSuccess &&
+        result.data.experiments.map((report, index) => {
+          const { reference, demo_approval, recovery } = report;
+          const key = reference.id + "/" + reference.revision;
+          const comparison = recovery ? (
+            <Recovery key={key} report={report} evidence={recovery} />
+          ) : (
             <Comparison
-              key={report.reference.id}
+              key={key}
               report={report}
               writeRecovery={subject === "mutation"}
             />
-          ))}
-        </details>
-      ) : (
-        summaries.map((report) => (
-          <Comparison
-            key={report.reference.id}
-            report={report}
-            writeRecovery={subject === "mutation"}
-          />
-        ))
-      )}
+          );
+          if (index === 0) return comparison;
+          return (
+            <details className="comparison-details w-full" key={key}>
+              <summary>
+                Earlier comparison ·{" "}
+                {demo_approval
+                  ? approvalState[demo_approval.state]
+                  : outcomes[report.outcome]}
+                {recovery && (
+                  <span className="mt-1 block text-ink wrap-anywhere">
+                    {recovery.affected.task}
+                  </span>
+                )}
+              </summary>
+              <div className="mt-4">{comparison}</div>
+            </details>
+          );
+        })}
       {result.isSuccess && result.data.truncated && (
         <p className="text-muted">
           Showing the eight most recent approved comparisons.

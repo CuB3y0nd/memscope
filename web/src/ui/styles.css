@@ -102,7 +102,7 @@
   }
 
   .updates-status {
-    @apply fixed right-4 bottom-4 z-10 max-w-[min(23rem,calc(100vw-2rem))] rounded border border-rule bg-surface px-3 py-2 text-sm text-muted;
+    @apply col-span-2 rounded border border-rule bg-canvas px-3 py-2 text-sm text-muted;
   }
 
   .workbench {
@@ -111,6 +111,10 @@
 
   .workbench.with-inspector {
     @apply grid-cols-[minmax(0,1fr)_minmax(300px,348px)];
+  }
+
+  .workbench.with-inspector:has(.conversation-input) {
+    @apply grid-cols-[minmax(0,1fr)_minmax(300px,460px)];
   }
 
   .workbench-content {
@@ -168,19 +172,27 @@
     @apply w-full;
   }
 
-  .finding-quotes {
-    @apply grid overflow-hidden rounded-md border border-rule md:grid-cols-2;
+  .evidence-quotes {
+    @apply grid overflow-hidden rounded-md border border-rule;
   }
 
-  .finding-quotes figure {
-    @apply grid min-w-0 content-start gap-2 px-4 py-3;
+  .evidence-quotes > figure {
+    @apply m-0 grid min-w-0 content-start gap-2 px-4 py-3;
   }
 
-  .finding-quotes figure + figure {
-    @apply border-t border-rule bg-canvas/60 md:border-s md:border-t-0;
+  .evidence-quotes > figure + figure {
+    @apply border-t border-rule bg-canvas/60;
   }
 
-  .finding-quotes figcaption {
+  .evidence-quotes[data-layout="columns"] {
+    @apply md:grid-cols-2;
+  }
+
+  .evidence-quotes[data-layout="columns"] > figure + figure {
+    @apply md:border-s md:border-t-0;
+  }
+
+  .evidence-quotes figcaption {
     @apply text-sm font-semibold text-muted;
   }
 
@@ -415,7 +427,7 @@
 
   .field input,
   .field select,
-  .rule-edit-layout .field textarea {
+  .field textarea {
     @apply w-full min-w-0 rounded-md border border-rule bg-surface px-2.5 py-2 text-sm font-normal text-ink;
   }
 
@@ -481,6 +493,38 @@
     @apply mt-2;
   }
 
+  .conversation-heading {
+    @apply sticky top-0 z-10 flex flex-wrap items-center justify-between gap-x-2 bg-surface;
+  }
+
+  .conversation-heading h4 {
+    @apply my-0;
+  }
+
+  .conversation-turns {
+    @apply mt-2 divide-y divide-rule rounded-md border border-rule px-3;
+  }
+
+  .conversation-turns li {
+    @apply py-3 leading-relaxed wrap-anywhere whitespace-pre-wrap;
+  }
+
+  .conversation-turns li > span {
+    @apply block text-xs leading-5 font-semibold;
+  }
+
+  .conversation-turns li[data-highlighted] {
+    @apply border-s-2 border-s-accent px-2.5;
+  }
+
+  .conversation-message-toggle {
+    @apply mt-1 text-xs;
+  }
+
+  .conversation-more {
+    @apply mt-2;
+  }
+
   .reference-list {
     @apply my-2 space-y-2;
   }
@@ -519,7 +563,7 @@
   }
 
   .setup,
-  .rules-page {
+  .checks-page {
     @apply mx-auto max-w-[1220px] px-7 pt-6 max-sm:px-4;
   }
 
@@ -611,87 +655,25 @@
     @apply text-[#245a91];
   }
 
-  .rules-layout {
+  .checks-layout {
     @apply mt-5 grid grid-cols-[minmax(12rem,1fr)_minmax(0,3fr)] items-start gap-4;
   }
 
-  .rule-selector {
+  .check-selector {
     @apply block border-s-2 border-transparent px-4 py-2.5 font-medium wrap-anywhere hover:bg-canvas;
   }
 
-  .rule-selector[data-selected="true"] {
+  .check-selector[data-selected="true"] {
     @apply border-accent bg-accent-bg text-accent;
   }
 
-  .rules-layout .section-body > section > h3 {
+  .checks-layout .section-body > section > h3 {
     @apply mb-3;
   }
 
-  .rule-binding {
-    @apply my-3 flex flex-col gap-2 text-sm;
-  }
-
-  .rule-binding > div {
-    @apply grid grid-cols-[7.5rem_minmax(0,1fr)] items-baseline gap-3;
-  }
-
-  .rule-binding dt {
-    @apply text-muted;
-  }
-
-  .rule-binding dd {
-    @apply wrap-anywhere;
-  }
-
-  .rules-page .recorded-text {
-    @apply max-h-[min(32rem,55svh)] text-sm leading-6;
-  }
-
-  .rule-edit-layout {
-    @apply mt-5 grid grid-cols-[minmax(0,1.5fr)_minmax(20rem,1fr)] items-start gap-4 max-md:grid-cols-1;
-  }
-
-  .source-editor {
-    @apply w-full min-w-0 overflow-hidden rounded-md border border-rule bg-surface;
-  }
-
-  .evaluation-mode,
-  .binding-reference {
-    @apply flex flex-col gap-2;
-  }
-
-  .evaluation-mode legend,
-  .binding-reference legend {
-    @apply mb-2 text-sm font-medium;
-  }
-
-  .evaluation-mode label {
-    @apply flex cursor-pointer items-start gap-3 rounded-md border border-rule px-3 py-2 has-checked:border-accent has-checked:bg-accent-bg has-disabled:cursor-default has-disabled:opacity-65;
-  }
-
-  .evaluation-mode input,
-  .binding-reference input {
-    @apply mt-1 shrink-0 accent-accent;
-  }
-
-  .evaluation-mode small {
-    @apply block text-sm text-muted;
-  }
-
-  .binding-reference label {
-    @apply flex items-start gap-2;
-  }
-
-  .rule-review {
-    @apply col-span-full border-s-2 border-s-accent;
-  }
-
-  .rule-review-sources {
-    @apply grid grid-cols-2 gap-4 max-md:grid-cols-1;
-  }
-
   @media (max-width: 1200px) {
-    .workbench.with-inspector {
+    .workbench.with-inspector,
+    .workbench.with-inspector:has(.conversation-input) {
       @apply grid-cols-[minmax(0,1fr)];
     }
 
@@ -722,7 +704,7 @@
     }
 
     .setup-grid,
-    .rules-layout {
+    .checks-layout {
       @apply grid-cols-[minmax(0,1fr)];
     }
   }

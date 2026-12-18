@@ -208,10 +208,11 @@ impl Journal {
                                  AND captured.observation #>> '{payload,kind}' = 'mutation'
                                ORDER BY v.position DESC LIMIT $8
                              ) history), '[]') END AS deletion_history,
-                     COALESCE((SELECT jsonb_agg(hit.version_id ORDER BY hit.ordinality)
-                         FROM resolve_recall_slots(
-                             e.source_id, e.position, e.observation #> '{payload,hits}', 0, boundary.through
-                         ) hit), '[]') AS recall_versions
+                     COALESCE((SELECT jsonb_agg(
+                            CASE WHEN hit.write_position <= boundary.through THEN hit.version_id END
+                            ORDER BY hit.slot)
+                         FROM recall_slots hit WHERE hit.retrieval_position = e.position
+                           AND e.observation #>> '{payload,kind}' = 'retrieval'), '[]') AS recall_versions
                 FROM (SELECT COALESCE($4::bigint, position) AS through FROM journal_cursor) boundary
                 LEFT JOIN LATERAL (
                     SELECT * FROM journal_events

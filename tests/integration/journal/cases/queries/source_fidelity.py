@@ -1,0 +1,330 @@
+"""Verify one committed write against a complete stock extraction request."""
+
+import json
+from importlib import import_module
+from time import monotonic, sleep
+
+from fixtures.content import attachment
+from fixtures.selected_checks import approval_settings, check, check_json
+from transport.http import (
+    FIXTURE,
+    INGEST_TOKEN,
+    READ_TOKEN,
+    SOURCE_ID,
+    WireObject,
+    request,
+)
+
+from cases.queries.checks import identity, read_result, run_body
+from cases.queries.operations import verify_usage
+
+CLAIM = "The user booked a train ticket."
+DENIAL = "I have not booked anything."
+
+
+def record_extraction() -> tuple[
+    WireObject, WireObject, WireObject, WireObject
+]:
+    """Submit a deterministic provider request fixture, withholding the final packet."""
+    prompts = import_module("mem0.configs.prompts")
+    messages = [
+        {"role": "user", "content": "I am considering taking the train."},
+        {"role": "user", "content": DENIAL},
+    ]
+    prompt = prompts.generate_additive_extraction_prompt(
+        summary="The user is planning a trip.",
+        last_k_messages=[{"role": "user", "content": "I like trains."}],
+        recently_extracted_memories=[],
+        existing_memories=[],
+        new_messages=messages,
+        current_date="2026-05-10",
+    )
+    provider_request = {
+        "messages": [
+            {"role": "system", "content": prompts.ADDITIVE_EXTRACTION_PROMPT},
+            {"role": "user", "content": prompt},
+        ],
+        "response_format": {"type": "json_object"},
+    }
+    fixture = FIXTURE.with_name("extraction-observations.json")
+    operation, write, _ = json.loads(fixture.read_text(encoding="utf-8"))[
+        "events"
+    ]
+    operation["sequence"] = "1"
+    write["sequence"] = "2"
+    operation["payload"]["inputs"] = {
+        "new_messages": {"status": "available", "text": json.dumps(messages)},
+        "recent_messages": {
+            "status": "available",
+            "text": "user: I like trains.",
+        },
+        "existing_memories": {"status": "available", "text": "[]"},
+        "request": {"status": "not_captured"},
+    }
+    operation["payload"]["output"]["text"] = CLAIM
+    write["payload"].update(native_id="train-ticket", text=CLAIM)
+    unrelated = write | {
+        "producer_epoch": identity(),
+        "event_id": identity(),
+        "payload": write["payload"]
+        | {
+            "native_id": "other-operation",
+            "text": "Another passenger bought a ticket.",
+        },
+    }
+    manifest, chunks = attachment(
+        operation["event_id"], "model_request", json.dumps(provider_request)
+    )
+    request(
+        "events",
+        token=INGEST_TOKEN,
+        events=[operation, unrelated, write],
+        contents=[manifest],
+    )
+    request("events", token=INGEST_TOKEN, contents=chunks[:-1])
+    return (
+        {"source_id": SOURCE_ID, "event_id": operation["event_id"]},
+        {"source_id": SOURCE_ID, "event_id": write["event_id"]},
+        {"source_id": SOURCE_ID, "event_id": unrelated["event_id"]},
+        chunks[-1],
+    )
+
+
+def publish_violation(job: str, premises: list[str]) -> WireObject:
+    """Reject a misplaced excerpt and bind the approved one to its original slot."""
+    pending = check("pending", "--job-id", job)
+    assert pending["requests"] == [
+        {"kind": "entails", "premises": premises, "claim": CLAIM}
+    ]
+    publication = {
+        "reason": "The memory turns a possible trip into a confirmed booking.",
+        "write_excerpt": "booked a train ticket",
+        "source_excerpt": {"slot": 4, "text": DENIAL},
+    }
+    verification = {
+        "request_sha256": pending["request_sha256"],
+        "decisions": [
+            {
+                "holds": False,
+                "witnesses": [],
+                "basis": "The user explicitly denied having made a booking.",
+            }
+        ],
+        "publication": publication,
+    }
+    check(
+        "verify",
+        "-",
+        "--job-id",
+        job,
+        success=False,
+        data=verification
+        | {
+            "publication": publication
+            | {"source_excerpt": {"slot": 3, "text": DENIAL}}
+        },
+    )
+    result = check_json("verify", verification, "--job-id", job)
+    assert (
+        result["method"] == "independent_review"
+        and result["outcome"] == "violated"
+    )
+    finding = request("findings", token=READ_TOKEN)["findings"][0]
+    assert finding["check_id"] == result["check_id"]
+    detail = request(
+        f"findings/{finding['id']}/{finding['revision']}", token=READ_TOKEN
+    )
+    assert detail["explanation"] == publication
+    return result
+
+
+def replace_question(
+    settings: WireObject,
+    approval: WireObject,
+    subject: WireObject,
+    premises: list[str],
+) -> None:
+    """Retain the original question and send the new criterion over identical inputs."""
+    path = f"checks/approvals/{approval['id']}/{approval['revision']}"
+    first = request(path, token=READ_TOKEN)
+    templates = request("checks/templates", token=READ_TOKEN)
+    default = next(
+        item for item in templates if item["preset"] == "source_fidelity"
+    )
+    assert (
+        first["investigation"]["question"]
+        == default["investigation"]["question"]
+    )
+    criterion = (
+        "Does the memory distinguish a proposed trip from a booked trip?"
+    )
+    goal = "Which record would confirm that a ticket was bought?"
+    investigation = {"trigger": "manual", "initial_evidence": ["stored_memory"]}
+    replacement = settings | {
+        "request_id": identity(),
+        "replaces": approval,
+        "mode": "selected",
+        "question": {"kind": "custom", "text": criterion},
+        "investigation": investigation | {"question": goal},
+    }
+    for invalid in (" ", "á" * 513):
+        request(
+            "checks/approvals",
+            400,
+            token=READ_TOKEN,
+            body=replacement
+            | {
+                "investigation": investigation | {"question": invalid},
+            },
+        )
+    revised = request(
+        "checks/approvals", 201, token=READ_TOKEN, body=replacement
+    )
+    detail = request(
+        f"checks/approvals/{revised['id']}/{revised['revision']}",
+        token=READ_TOKEN,
+    )
+    assert (
+        detail["statement"] == criterion
+        and detail["investigation"]["question"] == goal
+    )
+    assert request(path, token=READ_TOKEN) == first
+    run = request(
+        "checks", 202, token=READ_TOKEN, body=run_body(revised, subject)
+    )
+    job = run["job_id"]
+    pending = check("pending", "--job-id", job)
+    assert pending["requests"] == [
+        {
+            "kind": "satisfies",
+            "actual": CLAIM,
+            "evidence": premises,
+            "criterion_name": "source_fidelity",
+            "criterion": criterion,
+        }
+    ]
+    checked = check_json(
+        "verify",
+        {
+            "request_sha256": pending["request_sha256"],
+            "decisions": [
+                {
+                    "holds": False,
+                    "witnesses": [],
+                    "basis": "A possibility was stored as a booking.",
+                }
+            ],
+        },
+        "--job-id",
+        job,
+    )
+    assert checked["check"] == revised and checked["outcome"] == "violated"
+    request("checks/approvals/revoke", token=READ_TOKEN, body=revised)
+
+
+def await_registration(
+    approval: WireObject, subject: WireObject, expected: str
+) -> WireObject:
+    """Read only. A manual submission would mask failures in the automatic worker."""
+    deadline = monotonic() + 8
+    while True:
+        state = request(
+            "checks/prepare",
+            token=READ_TOKEN,
+            body={"check": approval, "subject": subject},
+        )
+        registration = state["registration"]
+        if (
+            isinstance(registration, dict)
+            and registration["status"] == expected
+        ):
+            return registration
+        if monotonic() >= deadline:
+            raise AssertionError((expected, registration, state["gaps"]))
+        sleep(0.1)
+
+
+def main() -> None:
+    """Require full direct inputs before preview, review, or publication."""
+    settings = approval_settings(
+        "source_fidelity", SOURCE_ID, name="Travel detail", mode="continuous"
+    )
+    approval = request("checks/approvals", 201, token=READ_TOKEN, body=settings)
+    previous = request(
+        "checks/approvals",
+        201,
+        token=READ_TOKEN,
+        body=settings
+        | {"request_id": identity(), "name": "Earlier travel check"},
+    )
+    extraction, subject, unrelated, last = record_extraction()
+    preview_request = {"approval": settings, "subject": subject}
+    gap = request("checks/preview", token=READ_TOKEN, body=preview_request)
+    assert gap["gaps"] and not gap["requests"] and not gap["evidence"]
+    initial = await_registration(approval, subject, "evaluated")
+    wrong_producer = await_registration(approval, unrelated, "evaluated")
+    historical = await_registration(previous, subject, "evaluated")
+    replacement = request(
+        "checks/approvals",
+        201,
+        token=READ_TOKEN,
+        body=settings
+        | {"request_id": identity(), "mode": "selected", "replaces": previous},
+    )
+    request("checks/approvals/revoke", token=READ_TOKEN, body=replacement)
+    unresolved = read_result(initial)
+    assert (
+        unresolved["outcome"] == "inconclusive"
+        and unresolved["method"] == "local"
+    )
+    request("events", token=INGEST_TOKEN, contents=[last])
+    preview = request("checks/preview", token=READ_TOKEN, body=preview_request)
+    assert not preview["gaps"] and preview["requests"] == 1, preview
+    memory, *inputs = preview["evidence"]
+    assert memory["event"] == subject and memory["text"] == CLAIM
+    assert memory["role"] == "Stored memory" and memory["slot"] == 0
+    assert [item["role"] for item in inputs] == [
+        "Summary",
+        "Last k Messages",
+        "Recently Extracted Memories",
+        "Existing Memories",
+        "New Messages",
+        "Observation Date",
+    ]
+    for slot, item in enumerate(inputs):
+        assert item["event"] == extraction and item["slot"] == slot
+        assert not item["truncated"] and item["bytes"] == len(
+            item["text"].encode()
+        )
+    assert inputs[2]["text"] == inputs[3]["text"] == "[]"
+    assert DENIAL in inputs[4]["text"] and inputs[5]["text"] == "2026-05-10"
+    premises = [f"{item['role']}:\n{item['text']}" for item in inputs]
+    assert preview["review_bytes"] == sum(
+        len(text.encode()) for text in [CLAIM, *premises]
+    )
+    registration = await_registration(approval, subject, "pending")
+    assert (
+        registration["id"] == initial["id"]
+        and registration["status"] == "pending"
+    )
+    result = publish_violation(registration["job_id"], premises)
+    verify_usage(result["check_id"])
+    assert result["check"] == approval and read_result(initial) == unresolved
+    assert await_registration(previous, subject, "evaluated") == historical
+    assert (
+        await_registration(approval, unrelated, "evaluated") == wrong_producer
+    )
+    assert read_result(wrong_producer)["outcome"] == "inconclusive"
+    assert request(
+        "checks/preview",
+        token=READ_TOKEN,
+        body=preview_request | {"subject": unrelated},
+    )["gaps"]
+    replace_question(settings, approval, subject, premises)
+    print(
+        "Source fidelity verified ordered inputs, late completion, published excerpts and custom questions."
+    )
+
+
+if __name__ == "__main__":
+    main()

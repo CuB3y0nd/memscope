@@ -10,7 +10,10 @@ use memscope_core::{ContentChunk, Error, EventPage, Journal, JournalEvent};
 use memscope_core::{MemoryUsePage, ObservedHead, ObservedVersion, RunEvidence};
 use memscope_protocol::{CaptureCoverage, CaptureCoverageQuery, CheckResult};
 use memscope_protocol::{ContentField, JournalPosition, MemorySearch, MemorySearchResults};
-use memscope_protocol::{FindingDetail, FindingExperiments, FindingInbox, FindingMemoryUse};
+use memscope_protocol::{
+    EventRef, FindingInbox, FindingMemoryUse, FindingRef, InvestigationPreview,
+};
+use memscope_protocol::{FindingDetail, FindingEvidence, FindingExperiments};
 use serde::Deserialize;
 
 use super::session::{self, BrowserAccess};
@@ -20,9 +23,16 @@ use super::{ApiError, bearer};
 pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
     Router::new()
         .route("/settings", get(settings))
+        .route("/operations", get(operations))
+        .route("/checks/pending", get(pending_checks))
         .route("/checks/{check_id}", get(check_result))
         .route("/findings", get(findings))
         .route("/findings/{id}/{revision}", get(finding))
+        .route("/findings/{id}/{revision}/evidence", get(finding_evidence))
+        .route(
+            "/findings/{id}/{revision}/investigation",
+            get(investigation),
+        )
         .route(
             "/findings/{id}/{revision}/memory-use",
             get(finding_memory_use),
@@ -53,6 +63,22 @@ pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
         .with_state(journal)
 }
 
+/// Open active work without preliminary privilege to read any attached body.
+async fn pending_checks(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+) -> Result<Json<memscope_protocol::operations::ReviewQueue>, ApiError> {
+    Ok(Json(journal.pending_checks(bearer(&headers)).await?))
+}
+
+/// Return only authorized, aggregate work and usage without raw evidence.
+async fn operations(
+    State(journal): State<Journal>,
+    headers: HeaderMap,
+) -> Result<Json<memscope_protocol::operations::Operations>, ApiError> {
+    Ok(Json(journal.operations(bearer(&headers)).await?))
+}
+
 /// Report which workflows this server actually exposes to the Workbench.
 ///
 /// Read availability is a deployment capability. It does not claim capture
@@ -66,8 +92,8 @@ async fn settings(
         "capture_sources": sources,
         "observations": "available",
         "findings": "available",
-        "rules": "unavailable",
-        "experiments": "unavailable",
+        "checks": "available",
+        "experiments": "available",
         "analyst": "unavailable",
         "apply": "unavailable",
     })))
@@ -77,8 +103,33 @@ async fn settings(
 async fn findings(
     State(journal): State<Journal>,
     headers: HeaderMap,
+    Query(subject): Query<FindingFilter>,
 ) -> Result<Json<FindingInbox>, ApiError> {
-    Ok(Json(journal.findings(bearer(&headers)).await?))
+    let token = bearer(&headers);
+    let findings = match (subject.source_id, subject.event_id) {
+        (Some(source_id), Some(event_id)) => {
+            journal
+                .findings_for_subject(
+                    token,
+                    &EventRef {
+                        source_id,
+                        event_id,
+                    },
+                )
+                .await?
+        }
+        (None, None) => journal.findings(token).await?,
+        _ => return Err(Error::InvalidEvidenceRequest.into()),
+    };
+    Ok(Json(findings))
+}
+
+/// Both identifiers are required to select an observation for exact Finding links.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FindingFilter {
+    source_id: Option<String>,
+    event_id: Option<String>,
 }
 
 /// Resolve a specific Finding revision without replacing it with a newer check.
@@ -89,6 +140,32 @@ async fn finding(
 ) -> Result<Json<FindingDetail>, ApiError> {
     Ok(Json(
         journal.finding(bearer(&headers), &id, &revision).await?,
+    ))
+}
+
+/// Read the approved review's exact highlights with their original context.
+async fn finding_evidence(
+    State(journal): State<Journal>,
+    Path((id, revision)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<Option<FindingEvidence>>, ApiError> {
+    Ok(Json(
+        journal
+            .finding_evidence(bearer(&headers), &id, &revision)
+            .await?,
+    ))
+}
+
+/// Preview the approved initial evidence without starting any investigation.
+async fn investigation(
+    State(journal): State<Journal>,
+    Path((id, revision)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<Option<InvestigationPreview>>, ApiError> {
+    Ok(Json(
+        journal
+            .preview_investigation(bearer(&headers), &FindingRef { id, revision })
+            .await?,
     ))
 }
 

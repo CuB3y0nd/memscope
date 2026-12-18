@@ -142,8 +142,17 @@ def verify_capture(store: Memory, collection: str) -> dict[str, object]:
         and record(failure["payload"])["status"] == "failed"
         for failure in failures
     )
+    (origin,) = [
+        event
+        for event in capture.observations
+        if record(event["payload"]).get("name") == "extract"
+        and event["operation_id"] == written["operation_id"]
+    ]
+    assert origin["session_id"] == written["session_id"] == "first-session"
+    assert record(origin["payload"])["status"] == "returned"
     assert written["payload"] == {
         "kind": "mutation",
+        "extraction_event_id": origin["event_id"],
         "change": "write",
         "native_id": native_id,
         "text": original,
@@ -164,7 +173,7 @@ def verify_capture(store: Memory, collection: str) -> dict[str, object]:
         if record(event["payload"])["kind"] == "retrieval"
     ]
     expected_hit = [
-        {"native_id": native_id, "text": original, "mutation_event_id": None}
+        {"native_id": native_id, "text": original, "native_revision": None}
     ]
     assert [recall["hits"] for recall in recalls] == [expected_hit] * 3
     assert {report["reason"] for report in capture.gaps} == {"capture_failed"}

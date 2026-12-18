@@ -7,6 +7,7 @@ import {
   nativeRecordTimes,
   mappingCoverage,
   producerSequence,
+  receivedAt,
   taskAuthentication,
   taskResult,
 } from "./schema";
@@ -138,7 +139,7 @@ export const journalEvent = z
   .object({
     source_id: z.string(),
     position: journalPosition,
-    received_at: z.string(),
+    received_at: receivedAt,
     observation: z
       .object({
         event_id: z.string(),

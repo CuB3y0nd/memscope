@@ -5,29 +5,32 @@ import { readJournal } from "../journal/client";
 import { eventPage } from "../journal/evidence/event";
 import { capturedEvent } from "../journal/evidence/references";
 import { health } from "../journal/settings";
+import { ReceiptTime } from "../evidence/receipt-time";
 import { EvidenceLink } from "../evidence/links";
 import { eventTitle } from "../evidence/event-title";
 import { Loading, ReadError, Unknown } from "../ui/status";
+import { OperationsPanel } from "./operations";
 import { CaptureCoverage } from "./capture-coverage";
 import { SdkExamplesPanel } from "./integration/examples-panel";
 
 const runtimeCapabilities = [
   ["observations", "Observation"],
   ["findings", "Findings"],
+  ["checks", "Registered checks"],
   [
     "experiments",
-    "Isolated experiments",
-    "View approved comparisons from a Finding. Starting experiments is unavailable.",
+    "Approved comparisons",
+    "View comparisons from a finding. Starting an experiment requires separate authorization.",
   ],
   [
     "analyst",
-    "Analyst",
-    "Investigations are manual until the Analyst is connected.",
+    "Launch the Analyst",
+    "Prepare investigations from a finding. Sending evidence to an Analyst requires separate authorization.",
   ],
   [
     "apply",
-    "Authorized demo repair",
-    "Repair approval, application, and rechecks are unavailable here.",
+    "Apply a demo repair",
+    "An operator applies the repair outside Workbench. Open the comparison to see the latest recorded recheck.",
   ],
 ] as const;
 
@@ -119,9 +122,7 @@ export function Setup() {
                   {eventTitle(latest.observation.payload)}
                 </EvidenceLink>
                 <p>
-                  <time dateTime={latest.received_at}>
-                    {new Date(latest.received_at).toLocaleString()}
-                  </time>
+                  <ReceiptTime value={latest.received_at} />
                 </p>
               </div>
             )}
@@ -143,63 +144,68 @@ export function Setup() {
             <SdkExamplesPanel />
           </div>
         </section>
-        <section
-          className="surface setup-section"
-          aria-labelledby="diagnostics-title"
-        >
-          <div className="section-head">
-            <h2 id="diagnostics-title">
-              <Gauge aria-hidden="true" size={18} /> Diagnostics
-            </h2>
-          </div>
-          <div className="section-body">
-            {capabilities.isPending && (
-              <Loading>Checking runtime availability…</Loading>
-            )}
-            {capabilities.isError && <ReadError error={capabilities.error} />}
-            <dl className="capabilities">
-              <div>
-                <dt>Storage</dt>
-                <dd className={status.isSuccess ? "text-accent" : "text-muted"}>
-                  {status.isPending ? (
-                    <Loading>Checking storage…</Loading>
-                  ) : status.isSuccess ? (
-                    "Reachable"
-                  ) : (
-                    "Unverified"
-                  )}
-                </dd>
-                {status.isError && (
-                  <dd className="col-span-full">
-                    <ReadError error={status.error} />
-                  </dd>
-                )}
-              </div>
-              {deployment &&
-                runtimeCapabilities.map(([key, label, unavailable]) => (
-                  <div key={key}>
-                    <dt>{label}</dt>
-                    <dd
-                      className={
-                        deployment[key] === "available"
-                          ? "text-accent"
-                          : "text-muted"
-                      }
-                    >
-                      {deployment[key] === "available"
-                        ? "Available"
-                        : "Unavailable"}
-                    </dd>
-                    {deployment[key] === "unavailable" && unavailable && (
-                      <dd className="col-span-full text-sm text-muted">
-                        {unavailable}
-                      </dd>
+        <div className="grid min-w-0 gap-4">
+          <section
+            className="surface setup-section"
+            aria-labelledby="diagnostics-title"
+          >
+            <div className="section-head">
+              <h2 id="diagnostics-title">
+                <Gauge aria-hidden="true" size={18} /> Diagnostics
+              </h2>
+            </div>
+            <div className="section-body">
+              {capabilities.isPending && (
+                <Loading>Checking runtime availability…</Loading>
+              )}
+              {capabilities.isError && <ReadError error={capabilities.error} />}
+              <dl className="capabilities">
+                <div>
+                  <dt>Storage</dt>
+                  <dd
+                    className={status.isSuccess ? "text-accent" : "text-muted"}
+                  >
+                    {status.isPending ? (
+                      <Loading>Checking storage…</Loading>
+                    ) : status.isSuccess ? (
+                      "Reachable"
+                    ) : (
+                      "Unverified"
                     )}
-                  </div>
-                ))}
-            </dl>
-          </div>
-        </section>
+                  </dd>
+                  {status.isError && (
+                    <dd className="col-span-full">
+                      <ReadError error={status.error} />
+                    </dd>
+                  )}
+                </div>
+                {deployment &&
+                  runtimeCapabilities.map(([key, label, note]) => (
+                    <div key={key}>
+                      <dt>{label}</dt>
+                      <dd
+                        className={
+                          deployment[key] === "available"
+                            ? "text-accent"
+                            : "text-muted"
+                        }
+                      >
+                        {deployment[key] === "available"
+                          ? "Available"
+                          : "Unavailable"}
+                      </dd>
+                      {note && (
+                        <dd className="col-span-full text-sm text-muted">
+                          {note}
+                        </dd>
+                      )}
+                    </div>
+                  ))}
+              </dl>
+            </div>
+          </section>
+          <OperationsPanel />
+        </div>
       </div>
     </main>
   );

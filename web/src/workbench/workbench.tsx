@@ -1,20 +1,19 @@
-import * as Tabs from "@radix-ui/react-tabs";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Activity as ActivityIcon, Search } from "lucide-react";
 import { lazy, Suspense, useRef, useState } from "react";
 import { EvidenceLookup } from "../evidence/lookup";
+import { findingHeadline } from "../evidence/finding-title";
+import { useFindingEvidence } from "../evidence/use-finding-evidence";
 import { readJournal } from "../journal/client";
 import { findingDetail } from "../journal/evidence/finding";
 import type { EvidenceReference } from "../journal/evidence/references";
 import { useSettings } from "../journal/use-settings";
 import { Loading, ReadError } from "../ui/status";
-import { FindingEvidence } from "./findings/evidence";
-import { findingHeadline } from "./findings/subject";
-import { FindingSummary } from "./findings/summary";
-import { findingSection } from "./location";
-import { Verification } from "./verification/verification";
 
+const FindingTabs = lazy(async () => ({
+  default: (await import("./findings/tabs")).FindingTabs,
+}));
 const Inspector = lazy(() => import("../evidence/inspector"));
 const Activity = lazy(async () => ({
   default: (await import("../evidence/activity")).Activity,
@@ -50,11 +49,34 @@ export function Workbench() {
         : ({ signal }) =>
             readJournal(`findings/${selected}`, findingDetail, signal),
   });
+  const savedFinding =
+    detail.isSuccess &&
+    reference?.kind === "event" &&
+    through === detail.data.finding.through
+      ? detail.data
+      : undefined;
+  const subject = savedFinding?.finding.subject;
+  const checkedFinding =
+    reference?.kind === "event" &&
+    subject?.source_id === reference.source &&
+    subject.event_id === reference.id
+      ? savedFinding
+      : undefined;
+  const review = useFindingEvidence(
+    savedFinding?.explanation && !checkedFinding ? selected : undefined,
+  );
+  const extraction = review.isSuccess ? review.data?.extraction : undefined;
+  const conversation =
+    reference?.kind === "event" &&
+    extraction?.source_id === reference.source &&
+    extraction.event_id === reference.id
+      ? review.data?.conversation
+      : undefined;
   const activity = view === "activity";
   const home = !activity && !finding;
   let title = activity ? "Recorded activity" : "Overview";
   if (finding) {
-    title = detail.data
+    title = detail.isSuccess
       ? findingHeadline(
           detail.data.finding.subject_kind,
           detail.data.explanation?.reason ?? null,
@@ -126,33 +148,12 @@ export function Workbench() {
               </p>
             )}
             {detail.isError && <ReadError error={detail.error} />}
-            {detail.data && (
-              <Tabs.Root
-                value={section}
-                onValueChange={(value) => {
-                  void navigate({
-                    search: { view: findingSection.parse(value), finding },
-                  });
-                }}
+            {detail.isSuccess && (
+              <Suspense
+                fallback={<Loading>Loading the investigation…</Loading>}
               >
-                <Tabs.List className="tabs" aria-label="Investigation sections">
-                  <Tabs.Trigger value="summary">Summary</Tabs.Trigger>
-                  <Tabs.Trigger value="evidence">Evidence</Tabs.Trigger>
-                  <Tabs.Trigger value="verification">Verification</Tabs.Trigger>
-                </Tabs.List>
-                <Tabs.Content className="tab-panel" value="summary">
-                  <FindingSummary detail={detail.data} />
-                </Tabs.Content>
-                <Tabs.Content className="tab-panel" value="evidence">
-                  <FindingEvidence detail={detail.data} />
-                </Tabs.Content>
-                <Tabs.Content className="tab-panel" value="verification">
-                  <Verification
-                    finding={finding}
-                    subject={detail.data.finding.subject_kind}
-                  />
-                </Tabs.Content>
-              </Tabs.Root>
+                <FindingTabs detail={detail.data} section={section} />
+              </Suspense>
             )}
           </>
         )}
@@ -169,6 +170,8 @@ export function Workbench() {
         >
           <Inspector
             reference={reference}
+            conversation={conversation}
+            checkedFinding={checkedFinding}
             registration={deployment?.capture_sources}
             close={() => {
               void navigate({ search: { view, finding }, replace: true }).then(
