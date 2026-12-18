@@ -23,9 +23,11 @@ its own evidence. A completed demonstration does not certify a release.
 | Automated work is safe to run | Prove scope, isolation, authorized egress, metering, enforceable limits and cleanup for the actual runtime. Keep manual investigation available when a gate fails. |
 | The product is releasable | Reproduce the documented slice from a clean host. Qualify revocation, retention, recovery, non-interference, resource bounds, browser access and workload-specific performance. |
 
-The [verified dispatch demonstration](../benchmarks/repair/README.md)
-and [other native contrasts](../benchmarks/controls/README.md) illustrate
-why a candidate must preserve useful behavior. Only the confirmed
+Run the [interactive controls](../benchmarks/walkthrough/README.md) to review
+an inflated refund, a missing dispatch condition or a false certification.
+Each uses the same integrity check and independent repair path. The
+[other native contrasts](../benchmarks/controls/README.md) demonstrate why
+a proposed change must preserve useful behavior. Only the confirmed
 source-integrity examples have the full demo recheck here. The evolution,
 context-use and feedback trials have separate evidence limits.
 
@@ -46,7 +48,7 @@ context-use and feedback trials have separate evidence limits.
    Analyst to a remaining question and specifically authorized evidence.
    Verify its proposed explanation separately. Keep approved repair,
    independent review and provider dispatch under their own grants.
-   [Investigation](analyst-runtime.md)
+   [Investigation](analyst-runtime.md) · [Manual subscription limits](analyst-runtime.md#manual-subscription-trial)
 4. **Test before changing a demo.** Freeze the behavior and regression
    plan. Inspect the native diff and actual answers, then require the
    independent application and fresh recheck above.

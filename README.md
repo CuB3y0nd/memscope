@@ -11,8 +11,8 @@ Run this in an interactive terminal at the repository root.
 
 Open [Setup](http://127.0.0.1:5700/setup) with the temporary token.
 Follow [the walkthrough](benchmarks/walkthrough/README.md#follow-the-evidence)
-to connect the SDK, review a missing condition and test a repair on a
-disposable copy.
+to connect the SDK, choose an incident, review a memory write and test a
+repair on a disposable copy.
 
 ## Run the local preview
 

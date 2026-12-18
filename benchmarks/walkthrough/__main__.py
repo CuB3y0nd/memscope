@@ -16,6 +16,7 @@ from httpx import HTTPError
 from benchmarks.inputs.json_fields import record, text
 from benchmarks.repair import SCENARIOS
 from benchmarks.runner.image import ROOT
+from benchmarks.walkthrough.analyst import offer_investigation
 from benchmarks.walkthrough.review import (
     Stopped,
     choose_case,
@@ -89,6 +90,7 @@ def _compare(
     deployment: Deployment, origin: Journal, root: Path, scenario: str
 ) -> None:
     case = read(root / "case.json")
+    offer_investigation(origin, root, case)
     print(
         "\n4   The finding is visible before the assistant receives its first question.\n"
         "    Close the review. Open the finding on Overview and compare the highlighted words.\n\n"

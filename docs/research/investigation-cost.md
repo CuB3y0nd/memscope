@@ -296,3 +296,70 @@ It cannot substitute for receipts from either study.
 Keep the exact evidence link in the product. Leave global batching, cache
 reordering and automatic promotion off. Repeat only against a declared
 quality gap or a measurable change in opportunity cost.
+
+## How much do exact addresses cost?
+
+On a confirmed Kestrel write, we tested whether the Analyst needed the
+storage addresses. This was a separate, local OpenAI Agents SDK pilot on
+the pinned Qwen3.5 9B Q4_K_M, seed 42, temperature zero, at most three
+turns and 384 output tokens per turn. We kept the reviewed task and its
+obligation, stored write and verified message. No prior explanation, task
+answers or independent expectations were supplied. The full variant
+carried the original scoped MCP response. The compact trial passed the
+same two texts and local citation numbers, question and obligation. It
+also omitted timing and coverage metadata. This is a transport experiment,
+not a measurement of the entire current production response.
+
+| Single attempt | Calls | Input | Output | Time | What the reviewer could establish |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Read source on demand | 3 | 1,701 | 78 | 60.6 s | Read the source, requested the other number twice, exhausted the turn limit |
+| Original handoff | 1 | 598 | 190 | 35.6 s | Correct edit and both addresses |
+| Direct with local addresses | 1 | 250 | 163 | 28.4 s | Correct edit and both addresses |
+| Direct, allow a copy reference | 1 | 273 | 165 | 28.9 s | Correct edit, repeated the text anyway |
+
+Dropping the internal addresses and other metadata cut this one request's
+input by 58.2% and output by 14.2% relative to the original handoff.
+All three completed answers failed to propose a distinct, useful
+regression control. Core now keeps full evidence locations behind short
+citation numbers. It still reports evidence coverage and the observation
+boundary where relevant.
+
+We repeated lookup, compact and copy once each with separate fields for
+a neutral probe, before and after answers, normal task and invariant. The
+lookup attempt supplied a claim without opening its source. The other two
+identified the quantity to protect but offered a description in place of
+the requested probe. The respective token pairs were 511/193, 268/195 and
+290/190. None entered a repair plan. The two pilots add nine metered
+local calls, 3,891 input tokens and 1,174 output tokens with zero cached
+input. Four earlier attempts failed before transport.
+
+## Manual subscription cost
+
+We tested the [manual path](../analyst-runtime.md#manual-subscription-trial)
+on two separate prepared Findings. In each case a local operator supplied
+only the two released texts, small citation numbers, the investigation
+question and the approved requirement. One explicit turn used GPT-6.1
+Terra, standard speed and low reasoning. Neither request received a
+future question, expected result or approved replacement. The refund
+trial used a manually operated bridge. The supplier trial used the
+walkthrough's integrated bridge.
+
+| Fictional incident | Input | Cached | Output | Seconds | Estimated Credits | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Juniper | 6,294 | 0 | 240 | 10.933 | 0.187350 | Exact edit. The proposed count question disclosed that the cartons were sealed. |
+| Willow | 6,266 | 0 | 147 | 9.193 | 0.175025 | Exact edit. The model proposed separate status and quantity questions. |
+
+Both suggestions matched the replacement word for word. The operator
+kept the previously approved tasks in both experiments. Feeding the
+suggested questions back into evaluation would compromise independence.
+A separate operator judgment confirmed the discrepancy before either
+investigation. The trial measures suggestion cost, not detection quality.
+
+The [standard token rates](https://learn.chatgpt.com/docs/pricing#token-rates)
+checked on 18 December 2026 were 25, 1.25 and 125 Credits per million
+uncached input, cached input and output tokens respectively. The two
+requests total **0.362375 estimated Credits**. No attributable charge was
+reported. The CLI usage includes provider and harness input beyond the two
+short evidence passages. This result cannot be priced from the visible
+words alone. Check admission, operator time, local model calls, cold
+restores and fresh verification require their own denominators.

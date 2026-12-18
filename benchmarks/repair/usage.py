@@ -51,6 +51,20 @@ def _receipt(
     }
 
 
+def record_attempt(
+    binary: Path, origin: str, receipt: dict[str, object]
+) -> None:
+    """Attach one owner-supplied receipt without forwarding application grants."""
+    subprocess.run(
+        [binary, "record-usage", "-"],
+        input=json.dumps(receipt).encode(),
+        env={"DATABASE_URL": origin},
+        capture_output=True,
+        timeout=15,
+        check=True,
+    )
+
+
 def record_usage(
     binary: Path,
     origin: str,
@@ -66,12 +80,5 @@ def record_usage(
     """
     calls = items(record(json.loads(execution.read_bytes()))["model_calls"])
     for call in calls:
-        subprocess.run(
-            [binary, "record-usage", "-"],
-            input=json.dumps(_receipt(record(call), subject)).encode(),
-            env={"DATABASE_URL": origin},
-            capture_output=True,
-            timeout=15,
-            check=True,
-        )
+        record_attempt(binary, origin, _receipt(record(call), subject))
     return len(calls)

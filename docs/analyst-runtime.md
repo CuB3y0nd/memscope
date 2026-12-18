@@ -1,4 +1,4 @@
-# Verify the offline Analyst runtime
+# Verify the Analyst runtime
 
 This development preflight verifies the offline App Server and exact Finding, Check, and Run reads. The [Analyst architecture](architecture.md#analyst-integration) defines the product tool contract and privileges.
 
@@ -145,6 +145,41 @@ unconfirmed leads separately.
 Core tracks changes continuously when automatic investigation is enabled.
 An operator can request a specific investigation using the same authorized
 evidence path.
+
+### Manual subscription trial
+
+The [optional walkthrough step](../benchmarks/walkthrough/README.md#request-a-suggestion)
+uses the logged-in Codex CLI for one explicitly requested suggestion.
+The operator process reads a prepared Finding over private MCP. It checks
+that the two complete passages match the fictional input and observed
+write. Text is read from those passages. The operator can decline after
+seeing the exact question, requirement and passages. No other recorded
+content, internal addresses, benchmark outcomes or proposed edit enters
+the prompt. Missing, repeated, extra or partial fields stop this trial.
+
+After the operator approves sharing, the launcher asks the same MCP
+session for each passage again. Only the original handles are accepted.
+An expired permission, an erased passage or a changed budget blocks the
+turn. This check adds no passage text to the provider input.
+
+The CLI runs from an empty directory with a restricted environment,
+a structured reply and no application tools. It has no Journal credential.
+The operator passes the reply to `submit_hypothesis` on the original MCP
+session. The server checks the citations and continuing authorization.
+The proposal has no control over the comparison and no authority to act.
+
+A fresh Journal starts with Credits disabled. **Setup** can allow manual
+use within an operator limit. The walkthrough records a pending attempt,
+checks the same budget revision again, waits up to the shorter of the
+operator deadline and 60 seconds, then reconciles the same attempt.
+An interrupted turn can have unknown usage. Further spending requires
+metering and a new decision. The provider offers no enforceable per-turn
+Credit ceiling on this path. Keep automatic dispatch disabled.
+
+[Two controlled trials](research/investigation-cost.md#manual-subscription-cost)
+tested the display, usage and submission paths. The CLI exercise does
+not qualify an online App Server sandbox, automatic routing, cancellation
+of remote work, or a shared spending ceiling across concurrent callers.
 
 ### Qualify a known memory use
 

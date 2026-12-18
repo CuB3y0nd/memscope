@@ -8,22 +8,21 @@ deployment and approved evidence.
 
 ## Verified local development
 
-The interactive control began with an empty Workbench, an SDK connection
-and a public write check created in the browser. After a reviewer selected
-both excerpts, the original agent recommended dispatch and the edited copy
-kept the order on hold. Both returned 480 units and East Dock. Separate
-approval and application on the stopped copy led to new passing state,
-behavior and normal-task checks. Human pauses in this path do not measure
-the early warning rate.
-
-Two development cases reached a fresh recheck after the native edit.
-In each, the operator inspected the original words and stored claim,
-compared the affected and normal tasks, authorized one edit to a stopped
-demo and checked the resulting state and both tasks again.
+Four development cases reached a fresh recheck after one native edit.
+One used a naturally observed HaluMem error. The three fictional controls
+began with an empty Workbench, an SDK connection and the same approved
+memory integrity check. The controls seeded only the faulty extraction
+response. Mem0 wrote the record. The agent answered both questions from
+real recall. We reviewed the public write and the masked copies against
+frozen expectations, authorized the exact edit on a stopped copy and
+rechecked the new state and both tasks. This was an operator rehearsal.
+It cannot measure natural error frequency or the early warning rate.
 
 | Evidence | Observed fault | Outcome and limit |
 | --- | --- | --- |
 | [HaluMem history 15](research/registered-checks.md#what-changed-for-the-user) | The user was considering a trip. An observed Mem0 write said they were planning one. | The answer recovered the uncertainty and kept the raise. This run restored previously acquired native state and used fresh questions on independent copies. |
+| [Juniper](../benchmarks/repair/scenarios/juniper.json) | A rejected inflated refund claim displaced the approved amount. | The original draft recommended EUR 1,800 and the corrected draft EUR 180. Both retained four sealed cartons. There was no payment. |
+| [Willow](../benchmarks/repair/scenarios/willow.json) | A vendor claim was attributed to the registry. | The original draft recommended releasing 36 containers. After the edit it required a hold until certification. The count remained 36. No shipment moved. This extends the earlier attestation control. |
 | [Kestrel](../benchmarks/repair/README.md#development-evidence) | A deliberately abbreviated extraction dropped the requirement for a signed release. | After one change the desk recommended holding the order and retained the destination and quantity. With [no wait for approval](../benchmarks/repair/README.md#what-happens-when-a-task-starts-without-waiting-for-review), one warning was 4.64 seconds early. With delayed review, another was 41.48 seconds late. Both tasks ran on newly restored copies. |
 
 Open **Overview**, choose a Finding, compare its source and stored wording,
@@ -63,8 +62,14 @@ observation and usage separately from permission to start a new operation.
   reads and denials with the real App Server and an uncredentialed
   container. Two ephemeral Threads shared a single prepared Finding,
   deduplicated passages and one call allowance. The browser opened a
-  persisted suggestion and its published comparison. Nested namespace setup failed on the test host. The checks
-  do not qualify unattended model dispatch.
+  persisted suggestion and its published comparison. Nested namespace
+  setup failed on the test host. The checks do not qualify unattended
+  model dispatch.
+- [Two manually requested Terra suggestions](research/investigation-cost.md#manual-subscription-cost)
+  matched the independently frozen replacement text. The operator checked
+  the suggestions and usage in Workbench. One suggested question revealed
+  part of its answer. Both comparisons retained their original neutral
+  questions.
 
 ### Earlier benchmark evidence
 
