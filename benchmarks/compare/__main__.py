@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 
 import httpx2 as httpx
+from agents.tracing.provider import DefaultTraceProvider
+from agents.tracing.setup import set_trace_provider
 from openai import AsyncOpenAI
 
 from benchmarks.compare.review import Pair, Study, investigate
@@ -107,6 +109,11 @@ def main() -> None:
     if args.method == Study.PREFIX and len(args.cases) != 1:
         parser.error("Use one dedicated server per source in the prefix study")
     os.umask(0o077)
+    # An offline study owns this process. Even a disabled run would otherwise
+    # initialize the SDK's cloud exporter and the host's proxy transports.
+    local = DefaultTraceProvider()
+    local.set_disabled(True)
+    set_trace_provider(local)
     asyncio.run(study(args.socket, args.cases, args.output, args.method))
 
 

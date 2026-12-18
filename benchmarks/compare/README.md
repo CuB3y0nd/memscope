@@ -125,3 +125,48 @@ jq -s 'group_by(.strategy)[] | {
   failures: ([.[] | select(.failure)] | length)
 }' "$work/review.ndjson"
 ```
+
+### Can the reviewer refer to a whole source instead of rewriting it?
+
+Use a fresh output file with the same dedicated socket. This test compares
+a general Agent with a single source handle, the same evidence supplied
+directly, and direct evidence with the option to return a line number for
+a complete replacement. The first two must return the proposed full text.
+All three must identify the supporting line. Requests remain separate.
+
+The development runs checked the recorded extraction message, initial
+Mem0 readback and fresh post-application readback against the three
+[interactive controls](../walkthrough/README.md). The following rebuilds
+their exact model inputs for an **offline comparison**. It cannot reproduce
+the native proofs. The accurate record deliberately matches the one-line
+source. No expected verdict or other record appears in a request.
+
+```sh
+python - "$work" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+for name in ("juniper", "kestrel", "willow"):
+    case = json.loads(Path(f"benchmarks/repair/scenarios/{name}.json").read_bytes())
+    states = [case["seeded_memory"], case["source"]]
+    if name == "kestrel":
+        states.reverse()
+    data = {
+        "sources": {"obs": [case["source"]]},
+        "writes": [{"source": "obs", "memory": state} for state in states],
+    }
+    (Path(sys.argv[1]) / f"{name}-pair.json").write_text(json.dumps(data))
+PY
+uv run --project examples/benchmark-agent --locked --no-env-file \
+  python -m benchmarks.compare --socket "$work/inference.sock" \
+  --output "$work/copy.ndjson" --copy "$work/juniper-pair.json" \
+  "$work/kestrel-pair.json" "$work/willow-pair.json"
+```
+
+Count the actual model calls, including tool follow-ups. For each claim
+check the action, the presence of a valid citation and the exact candidate
+separately. `copied` records whether the model returned the authorized
+line number. Copying the source is allowed only for this measurement.
+The sealed one-record controls have no unrelated source details. Never
+enable wholesale copying on that basis in a different workload.

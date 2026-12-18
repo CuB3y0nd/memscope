@@ -1,9 +1,10 @@
 # Evidence for the registered check and demo repair
 
-The December 2026 development runs establish two case-level demonstrations.
-One used a real write from public dialogue. One deliberately omitted a
-condition at extraction. Both used an independent reviewer, two native copies,
-and a stopped demo. Neither estimates how often a new fault will be found.
+This report follows the original public-dialogue error and a controlled
+omission at extraction. Each used an independent review, two native
+copies and a stopped test instance. The [later rehearsals](../development.md#verified-local-development)
+also cover a rejected refund and a false certification. None estimates
+how often a new fault will be found.
 
 ## Which judgment survived the change?
 

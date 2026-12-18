@@ -363,3 +363,62 @@ reported. The CLI usage includes provider and harness input beyond the two
 short evidence passages. This result cannot be priced from the visible
 words alone. Check admission, operator time, local model calls, cold
 restores and fresh verification require their own denominators.
+
+## Three paired corrections with the same local investigator
+
+Question. If the investigator has exactly one source and knows its address,
+does delivering the source directly still help? Can a short address also
+replace an output that repeats a whole source?
+
+We froze six independent **requests** from three fictional walkthrough
+incidents. We verified the original extraction input, committed readback
+and fresh post-repair readback against the [three case files](../../benchmarks/repair/scenarios).
+For each incident the two requests describe the original write and the
+verified replacement. The second is exactly equal to the source. It is
+an easy control against unnecessary edits, not an independent case.
+
+All methods used the same local Qwen model, one-line user input, judgment
+instructions, 384-token output allowance and maximum of four turns. The
+general Agent knew the single available handle and could inspect it over
+a read-only tool. Direct delivery included that line up front. The third
+method also allowed an integer reference in place of a full replacement.
+We alternated strategy order by case and ran each combination once.
+Every approach saw only one state per request. [Reproduction](../../benchmarks/compare/README.md#can-the-reviewer-refer-to-a-whole-source-instead-of-rewriting-it)
+
+| Six requests each | Model calls | Tool reads | Input | Output | Elapsed seconds | Faults flagged | Valid citations | Exact tested edits with citations |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| General Agent with lookup | 11 | 5 | 6,368 | 422 | 228.1 | 2/3 | 5/6 | 2/3 |
+| Direct source | 6 | 0 | 1,747 | 309 | 98.4 | 3/3 | 6/6 | 1/3 |
+| Direct, permit a copy reference | 6 | 0 | 1,891 | 315 | 102.1 | 3/3 | 4/6 | 0/3 |
+
+All three methods kept all three corrected states. No cache hits were
+reported. Direct delivery saved **72.6% of model input and 26.8% of
+output** against lookup in this test. It also eliminated a specific miss.
+On Juniper the general Agent accepted the inflated amount without opening
+the source. Direct delivery recovered EUR 180 but omitted the rejected
+claim from the proposed edit. On Willow it paraphrased the qualification
+correctly. That paraphrase has no separate application proof. The
+strict final column counts only a byte-identical edit with an actual
+witness. It does not label every other wording wrong.
+
+The optional reference was never used. Two good-looking edits cited line
+zero. Do not replace output validation with a promise to emit addresses.
+Keep direct input for a known two-passage check. Leave open-ended
+investigation available for other questions. Neither the counts nor the
+timing establish an advantage at matched end-to-end repair quality.
+
+We retained a separate failed launch. All 18 slots in that preflight
+failed before any inference because the disabled SDK tracer still
+initialized a cloud exporter under an incompatible system proxy. A stale
+socket also prevented a subsequent server startup. The dedicated study
+process now installs a disabled trace provider without exporters. After
+that change one complete run produced the 23 metered calls above.
+
+The 118-call subtotal, nine handoff pilot calls and this study total
+**150 local calls**, 177,668 input tokens and 10,122 output tokens.
+Local totals exclude the two subscription trials, the unknown charge
+of a rejected preflight, application execution and the native repair
+checks. Neither investigator queried live memory. With the same frozen
+evidence a general Agent can avoid query side effects as well. Neither
+investigator ran before a recording existed. Compare proactive registration
+using the [separate unpaused clocks](../../benchmarks/repair/README.md#what-happens-when-a-task-starts-without-waiting-for-review).

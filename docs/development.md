@@ -56,8 +56,10 @@ observation and usage separately from permission to start a new operation.
   also broke its legitimate use.
 - [Local cost comparisons](research/investigation-cost.md) measured lookup,
   direct evidence, shorter proposals, shared inputs and cached prompts.
-  Keep direct, independently reviewed claims. A smaller request alone
-  did not qualify an automatic reviewer.
+  In [six paired requests](research/investigation-cost.md#three-paired-corrections-with-the-same-local-investigator)
+  direct delivery saved 72.6% of input and 26.8% of output. The general
+  Agent returned more exact tested edits. A smaller request alone did
+  not qualify an automatic reviewer.
 - [Offline Analyst qualification](analyst-runtime.md) exercised scoped
   reads and denials with the real App Server and an uncredentialed
   container. Two ephemeral Threads shared a single prepared Finding,

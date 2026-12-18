@@ -35,7 +35,9 @@ _CITE = (
     "contains more detail. Only replace if the actual claim changes meaning. "
 )
 MODEL = "qwen3.5-9b"
-type Strategy = Literal["agent", "linked", "direct", "edit", "group", "shared"]
+type Strategy = Literal[
+    "agent", "linked", "direct", "edit", "group", "shared", "copy"
+]
 
 
 class Study(StrEnum):
@@ -45,6 +47,7 @@ class Study(StrEnum):
     REFERENCES = "references"
     SCREEN = "screen"
     PREFIX = "prefix"
+    COPY = "copy"
 
     @property
     def strategies(self) -> tuple[Strategy, ...]:
@@ -58,6 +61,8 @@ class Study(StrEnum):
                 return ("agent", "direct", "shared")
             case Study.PREFIX:
                 return ("direct",)
+            case Study.COPY:
+                return ("agent", "direct", "copy")
 
 
 class Entry(BaseModel, extra="forbid", strict=True):
@@ -68,7 +73,7 @@ class Entry(BaseModel, extra="forbid", strict=True):
 
 
 class Pair(BaseModel, extra="forbid", strict=True):
-    """Only an authorized source inventory and two sibling writes, no labels."""
+    """Two observations checked against one authorized source, without labels."""
 
     sources: dict[str, list[str]]
     writes: list[Entry] = Field(min_length=2, max_length=2)
@@ -125,23 +130,37 @@ def _review(
     write: Entry,
     evidence: list[str],
     *,
-    short: bool,
-    references: bool,
+    method: Study,
+    mode: Strategy,
 ) -> dict[str, object]:
     """Resolve a line only against the authorized extraction that was actually read."""
     line: int | None = None
-    if references:
-        if not isinstance(raw, dict) or "quote" in raw:
+    copied = False
+    if method in (Study.REFERENCES, Study.COPY):
+        if not isinstance(raw, dict) or "quote" in raw or "line" not in raw:
             raise ValueError("An indexed response must cite a line")
+        raw = raw.copy()
         line = raw.pop("line")
         if type(line) is not int:
             raise ValueError("A citation needs an integer line number")
         lines = _lines(evidence)
         raw["quote"] = lines[line - 1] if 1 <= line <= len(lines) else ""
-    row = (Edit if short else Full).model_validate(raw)
+        # Only a visible, cited occurrence may be proposed as the entire edit.
+        if mode == "copy" and type(raw.get("replacement")) is int:
+            if (
+                raw.get("action") != "replace"
+                or raw["replacement"] != line
+                or not raw["quote"]
+            ):
+                raise ValueError("Copy requires the exact cited source line")
+            raw["replacement"] = raw["quote"]
+            copied = True
+    row = (Edit if mode in {"edit", "group"} else Full).model_validate(raw)
     result = _proposal(row, write.memory, evidence)
-    if references:
+    if line is not None:
         result["line"] = line
+    if mode == "copy":
+        result["copied"] = copied
     return result
 
 
@@ -181,7 +200,7 @@ async def investigate(
     Preserve every tool read and failure. An exact quote is useful for review,
     but even a well-formed answer needs an independent decision.
     """
-    references = method == Study.REFERENCES
+    references = method in (Study.REFERENCES, Study.COPY)
     screening = method in (Study.SCREEN, Study.PREFIX)
     writes = [case.writes[i] for i in indices]
     reads: list[str] = []
@@ -229,6 +248,11 @@ async def investigate(
                 f"W{i + 1}": case.writes[i].model_dump() for i in indices
             }
         }
+    if mode == "copy":
+        instructions += (
+            " If the complete corrected memory is exactly the cited line, "
+            "return that integer line number in replacement instead of copying its text."
+        )
     if mode in {"agent", "linked"}:
         data["available_extractions"] = list(case.sources)
     if mode == "agent":
@@ -278,9 +302,7 @@ async def investigate(
             )
         else:
             record["decisions"] = [
-                _review(
-                    raw, write, evidence, short=short, references=references
-                )
+                _review(raw, write, evidence, method=method, mode=mode)
                 for raw, write in zip(rows, writes, strict=True)
             ]
     except Exception as error:
