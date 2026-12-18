@@ -17,16 +17,6 @@ def extraction_count(content: str) -> int | None:
     list. Invalid JSON, duplicate fields, and malformed records return None.
     The count measures format compliance.
     """
-    texts = extraction_texts(content)
-    return len(texts) if texts is not None else None
-
-
-def extraction_texts(content: str) -> tuple[str, ...] | None:
-    """Return record texts in response order when the entire reply is valid.
-
-    A returned index is also the record's declared ID in the pinned format.
-    Preserve the exact text so reviewers can compare it with a confirmed write.
-    """
     try:
         envelope = json.loads(content, object_pairs_hook=_unique_fields)
     except ValueError, RecursionError:
@@ -37,7 +27,6 @@ def extraction_texts(content: str) -> tuple[str, ...] | None:
     if not isinstance(memories, list):
         return None
     required = {"id", "text", "attributed_to"}
-    texts: list[str] = []
     for index, memory in enumerate(memories):
         if (
             not isinstance(memory, dict)
@@ -56,5 +45,4 @@ def extraction_texts(content: str) -> tuple[str, ...] | None:
             not isinstance(link, str) for link in links
         ):
             return None
-        texts.append(memory["text"])
-    return tuple(texts)
+    return len(memories)

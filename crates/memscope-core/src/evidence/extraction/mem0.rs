@@ -7,7 +7,11 @@ use super::{InputRole, InputSlot};
 use crate::evidence::business_time::valid_date;
 use crate::evidence::content::digest_matches;
 
-// Mem0 2.2.1's stock ADDITIVE_EXTRACTION_PROMPT. A customized or changed
+/// The tested native release owns this grammar. Other releases need their
+/// own qualification even when an individual request happens to look similar.
+pub(super) const PROFILE: (&str, &str) = ("mem0", "2.2.1");
+
+// The profile's stock ADDITIVE_EXTRACTION_PROMPT. A customized or changed
 // prompt can give input sections different semantics and must be requalified.
 const ADDITIVE_PROMPT: &str = "ad19187a37813ef77ee156e714c0650e6ec749e0264bdc07d499bc9b24115155";
 const SECTIONS: [(&str, InputRole); 6] = [

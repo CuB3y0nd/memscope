@@ -11,13 +11,26 @@ use sqlx::{FromRow, PgConnection, types::Json};
 
 use crate::journal::{BackendObservation, BackendProfile};
 
+/// A reader for a specific, qualified native request format.
+type InputReader = fn(&str) -> Option<Vec<InputSlot>>;
+
 impl BackendProfile {
-    /// Both native boundaries and a qualified request reader are required.
+    /// Advertise only profiles for which the same resolver can supply evidence.
     pub(crate) fn supports_write_sources(&self) -> bool {
-        self.adapter == "mem0"
-            && self.version == "2.2.1"
-            && self.observations.contains(&BackendObservation::Extract)
-            && self.observations.contains(&BackendObservation::Write)
+        self.input_reader().is_some()
+    }
+
+    /// Resolve from the recorded deployment, never by guessing from the text.
+    fn input_reader(&self) -> Option<InputReader> {
+        if !self.observations.contains(&BackendObservation::Extract)
+            || !self.observations.contains(&BackendObservation::Write)
+        {
+            return None;
+        }
+        match (self.adapter.as_str(), self.version.as_str()) {
+            mem0::PROFILE => Some(mem0::inputs),
+            _ => None,
+        }
     }
 }
 
@@ -106,10 +119,8 @@ pub(crate) async fn for_write(
     .await?;
 
     Ok(inputs.and_then(|inputs| {
-        if !inputs.backend_profile.supports_write_sources() {
-            return None;
-        }
-        let slots = mem0::inputs(&inputs.request_body?)?;
+        let read = inputs.backend_profile.input_reader()?;
+        let slots = read(inputs.request_body.as_deref()?)?;
         Some(WriteEvidence {
             extraction: EventRef {
                 source_id: write.source_id.clone(),

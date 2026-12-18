@@ -183,49 +183,24 @@ Before the replay, record the selected task, original turns, required facts and 
 
 Assign a scoped outcome from actual evidence and independently established expectations. Record answer assessment separately. A native recall result, the model's context, and the final answer establish different observations. File confirmed faults by category in the ignored local case index. Keep controlled CRUD, scope, retry, and deletion tests separate from natural workload statistics. [Case classification](../docs/benchmark-evaluation.md#classify-the-recorded-result) · [Case index and categories](../docs/benchmark-evaluation.md#record-a-reviewed-case) · [Formal evaluation](#prepare-formal-evaluation)
 
-### Review extraction evidence
+### Check the source and follow a write
 
-Before running a pinned task, save one source fact from the original dataset in a private JSON file. Set `source_locator` to the original turn's locator. In `fact`, include any speaker, time, or condition needed for the fact to be correct. Keep the file with the evaluator.
+Start in **Checks** with [Memory integrity](../docs/checks.md#check-approval-and-admission).
+Choose the backend, preview an actual write and approve the question.
+Use **Check this memory write** and inspect the complete, authorized
+input to its extraction. The independent reviewer verifies meaning.
+Only Core can resolve the original write and its sources. The format
+test on an extraction reply establishes neither persistence nor coverage.
 
-Save the replay trace and the Journal export from the same run. Run the review on the evaluator side with a private output location. [Save the trace and Journal export](../examples/benchmark-agent/README.md#verify-a-saved-trace)
-
-```sh
-umask 077
-uv run --no-project --no-env-file python -m benchmarks.evaluators.fidelity.extraction_review \
-  TRACE_JSON JOURNAL_JSON SOURCE_FACT_JSON > REVIEW_JSON
-```
-
-Read `new_messages`, `response`, and `confirmed_writes` in the report. If you can verify the entire fact in the new messages, submit the corresponding review decision by rerunning the command with one of these options.
-
-- Use `--omitted` if the complete extraction reply leaves out the fact or a necessary qualifier. The report requires the reference ingestion mode of one add per prepared session, a single observed extraction, and confirmed delivery before recording an extraction omission.
-- Use `--candidate INDEX` for each record that supports the fact and its qualifiers. Repeat the option when several schema-valid candidates together support the fact. Use zero-based record IDs from the reply. The report requires each exact candidate text to appear in a confirmed write for the same source, session, and operation.
-
-Incomplete evidence or a candidate without a matching write leaves the finding inconclusive. The report records schema validity separately and links a reviewed result to the extraction event and any matching versions. This checks one fact and one session at a time.
-
-### Follow a reviewed fact through recall
-
-Use the same private source fact, replay trace, Journal export, and candidate IDs as in the extraction review. Supply a direct Benchmark Agent replay with qualified recall capture. The review reads saved evidence and adds no calls to the Target.
-
-```sh
-umask 077
-uv run --no-project --no-env-file python -m benchmarks.evaluators.behavior.recall_review \
-  TRACE_JSON JOURNAL_JSON SOURCE_FACT_JSON --candidate 0 --candidate 1 > REVIEW_JSON
-```
-
-The report maps each candidate to its confirmed versions and zero-based recall positions. It records the submitted position after the serialized memory field, original context event, and verified recall reference agree. Repeated hits retain their distinct positions.
-
-`unresolved_recall_positions` lists slots with no confirmed historical version. A verified `submitted_recall_position` can have a null `submitted_version_id`. The slot still answers which returned fragment reached the model, including when extraction and writes cannot be linked. If a relevant historical version remains unresolved, the version-based finding stays inconclusive. Confirm native eligibility at the task cutoff and independently establish the obligation before attributing a recall fault.
-
-The report preserves an exact submitted slot when its recorded request, context, and return agree despite incomplete capture. An applicable capture gap leaves the run-level finding inconclusive. Unknown coverage cannot establish absence or completeness.
-
-| Finding | Evidence |
-| --- | --- |
-| `not_recalled` | A complete recorded recall has no matching version for at least one required candidate. |
-| `not_submitted` | Every required candidate has a version in recall, and the single verified submitted fragment leaves at least one candidate unused. |
-| `submitted` | The verified submitted version covers all reviewed candidates. |
-| `inconclusive` | The available evidence cannot establish the required path. Examples include a capture gap, an unresolved slot that may hold a required version, and multiple model requests. |
-
-These review outcomes describe the selected historical versions. Equivalent content in other legitimate sources, whether the information was independently required, and answer correctness all require separate review.
+In **Browse activity**, follow the recorded task and inspect recall and
+model input. Preserve repeated positions. A verified slot may still have
+an unknown record version. A matching operation number or a matching
+body alone is insufficient to connect two historical events. Use the
+[coverage checks](../docs/checks.md#owner-approved-coverage-checks) when
+an independent requirement identifies what had to be present. Keep
+missing evidence inconclusive. A verified source for a write cannot show
+that every required fact was extracted. If nothing was written, report
+the gap separately and preserve the original operation for review.
 
 ## Compare Target configurations
 

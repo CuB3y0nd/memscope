@@ -35,3 +35,14 @@ separate for [matched replay](../research/registered-checks.md#which-judgment-su
 A fresh development database starts at the initial schema. An operator
 must approve the new deployment independently. Approval revisions record
 operator decisions and do not version the wire format.
+
+## How to interpret an offline export
+
+The retired Python extraction and recall reports could join a candidate
+to a write by shared operation and text, then carry that association into
+an absence judgment. Those facts cannot identify the actual producer
+order or the precise result binding. Keep raw schema counts and held
+benchmarks for evaluation. Use the same [verified historical evidence](../memory-evidence.md)
+as Workbench for identity, scope and coverage. Treat missing write or
+request links as gaps. A missing write requires its own evidence of a
+retention obligation and completion before an omission can be confirmed.
