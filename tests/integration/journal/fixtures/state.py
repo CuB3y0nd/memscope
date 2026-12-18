@@ -1,4 +1,4 @@
-"""Verify state approvals at the exact approved snapshot anchor."""
+"""Set up state anchors and independently verify each trial subject."""
 
 import json
 import os
@@ -7,8 +7,6 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from fixtures.selected_checks import approval_settings, check, check_json
-from fixtures.snapshots import import_snapshot
 from transport.http import (
     EXECUTION_SOURCE,
     EXECUTION_TOKEN,
@@ -20,7 +18,9 @@ from transport.http import (
 )
 
 from benchmarks.evaluators.review import persist_review
-from cases.queries.checks import identity, read_result, run_body
+from fixtures.selected_checks import approval_settings, check, check_json
+from fixtures.snapshots import import_snapshot
+from fixtures.subjects import identity, run_body
 
 REFERENCE = ["The current office is North. The former office was South."]
 
@@ -156,60 +156,3 @@ def verify_check(
         report: WireObject = json.loads(path.read_text(encoding="utf-8"))
     verdict: WireObject = report["result"]
     return verdict
-
-
-def main() -> None:
-    """Distinguish a true or stale current fact, empty scope and unknown scope."""
-    with TemporaryDirectory() as directory:
-        fixture = Path(directory)
-        approval = approve()
-        for texts, holds in (
-            (["Current office: North.", "Former office: South."], True),
-            (["Current office: South."], False),
-            ([], False),
-        ):
-            receipt = task_entry()
-            records = [
-                {"event_id": identity(), "native_id": identity(), "text": text}
-                for text in texts
-            ]
-            subject = register(
-                fixture,
-                {"kind": "inventory", "records": records},
-                entry=receipt,
-            )
-            detail = request(
-                f"events/{SOURCE_ID}/{subject['event_id']}", token=READ_TOKEN
-            )
-            assert detail["observation"]["payload"]["members"] == [
-                row["event_id"] for row in records
-            ]
-            registration = register_check(approval, subject, REFERENCE)
-            result = verify_check(registration, texts, REFERENCE, holds=holds)
-            assert result == read_result(
-                registration | {"check_id": result["check_id"]}
-            )
-            assert result["subject"] == subject
-            assert result["outcome"] == ("satisfied" if holds else "violated")
-            handoff = os.environ.get("MEMSCOPE_TEST_SNAPSHOT_EVENT")
-            if handoff and holds:
-                Path(handoff).write_text(subject["event_id"], encoding="utf-8")
-        single = register(
-            fixture,
-            {
-                "kind": "record",
-                "native_id": identity(),
-                "text": "Current office: North.",
-            },
-            entry=task_entry(),
-        )
-        result = read_result(register_check(approval, single, REFERENCE))
-        assert result["outcome"] == "inconclusive"
-        assert "complete snapshot" in " ".join(result["gaps"])
-    print(
-        "State checks passed: normal history, stale state, complete empty and unqualified scope."
-    )
-
-
-if __name__ == "__main__":
-    main()

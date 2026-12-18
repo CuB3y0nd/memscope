@@ -3,6 +3,7 @@
 import json
 
 from fixtures.selected_checks import approval_settings, check, check_json
+from fixtures.subjects import identity, run_body
 from transport.http import (
     EXECUTION_SOURCE,
     EXECUTION_TOKEN,
@@ -14,8 +15,6 @@ from transport.http import (
     request,
     submit,
 )
-
-from cases.queries.checks import identity, run_body
 
 FACT = "The key is upstairs."
 

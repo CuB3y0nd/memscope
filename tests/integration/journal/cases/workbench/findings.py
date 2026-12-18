@@ -8,6 +8,7 @@ from fixtures.selected_checks import (
     check_command,
     check_json,
 )
+from fixtures.subjects import identity, run_body
 from transport.http import (
     BASE_URL,
     EXECUTION_SOURCE,
@@ -17,9 +18,7 @@ from transport.http import (
     submit,
 )
 from transport.mcp import finding_request, rpc
-
-from cases.queries.browser_session import browser_request, next_event
-from cases.queries.checks import identity, run_body
+from transport.session import browser_request, next_event
 
 
 def main() -> None:

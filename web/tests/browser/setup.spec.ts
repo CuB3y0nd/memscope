@@ -154,7 +154,7 @@ test("opens Setup after the SDK connects without submitting a task", async ({
       version,
       "python",
       "-m",
-      "cases.queries.setup",
+      "cases.workbench.setup",
       "connect",
     ],
     {

@@ -221,7 +221,7 @@ verify_comparison() {
     MEMSCOPE_URL="$origin" DATABASE_URL="$database_base/comparison_origin" \
         MEMSCOPE_CONTROL_DATABASE="$database_base/comparison_control" \
         MEMSCOPE_TREATMENT_DATABASE_URL="$database_base/comparison_treatment" \
-        run_smoke queries.experiments "${endpoints[@]}"
+        run_smoke experiments.comparison "${endpoints[@]}"
     comparison_servers=("${comparison_servers[@]:1}")
     stop_comparison_servers
     server_pid=$origin_pid
@@ -325,7 +325,7 @@ if [[ ${1:-} == --analyst ]]; then
     exit
 fi
 if [[ "${1:-}" == --task-authentication ]]; then
-    PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.authenticated_replay
+    PYTHONPATH="$PWD/python/sdk/src" run_smoke tasks.authenticated_replay
     exit
 fi
 if [[ "${1:-}" == --restored-gateway || "${1:-}" == --restored-verification ]]; then
@@ -375,7 +375,7 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark ]]; t
                 MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
                 PYTHONPATH="$repository/tests/integration/journal:$repository/examples/benchmark-agent:$repository/examples/benchmark-agent/tools:$repository/tests/integration:$repository" \
                 uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
-                python -m cases.queries.snapshot_replay "${@:2}"
+                python -m cases.experiments.snapshot_replay "${@:2}"
         )
         exit
     fi
@@ -385,41 +385,41 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark ]]; t
             MEM0_TELEMETRY=false PYTHONOPTIMIZE=0 \
             PYTHONPATH="$repository/tests/integration/journal:$repository/examples/benchmark-agent:$repository" \
             uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
-            python -m cases.ingest.continued_delivery
+            python -m cases.capture.continued_delivery
     )
     exit
 fi
-run_smoke ingest.observations
-run_smoke ingest.operations
-run_smoke ingest.deletions
-run_smoke ingest.task_starts
-run_smoke queries.business_time
-DATABASE_URL="$database_base/memscope" run_smoke ingest.snapshots
-run_smoke queries.mcp
-run_smoke queries.browser_session
-run_smoke queries.non_interference
+run_smoke capture.observations
+run_smoke capture.write_links
+run_smoke memory.deletions
+run_smoke tasks.start
+run_smoke tasks.business_time
+DATABASE_URL="$database_base/memscope" run_smoke memory.snapshots
+run_smoke workbench.mcp
+run_smoke workbench.browser_session
+run_smoke experiments.non_interference
 if [[ "${1:-}" == --browser ]]; then
-    PYTHONPATH="$repository/python/sdk/src" run_smoke queries.setup connect
+    PYTHONPATH="$repository/python/sdk/src" run_smoke workbench.setup connect
     pnpm --dir web test:e2e
 fi
-run_smoke queries.run_coverage
-PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.content
-run_smoke queries.version_uses
-run_smoke queries.observed_head
-run_smoke ingest.source_scopes
-PYTHONPATH="$PWD/python/sdk/src" run_smoke ingest.delivery
-run_smoke ingest.producer_coverage
-run_smoke queries.run_history
+run_smoke tasks.coverage
+PYTHONPATH="$PWD/python/sdk/src" run_smoke capture.content
+run_smoke memory.version_uses
+run_smoke memory.observed_head
+run_smoke capture.source_scopes
+PYTHONPATH="$PWD/python/sdk/src" run_smoke capture.delivery
+run_smoke capture.producer_coverage
+run_smoke tasks.history
 if [[ "${1:-}" == --browser ]]; then
     export MEMSCOPE_TEST_CHECK_FILE="$scratch/check-id"
     export MEMSCOPE_TEST_RUN_CHECK_FILE="$scratch/run-check-event"
     export MEMSCOPE_TEST_SNAPSHOT_EVENT="$scratch/snapshot-event"
 fi
-DATABASE_URL="$database_base/memscope" run_smoke queries.checks
-DATABASE_URL="$database_base/memscope" run_smoke queries.findings
-DATABASE_URL="$database_base/memscope" run_smoke queries.snapshot_checks
-DATABASE_URL="$database_base/memscope" run_smoke queries.memory_context
-DATABASE_URL="$database_base/memscope" run_smoke queries.continuous_checks
+DATABASE_URL="$database_base/memscope" run_smoke checks.selection
+DATABASE_URL="$database_base/memscope" run_smoke workbench.findings
+DATABASE_URL="$database_base/memscope" run_smoke checks.state
+DATABASE_URL="$database_base/memscope" run_smoke checks.memory_context
+DATABASE_URL="$database_base/memscope" run_smoke checks.continuous
 if [[ "${1:-}" == --browser ]]; then
     DATABASE_URL="$database_base/memscope" \
         MEMSCOPE_TEST_CHECK=$(<"$MEMSCOPE_TEST_CHECK_FILE") \
@@ -448,14 +448,14 @@ stop_server
 "${compose[@]}" exec -T postgres createdb --username memscope search
 set_revision_profile ordinary
 start_server search
-run_smoke ingest.transitions denied
-run_smoke queries.search
+run_smoke memory.transitions denied
+run_smoke memory.search
 stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope timeline
 set_revision_profile qualified
 start_server timeline --native-write-registration "$revision_scope"
-run_smoke queries.timeline
+run_smoke workbench.timeline
 set_revision_profile ordinary
 stop_server
 
@@ -467,7 +467,7 @@ if "$memscope_cli" native-write-scope prepare version-collection --output "$regi
     exit 1
 fi
 start_server transitions --native-write-registration "$registration"
-run_smoke ingest.transitions "$registration"
+run_smoke memory.transitions "$registration"
 if [[ "${1:-}" == --browser ]]; then
     MEMSCOPE_TEST_TRANSITION=1 pnpm --dir web test:e2e --grep 'verified previous version'
 fi
@@ -505,7 +505,7 @@ stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope authenticated
 start_server authenticated
-run_smoke ingest.task_authentication
+run_smoke tasks.identity
 if [[ "${1:-}" == --browser ]]; then
     MEMSCOPE_TEST_AUTHENTICATION=1 pnpm --dir web test:e2e --grep 'authenticated caller'
 fi
@@ -535,13 +535,13 @@ stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope check_settings
 start_server check_settings
-DATABASE_URL="$database_base/check_settings" run_smoke queries.check_management
+DATABASE_URL="$database_base/check_settings" run_smoke checks.management
 (
     cd "$scratch"
     MEM0_TELEMETRY=false MEM0_DIR="$scratch/check-mem0" DATABASE_URL="$database_base/check_settings" \
     PYTHONOPTIMIZE=0 PYTHONPATH="$repository/tests/integration/journal:$repository" \
         uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
-        python -m cases.queries.source_fidelity
+        python -m cases.checks.source_fidelity
 )
 [[ $("${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -At -U memscope -d check_settings -c \
     "SELECT count(*) = 2 AND count(DISTINCT definition_digest) = 1
@@ -555,13 +555,13 @@ if [[ "${1:-}" == --browser ]]; then
     "${compose[@]}" exec -T postgres createdb --username memscope sdk_backend
     write_capture_config "$capture_file" contract-source task-source backend complete
     start_server sdk_backend
-    PYTHONPATH="$repository/python/sdk/src" run_smoke queries.setup verify-backend
+    PYTHONPATH="$repository/python/sdk/src" run_smoke workbench.setup verify-backend
     stop_server
 
     "${compose[@]}" exec -T postgres createdb --username memscope sdk_setup
     write_capture_config "$capture_file" contract-source task-source execution complete
     start_server sdk_setup
-    PYTHONPATH="$repository/python/sdk/src" DATABASE_URL="$database_base/sdk_setup" run_smoke queries.setup
+    PYTHONPATH="$repository/python/sdk/src" DATABASE_URL="$database_base/sdk_setup" run_smoke workbench.setup
     MEMSCOPE_TEST_SETUP_CAPTURE="$capture_file" pnpm --dir web test:e2e --grep 'opens Setup after the SDK connects'
     stop_server
 fi

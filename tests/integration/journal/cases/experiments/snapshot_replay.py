@@ -21,6 +21,8 @@ from benchmark_agent.profile import model_url
 from benchmark_agent.protocol import IngestRequest, parse_request
 from fixtures.selected_checks import check, check_json
 from fixtures.snapshots import import_snapshot
+from fixtures.state import approve
+from fixtures.subjects import identity, run_body
 from journal_evidence import journal_reader, save_journal
 from memscope import MemScope
 from openai import APITimeoutError
@@ -50,8 +52,6 @@ from benchmarks.runner.mem0.replacement import (
     bodies,
     read_points,
 )
-from cases.queries.checks import identity, run_body
-from cases.queries.snapshot_checks import approve
 
 
 def task_entry(run: WireObject) -> WireObject:

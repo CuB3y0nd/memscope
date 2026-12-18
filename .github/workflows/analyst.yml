@@ -19,7 +19,7 @@ on:
       - scripts/check
       - tests/integration/journal/cases/analyst/**
       - tests/integration/journal/fixtures/selected_checks.py
-      - tests/integration/journal/cases/queries/mcp.py
+      - tests/integration/journal/cases/workbench/mcp.py
       - tests/integration/journal/transport/http.py
       - tests/integration/journal/run.sh
   pull_request:

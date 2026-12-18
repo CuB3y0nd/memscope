@@ -5,6 +5,7 @@ from time import monotonic, sleep
 
 from fixtures.content import attachment
 from fixtures.selected_checks import approval_settings, check, check_json
+from fixtures.subjects import identity, run_body, task
 from transport.http import (
     EXECUTION_SOURCE,
     EXECUTION_TOKEN,
@@ -15,8 +16,6 @@ from transport.http import (
     request,
     submit,
 )
-
-from cases.queries.checks import identity, run_body, task
 
 
 def verify_preview(settings: WireObject, subject: WireObject) -> None:

@@ -6,6 +6,7 @@ from time import monotonic, sleep
 
 from fixtures.content import attachment
 from fixtures.selected_checks import approval_settings, check, check_json
+from fixtures.subjects import identity, read_result, run_body
 from transport.http import (
     FIXTURE,
     INGEST_TOKEN,
@@ -15,8 +16,7 @@ from transport.http import (
     request,
 )
 
-from cases.queries.checks import identity, read_result, run_body
-from cases.queries.operations import verify_usage
+from cases.workbench.usage import verify_usage
 
 CLAIM = "The user booked a train ticket."
 DENIAL = "I have not booked anything."

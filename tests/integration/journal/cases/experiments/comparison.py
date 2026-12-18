@@ -17,6 +17,14 @@ from fixtures.selected_checks import (
     check_command,
     check_json,
 )
+from fixtures.state import (
+    REFERENCE,
+    approve,
+    register,
+    register_check,
+    verify_check,
+)
+from fixtures.subjects import identity, run_body
 from transport.http import (
     EXECUTION_SOURCE,
     EXECUTION_TOKEN,
@@ -24,15 +32,6 @@ from transport.http import (
     WireObject,
     request,
     submit,
-)
-
-from cases.queries.checks import identity, run_body
-from cases.queries.snapshot_checks import (
-    REFERENCE,
-    approve,
-    register,
-    register_check,
-    verify_check,
 )
 
 _STALE = "Current office: South."
