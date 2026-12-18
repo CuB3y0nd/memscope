@@ -24,8 +24,21 @@ export function findingHeadline(
   return (summary && reviewText(summary).headline) || findingTitle(subject);
 }
 
-/** Split a published headline from the supporting explanation, if both exist. */
+const sentences = new Intl.Segmenter(undefined, { granularity: "sentence" });
+
+/** Preserve a supplied headline. For prose, use the first complete sentence.
+ * Keep all remaining words in the explanation, including currency and dates.
+ */
 export function reviewText(reason: string) {
-  const [headline = "", ...lines] = reason.trim().split(/\r?\n/);
-  return { headline, explanation: lines.join("\n").trim() || headline };
+  const text = reason.trim();
+  const firstLine = text.split(/\r?\n/, 1)[0] ?? "";
+  const headline =
+    firstLine.length < text.length
+      ? firstLine
+      : (sentences.segment(firstLine).containing(0)?.segment.trim() ??
+        firstLine);
+  return {
+    headline,
+    explanation: text.slice(headline.length).trim() || headline,
+  };
 }

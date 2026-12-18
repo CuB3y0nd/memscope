@@ -120,7 +120,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   const headline = "The write added an unsupported locker location.";
   const rationale = "The user only described moving the notebook.";
   const explanation = {
-    reason: `${headline}\n${rationale}`,
+    reason: `${headline} ${rationale}`,
     write_excerpt: "east locker",
     source_excerpt: { slot: 4, text: "moved my notebook" },
   };

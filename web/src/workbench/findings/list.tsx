@@ -39,7 +39,7 @@ export function FindingList({
     (item) =>
       (!activeCheck || item.check_name === activeCheck) &&
       [
-        findingHeadline(item.subject_kind, item.summary),
+        item.summary ?? findingHeadline(item.subject_kind, null),
         checkLabel(item.check_name),
       ].some((text) => text.toLowerCase().includes(filter)),
   );

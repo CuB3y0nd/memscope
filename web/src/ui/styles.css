@@ -126,7 +126,7 @@
   }
 
   .workbench-header h1 {
-    @apply max-w-[38ch] leading-tight;
+    @apply max-w-[60ch] leading-tight wrap-anywhere;
   }
 
   .workbench-actions,
