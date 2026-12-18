@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal, NotRequired, TypedDict
 
 from benchmarks.evaluators.coverage import has_capture_gap
-from benchmarks.evaluators.extraction import extraction_texts
+from benchmarks.evaluators.fidelity.extraction import extraction_texts
 from benchmarks.inputs.json_fields import items, record, text
 
 type Review = tuple[int, ...] | Literal["omitted"] | None

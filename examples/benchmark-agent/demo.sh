@@ -193,13 +193,13 @@ uv run --no-project --no-env-file python examples/benchmark-agent/tools/check_jo
     "$capture_file" --port "$port"
 journal_ready=true
 if [[ -n "$check_output" ]]; then
-    uv run --no-project --no-env-file python -m benchmarks.evaluators.planned_task \
+    uv run --no-project --no-env-file python -m benchmarks.evaluators.behavior.planned_task \
         --memscope "$memscope_cli" freeze \
         "$capture_file" "$reference" "$provenance" "$input" \
         "$scratch/requests.jsonl" "$scratch/check-plan.json"
 fi
 if [[ -n "$integrity_output" ]]; then
-    uv run --no-project --no-env-file python -m benchmarks.evaluators.source_integrity \
+    uv run --no-project --no-env-file python -m benchmarks.evaluators.fidelity.scan \
         --memscope "$memscope_cli" freeze \
         "$capture_file" "$scratch/integrity-approval.json"
 fi
@@ -287,18 +287,18 @@ if (( journal_status != 0 )); then
     exit "$journal_status"
 fi
 if [[ -n "$check_output" ]]; then
-    uv run --no-project --no-env-file python -m benchmarks.evaluators.planned_task \
+    uv run --no-project --no-env-file python -m benchmarks.evaluators.behavior.planned_task \
         --memscope "$memscope_cli" register \
         "$scratch/check-plan.json" "$journal_output" "$scratch/responses.jsonl" "$check_output"
 fi
 if [[ -n "$review_output" ]]; then
     printf 'Check %s. If the check is pending, enter one JSON line of verified decisions.\n' "$check_output" >&2
-    uv run --no-project --no-env-file python -m benchmarks.evaluators.planned_task \
+    uv run --no-project --no-env-file python -m benchmarks.evaluators.behavior.planned_task \
         --memscope "$memscope_cli" review "$check_output" "$review_output"
     printf 'Private check disposition saved to %s\n' "$review_output"
 fi
 if [[ -n "$integrity_output" ]]; then
-    uv run --no-project --no-env-file python -m benchmarks.evaluators.source_integrity \
+    uv run --no-project --no-env-file python -m benchmarks.evaluators.fidelity.scan \
         --memscope "$memscope_cli" register \
         "$scratch/integrity-approval.json" "$journal_output" "$integrity_output"
 fi

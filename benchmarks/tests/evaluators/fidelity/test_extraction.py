@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from benchmarks.evaluators.extraction import extraction_count
+from benchmarks.evaluators.fidelity.extraction import extraction_count
 
 
 def test_counts_empty_and_nonempty_responses() -> None:

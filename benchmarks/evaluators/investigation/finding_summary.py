@@ -3,8 +3,8 @@
 import json
 import unicodedata
 
-from benchmarks.evaluators.codex import request_json
-from benchmarks.evaluators.llama_cpp import LlamaCppModel
+from benchmarks.evaluators.providers.codex import request_json
+from benchmarks.evaluators.providers.llama_cpp import LlamaCppModel
 from benchmarks.inputs.json_fields import text
 
 _MODEL = "gpt-6-luna"

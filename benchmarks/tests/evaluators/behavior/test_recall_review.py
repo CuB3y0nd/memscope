@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from benchmarks.evaluators.recall_review import review_recall
+from benchmarks.evaluators.behavior.recall_review import review_recall
 from benchmarks.inputs.json_fields import items, record
 
 

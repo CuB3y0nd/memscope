@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from benchmarks.evaluators.extraction_review import review_extraction
+from benchmarks.evaluators.fidelity.extraction_review import review_extraction
 from benchmarks.inputs.json_fields import items, record
 
 

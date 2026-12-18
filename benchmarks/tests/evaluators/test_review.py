@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.evaluators.finding_summary import summarize
-from benchmarks.evaluators.llama_cpp import LlamaCppModel
+from benchmarks.evaluators.investigation.finding_summary import summarize
+from benchmarks.evaluators.providers.llama_cpp import LlamaCppModel
 from benchmarks.evaluators.review import persist_review
 from benchmarks.inputs.json_fields import items, record
 
@@ -86,7 +86,8 @@ def test_publish_model_headline_from_public_reason_only(
         return {"check_id": "check", "outcome": "violated"}
 
     monkeypatch.setattr(
-        "benchmarks.evaluators.finding_summary.request_json", generate
+        "benchmarks.evaluators.investigation.finding_summary.request_json",
+        generate,
     )
     monkeypatch.setattr("benchmarks.evaluators.review.check", journal)
     destination = tmp_path / "review.json"
@@ -105,7 +106,7 @@ def test_publish_model_headline_from_public_reason_only(
 def test_reject_multiline_headline(monkeypatch: pytest.MonkeyPatch) -> None:
     """Reject a response that tries to supply its own extended explanation."""
     monkeypatch.setattr(
-        "benchmarks.evaluators.finding_summary.request_json",
+        "benchmarks.evaluators.investigation.finding_summary.request_json",
         lambda *args, **kwargs: ({"headline": "Headline\nAnother line"}, {}),
     )
     with pytest.raises(ValueError, match="headline exceeds"):

@@ -2,7 +2,7 @@
 
 import pytest
 
-from benchmarks.evaluators.source_evidence import verify_source_checks
+from benchmarks.evaluators.fidelity.evidence import verify_source_checks
 from benchmarks.inputs.json_fields import items, record
 
 

@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 from uuid import uuid4
 
-from benchmarks.evaluators.integrity_inputs import Turn, plan_turns
+from benchmarks.evaluators.fidelity.inputs import Turn, plan_turns
 from benchmarks.evaluators.journal import check as check_command
 from benchmarks.evaluators.journal import private_output, save_private
 from benchmarks.evaluators.semantic.codex import (

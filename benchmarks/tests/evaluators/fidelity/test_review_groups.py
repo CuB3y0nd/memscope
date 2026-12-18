@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.evaluators.integrity_inputs import plan_turns
+from benchmarks.evaluators.fidelity.inputs import plan_turns
+from benchmarks.evaluators.fidelity.scan import review
 from benchmarks.evaluators.semantic.codex import CodexSubscriptionReview
 from benchmarks.evaluators.semantic.shared_entailment import candidates
-from benchmarks.evaluators.source_integrity import review
 from benchmarks.inputs.json_fields import record
 
 
@@ -115,7 +115,7 @@ def live_checks(
         return pending[arguments[2]]
 
     monkeypatch.setattr(
-        "benchmarks.evaluators.source_integrity.check_command", read
+        "benchmarks.evaluators.fidelity.scan.check_command", read
     )
     return _write(tmp_path, *rows), journal
 
@@ -187,7 +187,7 @@ def test_combined_byte_limit_keeps_each_complete_predicate(
 ) -> None:
     """Split two individually admissible claims when their UTF-8 group is too large."""
     monkeypatch.setattr(
-        "benchmarks.evaluators.integrity_inputs.MAX_INPUT_BYTES", 280
+        "benchmarks.evaluators.fidelity.inputs.MAX_INPUT_BYTES", 280
     )
     premises = ("é" * 60,)
     checks = _write(

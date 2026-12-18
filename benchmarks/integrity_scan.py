@@ -9,9 +9,9 @@ from dataclasses import asdict
 from pathlib import Path
 
 from benchmarks.application import ingestion_requests
-from benchmarks.evaluators.extraction import extraction_count
+from benchmarks.evaluators.fidelity.extraction import extraction_count
+from benchmarks.evaluators.fidelity.scan import review
 from benchmarks.evaluators.journal import save_private
-from benchmarks.evaluators.source_integrity import review
 from benchmarks.inputs.json_fields import integer, items, record, text
 from benchmarks.inputs.prepared import read_prepared
 from benchmarks.run import ROOT, run_launcher

@@ -484,7 +484,7 @@ def review_planned_task(receipt: WireObject, pending: WireObject) -> WireObject:
         command = [
             sys.executable,
             "-m",
-            "benchmarks.evaluators.planned_task",
+            "benchmarks.evaluators.behavior.planned_task",
             "--memscope",
             os.environ["MEMSCOPE_CLI"],
             "review",

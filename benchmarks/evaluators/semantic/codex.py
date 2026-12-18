@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from benchmarks.evaluators.codex import request_json
+from benchmarks.evaluators.providers.codex import request_json
 from benchmarks.evaluators.semantic.prompt import SCHEMA, SYSTEM, predicate_text
 from benchmarks.evaluators.semantic.shared_entailment import (
     INSTRUCTIONS,

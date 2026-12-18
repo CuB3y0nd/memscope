@@ -7,9 +7,9 @@ import sys
 from pathlib import Path
 from typing import BinaryIO
 
-from benchmarks.evaluators.finding_summary import summarize
+from benchmarks.evaluators.investigation.finding_summary import summarize
 from benchmarks.evaluators.journal import check, private_output
-from benchmarks.evaluators.llama_cpp import LlamaCppModel
+from benchmarks.evaluators.providers.llama_cpp import LlamaCppModel
 from benchmarks.inputs.json_fields import items, record, text
 
 _MAX_REVIEW_BYTES = 8 * 1024

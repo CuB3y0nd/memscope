@@ -13,7 +13,7 @@ from httpx2 import Client, Response
 
 from backends.mem0.suite.observations.observer import Captured, observe_native
 from benchmarks.application import ingestion_requests
-from benchmarks.evaluators.extraction import extraction_count
+from benchmarks.evaluators.fidelity.extraction import extraction_count
 from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.inputs.schema import History, TaskInput
 

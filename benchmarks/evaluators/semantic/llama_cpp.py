@@ -1,6 +1,6 @@
 """Local-only provider for independent entailment candidates."""
 
-from benchmarks.evaluators.llama_cpp import LlamaCppModel
+from benchmarks.evaluators.providers.llama_cpp import LlamaCppModel
 from benchmarks.evaluators.semantic.prompt import SCHEMA, SYSTEM, predicate_text
 
 

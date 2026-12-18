@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from benchmarks.evaluators.coverage import has_capture_gap
-from benchmarks.evaluators.extraction_review import review_extraction
+from benchmarks.evaluators.fidelity.extraction_review import review_extraction
 from benchmarks.inputs.json_fields import items, record, text
 
 
