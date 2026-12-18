@@ -14,6 +14,7 @@ export const budget = z
   .refine(
     ({ allow_credits, credit_limit }) =>
       !allow_credits || /[1-9]/.test(credit_limit),
+    { path: ["credit_limit"] },
   );
 
 /** Changes to an operator budget use the same shape as the saved budget. */

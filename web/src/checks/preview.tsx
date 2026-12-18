@@ -23,7 +23,7 @@ export function fieldLabel(role: string) {
     case "Existing Memories":
       return "Existing memories";
     case "Observation Date":
-      return "Observation date";
+      return "Date supplied to the extractor";
     default:
       return role;
   }

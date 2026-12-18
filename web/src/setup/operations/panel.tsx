@@ -77,9 +77,8 @@ function OperationsSummary({ data }: { data: Operations }) {
       <div className="detail-stack border-t border-rule pt-3">
         <h3>Operator budget</h3>
         <p className="text-sm text-muted">
-          Included quota is unknown. The credit limit applies across this
-          Journal. Codex cannot enforce a spending limit within a turn. Each
-          online run requires manual approval.
+          Each online run needs approval. Included quota is unknown. The limit
+          applies to this deployment and cannot stop a turn already in progress.
         </p>
         {editing ? (
           <BudgetEditor

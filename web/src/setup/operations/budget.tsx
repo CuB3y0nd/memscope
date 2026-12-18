@@ -16,7 +16,11 @@ export function BudgetEditor({
   close: () => void;
 }) {
   const [allowed, setAllowed] = useState(initial.allow_credits);
-  const [limit, setLimit] = useState(initial.credit_limit);
+  // This draft is hidden until the operator opts in. The saved limit stays
+  // zero unless the operator explicitly enables Credits and confirms the form.
+  const [limit, setLimit] = useState(
+    initial.credit_limit === "0" ? "1" : initial.credit_limit,
+  );
   const [deadline, setDeadline] = useState(String(initial.deadline_seconds));
   const csrf = useCsrf();
   const cache = useQueryClient();
@@ -47,6 +51,9 @@ export function BudgetEditor({
     credit_limit: allowed ? limit : "0",
     deadline_seconds: Number(deadline),
   });
+  const invalidLimit = next.error?.issues.some(
+    (issue) => issue.path[0] === "credit_limit",
+  );
   return (
     <form
       className="detail-stack"
@@ -90,16 +97,19 @@ export function BudgetEditor({
             <input
               type="text"
               inputMode="decimal"
+              aria-invalid={invalidLimit}
               required
               value={limit}
               onChange={(event) => {
                 setLimit(event.currentTarget.value);
               }}
             />
-            <span className="text-sm font-normal text-muted">
-              Use up to ten whole digits and six decimal places. The amount must
-              be positive.
-            </span>
+            {invalidLimit && (
+              <span className="text-sm font-normal text-danger">
+                Enter a positive amount with up to ten whole digits and six
+                decimal places.
+              </span>
+            )}
           </label>
         )}
       </fieldset>

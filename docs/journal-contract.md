@@ -193,6 +193,12 @@ digits for the limit. Enabling Credits requires a positive limit. Use an
 integer from 1 to 900 for the deadline in seconds. A stale revision conflicts.
 The response returns the updated operations summary.
 
+A new deployment starts with spending off and a 60-second deadline.
+Enabling the checkbox in **Setup** proposes 1 Credit in the form if
+no previous positive amount is set. This draft has no effect until the
+operator saves it. The budget neither launches a model nor authorizes
+sharing any evidence.
+
 The `online` value can be `manual_only`, `pending_receipt`, or `limit_reached`.
 The Journal reports the account's included quota as `unknown`. Changing the
 budget retains prior usage and grants no additional evidence, network, or

@@ -35,6 +35,9 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   await expect(allowed).not.toBeChecked();
   await allowed.check();
   const limit = panel.getByLabel(/Credit limit/);
+  await expect(limit).toHaveValue("1");
+  await expect(save).toBeEnabled();
+  await limit.fill("0");
   await expect(save).toBeDisabled();
   await limit.fill("0.1234567");
   await expect(save).toBeDisabled();
