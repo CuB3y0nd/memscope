@@ -150,6 +150,52 @@ the vacation and still missed the change to planning. That error needs
 a better independent judgment. Fetching a broader history has no demonstrated
 benefit for this failure.
 
+### What if we wait for a second write?
+
+**Record every eligible write as it arrives.** Waiting for a partner can
+consume the opportunity to warn. The 28 actual vacation-history writes
+were distributed across six extractions in groups of 1, 4, 5, 5, 6 and 7.
+Pairing within each verified source would leave **four unmatched writes**.
+A rule that only starts at two writes could leave all four waiting forever.
+
+We replayed the ten screening decisions above on one idle worker per
+pair. These are measured service times and **simulated arrivals**. Each
+write gets an illustrative 30 seconds from its own arrival. We count
+correct flags for five faulty claims and false flags for five healthy
+ones strictly before that deadline. Every failure consumes its measured
+time. References, verdicts and input grants stay fixed.
+
+| Gap between writes | Separate, true / false flags | Shared, true / false flags | Mean seconds to finish, separate / shared |
+| --- | ---: | ---: | ---: |
+| Together | 2 / 0 | 4 / 2 | 44.28 / 34.92 |
+| 5 seconds | 3 / 2 | 4 / 2 | 41.78 / 37.42 |
+| 10 seconds | 4 / 2 | 2 / 1 | 39.28 / 39.92 |
+| 30 seconds | 4 / 2 | 2 / 1 | 34.55 / 49.92 |
+
+The general Agent produced no correct or false flags **within** these
+windows. Seven attempts were invalid and its one false flag arrived too
+late. A delayed false alarm still counts in the full result above.
+For the dispatch hold alone, separate review flagged the first write
+in 16.578 seconds. The shared request took 21.171 seconds **after** the
+second write arrived. Waiting 8.829 seconds or longer
+misses this particular deadline.
+
+To repeat, use the first five pairs from the [screening ledger](../../benchmarks/compare/README.md#measure).
+Use `duration_s` for both successes and failures. For separate calls
+taking `a` and `b` seconds and arrival gap `g`, the two waits from each
+arrival are `a` and `max(0, a - g) + b`. A shared call taking `s` seconds
+costs the first write `g + s` and the second `s`. The erroneous write
+is first for shipping, vacation and collection, second for attribution
+and quantity. Reversing arrival and separate service order while keeping
+the shared prompt fixed yields four and three correct flags respectively
+at the 10-second gap. The ordering matters.
+
+The window was chosen after measurement to expose sensitivity. It
+excludes approval, publication, competing jobs and real first-use times.
+Neither an actual advance warning nor a production deadline follows
+from this calculation. Measure those with independently timed arrivals
+and an authenticated read of the confirmed Finding.
+
 ### Does an unrelated inventory increase work?
 
 Repeat only the shipping pair with one and 256 authorized extraction
@@ -244,7 +290,7 @@ It cannot substitute for receipts from either study.
 | Does a lookup change the application? | Both reviewers read the same offline evidence. Both made zero live searches. A separate expiring-store control changed state on extra reads. | Keep Journal-only tools and measure native calls, state and added latency under the intended load. [Observation controls](registered-checks.md#what-did-observation-change) |
 | Can someone see the defect sooner? | A registered check led to a visible warning 41.82 seconds before the deliberately held shipping request in one repeat. The lookup trial began with the suspect write already identified. | Give both investigators the same independently paced arrival stream. Count confirmations visible before exact first use, late results, misses and unknown order. |
 | Does the cheaper strategy find the same fault? | Two screening approaches each got seven of ten decisions right. The errors differ. Neither justifies automatic approval. | Freeze unseen histories, meaningful normal controls and independent witnesses. At the same spend compare correct early warnings. At matched coverage and error rates compare total cost. |
-| Can we combine or postpone requests? | Sharing a source saved work in a diagnostic trial. No experiment measured a fixed wait for unrelated writes. | Share only under the same grant, check, evidence boundary and source. Count waiting against lead time. Keep distinct judgments and count every failed slot. |
+| Can we combine or postpone requests? | Sharing saved work. A [simulated wait](#what-if-we-wait-for-a-second-write) delayed two true flags beyond an illustrative deadline. | Share only under the same grant, check, evidence boundary and source. Count waiting against lead time. Keep distinct judgments and count every failed slot. |
 | Did a patch help? | A verified single edit recovered the shipping answer and preserved two facts. A plausible draft alone often lacked support. | Require a sealed control, a protected task, independent approval and a fresh check after application. Record a regression even if the target answer improved. |
 
 Keep the exact evidence link in the product. Leave global batching, cache
