@@ -201,6 +201,24 @@ run_smoke() (
         uv run --no-project --no-env-file --python "$python_version" python -m "cases.$module" "$@"
 )
 
+verify_write_review() {
+    "${compose[@]}" exec -T postgres createdb --username memscope check_settings
+    start_server check_settings
+    DATABASE_URL="$database_base/check_settings" run_smoke checks.management
+    stop_server
+    start_server check_settings --allow-write-review
+    (
+        cd "$scratch"
+        MEM0_TELEMETRY=false MEM0_DIR="$scratch/check-mem0" DATABASE_URL="$database_base/check_settings" \
+        PYTHONOPTIMIZE=0 PYTHONPATH="$repository/tests/integration/journal:$repository" \
+            uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
+            python -m cases.checks.source_fidelity
+    )
+    [[ $("${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -At -U memscope -d check_settings -c \
+        "SELECT count(*) = 2 AND count(DISTINCT definition_digest) = 1
+         FROM check_bindings WHERE check_name = 'completes'") == t ]]
+}
+
 verify_comparison() {
     local origin=$MEMSCOPE_URL origin_pid=$server_pid arm database capture config_dir
     local -a endpoints=()
@@ -318,10 +336,13 @@ if [[ ${1:-} == --observation ]]; then
 fi
 if [[ ${1:-} == --analyst ]]; then
     cargo test --locked -p memscope-core --test analyst_stdio
-    cargo build --locked -p memscope-core --example app-server-preflight
+    cargo build --locked -p memscope-server --example app-server-preflight
     DATABASE_URL="$database_base/memscope" \
         run_smoke analyst.probe "$repository/deploy/analyst/compose.yaml" \
         "$cargo_target/debug/examples/app-server-preflight"
+    stop_server
+    write_capture_config "$capture_file" contract-source task-source both complete
+    MEMSCOPE_TEST_APP_SERVER="$cargo_target/debug/examples/app-server-preflight" verify_write_review
     exit
 fi
 if [[ "${1:-}" == --task-authentication ]]; then
@@ -533,21 +554,7 @@ else
 fi
 stop_server
 
-"${compose[@]}" exec -T postgres createdb --username memscope check_settings
-start_server check_settings
-DATABASE_URL="$database_base/check_settings" run_smoke checks.management
-stop_server
-start_server check_settings --allow-write-review
-(
-    cd "$scratch"
-    MEM0_TELEMETRY=false MEM0_DIR="$scratch/check-mem0" DATABASE_URL="$database_base/check_settings" \
-    PYTHONOPTIMIZE=0 PYTHONPATH="$repository/tests/integration/journal:$repository" \
-        uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
-        python -m cases.checks.source_fidelity
-)
-[[ $("${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -At -U memscope -d check_settings -c \
-    "SELECT count(*) = 2 AND count(DISTINCT definition_digest) = 1
-     FROM check_bindings WHERE check_name = 'completes'") == t ]]
+verify_write_review
 if [[ "${1:-}" == --browser ]]; then
     MEMSCOPE_TEST_CHECKS=1 pnpm --dir web test:e2e --grep 'manages a completion check|opens Checks after signing in|authors a registered check'
 fi

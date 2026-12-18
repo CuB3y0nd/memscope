@@ -1,0 +1,53 @@
+import { z } from "zod";
+import { comparisonReference } from "./experiment";
+import { investigationEvidenceKind } from "./investigation";
+import { eventReference } from "./references";
+import { journalPosition } from "./schema";
+
+/** Cited fields come from one recording, the public review or a specific comparison. */
+const origin = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("recording"),
+    field: investigationEvidenceKind,
+    event: eventReference,
+    slot: z.int().nonnegative().nullable(),
+    received_at: z.iso.datetime(),
+  }),
+  z.strictObject({ kind: z.literal("review") }),
+  z.strictObject({
+    kind: z.literal("comparison"),
+    reference: comparisonReference,
+    part: z.enum([
+      "outcome",
+      "original_memory",
+      "replacement_memory",
+      "affected_task",
+      "original_answer",
+      "corrected_answer",
+      "normal_task",
+      "normal_original_answer",
+      "normal_corrected_answer",
+    ]),
+  }),
+]);
+
+const citation = z
+  .strictObject({
+    origin,
+    start: z.int().nonnegative(),
+    end: z.int().positive(),
+  })
+  .refine(({ start, end }) => start < end);
+
+/** An Analyst suggestion carries no job identity, approval or execution grant. */
+export const analystProposal = z.strictObject({
+  through: journalPosition,
+  hypothesis: z.string().min(1),
+  test: z.string().min(1),
+  prediction: z.string().min(1),
+  replacement: z.string().min(1).nullable(),
+  citations: z.array(citation).min(1),
+});
+
+/** Repeated passages in the same record share one navigation destination. */
+export type ProposalOrigin = z.infer<typeof origin>;

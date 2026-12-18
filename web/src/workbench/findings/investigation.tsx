@@ -60,8 +60,7 @@ function EvidencePreview({ selection }: { selection: string }) {
       <p className="whitespace-pre-wrap wrap-anywhere">{data.question}</p>
       {!data.prepared && (
         <p className="text-sm text-muted">
-          Preparation saves this evidence in the Journal. It does not send a
-          model request.
+          Preparation records your request. No model starts at this step.
         </p>
       )}
       {data.initial_evidence.length > 0 ? (
@@ -93,7 +92,7 @@ function EvidencePreview({ selection }: { selection: string }) {
         </ul>
       ) : (
         <p className="text-muted">
-          Only the question and finding reference are included initially.
+          No recorded passages are included at the start.
         </p>
       )}
       {data.prepared ? (

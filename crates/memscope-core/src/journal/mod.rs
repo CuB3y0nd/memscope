@@ -22,6 +22,14 @@ use std::sync::Arc;
 use sqlx::{PgPool, postgres::PgPoolOptions};
 
 use self::sources::authorize;
+
+/// Only server startup can install the schema and enroll observation sources.
+#[derive(Clone, Copy, PartialEq)]
+enum Startup {
+    Initialize,
+    Existing,
+}
+
 /// The local Journal scoped to one Target and execution environment.
 #[derive(Clone)]
 pub struct Journal {
@@ -63,10 +71,35 @@ impl Journal {
         sources: CaptureSources,
         read_token: String,
     ) -> Result<Self, Error> {
+        Self::connect(url, sources, read_token, Startup::Initialize).await
+    }
+
+    /// Validate an already enrolled deployment without migrations or new registrations.
+    /// The trusted Analyst launcher must never initialize an unrelated database.
+    ///
+    /// # Errors
+    /// Fails on a missing schema, mismatched deployment or invalid credentials.
+    pub async fn attach(
+        url: &str,
+        sources: CaptureSources,
+        read_token: String,
+    ) -> Result<Self, Error> {
+        Self::connect(url, sources, read_token, Startup::Existing).await
+    }
+
+    /// Share credential and source validation across the two launch paths.
+    async fn connect(
+        url: &str,
+        sources: CaptureSources,
+        read_token: String,
+        startup: Startup,
+    ) -> Result<Self, Error> {
         sources.validate(&read_token)?;
         let pool = PgPoolOptions::new().max_connections(8).connect(url).await?;
-        sqlx::migrate!().run(&pool).await?;
-        sources.register(&pool).await?;
+        if startup == Startup::Initialize {
+            sqlx::migrate!().run(&pool).await?;
+        }
+        sources.check_deployment(&pool, startup).await?;
         Ok(Self {
             pool,
             sources: Arc::new(sources),

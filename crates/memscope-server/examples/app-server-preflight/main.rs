@@ -1,5 +1,8 @@
 //! Verify the offline Analyst connection without sending a model Turn.
 
+#[cfg(unix)]
+mod prepared;
+
 use memscope_core::analyst::{AnalystRuntime, AppServer, AppServerError};
 use memscope_protocol::check::{CheckOutcome, CheckResult};
 use memscope_protocol::evidence::JournalPosition;
@@ -192,11 +195,12 @@ fn investigation_intake(
     }))
 }
 
-/// Verify a logged-out ephemeral Thread and return the admitted evidence reads.
-async fn verify(
+/// Use the same verified, logged-out ephemeral Thread and exact tool
+/// inventory boundary for both isolated MCP exercises.
+async fn offline_thread(
     client: &mut AppServer<ChildStdout, ChildStdin>,
-    fixtures: EvidenceFixtures,
-) -> Result<Value, PreflightError> {
+    expected: &[&str],
+) -> Result<String, PreflightError> {
     // This check never starts a turn or uses an account. Stop if the peer
     // reports either kind of activity, even during the final stream drain.
     client.on_notification(|method, _| {
@@ -228,6 +232,15 @@ async fn verify(
         ),
         "offline App Server did not reject an unauthenticated quota read",
     )?;
+    start_thread(client, expected).await
+}
+
+/// Confirm effective feature settings and the complete MCP inventory for
+/// each ephemeral Thread, even if a previous Thread passed.
+async fn start_thread(
+    client: &mut AppServer<ChildStdout, ChildStdin>,
+    expected: &[&str],
+) -> Result<String, PreflightError> {
     let result = client
         .request(
             "thread/start",
@@ -266,13 +279,22 @@ async fn verify(
                 };
                 server["name"] == "memscope"
                     && server["tools"].as_object().is_some_and(|tools| {
-                        tools.len() == 2
-                            && tools.contains_key("inspect_evidence")
-                            && tools.contains_key("get_finding")
+                        tools.len() == expected.len()
+                            && expected.iter().all(|name| tools.contains_key(*name))
                     })
             }),
         "App Server did not expose exactly the permitted Journal tools",
     )?;
+    Ok(thread_id.to_owned())
+}
+
+/// Verify a logged-out ephemeral Thread and return the admitted evidence reads.
+async fn verify(
+    client: &mut AppServer<ChildStdout, ChildStdin>,
+    fixtures: EvidenceFixtures,
+) -> Result<Value, PreflightError> {
+    let thread = offline_thread(client, &["inspect_evidence", "get_finding"]).await?;
+    let thread_id = thread.as_str();
     let [approved_run, outside_grant_run] = fixtures.runs;
     let [
         approved_check,
@@ -378,6 +400,17 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         .next()
         .and_then(|value| value.to_str().and_then(|value| Uuid::parse_str(value).ok()))
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing valid attempt ID"))?;
+    #[cfg(unix)]
+    if arguments.len() == 1 {
+        let reference = arguments
+            .next()
+            .and_then(|raw| raw.into_string().ok())
+            .ok_or_else(|| io::Error::other("missing prepared Finding"))?;
+        let evidence =
+            prepared::run(&image, attempt, relay, serde_json::from_str(&reference)?).await?;
+        serde_json::to_writer(io::stdout().lock(), &evidence)?;
+        return Ok(());
+    }
     let mut required = |reason| {
         arguments
             .next()

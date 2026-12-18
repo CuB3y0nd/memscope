@@ -10,6 +10,7 @@ use memscope_protocol::finding::{
     FindingDetail, FindingEvidence, FindingInbox, FindingMemoryUse, FindingRef,
 };
 use memscope_protocol::investigation::InvestigationPreview;
+use memscope_protocol::investigation::proposal::AnalystProposal;
 use serde::Deserialize;
 
 use super::{ApiError, Bearer};
@@ -24,6 +25,7 @@ pub(super) fn routes() -> Router<Journal> {
             "/findings/{id}/{revision}/investigation",
             get(investigation),
         )
+        .route("/findings/{id}/{revision}/proposal", get(proposal))
         .route(
             "/findings/{id}/{revision}/memory-use",
             get(finding_memory_use),
@@ -102,6 +104,19 @@ async fn investigation(
     Ok(Json(
         journal
             .preview_investigation(bearer.token(), &finding)
+            .await?,
+    ))
+}
+
+/// Resolve the unverified suggestion separately from the independent Finding.
+async fn proposal(
+    State(journal): State<Journal>,
+    Path(finding): Path<FindingRef>,
+    bearer: Bearer,
+) -> Result<Json<Option<AnalystProposal>>, ApiError> {
+    Ok(Json(
+        journal
+            .investigation_proposal(bearer.token(), &finding)
             .await?,
     ))
 }

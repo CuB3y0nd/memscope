@@ -7,7 +7,7 @@ use crate::check::CheckRef;
 use crate::evidence::{EventRef, JournalPosition};
 
 /// Exact request to read a public Finding under the caller's current grant.
-#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FindingRef {
     /// Stable Finding identity.

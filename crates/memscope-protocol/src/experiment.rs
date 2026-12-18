@@ -32,7 +32,7 @@ pub enum VerificationOutcome {
 }
 
 /// An exact sealed result in the Finding's Journal.
-#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExperimentRef {
     /// Retained experiment identity.

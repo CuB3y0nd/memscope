@@ -42,18 +42,16 @@ struct CaptureFile {
 pub(super) fn capture_sources(
     capture_path: &Path,
     registration_path: Option<&Path>,
-) -> Result<CaptureSources, Box<dyn std::error::Error>> {
+) -> Result<CaptureSources, std::io::Error> {
     let bytes = fs::read(capture_path)?;
-    let capture: CaptureFile =
-        serde_json::from_slice(&bytes).map_err(|_| "invalid capture configuration")?;
+    let capture: CaptureFile = serde_json::from_slice(&bytes)
+        .map_err(|_| std::io::Error::other("invalid capture configuration"))?;
     let native_write_scope = registration_path
-        .map(
-            |path| -> Result<NativeRevisionScope, Box<dyn std::error::Error>> {
-                let bytes = fs::read(path)?;
-                serde_json::from_slice(&bytes)
-                    .map_err(|_| "invalid native write registration".into())
-            },
-        )
+        .map(|path| -> Result<NativeRevisionScope, std::io::Error> {
+            let bytes = fs::read(path)?;
+            serde_json::from_slice(&bytes)
+                .map_err(|_| std::io::Error::other("invalid native write registration"))
+        })
         .transpose()?;
     Ok(CaptureSources {
         sdk: capture.sdk,

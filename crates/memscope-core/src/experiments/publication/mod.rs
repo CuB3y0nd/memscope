@@ -17,7 +17,10 @@ use super::{
     ExperimentScope, mutation, recovery, verification,
 };
 use crate::checks::approved_reference;
+use crate::findings::parse_revision;
 use crate::{Error, Journal};
+use memscope_protocol::finding::FindingRef;
+use memscope_protocol::investigation::evidence::PublishedResult;
 
 /// Bound the comparison history returned with one Finding revision.
 const REPORT_LIMIT: usize = 8;
@@ -71,7 +74,7 @@ impl ExperimentAdministration {
         revision: &str,
         plan: ExperimentPlan,
     ) -> Result<ExperimentAdmission, ExperimentError> {
-        let version = decimal_revision(revision).ok_or(ExperimentError::NotFound)?;
+        let version = parse_revision(revision).map_err(|_| ExperimentError::NotFound)?;
         let pool = PgPoolOptions::new()
             .max_connections(1)
             .connect(origin)
@@ -222,7 +225,7 @@ impl ExperimentAdministration {
         sqlx::query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
             .execute(&mut *tx)
             .await?;
-        let version = decimal_revision(revision).ok_or(ExperimentError::NotFound)?;
+        let version = parse_revision(revision).map_err(|_| ExperimentError::NotFound)?;
         let (origin_id, original, kind, _) =
             origin::current_finding(&mut tx, finding_id, version).await?;
         if origin_id != *journal_id || original.check_id != *check_id {
@@ -336,7 +339,7 @@ impl ExperimentAdministration {
     /// # Errors
     /// A missing reference or unavailable origin Journal fails.
     pub async fn withdraw(origin: &str, id: Uuid, revision: &str) -> Result<(), ExperimentError> {
-        let version = decimal_revision(revision).ok_or(ExperimentError::NotFound)?;
+        let version = parse_revision(revision).map_err(|_| ExperimentError::NotFound)?;
         let pool = PgPoolOptions::new()
             .max_connections(1)
             .connect(origin)
@@ -369,7 +372,7 @@ impl Journal {
         revision: &str,
     ) -> Result<FindingExperiments, Error> {
         self.authorize_read(token)?;
-        let version = decimal_revision(revision).ok_or(Error::NotFound)?;
+        let version = parse_revision(revision)?;
         type ReportRow = (
             Option<Uuid>,
             Option<i64>,
@@ -415,9 +418,56 @@ impl Journal {
     }
 }
 
-/// The same positive decimal identity the Finding API opens.
-fn decimal_revision(raw: &str) -> Option<i64> {
-    raw.parse::<i64>()
-        .ok()
-        .filter(|value| *value > 0 && value.to_string() == raw)
+impl Journal {
+    /// Pin a bounded comparison index without loading any answer bodies.
+    pub(crate) async fn published_results(
+        &self,
+        finding: &FindingRef,
+    ) -> Result<(Vec<PublishedResult>, bool), Error> {
+        let rows: Vec<(i64, bool)> = sqlx::query_as(
+            "SELECT e.revision, e.report ? 'recovery'
+             FROM public_finding_revisions f
+             JOIN finding_experiments e ON e.finding_revision = f.revision
+             WHERE f.finding_id = $1 AND f.revision = $2 AND f.current
+               AND e.withdrawn_at IS NULL ORDER BY e.revision DESC LIMIT $3",
+        )
+        .bind(&finding.id)
+        .bind(parse_revision(&finding.revision)?)
+        .bind(REPORT_LIMIT as i64 + 1)
+        .fetch_all(&self.pool)
+        .await?;
+        let truncated = rows.len() > REPORT_LIMIT;
+        let entries = rows
+            .into_iter()
+            .take(REPORT_LIMIT)
+            .map(|(revision, includes_text)| PublishedResult {
+                revision: revision.to_string(),
+                includes_text,
+            })
+            .collect();
+        Ok((entries, truncated))
+    }
+
+    /// Recheck visibility by both exact references. No private arm connection
+    /// or approval metadata is consulted by the investigation.
+    pub(crate) async fn published_comparison(
+        &self,
+        finding: &FindingRef,
+        revision: &str,
+    ) -> Result<Option<ExperimentReport>, Error> {
+        let version = parse_revision(revision)?;
+        let row: Option<(Uuid, Json<PublishedComparison>)> = sqlx::query_as(
+            "SELECT e.experiment_id, e.report
+             FROM public_finding_revisions f
+             JOIN finding_experiments e ON e.finding_revision = f.revision
+             WHERE f.finding_id = $1 AND f.revision = $2 AND f.current
+               AND e.revision = $3 AND e.withdrawn_at IS NULL",
+        )
+        .bind(&finding.id)
+        .bind(parse_revision(&finding.revision)?)
+        .bind(version)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(id, report)| report.0.report(id, version, None)))
+    }
 }

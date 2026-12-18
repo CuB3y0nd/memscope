@@ -7,9 +7,9 @@ use memscope_protocol::check::{
 };
 use memscope_protocol::evidence::EventRef;
 use memscope_protocol::finding::FindingRef;
+use memscope_protocol::investigation::evidence::{Citation, Origin, Passage, ReadLinkedEvidence};
 use memscope_protocol::investigation::{
     InvestigationEvidenceKind, InvestigationSettings, InvestigationTrigger,
-    ReadInvestigationEvidence,
 };
 use memscope_protocol::observation::EventBatch;
 use memscope_protocol::sdk::ExecutionCapture;
@@ -431,23 +431,28 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
         .unwrap();
     assert_eq!(witnessed.context.event_id, expected[0].0);
     assert!(witnessed.through.get() > finding.through.get());
-    let actual_use = || ReadInvestigationEvidence {
+    let actual_use = || ReadLinkedEvidence {
         kind: InvestigationEvidenceKind::ModelUse,
         question: "Was that version included in a model request?".into(),
+        continuation: None,
     };
-    assert!(earlier.read(actual_use()).await.unwrap().text.is_none());
-    assert!(
-        before_witness
-            .read(actual_use())
-            .await
-            .unwrap()
-            .text
-            .is_none()
-    );
+    for session in [&mut earlier, &mut before_witness] {
+        session.initial().await.unwrap();
+        assert!(matches!(
+            session.read(actual_use()).await.unwrap().passage,
+            Passage::Unavailable
+        ));
+    }
     let mut investigation = journal.open_investigation(READ, reference()).await.unwrap();
+    let start = investigation.initial().await.unwrap();
+    assert!(matches!(&start.initial_evidence[0].passage,
+        Passage::Read{citation:1,text:Some(text),..} if text==BODY));
     let use_evidence = investigation.read(actual_use()).await.unwrap();
-    assert_eq!(use_evidence.text.as_deref(), Some(BODY));
-    assert_eq!(use_evidence.event, Some(witnessed.context));
+    assert!(matches!(use_evidence.passage,Passage::Read{
+        citation:2,
+        location:Citation{origin:Origin::Recording{event,slot:Some(_),..},..},
+        text:None,same_text_as:Some(1),..
+    } if event==witnessed.context));
 
     let (later_recall, later_context) = recorded_use(Some(&first["payload"]["native_write"]), BODY);
     submit(&journal, EXECUTE, &context).await;

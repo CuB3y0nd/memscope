@@ -35,3 +35,18 @@ invoking a model. When an approved question still needs judgment, use one
 bounded investigation. The Analyst can finish, request specific evidence,
 or propose a controlled experiment. Evaluate a separate screening call
 against measured investigation cost and missed cases before adopting it.
+
+## Bind the proposal to the investigation
+
+The private MCP grant includes one non-executing submission on the prepared
+Finding. The Analyst may explain a hypothesis, predict an observable
+difference and suggest a test or replacement. Resolve citations from this
+investigation's issued passages. Require the complete authorized source and
+stored content before accepting replacement text. The proposal remains
+separate from independent checks, published comparisons and authorization
+to apply a change.
+
+Share the clock, subject, read allowance and issued references across every
+stream in the same launch. Recheck visibility of all disclosed documents,
+including uncited ones, before displaying a suggestion. Its free text could
+contain facts learned anywhere in the investigation.

@@ -367,6 +367,7 @@ For approvals, review work, and usage, see [Prepare and run a check](#prepare-an
 | `GET /findings/{id}/{revision}/evidence` | Returns approved excerpts, the exact extraction reference, and a verified selection in the conversation when available. The Workbench read grant is required. |
 | `GET /findings/{id}/{revision}/investigation` | Previews only the selected starting evidence for a current public Finding. An unavailable selection has a null body. A Finding without applicable investigation settings returns null. |
 | `POST /findings/{id}/{revision}/investigation` | Records the operator's explicit preparation for that exact Finding. Repeating the same request preserves the preparation. The operation requires the local operator grant and browser CSRF validation. |
+| `GET /findings/{id}/{revision}/proposal` | Read one unverified [Analyst suggestion](analyst-runtime.md#inspect-a-suggestion) under the Finding grant. It contains a hypothesis, test, prediction, optional replacement, fixed cutoff and server-resolved citation ranges. Returns `null` without current authorization for the complete supporting record. |
 | `GET /findings/{id}/{revision}/memory-use` | Returns one verified model request for this exact current Finding and the Journal cut needed to open it, or `null` when no qualified use is available. Requires the Workbench read grant. |
 | `GET /findings/{id}/{revision}/experiments` | Lists comparisons published for this exact Finding. Each check includes the approved question, the recorded memory count or task termination, the required and observed decisions, and known gaps. |
 | `GET /sources/{source_id}/coverage` | Reads retained capture and delivery reports for an authorized source at an inclusive Journal boundary. |
@@ -450,6 +451,10 @@ Search compares Unicode case-folded literal text from the registered backend sou
 To investigate a persisted memory, open its `captured_by` event. A write links to its extraction when capture provides an explicit `extraction_event_id` and the Journal verifies the returned extraction within the same source, producer epoch, operation, session and run. The producer sequence must place the extraction before the write. A late extraction becomes available in a fresh read when both events are visible. When an extraction cannot be verified, the committed write remains readable and Workbench shows the gap. A source-fidelity check also requires complete and applicable inputs for the specific claim.
 
 ### Local MCP reads
+
+Use the [private prepared-investigation server](analyst-runtime.md#investigate-a-prepared-finding)
+for an Analyst. Its grant excludes general lookup, independent decisions
+and execution. This section describes the separate general read service.
 
 From a trusted local client, connect to `/mcp` with Streamable HTTP and the Workbench token. Each tool calls the same authorized Core evidence operation used by HTTP. Analyst connects through its own scoped relay.
 

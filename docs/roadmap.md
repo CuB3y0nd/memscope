@@ -44,6 +44,8 @@ context-use and feedback trials have separate evidence limits.
    relevant input and memory, inspect the actual operation, distinguish
    verified use from demonstrated impact and show waiting work. Limit the
    Analyst to a remaining question and specifically authorized evidence.
+   Verify its proposed explanation separately. Keep approved repair,
+   independent review and provider dispatch under their own grants.
    [Investigation](analyst-runtime.md)
 4. **Test before changing a demo.** Freeze the behavior and regression
    plan. Inspect the native diff and actual answers, then require the

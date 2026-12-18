@@ -225,3 +225,16 @@ $$;
 
 CREATE TRIGGER prepare_confirmed_investigation
 AFTER INSERT ON finding_revisions FOR EACH ROW EXECUTE FUNCTION prepare_confirmed_investigation();
+
+-- Only a current, prepared public Finding may receive a tentative explanation.
+-- References and fingerprints let reads recheck disclosure without copying evidence.
+CREATE TABLE finding_proposals (
+    finding_revision bigint PRIMARY KEY REFERENCES finding_investigations ON DELETE CASCADE,
+    proposal jsonb NOT NULL,
+    evidence jsonb NOT NULL,
+    proposed_at timestamptz NOT NULL DEFAULT statement_timestamp()
+);
+
+CREATE TRIGGER notify_finding_proposal
+AFTER INSERT OR DELETE ON finding_proposals FOR EACH ROW
+EXECUTE FUNCTION notify_finding_change();

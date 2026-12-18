@@ -21,10 +21,21 @@ struct Cli {
     command: Command,
 }
 
+/// Match the launcher's deployment to the exact enrolled source pair.
+#[derive(clap::Args)]
+struct Deployment {
+    /// Deployment file with the backend and execution grants.
+    #[arg(long, default_value = "memscope-capture.json", value_name = "FILE")]
+    capture_config: PathBuf,
+    /// Journal-only registration for a previously qualified isolated writer.
+    #[arg(long, value_name = "FILE")]
+    native_write_registration: Option<PathBuf>,
+}
+
 /// Operations exposed by the local executable.
 #[derive(Subcommand)]
 enum Command {
-    /// Open a local, read-only MCP stream for a prepared investigation.
+    /// Serve scoped evidence and unverified proposals for one prepared Finding.
     #[command(arg_required_else_help = true)]
     Analyst {
         #[command(subcommand)]
@@ -44,12 +55,8 @@ enum Command {
         /// Directory containing the built Workbench.
         #[arg(long, default_value = "web/dist", value_name = "DIR")]
         web_dir: PathBuf,
-        /// Deployment file with the backend and execution grants.
-        #[arg(long, default_value = "memscope-capture.json", value_name = "FILE")]
-        capture_config: PathBuf,
-        /// Journal-only registration for a previously qualified isolated writer.
-        #[arg(long, value_name = "FILE")]
-        native_write_registration: Option<PathBuf>,
+        #[command(flatten)]
+        deployment: Deployment,
         /// Let the local operator independently review public memory integrity checks.
         #[arg(long)]
         allow_write_review: bool,
@@ -95,9 +102,8 @@ enum AnalystAction {
         /// Exact Finding revision.
         #[arg(long)]
         revision: String,
-        /// Journal deployment's capture registration.
-        #[arg(long, default_value = "memscope-capture.json", value_name = "FILE")]
-        capture_config: PathBuf,
+        #[command(flatten)]
+        deployment: Deployment,
     },
 }
 
@@ -145,15 +151,23 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                 AnalystAction::Evidence {
                     finding,
                     revision,
-                    capture_config,
+                    deployment,
                 },
-        } => tokio::runtime::Runtime::new()?.block_on(memscope_server::serve_analyst_evidence(
-            memscope_protocol::finding::FindingRef {
+        } => tokio::runtime::Runtime::new()?.block_on(async move {
+            let reference = memscope_protocol::finding::FindingRef {
                 id: finding,
                 revision,
-            },
-            &capture_config,
-        )),
+            };
+            let mcp = memscope_server::InvestigationMcp::open(
+                reference,
+                &deployment.capture_config,
+                deployment.native_write_registration.as_deref(),
+            )
+            .await
+            .map_err(|error| -> Box<dyn Error> { error })?;
+            mcp.serve(tokio::io::stdin(), tokio::io::stdout()).await?;
+            Ok(())
+        }),
         Command::RecordUsage { file } => {
             let id = tokio::runtime::Runtime::new()?.block_on(
                 memscope_core::operations::record_usage(
@@ -170,14 +184,13 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
         Command::Serve {
             listen,
             web_dir,
-            capture_config,
-            native_write_registration,
+            deployment,
             allow_write_review,
         } => tokio::runtime::Runtime::new()?.block_on(memscope_server::serve(
             listen,
             &web_dir,
-            &capture_config,
-            native_write_registration.as_deref(),
+            &deployment.capture_config,
+            deployment.native_write_registration.as_deref(),
             allow_write_review,
         )),
         Command::Snapshot {

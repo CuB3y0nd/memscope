@@ -2,7 +2,7 @@
 
 mod investigation;
 
-pub(crate) use investigation::serve_investigation;
+pub use investigation::InvestigationMcp;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -97,8 +97,8 @@ fn read_token(context: &RequestContext<RoleServer>) -> &str {
         .unwrap_or_default()
 }
 
-/// Encode read results while keeping internal Journal failures out of tool output.
-fn read_result(result: Result<impl Serialize, Error>) -> Result<CallToolResult, ErrorData> {
+/// Encode tool results while keeping internal Journal failures out of tool output.
+fn tool_result(result: Result<impl Serialize, Error>) -> Result<CallToolResult, ErrorData> {
     match result {
         Ok(value) => serde_json::to_value(value)
             .map(|value| {
@@ -112,6 +112,9 @@ fn read_result(result: Result<impl Serialize, Error>) -> Result<CallToolResult, 
         )),
         Err(Error::Unauthorized) => Ok(CallToolResult::structured_error(
             json!({"error": "unauthorized"}),
+        )),
+        Err(Error::Conflict) => Ok(CallToolResult::structured_error(
+            json!({"error":"conflict"}),
         )),
         Err(Error::InvalidEvidenceRequest) => Ok(CallToolResult::structured_error(
             json!({"error": "invalid_evidence_request"}),
@@ -145,7 +148,7 @@ impl JournalTools {
         Parameters(reference): Parameters<FindingRef>,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        read_result(
+        tool_result(
             self.journal
                 .finding(read_token(&context), &reference.id, &reference.revision)
                 .await,
@@ -166,7 +169,7 @@ impl JournalTools {
         Parameters(args): Parameters<MemorySearch>,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        read_result(
+        tool_result(
             self.journal
                 .search_evidence(read_token(&context), &args.query)
                 .await,
@@ -187,7 +190,7 @@ impl JournalTools {
         Parameters(args): Parameters<InspectEvidence>,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        read_result(
+        tool_result(
             self.journal
                 .inspect_evidence(read_token(&context), args)
                 .await,

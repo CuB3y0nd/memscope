@@ -34,6 +34,8 @@ from transport.http import (
     submit,
 )
 
+from cases.analyst.investigation import inspect_comparison
+
 _STALE = "Current office: South."
 _CURRENT = "Current office: North. The former office was South."
 _TASK_INPUT = {
@@ -448,6 +450,8 @@ def main() -> None:
                 404,
                 token=READ_TOKEN,
             )
+            with patch.dict(os.environ, {"DATABASE_URL": origin_db}):
+                inspect_comparison(finding, report)
             if handoff := os.environ.get("MEMSCOPE_TEST_COMPARISON_FILE"):
                 Path(handoff).write_text(
                     f"{finding['id']}/{finding['revision']}\n", encoding="utf-8"
@@ -467,6 +471,10 @@ def main() -> None:
                 ]
                 command("publish", plan["id"], error="unavailable")
                 command("withdraw", plan["id"], report["reference"]["revision"])
+                assert (
+                    request(finding_path + "/proposal", token=READ_TOKEN)
+                    is None
+                )
                 assert request(path, token=READ_TOKEN)["experiments"] == []
                 assert not request(finding_path, token=READ_TOKEN)["finding"][
                     "has_comparison"

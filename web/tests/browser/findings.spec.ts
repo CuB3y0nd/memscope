@@ -187,6 +187,28 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await page.route(comparisonPath, (route) =>
     route.fulfill({ json: comparison }),
   );
+  const proposed = {
+    hypothesis: "The extraction may have supplied a location.",
+    test: "Compare the same question on two copies.",
+    prediction: "Only one should mention the locker.",
+    replacement: "The user moved their notebook.",
+    through: finding.through,
+    citations: [
+      {
+        origin: {
+          kind: "recording",
+          field: "stored_memory",
+          event: finding.subject,
+          slot: null,
+          received_at: "2026-04-15T10:00:00.123456Z",
+        },
+        start: 0,
+        end: 15,
+      },
+    ],
+  };
+  const proposalPath = "**/v1/findings/" + selection + "/proposal";
+  await page.route(proposalPath, (route) => route.fulfill({ json: proposed }));
   const memoryUsePath = `**/v1/findings/${selection}/memory-use`;
   await page.route(memoryUsePath, (route) =>
     route.fulfill({ contentType: "application/json", body: "null" }),
@@ -207,6 +229,13 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await expect(title).toBeVisible();
   const summary = page.getByRole("region", { name: "Finding summary" });
   await expect(summary.getByText(rationale)).toBeVisible();
+  const hypothesis = summary.getByRole("region", {
+    name: "Analyst hypothesis",
+  });
+  await expect(hypothesis).toContainText(proposed.replacement);
+  await expect(
+    hypothesis.getByRole("link", { name: "Stored memory" }),
+  ).toBeVisible();
   await expect(
     summary
       .getByRole("region", { name: "Why this was flagged" })
@@ -278,6 +307,10 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   );
   expect(recordedContext.ok()).toBe(true);
   const { position } = journalEvent.parse(await recordedContext.json());
+  await page.unroute(proposalPath);
+  await page.route(proposalPath, (route) =>
+    route.fulfill({ contentType: "application/json", body: "null" }),
+  );
   await page.unroute(memoryUsePath);
   await page.route(memoryUsePath, (route) =>
     route.fulfill({
@@ -291,6 +324,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await expect(
     memoryUse.getByText("This memory version was sent to a model."),
   ).toBeVisible();
+  await expect(hypothesis).toHaveCount(0);
   await memoryUse.getByRole("link", { name: "Open model request" }).click();
   expect(new URL(page.url()).searchParams.get("through")).toBe(position);
   const detail = inspector(page);

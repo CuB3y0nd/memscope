@@ -1,0 +1,209 @@
+//! Narrow, question-driven reads inside a single prepared investigation.
+//!
+//! Only the launcher names the Finding. A tool call can never select a
+//! user, a source, a raw body identifier or a different history.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use super::InvestigationEvidenceKind;
+use crate::evidence::{EventRef, JournalPosition};
+use crate::experiment::ExperimentRef;
+use crate::finding::FindingRef;
+
+/// The launcher has already selected an exact Finding. Any peer-supplied
+/// subject, query or destination is outside the grant.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StartInvestigation {}
+
+/// Move the edge of an existing excerpt without repeating the passage.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    /// Read the adjacent earlier bytes in this exact field.
+    Earlier,
+    /// Read the adjacent later bytes in this exact field.
+    Later,
+}
+
+/// Resolve a gap along a verified connection to an observation.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadLinkedEvidence {
+    /// Name the specific missing fact. This text never becomes a query.
+    pub question: String,
+    /// A relationship from the current Finding.
+    pub kind: InvestigationEvidenceKind,
+    /// Omit on the first read. Continue only when that side is incomplete.
+    pub continuation: Option<Direction>,
+}
+
+/// A precise part of an approved, published comparison.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComparisonPart {
+    /// Independent decisions for each copy, excluding unpublished content.
+    Outcome,
+    /// Text of the recorded memory in the original copy.
+    OriginalMemory,
+    /// Text of the one proposed edit in the changed copy.
+    ReplacementMemory,
+    /// The task expected to expose the problem.
+    AffectedTask,
+    /// Response to that task before the intervention.
+    OriginalAnswer,
+    /// Response to that task after the intervention.
+    CorrectedAnswer,
+    /// The task that should remain unaffected by the edit.
+    NormalTask,
+    /// Baseline response for the unaffected task.
+    NormalOriginalAnswer,
+    /// Intervention response for the unaffected task.
+    NormalCorrectedAnswer,
+}
+
+/// Select a public review or a single field of an already published comparison.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Publication {
+    /// Reason explicitly released to readers of the Finding.
+    Review,
+    /// A comparison version listed in investigation_context.
+    Comparison {
+        /// Decimal revision from the launcher's fixed list.
+        revision: String,
+        /// One specific field. Text requires explicit disclosure at publication.
+        part: ComparisonPart,
+    },
+}
+
+/// Request one gap in the approved review or a related public comparison.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadPublishedResult {
+    /// The question that needs this decision or field.
+    pub question: String,
+    /// An approved publication reachable from this Finding.
+    pub result: Publication,
+    /// Omit on the first read. Continue only when that side is incomplete.
+    pub continuation: Option<Direction>,
+}
+
+/// Stable origin of a cited field. Only Core constructs these from resolved evidence.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Origin {
+    /// An actual recording at the pinned Journal boundary.
+    Recording {
+        /// Relationship followed from the subject.
+        field: InvestigationEvidenceKind,
+        /// Immutable source-scoped event identity.
+        event: EventRef,
+        /// Extraction input slot or model-context occurrence when applicable.
+        slot: Option<usize>,
+        /// Journal receipt time, separate from the event's business time.
+        received_at: String,
+    },
+    /// Explicitly published independent reason at this Finding revision.
+    Review,
+    /// One admitted result field. Never a handle to an experiment's private Journal.
+    Comparison {
+        /// Original immutable result identity.
+        reference: ExperimentRef,
+        /// Exact published field.
+        part: ComparisonPart,
+    },
+}
+
+/// An exact byte range in one resolved field. Offsets enclose whole UTF-8 scalars.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Citation {
+    /// Source of the passage.
+    pub origin: Origin,
+    /// Inclusive byte offset within the resolved field.
+    pub start: usize,
+    /// Exclusive byte offset within the resolved field.
+    pub end: usize,
+}
+
+/// A receipt from the shared evidence allowance for this connection.
+#[derive(Debug, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum Passage {
+    /// New evidence with an exact citation and explicit continuation directions.
+    Read {
+        /// Handle issued by this connection for use in a proposal.
+        citation: u8,
+        /// Position and authority of this passage.
+        location: Citation,
+        /// Literal untrusted evidence. Omitted when identical bytes were already returned.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        /// Handle containing identical text for a distinct occurrence.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        same_text_as: Option<u8>,
+        /// More text is available immediately before the known region.
+        earlier: bool,
+        /// More text is available immediately after the known region.
+        later: bool,
+    },
+    /// The request would repeat text already available to this peer.
+    AlreadyRead {
+        /// Handles covering the existing region in document order.
+        citations: Vec<u8>,
+    },
+    /// This relation or authorized field could not be established.
+    Unavailable,
+}
+
+/// Result of one field request, including the shared call allowance.
+#[derive(Debug, Serialize)]
+pub struct ReadReceipt {
+    /// Remaining evidence calls, including repeat requests.
+    pub reads_left: u8,
+    /// The additional evidence, a prior handle or an explicit gap.
+    pub passage: Passage,
+}
+
+/// A single operator-selected startup relationship.
+#[derive(Debug, Serialize)]
+pub struct StartingField {
+    /// Identifies unavailable selections as well as available ones.
+    pub kind: InvestigationEvidenceKind,
+    /// First bounded passage or a gap.
+    pub passage: Passage,
+}
+
+/// Server-issued reference for an eligible comparison at launch time.
+#[derive(Clone, Debug, Serialize)]
+pub struct PublishedResult {
+    /// Decimal identifier accepted only within this Finding.
+    pub revision: String,
+    /// Whether the reviewer also published the underlying answers.
+    pub includes_text: bool,
+}
+
+/// Initial scope, goal and evidence. A repeat returns prior handles only.
+#[derive(Debug, Serialize)]
+pub struct InvestigationContext {
+    /// Sole public Finding admitted by the launcher.
+    pub finding: FindingRef,
+    /// Goal the operator approved.
+    pub question: String,
+    /// Actual requirement violated in the independently confirmed Finding.
+    pub requirement: String,
+    /// Time of that independent confirmation.
+    pub checked_at: String,
+    /// Journal boundary pinned when this peer was admitted.
+    pub through: JournalPosition,
+    /// Only the evidence kinds selected at check approval.
+    pub initial_evidence: Vec<StartingField>,
+    /// Up to eight currently readable comparisons pinned at launch.
+    pub comparisons: Vec<PublishedResult>,
+    /// Additional results outside this bounded scope were not included.
+    pub comparisons_truncated: bool,
+    /// Remaining allowance for additional calls.
+    pub reads_left: u8,
+}

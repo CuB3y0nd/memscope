@@ -74,7 +74,7 @@ export function RepairApplication({
               className="min-w-0 space-y-1 text-sm"
             >
               <h4 className="sr-only">Fresh checks after the native edit</h4>
-              <dl className="grid gap-2 min-[900px]:grid-cols-3">
+              <dl className="grid gap-y-2 min-[900px]:grid-cols-3 min-[900px]:gap-x-5">
                 {(
                   [
                     ["Stored memory", recheck.state],

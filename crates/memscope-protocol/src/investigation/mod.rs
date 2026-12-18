@@ -1,5 +1,8 @@
 //! Operator choices and scoped reads for one Analyst investigation.
 
+pub mod evidence;
+pub mod proposal;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -70,14 +73,4 @@ pub struct InvestigationPreview {
     pub prepared: bool,
     /// Exactly the selected startup evidence, including unavailable selections.
     pub initial_evidence: Vec<InvestigationEvidence>,
-}
-
-/// Request one particular missing field at the current investigation boundary.
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ReadInvestigationEvidence {
-    /// The specific gap this field should resolve. It grants no additional scope.
-    pub question: String,
-    /// The verified relationship to follow from the already authorized Finding.
-    pub kind: InvestigationEvidenceKind,
 }

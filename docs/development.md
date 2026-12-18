@@ -61,7 +61,9 @@ observation and usage separately from permission to start a new operation.
   did not qualify an automatic reviewer.
 - [Offline Analyst qualification](analyst-runtime.md) exercised scoped
   reads and denials with the real App Server and an uncredentialed
-  container. Nested namespace setup failed on the test host. The checks
+  container. Two ephemeral Threads shared a single prepared Finding,
+  deduplicated passages and one call allowance. The browser opened a
+  persisted suggestion and its published comparison. Nested namespace setup failed on the test host. The checks
   do not qualify unattended model dispatch.
 
 ### Earlier benchmark evidence

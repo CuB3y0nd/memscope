@@ -83,11 +83,14 @@ const repairApproval = z
     return state === (complete ? "verified" : "failed");
   });
 
+/** Exact owner-published comparison under a Finding. */
+export const comparisonReference = z.strictObject({
+  id: z.uuid(),
+  revision: z.string().regex(/^[1-9][0-9]{0,18}$/),
+});
+
 const comparison = z.strictObject({
-  reference: z.strictObject({
-    id: z.uuid(),
-    revision: z.string().regex(/^[1-9][0-9]{0,18}$/),
-  }),
+  reference: comparisonReference,
   goal: z.enum(["preservation", "recovery"]),
   outcome: z.enum([
     "passed",

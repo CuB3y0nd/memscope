@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { readJournal } from "../../journal/client";
 import { findingExperiments } from "../../journal/evidence/experiment";
 import type { FindingDetail } from "../../journal/evidence/finding";
@@ -16,6 +16,7 @@ export function Verification({
   finding: string;
   subject: FindingDetail["finding"]["subject_kind"];
 }) {
+  const selected = useLocation({ select: (location) => location.hash });
   const result = useQuery({
     queryKey: ["findings", finding, "experiments"],
     queryFn: ({ signal }) =>
@@ -68,9 +69,20 @@ export function Verification({
               writeRecovery={subject === "mutation"}
             />
           );
-          if (index === 0) return comparison;
+          const anchor = "comparison-" + reference.id;
+          if (index === 0)
+            return (
+              <div key={key} id={anchor} className="w-full min-w-0">
+                {comparison}
+              </div>
+            );
           return (
-            <details className="comparison-details w-full" key={key}>
+            <details
+              id={anchor}
+              open={selected === anchor}
+              className="comparison-details w-full"
+              key={key}
+            >
               <summary>
                 Earlier comparison ·{" "}
                 {repair_approval

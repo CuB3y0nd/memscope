@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use subtle::ConstantTimeEq;
 
+use super::Startup;
 use super::sdk::SdkRegistration;
 use crate::Error;
 use crate::journal::{BackendObservation, BackendProfile};
@@ -222,8 +223,13 @@ impl CaptureSources {
         Ok(())
     }
 
-    /// Bind a Journal to the configured source pair and reject a different pair on reopen.
-    pub(crate) async fn register(&self, pool: &PgPool) -> Result<(), Error> {
+    /// Verify the same two sources on every connection. Only server startup
+    /// may enroll a pair in a newly initialized Journal.
+    pub(super) async fn check_deployment(
+        &self,
+        pool: &PgPool,
+        startup: Startup,
+    ) -> Result<(), Error> {
         let mut transaction = pool.begin().await?;
         let native_scope = self
             .native_write_scope
@@ -236,7 +242,8 @@ impl CaptureSources {
         let authority = self.execution_authentication.as_ref();
         let issuer = authority.map(|authority| authority.issuer.as_str());
         let method = authority.map(|authority| authority.method.as_str());
-        sqlx::query(
+        if startup == Startup::Initialize {
+            sqlx::query(
             "INSERT INTO journal_sources (kind, source_id, native_write_scope, native_write_lifecycle,
                                           authentication_issuer, authentication_method, backend_profile,
                                           complete_context_mapping)
@@ -254,6 +261,7 @@ impl CaptureSources {
         .bind(self.complete_context_mapping)
         .execute(&mut *transaction)
         .await?;
+        }
         let matches: bool = sqlx::query_scalar(
             "SELECT count(*) = 2 FROM journal_sources
               WHERE (kind = 'backend' AND source_id = $1

@@ -5,7 +5,7 @@
 mod http;
 mod mcp;
 
-pub(crate) use mcp::serve_investigation;
+pub use mcp::InvestigationMcp;
 
 use std::net::SocketAddr;
 use std::path::Path;

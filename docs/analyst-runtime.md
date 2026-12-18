@@ -62,17 +62,70 @@ and Finding reference. Missing relations are reported explicitly.
 | Utilization | The task, actual recall slots, submitted fragments, and the recorded outcome when relevant. | Open the exact version or an adjacent invocation to resolve a missing or inappropriate use. |
 | Drift | The first verified feedback link and the outcomes of the affected rounds. | Read the implicated rounds and their matched control before attributing accumulated impact. |
 
-The trusted local launcher can open MCP stdio for a prepared Finding with
-`memscope analyst evidence --finding ID --revision REVISION`. It uses the
-Journal deployment's existing environment and capture configuration.
-`investigation_context` returns the approved starting context.
-`read_linked_evidence` accepts one linked evidence kind and a concrete
-question. It follows that relation at the connection's fixed Journal cut and
-returns a bounded portion of one field. The connection has a shared read
-limit and rechecks current approval before each read. Peers have access
-only to this Finding and these two tools. Provider dispatch and evidence
-egress require a separate qualified runtime and budget. Check evaluation
-continues to use its approved required evidence.
+### Investigate a prepared Finding
+
+Open a current **Finding**, expand **Analyst evidence** and choose
+**Prepare investigation**. The preview locates the reviewed passage within
+each selected field. An unresolved relationship is a gap. Preparation
+records the request in the Journal and costs no model tokens.
+
+A trusted host can then run `memscope analyst evidence --finding ID
+--revision REVISION` using the deployment environment and capture file.
+Pass the server's `--native-write-registration` when it enrolled an isolated
+writer. This launcher only attaches to an already initialized Journal.
+The operator keeps the capture grants, Workbench credential and database
+connection on the host. Only the MCP streams enter the restricted process.
+
+| Private tool | When to use it | What the peer can obtain |
+| --- | --- | --- |
+| `investigation_context` | Once at the start | The approved question, violated requirement, check time, exact Finding, knowledge boundary, selected passages and the latest eight eligible publication references at most. |
+| `read_linked_evidence` | A specific recorded fact is missing | One verified stored memory, original user message or occurrence in a model request. |
+| `read_published_result` | Independent grounds or a comparison matter | The public review reason or one chosen field from a listed comparison. A summary returns decisions and gap counts for both copies. Task, memory and answer text require separate disclosure. |
+| `submit_hypothesis` | Evidence supports a testable explanation | One unverified suggestion on this revision, with a comparison to run, a prediction and issued citations. The optional replacement requires the complete source message and complete stored write. |
+
+The public `/mcp` service has a separate read grant. Never give the peer a
+general Workbench token. A private tool takes no user, source, task,
+command, free search or destination. Text from a recording or a proposal
+is data. Independent decisions, experiment approval and execution remain
+outside this grant.
+
+#### Request only the missing passage
+
+The peer names the missing question in at most 512 UTF-8 bytes. For
+example, `{"kind":"source_message","question":"Did the operator include a release condition?"}`
+requests the user turn containing the approved quote. Core returns a
+one-based citation, exact field and byte range, occurrence where relevant,
+Journal receipt time for recordings, and flags for adjacent text. A new
+`continuation` of `earlier` or `later` advances that edge only. Repeating a
+read returns prior handles. Equal text at a different occurrence gets its
+own citation plus `same_text_as`. An unverified link returns `unavailable`.
+
+Each launch admits at most 12 evidence calls including startup, gaps and
+repeated lookups within 180 seconds. Initial fields contain up to 768 bytes
+each and a follow-up adds at most 2,048 bytes. Discovery and tool streams
+share the same authorization, clock and ledger. A new launch needs a fresh
+grant. These bounds cover the MCP session. Provider spend, resumption and
+global dispatch limits require independent enforcement.
+
+#### Inspect a suggestion
+
+The Finding shows **Analyst hypothesis** separately from the independent
+violation. Inspect the proposed wording, predicted result, test and sources.
+**Cause not confirmed** refers to the explanation. A successful comparison
+can show the effect of an edit while the reason for the original error
+remains open.
+Core resolves citation handles within this session, verifies current
+authority and retains the locations and field digests. Replaying the
+identical submission preserves the existing suggestion. A conflicting
+submission cannot overwrite it. Withdrawing a read comparison, erasing
+supporting content or superseding the check removes the affected
+suggestion from view. Publication of a hypothesis never queues a repair.
+
+`./scripts/check journal --analyst` exercises the four private tools from
+two ephemeral Threads in one container with no network access. The second
+Thread receives prior handles and consumes the same remaining reads.
+`./scripts/check browser` also exercises an actual submission, its readback
+and the cited public comparison. These checks do not send a provider turn.
 [Evidence selection ADR](adr/0009-minimize-analyst-evidence.md)
 
 Choose manual preparation or preparation after a confirmed issue. A matching

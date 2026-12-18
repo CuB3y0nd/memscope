@@ -7,6 +7,7 @@ import { checkLabel } from "../../checks/approval";
 import { ApprovedCheck } from "../../checks/explanation";
 import { FindingExplanation } from "./explanation";
 import { FindingInvestigation } from "./investigation";
+import { FindingProposal } from "./proposal";
 import { FindingMemoryUse } from "./memory-use";
 
 /** Explain a confirmed check and link the same Finding to investigation and verification. */
@@ -17,6 +18,7 @@ export function FindingSummary({ detail }: { detail: FindingDetail }) {
     <section
       className="surface investigation-panel"
       aria-label="Finding summary"
+      id="finding-assessment"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="detail-stack">
@@ -43,11 +45,12 @@ export function FindingSummary({ detail }: { detail: FindingDetail }) {
         )}
       </div>
       <FindingExplanation detail={detail} />
+      {current && <FindingProposal selection={selection} />}
       {current && finding.subject_kind === "mutation" && (
-        <>
-          <FindingMemoryUse selection={selection} />
-          <FindingInvestigation key={selection} selection={selection} />
-        </>
+        <FindingMemoryUse selection={selection} />
+      )}
+      {current && (
+        <FindingInvestigation key={selection} selection={selection} />
       )}
       <details className="content-field">
         <summary>What was checked</summary>

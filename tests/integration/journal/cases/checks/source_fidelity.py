@@ -16,6 +16,7 @@ from transport.http import (
     request,
 )
 
+from cases.analyst.investigation import inspect_write
 from cases.workbench.usage import verify_usage
 
 CLAIM = "The user booked a train ticket."
@@ -212,6 +213,7 @@ def verify_pair(job: str, other: str, premises: list[str]) -> WireObject:
         f"findings/{finding['id']}/{finding['revision']}", token=READ_TOKEN
     )
     assert detail["explanation"] == publication
+    inspect_write(finding, CLAIM, DENIAL, str(publication["reason"]))
     return result
 
 
@@ -416,7 +418,15 @@ def main() -> None:
         token=READ_TOKEN,
         body=preview_request | {"subject": unrelated},
     )["gaps"]
+    finding = request("findings", token=READ_TOKEN)["findings"][0]
     replace_question(settings, approval, subject, premises)
+    assert (
+        request(
+            f"findings/{finding['id']}/{finding['revision']}/proposal",
+            token=READ_TOKEN,
+        )
+        is None
+    )
     print(
         "Source fidelity verified ordered inputs, late completion, published excerpts and custom questions."
     )
