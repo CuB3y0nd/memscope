@@ -16,7 +16,7 @@ demo and checked the resulting state and both tasks again.
 | Evidence | Observed fault | Outcome and limit |
 | --- | --- | --- |
 | [HaluMem history 15](research/registered-checks.md#what-changed-for-the-user) | The user was considering a trip. An observed Mem0 write said they were planning one. | The answer recovered the uncertainty and kept the raise. This run restored previously acquired native state and used fresh questions on independent copies. |
-| [Kestrel](../benchmarks/repair/README.md#development-evidence) | A deliberately abbreviated extraction dropped the requirement for a signed release. | After one change the desk recommended holding the order and retained the destination and quantity. The early warning preceded a deliberately held question. It measures sequencing. |
+| [Kestrel](../benchmarks/repair/README.md#development-evidence) | A deliberately abbreviated extraction dropped the requirement for a signed release. | After one change the desk recommended holding the order and retained the destination and quantity. With [no wait for approval](../benchmarks/repair/README.md#what-happens-when-a-task-starts-without-waiting-for-review), one warning was 4.64 seconds early. With delayed review, another was 41.48 seconds late. Both tasks ran on newly restored copies. |
 
 Open **Overview**, choose a Finding, compare its source and stored wording,
 then select **View comparison**. In Verification check the exact change,

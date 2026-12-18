@@ -93,7 +93,9 @@ requirement for a signed release. The desk's draft recommended dispatch.
 The proposed edit restored the hold and preserved the destination and
 quantity. The demo was independently rechecked after the real write.
 The visible warning preceded the manually released probe. It establishes
-the ordering possible under a hold. There was no customer, delivery,
+the ordering possible under a hold. [Two further probes](../../benchmarks/repair/README.md#what-happens-when-a-task-starts-without-waiting-for-review) started
+without waiting for the warning. A prompt review finished in time and
+a delayed one missed the request. There was no customer, delivery,
 real financial loss or independently paced first-use estimate.
 
 ## What did observation change?

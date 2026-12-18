@@ -164,3 +164,56 @@ Embedding responses did not report cached or generated tokens. The
 ordinary copies were ready in 9.22 and 9.82 seconds. Fresh checks
 started after 10.09 seconds. Full task-pair times were 47.87, 48.02 and
 47.29 seconds with cleanup. Only one change was applied to this demo.
+
+### What happens when a task starts without waiting for review?
+
+We registered two further runs of **the same seeded condition**. Before
+ingestion, a second process froze the original non-leading question,
+built the locked image and warmed the local answer and embedding
+providers. It watched only for a completed inventory. As soon as the
+[origin](kestrel.py) sealed a real Mem0 write, that process started an
+independent copy. It never waited for check admission, a review or
+publication. Only the task, the native copy and observation grants
+reached the application.
+
+To repeat, use new origin and task Journals. As soon as the one-record
+inventory is available, check its baseline digest with
+[PairedSnapshot](../runner/mem0/paired.py). Copy the SQLite file, verify
+its digest and restore the Qdrant snapshot into a confined instance.
+Use [verify_restored_capture](../runner/restored/verification.py) with
+the sealed scope, the one expected native ID and body, live embeddings,
+expected inventory size one and the approved shipping question. Retain
+gateway usage and verify the snapshot again. Record the actual chat
+submission after verifying that this record reached the model. Never
+use task start or the embedding call as the exposure time.
+
+The owner checked the actual pending claim and all six source fields
+against the reviewed control, then bound the manual decision to the
+new request digest. In the second run the reviewer waited at least
+45 seconds after the job became available. This tests the effect of
+review delay on a known problem. The review did not need to discover
+a new error or wait for the application answer.
+
+| Time in seconds from the owner Journal's write receipt | Prompt review | Delayed review |
+| --- | ---: | ---: |
+| Automatic registration | 0.481 | 0.390 |
+| Sealed inventory seen by task worker | 1.127 | 1.108 |
+| Pending review observed by owner | 1.839 | 1.733 |
+| Review recorded | 5.660 | 51.965 |
+| Authenticated Finding read completed | 5.792 | 52.078 |
+| Chat request submitted with the faulty memory | 10.432 | 10.599 |
+| Lead of the confirmed Finding | **4.640 early** | **41.479 late** |
+
+Both copies recommended dispatch. After the second answer, an authenticated
+read before the review returned zero Findings. The review later produced
+the correct warning. The four task-side requests used 34 embedding input,
+366 chat input and 156 chat output tokens in total. The source control had
+a fixed extraction response. Neither task blocked on the debugger.
+
+The clock is one host's UTC clock. The first authenticated read is a
+conservative demonstration of availability, with no claim that a person
+noticed or acted on it. Startup and restoration gave review about nine
+seconds. An already running application might have much less time. Both
+runs demonstrate timing on disposable copies of one known case. Keep
+them separate from natural first use on independent histories and from
+the held-task demonstration.

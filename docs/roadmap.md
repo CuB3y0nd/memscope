@@ -17,7 +17,7 @@ its own evidence. A completed demonstration does not certify a release.
 | --- | --- |
 | The debugger can explain an observation | Preserve native call behavior. Read the exact authorized historical evidence or show the broken link. Rebuild indexes without changing the answer. |
 | A check confirmed a fault | Approve an evidence profile and question, freeze the actual subject, applicable independent inputs and coverage. Verify the violated obligation and its witness. |
-| A warning arrived in time | Independently confirm a real defect and make it readable in Workbench before first relevant use. Record misses and uncertainty. Report scheduled probes and natural arrival separately. |
+| A warning arrived in time | Independently confirm a real defect and make it readable in Workbench before first relevant use. Record misses and uncertainty. Report [restored probes](../benchmarks/repair/README.md#what-happens-when-a-task-starts-without-waiting-for-review) and natural arrivals separately. |
 | One edit addressed the observed behavior | Restore two separate writable copies from one verified baseline. Compare actual requests, reproduce the failure and recover the affected behavior. Preserve protected facts and a normal task in both copies. |
 | The demo repair took effect | Approve an exact comparison and one stopped demo independently. Recheck the live precondition, consume one permit, verify the native effect and obtain fresh state and behavior results. Stop on ambiguity. |
 | Automated work is safe to run | Prove scope, isolation, authorized egress, metering, enforceable limits and cleanup for the actual runtime. Keep manual investigation available when a gate fails. |
