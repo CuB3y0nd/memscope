@@ -46,6 +46,12 @@ stored content before accepting replacement text. The proposal remains
 separate from independent checks, published comparisons and authorization
 to apply a change.
 
+Give the model a session-local citation number for each passage. Keep
+event keys, byte ranges, receipt times and positions in Core. When a
+suggestion is returned to an authorized human reader, resolve these
+numbers back to immutable locations. Two equal texts may identify
+different occurrences. Share text without merging their citations.
+
 Share the clock, subject, read allowance and issued references across every
 stream in the same launch. Recheck visibility of all disclosed documents,
 including uncited ones, before displaying a suggestion. Its free text could

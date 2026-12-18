@@ -80,10 +80,15 @@ def inspect_write(
         original = peer.call(
             "read_linked_evidence", question | {"kind": "source_message"}
         )["passage"]
-        assert (
-            original["text"].strip() == source
-            and original["location"]["origin"]["slot"] == 4
-        )
+        assert original["text"].strip() == source
+        for passage in (memory, original):
+            assert set(passage) == {
+                "citation",
+                "status",
+                "text",
+                "earlier",
+                "later",
+            }
         current = peer.call(
             "read_linked_evidence", question | {"kind": "model_use"}
         )
@@ -103,7 +108,17 @@ def inspect_write(
         assert peer.call(submit, candidate) == {"status": "already_recorded"}
         peer.call(submit, candidate | {"test": "new request"}, error="conflict")
         saved = request(proposal, token=READ_TOKEN)
-        assert saved["citations"] == [memory["location"], original["location"]]
+        for location, passage, field in zip(
+            saved["citations"],
+            (memory, original),
+            ("stored_memory", "source_message"),
+            strict=True,
+        ):
+            assert location["origin"]["field"] == field
+            assert location["origin"]["event"]["event_id"]
+            assert location["start"] == 0
+            assert location["end"] == len(passage["text"].encode())
+        assert saved["citations"][1]["origin"]["slot"] == 4
         assert saved["replacement"] == candidate["replacement"]
         assert (
             request(path, token=READ_TOKEN)["finding"]["check_id"]

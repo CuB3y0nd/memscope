@@ -102,8 +102,10 @@ fn validate_edit(text: &str, citations: &[&Seen]) -> Result<(), Error> {
     }
     for kind in [Kind::StoredMemory, Kind::SourceMessage] {
         let mut ranges = citations.iter().filter(|item| {
-            matches!(item.location.origin,
-            Origin::Recording{field,..} if field==kind)
+            matches!(
+                item.location.origin,
+                Origin::Recording { field, .. } if field == kind
+            )
         });
         let Some(first) = ranges.next() else {
             return Err(Error::InvalidEvidenceRequest);
@@ -124,7 +126,7 @@ fn validate_edit(text: &str, citations: &[&Seen]) -> Result<(), Error> {
 }
 
 impl Journal {
-    /// Return the untested suggestion only while the original public Finding
+    /// Return the unverified suggestion only while the original public Finding
     /// and every disclosed input remain available under the current grant.
     ///
     /// # Errors

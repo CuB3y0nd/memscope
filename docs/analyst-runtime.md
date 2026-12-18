@@ -42,6 +42,7 @@ quota read. A managed device-code login requires a separate provider-only
 egress profile and explicit activation in the account or workspace. Qualify
 that profile before requesting a device code for the dedicated runtime.
 [Device-code login](https://learn.chatgpt.com/docs/auth#login-on-headless-devices)
+
 ## Configure the investigation handoff
 
 An independent check decides one approved question over its required evidence.
@@ -93,9 +94,10 @@ outside this grant.
 
 The peer names the missing question in at most 512 UTF-8 bytes. For
 example, `{"kind":"source_message","question":"Did the operator include a release condition?"}`
-requests the user turn containing the approved quote. Core returns a
-one-based citation, exact field and byte range, occurrence where relevant,
-Journal receipt time for recordings, and flags for adjacent text. A new
+requests the user turn containing the approved quote. The model receives a
+one-based citation, the available passage and flags for adjacent text.
+Core retains the exact field, byte range, occurrence and recording time
+behind that citation for the Workbench. A new
 `continuation` of `earlier` or `later` advances that edge only. Repeating a
 read returns prior handles. Equal text at a different occurrence gets its
 own citation plus `same_text_as`. An unverified link returns `unavailable`.

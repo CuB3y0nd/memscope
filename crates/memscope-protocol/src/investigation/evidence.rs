@@ -134,10 +134,9 @@ pub struct Citation {
 pub enum Passage {
     /// New evidence with an exact citation and explicit continuation directions.
     Read {
-        /// Handle issued by this connection for use in a proposal.
+        /// Local handle for the immutable location retained by Core.
+        /// Cite it in this investigation without copying an event ID.
         citation: u8,
-        /// Position and authority of this passage.
-        location: Citation,
         /// Literal untrusted evidence. Omitted when identical bytes were already returned.
         #[serde(skip_serializing_if = "Option::is_none")]
         text: Option<String>,

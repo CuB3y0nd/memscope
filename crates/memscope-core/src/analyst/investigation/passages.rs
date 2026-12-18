@@ -145,14 +145,13 @@ impl ReadHistory {
             .transpose()?;
         let citation = handle(self.seen.len())?;
         self.seen.push(Seen {
-            location: location.clone(),
+            location,
             fingerprint,
             length: text.len(),
             text_digest,
         });
         Ok(Passage::Read {
             citation,
-            location,
             earlier,
             later,
             same_text_as,
@@ -183,9 +182,11 @@ mod tests {
     fn adjacent_reads_reconstruct_the_source_once_and_keep_the_anchor() {
         let mut history = ReadHistory::default();
         let first = history.read(Some(document()), None, 14).unwrap();
-        assert!(
-            matches!(first, Passage::Read {text:Some(ref text),earlier:true,later:true,..} if text.contains("considering"))
-        );
+        assert!(matches!(
+            first,
+            Passage::Read { text: Some(ref text), earlier: true, later: true, .. }
+                if text.contains("considering")
+        ));
         for direction in [Direction::Earlier, Direction::Later] {
             loop {
                 match history.read(Some(document()), Some(direction), 6).unwrap() {
