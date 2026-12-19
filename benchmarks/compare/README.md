@@ -57,7 +57,7 @@ line endings and duplicates. Use the two distinct writes from the last
 extraction about the family vacation and the wardrobe, in that order.
 Require the same verified source, visibility, historical cut and input
 bytes for both. Stop that comparison if a fresh extraction differs. The
-CLI checks the shape of a pair. Only the owner can establish provenance
+comparison script checks the shape of a pair. Only the owner can establish provenance
 and decide which inventory an investigator is allowed to read.
 
 ## Measure
@@ -170,3 +170,45 @@ separately. `copied` records whether the model returned the authorized
 line number. Copying the source is allowed only for this measurement.
 The sealed one-record controls have no unrelated source details. Never
 enable wholesale copying on that basis in a different workload.
+
+## Repeat the subscription profile study
+
+This optional experiment sends fictional text to Codex. It can consume
+purchased Credits independently of the Workbench allowance. Run it only
+after deciding how many **estimated Credits** to allow. It stops between
+requests, and the last request can exceed the allowance. Keep any incomplete
+request for reconciliation.
+
+From the repository root with the [walkthrough prerequisites](../walkthrough/README.md#start)
+and access to all four models, set `study_credits` to a positive decimal
+in the current shell. The command deliberately has no default.
+
+```sh
+PYTHONPATH="$PWD:$PWD/examples/benchmark-agent:$PWD/examples/benchmark-agent/tools:$PWD/python/runner/src" \
+  uv run --project examples/benchmark-agent --locked --no-env-file \
+  python - "${study_credits:?Set an estimated allowance first}" <<'PY'
+from decimal import Decimal
+from pathlib import Path
+from sys import argv
+from tempfile import mkdtemp
+
+from benchmarks.compare.profiles import compare
+
+amount = Decimal(argv[1])
+assert amount.is_finite() and amount > 0
+root = Path("benchmarks/results")
+root.mkdir(mode=0o700, exist_ok=True)
+folder = Path(mkdtemp(prefix="profiles-", dir=root))
+print(folder, flush=True)
+compare(folder, allowance=amount)
+PY
+```
+
+The [profile run](profiles.py) shuffles two requests per setting. Check
+every screening receipt against the three faithful inputs (keys 0, 2 and 5)
+and the three distortions (1, 3 and 4). A missing or repeated key fails the
+batch. For the proposal, verify that both passages are cited, the approved
+amount stays €180 for the whole return, the €1,800 claim stays rejected and
+all four sealed cartons remain. Compare timing and usage only after
+recording failures. A correct suggestion here still needs a [native test
+on independent copies](../../docs/research/operations-desk.md#does-the-proposed-edit-work).

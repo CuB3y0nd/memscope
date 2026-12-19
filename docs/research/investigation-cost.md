@@ -335,7 +335,7 @@ input. Four earlier attempts failed before transport.
 
 ## Manual subscription cost
 
-We tested the [manual path](../analyst-runtime.md#manual-subscription-trial)
+We tested the earlier manual path
 on two separate prepared Findings. In each case a local operator supplied
 only the two released texts, small citation numbers, the investigation
 question and the approved requirement. One explicit turn used GPT-6.1
