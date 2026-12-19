@@ -1,10 +1,47 @@
 """Correlate the qualified Target's terminal frames to the actual workload."""
 
 import json
+import os
+import select
+from time import monotonic
+from typing import IO
 
 from benchmark_agent.protocol import MAX_FRAME_BYTES
 
 MAX_COMPLETION_BYTES = 8192
+
+
+def read_frame(
+    stream: IO[bytes], *, timeout: float, limit: int = MAX_FRAME_BYTES
+) -> bytes:
+    """Read one complete newline-terminated response on a request/ack pipe.
+
+    A first byte must not defeat the deadline. No later request may be
+    in flight while reading this frame, including the supervisor handshake.
+    The limit includes the delimiter. Use this reader before any buffered
+    read on the stream.
+    """
+    end = monotonic() + timeout
+    frame = bytearray()
+    while len(frame) < limit:
+        remaining = end - monotonic()
+        if remaining <= 0 or not select.select([stream], [], [], remaining)[0]:
+            raise TimeoutError(
+                "The application did not finish its response in time"
+            )
+        chunk = os.read(stream.fileno(), min(65536, limit - len(frame)))
+        if not chunk:
+            raise ValueError(
+                "The application ended with an incomplete response"
+            )
+        frame.extend(chunk)
+        if b"\n" in chunk:
+            if not frame.endswith(b"\n") or frame.count(b"\n") != 1:
+                raise ValueError(
+                    "Unexpected response bytes after the current message"
+                )
+            return bytes(frame)
+    raise ValueError("Response exceeds the frame budget")
 
 
 def _unique_fields(items: list[tuple[str, object]]) -> dict[str, object]:

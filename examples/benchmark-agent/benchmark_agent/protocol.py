@@ -55,7 +55,14 @@ class TaskRequest(RequestScope):
     frame: dict[str, object] = field(repr=False)
 
 
-type Request = IngestRequest | TaskRequest
+@dataclass(frozen=True)
+class SaveNote(RequestScope):
+    """A live user request to save one note and report the native result."""
+
+    note: str
+
+
+type Request = IngestRequest | TaskRequest | SaveNote
 
 
 def serve(
@@ -177,10 +184,12 @@ def parse_request(frame: dict[str, object], request_id: str) -> Request:
     operation = frame.get("operation")
     if operation == "ingest":
         required = _REQUIRED | {"messages"}
+    elif operation == "save_note":
+        required = _REQUIRED | {"note"}
     elif operation == "task":
         required = _REQUIRED | {"task_id", "question"}
     else:
-        raise RequestError("Expected an ingest or task operation")
+        raise RequestError("Expected an ingest, save_note or task operation")
     if not required <= frame.keys() or frame.keys() - (
         required | {"reference_date"}
     ):
@@ -190,6 +199,14 @@ def parse_request(frame: dict[str, object], request_id: str) -> Request:
     reference_date = (
         _date(frame["reference_date"]) if "reference_date" in frame else None
     )
+    if operation == "save_note":
+        return SaveNote(
+            request_id,
+            history_id,
+            session_id,
+            reference_date,
+            _text(frame["note"], "note", 16384),
+        )
     if operation == "task":
         return TaskRequest(
             request_id,

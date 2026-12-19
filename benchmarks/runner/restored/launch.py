@@ -23,13 +23,14 @@ from benchmarks.runner.restored.capture_socket import (
     CAPTURE_ORIGIN,
     CAPTURE_SOCKET,
 )
-from benchmarks.runner.restored.checkpoint import read_checkpoint
+from benchmarks.runner.restored.checkpoint import MAX_CHECKPOINT_BYTES
 from benchmarks.runner.restored.container import (
     container_arguments,
     prepare_history,
 )
 from benchmarks.runner.restored.responses import (
     correlate,
+    read_frame,
     split_capture_completion,
 )
 
@@ -233,7 +234,11 @@ def _with_checkpoint(
                 raise RuntimeError(
                     "The restored Target has no response channel"
                 )
-            verify(read_checkpoint(process.stdout, timeout=25))
+            verify(
+                read_frame(
+                    process.stdout, timeout=25, limit=MAX_CHECKPOINT_BYTES + 1
+                )[:-1]
+            )
             stdout, _ = process.communicate(
                 requests, timeout=max(0.1, deadline - monotonic())
             )

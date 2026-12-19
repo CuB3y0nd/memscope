@@ -6,8 +6,6 @@ import select
 import subprocess
 from collections.abc import Callable
 from datetime import UTC, datetime
-from time import monotonic
-from typing import IO
 from urllib.request import Request, urlopen
 
 MAX_CHECKPOINT_BYTES = 8 * 1024 * 1024
@@ -95,34 +93,3 @@ def capture_checkpoint(
         "captured_at": datetime.now(UTC).isoformat(),
         "points": points,
     }
-
-
-def read_checkpoint(stream: IO[bytes], timeout: int) -> bytes:
-    """Read one bounded supervisor frame before the owner sends input."""
-    end = monotonic() + timeout
-    frame = bytearray()
-    while len(frame) < MAX_CHECKPOINT_BYTES + 1:
-        remaining = end - monotonic()
-        if remaining <= 0 or not select.select([stream], [], [], remaining)[0]:
-            raise TimeoutError(
-                "The restored process did not send its checkpoint"
-            )
-        chunk = os.read(
-            stream.fileno(), min(65536, MAX_CHECKPOINT_BYTES + 1 - len(frame))
-        )
-        if not chunk:
-            raise ValueError(
-                "The restored process ended before reporting its checkpoint"
-            )
-        frame.extend(chunk)
-        if b"\n" in chunk:
-            if (
-                len(frame) <= MAX_CHECKPOINT_BYTES + 1
-                and frame.endswith(b"\n")
-                and frame.count(b"\n") == 1
-            ):
-                return bytes(frame[:-1])
-            raise ValueError("Unexpected response bytes before task dispatch")
-    raise ValueError(
-        "The restored process exceeded the checkpoint frame budget"
-    )

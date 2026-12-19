@@ -1,11 +1,13 @@
 """Verify that the ordinary process cannot handle a task before its checkpoint."""
 
+import os
 import sys
 from pathlib import Path
 
 import pytest
 
 from benchmarks.runner.restored.checkpoint import run_after_checkpoint
+from benchmarks.runner.restored.responses import read_frame
 
 _CHILD = """\
 import os
@@ -48,12 +50,20 @@ def test_rejects_unexpected_reply_during_checkpoint_admission(
     tmp_path: Path,
 ) -> None:
     """The owning launcher accepts only one supervisor frame before release."""
-    from benchmarks.runner.restored.checkpoint import read_checkpoint
-
     frames = tmp_path / "frames"
     frames.write_bytes(b'{"points":[]}\n{"unexpected":"task reply"}\n')
     with (
         frames.open("rb") as stream,
         pytest.raises(ValueError, match="response bytes"),
     ):
-        read_checkpoint(stream, timeout=1)
+        read_frame(stream, timeout=1)
+
+
+def test_an_unfinished_response_does_not_disable_the_deadline() -> None:
+    """Keep the writer open after a prefix, like a partially stalled Target."""
+    reader, writer = os.pipe()
+    with os.fdopen(reader, "rb") as stream, os.fdopen(writer, "wb") as app:
+        app.write(b"{")
+        app.flush()
+        with pytest.raises(TimeoutError):
+            read_frame(stream, timeout=0.05)
