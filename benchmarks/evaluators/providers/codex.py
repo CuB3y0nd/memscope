@@ -70,6 +70,14 @@ def request_json(
                     "read-only",
                     "--skip-git-repo-check",
                     "--ephemeral",
+                    # The account's unrelated capabilities cannot help a sealed
+                    # judgment, and their schemas consume input on every turn.
+                    "--disable",
+                    "apps",
+                    "--disable",
+                    "plugins",
+                    "--disable",
+                    "image_generation",
                     "--disable",
                     "shell_tool",
                     "--disable",

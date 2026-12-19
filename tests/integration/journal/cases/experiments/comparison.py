@@ -15,7 +15,6 @@ from fixtures.selected_checks import (
     approval_settings,
     check,
     check_command,
-    check_json,
 )
 from fixtures.state import (
     REFERENCE,
@@ -75,9 +74,10 @@ class Arm:
 
 def freeze(approval: WireObject, *, held: bool) -> WireObject:
     """Freeze the same independent reference with its declared visibility."""
-    return check_json(
-        "freeze-reference" if held else "freeze-comparison-reference",
+    return check(
+        "freeze_reference",
         {
+            "public": not held,
             "check": approval,
             "texts": REFERENCE,
             "source": {
@@ -99,7 +99,7 @@ def stage_arm(
     checkpoint.write_text(json.dumps({"fixture": marker}), encoding="utf-8")
     with patch.dict(os.environ, {"DATABASE_URL": journal.database}):
         state = approve(private=held)
-        behavior = check_json(
+        behavior = check(
             "approve",
             approval_settings(
                 "task_behavior",
@@ -110,10 +110,10 @@ def stage_arm(
         )
         if not held:
             denied = check(
-                "freeze-comparison-reference",
-                "-",
+                "freeze_reference",
                 success=False,
                 data={
+                    "public": True,
                     "check": state,
                     "texts": REFERENCE,
                     "source": {"kind": "Attestation"},
@@ -154,7 +154,7 @@ def verify(
         reference={"kind": "Reuse", "data": slot["reference"]},
         confirm_applicability=True,
     )
-    registration = check_json("run", body)
+    registration = check("run", body)
     result = verify_check(registration, actual, REFERENCE, holds=holds)
     assert result["outcome"] == ("satisfied" if holds else "violated")
     return str(result["check_id"])
@@ -229,14 +229,19 @@ def bind(arm: Arm, *, corrected: bool) -> WireObject:
 
 
 def command(
-    *args: str,
-    data: WireObject | None = None,
+    method: str,
+    data: WireObject,
     error: str | None = None,
 ) -> WireObject:
-    """Use the ordinary owner-only experiment commands with three scoped connections."""
+    """Use the ordinary private experiment requests with three scoped connections."""
     result = subprocess.run(
-        [os.environ["MEMSCOPE_CLI"], "experiment", *args],
-        input=None if data is None else json.dumps(data),
+        [os.environ["MEMSCOPE_WORKER"]],
+        input=json.dumps(
+            {
+                "service": "experiment",
+                "request": {"method": method, "params": data},
+            }
+        ),
         capture_output=True,
         text=True,
         check=False,
@@ -246,7 +251,7 @@ def command(
         assert result.returncode != 0 and error in result.stderr, result.stderr
         return {}
     assert result.returncode == 0, result.stderr
-    if not result.stdout:
+    if not result.stdout or result.stdout == "null":
         return {}
     value: WireObject = json.loads(result.stdout)
     return value
@@ -356,8 +361,8 @@ def main() -> None:
                 "MEMSCOPE_FINDING_DATABASE_URL": origin_db,
             },
         ):
-            args = (finding["id"], finding["revision"], "-")
-            command("admit", "-", data=plan, error="not approved")
+            reference = {"id": finding["id"], "revision": finding["revision"]}
+            command("admit", {"plan": plan}, error="not approved")
             held = {
                 **plan,
                 "id": identity(),
@@ -368,9 +373,13 @@ def main() -> None:
                     treatment.journal, directory, "held-treatment", held=True
                 ).plan,
             }
-            command("admit", "-", data=held)
-            command("publish", held["id"], error="unavailable")
-            command("admit-for-finding", *args, data=held, error="not approved")
+            command("admit", {"plan": held})
+            command("publish", {"id": held["id"]}, error="unavailable")
+            command(
+                "admit",
+                {"plan": held, "finding": reference},
+                error="not approved",
+            )
             for field, value in (
                 ("task", "A different history"),
                 ("native_scope", "another-scope"),
@@ -383,36 +392,35 @@ def main() -> None:
                     else:
                         unrelated[arm]["native_scope"] = value
                 command(
-                    "admit-for-finding",
-                    *args,
-                    data=unrelated,
+                    "admit",
+                    {"plan": unrelated, "finding": reference},
                     error="original task and native scope",
                 )
-            command("admit-for-finding", *args, data=plan)
-            command("publish", plan["id"], error="no verified arm")
+            command("admit", {"plan": plan, "finding": reference})
+            command("publish", {"id": plan["id"]}, error="no verified arm")
             command(
-                "bind", plan["id"], "-", data=bind(control, corrected=False)
+                "bind",
+                {"id": plan["id"], "binding": bind(control, corrected=False)},
             )
             command(
-                "bind", plan["id"], "-", data=bind(treatment, corrected=True)
+                "bind",
+                {"id": plan["id"], "binding": bind(treatment, corrected=True)},
             )
             with patch.dict(
                 os.environ, {"MEMSCOPE_FINDING_DATABASE_URL": arm_database[0]}
             ):
-                command("publish", plan["id"], error="unavailable")
+                command("publish", {"id": plan["id"]}, error="unavailable")
             with patch.dict(
                 os.environ, {"MEMSCOPE_TREATMENT_DATABASE_URL": arm_database[0]}
             ):
-                command("publish", plan["id"], error="unavailable")
+                command("publish", {"id": plan["id"]}, error="unavailable")
             command(
                 "publish",
-                plan["id"],
-                "--recovery-task-text",
-                "/question",
+                {"id": plan["id"], "recovery_task_text": "/question"},
                 error="only a verified native write recovery",
             )
-            report = command("publish", plan["id"])
-            assert command("publish", plan["id"]) == report
+            report = command("publish", {"id": plan["id"]})
+            assert command("publish", {"id": plan["id"]}) == report
             assert report["outcome"] == "inconclusive"
             assert report["control"]["state"]["actual"] == "violated"
             assert report["treatment"]["state"]["actual"] == "satisfied"
@@ -460,17 +468,14 @@ def main() -> None:
                 with patch.dict(os.environ, {"DATABASE_URL": origin_db}):
                     revoked = check_command(
                         "revoke",
-                        "--approval-id",
-                        approval["id"],
-                        "--revision",
-                        approval["revision"],
+                        approval,
                     )
                     assert revoked.returncode == 0, revoked.stderr
                 assert request(path, token=READ_TOKEN)["experiments"] == [
                     report
                 ]
-                command("publish", plan["id"], error="unavailable")
-                command("withdraw", plan["id"], report["reference"]["revision"])
+                command("publish", {"id": plan["id"]}, error="unavailable")
+                command("withdraw", report["reference"])
                 assert (
                     request(finding_path + "/proposal", token=READ_TOKEN)
                     is None

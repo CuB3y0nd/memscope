@@ -111,8 +111,8 @@ def live_checks(
     journal.write_text(json.dumps({"through": "10", "events": events}))
 
     def read(_binary: Path, *arguments: str) -> object:
-        assert arguments[:2] == ("pending", "--job-id")
-        return pending[arguments[2]]
+        assert arguments[0] == "pending"
+        return pending[arguments[1]]
 
     monkeypatch.setattr(
         "benchmarks.evaluators.fidelity.scan.check_command", read

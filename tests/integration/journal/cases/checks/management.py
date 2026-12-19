@@ -4,7 +4,7 @@ import json
 from time import monotonic, sleep
 
 from fixtures.content import attachment
-from fixtures.selected_checks import approval_settings, check, check_json
+from fixtures.selected_checks import approval_settings, check
 from fixtures.subjects import identity, run_body, task
 from transport.http import (
     EXECUTION_SOURCE,
@@ -105,7 +105,7 @@ def verify_attached_output() -> None:
         private=True,
         attestation_allowed=True,
     )
-    approval = check_json("approve", settings)
+    approval = check("approve", settings)
     answer = "路" * 3200 + " Train to Beijing."
     for value, complete in (
         (answer, False),
@@ -134,9 +134,9 @@ def verify_attached_output() -> None:
         )
         request("events", token=EXECUTION_TOKEN, contents=chunks[:-1])
         selection = {"check": approval, "subject": subject}
-        assert not check_json("prepare", selection)["preview"]["evidence"]
+        assert not check("prepare", selection)["preview"]["evidence"]
         request("events", token=EXECUTION_TOKEN, contents=chunks[-1:])
-        registered = check_json(
+        registered = check(
             "run",
             run_body(
                 approval,
@@ -149,9 +149,9 @@ def verify_attached_output() -> None:
                 },
             ),
         )
-        preview = check_json("prepare", selection)["preview"]
+        preview = check("prepare", selection)["preview"]
         if not complete or not isinstance(value, str):
-            result = check("read", "--check-id", registered["check_id"])
+            result = check("read", registered["check_id"])
             assert result["outcome"] == "inconclusive"
             assert (
                 preview["gaps"]
@@ -171,20 +171,19 @@ def verify_attached_output() -> None:
             }
         ]
         job = registered["job_id"]
-        pending = check("pending", "--job-id", job)
+        pending = check("pending", job)
         assert pending["requests"][0]["actual"] == answer
         decision = {
             "witnesses": [0],
             "basis": "The complete answer names Beijing.",
         }
-        verified = check_json(
+        verified = check(
             "verify",
             {
                 "request_sha256": pending["request_sha256"],
                 "decisions": [decision | {"holds": True}],
             },
-            "--job-id",
-            job,
+            job_id=job,
         )
         assert verified["outcome"] == "satisfied"
 
@@ -201,11 +200,10 @@ def verify_recall() -> None:
     request("checks/approvals", 403, token=READ_TOKEN, body=settings)
     check(
         "approve",
-        "-",
         success=False,
         data=settings | {"fact_supply_verified": False},
     )
-    approval = check_json("approve", settings | {"private": True})
+    approval = check("approve", settings | {"private": True})
     gate = "The train leaves from gate 2."
     platform = "The train leaves from platform 4."
 
@@ -229,7 +227,7 @@ def verify_recall() -> None:
                 }
             ]
         )
-        return check_json(
+        return check(
             "run",
             run_body(
                 approval,
@@ -244,10 +242,10 @@ def verify_recall() -> None:
         )
 
     empty = register([])
-    result = check("read", "--check-id", empty["check_id"])
+    result = check("read", empty["check_id"])
     assert result["method"] == "local" and result["outcome"] == "violated"
     job = register([gate, gate])["job_id"]
-    pending = check("pending", "--job-id", job)
+    pending = check("pending", job)
     assert pending["requests"] == [
         {"kind": "entails", "premises": [gate, gate], "claim": fact}
         for fact in (gate, platform)
@@ -269,16 +267,14 @@ def verify_recall() -> None:
     for witnesses in ([], [1, 1], [2]):
         check(
             "verify",
-            "-",
-            "--job-id",
-            job,
+            job_id=job,
             success=False,
             data=response
             | {
                 "decisions": [positive | {"witnesses": witnesses}, negative],
             },
         )
-    result = check_json("verify", response, "--job-id", job)
+    result = check("verify", response, job_id=job)
     assert (
         result["method"] == "independent_review"
         and result["outcome"] == "violated"

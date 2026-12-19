@@ -226,9 +226,11 @@ def apply_target(
         reference = record(publication["reference"])
         grant = owner.call(
             "claim",
-            text(reference["id"]),
-            text(reference["revision"]),
-            str(target),
+            data={
+                "experiment": text(reference["id"]),
+                "revision": text(reference["revision"]),
+                "target": str(target),
+            },
         )
         receipt: dict[str, object] = {
             "application_id": text(grant["application_id"]),
@@ -334,7 +336,7 @@ def recheck_target(
         )
         application = {"application_id": receipt["application_id"]}
         prepared = owner.call(
-            "prepare-recheck", data={**application, "arm": enrolled.plan}
+            "prepare_recheck", data={**application, "arm": enrolled.plan}
         )
         save_private(directory / "recheck-plan.json", prepared)
         with TemporaryDirectory(prefix="target-recheck-") as scratch:
@@ -417,7 +419,7 @@ def main() -> None:
 
     verify_models(f"http://127.0.0.1:{args.port}/v1")
     owner = RepairOwner(
-        Path(os.environ["MEMSCOPE_CLI"]),
+        Path(os.environ["MEMSCOPE_WORKER"]),
         os.environ["DATABASE_URL"],
         os.environ["MEMSCOPE_RECHECK_DATABASE_URL"],
     )

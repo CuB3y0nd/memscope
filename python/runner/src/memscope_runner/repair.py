@@ -24,15 +24,15 @@ class RepairOwner:
     def call(
         self,
         action: str,
-        *arguments: str,
-        data: dict[str, object] | None = None,
+        *,
+        data: dict[str, object],
     ) -> dict[str, object]:
         """Submit a bounded request to Core without exposing owner credentials.
 
         A timeout after a claim or receipt requires owner reconciliation.
         This client never retries a native mutation.
         """
-        if action not in ("claim", "record", "prepare-recheck", "recheck"):
+        if action not in ("claim", "record", "prepare_recheck", "recheck"):
             raise ValueError("The executor cannot grant repair authority")
         if not self.recheck or self.recheck == self.origin:
             raise ValueError("A fresh, independent Journal is required")
@@ -40,13 +40,15 @@ class RepairOwner:
             "DATABASE_URL": self.origin,
             "MEMSCOPE_RECHECK_DATABASE_URL": self.recheck,
         }
-        command = [str(self.binary.resolve()), "repair", action, *arguments]
-        if data is not None:
-            command.append("-")
         result = subprocess.run(
-            command,
+            [self.binary.resolve()],
             env=environment,
-            input=None if data is None else json.dumps(data),
+            input=json.dumps(
+                {
+                    "service": "repair",
+                    "request": {"method": action, "params": data},
+                }
+            ),
             capture_output=True,
             text=True,
             check=False,
@@ -58,7 +60,7 @@ class RepairOwner:
             )
         response = json.loads(result.stdout)
         if not isinstance(response, dict):
-            raise ValueError("Invalid response from the repair owner command")
+            raise ValueError("Invalid response from the repair private worker")
         if action == "claim":
             identity = response.get("application_id")
             if not isinstance(identity, str) or not UUID(identity).int:

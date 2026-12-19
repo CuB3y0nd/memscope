@@ -84,7 +84,6 @@ def freeze(
     approval = check(
         binary,
         "approve",
-        "-",
         data={
             "request_id": str(uuid4()),
             "preset": profile,
@@ -104,8 +103,7 @@ def freeze(
     )
     reference_data = check(
         binary,
-        "import-reference",
-        "-",
+        "import_reference",
         data={
             **payload,
             "check": approval,
@@ -193,7 +191,6 @@ def register(
     receipt = check(
         binary,
         "run",
-        "-",
         data={
             "check": approved["check"],
             "subject": subject,
@@ -219,7 +216,7 @@ def register(
         binding = record(report["binding"])
         binding["invocation_id"] = event["invocation_id"]
     if receipt["status"] == "pending":
-        pending = check(binary, "pending", "--job-id", text(receipt["job_id"]))
+        pending = check(binary, "pending", text(receipt["job_id"]))
         if (
             pending["subject"] != subject
             or pending["check"] != approved["check"]
@@ -228,16 +225,14 @@ def register(
             raise ValueError("The registered predicate has different evidence")
         report["pending"] = pending
     else:
-        report["result"] = check(
-            binary, "read", "--check-id", text(receipt["check_id"])
-        )
+        report["result"] = check(binary, "read", text(receipt["check_id"]))
     save_private(output, report)
 
 
 def main() -> None:
     """Run the independent side of a replay before or after Target execution."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--memscope", type=Path, required=True)
+    parser.add_argument("--worker", type=Path, required=True)
     actions = parser.add_subparsers(dest="action", required=True)
     begin = actions.add_parser("freeze")
     for name in (
@@ -259,7 +254,7 @@ def main() -> None:
     try:
         if args.action == "freeze":
             freeze(
-                args.memscope,
+                args.worker,
                 args.capture,
                 args.reference,
                 args.provenance,
@@ -269,7 +264,7 @@ def main() -> None:
             )
         elif args.action == "register":
             register(
-                args.memscope,
+                args.worker,
                 args.plan,
                 args.journal,
                 args.responses,
@@ -279,7 +274,7 @@ def main() -> None:
             report = _read(args.check)
             if "pending" in report:
                 persist_review(
-                    args.memscope,
+                    args.worker,
                     record(report["registration"]),
                     record(report["pending"]),
                     args.result,

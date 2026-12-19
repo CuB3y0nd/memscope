@@ -249,9 +249,10 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
       application.getByText("Approved, awaiting application").first(),
     ).toBeVisible();
   } else {
+    await expect(application).toHaveCount(0);
     await expect(
-      application.getByText("Waiting for separate repair approval.").first(),
-    ).toBeVisible();
+      page.getByRole("button", { name: "Approve and apply" }),
+    ).toHaveCount(0);
   }
   await expect(application.getByRole("button")).toHaveCount(0);
 
@@ -398,9 +399,9 @@ test("keeps approval and fresh results with their own comparison when edits matc
   await expect(reports).toHaveCount(3);
   await expect(reports.nth(1)).toContainText("Second sandbox");
   await expect(reports.nth(1)).toContainText("Keep the target stopped");
-  await expect(reports.nth(2)).toContainText(
-    "Waiting for separate repair approval",
-  );
+  await expect(
+    reports.nth(2).getByRole("region", { name: "Repair decision" }),
+  ).toHaveCount(0);
   await expect(checks).toHaveCount(1);
   await expect(reports.nth(1)).not.toContainText("Travel sandbox");
   await expect(reports.nth(2)).not.toContainText("sandbox");

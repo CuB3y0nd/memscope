@@ -19,7 +19,7 @@ export function BudgetEditor({
   // This draft is hidden until the operator opts in. The saved limit stays
   // zero unless the operator explicitly enables Credits and confirms the form.
   const [limit, setLimit] = useState(
-    initial.credit_limit === "0" ? "1" : initial.credit_limit,
+    initial.credit_limit === "0" ? "5" : initial.credit_limit,
   );
   const [deadline, setDeadline] = useState(String(initial.deadline_seconds));
   const csrf = useCsrf();
@@ -89,7 +89,7 @@ export function BudgetEditor({
               setAllowed(event.currentTarget.checked);
             }}
           />
-          Allow spending credits on manually approved runs
+          Allow spending credits from the connected Codex account
         </label>
         {allowed && (
           <label className="field">

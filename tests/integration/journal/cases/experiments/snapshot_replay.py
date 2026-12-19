@@ -19,7 +19,7 @@ from benchmark_agent.model.client import answer_client
 from benchmark_agent.model.inventory import verify_models
 from benchmark_agent.profile import model_url
 from benchmark_agent.protocol import IngestRequest, parse_request
-from fixtures.selected_checks import check, check_json
+from fixtures.selected_checks import check
 from fixtures.snapshots import import_snapshot
 from fixtures.state import approve
 from fixtures.subjects import identity, run_body
@@ -136,9 +136,10 @@ def main() -> None:
         directory = Path(scratch)
         bundle = directory / "baseline"
         approval = approve(private=True)
-        independent_input = check_json(
-            "freeze-reference",
+        independent_input = check(
+            "freeze_reference",
             {
+                "public": False,
                 "check": approval,
                 "texts": reference,
                 "source": {
@@ -310,7 +311,7 @@ def main() -> None:
                 },
             },
         )
-        registration = check_json(
+        registration = check(
             "run",
             run_body(
                 approval,
@@ -319,7 +320,7 @@ def main() -> None:
                 confirm_applicability=True,
             ),
         )
-        pending = check("pending", "--job-id", registration["job_id"])
+        pending = check("pending", registration["job_id"])
         (predicate,) = pending["requests"]
         assert predicate["kind"] == "satisfies"
         assert pending["data"] == independent_input
@@ -394,7 +395,7 @@ def main() -> None:
                 flush=True,
             )
             persist_review(
-                Path(os.environ["MEMSCOPE_CLI"]),
+                Path(os.environ["MEMSCOPE_WORKER"]),
                 registration,
                 pending,
                 args.review,

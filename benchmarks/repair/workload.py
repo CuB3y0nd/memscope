@@ -15,12 +15,12 @@ def approve_preset(
     *,
     private: bool,
     continuous: bool = False,
+    investigate: bool = False,
 ) -> dict[str, object]:
     """Register one owner-selected check on its exact observation source."""
     return check(
         binary,
         "approve",
-        "-",
         data={
             "request_id": str(uuid4()),
             "preset": preset,
@@ -29,7 +29,9 @@ def approve_preset(
             "source_id": source,
             "mode": "continuous" if continuous else "selected",
             "investigation": {
-                "trigger": "manual",
+                "trigger": "on_confirmed_violation"
+                if investigate
+                else "manual",
                 "initial_evidence": ["stored_memory", "source_message"]
                 if preset == "source_fidelity"
                 else [],
@@ -66,9 +68,9 @@ class VerificationSlot:
         approval = approve_preset(binary, preset, source, private=private)
         data = check(
             binary,
-            "freeze-reference" if private else "freeze-comparison-reference",
-            "-",
+            "freeze_reference",
             data={
+                "public": not private,
                 "check": approval,
                 "texts": reference,
                 "source": provenance
@@ -92,7 +94,6 @@ class VerificationSlot:
         registration = check(
             binary,
             "run",
-            "-",
             data={
                 "check": self.approval,
                 "subject": subject,
@@ -106,9 +107,7 @@ class VerificationSlot:
             raise ValueError(
                 "The observed subject could not enter independent review"
             )
-        pending = check(
-            binary, "pending", "--job-id", text(registration["job_id"])
-        )
+        pending = check(binary, "pending", text(registration["job_id"]))
         (predicate,) = map(record, items(pending["requests"]))
         if (
             pending["subject"] != subject

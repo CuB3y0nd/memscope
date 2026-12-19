@@ -74,7 +74,7 @@ def selected_checks(repo: Path, base: str) -> set[str]:
             ("crates/memscope-core/src/analyst/app_server.rs",),
             {"rust", "browser"},
         ),
-        (("crates/memscope-cli/src/main.rs",), {"rust", "browser"}),
+        (("crates/memscope-server/src/main.rs",), {"rust", "browser"}),
         (("crates/memscope-core/migrations/example.sql",), {"rust", "browser"}),
         (("tests/integration/journal/run.sh",), {"python", "browser"}),
         (("crates/memscope-protocol/src/lib.rs",), ALL_CHECKS),

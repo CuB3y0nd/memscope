@@ -1,4 +1,4 @@
-x-demo:
+x-replay:
   port: ${MEMSCOPE_PORT:-5700}
   model_url: ${MEMSCOPE_MODEL_URL:-http://127.0.0.1:8080/v1}
 

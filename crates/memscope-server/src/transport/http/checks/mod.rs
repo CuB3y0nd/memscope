@@ -5,12 +5,13 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use memscope_core::Journal;
 use memscope_core::checks::CheckError;
+use memscope_core::{Journal, experiments::ExperimentError};
 use memscope_protocol::check::{
     CheckApproval, CheckExplanation, CheckPreparation, CheckRef, CheckRegistration,
     ImportReference, ImportedReference, PrepareCheck, RunCheck,
 };
+use memscope_protocol::experiment::{ExperimentRef, RepairDecision};
 use memscope_protocol::finding::FindingRef;
 use memscope_protocol::investigation::InvestigationPreview;
 
@@ -23,6 +24,7 @@ use super::session::BrowserAccess;
 /// Mount the read-only prepare and explicit register operations.
 pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
     Router::new()
+        .route("/experiments/{id}/{revision}/decision", post(decide_repair))
         .route("/operations/budget", post(set_budget))
         .route("/checks/approvals", get(approvals).post(approve))
         .route("/checks/approvals/{id}/{revision}", get(check_explanation))
@@ -118,6 +120,32 @@ async fn import_reference(
         .import_reference(operator.token(), request)
         .await?;
     Ok((StatusCode::ACCEPTED, Json(reference)))
+}
+
+/// A session-bound decision carries only the selected target and choice.
+async fn decide_repair(
+    operator: Operator,
+    Path(reference): Path<ExperimentRef>,
+    Json(decision): Json<RepairDecision>,
+) -> Result<Json<ExperimentRef>, HttpCheckError> {
+    if !operator.browser {
+        return Err(HttpCheckError(StatusCode::FORBIDDEN, "browser_required"));
+    }
+    operator
+        .journal
+        .decide_repair(operator.token(), &reference, decision)
+        .await
+        .map_err(|error| match error {
+            ExperimentError::Capture(memscope_core::Error::Unauthorized) => {
+                HttpCheckError(StatusCode::FORBIDDEN, "decision_forbidden")
+            }
+            ExperimentError::Conflict | ExperimentError::NotFound | ExperimentError::Capture(_) => {
+                HttpCheckError(StatusCode::CONFLICT, "offer_unavailable")
+            }
+            _ => HttpCheckError(StatusCode::SERVICE_UNAVAILABLE, "decision_unavailable"),
+        })?;
+    operator.updates.notify();
+    Ok(Json(reference))
 }
 
 /// Serializable authorization and request failure without evidence contents.

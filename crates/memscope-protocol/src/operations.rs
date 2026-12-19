@@ -9,11 +9,11 @@ use serde::{Deserialize, Serialize};
 pub struct ReviewBudget {
     /// Compare-and-set revision read from the same Journal.
     pub revision: String,
-    /// Permit an operator to request a separately approved manual Credit turn.
+    /// Permit Credit use only within an independently authorized scope.
     pub allow_credits: bool,
     /// Decimal Credits across this Journal's whole recorded workload.
     pub credit_limit: String,
-    /// Hard local elapsed-time limit per manual turn, including any cleanup.
+    /// Hard local elapsed-time limit per turn, including any cleanup.
     pub deadline_seconds: u32,
 }
 
@@ -58,13 +58,17 @@ pub struct UsageSummary {
     pub charged_credits: Option<String>,
 }
 
-/// Eligibility for the next manually authorized online request. An
+/// Eligibility for the next authorized subscription request. An
 /// interrupt does not impose a provider-side spending ceiling.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OnlineReview {
     /// Check the account, scope, isolation and operator consent before dispatch.
     ManualOnly,
+    /// Estimated mode is limited to checks independently enrolled by the owner.
+    Estimated,
+    /// Eligible checks are enrolled, but spending is disabled.
+    Paused,
     /// Reconcile an earlier charge or missing final counters before spending.
     PendingReceipt,
     /// The total published Credit estimate has reached the configured ceiling.

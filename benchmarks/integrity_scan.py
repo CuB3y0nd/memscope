@@ -120,7 +120,7 @@ def replay(
         checks = destination / "checks.jsonl"
         status = run_launcher(
             [
-                str(ROOT / "examples/benchmark-agent/demo.sh"),
+                str(ROOT / "examples/benchmark-agent/replay.sh"),
                 str(path / "input.json"),
                 str(path / "provenance.json"),
                 str(deadline),

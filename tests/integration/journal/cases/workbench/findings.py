@@ -5,8 +5,8 @@ from urllib.parse import urlsplit
 
 from fixtures.selected_checks import (
     approval_settings,
+    check,
     check_command,
-    check_json,
 )
 from fixtures.subjects import identity, run_body
 from transport.http import (
@@ -25,7 +25,7 @@ def main() -> None:
     """Read retained violations across truncation, then revoke the active approval."""
     before = request("findings", token=READ_TOKEN)
     assert not before["truncated"]
-    approval = check_json(
+    approval = check(
         "approve",
         approval_settings(
             "task_completion",
@@ -56,7 +56,7 @@ def main() -> None:
         with connection.getresponse() as stream:
             assert stream.status == 200
             ids = [
-                check_json(
+                check(
                     "run",
                     run_body(
                         approval,
@@ -115,10 +115,7 @@ def main() -> None:
 
     revoked = check_command(
         "revoke",
-        "--approval-id",
-        approval["id"],
-        "--revision",
-        approval["revision"],
+        approval,
     )
     assert revoked.returncode == 0, revoked.stderr
     assert request("findings", token=READ_TOKEN) == before

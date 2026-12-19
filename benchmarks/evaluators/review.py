@@ -86,7 +86,7 @@ def persist_review(
             }
             report["headline_generation"] = usage
         verified = check(
-            binary, "verify", "-", "--job-id", job, data=verification
+            binary, "verify", {"job_id": job, "decision": verification}
         )
         json.dump(
             {**report, "verification": verification, "result": verified},
@@ -94,7 +94,7 @@ def persist_review(
             ensure_ascii=False,
         )
         receipt.write("\n")
-    stored = check(binary, "read", "--check-id", text(verified["check_id"]))
+    stored = check(binary, "read", text(verified["check_id"]))
     if stored != verified:
         raise ValueError("The stored check differs from the verified result")
 
@@ -103,7 +103,7 @@ def main() -> None:
     """Publish a reviewed Finding with an explicitly dispatched model headline."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--memscope", type=Path, default=Path("target/debug/memscope")
+        "--worker", type=Path, default=Path("target/debug/memscope-worker")
     )
     parser.add_argument("--job-id", required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -128,9 +128,9 @@ def main() -> None:
         else None
     )
     try:
-        pending = check(args.memscope, "pending", "--job-id", args.job_id)
+        pending = check(args.worker, "pending", args.job_id)
         persist_review(
-            args.memscope,
+            args.worker,
             {"status": "pending", "job_id": args.job_id},
             pending,
             args.output,

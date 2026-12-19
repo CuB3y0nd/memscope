@@ -1,6 +1,5 @@
 [workspace]
 members = [
-    "crates/memscope-cli",
     "crates/memscope-core",
     "crates/memscope-protocol",
     "crates/memscope-server",

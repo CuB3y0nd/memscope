@@ -48,11 +48,17 @@ CREATE TABLE repair_candidates (
 -- qualified baseline. Registration is immutable and does not dispatch work.
 CREATE TABLE repair_targets (
     target_id uuid PRIMARY KEY,
+    comparison_revision bigint NOT NULL UNIQUE REFERENCES repair_candidates ON DELETE CASCADE,
+    declined_at timestamptz,
     label text NOT NULL,
     baseline_sha256 text NOT NULL,
     native_scope text NOT NULL,
     registered_by text NOT NULL DEFAULT current_user
 );
+
+CREATE TRIGGER notify_repair_target
+AFTER INSERT OR UPDATE ON repair_targets FOR EACH ROW
+EXECUTE FUNCTION notify_finding_change();
 
 CREATE TABLE repair_approvals (
     comparison_revision bigint PRIMARY KEY REFERENCES repair_candidates (comparison_revision) ON DELETE CASCADE,

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::reference::EventRef;
 
 /// A local administrative manifest for verified native readback.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SnapshotManifest {
     /// The development manifest format uses 1.
@@ -21,7 +21,7 @@ pub struct SnapshotManifest {
 }
 
 /// The amount of native state independently read back at one boundary.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SnapshotReadback {
     /// One positive observation, with no inventory coverage claim.
@@ -39,7 +39,7 @@ pub enum SnapshotReadback {
 }
 
 /// One member of a complete native readback.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SnapshotRecord {
     /// Stable source-local UUID assigned to the member's immutable observation.

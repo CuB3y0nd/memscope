@@ -25,6 +25,8 @@ pub(super) struct Operator {
     pub(super) updates: Updates,
     /// Either an explicit header or the grant associated with the session.
     header: HeaderValue,
+    /// A browser write also passed same-origin and session CSRF checks.
+    pub(super) browser: bool,
 }
 
 impl Operator {
@@ -55,6 +57,9 @@ impl FromRequestParts<Checks> for Operator {
             journal: state.journal.clone(),
             updates: state.access.updates.clone(),
             header: header.clone(),
+            browser: !parts
+                .headers
+                .contains_key(axum::http::header::AUTHORIZATION),
         })
     }
 }

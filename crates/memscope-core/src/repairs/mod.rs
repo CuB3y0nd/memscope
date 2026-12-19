@@ -5,11 +5,13 @@
 //! target. The native executor checks exclusion again before any mutation.
 
 mod application;
+mod decision;
 mod recheck;
 
 pub use application::{ApplicationReceipt, RepairPermit, claim, record};
 pub use recheck::{PrepareRecheck, RecheckRequest, prepare_recheck, recheck};
 
+use memscope_protocol::experiment::ExperimentRef;
 use memscope_protocol::experiment::RepairApproval;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, postgres::PgPoolOptions, types::Json};
@@ -47,11 +49,13 @@ pub struct RepairTarget {
 /// Rejects an invalid label, an unqualified baseline or conflicting identity.
 pub async fn register_target(
     origin: &str,
+    comparison: ExperimentRef,
     target: RepairTarget,
 ) -> Result<RepairTarget, ExperimentError> {
     if target.target_id.is_nil() || target.label.trim().is_empty() || target.label.len() > 128 {
         return Err(ExperimentError::Invalid("invalid target identity or label"));
     }
+    let revision = crate::findings::parse_revision(&comparison.revision)?;
     let pool = owner(origin).await?;
     let mut tx = pool.begin().await?;
     let qualified: bool = sqlx::query_scalar(
@@ -60,11 +64,14 @@ pub async fn register_target(
              JOIN finding_experiments e ON e.revision = c.comparison_revision
              JOIN public_finding_revisions f ON f.revision = e.finding_revision
              WHERE c.baseline_sha256 = $1 AND c.native_scope = $2
-               AND e.withdrawn_at IS NULL AND f.current
+               AND e.experiment_id = $3 AND e.revision = $4
+               AND e.report ? 'recovery' AND e.withdrawn_at IS NULL AND f.current
          )",
     )
     .bind(&target.baseline_sha256)
     .bind(&target.native_scope)
+    .bind(comparison.id)
+    .bind(revision)
     .fetch_one(&mut *tx)
     .await?;
     if !qualified {
@@ -73,99 +80,30 @@ pub async fn register_target(
         ));
     }
     sqlx::query(
-        "INSERT INTO repair_targets (target_id, label, baseline_sha256, native_scope)
-         VALUES ($1, $2, $3, $4) ON CONFLICT (target_id) DO NOTHING",
+        "INSERT INTO repair_targets (target_id, label, baseline_sha256, native_scope, comparison_revision)
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
     )
     .bind(target.target_id)
     .bind(&target.label)
     .bind(&target.baseline_sha256)
     .bind(&target.native_scope)
+    .bind(revision)
     .execute(&mut *tx)
     .await?;
     let stored: RepairTarget = sqlx::query_as(
         "SELECT target_id, label, baseline_sha256, native_scope
-         FROM repair_targets WHERE target_id = $1",
+         FROM repair_targets WHERE target_id = $1 AND comparison_revision = $2",
     )
     .bind(target.target_id)
-    .fetch_one(&mut *tx)
-    .await?;
+    .bind(revision)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ExperimentError::Conflict)?;
     if target != stored {
         return Err(ExperimentError::Conflict);
     }
     tx.commit().await?;
     Ok(stored)
-}
-
-/// Approve the exact published replacement for one registered target and expiry.
-/// Locks the governing Finding and publication against concurrent withdrawal.
-/// This operation persists permission only and never calls the native backend.
-///
-/// # Errors
-/// Rejects stale evidence, an unregistered or mismatched target, an elapsed
-/// expiry, and a different approval for this exact publication.
-pub async fn approve(
-    origin: &str,
-    id: Uuid,
-    revision: i64,
-    target: Uuid,
-    expires_at_seconds: i64,
-) -> Result<RepairApproval, ExperimentError> {
-    let pool = owner(origin).await?;
-    let mut tx = pool.begin().await?;
-    let (finding, finding_revision): (String, i64) = sqlx::query_as(
-        "SELECT f.finding_id, f.revision
-         FROM finding_experiments e JOIN finding_revisions f ON f.revision = e.finding_revision
-         WHERE e.experiment_id = $1 AND e.revision = $2",
-    )
-    .bind(id)
-    .bind(revision)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(ExperimentError::NotFound)?;
-    current_finding(&mut tx, &finding, finding_revision).await?;
-    let target_label: Option<String> = sqlx::query_scalar(
-        "SELECT t.label FROM repair_candidates c
-         JOIN finding_experiments e ON e.revision = c.comparison_revision
-         JOIN repair_targets t ON t.baseline_sha256 = c.baseline_sha256 AND t.native_scope = c.native_scope
-         WHERE e.revision = $1 AND t.target_id = $2 AND e.withdrawn_at IS NULL
-         FOR SHARE OF e",
-    )
-    .bind(revision)
-    .bind(target)
-    .fetch_optional(&mut *tx)
-    .await?;
-    if target_label.is_none() {
-        return Err(ExperimentError::Invalid(
-            "the verified change and registered target do not match",
-        ));
-    }
-    if expires_at_seconds > 253_402_300_799 {
-        return Err(ExperimentError::Invalid("invalid approval expiry"));
-    }
-    sqlx::query(
-        "INSERT INTO repair_approvals (comparison_revision, target_id, expires_at_seconds)
-         SELECT $1, $2, $3::bigint WHERE $3::bigint > extract(epoch FROM clock_timestamp())
-         ON CONFLICT (comparison_revision) DO NOTHING",
-    )
-    .bind(revision)
-    .bind(target)
-    .bind(expires_at_seconds)
-    .execute(&mut *tx)
-    .await?;
-    let (saved_target, saved_expiry): (Uuid, i64) = sqlx::query_as(
-        "SELECT target_id, expires_at_seconds FROM repair_approvals
-         WHERE comparison_revision = $1",
-    )
-    .bind(revision)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(ExperimentError::Invalid("the approval expiry has elapsed"))?;
-    if saved_target != target || saved_expiry != expires_at_seconds {
-        return Err(ExperimentError::Conflict);
-    }
-    let approval = read_approval(&mut tx, revision).await?;
-    tx.commit().await?;
-    Ok(approval)
 }
 
 /// Read the approval just written without exposing its authority or native scope.

@@ -55,15 +55,16 @@ async fn settings(
     State(journal): State<Journal>,
     bearer: Bearer,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let sources = journal.registered_sources(bearer.token()).await?;
+    let capabilities = journal.workbench_capabilities(bearer.token()).await?;
+    let availability = |enabled| if enabled { "available" } else { "unavailable" };
     Ok(Json(serde_json::json!({
-        "capture_sources": sources,
+        "capture_sources": capabilities.sources,
         "observations": "available",
         "findings": "available",
         "checks": "available",
         "experiments": "available",
-        "analyst": "unavailable",
-        "apply": "unavailable",
+        "analyst": availability(capabilities.analyst_enrolled),
+        "apply": availability(capabilities.repair_decisions),
     })))
 }
 

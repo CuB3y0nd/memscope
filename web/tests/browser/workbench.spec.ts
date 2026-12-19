@@ -225,13 +225,13 @@ test("separates pending checks from gaps on the same event ID at another source"
   await signIn(page);
   await expect(
     page.getByRole("link", {
-      name: "Checks · 1 awaiting review · 1 inconclusive",
+      name: "Checks · 1 pending · 1 inconclusive",
     }),
   ).toBeVisible();
   await page.getByRole("link", { name: "Browse activity" }).click();
   await page
     .getByRole("row")
-    .getByRole("link", { name: "1 awaiting review", exact: true })
+    .getByRole("link", { name: "1 pending", exact: true })
     .click();
   await expect(
     page.getByText("Checks for this recording · 1 pending · 0 inconclusive"),

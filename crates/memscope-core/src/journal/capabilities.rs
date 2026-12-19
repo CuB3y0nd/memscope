@@ -82,6 +82,19 @@ pub struct RegisteredSources {
     pub execution_authentication: Option<AuthenticationAuthority>,
 }
 
+/// Deployment grants visible to an authorized Workbench reader.
+///
+/// An enrolled check may be paused. The repair decision route still verifies
+/// the operator session and the specific approved experiment on every request.
+pub struct WorkbenchCapabilities {
+    /// Capture registration and confirmed SDK connections.
+    pub sources: RegisteredSources,
+    /// At least one current public check has an online review grant.
+    pub analyst_enrolled: bool,
+    /// The local deployment accepts browser decisions on eligible repairs.
+    pub repair_decisions: bool,
+}
+
 impl Journal {
     /// Report the registered source identities and deployment qualification.
     ///
@@ -91,23 +104,32 @@ impl Journal {
     ///
     /// # Errors
     /// Rejects unauthorized reads and reports storage errors separately.
-    pub async fn registered_sources(&self, token: &str) -> Result<RegisteredSources, Error> {
+    pub async fn workbench_capabilities(
+        &self,
+        token: &str,
+    ) -> Result<WorkbenchCapabilities, Error> {
         self.authorize_read(token)?;
-        let (backend_connection_confirmed, execution_connection_confirmed) =
-            sqlx::query_as::<_, (bool, bool)>(
-                "SELECT backend.connection_confirmed, execution.connection_confirmed
+        let (backend_connection_confirmed, execution_connection_confirmed, analyst_enrolled) =
+            sqlx::query_as::<_, (bool, bool, bool)>(
+                "SELECT backend.connection_confirmed, execution.connection_confirmed,
+                        EXISTS(SELECT FROM enabled_reviews)
                    FROM journal_sources backend CROSS JOIN journal_sources execution
                    WHERE backend.kind = 'backend' AND execution.kind = 'execution'",
             )
             .fetch_one(&self.pool)
             .await?;
-        Ok(RegisteredSources {
+        let sources = RegisteredSources {
             backend_source_id: self.sources.backend.id.clone(),
             execution_source_id: self.sources.execution.id.clone(),
             backend_connection_confirmed,
             execution_connection_confirmed,
             backend_profile: self.sources.backend_profile.clone(),
             execution_authentication: self.sources.execution_authentication.clone(),
+        };
+        Ok(WorkbenchCapabilities {
+            sources,
+            analyst_enrolled,
+            repair_decisions: self.allow_repair_decisions,
         })
     }
 }

@@ -70,7 +70,6 @@ def select_checks(paths: list[str]) -> set[str]:
             continue
         if path.startswith(
             (
-                "crates/memscope-cli/",
                 "crates/memscope-core/",
                 "crates/memscope-server/",
             )

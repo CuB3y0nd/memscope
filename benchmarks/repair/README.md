@@ -10,118 +10,28 @@ this mistake.
 before dispatch. The application receives only the original note at
 ingestion. Mem0 issues its normal extraction request and writes to Qdrant
 and SQLite. The embeddings and all task answers come from the pinned local
-models. The seeded provider closes before the first task.
+models. The seeded provider covers the note saves in the simulated shift.
+It closes before the isolated comparisons start.
 
-Replace the scenario name in both owner commands to use the other
-[fictional controls](scenarios). Keep each run in a fresh directory.
-For the interactive flow, use [the guided walkthrough](../walkthrough/README.md).
-It starts with an empty Workbench and a review in the browser. The following
-commands exercise individual owner operations.
+## Run the comparison
 
-## Prepare the owner shell
+Start [the operations desk](../walkthrough/README.md) and select
+**Dispatch hold**. Follow the actual requests, review the signed-release
+condition in the Finding and open Verification. The original and corrected
+copies each receive the same dispatch question and the same normal task.
+The independent evaluator checks the held state and both answers without
+seeing which arm supplied them.
 
-Use the [locked Benchmark Agent](../../examples/benchmark-agent/README.md)
-with its local model service on loopback port 8080, the qualified Docker
-runtime and a locally built MemScope CLI. Run the following from the
-repository root. Choose a new absolute path under the ignored results tree.
-
-```sh
-umask 077
-repo=$PWD
-work="$repo/benchmarks/results/kestrel-$(date +%s)"
-export MEMSCOPE_CLI="$repo/target/debug/memscope"
-export PYTHONPATH="$repo/examples/benchmark-agent:$repo/examples/benchmark-agent/tools:$repo/python/runner/src:$repo"
-export MEM0_TELEMETRY=false
-```
-
-Provision separate [local Journals](../../docs/journal-contract.md) for
-the original write, the isolated treatment and, if approved, the demo.
-Use a new database, unique source identities and fresh credentials for each.
-Select both sources, the Benchmark Agent memory profile, complete context
-mapping and capture of inputs, outputs and requests. For each stage, run
-the owner command in that Journal's private directory containing
-`memscope-capture.json`. Set its `MEMSCOPE_URL`, `MEMSCOPE_READ_TOKEN` and
-`DATABASE_URL`. Keep these files and owner credentials outside all Targets.
-
-## Observe the fault before task exposure
-
-In the origin Journal's owner shell, keep the connection for publication.
-
-```sh
-export MEMSCOPE_FINDING_DATABASE_URL=$DATABASE_URL
-uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
-  python -m benchmarks.repair.scenario origin kestrel "$work"
-```
-
-The owner approves one continuous source fidelity check. The Journal
-automatically registers the actual mutation. Read `source-check.json` in the
-workspace and submit one [independent review](../../docs/runner-isolation.md)
-on standard input. Supply the pending request digest and explicit decisions.
-A public warning needs approved write and source excerpts plus a reason.
-State that the omission was seeded. The owner reads the current Finding
-and its explanation through the Workbench API before any probe. Inspect
-`visibility.json`, `detail.json` and `origin/execution.json`.
-
-In the treatment Journal's owner shell, prepare one native edit from the
-sealed baseline. The original native ID and previous body must match.
-
-```sh
-uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
-  python -m benchmarks.repair.scenario treatment kestrel "$work"
-```
-
-From the repository root, with the origin connection still in
-`MEMSCOPE_FINDING_DATABASE_URL`, run two independent restores.
-
-```sh
-./scripts/check journal --restored-verification 8080 "$work/plan.json" "$work/pair"
-```
-
-Review the actual `*-check.json` requests in order. For each of
-`pair/control` and `pair/treatment`, assess the state, affected answer and
-normal answer. Submit one JSON line per review. Each `execution.json`
-records startup, elapsed time, provider submissions and metered usage.
-Check the actual recall and context links in `journal.json`. Core requires
-a reproduced fault, recovery after one edit and preserved normal behavior.
-The authorized comparison publishes the memory diff and task text using
-the explicit `/question` projection. Review `pair/publication.json` before
-considering a demo deployment.
-
-## Apply once to a separately authorized demo
-
-Use the origin owner connection. Prepare a new dedicated owner-only
-directory on a local filesystem under this launcher's exclusive control.
-The demo stays stopped between commands.
-
-```sh
-export DATABASE_URL=$MEMSCOPE_FINDING_DATABASE_URL
-uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
-  python -m benchmarks.repair.application prepare "$work/plan.json" "$work/pair" "$work/demo" --label "Kestrel test"
-"$MEMSCOPE_CLI" repair register-target "$work/demo/registration.json"
-```
-
-Only an independent authorized owner can decide whether to approve.
-[Approve the exact comparison revision, target ID and expiry](../../docs/runner-isolation.md).
-Approval permits one dispatch. For application and fresh checks, work in
-the empty demo Journal's directory with its URL and read token. Set
-`MEMSCOPE_RECHECK_DATABASE_URL` to its owner connection. Keep `DATABASE_URL`
-on the origin.
-
-```sh
-uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
-  python -m benchmarks.repair.application apply "$work/plan.json" "$work/pair" "$work/demo"
-uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
-  python -m benchmarks.repair.application recheck "$work/plan.json" "$work/pair" "$work/demo"
-```
-
-Inspect `demo/receipt.json` and `demo/application.json` before rechecking.
-Stop and reconcile any uncertain dispatch or partial effect. Never repeat
-the update to recover a lost response. The fresh check runs new task
-identities on the actual applied state. Review the three fresh requests in
-`demo/fresh` independently. Only `demo/recheck.json` with a verified state,
-complete capture and passing state and task checks confirms recovery.
+The local supervisor plans the work and invokes Core through a private pipe.
+The browser receives only a published comparison. After the single browser
+decision, a separate executor verifies the stopped instance, applies once
+if authorized and repeats the checks on the actual resulting state.
+[Deployment boundaries](../../docs/runner-isolation.md#approve-a-verified-change-for-a-stopped-demo)
 
 ## Development evidence
+
+The following measurements used an earlier, manually reviewed control. See
+the [current study](../../docs/research/operations-desk.md) for the automatic exercise.
 
 A local run on 18 December 2026 used Mem0 2.2.1, Qdrant 1.20.3,
 SQLite 3.53.4 and the [pinned models](../../examples/benchmark-agent/model-profile.json).

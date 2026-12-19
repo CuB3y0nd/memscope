@@ -259,7 +259,7 @@ test("authors a registered check from a write and publishes the independently re
     .getByRole("list", { name: "Outstanding checks" })
     .getByRole("listitem")
     .filter({ hasText: name });
-  await work.getByRole("button", { name: "Review evidence" }).click();
+  await work.getByRole("button", { name: "Inspect evidence" }).click();
   const pending = page.getByRole("dialog", { name: "Review check" });
   await expect(pending).toContainText(memory);
   await pending.getByRole("radio", { name: "Meaning changed" }).check();

@@ -17,7 +17,7 @@ import pytest
 
 
 def test_replay_does_not_start_target_when_journal_port_is_taken(
-    demo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    launcher: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Reject a healthy older Journal while this replay server is starting."""
     requests: list[tuple[str, str | None]] = []
@@ -48,7 +48,7 @@ def test_replay_does_not_start_target_when_journal_port_is_taken(
             result = subprocess.run(
                 [
                     "bash",
-                    str(demo),
+                    str(launcher),
                     str(_prepared_workload(tmp_path)),
                     str(provenance),
                     "30",
@@ -92,7 +92,7 @@ def test_replay_does_not_start_target_when_journal_port_is_taken(
     ],
 )
 def test_replay_requires_both_registered_sources_and_read_access(
-    demo: Path,
+    launcher: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     failure: str,
@@ -107,7 +107,7 @@ def test_replay_requires_both_registered_sources_and_read_access(
     result = subprocess.run(
         [
             "bash",
-            str(demo),
+            str(launcher),
             str(_prepared_workload(tmp_path)),
             "",
             "30",
@@ -138,7 +138,7 @@ def test_replay_requires_both_registered_sources_and_read_access(
     ],
 )
 def test_replay_rejects_incompatible_inventory_before_start(
-    demo: Path,
+    launcher: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     change: str,
@@ -161,7 +161,7 @@ def test_replay_rejects_incompatible_inventory_before_start(
     monkeypatch.setenv("TEST_INVENTORY", json.dumps(inventory))
     monkeypatch.setenv("TEST_COMPOSE_DOWN_STATUS", "0")
     result = subprocess.run(
-        ["bash", str(demo), str(_prepared_workload(tmp_path)), "", "30"],
+        ["bash", str(launcher), str(_prepared_workload(tmp_path)), "", "30"],
         capture_output=True,
         text=True,
         timeout=10,
@@ -175,7 +175,10 @@ def test_replay_rejects_incompatible_inventory_before_start(
 
 @pytest.mark.parametrize("approved", [True, False])
 def test_replay_mounts_only_the_approved_sandbox_socket(
-    demo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, approved: bool
+    launcher: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    approved: bool,
 ) -> None:
     """The normal Target entry receives the private capability file alone."""
     workload = _prepared_workload(tmp_path)
@@ -213,7 +216,7 @@ def test_replay_mounts_only_the_approved_sandbox_socket(
         result = subprocess.run(
             [
                 "bash",
-                str(demo),
+                str(launcher),
                 str(workload),
                 str(provenance),
                 "30",
@@ -236,7 +239,7 @@ def test_replay_mounts_only_the_approved_sandbox_socket(
     [(0, False, 0), (124, False, 124), (0, True, 1)],
 )
 def test_journal_export_exits_without_waiting_for_preview(
-    demo: Path,
+    launcher: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     target_status: int,
@@ -259,7 +262,7 @@ def test_journal_export_exits_without_waiting_for_preview(
     result = subprocess.run(
         [
             "bash",
-            str(demo),
+            str(launcher),
             str(workload),
             str(provenance),
             "30",
@@ -284,7 +287,7 @@ def test_journal_export_exits_without_waiting_for_preview(
     ("remove_fails", "wrong_response"), [(True, False), (False, True)]
 )
 def test_transport_failure_preserves_batch_evidence(
-    demo: Path,
+    launcher: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     remove_fails: bool,
@@ -307,7 +310,7 @@ def test_transport_failure_preserves_batch_evidence(
     result = subprocess.run(
         [
             "bash",
-            str(demo),
+            str(launcher),
             str(workload),
             str(provenance),
             "30",
@@ -348,7 +351,7 @@ def test_transport_failure_preserves_batch_evidence(
     ],
 )
 def test_trace_export_preserves_replay_outcome(
-    demo: Path,
+    launcher: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     target_status: int,
@@ -379,7 +382,7 @@ def test_trace_export_preserves_replay_outcome(
     result = subprocess.run(
         [
             "bash",
-            str(demo),
+            str(launcher),
             str(workload),
             str(provenance),
             "30",
@@ -473,7 +476,7 @@ def _wait_for(path: Path, launcher: subprocess.Popen[str]) -> None:
     [(signal.SIGINT, False), (signal.SIGINT, True), (signal.SIGTERM, True)],
 )
 def test_interrupted_launcher_waits_for_cleanup(
-    demo: Path,
+    launcher: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     signum: signal.Signals,
@@ -494,7 +497,7 @@ def test_interrupted_launcher_waits_for_cleanup(
         "-c",
         "import sys; from benchmarks.run import run_launcher; "
         "raise SystemExit(run_launcher(sys.argv[1:]))",
-        str(demo),
+        str(launcher),
         str(workload),
         str(provenance),
         "5",
@@ -508,20 +511,20 @@ def test_interrupted_launcher_waits_for_cleanup(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
-    ) as launcher:
+    ) as process:
         try:
             marker = "target-running" if target_running else "target-finished"
-            _wait_for(tmp_path / marker, launcher)
-            os.killpg(launcher.pid, signum)
-            _wait_for(tmp_path / "cleanup-started", launcher)
-            os.killpg(launcher.pid, signum)
+            _wait_for(tmp_path / marker, process)
+            os.killpg(process.pid, signum)
+            _wait_for(tmp_path / "cleanup-started", process)
+            os.killpg(process.pid, signum)
             with pytest.raises(subprocess.TimeoutExpired):
-                launcher.wait(timeout=0.5)
+                process.wait(timeout=0.5)
         finally:
             (tmp_path / "release-cleanup").touch()
-            _, stderr = launcher.communicate(timeout=10)
+            _, stderr = process.communicate(timeout=10)
 
-    assert launcher.returncode == 128 + signum, stderr
+    assert process.returncode == 128 + signum, stderr
     assert "Traceback" not in stderr
     assert (tmp_path / "cleaned-up").exists()
     assert (tmp_path / "cancelled-journal.json").read_text() == "saved Journal"

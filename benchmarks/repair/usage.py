@@ -1,13 +1,13 @@
 """Attribute public comparison calls without sending task text to the ledger."""
 
 import json
-import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 from uuid import UUID
 
 from benchmark_agent.profile import PROFILE
 
+from benchmarks.evaluators.journal import dispatch
 from benchmarks.inputs.json_fields import integer, items, record, text
 
 
@@ -55,14 +55,7 @@ def record_attempt(
     binary: Path, origin: str, receipt: dict[str, object]
 ) -> None:
     """Attach one owner-supplied receipt without forwarding application grants."""
-    subprocess.run(
-        [binary, "record-usage", "-"],
-        input=json.dumps(receipt).encode(),
-        env={"DATABASE_URL": origin},
-        capture_output=True,
-        timeout=15,
-        check=True,
-    )
+    dispatch(binary, "usage", receipt, database=origin)
 
 
 def record_usage(

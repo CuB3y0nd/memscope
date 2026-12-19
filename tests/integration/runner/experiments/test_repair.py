@@ -11,7 +11,7 @@ from qdrant_client.models import Record
 
 from benchmarks.inputs.json_fields import record
 from benchmarks.repair.comparison.evidence import register_original
-from benchmarks.repair.seed import seeded_extraction
+from benchmarks.repair.seed import controlled_extractions
 from benchmarks.repair.workload import VerificationSlot
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.paired import PairedSnapshot
@@ -109,8 +109,8 @@ def test_seed_is_one_extraction_and_cannot_answer_tasks() -> None:
     usage: list[dict[str, object]] = []
     with (
         provider("unused", embedding_model=model) as (port, posted),
-        seeded_extraction(
-            f"http://127.0.0.1:{port}/v1", note, memory, usage
+        controlled_extractions(
+            f"http://127.0.0.1:{port}/v1", [(note, memory)], usage
         ) as base,
         Client(base_url=base, trust_env=False) as client,
     ):

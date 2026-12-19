@@ -1,4 +1,4 @@
-"""Persist Selected check controls through the ordinary local CLI."""
+"""Persist Selected check controls through the local worker."""
 
 import json
 import os
@@ -76,7 +76,7 @@ def persist_termination_checks(
     event_ids: tuple[str, str], through: str
 ) -> TerminationChecks:
     """Persist public and held results against the same historical cut."""
-    approval = check_json(
+    approval = check(
         "approve",
         approval_settings(
             "task_completion",
@@ -84,7 +84,7 @@ def persist_termination_checks(
             basis="The preflight control must reach successful task termination.",
         ),
     )
-    held_approval = check_json(
+    held_approval = check(
         "approve",
         approval_settings(
             "task_completion",
@@ -95,7 +95,7 @@ def persist_termination_checks(
     )
 
     def evaluate(approval_ref: WireObject, event_id: str) -> WireObject:
-        registration = check_json(
+        registration = check(
             "run",
             {
                 "check": approval_ref,
@@ -107,7 +107,7 @@ def persist_termination_checks(
                 "expected_input": None,
             },
         )
-        result = check("read", "--check-id", registration["check_id"])
+        result = check("read", registration["check_id"])
         assert result["subject"] == {
             "source_id": EXECUTION_SOURCE,
             "event_id": event_id,
@@ -126,17 +126,16 @@ def persist_termination_checks(
 
 
 def check_command(
-    *arguments: str, data: WireObject | None = None
+    method: str,
+    data: object,
 ) -> subprocess.CompletedProcess[str]:
-    """Run the local CLI with the disposable owner DSN and no bearer tokens."""
+    """Run the isolated worker with the disposable owner DSN and no bearer tokens."""
     return subprocess.run(
-        [
-            os.environ["MEMSCOPE_CLI"],
-            "check",
-            *arguments,
-        ],
+        [os.environ["MEMSCOPE_WORKER"]],
         env={"DATABASE_URL": os.environ["DATABASE_URL"]},
-        input=None if data is None else json.dumps(data),
+        input=json.dumps(
+            {"service": "check", "request": {"method": method, "params": data}}
+        ),
         capture_output=True,
         text=True,
         check=False,
@@ -145,10 +144,16 @@ def check_command(
 
 
 def check(
-    *arguments: str, success: bool = True, data: WireObject | None = None
+    method: str,
+    data: object,
+    *,
+    success: bool = True,
+    job_id: str | None = None,
 ) -> WireObject:
-    """Read the CLI's structured response or expected failure."""
-    result = check_command(*arguments, data=data)
+    """Require a typed result or a specific operation rejection."""
+    if job_id is not None:
+        data = {"job_id": job_id, "decision": data}
+    result = check_command(method, data)
     if not success:
         assert result.returncode != 0
         return {"error": result.stderr}
@@ -156,8 +161,3 @@ def check(
     payload: object = json.loads(result.stdout)
     assert isinstance(payload, dict)
     return payload
-
-
-def check_json(action: str, data: WireObject, *arguments: str) -> WireObject:
-    """Give one typed local check request through stdin without retaining a file."""
-    return check(action, "-", *arguments, data=data)

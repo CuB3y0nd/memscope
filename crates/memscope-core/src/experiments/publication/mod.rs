@@ -6,7 +6,7 @@ pub(super) mod origin;
 use memscope_protocol::check::CheckInputDataRef;
 use memscope_protocol::experiment::{
     BehaviorGoal, ExperimentArm, ExperimentRef, ExperimentReport, FindingExperiments,
-    RecoveryEvidence, RepairApproval, VerificationOutcome,
+    RecoveryEvidence, RepairApproval, RepairOffer, VerificationOutcome,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{postgres::PgPoolOptions, types::Json};
@@ -55,6 +55,7 @@ impl PublishedComparison {
             control: self.control,
             treatment: self.treatment,
             recovery: self.recovery,
+            repair_offer: None,
             repair_approval,
         }
     }
@@ -378,22 +379,31 @@ impl Journal {
             Option<i64>,
             Option<Json<PublishedComparison>>,
             Option<Json<RepairApproval>>,
+            Option<Json<RepairOffer>>,
         );
         let rows = sqlx::query_as::<_, ReportRow>(
             "SELECT e.experiment_id, e.revision, e.report,
-                   repair_approval(e.revision, f.current)
+                   repair_approval(e.revision, f.current),
+                   CASE WHEN r.target_id IS NOT NULL AND NOT EXISTS (
+                       SELECT 1 FROM repair_approvals a WHERE a.comparison_revision = e.revision
+                   ) THEN jsonb_build_object(
+                       'target_id', r.target_id, 'target_label', r.label,
+                       'declined', r.declined_at IS NOT NULL
+                   ) END
              FROM public_finding_revisions f
              LEFT JOIN LATERAL (
                  SELECT experiment_id, revision, report FROM finding_experiments
                  WHERE finding_revision = f.revision AND withdrawn_at IS NULL
                  ORDER BY revision DESC LIMIT $3
              ) e ON true
+             LEFT JOIN repair_targets r ON $4 AND f.current AND r.comparison_revision = e.revision
              WHERE f.finding_id = $1 AND f.revision = $2
              ORDER BY e.revision DESC",
         )
         .bind(id)
         .bind(version)
         .bind(REPORT_LIMIT as i64 + 1)
+        .bind(self.allow_repair_decisions)
         .fetch_all(&self.pool)
         .await?;
         if rows.is_empty() {
@@ -403,12 +413,13 @@ impl Journal {
         let experiments = rows
             .into_iter()
             .take(REPORT_LIMIT)
-            .filter_map(|(id, revision, report, approval)| {
-                Some(
+            .filter_map(|(id, revision, report, approval, offer)| {
+                let mut summary =
                     report?
                         .0
-                        .report(id?, revision?, approval.map(|Json(value)| value)),
-                )
+                        .report(id?, revision?, approval.map(|Json(value)| value));
+                summary.repair_offer = offer.map(|Json(value)| value);
+                Some(summary)
             })
             .collect();
         Ok(FindingExperiments {

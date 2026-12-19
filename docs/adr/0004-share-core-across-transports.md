@@ -1,6 +1,6 @@
 # Share Core operations across transports
 
-Human and AI investigators depend on the same evidence interpretation, coverage, and authorization. Keep shared types in a transport-neutral protocol crate and route browser HTTP, Model Context Protocol (MCP), and administrative commands through the Rust Core. Core owns rights and evidence semantics. MCP exposes the bounded investigation operations. The separately authorized native repair entry point receives approved data from Core.
+Human and AI investigators depend on the same evidence interpretation, coverage, and authorization. Keep shared types in a transport-neutral protocol crate and route browser HTTP, Model Context Protocol (MCP), and the private deployment worker through the Rust Core. Core owns rights and evidence semantics. MCP exposes the bounded investigation operations. The separately authorized native repair entry point receives approved data from Core.
 
 Keep each MemScope-owned identifier at its initial version through the first release. Use `0.0.1` for packages, `/v1` for HTTP, and `1` for numeric schema, observation type and evaluation method versions. Maintain one current contract. Change Rust, Python, TypeScript, schema, and shared fixtures together. Edit the database definitions in place and recreate disposable development databases after incompatible changes. Migration file numbers order schema installation. Dependency versions and protocol standards follow their own releases. Record actual build revisions with retained development evidence. Begin version increments and explicit compatibility and migration rules after the first release.
 
@@ -16,3 +16,17 @@ request. Use the same Core validation, proof and retry path as the owner.
 Confirm the digest again under the approval lock. The grant excludes held
 evidence, all other check families and native actions. Removing it only
 requires restarting without the flag.
+
+An independent launch grant permits one same-origin Workbench decision
+about a verified, disclosed comparison bound to an enrolled stopped instance.
+No standing reader, Analyst or check approval can execute a mutation.
+Core binds the exact comparison, target and change. It serializes competing
+decisions. The executor must still claim an unexpired permission, verify
+the native preconditions and report the actual result.
+
+The server binary accepts deployment settings only. Trusted host processes
+send one bounded typed request to a worker over stdin. The host supplies
+database credentials separately. Never expose this pipe, its command,
+credentials or paths as browser parameters or Analyst tools. Application
+observation, permission to share evidence and authority to edit memory
+remain distinct.

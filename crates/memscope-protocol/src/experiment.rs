@@ -182,6 +182,39 @@ pub struct RepairApproval {
     pub recheck: Option<RecheckResult>,
 }
 
+/// Deployment-scoped offer for the stopped instance bound to this comparison.
+/// It is displayed only after a qualified native recovery has been published.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RepairOffer {
+    /// Identity carried back in a decision to prevent target substitution.
+    pub target_id: Uuid,
+    /// Owner-approved name of the stopped instance.
+    pub target_label: String,
+    /// A declined offer is terminal and cannot grant execution.
+    pub declined: bool,
+}
+
+/// The only decision an operator may make about a verified replacement.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RepairChoice {
+    /// Authorize a single executor claim within ten minutes.
+    Approve,
+    /// Keep the evidence and leave the target untouched.
+    Decline,
+}
+
+/// The server resolves the change and expiry from the exact publication.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RepairDecision {
+    /// Must match the registered, stopped instance shown to the operator.
+    pub target_id: Uuid,
+    /// No replacement text or executable parameters can be supplied here.
+    pub decision: RepairChoice,
+}
+
 /// A sealed comparison with no grants for arm Journal resources.
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -199,6 +232,9 @@ pub struct ExperimentReport {
     /// Narrow owner-approved text. Never grants access to either arm.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recovery: Option<RecoveryEvidence>,
+    /// Current Workbench-only decision, never included in an Analyst response.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repair_offer: Option<RepairOffer>,
     /// Separately granted permission for a dedicated target, when recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repair_approval: Option<RepairApproval>,

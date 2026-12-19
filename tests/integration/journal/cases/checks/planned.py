@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from fixtures.selected_checks import check, check_json
+from fixtures.selected_checks import check
 from fixtures.subjects import identity, run_body
 from transport.http import (
     EXECUTION_SOURCE,
@@ -118,11 +118,10 @@ def check_planned_task(approval: WireObject) -> None:
         "unavailable"
         in check(
             "run",
-            "-",
             success=False,
             data=submission(
                 earlier,
-                check_json("import-reference", preparation(earlier_session)),
+                check("import_reference", preparation(earlier_session)),
             ),
         )["error"]
     )
@@ -135,22 +134,20 @@ def check_planned_task(approval: WireObject) -> None:
         (planned, 3),
     ):
         session = identity()
-        approved = check_json("import-reference", preparation(session))
+        approved = check("import_reference", preparation(session))
         rejected = _observed_attempt(
             observed, expected, session_id=session, start_sequence=sequence
         )
-        error = check(
-            "run", "-", data=submission(rejected, approved), success=False
-        )
+        error = check("run", data=submission(rejected, approved), success=False)
         assert "unavailable" in error["error"]
 
     reused_session = identity()
-    reserved = check_json("import-reference", preparation(reused_session))
+    reserved = check("import_reference", preparation(reused_session))
     first = _observed_attempt(planned, expected, session_id=reused_session)
     _observed_attempt(planned, expected, session_id=reused_session)
     assert (
         "unavailable"
-        in check("run", "-", data=submission(first, reserved), success=False)[
+        in check("run", data=submission(first, reserved), success=False)[
             "error"
         ]
     )
@@ -158,29 +155,29 @@ def check_planned_task(approval: WireObject) -> None:
     session = identity()
     prepared = preparation(session)
     request("checks/inputs", 403, body=prepared, token=READ_TOKEN)
-    approved = check_json("import-reference", prepared)
-    assert approved == check_json("import-reference", prepared)
+    approved = check("import_reference", prepared)
+    assert approved == check("import_reference", prepared)
     assert approved["input"] is None
     foreign = _observed_attempt(planned, expected, session_id=identity())
     assert (
         "unavailable"
-        in check("run", "-", data=submission(foreign, approved), success=False)[
+        in check("run", data=submission(foreign, approved), success=False)[
             "error"
         ]
     )
 
     actual = _observed_attempt(planned, "Au centre-ville.", session_id=session)
     submitted = submission(actual, approved)
-    receipt = check_json("run", submitted)
+    receipt = check("run", submitted)
     assert receipt["status"] == "pending" and receipt["input"] is not None
-    assert receipt == check_json("run", submitted)
+    assert receipt == check("run", submitted)
     request(
         "checks/prepare",
         404,
         body={"check": approval, "subject": actual},
         token=READ_TOKEN,
     )
-    pending = check("pending", "--job-id", receipt["job_id"])
+    pending = check("pending", receipt["job_id"])
     assert pending["subject"] == actual and pending["data"] == approved["data"]
     assert pending["check"] == approval
     assert pending["requests"][0]["actual"] == "Au centre-ville."
@@ -191,9 +188,9 @@ def check_planned_task(approval: WireObject) -> None:
     duplicate = _observed_attempt(planned, expected, session_id=session)
     assert (
         "unavailable"
-        in check(
-            "run", "-", data=submission(duplicate, approved), success=False
-        )["error"]
+        in check("run", data=submission(duplicate, approved), success=False)[
+            "error"
+        ]
     )
 
 
@@ -218,8 +215,8 @@ def _review_planned_task(
             sys.executable,
             "-m",
             "benchmarks.evaluators.behavior.planned_task",
-            "--memscope",
-            os.environ["MEMSCOPE_CLI"],
+            "--worker",
+            os.environ["MEMSCOPE_WORKER"],
             "review",
             str(artifact),
             str(output),
@@ -259,13 +256,13 @@ def _review_planned_task(
                 rejected.stderr
             )
             assert not output.exists()
-        assert check("pending", "--job-id", receipt["job_id"]) == pending
+        assert check("pending", receipt["job_id"]) == pending
         reviewed = submit_review(encoded)
         assert reviewed.returncode == 0, reviewed.stderr
         report = json.loads(output.read_text(encoding="utf-8"))
         assert report["verification"] == verification
         assert output.stat().st_mode & 0o777 == 0o600
-        result = check("read", "--check-id", report["result"]["check_id"])
+        result = check("read", report["result"]["check_id"])
         assert report["result"] == result
         assert result["through"] == pending["through"]
         return result

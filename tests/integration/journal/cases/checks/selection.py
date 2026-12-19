@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from fixtures.selected_checks import approval_settings, check, check_json
+from fixtures.selected_checks import approval_settings, check
 from fixtures.subjects import identity, read_result, run_body, task
 from transport.http import (
     EXECUTION_SOURCE,
@@ -102,7 +102,7 @@ def check_reference(approval: WireObject) -> None:
         ]["texts"]
         == proposed["texts"]
     )
-    pending = check("pending", "--job-id", reg["job_id"])
+    pending = check("pending", reg["job_id"])
     assert pending["requests"][0]["kind"] == "satisfies"
     assert pending["requests"][0]["actual"] == "Located in Everton."
     assert pending["requests"][0]["evidence"] == proposed["texts"]
@@ -116,7 +116,7 @@ def check_reference(approval: WireObject) -> None:
             }
         ],
     }
-    result = check_json("verify", decision, "--job-id", reg["job_id"])
+    result = check("verify", decision, job_id=reg["job_id"])
     assert (
         result["method"] == "independent_review"
         and result["method_version"] == 1
@@ -136,8 +136,8 @@ def check_reference(approval: WireObject) -> None:
     replaced = request("checks", 202, body=edited, token=READ_TOKEN)
     assert replaced["id"] == reg["id"] and replaced["input"]["revision"] == "2"
     assert request(f"checks/{result['check_id']}", token=READ_TOKEN) == result
-    pending = check("pending", "--job-id", replaced["job_id"])
-    result = check_json(
+    pending = check("pending", replaced["job_id"])
+    result = check(
         "verify",
         {
             "request_sha256": pending["request_sha256"],
@@ -149,8 +149,7 @@ def check_reference(approval: WireObject) -> None:
                 }
             ],
         },
-        "--job-id",
-        replaced["job_id"],
+        job_id=replaced["job_id"],
     )
     assert result["outcome"] == "violated"
     inbox = request("findings", token=READ_TOKEN)["findings"]
@@ -166,8 +165,8 @@ def check_reference(approval: WireObject) -> None:
     queued = request("checks", 202, body=newer, token=READ_TOKEN)
     assert queued["status"] == "pending"
     assert request("findings", token=READ_TOKEN)["findings"] == inbox[1:]
-    pending = check("pending", "--job-id", queued["job_id"])
-    confirmed = check_json(
+    pending = check("pending", queued["job_id"])
+    confirmed = check(
         "verify",
         {
             "request_sha256": pending["request_sha256"],
@@ -179,8 +178,7 @@ def check_reference(approval: WireObject) -> None:
                 }
             ],
         },
-        "--job-id",
-        queued["job_id"],
+        job_id=queued["job_id"],
     )
     assert confirmed["outcome"] == "satisfied"
     assert request("findings", token=READ_TOKEN)["findings"] == inbox[1:]
@@ -239,9 +237,9 @@ def check_import(approval: WireObject) -> None:
 
 
 def main() -> None:
-    """Drive selected tasks through real HTTP and the owner CLI on one Journal."""
+    """Drive selected tasks through real HTTP and the owner worker on one Journal."""
     criterion = "The answer must agree with the independent references."
-    approval = check_json(
+    approval = check(
         "approve",
         approval_settings(
             "task_completion",
@@ -249,7 +247,7 @@ def main() -> None:
             name="Finishes",
         ),
     )
-    behavior = check_json(
+    behavior = check(
         "approve",
         approval_settings(
             "task_behavior",
@@ -258,11 +256,11 @@ def main() -> None:
             attestation_allowed=True,
         ),
     )
-    hidden = check_json(
+    hidden = check(
         "approve",
         approval_settings("task_behavior", EXECUTION_SOURCE, private=True),
     )
-    hidden_termination = check_json(
+    hidden_termination = check(
         "approve",
         approval_settings("task_completion", EXECUTION_SOURCE, private=True),
     )
@@ -304,14 +302,11 @@ def main() -> None:
         body={"check": hidden, "subject": subject},
         token=READ_TOKEN,
     )
-    hidden_result = check_json("run", run_body(hidden, subject))
+    hidden_result = check("run", run_body(hidden, subject))
     request(f"checks/{hidden_result['check_id']}", 404, token=READ_TOKEN)
     inbox = request("findings", token=READ_TOKEN)
-    forbidden = check_json("run", run_body(hidden_termination, task("failed")))
-    assert (
-        check("read", "--check-id", forbidden["check_id"])["outcome"]
-        == "violated"
-    )
+    forbidden = check("run", run_body(hidden_termination, task("failed")))
+    assert check("read", forbidden["check_id"])["outcome"] == "violated"
     assert request("findings", token=READ_TOKEN) == inbox
     request(f"findings/{forbidden['id']}/1", 404, token=READ_TOKEN)
     print(

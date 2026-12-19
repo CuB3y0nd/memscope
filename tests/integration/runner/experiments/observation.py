@@ -170,9 +170,8 @@ def main() -> None:
         for profile in profiles:
             if profile == "checks":
                 check(
-                    Path(os.environ["MEMSCOPE_CLI"]),
+                    Path(os.environ["MEMSCOPE_WORKER"]),
                     "approve",
-                    "-",
                     data={
                         "request_id": str(uuid4()),
                         "name": "Completed",

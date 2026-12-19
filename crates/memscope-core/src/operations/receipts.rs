@@ -19,6 +19,8 @@ use crate::journal::decimal_count;
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Work {
     Review { check_id: String },
+    Screening { jobs: Vec<String> },
+    Verification { finding: FindingRef },
     Investigation { finding: FindingRef },
     Control { experiment: ExperimentRef },
     Treatment { experiment: ExperimentRef },
@@ -26,9 +28,116 @@ enum Work {
 }
 
 impl Work {
+    /// Bound the list of distinct pending identities that a single receipt
+    /// may reserve. This limit never caps the number of observed writes.
+    const MAX_SCREENING_JOBS: usize = 64;
+
+    /// The account grant is scoped to the exact approved rule and current
+    /// subjects. Rechecking a committed edit uses its original Finding.
+    async fn authorize_dispatch(&self, tx: &mut PgConnection) -> Result<(), Error> {
+        let allowed: bool = match self {
+            Self::Screening { jobs } => {
+                sqlx::query_scalar(
+                    "SELECT count(*) = cardinality($1::text[])
+                        AND count(DISTINCT w.approval_id) = 1
+                     FROM public_check_work w JOIN check_attempts a USING (attempt_id)
+                     JOIN enabled_reviews e ON e.approval_id = w.approval_id
+                     WHERE w.pending AND a.job_id = ANY($1)",
+                )
+                .bind(jobs)
+                .fetch_one(tx)
+                .await?
+            }
+            Self::Investigation { finding } | Self::Verification { finding } => {
+                sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT FROM public_finding_revisions f
+                     JOIN enabled_reviews e ON e.approval_id = f.result #>> '{check,id}'
+                     JOIN finding_investigations i ON i.finding_revision = f.revision
+                     LEFT JOIN finding_proposals p ON p.finding_revision = f.revision
+                     WHERE f.current AND f.finding_id = $1 AND f.revision::text = $2
+                       AND CASE WHEN $3 THEN p.proposal->>'replacement' IS NOT NULL
+                                ELSE p.finding_revision IS NULL END)",
+                )
+                .bind(&finding.id)
+                .bind(&finding.revision)
+                .bind(matches!(self, Self::Verification { .. }))
+                .fetch_one(tx)
+                .await?
+            }
+            Self::Recheck { application_id } => {
+                sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT FROM repair_applications a
+                     JOIN finding_experiments x ON x.revision = a.comparison_revision
+                     JOIN public_finding_revisions f ON f.revision = x.finding_revision
+                     JOIN enabled_reviews e ON e.approval_id = f.result #>> '{check,id}'
+                     WHERE f.current AND a.application_id = $1 AND x.withdrawn_at IS NULL
+                       AND a.reservation IS NOT NULL AND a.result IS NULL)",
+                )
+                .bind(application_id)
+                .fetch_one(tx)
+                .await?
+            }
+            _ => false,
+        };
+        if !allowed {
+            return Err(Error::Unauthorized);
+        }
+        Ok(())
+    }
+
+    /// Reserve each identity separately, even when the provider accepts a batch.
+    async fn claim(&self, tx: &mut PgConnection, attempt: Uuid) -> Result<(), Error> {
+        let (kind, keys) = match self {
+            Self::Screening { jobs } => ("screening", jobs.clone()),
+            Self::Investigation { finding } => ("investigation", vec![finding.revision.clone()]),
+            Self::Verification { finding } => ("verification", vec![finding.revision.clone()]),
+            Self::Recheck { application_id } => ("recheck", vec![application_id.to_string()]),
+            _ => return Err(Error::Unauthorized),
+        };
+        let inserted = sqlx::query(
+            "INSERT INTO reserved_work (purpose, identity, attempt_id)
+             SELECT $1, identity, $3 FROM unnest($2::text[]) AS batch(identity)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(kind)
+        .bind(&keys)
+        .bind(attempt)
+        .execute(tx)
+        .await?;
+        if inserted.rows_affected() != keys.len() as u64 {
+            return Err(Error::Conflict);
+        }
+        Ok(())
+    }
+
     /// Revalidate the local public resource before accepting attributable work.
     async fn authorize(&self, tx: &mut PgConnection) -> Result<(), Error> {
         let allowed: bool = match self {
+            Self::Screening { jobs } => {
+                if jobs.is_empty() || jobs.len() > Self::MAX_SCREENING_JOBS {
+                    return Err(Error::NotFound);
+                }
+                sqlx::query_scalar(
+                    "SELECT count(*) = cardinality($1::text[])
+                        AND count(DISTINCT b.approval_id) = 1
+                     FROM check_attempts a JOIN check_registrations r USING (registration_id)
+                     JOIN check_bindings b USING (approval_id)
+                     WHERE a.job_id = ANY($1) AND NOT b.private",
+                )
+                .bind(jobs)
+                .fetch_one(tx)
+                .await?
+            }
+            Self::Verification { finding } => {
+                sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT FROM public_finding_revisions f
+                     WHERE f.finding_id = $1 AND f.revision::text = $2)",
+                )
+                .bind(&finding.id)
+                .bind(&finding.revision)
+                .fetch_one(tx)
+                .await?
+            }
             Self::Review { check_id } => {
                 sqlx::query_scalar(
                     "SELECT EXISTS (
@@ -216,6 +325,24 @@ impl UsageReceipt {
     }
 }
 
+/// A private worker must first reserve the exact subjects of its turn.
+/// This serializes subscription dispatch with budget edits and receipts.
+///
+/// # Errors
+/// Rejects superseded grants, missing receipts, disabled or exhausted budgets,
+/// mismatched evidence and duplicate work, including partially overlapping batches.
+pub async fn reserve_turn(url: &str, revision: &str, receipt: UsageReceipt) -> Result<Uuid, Error> {
+    if receipt.outcome != Outcome::Pending
+        || receipt.provider != "codex"
+        || receipt.tokens.is_some()
+        || receipt.elapsed_ms != 0
+        || receipt.speed.as_deref() != Some("standard")
+    {
+        return Err(Error::InvalidEvidenceRequest);
+    }
+    store(url, receipt, Some(revision)).await
+}
+
 /// Reconcile a provider receipt as the local owner and return its durable identity.
 /// The operation never runs a model or grants permission to spend.
 ///
@@ -223,10 +350,33 @@ impl UsageReceipt {
 /// Rejects cross-resource attribution, unrecognized owners, decreasing cumulative
 /// counters and conflicting terminal reports.
 pub async fn record_usage(url: &str, receipt: UsageReceipt) -> Result<Uuid, Error> {
+    store(url, receipt, None).await
+}
+
+/// Hold the same lock for reservation and reconciliation. Never grant a fresh
+/// dispatch in response to a repeated receipt, even if its contents match.
+async fn store(url: &str, receipt: UsageReceipt, reserve: Option<&str>) -> Result<Uuid, Error> {
     receipt.validate()?;
     let pool = PgPoolOptions::new().max_connections(1).connect(url).await?;
     let mut tx = pool.begin().await?;
+    if receipt.provider == "codex" {
+        sqlx::query("LOCK TABLE review_budgets IN SHARE ROW EXCLUSIVE MODE")
+            .execute(&mut *tx)
+            .await?;
+    }
     receipt.subject.authorize(&mut tx).await?;
+    if let Some(revision) = reserve {
+        let status = super::summary(&mut tx).await?;
+        if status.budget.revision != revision
+            || !matches!(
+                status.online,
+                memscope_protocol::operations::OnlineReview::Estimated
+            )
+        {
+            return Err(Error::Conflict);
+        }
+        receipt.subject.authorize_dispatch(&mut tx).await?;
+    }
     let terminal = receipt.outcome != Outcome::Pending;
     let inserted = sqlx::query(
         "INSERT INTO work_receipts (attempt_id, subject, provider, model, receipt, final)
@@ -240,7 +390,12 @@ pub async fn record_usage(url: &str, receipt: UsageReceipt) -> Result<Uuid, Erro
     .bind(terminal)
     .execute(&mut *tx)
     .await?;
-    if inserted.rows_affected() == 0 {
+    if reserve.is_some() {
+        if inserted.rows_affected() == 0 {
+            return Err(Error::Conflict);
+        }
+        receipt.subject.claim(&mut tx, receipt.attempt_id).await?;
+    } else if inserted.rows_affected() == 0 {
         let Json(earlier) = sqlx::query_scalar::<_, Json<UsageReceipt>>(
             "SELECT receipt FROM work_receipts WHERE attempt_id = $1 FOR UPDATE",
         )

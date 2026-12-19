@@ -12,30 +12,43 @@ from typing import IO
 from benchmarks.inputs.json_fields import record
 
 
-def check(
-    binary: Path, *arguments: str, data: dict[str, object] | None = None
+def dispatch(
+    binary: Path,
+    service: str,
+    request: object,
+    *,
+    database: str | None = None,
+    connections: dict[str, str] | None = None,
 ) -> dict[str, object]:
-    """Run a bounded owner operation without forwarding other credentials.
+    """Send one bounded request to Core with only the required owner grants.
 
-    Raises:
-        ValueError: The owner connection or approved Core operation is unavailable.
-        subprocess.TimeoutExpired: The local operation missed its deadline.
+    Interrupted operations must be reconciled against their retained receipts.
+    Never replay a lost write by retrying the process.
     """
-    url = os.environ.get("DATABASE_URL")
+    url = database or os.environ.get("DATABASE_URL")
     if not url:
-        raise ValueError("Set the owning Journal connection in DATABASE_URL")
+        raise ValueError("Missing owner connection for the private worker")
     result = subprocess.run(
-        [str(binary.resolve()), "check", *arguments],
-        env={"DATABASE_URL": url},
-        input=None if data is None else json.dumps(data, ensure_ascii=False),
+        [binary.resolve()],
+        env={"DATABASE_URL": url, **(connections or {})},
+        input=json.dumps(
+            {"service": service, "request": request}, ensure_ascii=False
+        ),
         capture_output=True,
         text=True,
         check=False,
-        timeout=15,
+        timeout=30,
     )
     if result.returncode:
-        raise ValueError(f"Core rejected or could not execute {arguments[0]}")
+        raise ValueError(
+            f"Core rejected {service}: {result.stderr.strip()[-512:]}"
+        )
     return record(json.loads(result.stdout))
+
+
+def check(binary: Path, method: str, data: object) -> dict[str, object]:
+    """Submit only the selected evaluator operation to the local Journal."""
+    return dispatch(binary, "check", {"method": method, "params": data})
 
 
 @contextmanager

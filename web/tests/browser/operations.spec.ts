@@ -13,7 +13,7 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   await signIn(page);
   const panel = page.getByRole("region", { name: "Operations" });
   const status = panel.getByRole("status");
-  await expect(status).toHaveText("Credit spending off · Deadline 60 seconds");
+  await expect(status).toHaveText("Credit spending off · Deadline 180 seconds");
   await expect(panel).toContainText("No usage recorded yet.");
   const initial = operations.parse(await (await page.request.get(url)).json());
   expect(initial.budget.allow_credits).toBe(false);
@@ -35,7 +35,7 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   await expect(allowed).not.toBeChecked();
   await allowed.check();
   const limit = panel.getByLabel(/Credit limit/);
-  await expect(limit).toHaveValue("1");
+  await expect(limit).toHaveValue("5");
   await expect(save).toBeEnabled();
   await limit.fill("0");
   await expect(save).toBeDisabled();
@@ -62,9 +62,9 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   });
   expect(updated.budget.revision).not.toBe(initial.budget.revision);
   await edit.click();
-  await deadline.fill("60");
+  await deadline.fill("180");
   await save.click();
-  await expect(status).toHaveText("Credit spending off · Deadline 60 seconds");
+  await expect(status).toHaveText("Credit spending off · Deadline 180 seconds");
 });
 
 test("keeps estimates, receipts and incomplete usage distinct and detects stale budgets", async ({

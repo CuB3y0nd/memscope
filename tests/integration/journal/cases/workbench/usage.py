@@ -8,11 +8,13 @@ from uuid import uuid4
 from transport.http import INGEST_TOKEN, READ_TOKEN, WireObject, request
 
 
-def record(receipt: WireObject, *, accepted: bool = True) -> None:
-    """Exercise the owner command, never a receipt endpoint on the browser."""
+def owner(
+    service: str, data: WireObject, *, accepted: bool = True
+) -> WireObject:
+    """Exercise the private worker without giving the browser its credentials."""
     result = subprocess.run(
-        [os.environ["MEMSCOPE_CLI"], "record-usage", "-"],
-        input=json.dumps(receipt),
+        [os.environ["MEMSCOPE_WORKER"]],
+        input=json.dumps({"service": service, "request": data}),
         env={"DATABASE_URL": os.environ["DATABASE_URL"]},
         capture_output=True,
         text=True,
@@ -20,8 +22,14 @@ def record(receipt: WireObject, *, accepted: bool = True) -> None:
         check=False,
     )
     assert (result.returncode == 0) is accepted, result.stderr
+    return dict(json.loads(result.stdout)) if accepted else {}
+
+
+def record(receipt: WireObject, *, accepted: bool = True) -> None:
+    """Match terminal receipts to their original attempts."""
+    result = owner("usage", receipt, accepted=accepted)
     if accepted:
-        assert json.loads(result.stdout) == receipt["attempt_id"]
+        assert result["attempt_id"] == receipt["attempt_id"]
 
 
 def verify_usage(check_id: str) -> None:
@@ -76,3 +84,60 @@ def verify_usage(check_id: str) -> None:
     result = request("operations", token=READ_TOKEN)
     assert result["usage"][0]["charged_credits"] == "0.12"
     assert result["included_quota"] == "unknown"
+
+
+def verify_dispatch(
+    checks: list[WireObject],
+    jobs: list[str],
+    hidden: WireObject,
+) -> None:
+    """Check enrollment, one reservation per job, reconciliation and stale grants."""
+    owner("enroll", hidden, accepted=False)
+    assert request("settings", token=READ_TOKEN)["analyst"] == "unavailable"
+    for approved in checks:
+        assert owner("enroll", approved) == approved
+    settings = request("operations", token=READ_TOKEN)
+    assert settings["online"] == "paused"
+    assert request("settings", token=READ_TOKEN)["analyst"] == "available"
+    initial = settings["budget"]
+
+    def reserve(
+        batch: list[str], revision: str, *, accepted: bool = False
+    ) -> WireObject:
+        receipt = {
+            "subject": {"kind": "screening", "jobs": batch},
+            "attempt_id": str(uuid4()),
+            "provider": "codex",
+            "model": "test-model",
+            "speed": "standard",
+            "outcome": "pending",
+            "elapsed_ms": "0",
+        }
+        owner(
+            "reserve",
+            {"receipt": receipt, "revision": revision},
+            accepted=accepted,
+        )
+        return receipt
+
+    reserve(jobs[:1], initial["revision"])
+    request(
+        "operations/budget",
+        token=READ_TOKEN,
+        body=initial | {"allow_credits": True, "credit_limit": "1"},
+    )
+    revision = request("operations", token=READ_TOKEN)["budget"]["revision"]
+    reserve(jobs[:1], initial["revision"])
+    reserve(jobs, revision)
+    reserve([jobs[0], jobs[0]], revision)
+    first = reserve(jobs[:1], revision, accepted=True)
+    reserve(jobs[1:], revision)
+    record(first | {"outcome": "completed", "charged_credits": "0.2"})
+    reserve(jobs[:1], revision)
+    second = reserve(jobs[1:], revision, accepted=True)
+    record(second | {"outcome": "cancelled"})
+    assert (
+        request("operations", token=READ_TOKEN)["online"] == "pending_receipt"
+    )
+    record(second | {"outcome": "cancelled", "charged_credits": "0.9"})
+    assert request("operations", token=READ_TOKEN)["online"] == "limit_reached"

@@ -15,12 +15,16 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from benchmark_agent.model.inventory import verify_models
+from httpx import Client
 from memscope import MemScope
 
 from benchmarks.inputs.json_fields import record, text
 from benchmarks.runner.image import ROOT
+from benchmarks.runner.journal import AttemptJournal
 
-CLI = Path(os.environ.get("MEMSCOPE_CLI", ROOT / "target/debug/memscope"))
+WORKER = Path(
+    os.environ.get("MEMSCOPE_WORKER", ROOT / "target/debug/memscope-worker")
+)
 _AGENT = ROOT / "examples/benchmark-agent"
 _CAPTURE = "memscope-capture.json"
 
@@ -44,7 +48,7 @@ def _environment() -> dict[str, str]:
             "HOME",
             "PYTHONPATH",
             "MEM0_TELEMETRY",
-            "MEMSCOPE_CLI",
+            "MEMSCOPE_WORKER",
             "OPENAI_AGENTS_DISABLE_TRACING",
             "XDG_RUNTIME_DIR",
             "DOCKER_HOST",
@@ -108,6 +112,52 @@ class Journal:
         """Location of the local source registration. Never mounted in the guest."""
         return self.directory / _CAPTURE
 
+    @property
+    def attempt(self) -> AttemptJournal:
+        """Pass only the SDK and observer credentials for this isolated run."""
+        return AttemptJournal(self.url, self.read_token, read(self.capture))
+
+    def api(
+        self, route: str, data: dict[str, object] | None = None
+    ) -> dict[str, object]:
+        """Query or configure this Journal over the same operator API as the UI."""
+        with Client(
+            base_url=f"{self.url}/v1/",
+            trust_env=False,
+            timeout=8,
+            headers={"Authorization": f"Bearer {self.read_token}"},
+        ) as client:
+            response = (
+                client.get(route)
+                if data is None
+                else client.post(route, json=data)
+            )
+            response.raise_for_status()
+            return record(response.json())
+
+    @contextmanager
+    def owner(self) -> Iterator[None]:
+        """Bind the owner's private pipe only during the current serial operation."""
+        previous = os.environ.get("DATABASE_URL")
+        # The native model clients are hard-bound to loopback. They must not
+        # construct a proxy client from the Codex account's network settings.
+        proxies = {
+            k: v
+            for k, v in os.environ.items()
+            if k.lower() in ("http_proxy", "https_proxy", "all_proxy")
+        }
+        for key in proxies:
+            del os.environ[key]
+        os.environ["DATABASE_URL"] = self.database
+        try:
+            yield
+        finally:
+            os.environ.update(proxies)
+            if previous is None:
+                os.environ.pop("DATABASE_URL", None)
+            else:
+                os.environ["DATABASE_URL"] = previous
+
     def connect(self) -> None:
         """Exercise the public SDK handshake without fabricating a task."""
         sdk = MemScope(
@@ -139,6 +189,11 @@ class Deployment:
         self.resources = resources
         self.project = f"memscope-walkthrough-{secrets.token_hex(6)}"
         self.password = directory / "postgres-password"
+        # An automatic port in the rootless Docker namespace may already be
+        # occupied on the host. Ask the host kernel for a loopback port first.
+        with socket.socket() as host:
+            host.bind(("127.0.0.1", 0))
+            self.database_port = str(host.getsockname()[1])
 
     def _compose(self, *args: str) -> str:
         return subprocess.run(
@@ -160,7 +215,7 @@ class Deployment:
             env={
                 **_environment(),
                 "MEMSCOPE_POSTGRES_PASSWORD_FILE": str(self.password),
-                "MEMSCOPE_POSTGRES_PORT": "0",
+                "MEMSCOPE_POSTGRES_PORT": self.database_port,
             },
             text=True,
             stdout=subprocess.PIPE,
@@ -187,6 +242,11 @@ class Deployment:
                 if not _available(8080):
                     break
         verify_models("http://127.0.0.1:8080/v1")
+        self.start_storage()
+        return self.journal("intake", workbench=True)
+
+    def start_storage(self) -> None:
+        """Allocate isolated Journal storage for one study or walkthrough."""
         self.password.write_text(secrets.token_hex(24))
         self.resources.callback(self.password.unlink, missing_ok=True)
         self.resources.callback(self._compose, "down", "--volumes")
@@ -194,7 +254,6 @@ class Deployment:
             "up", "--detach", "--wait", "--wait-timeout", "60", "postgres"
         )
         self.address = self._compose("port", "postgres", "5432")
-        return self.journal("intake", workbench=True)
 
     def journal(self, name: str, *, workbench: bool = False) -> Journal:
         """Issue distinct grants for a new database. Only the origin serves UI files."""
@@ -246,13 +305,12 @@ class Deployment:
                 folder,
                 "journal",
                 [
-                    str(CLI),
-                    "serve",
+                    str(WORKER.with_name("memscope-server")),
                     "--listen",
                     f"127.0.0.1:{port}",
                     "--web-dir",
                     str(web),
-                    *(["--allow-write-review"] if workbench else []),
+                    *(["--allow-repair-decisions"] if workbench else []),
                 ],
                 {
                     "PATH": os.environ["PATH"],

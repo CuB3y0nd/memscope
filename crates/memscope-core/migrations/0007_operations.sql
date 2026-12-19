@@ -9,7 +9,20 @@ CREATE TABLE review_budgets (
     CHECK (NOT allow_credits OR credit_limit > 0)
 );
 INSERT INTO review_budgets (allow_credits, credit_limit, deadline_seconds)
-VALUES (false, 0, 60);
+VALUES (false, 0, 180);
+
+-- Only a local owner can opt an exact public check into estimated dispatch.
+-- A replacement rule must be enrolled again. Editing the budget grants no scope.
+CREATE TABLE review_enrollments (
+    approval_id text PRIMARY KEY REFERENCES check_bindings,
+    enrolled_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE VIEW enabled_reviews AS
+SELECT b.approval_id
+FROM review_enrollments g JOIN check_bindings b USING (approval_id)
+WHERE NOT b.private AND b.revoked_at IS NULL AND b.superseded_through IS NULL
+  AND b.continuous_through IS NOT NULL AND b.registered_check = 'source_fidelity'
+  AND b.investigation_settings ->> 'trigger' = 'on_confirmed_violation';
 
 -- One owner-issued identity per actual attempt. Cumulative interim counters
 -- are replaced, never added, and each terminal receipt is immutable.
@@ -22,6 +35,15 @@ CREATE TABLE work_receipts (
     final boolean NOT NULL,
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+-- A worker can reserve a review only once per immutable job, or an investigation
+-- or a comparison review once per exact Finding. A missing receipt holds the seat.
+CREATE TABLE reserved_work (
+    purpose text NOT NULL,
+    identity text NOT NULL,
+    attempt_id uuid NOT NULL REFERENCES work_receipts,
+    PRIMARY KEY (purpose, identity)
+);
+
 CREATE INDEX work_receipts_incomplete ON work_receipts (provider) WHERE NOT final;
 
 -- Compute decimal Credits once from the observed token buckets and a pinned

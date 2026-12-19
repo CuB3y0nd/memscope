@@ -1,5 +1,6 @@
 """Check offline target exclusion and the exact independently claimed edit."""
 
+import json
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -86,19 +87,23 @@ def test_claim_requires_distinct_journal_and_never_retries(
         "#!/bin/sh\n"
         'test "$DATABASE_URL" = origin && test "$MEMSCOPE_RECHECK_DATABASE_URL" = fresh || exit 3\n'
         'test -z "$MEMSCOPE_READ_TOKEN" || exit 4\n'
-        f'printf "%s\\n" "$*" >> "{calls}"\n'
+        f'cat >> "{calls}"\n'
         "exit 1\n"
     )
     binary.chmod(0o700)
     with pytest.raises(ValueError, match="grant"):
-        RepairOwner(binary, "origin", "fresh").call("approve")
+        RepairOwner(binary, "origin", "fresh").call("approve", data={})
+    payload: dict[str, object] = {
+        "experiment": "experiment",
+        "revision": "1",
+        "target": "target",
+    }
     for other in ("", "origin"):
         with pytest.raises(ValueError, match="fresh"):
-            RepairOwner(binary, "origin", other).call(
-                "claim", "experiment", "1", "target"
-            )
+            RepairOwner(binary, "origin", other).call("claim", data=payload)
     with pytest.raises(RuntimeError, match="claim"):
-        RepairOwner(binary, "origin", "fresh").call(
-            "claim", "experiment", "1", "target"
-        )
-    assert calls.read_text() == "repair claim experiment 1 target\n"
+        RepairOwner(binary, "origin", "fresh").call("claim", data=payload)
+    assert json.loads(calls.read_text()) == {
+        "service": "repair",
+        "request": {"method": "claim", "params": payload},
+    }

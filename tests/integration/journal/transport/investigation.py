@@ -62,24 +62,21 @@ class Peer:
         return data
 
 
-def launcher(finding: WireObject) -> list[str]:
-    """Bind the trusted launcher to exactly one prepared revision."""
-    return [
-        os.environ["MEMSCOPE_CLI"],
-        "analyst",
-        "evidence",
-        "--finding",
-        finding["id"],
-        "--revision",
-        finding["revision"],
-    ]
-
-
 @contextmanager
 def investigation(finding: WireObject) -> Iterator[Peer]:
     """Open one prepared scope and remove the launcher even on failed assertions."""
     with subprocess.Popen(
-        launcher(finding),
+        [
+            Path(os.environ["MEMSCOPE_WORKER"]).with_name(
+                "memscope-investigation"
+            )
+        ],
+        env={
+            **os.environ,
+            "MEMSCOPE_INVESTIGATION": json.dumps(
+                {name: finding[name] for name in ("id", "revision")}
+            ),
+        },
         text=True,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,

@@ -2,6 +2,7 @@ import type {
   ComparedAnswers,
   ExperimentReport,
 } from "../../journal/evidence/experiment";
+import { RepairDecision } from "./decision";
 import { RepairApplication } from "./application";
 import { ComparisonChecks } from "./checks";
 import { MemoryChange } from "./memory-change";
@@ -64,15 +65,36 @@ export function Recovery({
 }) {
   const { original_memory, replacement_memory, affected, normal } = evidence;
   const verification = `comparison-${report.reference.id}-${report.reference.revision}`;
+  const decision = `decision-${verification}`;
+  const offer =
+    !report.repair_approval && report.outcome === "passed"
+      ? report.repair_offer
+      : null;
   return (
     <article
       className="comparison"
       aria-label="Verified memory replacement"
       id={verification}
     >
-      <RepairApplication approval={report.repair_approval} />
+      {report.repair_approval && (
+        <RepairApplication approval={report.repair_approval} />
+      )}
       <section className="min-w-0 space-y-3" aria-label="Memory change">
-        <h3>What changed</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3>What changed</h3>
+          {offer?.declined ? (
+            <span className="text-muted">Change declined</span>
+          ) : offer ? (
+            <button
+              type="button"
+              className="evidence-link"
+              aria-controls={decision}
+              onClick={() => document.getElementById(decision)?.focus()}
+            >
+              Review decision ↓
+            </button>
+          ) : null}
+        </div>
         <MemoryChange before={original_memory} after={replacement_memory} />
         <p className="text-muted">
           Only this memory changed between the two isolated copies.
@@ -94,6 +116,13 @@ export function Recovery({
           </details>
         </section>
       </section>
+      {offer && !offer.declined && (
+        <RepairDecision
+          id={decision}
+          offer={offer}
+          reference={report.reference}
+        />
+      )}
     </article>
   );
 }

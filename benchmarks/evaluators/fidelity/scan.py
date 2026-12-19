@@ -26,7 +26,6 @@ def freeze(binary: Path, capture: Path, output: Path) -> None:
     approval = check_command(
         binary,
         "approve",
-        "-",
         data={
             "request_id": str(uuid4()),
             "preset": "source_fidelity",
@@ -63,7 +62,6 @@ def register(binary: Path, approved: Path, journal: Path, output: Path) -> None:
             receipt = check_command(
                 binary,
                 "run",
-                "-",
                 data={
                     "check": approval,
                     "subject": subject,
@@ -73,7 +71,7 @@ def register(binary: Path, approved: Path, journal: Path, output: Path) -> None:
             )
             if receipt["status"] == "pending":
                 detail = check_command(
-                    binary, "pending", "--job-id", text(receipt["job_id"])
+                    binary, "pending", text(receipt["job_id"])
                 )
                 if detail["subject"] != subject or detail["check"] != approval:
                     raise ValueError(
@@ -83,7 +81,6 @@ def register(binary: Path, approved: Path, journal: Path, output: Path) -> None:
                 detail = check_command(
                     binary,
                     "read",
-                    "--check-id",
                     text(receipt["check_id"]),
                 )
             sink.write(
@@ -164,7 +161,7 @@ def review(
 def _verify_pending(binary: Path, turn: Turn) -> None:
     """Reauthorize and bind each scheduled claim against Core before egress."""
     for check in turn.checks:
-        pending = check_command(binary, "pending", "--job-id", check.job_id)
+        pending = check_command(binary, "pending", check.job_id)
         if pending != {
             "job_id": check.job_id,
             "check": check.approval,
@@ -215,7 +212,7 @@ def main() -> None:
     """Run the approved workload's before and after phases as the owner."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--memscope", type=Path, default=Path("target/debug/memscope")
+        "--worker", type=Path, default=Path("target/debug/memscope-worker")
     )
     commands = parser.add_subparsers(dest="action", required=True)
     before = commands.add_parser("freeze")
@@ -253,9 +250,9 @@ def main() -> None:
     args = parser.parse_args()
     try:
         if args.action == "freeze":
-            freeze(args.memscope, args.capture, args.output)
+            freeze(args.worker, args.capture, args.output)
         elif args.action == "register":
-            register(args.memscope, args.approval, args.journal, args.output)
+            register(args.worker, args.approval, args.journal, args.output)
         elif args.action == "estimate-input":
             shared_turns = plan_turns(
                 args.checks, max_checks=None, shared=True, journal=args.journal
@@ -289,7 +286,7 @@ def main() -> None:
                 args.max_requests,
                 shared=args.shared_inputs,
                 journal=args.journal,
-                binary=args.memscope,
+                binary=args.worker,
             )
     except (KeyError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"Source-integrity check failed: {error}\n")

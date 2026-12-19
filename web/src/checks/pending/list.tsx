@@ -79,7 +79,7 @@ export function PendingChecks({
           <p className="text-sm text-muted">
             {items.length === 0
               ? "No outstanding checks in this view."
-              : "Pending checks await independent review. Open an inconclusive result to see which evidence is missing."}
+              : "Pending checks have no verdict yet. Inconclusive checks show which evidence is missing."}
           </p>
           <ul
             className="max-h-96 divide-y divide-rule overflow-y-auto"
@@ -126,7 +126,7 @@ export function PendingChecks({
                         setSelected(item);
                       }}
                     >
-                      Review evidence
+                      Inspect evidence
                     </button>
                   </div>
                 </li>

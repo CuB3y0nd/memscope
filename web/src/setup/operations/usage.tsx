@@ -2,6 +2,8 @@ import type { Operations } from "../../journal/operations";
 
 const purpose = {
   review: "Independent review",
+  screening: "Source checks",
+  verification: "Independent comparison",
   investigation: "Investigation",
   control: "Original copy",
   treatment: "Corrected copy",
@@ -34,12 +36,28 @@ function Attempts({ usage }: { usage: Usage[] }) {
     attempts[row.provider] += BigInt(row.attempts);
     failed += BigInt(row.failed);
   }
+  const online = usage.filter((row) => row.provider === "codex");
+  // The ledger enforces the exact decimal limit. Round only for this summary.
+  const known = online.every((row) => row.estimated_credits !== null);
+  const total = online.reduce(
+    (sum, row) => sum + Number(row.estimated_credits),
+    0,
+  );
   return (
-    <p className="text-sm text-muted tabular-nums">
-      Recorded model attempts · {attempts.local.toLocaleString()} local ·{" "}
-      {attempts.codex.toLocaleString()} Codex
-      {failed > 0n && ` · ${failed.toLocaleString()} failed or cancelled`}
-    </p>
+    <div className="space-y-1 tabular-nums">
+      {online.length > 0 && (
+        <p className="font-medium">
+          {known
+            ? `Estimated Codex usage · ${total.toLocaleString("en-US", { maximumFractionDigits: 5 })} Credits`
+            : "Codex usage · awaiting complete receipts"}
+        </p>
+      )}
+      <p className="text-sm text-muted">
+        Recorded model attempts · {attempts.local.toLocaleString()} local ·{" "}
+        {attempts.codex.toLocaleString()} Codex
+        {failed > 0n && ` · ${failed.toLocaleString()} failed or cancelled`}
+      </p>
+    </div>
   );
 }
 

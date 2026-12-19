@@ -3,6 +3,7 @@
 import json
 from http.client import HTTPConnection
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 from fixtures.selected_checks import approval_settings
 from transport.http import (
@@ -104,6 +105,18 @@ def main() -> None:
         "analyst": "unavailable",
         "apply": "unavailable",
     }
+    decision = f"/v1/experiments/{uuid4()}/1/decision"
+    edit: dict[str, object] = {"target_id": str(uuid4()), "decision": "approve"}
+    browser_request(
+        "POST",
+        decision,
+        403,
+        cookie=cookie,
+        origin=BASE_URL,
+        csrf=csrf,
+        data=edit,
+    )
+    browser_request("POST", decision, 403, bearer=READ_TOKEN, data=edit)
     events, _ = browser_request("GET", "/v1/events", 200, cookie=cookie)
     assert isinstance(json.loads(events)["events"], list)
     browser_request("GET", "/v1/events/page", 404, cookie=cookie)

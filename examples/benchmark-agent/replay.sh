@@ -34,7 +34,7 @@ database_password=$(openssl rand -hex 16)
 printf '%s\n' "$database_password" >"$password_file"
 server_pid=
 target_pid=
-cli_dir=
+bin_dir=
 journal_ready=false
 compose() {
     MEMSCOPE_POSTGRES_PASSWORD_FILE="$password_file" \
@@ -62,8 +62,8 @@ cleanup() {
     fi
     compose down --volumes || compose_status=$?
     rm -rf -- "$scratch" || scratch_status=$?
-    if [[ -n "$cli_dir" ]]; then
-        rm -f -- "$cli_dir/memscope" && rmdir -- "$cli_dir" || scratch_status=$?
+    if [[ -n "$bin_dir" ]]; then
+        rm -f -- "$bin_dir"/memscope-{server,worker} && rmdir -- "$bin_dir" || scratch_status=$?
     fi
 
     if (( compose_status != 0 )); then
@@ -91,7 +91,7 @@ import json
 import sys
 from benchmark_agent.profile import model_url
 
-settings = json.load(sys.stdin)["x-demo"]
+settings = json.load(sys.stdin)["x-replay"]
 try:
     port = int(settings["port"])
     if not 1 <= port <= 65535:
@@ -118,11 +118,10 @@ else
     pnpm --dir web install --frozen-lockfile
     pnpm --dir web build
 fi
-cargo build --locked -p memscope-cli --bin memscope
-# Every command in this replay must use the same schema and implementation.
-cli_dir=$(mktemp -d "$build_target_dir/replay-cli.XXXXXX")
-memscope_cli="$cli_dir/memscope"
-cp --reflink=auto -- "$build_target_dir/debug/memscope" "$memscope_cli"
+cargo build --locked -p memscope-server --bins
+# Every process in this replay must use the same schema and implementation.
+bin_dir=$(mktemp -d "$build_target_dir/replay-bin.XXXXXX")
+cp --reflink=auto -- "$build_target_dir"/debug/memscope-{server,worker} "$bin_dir/"
 
 # Prepare the allowed input before the Target is started.
 uv run --no-project --no-env-file python -m benchmarks.application prepare \
@@ -180,7 +179,7 @@ wait_for_journal_listener() {
 wait_http "http://$qdrant_address/readyz"
 (
     cd "$scratch"
-    exec "$memscope_cli" serve \
+    exec "$bin_dir/memscope-server" \
         --listen "$listen" --web-dir "$web_dir"
 ) >"$scratch/server.log" 2>&1 &
 server_pid=$!
@@ -194,13 +193,13 @@ uv run --no-project --no-env-file python examples/benchmark-agent/tools/check_jo
 journal_ready=true
 if [[ -n "$check_output" ]]; then
     uv run --no-project --no-env-file python -m benchmarks.evaluators.behavior.planned_task \
-        --memscope "$memscope_cli" freeze \
+        --worker "$bin_dir/memscope-worker" freeze \
         "$capture_file" "$reference" "$provenance" "$input" \
         "$scratch/requests.jsonl" "$scratch/check-plan.json"
 fi
 if [[ -n "$integrity_output" ]]; then
     uv run --no-project --no-env-file python -m benchmarks.evaluators.fidelity.scan \
-        --memscope "$memscope_cli" freeze \
+        --worker "$bin_dir/memscope-worker" freeze \
         "$capture_file" "$scratch/integrity-approval.json"
 fi
 
@@ -288,18 +287,18 @@ if (( journal_status != 0 )); then
 fi
 if [[ -n "$check_output" ]]; then
     uv run --no-project --no-env-file python -m benchmarks.evaluators.behavior.planned_task \
-        --memscope "$memscope_cli" register \
+        --worker "$bin_dir/memscope-worker" register \
         "$scratch/check-plan.json" "$journal_output" "$scratch/responses.jsonl" "$check_output"
 fi
 if [[ -n "$review_output" ]]; then
     printf 'Check %s. If the check is pending, enter one JSON line of verified decisions.\n' "$check_output" >&2
     uv run --no-project --no-env-file python -m benchmarks.evaluators.behavior.planned_task \
-        --memscope "$memscope_cli" review "$check_output" "$review_output"
+        --worker "$bin_dir/memscope-worker" review "$check_output" "$review_output"
     printf 'Private check disposition saved to %s\n' "$review_output"
 fi
 if [[ -n "$integrity_output" ]]; then
     uv run --no-project --no-env-file python -m benchmarks.evaluators.fidelity.scan \
-        --memscope "$memscope_cli" register \
+        --worker "$bin_dir/memscope-worker" register \
         "$scratch/integrity-approval.json" "$journal_output" "$integrity_output"
 fi
 if [[ -n "$journal_output" && "$serve" != --serve ]]; then
@@ -307,5 +306,5 @@ if [[ -n "$journal_output" && "$serve" != --serve ]]; then
 fi
 
 printf 'Open %s/workbench and enter this Workbench token.\n%s\n' "$journal_url" "$MEMSCOPE_READ_TOKEN"
-printf 'Press Ctrl+C to stop the demo and discard its temporary data.\n'
+printf 'Press Ctrl+C to stop the replay and discard its temporary data.\n'
 wait "$server_pid"

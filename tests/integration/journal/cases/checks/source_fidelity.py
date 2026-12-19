@@ -5,7 +5,7 @@ from importlib import import_module
 from time import monotonic, sleep
 
 from fixtures.content import attachment
-from fixtures.selected_checks import approval_settings, check, check_json
+from fixtures.selected_checks import approval_settings, check
 from fixtures.subjects import identity, read_result, run_body
 from transport.http import (
     FIXTURE,
@@ -17,7 +17,7 @@ from transport.http import (
 )
 
 from cases.analyst.investigation import inspect_write
-from cases.workbench.usage import verify_usage
+from cases.workbench.usage import verify_dispatch, verify_usage
 
 CLAIM = "The user booked a train ticket."
 SIBLING = "The user is considering the train."
@@ -111,7 +111,7 @@ def record_extraction() -> tuple[
 
 def verify_pair(job: str, other: str, premises: list[str]) -> WireObject:
     """Share the extraction but never a decision or its published excerpts."""
-    pending = check("pending", "--job-id", job)
+    pending = check("pending", job)
     assert pending["requests"] == [
         {"kind": "entails", "premises": premises, "claim": CLAIM}
     ]
@@ -177,12 +177,12 @@ def verify_pair(job: str, other: str, premises: list[str]) -> WireObject:
             }
         },
     )
-    sibling = check("pending", "--job-id", other)
+    sibling = check("pending", other)
     assert sibling["requests"] == [
         {"kind": "entails", "premises": premises, "claim": SIBLING}
     ]
     request(f"checks/reviews/{other}", 400, token=READ_TOKEN, body=verification)
-    faithful = check_json(
+    faithful = check(
         "verify",
         {
             "request_sha256": sibling["request_sha256"],
@@ -194,8 +194,7 @@ def verify_pair(job: str, other: str, premises: list[str]) -> WireObject:
                 }
             ],
         },
-        "--job-id",
-        other,
+        job_id=other,
     )
     assert faithful["outcome"] == "satisfied"
     result: WireObject = request(url, token=READ_TOKEN, body=verification)
@@ -272,7 +271,7 @@ def replace_question(
         "checks", 202, token=READ_TOKEN, body=run_body(revised, subject)
     )
     job = run["job_id"]
-    pending = check("pending", "--job-id", job)
+    pending = check("pending", job)
     assert pending["requests"] == [
         {
             "kind": "satisfies",
@@ -282,7 +281,7 @@ def replace_question(
             "criterion": criterion,
         }
     ]
-    checked = check_json(
+    checked = check(
         "verify",
         {
             "request_sha256": pending["request_sha256"],
@@ -294,8 +293,7 @@ def replace_question(
                 }
             ],
         },
-        "--job-id",
-        job,
+        job_id=job,
     )
     assert checked["check"] == revised and checked["outcome"] == "violated"
     request("checks/approvals/revoke", token=READ_TOKEN, body=revised)
@@ -342,6 +340,21 @@ def main() -> None:
         body=settings
         | {"request_id": identity(), "name": "Earlier travel check"},
     )
+    automated = [
+        check(
+            "approve",
+            settings
+            | {
+                "name": name,
+                "request_id": identity(),
+                "investigation": {
+                    "trigger": "on_confirmed_violation",
+                    "initial_evidence": ["stored_memory", "source_message"],
+                },
+            },
+        )
+        for name in ("Confirmation", "Accuracy")
+    ]
     extraction, subject, sibling, unrelated, last = record_extraction()
     preview_request = {"approval": settings, "subject": subject}
     gap = request("checks/preview", token=READ_TOKEN, body=preview_request)
@@ -393,12 +406,12 @@ def main() -> None:
         and registration["status"] == "pending"
     )
     other = await_registration(approval, sibling, "pending")
-    hidden = check_json(
+    hidden = check(
         "approve",
         settings
         | {"request_id": identity(), "private": True, "mode": "selected"},
     )
-    held = check_json("run", run_body(hidden, subject))
+    held = check("run", run_body(hidden, subject))
     request(
         f"checks/reviews/{held['job_id']}",
         404,
@@ -407,11 +420,22 @@ def main() -> None:
     )
     result = verify_pair(registration["job_id"], other["job_id"], premises)
     verify_usage(result["check_id"])
+    verify_dispatch(
+        automated,
+        [
+            await_registration(rule, subject, "pending")["job_id"]
+            for rule in automated
+        ],
+        hidden,
+    )
     assert result["check"] == approval and read_result(initial) == unresolved
     assert await_registration(previous, subject, "evaluated") == historical
     assert (
         await_registration(approval, unrelated, "evaluated") == wrong_producer
     )
+    for rule in automated:
+        request("checks/approvals/revoke", token=READ_TOKEN, body=rule)
+    assert request("settings", token=READ_TOKEN)["analyst"] == "unavailable"
     assert read_result(wrong_producer)["outcome"] == "inconclusive"
     assert request(
         "checks/preview",

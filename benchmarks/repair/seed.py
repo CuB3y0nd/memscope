@@ -3,6 +3,7 @@
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
 from time import monotonic_ns
@@ -15,40 +16,55 @@ from benchmarks.inputs.json_fields import items, record, text
 
 
 @contextmanager
-def seeded_extraction(
-    models: str, note: str, memory: str, calls: list[dict[str, object]]
+def controlled_extractions(
+    models: str,
+    requests: list[tuple[str, str | None]],
+    calls: list[dict[str, object]],
 ) -> Iterator[str]:
-    """Serve one fixed extraction and forward exactly two native embeddings.
+    """Control only declared extraction replies. All embeddings and answers are real.
 
-    This is a synthetic development control. The actual Mem0 client must
-    supply the operator note, then consume the seeded reply. No task answer
-    or stored state is produced here. The endpoint closes before replay.
+    Every note requires its own ordered Mem0 request and two native embeddings.
+    A question may use the real inference service exactly once. Neither the
+    approved answers nor the edited memory are available at this boundary.
     """
-    query = f"user: {note} "
-    expected = [query, None, memory]
+    expected: list[tuple[str, str, str | None]] = []
+    for note, memory in requests:
+        if memory is None:
+            expected.extend([("query", note, None), ("answer", note, None)])
+        else:
+            expected.extend(
+                [
+                    ("embedding", f"user: {note} ", None),
+                    ("extract", note, memory),
+                    ("embedding", memory, None),
+                ]
+            )
 
     class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            """Keep the console free of per-request traffic during the replay."""
+
         def do_POST(self) -> None:
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= MAX_FRAME_BYTES or not expected:
                 self.send_error(400)
                 return
-            operand = expected.pop(0)
+            operation, operand, stored = expected.pop(0)
             body = record(json.loads(self.rfile.read(size)))
             started = monotonic_ns()
-            if operand is None:
+            if operation == "extract":
                 if (
                     self.path != "/v1/chat/completions"
                     or body["model"] != PROFILE["extraction"]["name"]
-                    or note
+                    or operand
                     not in text(record(items(body["messages"])[-1])["content"])
                 ):
                     self.send_error(400)
                     return
-                reply = json.dumps({"memory": [{"text": memory}]})
+                reply = json.dumps({"memory": [{"text": stored}]})
                 response = json.dumps(
                     {
-                        "id": "seeded-extraction",
+                        "id": f"controlled-{len(calls)}",
                         "object": "chat.completion",
                         "model": body["model"],
                         "choices": [
@@ -65,22 +81,32 @@ def seeded_extraction(
                 ).encode()
                 calls.append({"operation": self.path, "provider": "seeded"})
             else:
+                answer = operation == "answer"
+                endpoint = "chat/completions" if answer else "embeddings"
                 if (
-                    self.path != "/v1/embeddings"
-                    or body["model"] != PROFILE["embedding"]["name"]
-                    or body["input"] != [operand]
+                    self.path != f"/v1/{endpoint}"
+                    or body["model"]
+                    != PROFILE["answer" if answer else "embedding"]["name"]
+                    or (not answer and body["input"] != [operand])
+                    or (
+                        answer
+                        and operand
+                        not in json.dumps(body["messages"], ensure_ascii=False)
+                    )
                 ):
                     self.send_error(400)
                     return
-                result = upstream.post(
-                    "embeddings", json=body
-                ).raise_for_status()
+                submitted = datetime.now(UTC).isoformat()
+                result = upstream.post(endpoint, json=body).raise_for_status()
                 response = result.content
+                usage = result.json()["usage"]
                 calls.append(
                     {
                         "operation": self.path,
                         "provider": "llama.cpp",
-                        "input_tokens": result.json()["usage"]["prompt_tokens"],
+                        "submitted_at": submitted,
+                        "input_tokens": usage["prompt_tokens"],
+                        "output_tokens": usage.get("completion_tokens", 0),
                         "elapsed_ns": monotonic_ns() - started,
                     }
                 )
@@ -90,6 +116,7 @@ def seeded_extraction(
             self.end_headers()
             self.wfile.write(response)
 
+    planned = len(expected)
     with (
         Client(
             base_url=model_url(models), timeout=120, trust_env=False
@@ -103,7 +130,7 @@ def seeded_extraction(
         finally:
             server.shutdown()
             thread.join()
-    if expected or len(calls) != 3:
+    if expected or len(calls) != planned:
         raise ValueError(
-            "The seed did not pass through the exact native extraction"
+            "The native model calls did not match the frozen operations"
         )

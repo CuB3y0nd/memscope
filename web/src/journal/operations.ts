@@ -23,6 +23,8 @@ export type Budget = z.infer<typeof budget>;
 const usage = z.strictObject({
   purpose: z.enum([
     "review",
+    "screening",
+    "verification",
     "investigation",
     "control",
     "treatment",
@@ -44,7 +46,13 @@ const usage = z.strictObject({
 /** Aggregate operator activity only. Missing receipts have no known charge. */
 export const operations = z.strictObject({
   budget,
-  online: z.enum(["manual_only", "pending_receipt", "limit_reached"]),
+  online: z.enum([
+    "manual_only",
+    "estimated",
+    "paused",
+    "pending_receipt",
+    "limit_reached",
+  ]),
   included_quota: z.literal("unknown"),
   usage: z.array(usage),
   checks: z.strictObject({

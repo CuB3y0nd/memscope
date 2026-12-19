@@ -6,7 +6,7 @@
 
 mod receipts;
 
-pub use receipts::{UsageReceipt, record_usage};
+pub use receipts::{UsageReceipt, record_usage, reserve_turn};
 
 use memscope_protocol::operations::{
     CheckQueue, IncludedQuota, OnlineReview, Operations, ReviewBudget, ReviewItem, ReviewQueue,
@@ -98,6 +98,42 @@ impl Journal {
     }
 }
 
+/// Enroll a local, public, continuous check for estimated dispatch by a trusted
+/// worker. This grant selects evidence only. A separate budget permits spending.
+///
+/// # Errors
+/// Rejects hidden, inactive, manual or otherwise ineligible checks.
+pub async fn enroll(
+    url: &str,
+    check: &memscope_protocol::check::CheckRef,
+) -> Result<memscope_protocol::check::CheckRef, Error> {
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(url)
+        .await?;
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "INSERT INTO review_enrollments (approval_id)
+                 SELECT approval_id FROM check_bindings WHERE approval_id=$1 AND revision::text=$2
+                 ON CONFLICT DO NOTHING",
+    )
+    .bind(&check.id)
+    .bind(&check.revision)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "SELECT 1 FROM enabled_reviews e JOIN check_bindings b USING (approval_id)
+                 WHERE e.approval_id=$1 AND b.revision::text=$2",
+    )
+    .bind(&check.id)
+    .bind(&check.revision)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(Error::InvalidEvidenceRequest)?;
+    tx.commit().await?;
+    Ok(check.clone())
+}
+
 /// Fixed point only. Do not permit signed amounts, non-finite values,
 /// exponents, or silent rounding of a smaller approval into a larger one.
 fn decimal(raw: &str) -> bool {
@@ -128,6 +164,15 @@ async fn summary(tx: &mut PgConnection) -> Result<Operations, Error> {
         OnlineReview::PendingReceipt
     } else if reached && budget.allow_credits {
         OnlineReview::LimitReached
+    } else if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM enabled_reviews)")
+        .fetch_one(&mut *tx)
+        .await?
+    {
+        if budget.allow_credits {
+            OnlineReview::Estimated
+        } else {
+            OnlineReview::Paused
+        }
     } else {
         OnlineReview::ManualOnly
     };

@@ -15,6 +15,8 @@ import { UsageBreakdown } from "./usage";
 
 const onlineStatus = {
   manual_only: "Manual only",
+  estimated: "Automatic · estimated cost",
+  paused: "Paused · credits off",
   limit_reached: "Credit limit reached",
   pending_receipt: "Waiting for a receipt",
 };
@@ -70,15 +72,18 @@ function OperationsSummary({ data }: { data: Operations }) {
       </dl>
       {(checks.pending !== "0" || checks.inconclusive !== "0") && (
         <Link className="evidence-link" to="/checks" search={{ queue: true }}>
-          Review outstanding checks
+          View outstanding checks
         </Link>
       )}
       <UsageBreakdown usage={usage} />
       <div className="detail-stack border-t border-rule pt-3">
         <h3>Operator budget</h3>
         <p className="text-sm text-muted">
-          Each online run needs approval. Included quota is unknown. The limit
-          applies to this deployment and cannot stop a turn already in progress.
+          {data.online === "manual_only"
+            ? "Each online run needs approval. "
+            : "Only enrolled checks can start online work automatically. "}
+          Codex may use included quota or Credits. The estimated limit stops new
+          requests. An active request can exceed it.
         </p>
         {editing ? (
           <BudgetEditor

@@ -2,7 +2,7 @@
 
 import json
 
-from fixtures.selected_checks import approval_settings, check, check_json
+from fixtures.selected_checks import approval_settings, check
 from fixtures.subjects import identity, run_body
 from transport.http import (
     EXECUTION_SOURCE,
@@ -29,8 +29,8 @@ def check_case(
     """Freeze the requirement before observing independent evidence for one task."""
     session, run, producer, epoch = (identity() for _ in range(4))
     task = {"request_id": identity(), "question": "Where is the key?"}
-    reference = check_json(
-        "import-reference",
+    reference = check(
+        "import_reference",
         {
             "check": approval,
             "scope": EXECUTION_SOURCE,
@@ -124,7 +124,7 @@ def check_case(
         "source_id": EXECUTION_SOURCE,
         "event_id": invocation["event_id"],
     }
-    registered = check_json(
+    registered = check(
         "run",
         run_body(
             approval,
@@ -135,17 +135,17 @@ def check_case(
     )
     if expected == "inconclusive":
         assert registered["status"] == "evaluated"
-        checked = check("read", "--check-id", registered["check_id"])
+        checked = check("read", registered["check_id"])
         assert checked["gaps"]
     else:
         if registered["status"] != "pending":
-            observed = check("read", "--check-id", registered["check_id"])
+            observed = check("read", registered["check_id"])
             raise AssertionError((mode, observed["outcome"], observed["gaps"]))
-        pending = check("pending", "--job-id", registered["job_id"])
+        pending = check("pending", registered["job_id"])
         assert pending["requests"] == [
             {"kind": "entails", "premises": [fragment], "claim": FACT}
         ]
-        checked = check_json(
+        checked = check(
             "verify",
             {
                 "request_sha256": pending["request_sha256"],
@@ -157,8 +157,7 @@ def check_case(
                     }
                 ],
             },
-            "--job-id",
-            registered["job_id"],
+            job_id=registered["job_id"],
         )
     assert checked["outcome"] == expected and checked["subject"] == subject
     request(f"checks/{checked['check_id']}", 404, token=READ_TOKEN)
@@ -166,7 +165,7 @@ def check_case(
 
 def main() -> None:
     """Exercise independent verification and deny unsupported absence claims."""
-    approval = check_json(
+    approval = check(
         "approve",
         approval_settings(
             "context_coverage",

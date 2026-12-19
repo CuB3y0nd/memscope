@@ -12,7 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from benchmarks.evaluators.journal import save_private
+from benchmarks.evaluators.journal import dispatch, save_private
 from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.repair.comparison.enrollment import Arm, Enrollment
 from benchmarks.repair.comparison.plan import (
@@ -43,48 +43,37 @@ class ExperimentOwner:
         *,
         recovery_task_text: str | None = None,
     ) -> dict[str, object]:
-        """Persist or read the experiment through the local Core command."""
-        if action == "admit" and self.finding is not None:
-            arguments = [
-                str(self.binary),
-                "experiment",
-                "admit-for-finding",
-                *self.finding,
-            ]
+        """Bind the immutable comparison to its privately provisioned Journals."""
+        params: object
+        if action == "admit":
+            finding = None
+            if self.finding:
+                finding = {"id": self.finding[0], "revision": self.finding[1]}
+            params = {"plan": data, "finding": finding}
+        elif action == "bind":
+            params = {"id": self.id, "binding": data}
+        elif action == "publish":
+            params = {"id": self.id, "recovery_task_text": recovery_task_text}
+        elif action == "read":
+            params = self.id
         else:
-            arguments = [str(self.binary), "experiment", action]
-        if action != "admit":
-            arguments.append(self.id)
-        if data is not None:
-            arguments.append("-")
-        if recovery_task_text is not None:
-            arguments.extend(("--recovery-task-text", recovery_task_text))
-        environment = {
-            "DATABASE_URL": os.environ["MEMSCOPE_EVALUATION_DATABASE"],
+            raise ValueError("Unknown comparison operation")
+        connections = {
             "MEMSCOPE_TREATMENT_DATABASE_URL": os.environ[
                 "MEMSCOPE_RESTORED_DATABASE"
             ],
         }
-        if self.finding is not None:
-            environment["MEMSCOPE_FINDING_DATABASE_URL"] = os.environ[
+        if self.finding:
+            connections["MEMSCOPE_FINDING_DATABASE_URL"] = os.environ[
                 "MEMSCOPE_FINDING_DATABASE_URL"
             ]
-        result = subprocess.run(
-            arguments,
-            env=environment,
-            input=json.dumps(data, ensure_ascii=False)
-            if data is not None
-            else None,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=20,
+        return dispatch(
+            self.binary,
+            "experiment",
+            {"method": action, "params": params},
+            database=os.environ["MEMSCOPE_EVALUATION_DATABASE"],
+            connections=connections,
         )
-        if result.returncode:
-            raise RuntimeError(
-                f"Experiment {action} failed: {result.stderr.strip()[-2048:]}"
-            )
-        return record(json.loads(result.stdout))
 
 
 def _execute_arms(
@@ -139,15 +128,6 @@ def _execute_arms(
             raise ValueError(
                 "The two isolated attempts do not have distinct evidence"
             )
-    print(
-        "Supply independent reviews in this order: "
-        + ", ".join(
-            f"{review.arm.name} {slot}"
-            for review in (control, treatment)
-            for slot in review.jobs
-        ),
-        flush=True,
-    )
     for review in (control, treatment):
         owner.call("bind", review.binding(owner.binary, sys.stdin.buffer))
 
@@ -207,7 +187,7 @@ def main() -> int:
     )
     digest = sha256(source).hexdigest()
     owner = ExperimentOwner(
-        Path(os.environ["MEMSCOPE_CLI"]), str(uuid4()), finding
+        Path(os.environ["MEMSCOPE_WORKER"]), str(uuid4()), finding
     )
     failure = None
     verification = None

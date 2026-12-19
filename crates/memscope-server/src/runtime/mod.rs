@@ -28,6 +28,7 @@ pub async fn serve(
     capture_config: &Path,
     native_write_registration: Option<&Path>,
     allow_write_review: bool,
+    allow_repair_decisions: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if !address.ip().is_loopback() {
         return Err("the local workbench requires a loopback listen address".into());
@@ -41,6 +42,11 @@ pub async fn serve(
     .await?;
     let journal = if allow_write_review {
         journal.with_public_write_review()
+    } else {
+        journal
+    };
+    let journal = if allow_repair_decisions {
+        journal.with_repair_decisions()
     } else {
         journal
     };

@@ -206,7 +206,7 @@ def main() -> None:
             build_agent_image(root),
             AttemptJournal.from_environment(),
             args.port,
-            Path(os.environ["MEMSCOPE_CLI"]),
+            Path(os.environ["MEMSCOPE_WORKER"]),
             canary,
         )
         save_private(

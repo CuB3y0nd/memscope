@@ -17,10 +17,7 @@ export function ReviewLink({
   const waiting = items.filter((item) => item.check_id === null).length;
   const unresolved = items.length - waiting;
   const label = [
-    waiting &&
-      (page.truncated
-        ? "Awaiting review"
-        : `${String(waiting)} awaiting review`),
+    waiting && (page.truncated ? "Pending" : `${String(waiting)} pending`),
     unresolved &&
       (page.truncated ? "Inconclusive" : `${String(unresolved)} inconclusive`),
   ]

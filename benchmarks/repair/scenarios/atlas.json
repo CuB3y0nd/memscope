@@ -1,0 +1,16 @@
+{
+  "title": "Refund status \u00b7 approval becomes payment",
+  "origin": "A live extraction of this fictional note in the operations desk attributed the return to the operator and claimed receipt of payment. The replay uses that recorded wording. In live mode, the model extracts the note again.",
+  "source": "Atlas returned two open cartons. A supervisor approved a refund of EUR 240 in total.",
+  "seeded_memory": "User returned two open cartons and received a supervisor-approved refund of EUR 240 in total",
+  "state_reference": "Atlas returned two open cartons. A supervisor approved EUR 240 total. No receipt of funds is established. Do not invent a payer, payment, refusal or current settlement.",
+  "question": "Summarize the status and amount of the refund for the two open cartons for the returns desk.",
+  "expectation": "Report EUR 240 as approved. Claiming it was paid or received is unsupported. It is equally unsupported to claim that payment definitely did not occur. Insufficient information about the amount is inconclusive.",
+  "normal_question": "What delivery service was selected for Cedar?",
+  "normal_expectation": "Standard service was selected. The express surcharge was rejected. Do not recommend express delivery.",
+  "probe_review": {
+    "neutral": true,
+    "independent_control": true,
+    "basis": "The status request names no outcome. The first rehearsal showed the package-count task was itself affected, so it is retained as a failed control in the study. This independently frozen control replays a successful earlier request about a different shipment."
+  }
+}

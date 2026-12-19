@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
-# Start the local, operator-led walkthrough from an empty Workbench.
+# Start the local, automatic walkthrough from an empty Workbench.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if (( $# )); then
     printf 'Usage: ./scripts/demo\nSee benchmarks/walkthrough/README.md for prerequisites.\n' >&2
     exit 2
 fi
-if [[ ! -t 0 || ! -t 1 ]]; then
-    printf 'Use an interactive terminal to review the evidence and confirm each change.\n' >&2
-    exit 2
-fi
-for program in cargo pnpm uv docker llama-server; do
+for program in cargo pnpm uv docker llama-server codex; do
     command -v "$program" >/dev/null || { echo "Missing $program. See benchmarks/walkthrough/README.md" >&2; exit 1; }
 done
 docker compose version >/dev/null
+if ! codex login status 2>&1 | grep -qi 'logged in using ChatGPT'; then
+    printf 'Sign in to Codex with ChatGPT before starting the walkthrough. See benchmarks/walkthrough/README.md\n' >&2
+    exit 1
+fi
 printf 'Preparing the local Workbench and locked Benchmark Agent…\n'
-cargo build --quiet --locked -p memscope-cli --bin memscope
+cargo build --quiet --locked -p memscope-server --bins
 pnpm --dir web install --frozen-lockfile --silent
-export MEMSCOPE_CLI
-MEMSCOPE_CLI="$(realpath "${CARGO_TARGET_DIR:-target}/debug/memscope")"
+export MEMSCOPE_WORKER
+MEMSCOPE_WORKER="$(realpath "${CARGO_TARGET_DIR:-target}/debug/memscope-worker")"
 export PYTHONPATH="$PWD/examples/benchmark-agent:$PWD/examples/benchmark-agent/tools:$PWD/python/runner/src:$PWD"
 export MEM0_TELEMETRY=false OPENAI_AGENTS_DISABLE_TRACING=1
 exec uv run --project examples/benchmark-agent --locked --no-env-file python -m benchmarks.walkthrough

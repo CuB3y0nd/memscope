@@ -1,0 +1,137 @@
+"""One explicitly enrolled estimated-cost route for the isolated example."""
+
+import json
+import subprocess
+from pathlib import Path
+from time import monotonic
+from uuid import uuid4
+
+from benchmarks.evaluators.journal import dispatch, save_private
+from benchmarks.evaluators.providers.codex import request_json
+from benchmarks.evaluators.providers.credits import Profile
+from benchmarks.inputs.json_fields import integer, record, text
+from benchmarks.repair.usage import record_attempt
+from benchmarks.walkthrough import Stopped
+from benchmarks.walkthrough.runtime import WORKER, Journal
+
+# Keep verification independent from the proposal, including its conversation.
+REVIEWER = Profile("gpt-6.1-terra", "low")
+ANALYST = Profile("gpt-6-luna", "medium")
+
+
+def object_schema(properties: dict[str, object]) -> dict[str, object]:
+    """Require every response field and reject unrelated output."""
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
+
+
+def turn(
+    owner: Journal,
+    root: Path,
+    subject: dict[str, object],
+    profile: Profile,
+    payload: object,
+    instructions: str,
+    schema: dict[str, object],
+    *,
+    scope_deadline: float | None = None,
+) -> dict[str, object]:
+    """Reserve once, send no identifiers, record all known usage even on failure.
+
+    Subscription timeouts only bound local waiting. An unmatched receipt
+    prevents further estimated dispatch until the owner reconciles it.
+    """
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    if len(encoded.encode()) > 64 * 1024:
+        raise ValueError("Evidence exceeds the approved turn envelope")
+    rates = profile.rates()
+    status = owner.api("operations")
+    budget = record(status["budget"])
+    if status["online"] != "estimated" or not budget["allow_credits"]:
+        reason = {
+            "limit_reached": "The estimated Credit limit has been reached.",
+            "pending_receipt": "A previous request still needs a usage receipt.",
+            "manual_only": "This deployment has no active online enrollment.",
+        }.get(text(status["online"]), "Online work is turned off.")
+        raise Stopped(
+            f"{reason} No new call was started. See Setup → Operations."
+        )
+    seconds = integer(budget["deadline_seconds"])
+    if scope_deadline is not None:
+        seconds = min(seconds, int(scope_deadline - monotonic()) - 10)
+    if seconds < 1:
+        raise Stopped(
+            "The evidence grant expired before dispatch. No investigation was sent."
+        )
+    attempt = str(uuid4())
+    pending: dict[str, object] = {
+        "subject": subject,
+        "attempt_id": attempt,
+        "provider": "codex",
+        "model": profile.model,
+        "reasoning": profile.reasoning,
+        "speed": "standard",
+        "outcome": "pending",
+        "elapsed_ms": "0",
+        "tokens": None,
+    }
+    directory = root / "meter"
+    directory.mkdir(exist_ok=True, mode=0o700)
+    save_private(directory / f"{attempt}.request.json", pending)
+    try:
+        reserved = dispatch(
+            WORKER,
+            "reserve",
+            {"revision": budget["revision"], "receipt": pending},
+            database=owner.database,
+        )
+    except (ValueError, subprocess.TimeoutExpired) as error:
+        raise Stopped(
+            "The reservation could not be confirmed. No new call was sent. Check the current budget and work status."
+        ) from error
+    if reserved.get("attempt_id") != attempt:
+        raise ValueError("An unmatched dispatch reservation stopped the run")
+    start = monotonic()
+    final = {**pending, "outcome": "failed"}
+    try:
+        answer, usage = request_json(
+            encoded,
+            instructions,
+            schema,
+            model=profile.model,
+            reasoning=profile.reasoning,
+            timeout=seconds,
+        )
+        cost = profile.estimate(usage)
+        final.update(
+            outcome="completed",
+            rates=rates,
+            tokens={
+                k: str(integer(usage[k + "_tokens"]))
+                for k in ("input", "cached_input", "output")
+            },
+        )
+        print(
+            f"{text(subject['kind'])} · {profile.model} {profile.reasoning} · "
+            f"{usage['input_tokens']} in / {usage['output_tokens']} out · "
+            f"{cost:.4f} estimated Credits",
+            flush=True,
+        )
+        return answer
+    except subprocess.TimeoutExpired as error:
+        final["outcome"] = "cancelled"
+        raise Stopped(
+            f"The Codex request reached its {seconds}-second deadline. It may have consumed Credits. Check the receipt in Setup before resuming."
+        ) from error
+    except (ValueError, OSError, KeyError) as error:
+        raise Stopped(
+            "Codex did not return a usable response with complete usage. Check account access and Setup → Operations before resuming."
+        ) from error
+    finally:
+        final["elapsed_ms"] = str(round((monotonic() - start) * 1000))
+        save_private(directory / f"{attempt}.receipt.json", final)
+        record_attempt(WORKER, owner.database, final)

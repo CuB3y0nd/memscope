@@ -154,6 +154,7 @@ pub async fn claim(
               FROM repair_approvals a JOIN repair_candidates c USING (comparison_revision)
               JOIN finding_experiments e ON e.revision = c.comparison_revision
               JOIN repair_targets t ON t.target_id = a.target_id AND t.native_scope = c.native_scope
+                                   AND t.comparison_revision = a.comparison_revision AND t.declined_at IS NULL
                 AND t.baseline_sha256 = c.baseline_sha256
              WHERE a.comparison_revision = $1 AND a.target_id = $2 AND e.withdrawn_at IS NULL
              FOR SHARE OF e, a, t

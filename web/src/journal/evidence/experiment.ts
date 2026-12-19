@@ -101,6 +101,13 @@ const comparison = z.strictObject({
   control: experimentArm.nullable(),
   treatment: experimentArm.nullable(),
   recovery: recoveryEvidence.optional(),
+  repair_offer: z
+    .strictObject({
+      target_id: z.uuid(),
+      target_label: z.string().min(1),
+      declined: z.boolean(),
+    })
+    .optional(),
   repair_approval: repairApproval.optional(),
 });
 

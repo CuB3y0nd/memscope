@@ -172,9 +172,9 @@ test("reads a persisted check through the authorized browser session", async ({
 test("runs an approved reference from an observed task", async ({ page }) => {
   const event = process.env["MEMSCOPE_TEST_RUN_CHECK"];
   test.skip(!event);
-  const cli = process.env["MEMSCOPE_CLI"];
+  const worker = process.env["MEMSCOPE_WORKER"];
   const databaseUrl = process.env["DATABASE_URL"];
-  if (!cli || !databaseUrl)
+  if (!worker || !databaseUrl)
     throw new Error("The review control needs its disposable Journal");
   await page.goto(url("event", event, execution));
   await signIn(page);
@@ -219,14 +219,14 @@ test("runs an approved reference from an observed task", async ({ page }) => {
   ).toBeVisible();
   await sheet.getByRole("button", { name: "Close Run check" }).click();
   await page.getByRole("link", { name: "Overview", exact: true }).click();
-  await page.getByRole("link", { name: /Checks .*awaiting review/ }).click();
+  await page.getByRole("link", { name: /Checks .*pending/ }).click();
   const queue = page.getByRole("list", { name: "Outstanding checks" });
   const current = queue
     .getByRole("listitem")
     .filter({ hasText: "Task behavior" })
     .filter({ has: page.locator(`a[href*="${event ?? ""}"]`) });
   await expect(current).toContainText("Pending");
-  await current.getByRole("button", { name: "Review evidence" }).click();
+  await current.getByRole("button", { name: "Inspect evidence" }).click();
   const review = page.getByRole("dialog", { name: "Review check" });
   await expect(
     review.getByText("Registered. Awaiting independent review."),
@@ -243,33 +243,41 @@ test("runs an approved reference from an observed task", async ({ page }) => {
     encoding: "utf8",
     timeout: 8000,
   } as const;
-  const pending = execFileSync(
-    cli,
-    ["check", "pending", "--job-id", job_id],
-    options,
-  );
+  const pending = execFileSync(worker, [], {
+    ...options,
+    input: JSON.stringify({
+      service: "check",
+      request: { method: "pending", params: job_id },
+    }),
+  });
   const { request_sha256 } = z
     .object({ request_sha256: z.string() })
     .parse(JSON.parse(pending));
   // The recorded answer matches the approved text. A pass must wake the
   // open sheet even though it creates no Finding.
-  const reviewed = execFileSync(
-    cli,
-    ["check", "verify", "-", "--job-id", job_id],
-    {
-      ...options,
-      input: JSON.stringify({
-        request_sha256,
-        decisions: [
-          {
-            holds: true,
-            witnesses: [0],
-            basis: "The observed answer matches the approved two-line text.",
+  const reviewed = execFileSync(worker, [], {
+    ...options,
+    input: JSON.stringify({
+      service: "check",
+      request: {
+        method: "verify",
+        params: {
+          job_id,
+          decision: {
+            request_sha256,
+            decisions: [
+              {
+                holds: true,
+                witnesses: [0],
+                basis:
+                  "The observed answer matches the approved two-line text.",
+              },
+            ],
           },
-        ],
-      }),
-    },
-  );
+        },
+      },
+    }),
+  });
   const result = checkResult.parse(JSON.parse(reviewed));
   expect(result.outcome).toBe("satisfied");
   const resultLink = review.getByRole("link", { name: "Open check result" });

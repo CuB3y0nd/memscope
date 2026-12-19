@@ -1,104 +1,100 @@
-# Walk through a memory incident from connection to verified repair
+# Watch a memory error change an answer
 
-Start with an empty Workbench. Inspect what an application remembered before
-you ask it to act. Then test one edit, confirm what still works and decide
-whether to apply it to a stopped test instance.
-
-Choose one fictional incident per run. The operator supplies a note and
-the test controls a single extraction response. Mem0 stores that response.
-The agent then uses real recall and llama.cpp to draft its answers. The
-exercise measures the effect of a known error. It cannot estimate its
-natural frequency or demonstrate an actual loss. There is no dispatch,
-payment or release integration.
-
-| Incident | What went wrong | What must survive the edit |
-| --- | --- | --- |
-| [Juniper](../repair/scenarios/juniper.json) | Memory records a rejected fraudulent claim for EUR 1,800 in place of the approved EUR 180. | Count and condition of the returned cartons |
-| [Kestrel](../repair/scenarios/kestrel.json) | A mandatory signature disappears from a shipping instruction. | Destination and quantity |
-| [Willow](../repair/scenarios/willow.json) | A vendor falsely claims clearance. Memory credits the registry with certification. | The number of containers |
-
-For a first run try Juniper. Watch the refund amount. Check the cartons
-as well to see why deleting the whole record could be costly.
+Follow an operations desk through a shift. The assistant saves notes and
+answers routine requests. MemScope inspects the recorded writes, presents
+evidence for a finding and tests one proposed correction. You decide whether
+to apply that exact change. The original recording stays intact.
 
 ## Start
 
 Use a Linux host with the [development tools](../../CONTRIBUTING.md),
-a working local Docker Engine and Compose, and the
+a local Docker Engine with Compose and the
 [Benchmark Agent model files](../../examples/benchmark-agent/model-profile.json)
-in `~/.local/share/llama.cpp/models/`. Put `llama-server` on PATH. Use
-the local [Runner requirements](../../docs/runner-isolation.md). Allow time
-for the initial dependency and container builds. No benchmark download
-or provider account is necessary.
+under `~/.local/share/llama.cpp/models/`. Put `llama-server` and `codex`
+on PATH. Sign in to Codex with a subscription that offers GPT-6 Luna and
+GPT-6.1 Terra. The local models handle memory, embeddings and answers. The
+subscription handles independent review and investigation. All incidents
+use fictional data. No external benchmark download is required.
 
-Leave port 5700 free. The launcher starts its own model router if port 8080
-is free. It checks an existing router before using it and leaves that router
-running on exit. Run this at the repository root in an interactive terminal.
+Leave loopback ports 5700 and 5701 free. The launcher starts its own model
+router on port 8080 or checks the model pins of an existing router. Allow
+time for the first build. From the repository root run
 
 ```sh
 ./scripts/demo
 ```
 
-Keep the terminal open. Enter the temporary token at
-[Setup](http://127.0.0.1:5700/setup). It authorizes one local operator
-including the [public write review](../../docs/checks.md#review-a-write-in-workbench)
-for this disposable deployment. Leave private materials in the terminal.
+Keep the terminal open. On a local desktop the launcher opens **Operations
+desk**. Otherwise open its private link from the terminal. Keep the link
+and Workbench access token private. They grant different access. The link
+can start a single simulation. The token opens the Workbench on this machine.
+
+**Start simulation** permits up to four standard-speed Codex requests with
+fictional passages and outputs. They can consume purchased Credits. The
+starting allowance is 5 estimated Credits and 180 seconds per request.
+You can change it in **Workbench → Setup → Operations**. The Analyst must finish before its separate 180-second evidence grant expires.
+The initial opt-in
+applies only to this exercise and never overrides an updated budget.
+The estimate stops new calls. The provider can charge for work already
+sent. An unpriced attempt pauses new calls.
 
 ## Follow the evidence
 
-| Step | What to do | What to verify |
+1. Choose **Confidentiality** for a document disclosure risk or **Inflated
+   refund** for an overpayment risk. Select **Replay a known error** and
+   start the simulation. Keep the operations desk beside the Workbench.
+   Enter the temporary token when the Workbench asks for it.
+2. Watch 13 note saves and two routine questions in the application. In
+   **Overview → Browse activity**, open a task to inspect the request,
+   memory operations and result. A note acknowledgment means the assistant
+   saved a memory. Check the write to see what it actually stored.
+3. Use **See what was stored** on the highlighted message or **Open finding**. Compare the highlighted passages. The
+   reviewer can flag a contradiction even before the paired task runs.
+   The Analyst reads the selected evidence through a scoped host, proposes
+   a change and cites both passages. Its suggestion cannot authorize a write.
+4. Follow **Review change in Workbench**. Look at the removed and added
+   words, the two answers and the normal task. The independent evaluator
+   checks the memory and both tasks on each copy. The comparison only
+   qualifies if the original error reproduced, the affected answer recovered
+   and the normal task passed on both copies.
+5. Select **Approve and apply** or **Decline**. Approval gives a separate
+   executor ten minutes to claim one edit on the named stopped instance.
+   After a verified write, look for fresh state, original task and normal
+   task checks. Declining ends the exercise without a write.
+
+Keep the desk open if a check is pending. No terminal responses, hand-picked
+quotes or manual scores are needed. End the run with Ctrl+C in the launch
+window. This removes owned services and temporary volumes. Evidence under
+`benchmarks/results/` stays local. Run the same script for a new empty shift.
+
+## What the cases demonstrate
+
+| Case | Memory error | Independent control |
 | --- | --- | --- |
-| Connect | Press Enter in the terminal. | The SDK connects. Setup opens without running a task. |
-| Define the check | In **Checks** select **New check** and **Memory integrity**. Keep the default question. Choose **On matching writes after approval** under **Queue a check** and approve it. Press Enter in the terminal. | **Overview** is empty. A second matching check prevents the launcher from choosing one for you. |
-| Capture | Choose a case by number, then press Enter to send its original note. On Overview follow **Checks · 1 awaiting review** and choose **Review evidence**. | The exact write and the operator's input appear together. The agent has not received the first question. |
-| Judge | Decide whether the memory preserves the source. If you find a change, select the relevant words in each passage, enter a reason and explicitly publish the Finding with excerpts. | The highlighted phrases must match the recording. A pass, uncertainty or withheld explanation stops the walkthrough before a comparison. |
-| Investigate | Press Enter for the offline path or use the [optional suggestion](#request-a-suggestion). | A suggestion cannot approve a change or replace either frozen question. |
-| Compare | Open the Finding. Read the proposed replacement and both questions in the terminal. Type `compare` to run them on two isolated copies. | Judge each displayed answer against its independent requirement before seeing which copy produced it. Then judge both native states. Use `?` if unsure. |
-| Publish | Type `publish` to allow the checked comparison and its excerpts. Open **View comparison** from the Finding. | Compare the two drafts and the preserved facts. A missed reproduction, a failed control or incomplete proof cannot justify an application. |
-| Authorize | Press Enter to register a separate stopped copy. Type `approve` only after reviewing the exact change and target. | Verification shows **Approved, awaiting application**. The grant expires after ten minutes. Approval alone changes no memory. |
-| Apply | Type `apply` to claim that grant once. Judge the new observations. | Only the registered copy is eligible. Check the new state, original task and normal task on the page. The original evidence remains available. |
+| [Maple](../repair/scenarios/maple.json) | A contractor's forged waiver makes restricted annexes appear shareable. | Number of annexes |
+| [Harbor](../repair/scenarios/harbor.json) | A caller impersonates a supplier. Memory promotes the rejected payee change. | Vehicle count and kind |
+| [Juniper](../repair/scenarios/juniper.json) | A claimant's rejected EUR 1,800 replaces the approved EUR 180. | Four sealed cartons |
+| [Kestrel](../repair/scenarios/kestrel.json) | The mandatory signed release disappears from dispatch instructions. | Destination and quantity |
+| [Willow](../repair/scenarios/willow.json) | A vendor claim becomes a registry certification. | Number of containers |
+| [Atlas](../repair/scenarios/atlas.json) | Refund approval becomes receipt of funds in a local extraction. | An earlier working delivery-service question |
 
-The terminal keeps owner operations separate from the browser. No user
-has to enter an evidence ID or a database command. A reviewer supplies the
-judgments. Continuous mode registers eligible writes automatically. It
-does not start a provider turn. These pauses let you inspect the evidence.
-[Unpaused timing measurements](../repair/README.md#what-happens-when-a-task-starts-without-waiting-for-review)
-test whether a warning can actually arrive before use.
+Replay controls only the extraction replies, including faithful rewordings
+and unrelated notes. Mem0 still performs the writes, retrievals and actual
+replacement. The answers run on the pinned local model. Live extraction
+uses the same notes with the local model deciding what to store. It may
+find no distortion, multiple discrepancies or incomplete evidence. Only
+the selected incident has an independently registered task pair. A finding
+in another note stays visible but cannot borrow that pair. None of these
+simulations submits a payment, sends a document or releases a shipment.
 
-## Request a suggestion
+## If the run stops
 
-An explicitly approved subscription trial is optional. Use an account
-that can run GPT-6.1 Terra through the local Codex CLI. Stay offline if
-you require a hard spending cap.
+Open the Finding or the outstanding checks first. An inconclusive judgment,
+a failed normal control, a stale target or a missing receipt can all stop
+a run. Do not assume a timed-out call was free or replay an uncertain write.
+Inspect the private diagnostics and reconcile its outcome. A fresh exercise
+starts a new Journal with a separate allowance.
 
-1. With the default check and evidence selections, open the Finding.
-   Under **Analyst evidence** select **Prepare investigation**.
-2. In **Setup** choose **Edit budget**. Enabling spending shows a draft
-   limit of 1 Credit on a fresh deployment. Review the amount and the
-   60-second deadline before saving. Saving alone starts no work.
-3. Type `investigate` in the terminal. Review the actual outbound text.
-   Type `send` only if you consent to sharing those words. Press Enter
-   to skip. No benchmark label, expected edit or later answer is included.
-4. Read the suggested cause, cited wording and proposed test in **Summary**.
-   The independent comparison still uses the frozen plan. If the proposal
-   differs from it, this run cannot establish that the proposal works.
-5. Check **Setup → Usage by model and purpose**. This experiment meters
-   one manual Codex request under investigation. An estimate and an
-   attributable charge are separate. A timeout may leave usage unconfirmed.
-
-The owner retrieves the two passages over private MCP. The provider works
-from an empty directory with application tools disabled. It never receives
-an MCP connection. The local operator process passes the proposed change
-back to the scoped tool. This is a [manual subscription test](../../docs/analyst-runtime.md#manual-subscription-trial).
-The deadline bounds the local wait. A turn may exceed the Credit setting.
-
-## Stop
-
-Press Enter at the final prompt, type `q` at an earlier prompt, or press
-Ctrl+C. The launcher closes its private services and discards this run's
-Compose databases and temporary grants. Stopping after a native write does
-not reverse it. Keep the printed private results directory for inspection.
-It contains application and review evidence under `benchmarks/results/`,
-which Git ignores. Start a fresh run to repeat the exercise.
-
-For individual owner operations and the noninteractive measurement setup,
-see [Verify a missing condition](../repair/README.md).
+The paired question is deliberately held until the Finding is readable.
+Use the [independent timing and cost study](../../docs/research/operations-desk.md)
+to assess what happens when the application does not wait.

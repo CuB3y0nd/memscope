@@ -9,7 +9,9 @@ mod sdk;
 pub(super) mod sources;
 mod updates;
 
-pub use capabilities::{BackendObservation, BackendProfile, RegisteredSources};
+pub use capabilities::{
+    BackendObservation, BackendProfile, RegisteredSources, WorkbenchCapabilities,
+};
 pub use coverage::{CaptureCompletion, CaptureReconciliation};
 pub(crate) use coverage::{decimal_count, reconcile_stream, valid_stream_id};
 pub use error::Error;
@@ -43,6 +45,8 @@ pub struct Journal {
     pub(super) cursor_key: [u8; 32],
     /// A launch-time grant for the Workbench operator. Never set by an API call.
     pub(super) allow_write_review: bool,
+    /// Owner-granted authority to decide on a registered, stopped repair target.
+    pub(super) allow_repair_decisions: bool,
 }
 
 impl Journal {
@@ -106,6 +110,7 @@ impl Journal {
             read_token,
             cursor_key: rand::random(),
             allow_write_review: false,
+            allow_repair_decisions: false,
         })
     }
 

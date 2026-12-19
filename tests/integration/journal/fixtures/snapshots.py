@@ -1,6 +1,5 @@
-"""Check exact failure responses from the real snapshot owner command."""
+"""Check exact failure responses from the real private snapshot worker."""
 
-import subprocess
 from pathlib import Path
 
 from transport.http import WireObject
@@ -16,9 +15,7 @@ def import_snapshot(
         return snapshot.import_snapshot(directory, manifest)
     try:
         snapshot.import_snapshot(directory, manifest)
-    except subprocess.CalledProcessError as failure:
-        assert failure.returncode == 1 and error in failure.stderr, (
-            failure.stderr
-        )
+    except ValueError as failure:
+        assert error in str(failure), failure
         return {}
     raise AssertionError("Unexpected snapshot admission")

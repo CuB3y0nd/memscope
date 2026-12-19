@@ -46,7 +46,7 @@ compose=(docker compose --env-file /dev/null --project-directory . --file deploy
 server_pid=
 first_restore_server_pid=
 comparison_servers=()
-cli_dir=
+bin_dir=
 
 stop_server() {
     if [[ -n "$server_pid" ]]; then
@@ -70,9 +70,9 @@ cleanup() {
         "$scratch/restored-capture.json" "$scratch/restored-server.log" "$scratch/snapshot-event"
     rm -rf -- "$scratch/comparison" "$scratch/check-mem0"
     rmdir -- "$scratch"
-    if [[ -n "$cli_dir" ]]; then
-        rm -f -- "$cli_dir/memscope"
-        rmdir -- "$cli_dir"
+    if [[ -n "$bin_dir" ]]; then
+        rm -f -- "$bin_dir"/memscope-{server,worker,investigation}
+        rmdir -- "$bin_dir"
     fi
 }
 
@@ -179,7 +179,7 @@ start_server() {
     local log=${server_log:-"$scratch/server.log"}
     : >"$log"
     DATABASE_URL="$database_base/$database" \
-        "$memscope_cli" serve --listen 127.0.0.1:0 --web-dir "$web_dir" --capture-config "$capture_file" \
+        "$bin_dir/memscope-server" --listen 127.0.0.1:0 --web-dir "$web_dir" --capture-config "$capture_file" \
         "$@" >"$log" 2>&1 &
     server_pid=$!
     for ((attempt = 0; attempt < 100; attempt++)); do
@@ -278,10 +278,22 @@ fi
 # Use the same workspace feature set for the server and the rebuild test.
 cargo build --locked --workspace
 # Keep the serving process and later owner commands on the same build.
-cli_dir=$(mktemp -d "$cargo_target/journal-cli.XXXXXX")
-memscope_cli="$cli_dir/memscope"
-export MEMSCOPE_CLI="$memscope_cli"
-cp --reflink=auto -- "$cargo_target/debug/memscope" "$memscope_cli"
+bin_dir=$(mktemp -d "$cargo_target/journal-bin.XXXXXX")
+export MEMSCOPE_WORKER="$bin_dir/memscope-worker"
+cp --reflink=auto -- "$cargo_target"/debug/memscope-{server,worker,investigation} "$bin_dir/"
+
+# Only disposable stores under this test's exclusive control get a lifecycle.
+register_store() {
+    uv run --no-project --no-env-file python - "$1" "$2" <<'PY'
+import json
+import sys
+import uuid
+
+with open(sys.argv[2], "x", encoding="utf-8") as registration:
+    json.dump({"native_scope": sys.argv[1], "scope_lifecycle": str(uuid.uuid4())}, registration)
+PY
+}
+
 start_postgres
 database_address=$("${compose[@]}" port postgres 5432)
 database_base="postgresql://memscope:$password@$database_address"
@@ -293,7 +305,7 @@ if [[ "${1:-}" == --protected-recall ]]; then
     # One fresh lifetime per isolated restore. Only the guest writes to this
     # collection, and its scoped native credential cannot recreate it.
     revision_scope="$scratch/memscope-native-write.json"
-    "$memscope_cli" native-write-scope prepare cold_copy_control --output "$revision_scope"
+    register_store cold_copy_control "$revision_scope"
     set_revision_profile qualified
     start_server memscope --native-write-registration "$revision_scope"
     (
@@ -487,8 +499,8 @@ stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope transitions
 registration="$scratch/memscope-native-write.json"
-"$memscope_cli" native-write-scope prepare version-collection --output "$registration"
-if "$memscope_cli" native-write-scope prepare version-collection --output "$registration" 2>/dev/null; then
+register_store version-collection "$registration"
+if register_store version-collection "$registration" 2>/dev/null; then
     printf '%s\n' 'An existing native write registration was overwritten.' >&2
     exit 1
 fi
@@ -503,7 +515,7 @@ start_server transitions --native-write-registration "$registration"
 stop_server
 
 recreated="$scratch/recreated-registration.json"
-"$memscope_cli" native-write-scope prepare version-collection --output "$recreated"
+register_store version-collection "$recreated"
 if start_server transitions --native-write-registration "$recreated" >/dev/null; then
     printf '%s\n' 'The Journal unexpectedly accepted a recreated native scope.' >&2
     exit 1

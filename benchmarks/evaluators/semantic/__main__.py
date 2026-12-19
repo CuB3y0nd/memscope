@@ -15,7 +15,7 @@ from benchmarks.inputs.json_fields import items, text
 
 def prepare(binary: Path, job: str) -> dict[str, object]:
     """Resolve the exact pending work from the owner Journal before dispatch."""
-    selected = check(binary, "pending", "--job-id", job)
+    selected = check(binary, "pending", job)
     if selected["job_id"] != job:
         raise ValueError("The response refers to a different job")
     return selected
@@ -26,7 +26,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--job-id", required=True)
     parser.add_argument(
-        "--memscope", type=Path, default=Path("target/debug/memscope")
+        "--worker", type=Path, default=Path("target/debug/memscope-worker")
     )
     parser.add_argument("--max-requests", type=int, default=4)
     provider = parser.add_mutually_exclusive_group()
@@ -39,7 +39,7 @@ def main() -> None:
     if (args.local_model is None) != (args.local_digest is None):
         parser.error("A local model requires both its alias and digest")
     try:
-        pending = prepare(args.memscope, args.job_id)
+        pending = prepare(args.worker, args.job_id)
         predicates = items(pending["requests"])
         if not 1 <= len(predicates) <= args.max_requests:
             raise ValueError(

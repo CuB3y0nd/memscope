@@ -74,11 +74,9 @@ def test_publish_model_headline_from_public_reason_only(
         sent.append(prompt)
         return {"headline": expected_headline}, usage
 
-    def journal(
-        _binary: Path, command: str, *_arguments: str, data: object = None
-    ) -> dict[str, str]:
+    def journal(_binary: Path, command: str, data: object) -> dict[str, str]:
         if command == "verify":
-            verification = record(data)
+            verification = record(record(data)["decision"])
             publication = record(verification["publication"])
             assert publication["reason"] == f"{expected_headline}\n{reason}"
             assert publication["write_excerpt"] == "private write excerpt"

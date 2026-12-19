@@ -18,7 +18,7 @@ from transport.http import (
 )
 
 from benchmarks.evaluators.review import persist_review
-from fixtures.selected_checks import approval_settings, check, check_json
+from fixtures.selected_checks import approval_settings, check
 from fixtures.snapshots import import_snapshot
 from fixtures.subjects import identity, run_body
 
@@ -27,7 +27,7 @@ REFERENCE = ["The current office is North. The former office was South."]
 
 def approve(*, private: bool = False) -> WireObject:
     """Approve the fixed approval independently of the observed native records."""
-    return check_json(
+    return check(
         "approve",
         approval_settings(
             "effective_state",
@@ -128,7 +128,7 @@ def verify_check(
     holds: bool,
 ) -> WireObject:
     """Check the exact collected texts and persist an independent test decision."""
-    pending = check("pending", "--job-id", receipt["job_id"])
+    pending = check("pending", receipt["job_id"])
     (predicate,) = pending["requests"]
     assert predicate["kind"] == "satisfies"
     assert (
@@ -147,7 +147,7 @@ def verify_check(
     with TemporaryDirectory() as directory:
         path = Path(directory, "review.json")
         persist_review(
-            Path(os.environ["MEMSCOPE_CLI"]),
+            Path(os.environ["MEMSCOPE_WORKER"]),
             receipt,
             pending,
             path,

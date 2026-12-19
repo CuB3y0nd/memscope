@@ -1,8 +1,6 @@
 """Seal a real ingestion-only checkpoint, or prepare its one-edit treatment."""
 
-import argparse
 import json
-import subprocess
 import sys
 from contextlib import closing, nullcontext, suppress
 from datetime import UTC, datetime
@@ -27,7 +25,8 @@ from benchmarks.repair.comparison.evidence import (
     retain_native_journal,
 )
 from benchmarks.repair.comparison.plan import frozen_comparison
-from benchmarks.repair.seed import seeded_extraction
+from benchmarks.repair.seed import controlled_extractions
+from benchmarks.repair.traffic import Traffic, send_frames
 from benchmarks.runner.image import ROOT
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.paired import (
@@ -55,7 +54,7 @@ def _ingest(
     scratch: Path,
     base_url: str,
     port: int,
-    seed: str | None,
+    traffic: Traffic | None,
     calls: list[dict[str, object]],
 ) -> None:
     """Keep the native task process separate from the owner and its approvals."""
@@ -67,28 +66,26 @@ def _ingest(
     binding = WorkloadBinding(
         sha256(source.read_bytes()).hexdigest(),
         "original_history_prefix"
-        if seed is None
+        if traffic is None or not traffic.controlled
         else "seeded_extraction_control",
         history.history_id,
         tuple(session.session_id for session in history.sessions),
         "llama.cpp",
     )
     models = verify_models(base_url)
-    frames = list(ingestion_requests(history))
+    frames = (
+        list(ingestion_requests(history))
+        if traffic is None
+        else traffic.frames(history)
+    )
     history_db = scratch / "history.sqlite"
-    if seed is not None and (
-        len(frames) != 1 or len(history.sessions[0].messages) != 1
-    ):
-        raise ValueError("Seed one synthetic operator note only")
     endpoint = (
-        seeded_extraction(
-            base_url, history.sessions[0].messages[0].content, seed, calls
-        )
-        if seed is not None
+        controlled_extractions(base_url, traffic.turns, calls)
+        if traffic and traffic.controlled
         else nullcontext(base_url)
     )
     with endpoint as provider:
-        result = subprocess.run(
+        responses = send_frames(
             [
                 sys.executable,
                 str(ROOT / "examples/benchmark-agent/run.py"),
@@ -99,22 +96,18 @@ def _ingest(
                 "--capture-completion-output",
                 str(scratch / "capture-completion.json"),
             ],
-            cwd=scratch,
-            env={
+            environment={
                 "MEM0_DIR": str(scratch),
                 "MEM0_TELEMETRY": "false",
+                "OPENAI_AGENTS_DISABLE_TRACING": "1",
                 "MEMSCOPE_URL": journal.origin,
                 "MEMSCOPE_SDK_TOKEN": journal.capture["sdk"]["token"],
                 "MEMSCOPE_MODEL_URL": provider,
                 "QDRANT_PORT": str(port),
             },
-            input=b"".join(
-                (json.dumps(frame, ensure_ascii=False) + "\n").encode()
-                for frame in frames
-            ),
-            stdout=subprocess.PIPE,
-            check=False,
-            timeout=480,
+            directory=scratch,
+            frames=frames,
+            transcript=traffic.transcript if traffic else None,
         )
     completion = scratch / "capture-completion.json"
     reports = (
@@ -124,10 +117,7 @@ def _ingest(
     )
     if reports:
         save_private(output / completion.name, reports)
-    result.check_returncode()
-    correlate(
-        result.stdout, tuple(text(frame["request_id"]) for frame in frames)
-    )
+    correlate(responses, tuple(text(frame["request_id"]) for frame in frames))
     rows = retain_native_journal(journal, output / "journal.json")
     if set(reports) != {
         journal.capture[role]["id"] for role in ("backend", "execution")
@@ -152,7 +142,12 @@ def _ingest(
             store, output / "native", binding, port, base_url=base_url
         )
     values = bodies(points)
-    if not values or (seed is not None and list(values.values()) != [seed]):
+    if not values or (
+        traffic is not None
+        and traffic.controlled
+        and sorted(values.values())
+        != sorted(m for _, m in traffic.turns if m is not None)
+    ):
         raise ValueError(
             "The native inventory does not contain the expected write"
         )
@@ -241,7 +236,7 @@ def prepare(
     journal: AttemptJournal,
     model_port: int,
     *,
-    seed: str | None = None,
+    traffic: Traffic | None = None,
 ) -> None:
     """Seal one independent native checkpoint and retain any failures."""
     if not output.is_absolute() or not 0 < model_port <= 65535:
@@ -261,7 +256,14 @@ def prepare(
                 port = require_port(exposed)
                 if action == "capture":
                     _ingest(
-                        source, output, journal, scratch, url, port, seed, calls
+                        source,
+                        output,
+                        journal,
+                        scratch,
+                        url,
+                        port,
+                        traffic,
+                        calls,
                     )
                 else:
                     _treatment(source, output, journal, scratch, url, port)
@@ -279,24 +281,10 @@ def prepare(
             output / "execution.json",
             {
                 "action": action,
-                "seeded": seed is not None,
+                "seeded": traffic is not None and traffic.controlled,
                 "elapsed_ns": monotonic_ns() - started,
-                "model_calls": calls if seed is not None else None,
+                "model_calls": calls
+                if traffic is not None and traffic.controlled
+                else None,
             },
         )
-
-
-def main() -> None:
-    """Use a fresh Journal and native environment for each owner-authorized step."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("capture", "treatment"))
-    parser.add_argument("source", type=Path)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--port", type=int, default=8080)
-    args = parser.parse_args()
-    journal = AttemptJournal.from_environment()
-    prepare(args.action, args.source, args.output, journal, args.port)
-
-
-if __name__ == "__main__":
-    main()

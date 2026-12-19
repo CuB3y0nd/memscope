@@ -17,9 +17,9 @@ ROOT = Path(__file__).resolve().parents[4]
 
 
 @pytest.fixture
-def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+def launcher(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """Run the repository launcher with disposable stand-ins for its services."""
-    launcher = tmp_path / "examples/benchmark-agent/demo.sh"
+    launcher = tmp_path / "examples/benchmark-agent/replay.sh"
     launcher.parent.mkdir(parents=True)
     shutil.copy2(ROOT / launcher.relative_to(tmp_path), launcher)
     for relative in (
@@ -129,7 +129,7 @@ with output.open('x') as evidence:
 
     executable(
         commands / "cargo",
-        '[[ "$*" == "build --locked -p memscope-cli --bin memscope" ]]\n',
+        '[[ "$*" == "build --locked -p memscope-server --bins" ]]\n',
     )
     executable(commands / "pnpm", "exit 0\n")
     executable(
@@ -158,7 +158,7 @@ esac
     executable(
         commands / "docker",
         """case " $* " in
-    *" config "*) printf '{"x-demo":{"port":%s,"model_url":"http://127.0.0.1:%s/v1"}}\n' "$TEST_JOURNAL_PORT" "$TEST_MODEL_PORT" ;;
+    *" config "*) printf '{"x-replay":{"port":%s,"model_url":"http://127.0.0.1:%s/v1"}}\n' "$TEST_JOURNAL_PORT" "$TEST_MODEL_PORT" ;;
     *" port postgres "*) printf '%s\n' '127.0.0.1:55432' ;;
     *" port qdrant "*) printf '%s\n' '127.0.0.1:56333' ;;
     *" build --iidfile "*)
@@ -260,11 +260,12 @@ fi
 exec "${@:4}"
 """,
     )
-    server = tmp_path / "target/debug/memscope"
+    server = tmp_path / "target/debug/memscope-server"
     server.parent.mkdir(parents=True)
+    server.with_name("memscope-worker").touch()
     executable(
         server,
-        '[[ -r memscope-capture.json && "$*" == "serve --listen 127.0.0.1:$TEST_JOURNAL_PORT --web-dir "* ]]\n'
+        '[[ -r memscope-capture.json && "$*" == "--listen 127.0.0.1:$TEST_JOURNAL_PORT --web-dir "* ]]\n'
         'exec "$TEST_PYTHON" "$TEST_DIRECTORY/journal.py"\n',
     )
     (tmp_path / "journal.py").write_text(

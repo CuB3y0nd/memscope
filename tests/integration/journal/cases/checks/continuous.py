@@ -6,7 +6,6 @@ from fixtures.selected_checks import (
     approval_settings,
     check,
     check_command,
-    check_json,
 )
 from fixtures.subjects import identity, run_body
 from transport.http import (
@@ -31,10 +30,10 @@ def main() -> None:
     """Observe a committed violation and prove it was admitted only once."""
     historical = outcome("failed")
     submit([historical], EXECUTION_TOKEN)
-    selected = check_json(
+    selected = check(
         "approve", approval_settings("task_completion", EXECUTION_SOURCE)
     )
-    automatic = check_json(
+    automatic = check(
         "approve",
         approval_settings(
             "task_completion", EXECUTION_SOURCE, mode="continuous"
@@ -42,7 +41,6 @@ def main() -> None:
     )
     denied = check_command(
         "approve",
-        "-",
         data=approval_settings(
             "task_behavior", EXECUTION_SOURCE, mode="continuous"
         ),
@@ -58,12 +56,10 @@ def main() -> None:
         "source_id": EXECUTION_SOURCE,
         "event_id": historical["event_id"],
     }
-    selected_before_activation = check_json(
-        "run", run_body(selected, old_subject)
-    )
+    selected_before_activation = check("run", run_body(selected, old_subject))
     assert selected_before_activation["check_id"]
     historical_denial = check(
-        "run", "-", success=False, data=run_body(automatic, old_subject)
+        "run", success=False, data=run_body(automatic, old_subject)
     )
     assert "unavailable" in historical_denial["error"]
 
@@ -86,7 +82,7 @@ def main() -> None:
         failed["event_id"]
     ]
     assert findings[0]["check"] == automatic
-    current = check_json(
+    current = check(
         "run",
         run_body(automatic, findings[0]["subject"]),
     )
@@ -94,10 +90,7 @@ def main() -> None:
     assert (
         check_command(
             "revoke",
-            "--approval-id",
-            automatic["id"],
-            "--revision",
-            automatic["revision"],
+            automatic,
         ).returncode
         == 0
     )
@@ -112,10 +105,7 @@ def main() -> None:
     assert (
         check_command(
             "revoke",
-            "--approval-id",
-            selected["id"],
-            "--revision",
-            selected["revision"],
+            selected,
         ).returncode
         == 0
     )
