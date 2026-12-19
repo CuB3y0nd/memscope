@@ -247,7 +247,7 @@ and dedicated Worker.
 
 ## Read a retained development experiment
 
-The paired verification command admits the plan in Core before dispatch. It
+The paired verification worker admits the plan in Core before dispatch. It
 reserves the two exact task frames and records the admitted check and
 independent input revisions, native artifacts, two Journal identities, and their
 before-dispatch positions. It binds each arm only after verifying both stored
@@ -269,23 +269,15 @@ leaves verification inconclusive. The original check decisions remain
 visible for investigation. Formal Worker authorization and broader
 observation coverage still have separate qualification.
 
-Use the control Journal's owner connection to read the retained plan and
-outcomes in another process while that Journal exists.
-
-```sh
-memscope experiment read EXPERIMENT_ID
-```
-
-The Runner supplies the control Journal DSN as `DATABASE_URL` and the
-treatment Journal owner DSN as `MEMSCOPE_TREATMENT_DATABASE_URL` for admission
-and binding. They stay outside the plan and Target. The local owner prepares
-each private check's input with `memscope check freeze-reference` before admission.
+Only the trusted Runner supervisor receives the control and treatment
+Journal connections. Its private worker admits the checked plan and
+independent references. Guest workloads receive only their own capture grants.
 The retained aggregate evaluates every required slot, including the normal task when planned. The development
 Runner verifies the sealed baseline and the actual native readback.
 
 For a disposable qualification, read the exported `verification.json` and
 the per-arm review files in the private output directory after teardown.
-The CLI reads the database record when the owner keeps the control Journal.
+The local supervisor can read the retained plan in the control Journal.
 The original arm Journals hold the full check bodies. Formal experiment
 admission and authorization to apply a patch remain separate steps.
 
@@ -293,26 +285,19 @@ admission and authorization to apply a patch remain separate steps.
 
 An administrator can admit a new comparison for an exact applicable public
 Finding. Use distinct Journals for the original Finding, control and treatment.
-Each arm uses public checks and independently approved external excerpts. Use
-`memscope check freeze-comparison-reference FILE` in each arm to approve its
-ordered reference before execution. The Finding's check and independent facts
+Each arm uses public checks and independently approved external excerpts. The independent owner
+freezes the ordered reference in each arm before execution. The Finding's check and independent facts
 must match the comparison slot for its subject type. The origin also needs a
 qualified snapshot in the same native scope and its actual task entry. Core
 checks that entry at the Finding's immutable evidence cut against the full
 approved task, apart from the attempt's newly reserved request ID.
 
-Use the local owner connections in `DATABASE_URL` for control,
-`MEMSCOPE_TREATMENT_DATABASE_URL` for treatment, and
-`MEMSCOPE_FINDING_DATABASE_URL` for the origin.
+The supervisor admits the comparison against an exact Finding, binds
+each arm and publishes only the approved fields through the
+[private experiment interface](../crates/memscope-server/src/bin/memscope-worker/comparisons.rs).
+The browser and Analyst have no channel to supply commands or connections.
 
-```sh
-memscope experiment admit-for-finding FINDING_ID FINDING_REVISION PLAN
-memscope experiment bind EXPERIMENT_ID CONTROL_CHECKS
-memscope experiment bind EXPERIMENT_ID TREATMENT_CHECKS
-memscope experiment publish EXPERIMENT_ID
-```
-
-Publish reads each retained arm from its original Journal, verifies its
+Publication readsPublish reads each retained arm from its original Journal, verifies its
 approved checks and scopes, and seals the result under the original Finding
 revision. An exact retry returns the same publication. A partial comparison
 retains its missing arm and inconclusive decision. Publish after both arms
@@ -323,8 +308,7 @@ Open the Finding and choose **Verification** to inspect the required and
 independent outcomes, fixed check positions, and capture gaps. Check
 identifiers belong to their arm Journals. The Workbench displays the approved
 summary through the origin session. Read access to an origin Finding carries
-no access to the arm Journals. Use
-`memscope experiment withdraw EXPERIMENT_ID EXPERIMENT_REVISION` to remove
+no access to the arm Journals. The owner can withdraw a revision to remove
 the published summary from the Workbench while retaining its stored result.
 Comparison publication conveys no approval for native application.
 
@@ -364,11 +348,7 @@ full point readback and its single write receipt. Unsuccessful or
 unresolved runs retain their local evidence for diagnosis.
 
 To publish the exact memory diff and actual task answers, review those texts
-and explicitly select the public task field on the owner command.
-
-```sh
-memscope experiment publish EXPERIMENT_ID --recovery-task-text /question
-```
+and explicitly select the public task field in the frozen owner plan.
 
 The JSON pointer selects one string from each captured task input. The local
 verification plan accepts the same explicit pointer as
@@ -388,54 +368,31 @@ semantic dispatch and applying a repair each require separate evidence.
 
 ### Approve a verified change for a stopped demo
 
-Review the exact memory diff, the two actual answers and the normal-task
-checks in Verification. Use the original owner Journal as `DATABASE_URL`.
-`RepairTarget` identifies the instance. `RepairState` reports approval,
-application and recheck status. The MVP limits eligibility to an isolated,
-stopped demonstration instance. The owner and native executor enforce that
-restriction independently of the example workload. A display label never
-confers permission to write.
+In **Verification**, inspect both answers, the normal task and the exact
+edit. Only a verified, disclosed recovery with a current Finding can receive
+an offer. A trusted owner registers one stopped, isolated deployment against
+that comparison, native scope and baseline. Registration carries an identity
+and a display label. It conveys no authority to write.
 
-Register an independently prepared, stopped demo restored from the verified
-control baseline. The registration JSON takes `target_id` for the dedicated
-deployment, its display `label`, and the admitted `baseline_sha256` and
-`native_scope`. The registration contains no credentials or endpoint.
-
-```sh
-memscope repair register-target TARGET_REGISTRATION.json
-memscope repair approve COMPARISON_ID COMPARISON_REVISION TARGET_ID --expires-at UNIX_SECONDS
-```
-
-Core requires the exact published verified change and a current Finding.
-The demo must match the candidate's baseline and native scope. An exact
-retry returns the retained approval. A different demo or expiry requires a
-fresh comparison. Verification displays the approved demo and expiry through
-the existing read permission. The approval records intent. Native execution
-must separately prove current authorization, quiescence, and the exact
-live preconditions, then retain the application and fresh recheck.
+On an explicitly enabled Workbench, **Approve and apply** grants one
+ten-minute opportunity to claim that replacement. **Decline** closes the
+offer without granting a write. The first decision is final. A repeated click
+cannot renew an approval. The general HTTP bearer and both MCP transports
+have no decision authority. [Decision contract](journal-contract.md)
 
 ### Verify application and fresh behavior
 
-The [owner runbook](../benchmarks/repair/README.md) walks through the
-one-record control. Keep the application Journal separate from the origin,
-control and treatment. Set its owner connection in
-`MEMSCOPE_RECHECK_DATABASE_URL`. The Workbench session does not grant
-native write access.
-
-1. The stopped demo executor calls `memscope repair claim` for the comparison,
-   revision and target. The owner records a single-use claim. A lost receipt
-   requires reconciliation. Repeated calls cannot mint a new permit.
-2. Check the quiescent instance, scope, native precondition and expiry
-   before writing. Stop on drift. Record the observed outcome with
-   `memscope repair record`. A native write alone leaves verification open.
-3. Run the affected and normal tasks with fresh identifiers. Use
-   `memscope repair prepare-recheck` and `memscope repair recheck` to bind
-   the new inventory, actual tasks, independent inputs, judgments and
-   capture completion to that application. A different plan, incomplete
-   evidence, stale task or failed normal control cannot verify the repair.
-4. In Overview open the Finding, then **View comparison**. Check the native
-   diff and the two pairs of answers. The demo panel reports approval,
-   execution and the fresh checks separately.
+1. A separate executor claims the exact approved edit once, binding a fresh
+   Journal, and checks quiescence and the full native precondition.
+2. The executor writes only to the stopped target and records its actual
+   result. A partial or unknown result requires reconciliation. Never retry
+   based solely on a lost acknowledgment.
+3. Replay both tasks on the resulting state and check the fresh inventory
+   against the same independent requirements. Incorrect scope, capture
+   gaps or failures keep the repair unverified.
+4. Read the fresh outcomes in **Verification**. The [operations
+   desk](../benchmarks/walkthrough/README.md) retains the public comparison
+   and the approved excerpts independently of the temporary arm credentials.
 
 A source check keeps its own historical cutoff. The owner may seal the
 cold baseline afterward. Admission pins an exact later owner readback of

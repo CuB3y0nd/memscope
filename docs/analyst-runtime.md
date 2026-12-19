@@ -18,7 +18,7 @@ Run the preflight from a Linux host with a local Docker Engine, the Compose plug
 
 The command starts a disposable Journal on a temporary loopback port. For each App Server operation, the host-side `AnalystRuntime` creates a fresh container through the local Docker Engine. Before starting it, the runtime inspects the daemon-applied configuration. The driver receives an immutable local image ID from the pinned build. Runtime creation disables image pulls and Docker log storage. The container has no network interface beyond loopback, a read-only root, a dedicated non-root identity, dropped capabilities, no-new-privileges, CPU and memory limits, disabled swap, a PID limit, and bounded temporary filesystems. Its only host mount is a read-only private Unix socket. An in-container entrypoint checks the effective policy before launching App Server.
 
-The Rust preflight opens an ephemeral Thread and verifies that MCP lists only `get_finding` and `inspect_evidence`. A host fixture uses the ordinary Journal CLI to approve a public rule and check two recorded task results at one historical position. The private relay authorizes one exact Finding revision, its supporting Check, and the associated Run at that position. The App Server receives the same Finding and check result as HTTP, along with the admitted task's entry, outcome, and coverage. A later report stays outside the task's approved view. The relay rejects the sibling Finding, Check, and Run, a substituted revision, and an unpinned task read. Reading the Check's event or expanding its content requires its own grant. The socket mount carries neither the Journal read token nor the database owner credential. The container also cannot see the host canary file or Docker socket. [Runtime](../crates/memscope-core/src/analyst/runtime/mod.rs) · [Preflight](../tests/integration/journal/cases/analyst/probe.py)
+The Rust preflight opens an ephemeral Thread and verifies that MCP lists only `get_finding` and `inspect_evidence`. A host fixture uses the private local worker to approve a public check and check two recorded task results at one historical position. The private relay authorizes one exact Finding revision, its supporting Check, and the associated Run at that position. The App Server receives the same Finding and check result as HTTP, along with the admitted task's entry, outcome, and coverage. A later report stays outside the task's approved view. The relay rejects the sibling Finding, Check, and Run, a substituted revision, and an unpinned task read. Reading the Check's event or expanding its content requires its own grant. The socket mount carries neither the Journal read token nor the database owner credential. The container also cannot see the host canary file or Docker socket. [Runtime](../crates/memscope-core/src/analyst/runtime/mod.rs) · [Preflight](../tests/integration/journal/cases/analyst/probe.py)
 
 Each App Server request has a 20-second deadline and a 16 KiB frame limit. App Server work and stdio shutdown share a 180-second deadline. Docker create and inspect each have a 30-second deadline. Container exit and verified removal each have a 15-second deadline. The preflight launcher allows up to 285 seconds for the driver. Caller cancellation leaves the cleanup supervisor active while the Rust process is running. If the driver exits with a leftover container, the launcher removes that attempt by its exact name and fails the preflight. This disposable check assumes a running local Docker daemon and supervisor. Product recovery after host or daemon failure requires durable attempt tracking.
 
@@ -70,10 +70,10 @@ Open a current **Finding**, expand **Analyst evidence** and choose
 each selected field. An unresolved relationship is a gap. Preparation
 records the request in the Journal and costs no model tokens.
 
-A trusted host can then run `memscope analyst evidence --finding ID
---revision REVISION` using the deployment environment and capture file.
-Pass the server's `--native-write-registration` when it enrolled an isolated
-writer. This launcher only attaches to an already initialized Journal.
+The trusted host starts `memscope-investigation` with a fixed
+`MEMSCOPE_INVESTIGATION` reference in the already initialized Journal's
+private directory. Supply the same native registration when qualified.
+The peer receives a scoped MCP stream. It cannot switch Findings.
 The operator keeps the capture grants, Workbench credential and database
 connection on the host. Only the MCP streams enter the restricted process.
 
@@ -146,40 +146,36 @@ Core tracks changes continuously when automatic investigation is enabled.
 An operator can request a specific investigation using the same authorized
 evidence path.
 
-### Manual subscription trial
+### Subscription exercise
 
-The [optional walkthrough step](../benchmarks/walkthrough/README.md#request-a-suggestion)
-uses the logged-in Codex CLI for one explicitly requested suggestion.
-The operator process reads a prepared Finding over private MCP. It checks
-that the two complete passages match the fictional input and observed
-write. Text is read from those passages. The operator can decline after
-seeing the exact question, requirement and passages. No other recorded
-content, internal addresses, benchmark outcomes or proposed edit enters
-the prompt. Missing, repeated, extra or partial fields stop this trial.
+In the [operations desk](../benchmarks/walkthrough/README.md) starting
+one fictional shift permits a bounded subscription exercise. The host
+reserves each stage against an exact public enrollment and the current
+budget in Core. It uses the locally signed-in Codex client in a fresh
+directory, at standard speed, with a structured response, no application
+tools, no project extensions and no Journal credential.
 
-After the operator approves sharing, the launcher asks the same MCP
-session for each passage again. Only the original handles are accepted.
-An expired permission, an erased passage or a changed budget blocks the
-turn. This check adds no passage text to the provider input.
+1. A separate reviewer sees the changed pairs of admitted source and
+   memory, with any recorded date needed to interpret them. Core checks
+   identity, exact quotations and the pending requirement.
+2. Only a prepared public violation with a frozen task plan can proceed.
+   The host opens one MCP scope, verifies the source and stored memory,
+   sends the question, requirement and two cited passages, then returns the
+   structured hypothesis through the same session. Core verifies the citations.
+3. An independent fresh conversation evaluates shuffled state and answer
+   checks. The proposer cannot see the expectations or choose the verdict.
+4. Only a browser-approved committed change qualifies for fresh evaluation.
 
-The CLI runs from an empty directory with a restricted environment,
-a structured reply and no application tools. It has no Journal credential.
-The operator passes the reply to `submit_hypothesis` on the original MCP
-session. The server checks the citations and continuing authorization.
-The proposal has no control over the comparison and no authority to act.
+The private grant expires after 180 seconds. The local provider deadline
+also respects the remaining grant, leaving time to submit the proposal.
+Check **Setup → Operations** for usage. An unmatched attempt holds further
+dispatch. A timeout cannot certify remote cancellation or zero spend.
 
-A fresh Journal starts with Credits disabled. **Setup** can allow manual
-use within an operator limit. The walkthrough records a pending attempt,
-checks the same budget revision again, waits up to the shorter of the
-operator deadline and 60 seconds, then reconciles the same attempt.
-An interrupted turn can have unknown usage. Further spending requires
-metering and a new decision. The provider offers no enforceable per-turn
-Credit ceiling on this path. Keep automatic dispatch disabled.
-
-[Two controlled trials](research/investigation-cost.md#manual-subscription-cost)
-tested the display, usage and submission paths. The CLI exercise does
-not qualify an online App Server sandbox, automatic routing, cancellation
-of remote work, or a shared spending ceiling across concurrent callers.
+The [profile comparison](research/operations-desk.md) selected Luna Medium
+for this exercise's proposal and kept Terra Low for independent review.
+This host-mediated trial does not qualify a general automatic App Server
+deployment. That requires isolated account access, restricted egress,
+provider-enforceable bounds and independent cleanup qualification.
 
 ### Qualify a known memory use
 

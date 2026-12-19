@@ -8,6 +8,16 @@ deployment and approved evidence.
 
 ## Verified local development
 
+The [operations desk study](research/operations-desk.md) uses 13 note saves
+and two routine questions. An independent review checks changed wording.
+The Analyst suggests a single replacement. The worker runs a frozen
+paired experiment and obtains an independent evaluation in a separate session. The only human
+repair action is **Approve and apply** or **Decline** on the comparison.
+This is an enrolled local exercise with an estimated stop threshold.
+General production dispatch remains unqualified.
+
+### Earlier controlled repairs
+
 Four development cases reached a fresh recheck after one native edit.
 One used a naturally observed HaluMem error. The three fictional controls
 began with an empty Workbench, an SDK connection and the same approved
@@ -88,7 +98,7 @@ The ordinary Python application, unified SDK attachment, tool-free default, and 
 | Checks | Use [registered profiles](checks.md). Approved write and completion profiles support continuous admission. Evidence and trigger settings do not grant inference. Independent judgments about meaning still need attributable review. |
 | Workbench | Inspect one finding, the supplied evidence and any approved comparison or recheck. A qualified use indicates that a version reached a request. It cannot establish downstream impact alone. [Investigation](architecture.md#workbench) |
 | Experiments | One affected task and one independent regression can be checked on independent native copies. A failed control prevents a recovery claim. A [retirement example](runner-isolation.md#compare-the-original-task) changed stored state while the submitted fragment remained unrelated. |
-| Repair | Only the independent owner can authorize one specific native replacement on the registered quiescent demo. Workbench reads recorded results. Ambiguous execution blocks automatic retry. [Application and fresh checks](runner-isolation.md#verify-application-and-fresh-behavior) |
+| Repair | Only an enabled Workbench session can decide one specific verified replacement on a registered stopped instance. The independent executor consumes the grant once. Ambiguous execution blocks automatic retry. [Application and fresh checks](runner-isolation.md#verify-application-and-fresh-behavior) |
 | Sandbox | Earlier local controls verified optional Bash isolation, large outputs and the next actual model input. Admitting that runtime with the restored Benchmark Agent requires separate qualification. [Sandbox](runner-isolation.md#qualify-the-sandbox) |
 | Time | Verify the exact input value supplied as the business reference. Preserve date-only precision and missing time zones. The clock at the Journal cannot determine when a remembered statement was valid. |
 | Evaluation | Previously observed cases support development and diagnosis. Reserve untouched histories and their independent references for formal claims. [Evidence policy](benchmark-evaluation.md) |

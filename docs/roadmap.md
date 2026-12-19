@@ -23,9 +23,12 @@ its own evidence. A completed demonstration does not certify a release.
 | Automated work is safe to run | Prove scope, isolation, authorized egress, metering, enforceable limits and cleanup for the actual runtime. Keep manual investigation available when a gate fails. |
 | The product is releasable | Reproduce the documented slice from a clean host. Qualify revocation, retention, recovery, non-interference, resource bounds, browser access and workload-specific performance. |
 
-Run the [interactive controls](../benchmarks/walkthrough/README.md) to review
-an inflated refund, a missing dispatch condition or a false certification.
-Each uses the same integrity check and independent repair path. The
+Run the [operations desk](../benchmarks/walkthrough/README.md) for six
+fictional incidents, including a fraudulent payee change, a forged waiver
+and a claim that an approved refund was paid. The desk checks an entire
+shift, proposes one edit, compares actual answers and waits for one browser
+decision. Only this enrolled local exercise can opt into estimated subscription
+spending. Production scheduling still needs enforceable limits. The
 [other native contrasts](../benchmarks/controls/README.md) demonstrate why
 a proposed change must preserve useful behavior. Only the confirmed
 source-integrity examples have the full demo recheck here. The evolution,
@@ -48,7 +51,7 @@ context-use and feedback trials have separate evidence limits.
    Analyst to a remaining question and specifically authorized evidence.
    Verify its proposed explanation separately. Keep approved repair,
    independent review and provider dispatch under their own grants.
-   [Investigation](analyst-runtime.md) · [Manual subscription limits](analyst-runtime.md#manual-subscription-trial)
+   [Investigation](analyst-runtime.md) · [Subscription exercise](analyst-runtime.md#subscription-exercise)
 4. **Test before changing a demo.** Freeze the behavior and regression
    plan. Inspect the native diff and actual answers, then require the
    independent application and fresh recheck above.
@@ -62,6 +65,7 @@ context-use and feedback trials have separate evidence limits.
    cost at matched quality and effective diagnoses at matched cost.
    Include the cost of failures, human review and non-interference controls.
    [Comparison design](benchmark-evaluation.md#verify-source-fidelity-on-the-mainline)
+   · [Matched investigations and timing](research/operations-desk.md)
    · [Measured limits of shorter requests](research/investigation-cost.md)
 
 ## Four-family evaluation

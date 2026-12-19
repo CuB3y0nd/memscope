@@ -156,7 +156,7 @@ and [reference types](../crates/memscope-protocol/src/check/reference.rs).
 
 ### Review one public write
 
-With `memscope serve --allow-write-review` the local operator may judge active,
+With `memscope-server --allow-write-review` the local operator may judge active,
 public memory integrity jobs. For an eligible pending subject, `checks/prepare`
 returns `review.request_sha256` and `review.support`. The preview now contains
 all admitted inputs in original slot order at the frozen job cutoff. Otherwise
@@ -177,12 +177,14 @@ operation. [Review a write](checks.md#review-a-write-in-workbench)
 Use `GET /v1/operations` with the Workbench read grant to retrieve `checks`,
 `usage`, `budget`, `online`, and `included_quota`. The check counts use
 the same active public population as `GET /v1/checks/pending`.
-Usage groups receipts by purpose, provider and model. The five purposes are
-`review`, `investigation`, `control`, `treatment` and `recheck`. Original and
+Usage groups receipts by purpose, provider and model. A batched
+`screening` receipt covers its submitted jobs once. Other purposes include
+`review`, `investigation`, `verification`, `control`, `treatment` and
+`recheck`. Original and
 corrected copies bind to a published comparison. Fresh checks bind to the
 separately claimed application with an admitted recheck. Counts include
 failed and cancelled attempts. Missing estimates and charges remain null.
-The independent owner uses `memscope record-usage` to reconcile cumulative
+The independent owner uses the private worker to reconcile cumulative
 receipts for the same attempt. A receipt can acquire a later charge without
 counting the attempt twice.
 
@@ -193,20 +195,29 @@ digits for the limit. Enabling Credits requires a positive limit. Use an
 integer from 1 to 900 for the deadline in seconds. A stale revision conflicts.
 The response returns the updated operations summary.
 
-A new deployment starts with spending off and a 60-second deadline.
-Enabling the checkbox in **Setup** proposes 1 Credit in the form if
-no previous positive amount is set. This draft has no effect until the
-operator saves it. The budget neither launches a model nor authorizes
-sharing any evidence.
+A new deployment starts with spending off and a 180-second deadline.
+**Setup** suggests 5 Credits after opt-in. No deployment can send data
+solely because an operator edits a budget.
 
-The `online` value can be `manual_only`, `pending_receipt`, or `limit_reached`.
-The Journal reports the account's included quota as `unknown`. Changing the
-budget retains prior usage and grants no additional evidence, network, or
-dispatch authority. See the [operations types](../crates/memscope-protocol/src/operations.rs).
+| Online state | Meaning |
+| --- | --- |
+| `manual_only` | No eligible local enrollment. |
+| `paused` | An enrolled check exists and spending is disabled. |
+| `estimated` | The authorized local worker can request one reservation per eligible job. In-flight charges can exceed the threshold. |
+| `pending_receipt` | An online attempt lacks a final price or charge. New attempts wait for reconciliation. |
+| `limit_reached` | The sum of known charges and estimates for other attempts reached the current limit. |
+
+The Journal reports the included quota as `unknown`. A budget change keeps
+prior usage. Only the deployment owner can enroll an exact continuous public
+source check with automatic investigation preparation. Replacement or
+revocation invalidates that enrollment. Screening reservations must name
+distinct pending jobs from one enrollment. The worker records each charged
+attempt once, locks the current budget and rejects overlapping or stale work.
+See the [operations types](../crates/memscope-protocol/src/operations.rs).
 
 ## Register capture sources
 
-Each local Journal database serves one Target and one execution environment. Start the server with the private registration using `memscope serve --capture-config FILE`. In that file, `sdk.token` is an independently generated SDK token. Set `sdk.sources` to `backend`, `execution`, or `both`. Backend enrollment requires a qualified `backend_profile`. The separate `execution_capture` flags `input`, `output`, and `request` default to false and control task/tool input, task/tool output, and model request/response content respectively. The Journal enforces these limits for inline content and attachments. The deployment gives the application only its SDK token and Journal origin. [SDK setup](../python/sdk/README.md#connect-the-sdk) · [Reference launcher](../examples/benchmark-agent/demo.sh)
+Each local Journal database serves one Target and one execution environment. Start the server with the private registration using `memscope-server --capture-config FILE`. In that file, `sdk.token` is an independently generated SDK token. Set `sdk.sources` to `backend`, `execution`, or `both`. Backend enrollment requires a qualified `backend_profile`. The separate `execution_capture` flags `input`, `output`, and `request` default to false and control task/tool input, task/tool output, and model request/response content respectively. The Journal enforces these limits for inline content and attachments. The deployment gives the application only its SDK token and Journal origin. [SDK setup](../python/sdk/README.md#connect-the-sdk) · [Reference launcher](../examples/benchmark-agent/replay.sh)
 
 | Source | Allowed evidence |
 | --- | --- |
@@ -225,7 +236,7 @@ The benchmark launcher provisions the temporary database and credentials and use
 
 | Where | Settings |
 | --- | --- |
-| Journal startup | `memscope serve` listens on `127.0.0.1:5700` and serves `web/dist`. Use `--listen` and `--web-dir` for different local values. |
+| Journal startup | `memscope-server` listens on `127.0.0.1:5700` and serves `web/dist`. Use `--listen` and `--web-dir` for different local values. |
 | Journal credentials | Supply `DATABASE_URL` and `MEMSCOPE_READ_TOKEN` from the deployment's secret configuration. The benchmark launcher supplies these automatically. |
 | Reference replay overrides | The optional root `.env` selects the Workbench, PostgreSQL, and Qdrant ports and the local llama.cpp URL. The launcher passes the discovered native endpoints and an SDK token and Journal origin to the Target. |
 
@@ -241,7 +252,7 @@ Use `/workbench` for Overview and follow authorized evidence links to open the I
 
 The browser submits the Workbench token to `POST /v1/session` on the server's own origin. The response sets a host-only, HttpOnly, SameSite=Strict cookie at `/v1`. JavaScript keeps an opaque cache identifier and the CSRF token in memory. `GET /v1/session` restores those values on refresh. One session lasts up to 12 hours and restarting the process expires its sessions. `DELETE /v1/session` requires the matching Origin and `X-CSRF-Token`. A valid session permits investigation, public check approval, and check submission. Ingest and MCP authenticate independently of browser sessions. This serving profile binds to local HTTP. A TLS deployment with Secure cookies requires separate configuration and acceptance.
 
-`GET /v1/settings` reports the workflows currently exposed by the server. Availability describes the deployment. Check actual Journal evidence for the coverage of any source or run. `GET /v1/updates` opens an authorized browser event stream. A `changed` notice follows an accepted Journal append, SDK connection confirmation, or a committed public check or Finding change. The Workbench rereads durable resources after a notice or reconnect. Revocation emits `session-ended` and ends the stream. Notifications can coalesce and carry no evidence. [Workbench architecture](architecture.md#workbench)
+`GET /v1/settings` reports the workflows currently exposed by the server. The `analyst` flag requires an enrolled, active public check. See `/v1/operations` for its budget status. The `apply` flag reports whether this deployment accepts repair decisions. Eligibility and one-time approval are checked separately for each target. Check actual Journal evidence for the coverage of any source or run. `GET /v1/updates` opens an authorized browser event stream. A `changed` notice follows an accepted Journal append, SDK connection confirmation, or a committed public check or Finding change. The Workbench rereads durable resources after a notice or reconnect. Revocation emits `session-ended` and ends the stream. Notifications can coalesce and carry no evidence. [Workbench architecture](architecture.md#workbench)
 
 ### Register a task authentication boundary
 
@@ -251,14 +262,10 @@ Core accepts this evidence only on `task_started` from that Execution Hook, with
 
 ### Register an isolated native write scope
 
-For an isolated writer that has passed qualification, prepare its registration before the dedicated Journal's first start. Substitute the actual native scope for `COLLECTION`.
-
-```sh
-memscope native-write-scope prepare COLLECTION
-memscope serve --native-write-registration memscope-native-write.json
-```
-
-The prepare command generates the lifecycle ID and creates a new `memscope-native-write.json`. It rejects an existing file. The deployment must enforce one writer, bind the credential to that writer, and qualify its completed native positions. Keep the registration with the Journal and pass its scope and lifecycle to the qualified adapter through trusted deployment configuration. Reuse the same registration when restarting that Journal. If the native scope is recreated, prepare a fresh registration and use a fresh Journal. Ordinary observation starts with `memscope serve`.
+Before starting a dedicated Journal, the deployment owner provisions the
+qualified scope and a fresh storage lifecycle in the registration file.
+Supply that file with `memscope-server --native-write-registration FILE`.
+The deployment must enforce one writer, bind the credential to that writer, and qualify its completed native positions. Keep the registration with the Journal and pass its scope and lifecycle to the qualified adapter through trusted deployment configuration. Reuse the same registration when restarting that Journal. If the native scope is recreated, prepare a fresh registration and use a fresh Journal. Ordinary observation starts with `memscope-server`.
 
 A confirmed mutation from this scope can carry `native_write` with `native_scope`, `scope_lifecycle`, and the completed `position` as a canonical unsigned decimal string. Use the original `operation_id` and preserve the session when available. For a directly identified update, `previous` contains the predecessor's source-local `event_id`, its native `position`, and the exact `text` returned by the native operation's existing pre-state read. The adapter must have evidence that the referenced write supplied that pre-state. If a missed write, deletion, or reused identity makes continuity uncertain, omit `previous`. The exact historical query resolves the claim when both writes are available. Core requires the same source, native record, scope and lifecycle, matching before text and position, and no observed intermediate native write. A mismatch or unavailable reference leaves the write readable with its relationship unresolved. [Native validation controls](mem0-capture.md#verify-a-direct-version-transition)
 
@@ -270,11 +277,10 @@ A hit can carry `native_revision` with `native_scope`, `scope_lifecycle` and `po
 
 ## Import a verified snapshot
 
-Use the local administrative command with `DATABASE_URL` set to an initialized Journal database on an IP loopback address or Unix socket. This command requires database access. The HTTP ingest grants permit live observations, and the snapshot import uses the local administrative path.
-
-```sh
-memscope snapshot import --manifest MANIFEST_JSON --artifact-dir ARTIFACT_DIRECTORY
-```
+The trusted local worker imports a manifest and the corresponding directory
+over its private process interface. It needs access to the initialized Journal
+and local artifacts. Neither a browser nor an MCP caller may supply a path.
+[Worker contract](../crates/memscope-server/src/bin/memscope-worker/main.rs)
 
 Prepare the manifest from the adapter's approved native readback while the isolated Target is quiescent. It declares `schema_version` 1, the registered Backend Adapter `source_id`, an immutable `event_id`, `readback`, and `snapshot`. The snapshot includes the `native_scope`, the verified `scope_lifecycle` UUID, the actual `captured_at` time, the decimal Journal position `through`, and its `through_event` reference.
 
@@ -434,10 +440,17 @@ approves text publication for a verified write recovery, the optional
 `recovery` object contains the exact original and replacement memory, one
 selected input string for each planned task, and the actual answers from
 both copies. It carries no arm access or repair authority.
-The optional `repair_approval` records separately granted permission for the
-registered test instance (`target_label`), an expiry in decimal Unix seconds, and the current disposition
-of that permission. It describes approval only. The local owner CLI is
-the approval entry point. Browser and MCP access do not authorize it.
+For a passed, disclosed recovery with a separately registered stopped instance,
+`repair_offer` describes the eligible target, its label and any decline.
+A server started with `--allow-repair-decisions` accepts
+`POST /v1/experiments/{id}/{revision}/decision` with
+`{"target_id":"…","decision":"approve"}` or `"decline"` from its same-origin
+Workbench session with CSRF protection. A bearer token alone cannot decide.
+The first decision wins. A repeat, a changed target or a withdrawn offer
+conflicts. Approval creates one ten-minute claim for that exact comparison.
+Only a separate executor may consume it and recheck the native preconditions.
+The `repair_approval` field reports target, expiry and actual application
+state. A decline leaves no application grant.
 [Comparison publication](runner-isolation.md#verify-a-recovery-from-a-reviewed-write)
 
 Coverage reads use the current Journal boundary by default. Pass a previously returned `through` to keep the same cut when comparing evidence. To narrow a read to one inclusive sequence range, supply all four query parameters `producer_id`, `producer_epoch`, `first_sequence`, and `last_sequence`. A report that overlaps the selection keeps its original range. The status takes account of definite losses across the requested scope, even when those reports fall outside the 32 returned details. An unconfirmed acknowledgement alone leaves the status `unknown`. [Coverage integration test](../tests/integration/journal/cases/capture/producer_coverage.py)

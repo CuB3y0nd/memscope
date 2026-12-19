@@ -1,5 +1,7 @@
 # MemScope
 
+Trace how an assistant turned an operator's note into a memory, test the effect on its answers and decide whether to apply one verified edit.
+
 ## Try a repair from an empty Workbench
 
 Install the [walkthrough prerequisites](benchmarks/walkthrough/README.md#start).
@@ -9,10 +11,16 @@ Run this in an interactive terminal at the repository root.
 ./scripts/demo
 ```
 
-Open [Setup](http://127.0.0.1:5700/setup) with the temporary token.
-Follow [the walkthrough](benchmarks/walkthrough/README.md#follow-the-evidence)
-to connect the SDK, choose an incident, review a memory write and test a
-repair on a disposable copy.
+Open **Operations desk** from the launcher and choose **Start simulation**.
+The fictional application records a shift of notes and questions. The
+[walkthrough](benchmarks/walkthrough/README.md#follow-the-evidence) uses
+your signed-in Codex account to check changed wording, propose a repair
+and evaluate separate Mem0 copies. It may spend Credits. To examine the
+evidence, open the Workbench from the desk and enter the temporary token.
+The [cost and timing study](docs/research/operations-desk.md) explains
+what can be detected before a customer asks a question.
+Only **Approve and apply** permits a change to the stopped test instance.
+**Decline** leaves it untouched. Press Ctrl+C to release the services.
 
 ## Run the local preview
 
@@ -26,14 +34,6 @@ uv run --no-project --no-env-file python -m benchmarks.run \
 ```
 
 Open the Workbench and enter the token printed in the terminal. Select **Browse activity**, open **Task result recorded**, and follow **Open latest run** in the Inspector. Select a model request to inspect submitted memory and its observed source. Press Ctrl+C in the launcher terminal to stop the example. [Open Workbench](http://127.0.0.1:5700/workbench)
-
-## Use the command line
-
-List the available commands from the repository root.
-
-```sh
-cargo run --locked -p memscope-cli -- --help
-```
 
 ## Use the preview API
 

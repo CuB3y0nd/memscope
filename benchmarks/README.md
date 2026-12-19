@@ -114,7 +114,7 @@ and output. For an explicitly authorized development comparison, add
 `--shared-inputs --journal JOURNAL` to the existing `review` command.
 `--max-requests` still caps individual checks. Keep the replay's Journal
 running and use its owner connection to re-resolve each pending check
-through the CLI before dispatch. Each candidate retains its
+through the private worker before dispatch. Each candidate retains its
 own job and request digest. A shared turn reports usage once. Compare
 each candidate with independent evidence and record any change in quality.
 

@@ -36,7 +36,7 @@ flowchart LR
 
 The Kernel is the group of evidence and investigation operations in the Rust Core. PostgreSQL is the server's only persistent service dependency. It stores the Journal, diagnostic records, Jobs, and resource ledger. Immutable files associated with experiments use a registered artifact store. The server library assembles Core with HTTP, Server-Sent Events (SSE), and Model Context Protocol (MCP) transports and serves the static Web build.
 
-The `memscope-cli` crate owns server startup and local administration. The protocol crate defines transport-neutral evidence and requests. Core resolves approved checks and validates independent judgments. Python owns instrumentation, the benchmark application and the native Runner. A separate executor holds the one-use demo authorization. The Target receives none of the private expectations or approval credentials.
+The `memscope-server` crate starts the HTTP listener and hosts separate executables for private worker requests and scoped investigation MCP. The browser has no channel to choose commands, database connections or files. The protocol crate defines transport-neutral evidence and requests. Core resolves approved checks and validates independent judgments. Python owns instrumentation, the benchmark application and the native Runner. A separate executor holds the one-use demo authorization. The Target receives none of the private expectations or approval credentials.
 
 The product supports observation on its own. Human-driven debugging adds approved checks and a qualified Runner. AI-assisted debugging adds the Analyst to the same investigation after its scope, isolation, effective subscription, and spending controls pass verification. The Setup view exposes the capabilities that can actually operate in each deployment.
 
@@ -142,11 +142,20 @@ The MVP permits application to a separately authorized, quiescent demo instance.
 
 Recheck affected registered subjects when independent data, permissions, links, or coverage change. Never expand a Selected binding implicitly. Limit experiment sources to the root investigation's planned work. Use a bounded deterministic queue. Report a proven operation violation without waiting for task completion. Judge end-state obligations only at the proper checkpoint. Route unresolved semantic questions to independent evaluation. Analyst dispatch has its own operator-selected mode. Automatic dispatch requires a new actionable signal, qualified evidence, current grants, and an enforceable budget. Reuse applicable results and expose the reason when work has to wait. Measure early discovery against preregistered subsequent tasks and independent evidence. [Investigation scope and admission](adr/0009-minimize-analyst-evidence.md)
 
-Count local work and online attempts separately. Setup exposes reported tokens, incomplete receipts and review policy. A trusted executor can record new usage and reconcile a partial receipt. An allowance is an operator constraint, not a billing guarantee. Automatic online dispatch must remain paused until the runtime can enforce a hard bound and verify egress, account availability and authorization. Manual testing requires an explicit scope. Capture continues even when all investigations pause.
+Count local work and online attempts separately. Setup exposes reported tokens,
+incomplete receipts, deadlines, charges and estimates. The private worker
+reserves each job or exact Finding once under the current budget lock.
+A missing receipt, inactive grant or exhausted budget blocks new dispatch.
+
+The [operations desk](../benchmarks/walkthrough/README.md) is a finite
+exception for synthetic data. Starting the exercise permits up to four
+estimated subscription calls on explicitly enrolled work. Each one can
+overrun the estimate. General production dispatch requires enforceable
+limits, isolated authentication, approved egress and verified cleanup.
 
 ### Analyst integration
 
-The planned automated Analyst uses Codex App Server JSON-RPC for session and turn lifecycle. The current [offline App Server qualification](analyst-runtime.md) and the [manual subscription trial](analyst-runtime.md#manual-subscription-trial) verify separate parts of that design.
+The planned automated Analyst uses Codex App Server JSON-RPC for session and turn lifecycle. The current [offline App Server qualification](analyst-runtime.md) and the [bounded subscription exercise](analyst-runtime.md#subscription-exercise) verify separate parts of that design.
 
 For an automatic investigation, Core must own the product adapter. Require the restricted runtime to have its own identity, isolated container, authentication and configuration home, network allowlist, and investigation workspace. MCP carries authorized debugging tool calls. Persist investigation facts and proposals in Core so a background turn can restart from evidence without shared thread state. Only scoped investigation evidence may enter its thread. Keep persistent agent memory disabled. Require explicit authorization for provider egress and independently check shell, network, and tool boundaries. Keep a human investigation possible when the AI is unavailable.
 

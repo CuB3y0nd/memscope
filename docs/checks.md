@@ -13,7 +13,7 @@ Establishing its effect on an answer requires separate evidence.
 | Inspect or review a write | Open **Overview** → **Checks** or pick a write in **Browse activity**. The [walkthrough](../benchmarks/walkthrough/README.md) starts with an empty Journal. |
 | Choose a question, queue future writes or stop a check | Use **Checks** in the Workbench. Approval applies to one source and one version of the settings. |
 | Explain the fault or inspect a tested change | Open the Finding, follow its evidence and select **Verification**. A prepared [Analyst investigation](analyst-runtime.md#investigate-a-prepared-finding) can suggest a change. It has no repair authority. |
-| Deploy an instance, handle withheld labels or authorize a native write | Use the corresponding owner or executor command outside the Target. The browser receives neither database credentials nor an execution grant. |
+| Deploy an instance, handle withheld labels or authorize a native write | The owner prepares the deployment and independent evidence outside the Target. In an enrolled exercise only the browser session can approve that exact edit. The browser receives neither database credentials nor an execution grant. |
 
 ## Before you begin
 
@@ -23,12 +23,12 @@ recorded by the registered source. A capture token only authorizes delivery.
 Keep check approval, independent evidence, and owner credentials outside the
 Target.
 
-The owner commands in this guide require the `memscope` executable and
-`DATABASE_URL` for the initialized Journal. Only the owner can approve
-private checks, load held benchmark evidence, and review other check
-families. The operator can review public write checks when explicitly
-authorized at startup. Private checks and their results stay out of the public queue and
-Finding inbox.
+The independent worker handles held references and private checks outside
+the application. The [local exercise](../benchmarks/walkthrough/README.md)
+registers its public source check, verifies submitted evidence and evaluates
+both copies automatically. Monitoring a pending check never requires
+operator scoring. A separate deployment may grant independent reviewers
+access to specific public write checks. Private data stays out of that queue.
 
 ## Choose a question
 
@@ -125,47 +125,22 @@ changed the approval, reopen the current revision before editing.
    input revision. If the job is pending, arrange an
    [independent review](#review-an-independent-request).
 
-### Run a completion check from the CLI
+### Start an automatic exercise
 
-The following example creates a Selected public approval and evaluates one
-recorded task result. Use a private working directory with `jq`, `uuidgen`,
-and `memscope` on your path. Set `SOURCE_ID` to the execution source and
-`EVENT_ID` to the task result's event ID from the same Journal. Retain the
-files if you need to retry an interrupted submission.
+The operations desk installs a continuous source check before the first
+request. The trusted owner enrolls only this exact check for online work.
+Changing its question, source or mode requires a fresh enrollment.
+**Setup → Operations** controls spending. Editing the budget grants no new
+evidence access. The active check can register new subjects while online
+work is paused.
 
-```sh
-umask 077
-jq -n --arg source "$SOURCE_ID" --arg request "$(uuidgen)" '{
-  request_id: $request,
-  name: "Complete the task",
-  preset: "task_completion",
-  source_id: $source,
-  mode: "selected",
-  question: {kind: "preset"},
-  investigation: {trigger: "manual", initial_evidence: []}
-}' > approval.json
-memscope check approve approval.json > approved.json
-
-jq --arg source "$SOURCE_ID" --arg event "$EVENT_ID" '{
-  check: ., subject: {source_id: $source, event_id: $event}
-}' approved.json > selection.json
-memscope check prepare selection.json
-
-jq --arg request "$(uuidgen)" \
-  '. + {request_id: $request, expected_input: null}' \
-  selection.json > run.json
-memscope check run run.json > registration.json
-memscope check read --check-id "$(jq -r .check_id registration.json)"
-```
-
-The result has `method: "local"`. A completed task yields `satisfied`.
-A failed or cancelled task yields `violated`. To stop using this approval,
-run the following command in the same directory.
-
-```sh
-memscope check revoke --approval-id "$(jq -r .id approved.json)" \
-  --revision "$(jq -r .revision approved.json)"
-```
+Each save is a separate task. The owner matches the observed write to its
+submitted extraction and checks the original user message. In the one-note
+exercise, a verbatim copy with no other source needs no semantic call.
+Changed wording is reviewed in one batch with separate job identities,
+decisions and citations. An inconclusive result stays open. The Analyst
+can propose a correction only for a prepared Finding. A separate evaluator
+checks the change against held requirements.
 
 ## Independent input revisions
 
@@ -180,7 +155,7 @@ specific check revision and observation. You can reuse data within one
 approval. Each subject needs its own applicability decision. Corrections
 append a revision and preserve prior inputs and results.
 
-Use `memscope check import-reference` to freeze planned material or bind
+The owner uses the private reference service to freeze planned material or bind
 approved data to an actual subject. For a held task plan, the independent
 loader fixes the session and complete task input before execution. Core
 verifies the actual start and terminal event against that plan, including
@@ -214,11 +189,11 @@ See [task authentication](journal-contract.md#register-a-task-authentication-bou
 
 ## Review a write in Workbench
 
-A deployment owner can add `--allow-write-review` to `memscope serve`.
+A deployment owner can add `--allow-write-review` to `memscope-server`.
 Enable it only when the local operator can independently judge public write
 checks. The default keeps that decision with the owner.
 
-1. Open **Overview**, follow the outstanding check count and choose **Review
+1. Open **Overview**, follow the outstanding check count and choose **Inspect
    evidence**. Read the approved question, the stored text and all supplied
    inputs. Scroll inside a long field. Empty inputs keep their original positions.
 2. For a supported write, select **Meaning preserved** and its supporting
@@ -237,14 +212,9 @@ Both paths use one recorded request and reject changes to an existing decision.
 
 ## Review an independent request
 
-The owner can retrieve the exact authorized batch for a pending job. Set
-`JOB_ID` to the registration's `job_id` and keep the evidence in a private
-directory.
-
-```sh
-umask 077
-memscope check pending --job-id "$JOB_ID" > pending.json
-```
+The private worker reads the pending job and binds the independent
+response to its request digest. The following describes the interface for
+an evaluator implementation.
 
 Check the approval, subject, `through` position, and any independent data
 revision. Read the requests in order. For `entails`, assess the claim against
@@ -283,12 +253,8 @@ Each excerpt must occur exactly once in its field. Core limits each excerpt
 to 512 UTF-8 bytes and the reason to 1,024 bytes. The reviewer's basis stays
 private.
 
-Submit the complete batch and inspect the immutable result.
-
-```sh
-memscope check verify decision.json --job-id "$JOB_ID" > result.json
-memscope check read --check-id "$(jq -r .check_id result.json)"
-```
+The evaluator returns the complete ordered decision batch through the same
+private interface. It cannot modify a check or trigger a repair.
 
 Core checks the current grant and reproduces the frozen requests before
 accepting the judgment. Retrying the identical verification returns the

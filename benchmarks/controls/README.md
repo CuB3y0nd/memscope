@@ -15,12 +15,18 @@ such state through any real system.
 
 ## Run a pair
 
-Use the [private owner shell](../repair/README.md#prepare-the-owner-shell)
-and a new disposable Journal per case. From the directory containing that
-Journal's capture configuration, choose one case and an unused absolute
+Use a dedicated test host with the pinned local models and Docker. Build
+the private worker with `cargo build --locked -p memscope-server --bins`.
+Use a fresh [local Journal](../../docs/journal-contract.md) per case.
+The owner process needs `MEMSCOPE_URL`, `MEMSCOPE_READ_TOKEN` and
+`DATABASE_URL` from that deployment. Keep them outside the application.
+From its private directory containing `memscope-capture.json`, set
+`repo` to the absolute repository root and `work` to an unused absolute
 directory under the ignored results tree.
 
 ```sh
+export MEMSCOPE_WORKER="$repo/target/debug/memscope-worker"
+export PYTHONPATH="$repo:$repo/examples/benchmark-agent:$repo/examples/benchmark-agent/tools:$repo/python/runner/src"
 uv run --project "$repo/examples/benchmark-agent" --locked --no-env-file \
   python -m benchmarks.controls attestation "$work"
 ```

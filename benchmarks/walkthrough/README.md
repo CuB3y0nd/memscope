@@ -32,9 +32,9 @@ can start a single simulation. The token opens the Workbench on this machine.
 **Start simulation** permits up to four standard-speed Codex requests with
 fictional passages and outputs. They can consume purchased Credits. The
 starting allowance is 5 estimated Credits and 180 seconds per request.
-You can change it in **Workbench → Setup → Operations**. The Analyst must finish before its separate 180-second evidence grant expires.
-The initial opt-in
-applies only to this exercise and never overrides an updated budget.
+You can change it in **Workbench → Setup → Operations**. The Analyst must
+finish before its separate 180-second evidence grant expires. The initial
+opt-in applies only to this exercise and never overrides an updated budget.
 The estimate stops new calls. The provider can charge for work already
 sent. An unpriced attempt pauses new calls.
 
@@ -48,8 +48,8 @@ sent. An unpriced attempt pauses new calls.
    **Overview → Browse activity**, open a task to inspect the request,
    memory operations and result. A note acknowledgment means the assistant
    saved a memory. Check the write to see what it actually stored.
-3. Use **See what was stored** on the highlighted message or **Open finding**. Compare the highlighted passages. The
-   reviewer can flag a contradiction even before the paired task runs.
+3. Use **See what was stored** on the highlighted message or
+   **Open finding**. Compare the highlighted passages. The reviewer can flag a contradiction even before the paired task runs.
    The Analyst reads the selected evidence through a scoped host, proposes
    a change and cites both passages. Its suggestion cannot authorize a write.
 4. Follow **Review change in Workbench**. Look at the removed and added
