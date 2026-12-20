@@ -20,7 +20,6 @@ from agents import (
 )
 from agents.lifecycle import RunHooksBase
 from agents.run_config import CallModelData, ModelInputData
-from memscope import BusinessTime, MemScope, Origin
 from openai import AsyncOpenAI
 
 from benchmark_agent.ingestion import ingest
@@ -31,6 +30,7 @@ from benchmark_agent.memory.qualification import (
 )
 from benchmark_agent.memory.store import Memory
 from benchmark_agent.model.bash import Bash
+from benchmark_agent.model.client import MODEL_TIMEOUT
 from benchmark_agent.model.prompt import (
     INSTRUCTIONS,
     MEMORY_PREFIX,
@@ -44,13 +44,14 @@ from benchmark_agent.protocol import (
     SaveNote,
     TaskRequest,
 )
+from memscope import BusinessTime, MemScope, Origin
 
 if TYPE_CHECKING:
     from agents import TResponseInputItem
     from agents.items import ModelResponse
 
 _MAX_ANSWER_BYTES = 16 * 1024
-_TASK_TIMEOUT = 75
+_TASK_TIMEOUT = MODEL_TIMEOUT
 
 
 class AnswerError(RuntimeError):

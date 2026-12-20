@@ -4,6 +4,9 @@ default_plan_mode = false
 merge_all_available_skills = false
 telemetry = false
 
+[tools]
+enabled = ["mcp__memscope__*"]
+
 [providers."managed:kimi-code"]
 type = "kimi"
 base_url = "https://api.kimi.com/coding/v1"

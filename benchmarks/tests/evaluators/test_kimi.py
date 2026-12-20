@@ -8,7 +8,13 @@ from typing import BinaryIO, cast
 
 import pytest
 
-from benchmarks.evaluators.providers.kimi import _decision, _usage, request_json
+from benchmarks.evaluators.providers.kimi import (
+    _CONFIG,
+    _decision,
+    _usage,
+    _validate_config,
+    request_json,
+)
 
 _SCHEMA = {
     "type": "object",
@@ -32,6 +38,55 @@ def _wire(home: Path, session: str, usage: dict[str, object]) -> None:
     path.write_text(json.dumps(event) + "\n", encoding="utf-8")
 
 
+def test_validates_the_nonempty_global_tool_allowlist_at_startup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Print-mode auto-approval never turns built-in tools into granted tools."""
+    config = tmp_path / "config.toml"
+    config.write_text(_CONFIG.read_text())
+    commands = []
+
+    def run(command: list[str], **_kwargs: object) -> SimpleNamespace:
+        commands.append(command)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(
+        "benchmarks.evaluators.providers.kimi.subprocess.run", run
+    )
+    _validate_config(config)
+    assert commands == [["kimi", "doctor", "config", str(config)]]
+
+    config.write_text(
+        _CONFIG.read_text().replace(
+            'enabled = ["mcp__memscope__*"]', "enabled = []"
+        )
+    )
+    with pytest.raises(ValueError, match="global tool allowlist"):
+        _validate_config(config)
+    assert len(commands) == 1
+
+
+def test_rejects_ignored_kimi_configuration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A successful doctor exit cannot hide a fallback to default tools."""
+    config = tmp_path / "config.toml"
+    config.write_text(_CONFIG.read_text())
+
+    def run(command: list[str], **_kwargs: object) -> SimpleNamespace:
+        return SimpleNamespace(
+            returncode=0,
+            stdout="",
+            stderr="Unknown top-level key ignored by the v2 engine: tools.",
+        )
+
+    monkeypatch.setattr(
+        "benchmarks.evaluators.providers.kimi.subprocess.run", run
+    )
+    with pytest.raises(ValueError, match="rejected"):
+        _validate_config(config)
+
+
 def test_runs_one_fresh_tool_free_turn_with_remote_usage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -45,8 +100,16 @@ def test_runs_one_fresh_tool_free_turn_with_remote_usage(
     homes: list[Path] = []
 
     def run(command: list[str], **kwargs: object) -> SimpleNamespace:
-        env = cast(dict[str, str], kwargs["env"])
+        env = cast(dict[str, str], kwargs.get("env", os.environ))
         home = Path(env["KIMI_CODE_HOME"])
+        if command[:2] == ["kimi", "doctor"]:
+            home = Path(command[-1]).parent
+            assert command[2:] == ["config", str(home / "config.toml")]
+            assert (
+                'enabled = ["mcp__memscope__*"]'
+                in (home / "config.toml").read_text()
+            )
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
         homes.append(home)
         assert command[:2] == ["kimi", "--model"]
         assert command[2] == _MODEL

@@ -1,5 +1,6 @@
 """Start an isolated native vector store and remove only its own resources."""
 
+import os
 import secrets
 import subprocess
 import time
@@ -64,6 +65,17 @@ def issue_recall_credential(scratch: Path, master: str) -> Path:
     # The 0700 scratch directory still excludes other host users.
     credential.chmod(0o444)
     return credential
+
+
+def _storage_user() -> list[str]:
+    """Keep bind-mounted scratch removable by its unprivileged host owner."""
+    security = docker(
+        ["info", "--format", "{{json .SecurityOptions}}"],
+        timeout=_NATIVE_TIMEOUT,
+    ).stdout.decode()
+    if "name=rootless" in security:
+        return []
+    return ["--user", f"{os.getuid()}:{os.getgid()}"]
 
 
 @contextmanager
@@ -137,6 +149,7 @@ def vector_store(
             created = docker(
                 [
                     "create",
+                    *_storage_user(),
                     "--label",
                     owner,
                     "--name",
@@ -146,6 +159,8 @@ def vector_store(
                     "QDRANT__TELEMETRY_DISABLED=true",
                     "--env",
                     "QDRANT__STORAGE__WAL__WAL_CAPACITY_MB=1",
+                    "--env",
+                    "QDRANT__STORAGE__SNAPSHOTS_PATH=/qdrant/storage/snapshots",
                     "--mount",
                     f"type=bind,source={storage},target=/qdrant/storage",
                     *snapshot_mount,

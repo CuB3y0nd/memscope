@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -31,6 +32,37 @@ _PROVIDER_ENVIRONMENT = (
     "all_proxy",
     "no_proxy",
 )
+
+
+def _validate_config(config: Path) -> None:
+    """Fail closed before auto-approved print mode can inherit any tool."""
+    try:
+        parsed = tomllib.loads(config.read_text(encoding="utf-8"))
+        tools = record(parsed["tools"])
+        enabled = tools["enabled"]
+    except (OSError, KeyError, tomllib.TOMLDecodeError) as error:
+        raise ValueError(
+            "Kimi Code global tool allowlist is unavailable"
+        ) from error
+    if enabled != ["mcp__memscope__*"]:
+        raise ValueError("Kimi Code global tool allowlist is not restricted")
+    checked = subprocess.run(
+        ["kimi", "doctor", "config", str(config)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    diagnostics = f"{checked.stdout}{checked.stderr}".lower()
+    invalid = (
+        "unknown top-level key",
+        "ignored invalid config",
+        "unknown field",
+        "unrecognized key",
+    )
+    if checked.returncode or any(item in diagnostics for item in invalid):
+        raise ValueError("Kimi Code rejected the dedicated tool configuration")
 
 
 def request_json(
@@ -66,6 +98,7 @@ def request_json(
         work.mkdir()
         home.mkdir()
         shutil.copyfile(_CONFIG, home / "config.toml")
+        _validate_config(home / "config.toml")
         (home / "credentials").symlink_to(credentials, target_is_directory=True)
         environment.update(
             KIMI_CODE_HOME=str(home),

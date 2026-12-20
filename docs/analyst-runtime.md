@@ -80,9 +80,14 @@ revision. The trusted supervisor obtains the authorized evidence and submits
 it in a new ephemeral Kimi Code session by default. The dedicated
 [Kimi configuration](../deploy/analyst/kimi.toml) and
 [Agent policy](../deploy/analyst/kimi-agent.md) use a temporary data root and
-fresh session, share only the existing OAuth credential directory, and disable
-tools and delegation. The remote model receives the bounded prompt and has no
-direct MCP connection or repair credentials. The local supervisor submits the
+fresh session and share only the existing OAuth credential directory. A
+non-empty global `tools.enabled` allowlist intersects with the Agent's empty
+tool and delegation lists. Only the `mcp__memscope__*` namespace can pass the
+global boundary; no MCP server is configured for these structured turns. The
+provider validates this list and runs `kimi doctor` before starting print mode,
+whose automatic approvals therefore cannot expose shell, file, web, task or
+subagent tools. The remote model receives the bounded prompt and has no direct
+MCP connection or repair credentials. The local supervisor submits the
 cited proposal back into that same scope. A sibling Finding's proposal is
 absent from the next prompt. Set `MEMSCOPE_ANALYST_PROVIDER=codex` to retain
 the previous ephemeral Codex turns with agent memory, external memory import,
