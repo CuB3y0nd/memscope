@@ -116,7 +116,7 @@ def vector_store(
             "--entrypoint",
             "/qdrant/qdrant",
             "--mount",
-            f"type=bind,src={snapshot},dst=/approved.snapshot,readonly",
+            f"type=bind,source={snapshot},dst=/approved.snapshot,readonly",
         ]
         if snapshot is not None
         else []
@@ -129,7 +129,7 @@ def vector_store(
     auth_mount = (
         [
             "--mount",
-            f"type=bind,src={auth_config},dst=/runner-qdrant.yaml,readonly",
+            f"type=bind,source={auth_config},dst=/runner-qdrant.yaml,readonly",
             *(
                 []
                 if snapshot is not None
