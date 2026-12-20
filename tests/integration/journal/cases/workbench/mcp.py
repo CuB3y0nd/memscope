@@ -184,7 +184,12 @@ def verify_history() -> None:
     tools = {
         tool["name"]: tool for tool in rpc("tools/list")["result"]["tools"]
     }
-    assert set(tools) == {"get_finding", "inspect_evidence", "search_memories"}
+    assert set(tools) == {
+        "get_finding",
+        "inspect_evidence",
+        "list_memory_uses",
+        "search_memories",
+    }
     finding_schema = tools["get_finding"]["inputSchema"]
     assert set(finding_schema["required"]) == {"id", "revision"}
     assert finding_schema["additionalProperties"] is False
@@ -193,6 +198,10 @@ def verify_history() -> None:
     assert schema["required"] == ["reference"]
     assert schema["additionalProperties"] is False
     assert tools["search_memories"]["inputSchema"]["required"] == ["query"]
+    uses_schema = tools["list_memory_uses"]["inputSchema"]
+    assert uses_schema["required"] == ["reference"]
+    assert uses_schema["additionalProperties"] is False
+    assert set(uses_schema["properties"]) == {"reference", "limit", "after"}
 
     observed = request(f"memory-versions/{version_id}", token=READ_TOKEN)
     assert observed["captured_by"] == write["event_id"]

@@ -15,6 +15,18 @@ pub struct InspectEvidence {
     pub section: Option<InspectSection>,
 }
 
+/// Page the recorded model-request uses of one exact observed memory version.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListMemoryUses {
+    /// Complete native identity and immutable version to inspect.
+    pub reference: MemoryRef,
+    /// Requested page size. Core defaults to 20 and accepts 1 through 100.
+    pub limit: Option<u8>,
+    /// Opaque continuation returned by the preceding page.
+    pub after: Option<String>,
+}
+
 /// A typed reference accepted by the local evidence read.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]

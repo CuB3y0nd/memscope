@@ -103,6 +103,20 @@ def finding_request(finding_id: str, revision: str) -> WireObject:
     }
 
 
+def memory_uses_request(
+    reference: WireObject,
+    limit: int | str | None = None,
+    after: str | None = None,
+) -> WireObject:
+    """Build a typed page request for an exact memory version's recorded uses."""
+    arguments: WireObject = {"reference": reference}
+    if limit is not None:
+        arguments["limit"] = limit
+    if after is not None:
+        arguments["after"] = after
+    return {"name": "list_memory_uses", "arguments": arguments}
+
+
 def read_run(
     run_id: str, through: str | None = None
 ) -> tuple[WireObject, WireObject]:

@@ -15,7 +15,7 @@ use axum::response::{IntoResponse, Response};
 use memscope_core::{Error, Journal};
 use memscope_protocol::evidence::MemorySearch;
 use memscope_protocol::finding::FindingRef;
-use memscope_protocol::inspection::InspectEvidence;
+use memscope_protocol::inspection::{InspectEvidence, ListMemoryUses};
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
 use rmcp::model::CallToolResult;
 use rmcp::service::{RequestContext, RoleServer};
@@ -125,6 +125,15 @@ fn tool_result(result: Result<impl Serialize, Error>) -> Result<CallToolResult, 
         Err(Error::InvalidSearchQuery) => Ok(CallToolResult::structured_error(
             json!({"error": "invalid_search_query"}),
         )),
+        Err(Error::InvalidPageSize) => Ok(CallToolResult::structured_error(
+            json!({"error": "invalid_page_size"}),
+        )),
+        Err(Error::InvalidPageQuery) => Ok(CallToolResult::structured_error(
+            json!({"error": "invalid_page_query"}),
+        )),
+        Err(Error::InvalidCursor) => Ok(CallToolResult::structured_error(
+            json!({"error": "invalid_cursor"}),
+        )),
         Err(Error::SearchTimedOut) => Ok(CallToolResult::structured_error(
             json!({"error": "search_timeout"}),
         )),
@@ -172,6 +181,32 @@ impl JournalTools {
         tool_result(
             self.journal
                 .search_evidence(read_token(&context), &args.query)
+                .await,
+        )
+    }
+
+    /// Page the same verified uses of an exact observed version as HTTP.
+    #[tool(
+        description = "Page verified model-request uses of an exact observed memory version at a fixed Journal boundary.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn list_memory_uses(
+        &self,
+        Parameters(args): Parameters<ListMemoryUses>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(
+            self.journal
+                .list_memory_uses(
+                    read_token(&context),
+                    &args.reference,
+                    args.limit,
+                    args.after.as_deref(),
+                )
                 .await,
         )
     }
