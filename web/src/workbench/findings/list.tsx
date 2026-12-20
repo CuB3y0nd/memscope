@@ -93,6 +93,9 @@ export function FindingList({
               </select>
             </label>
           </div>
+          <p className="text-xs text-muted">
+            {matching.length} of {items.length} findings in this Journal
+          </p>
           {matching.length === 0 ? (
             <p role="status" className="text-muted">
               No listed findings match these filters.

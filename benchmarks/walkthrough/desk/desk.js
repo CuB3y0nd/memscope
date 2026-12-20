@@ -42,27 +42,29 @@ function messages(turns, findings, complete) {
   const log = byId("log");
   const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
   for (const turn of turns.slice(log.childElementCount)) {
-    const li = document.createElement("li");
-    li.className = turn.role;
-    const name = document.createElement("b");
-    name.textContent = turn.role === "operator"
-      ? "Operator"
-      : turn.operation === "save_note" ? "Save receipt" : "Assistant";
+    const item = document.createElement("li");
+    item.className = turn.role === "operator"
+      ? "operator"
+      : turn.operation === "save_note" ? "receipt" : "answer";
     const content = document.createElement("p");
     content.textContent = turn.text;
-    li.append(name, content);
-    log.append(li);
+    item.append(content);
+    log.append(item);
   }
-  const answersNav = byId("answer-links");
   turns.forEach((turn, index) => {
-    if (turn.operation !== "task" || turn.role !== "agent" || !turn.timeline) return;
-    const node = log.children[index].querySelector("p");
-    if (node.querySelector("a")) return;
-    const question = turns[index - 1]?.text;
-    const timeline = externalLink("View answer timeline ↗", turn.timeline);
-    node.append(timeline);
-    answersNav.append(externalLink(question || "Recorded answer", turn.timeline));
-    answersNav.hidden = false;
+    if (turn.role !== "agent" || !turn.timeline) return;
+    const item = log.children[index];
+    if (item.querySelector("details")) return;
+    const details = document.createElement("details");
+    const label = document.createElement("summary");
+    const save = turn.operation === "save_note";
+    label.textContent = save ? turn.text : "Answer evidence";
+    details.append(
+      label,
+      externalLink(save ? "View save operation ↗" : "View answer timeline ↗", turn.timeline),
+    );
+    if (save) item.replaceChildren(details);
+    else item.append(details);
   });
   for (const [id, finding] of Object.entries(findings)) {
     const note = log.children[finding.source_turn];
@@ -70,14 +72,16 @@ function messages(turns, findings, complete) {
       note.classList.add("source");
       const link = externalLink("See what was stored ↗", finding.summary_url);
       link.dataset.finding = id;
-      note.querySelector("p").append(link);
+      note.append(link);
     }
   }
   if (follow) log.scrollTop = log.scrollHeight;
   byId("empty").hidden = turns.length > 0;
   const receipts = turns.filter((t) => t.role === "agent" && t.operation === "save_note").length;
   const answers = turns.filter((t) => t.role === "agent" && t.operation === "task").length;
-  byId("count").textContent = receipts + " saves · " + answers + " answers" + (complete ? " · Replay complete" : "");
+  const saveCount = receipts + (receipts === 1 ? " save" : " saves");
+  const answerCount = answers + (answers === 1 ? " answer" : " answers");
+  byId("count").textContent = saveCount + " · " + answerCount + (complete ? " · Replay complete" : "");
 }
 function display(data) {
   const ready = !data.scenario;

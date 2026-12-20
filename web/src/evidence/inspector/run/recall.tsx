@@ -114,7 +114,12 @@ export function NativeRecall({ run }: { run: RunEvidence }) {
                         Open observed version
                       </EvidenceLink>
                     ) : (
-                      <p className="text-warn">Version unverified.</p>
+                      <p
+                        className="text-xs text-muted"
+                        title="The recalled text is recorded. The Journal could not confirm an exact stored revision in this scope."
+                      >
+                        Version unverified.
+                      </p>
                     )}
                   </li>
                 ))}

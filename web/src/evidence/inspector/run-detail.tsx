@@ -10,6 +10,7 @@ import {
   RecordedText,
   RequestedModel,
 } from "./content";
+import { describeTaskInput } from "../task-input";
 import { TaskInput } from "./task-input";
 import { EvidenceLink } from "../links";
 import { RunCheckButton } from "../../checks/run/selection";
@@ -24,13 +25,17 @@ export function RunDetail({ run }: { run: RunEvidence }) {
   ];
   const source = run.source_id;
   const { date, instant, timezone } = run.start?.business_time ?? {};
+  const input = run.start?.input;
+  const savedNote =
+    input?.status === "available" &&
+    describeTaskInput(input.text).operation === "save_note";
   return (
     <div className="detail-stack">
       <section>
-        <h3>Recorded run</h3>
+        <h3>{savedNote ? "Note save" : "Recorded run"}</h3>
       </section>
       <section>
-        <h4>Task started</h4>
+        <h4>{savedNote ? "Submitted note" : "Task started"}</h4>
         {run.start === null ? (
           <Unknown>Task start was not observed.</Unknown>
         ) : (
@@ -55,95 +60,101 @@ export function RunDetail({ run }: { run: RunEvidence }) {
           </>
         )}
       </section>
-      <NativeRecall run={run} />
-      <section>
-        <h4>Submitted model context</h4>
-        {run.contexts.length === 0 && (
-          <Unknown>No model request was observed.</Unknown>
-        )}
-        <div className="detail-stack">
-          {run.contexts.map((context, index) => (
-            <div className="evidence-group" key={context.invocation_id}>
-              <p className="text-muted" title={context.invocation_id}>
-                Recorded request {index + 1}
-              </p>
-              <RequestedModel name={context.model} />
-              {context.mapping_coverage === "complete" && (
-                <p className="text-muted">
-                  The capture source reports a complete memory mapping.
+      {(!savedNote || run.recalls.searches.length > 0) && (
+        <NativeRecall run={run} />
+      )}
+      {(!savedNote || run.contexts.length > 0) && (
+        <section>
+          <h4>Submitted model context</h4>
+          {run.contexts.length === 0 && (
+            <Unknown>No model request was observed.</Unknown>
+          )}
+          <div className="detail-stack">
+            {run.contexts.map((context, index) => (
+              <div className="evidence-group" key={context.invocation_id}>
+                <p className="text-muted" title={context.invocation_id}>
+                  Recorded request {index + 1}
                 </p>
-              )}
-              {context.memories.length === 0 &&
-                context.mapping_coverage !== "complete" && (
-                  <Unknown>
-                    No verified recall mapping is available for this request.
-                  </Unknown>
-                )}
-              {context.memories.length > 0 &&
-                context.mapping_coverage !== "complete" && (
+                <RequestedModel name={context.model} />
+                {context.mapping_coverage === "complete" && (
                   <p className="text-muted">
-                    {context.mapping_coverage === "partial"
-                      ? "Some memory sources were mapped."
-                      : "Mapping coverage is unknown."}
+                    The capture source reports a complete memory mapping.
                   </p>
                 )}
-              {context.memories.map((memory, memoryIndex) => (
-                <div key={memoryIndex} className="detail-stack">
-                  <CapturedValue value={memory.injected} />
-                  {memory.sources.map((origin, originIndex) =>
-                    origin ? (
-                      <div
-                        key={originIndex}
-                        className="relation"
-                        role="group"
-                        aria-label="Verified recall-to-context relation"
-                      >
-                        <EvidenceLink
-                          reference={capturedEvent(
-                            origin.source_id,
-                            origin.event_id,
-                          )}
-                        >
-                          Recall position {origin.position + 1}
-                        </EvidenceLink>
-                        {origin.version_id && (
-                          <EvidenceLink
-                            reference={capturedMemory(origin.version_id)}
-                          >
-                            Open submitted version
-                          </EvidenceLink>
-                        )}
-                      </div>
-                    ) : (
-                      <Unknown key={originIndex}>
-                        A reported source is unresolved at this position.
-                      </Unknown>
-                    ),
+                {context.memories.length === 0 &&
+                  context.mapping_coverage !== "complete" && (
+                    <Unknown>
+                      No verified recall mapping is available for this request.
+                    </Unknown>
                   )}
-                </div>
-              ))}
-              <EvidenceLink reference={capturedEvent(source, context.event_id)}>
-                Open submitted context
-              </EvidenceLink>
-              <details>
-                <summary>Model request and response</summary>
-                <h5>Request</h5>
-                <CapturedValue value={context.request} />
-                <h5>Response</h5>
-                <CapturedValue value={context.response} />
-              </details>
-              <ContentFields
-                source={source}
-                event={context.event_id}
-                fields={context.contents}
-              />
-            </div>
-          ))}
-        </div>
-        {run.contexts_truncated && (
-          <Unknown>Older model requests are outside this view.</Unknown>
-        )}
-      </section>
+                {context.memories.length > 0 &&
+                  context.mapping_coverage !== "complete" && (
+                    <p className="text-muted">
+                      {context.mapping_coverage === "partial"
+                        ? "Some memory sources were mapped."
+                        : "Mapping coverage is unknown."}
+                    </p>
+                  )}
+                {context.memories.map((memory, memoryIndex) => (
+                  <div key={memoryIndex} className="detail-stack">
+                    <CapturedValue value={memory.injected} />
+                    {memory.sources.map((origin, originIndex) =>
+                      origin ? (
+                        <div
+                          key={originIndex}
+                          className="relation"
+                          role="group"
+                          aria-label="Verified recall-to-context relation"
+                        >
+                          <EvidenceLink
+                            reference={capturedEvent(
+                              origin.source_id,
+                              origin.event_id,
+                            )}
+                          >
+                            Recall position {origin.position + 1}
+                          </EvidenceLink>
+                          {origin.version_id && (
+                            <EvidenceLink
+                              reference={capturedMemory(origin.version_id)}
+                            >
+                              Open submitted version
+                            </EvidenceLink>
+                          )}
+                        </div>
+                      ) : (
+                        <Unknown key={originIndex}>
+                          A reported source is unresolved at this position.
+                        </Unknown>
+                      ),
+                    )}
+                  </div>
+                ))}
+                <EvidenceLink
+                  reference={capturedEvent(source, context.event_id)}
+                >
+                  Open submitted context
+                </EvidenceLink>
+                <details>
+                  <summary>Model request and response</summary>
+                  <h5>Request</h5>
+                  <CapturedValue value={context.request} />
+                  <h5>Response</h5>
+                  <CapturedValue value={context.response} />
+                </details>
+                <ContentFields
+                  source={source}
+                  event={context.event_id}
+                  fields={context.contents}
+                />
+              </div>
+            ))}
+          </div>
+          {run.contexts_truncated && (
+            <Unknown>Older model requests are outside this view.</Unknown>
+          )}
+        </section>
+      )}
       {run.tools.length > 0 && (
         <section>
           <h4>Tool calls</h4>
@@ -172,7 +183,7 @@ export function RunDetail({ run }: { run: RunEvidence }) {
         </section>
       )}
       <section>
-        <h4>Task result</h4>
+        <h4>{savedNote ? "Save receipt" : "Task result"}</h4>
         {run.result === null ? (
           <Unknown>The task outcome was not observed.</Unknown>
         ) : (

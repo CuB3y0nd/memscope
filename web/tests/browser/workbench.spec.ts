@@ -262,3 +262,47 @@ test("shows one Inspector at desktop and narrow widths", async ({ page }) => {
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(391);
 });
+
+test("keeps findings without a published comparison in the inbox", async ({
+  page,
+}) => {
+  const stories = [
+    "Wrong day",
+    "Refund status changed",
+    "Window omitted",
+    "Waiver misattributed",
+  ];
+  await page.route("**/v1/findings", (route) =>
+    route.fulfill({
+      json: {
+        truncated: false,
+        findings: stories.map((summary, index) => ({
+          id: `finding-${String(index + 1)}`,
+          revision: String(index + 1),
+          check_id: `check-${String(index + 1)}`,
+          check: { id: "approval", revision: "1" },
+          check_name: "Source fidelity",
+          subject_kind: "mutation",
+          has_comparison: index === 0,
+          subject: {
+            source_id: source,
+            event_id: `00000000-0000-4000-8000-00000000000${String(index + 1)}`,
+          },
+          through: "42",
+          checked_at: "2026-02-17T00:00:00Z",
+          summary,
+        })),
+      },
+    }),
+  );
+  await page.goto(credentials().baseUrl);
+  await signIn(page);
+  const findings = page.getByRole("region", { name: "Findings" });
+  await expect(findings).toHaveText(/4 of 4 findings in this Journal/);
+  for (const title of stories) {
+    await expect(findings.getByRole("link", { name: title })).toBeVisible();
+  }
+  await expect(
+    findings.getByRole("link", { name: "View comparison" }),
+  ).toHaveCount(1);
+});

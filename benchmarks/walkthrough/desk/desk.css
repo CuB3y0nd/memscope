@@ -206,41 +206,49 @@ button:disabled {
 }
 #log li {
   display: flex;
-  align-items: baseline;
-  gap: 12px;
-  margin-bottom: 14px;
+  flex-direction: column;
+  margin-bottom: 18px;
 }
 #log p {
-  margin: 0;
-  padding: 9px 13px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  background: #f3f6f7;
-  border-radius: 8px;
 }
-#log .source p {
-  background: #fff6de;
-  box-shadow: inset 3px 0 #bd761e;
+#log .operator {
+  align-items: end;
 }
-#log a {
-  display: block;
-  margin-top: 6px;
-  font-size: 14px;
-  font-weight: 600;
+#log .operator p {
+  text-align: start;
+  max-width: 89%;
+  background: #e8f0f3;
+  border-radius: 15px 15px 4px 15px;
+  padding: 10px 14px;
 }
-#log b {
-  font-size: 13px;
-  width: 66px;
-  flex-shrink: 0;
+#log .operator.source p {
+  box-shadow: inset -3px 0 #bd761e;
 }
-#log .agent b {
-  color: var(--accent);
-}
-#log .agent p {
+#log .receipt {
+  align-items: end;
+  gap: 3px;
   color: var(--muted);
-  background: #fff;
-  padding-top: 0;
-  padding-bottom: 2px;
+  font-size: 12px;
+  margin-top: -12px;
+}
+#log .answer {
+  align-self: stretch;
+  gap: 5px;
+  max-width: 74ch;
+}
+#log details {
+  font-size: 12px;
+  color: var(--muted);
+}
+#log summary {
+  cursor: pointer;
+}
+#log details a,
+#log .source a {
+  margin-top: 4px;
+  font-size: 12px;
 }
 #monitor,
 #error {
@@ -315,30 +323,12 @@ button:disabled {
   .panel {
     padding: 17px;
   }
-  #log li {
-    display: block;
-  }
   .brand {
     font-size: 15px;
   }
   nav a {
     font-size: 13px;
   }
-}
-
-
-#answer-links {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  min-height: 0;
-  width: auto;
-  margin-top: 12px;
-}
-#answer-links a {
-  background: #e7f3f3;
-  padding: 4px 8px;
-  border-radius: 5px;
 }
 
 

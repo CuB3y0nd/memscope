@@ -37,6 +37,13 @@ export function showFindings(container, findings, complete) {
     container.textContent = complete ? "No source discrepancies found." : "";
     return;
   }
+  let heading = container.querySelector("h3.finding-count");
+  if (!heading) {
+    heading = el("h3", "", "finding-count");
+    container.replaceChildren(heading);
+  }
+  const count = Object.keys(findings).length;
+  heading.textContent = count === 1 ? "1 finding in this replay" : count + " findings in this replay";
   for (const [id, finding] of Object.entries(findings)) {
     let card = document.getElementById("finding-" + id);
     const signature = JSON.stringify(finding);
