@@ -77,13 +77,18 @@ The peer receives a scoped MCP stream. It cannot switch Findings.
 
 The walkthrough starts a separate MCP process for each prepared Finding
 revision. The trusted supervisor obtains the authorized evidence and submits
-it in a new ephemeral Codex turn. It disables agent memory, external memory
-import, and delegation. The remote model receives the bounded prompt and has
-no direct MCP connection or repair credentials. The local supervisor
-submits the cited proposal back into that same scope. A sibling Finding's
-proposal is absent from the next prompt. The offline App Server preflight
-covers a separately confined runtime. Provider limits and online isolation
-remain separate release gates.
+it in a new ephemeral Kimi Code session by default. The dedicated
+[Kimi configuration](../deploy/analyst/kimi.toml) and
+[Agent policy](../deploy/analyst/kimi-agent.md) use a temporary data root and
+fresh session, share only the existing OAuth credential directory, and disable
+tools and delegation. The remote model receives the bounded prompt and has no
+direct MCP connection or repair credentials. The local supervisor submits the
+cited proposal back into that same scope. A sibling Finding's proposal is
+absent from the next prompt. Set `MEMSCOPE_ANALYST_PROVIDER=codex` to retain
+the previous ephemeral Codex turns with agent memory, external memory import,
+and delegation disabled. The offline Codex App Server preflight and its
+container image are unchanged. Provider limits and online isolation remain
+separate release gates.
 
 An independent session gives each finding its own evidence and budget.
 For suspected shared causes, prefer a separate coordination step with an
@@ -184,9 +189,12 @@ evidence path.
 In the [operations desk](../benchmarks/walkthrough/README.md) starting
 one fictional shift permits a bounded subscription exercise. The host
 reserves each stage against an exact public enrollment and the current
-budget in Core. It uses the locally signed-in Codex client in a fresh
-directory, at standard speed, with a structured response, no application
-tools, no project extensions and no Journal credential.
+budget in Core. By default it uses the locally signed-in Kimi Code client
+with a fresh temporary data root, a schema-checked structured response, no
+application tools, no project extensions and no Journal credential. Its
+stdout supplies the answer; the provider reads the same ephemeral session's
+complete remote usage record and rejects estimated or unrelated accounting.
+The previous Codex client remains available as an explicitly selected profile.
 
 1. A separate reviewer sees the changed pairs of admitted source and
    memory, with any recorded date needed to interpret them. Core checks
@@ -204,11 +212,15 @@ also respects the remaining grant, leaving time to submit the proposal.
 Check **Setup → Operations** for usage. An unmatched attempt holds further
 dispatch. A timeout cannot certify remote cancellation or zero spend.
 
-The [profile comparison](research/operations-desk.md) selected Luna Medium
-for this exercise's proposal and kept Terra Low for independent review.
-This host-mediated trial does not qualify a general automatic App Server
-deployment. That requires isolated account access, restricted egress,
-provider-enforceable bounds and independent cleanup qualification.
+The earlier [profile comparison](research/operations-desk.md) selected Luna
+Medium for this exercise's proposal and kept Terra Low for independent review.
+Those measurements belong to the Codex alternative, not to Kimi. Kimi Code
+uses its configured membership model and exposes token usage without a
+per-request charge. An unpriced receipt pauses subsequent calls rather than
+claiming included quota or zero cost. This host-mediated trial does not
+qualify a general automatic App Server deployment. That requires isolated
+account access, restricted egress, provider-enforceable bounds and independent
+cleanup qualification.
 
 ### Qualify a known memory use
 

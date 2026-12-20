@@ -29,7 +29,7 @@ WHERE NOT b.private AND b.revoked_at IS NULL AND b.superseded_through IS NULL
 CREATE TABLE work_receipts (
     attempt_id uuid PRIMARY KEY,
     subject jsonb NOT NULL,
-    provider text NOT NULL CHECK (provider IN ('codex', 'local')),
+    provider text NOT NULL CHECK (provider IN ('codex', 'kimi', 'local')),
     model text NOT NULL,
     receipt jsonb NOT NULL,
     final boolean NOT NULL,

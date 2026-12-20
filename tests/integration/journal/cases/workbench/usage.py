@@ -90,6 +90,7 @@ def verify_dispatch(
     checks: list[WireObject],
     jobs: list[str],
     hidden: WireObject,
+    independent_job: str,
 ) -> None:
     """Check enrollment, one reservation per job, reconciliation and stale grants."""
     owner("enroll", hidden, accepted=False)
@@ -141,3 +142,40 @@ def verify_dispatch(
     )
     record(second | {"outcome": "cancelled", "charged_credits": "0.9"})
     assert request("operations", token=READ_TOKEN)["online"] == "limit_reached"
+
+    budget = request("operations", token=READ_TOKEN)["budget"]
+    request(
+        "operations/budget",
+        token=READ_TOKEN,
+        body=budget | {"allow_credits": True, "credit_limit": "100"},
+    )
+    revision = request("operations", token=READ_TOKEN)["budget"]["revision"]
+    kimi = {
+        "subject": {"kind": "screening", "jobs": [independent_job]},
+        "attempt_id": str(uuid4()),
+        "provider": "kimi",
+        "model": "kimi-code/kimi-for-coding",
+        "speed": "standard",
+        "reasoning": "low",
+        "outcome": "pending",
+        "elapsed_ms": "0",
+    }
+    owner("reserve", {"receipt": kimi, "revision": revision}, accepted=True)
+    record(
+        kimi
+        | {
+            "outcome": "completed",
+            "elapsed_ms": "2500",
+            "tokens": {"input": "123", "cached_input": "20", "output": "9"},
+        }
+    )
+    result = request("operations", token=READ_TOKEN)
+    assert result["online"] == "pending_receipt"
+    row = next(row for row in result["usage"] if row["provider"] == "kimi")
+    assert row["input_tokens"] == "123" and row["output_tokens"] == "9"
+    assert row["estimated_credits"] is None and row["charged_credits"] is None
+    owner(
+        "reserve",
+        {"receipt": kimi | {"attempt_id": str(uuid4())}, "revision": revision},
+        accepted=False,
+    )
