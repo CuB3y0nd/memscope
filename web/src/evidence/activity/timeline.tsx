@@ -30,6 +30,14 @@ export function Activity({
     },
   });
   const next = page.isSuccess ? page.data.next_cursor : null;
+  const snapshots =
+    page.data?.events.filter(
+      ({ observation }) => observation.payload.kind === "state_observed",
+    ) ?? [];
+  const activity =
+    page.data?.events.filter(
+      ({ observation }) => observation.payload.kind !== "state_observed",
+    ) ?? [];
   return (
     <section className="surface activity-panel" aria-label="Recorded activity">
       {page.isPending && <Loading>Loading activity…</Loading>}
@@ -43,7 +51,7 @@ export function Activity({
           {page.data.events.length === 0 && (
             <Unknown>No observations recorded yet.</Unknown>
           )}
-          {page.data.events.length > 0 && (
+          {activity.length > 0 && (
             <div className="table-scroll">
               <table className="evidence-table">
                 <thead>
@@ -54,7 +62,7 @@ export function Activity({
                   </tr>
                 </thead>
                 <tbody>
-                  {page.data.events.map((event) => {
+                  {activity.map((event) => {
                     const { payload, event_id: id } = event.observation;
                     const isExtraction =
                       payload.kind === "operation" &&
@@ -104,6 +112,31 @@ export function Activity({
                 </tbody>
               </table>
             </div>
+          )}
+          {snapshots.length > 0 && (
+            <details className="border-t border-rule p-4">
+              <summary className="cursor-pointer font-medium">
+                Memory state evidence ({snapshots.length})
+              </summary>
+              <p className="my-2 text-sm text-muted">
+                Captured memory state used to verify an experiment or a repair.
+              </p>
+              <ul className="grid gap-2">
+                {snapshots.map(({ source_id, received_at, observation }) => (
+                  <li
+                    key={`${source_id}/${observation.event_id}`}
+                    className="flex flex-wrap gap-x-4"
+                  >
+                    <EvidenceLink
+                      reference={capturedEvent(source_id, observation.event_id)}
+                    >
+                      Inspect captured state
+                    </EvidenceLink>
+                    <ReceiptTime value={received_at} />
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
         </>
       )}
