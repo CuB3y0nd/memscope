@@ -48,13 +48,13 @@
               <span id="replay-status" class="replay-status" role="status"></span>
             </div>
           </div>
-          <ol id="log" aria-label="Application conversation" tabindex="0"></ol>
-          <p id="empty" class="intro">Waiting for the first message…</p>
+          <p id="empty" class="conversation-empty">Waiting for the first message…</p>
+          <ol id="log" aria-label="Application conversation" tabindex="0" hidden></ol>
         </section>
-        <aside class="checks" aria-label="Memory checks">
+        <aside class="checks" aria-label="Findings">
           <div class="checks-heading">
             <div class="checks-title">
-              <h2>Memory checks</h2>
+              <h2>Findings</h2>
               <small id="finding-count"></small>
             </div>
             <a id="workbench" target="_blank" rel="noopener">Workbench ↗</a>
@@ -62,7 +62,7 @@
           <div class="checks-body">
             <p id="monitor" role="status"></p>
             <p id="error" role="status" hidden></p>
-            <div id="findings" aria-label="Findings"></div>
+            <div id="findings"></div>
           </div>
         </aside>
       </section>

@@ -19,7 +19,9 @@ const stages = {
   inconclusive: "Inconclusive",
   recheck_inconclusive: "Recheck inconclusive",
   paused: "Paused",
-  workflow_error: "Workflow error",
+  investigation_error: "Investigation failed",
+  comparison_error: "Comparison failed",
+  repair_error: "Repair failed",
 };
 
 export function externalLink(label, url) {
@@ -38,7 +40,7 @@ function el(tag, text, className) {
   return node;
 }
 
-export function showFindings(container, findings, complete) {
+export function showFindings(container, findings, complete, selected) {
   if (!Object.keys(findings).length) {
     container.textContent = complete ? "No source discrepancies found." : "";
     return;
@@ -47,12 +49,13 @@ export function showFindings(container, findings, complete) {
   for (const [id, finding] of Object.entries(findings)) {
     let card = document.getElementById("finding-" + id);
     const signature = JSON.stringify(finding);
-    if (card?.dataset.version === signature) continue;
     if (!card) {
       card = el("article", "", "finding");
       card.id = "finding-" + id;
       container.append(card);
     }
+    card.toggleAttribute("data-selected", selected === id);
+    if (card.dataset.version === signature) continue;
     card.dataset.version = signature;
     const [title, ...reason] = finding.summary.split("\n");
     const status = el("span", stages[finding.stage], "tag");

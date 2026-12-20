@@ -149,7 +149,7 @@ def test_finding_tracks_are_bound_to_their_own_conversation_and_run(
         {
             "through": "12",
             "runs": {"two": {"id": "second", "source": "sdk", "through": "12"}},
-            "saved": {"one": ["exact-version"]},
+            "saved": {"one": [{"source": "backend", "id": "exact-write"}]},
         },
     )
     desk.update("capture", {"through": "9", "runs": {}, "saved": {}})
@@ -189,7 +189,7 @@ def test_finding_tracks_are_bound_to_their_own_conversation_and_run(
         "kind=run&id=second&source=sdk&through=12" in transcript[2]["timeline"]
     )
     assert transcript[3]["memories"] == [
-        "http://127.0.0.1:5700/workbench?view=activity&kind=memory&id=exact-version"
+        "http://127.0.0.1:5700/workbench?view=activity&observation=exact-write&observationSource=backend"
     ]
     assert all("session" not in turn for turn in transcript)
 

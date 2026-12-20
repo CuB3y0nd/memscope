@@ -44,17 +44,17 @@ sent. An unpriced attempt pauses new calls.
 1. Choose **Confidentiality** for a document disclosure risk and start
    the replay. Each note save returns an application receipt such as
    *Saved 1 memory*. Question turns use the local answer model and show
-   its full reply. A **Saved 1 memory** receipt links to the exact saved
-   version. Select **View answer timeline** to open the actual recall,
-   submitted model context and task result. Open **Memory state evidence**
-   in Workbench Activity when you need an experiment or repair snapshot.
-2. Keep the conversation and **Memory checks** in view together.
+   its full reply. A **Saved 1 memory** receipt selects the exact write
+   under Workbench Observations. Select **View answer timeline** to open
+   the actual recall, submitted model context and task result. Open
+   **Memory state evidence** when you need an experiment or repair snapshot.
+2. Keep the conversation and **Findings** in view together.
    **Replay complete** means the conversation has finished. The side panel
    continues to show any checks or investigations still in progress.
    The first batch can begin while requests are still arriving. When a
-   check finds a supported discrepancy, its card explains what changed
-   and links back to the note. That finding can trigger an independent
-   Analyst proposal while the conversation continues.
+   check finds a supported discrepancy, its card explains what changed.
+   Click the finding title under the note to highlight that card. The
+   finding can trigger an Analyst proposal while the conversation continues.
 3. Open a finding in the Workbench to see its patch and test evidence. The
    controlled shift
    can also contain the Atlas refund discrepancy. Each finding with an

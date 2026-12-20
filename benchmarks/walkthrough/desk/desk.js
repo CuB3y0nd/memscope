@@ -38,8 +38,11 @@ function choices(data) {
     byId("cases").append(option);
   }
 }
+let selectedFinding;
+
 function messages(turns, findings) {
   const log = byId("log");
+  log.hidden = turns.length === 0;
   const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
   for (const turn of turns.slice(log.childElementCount)) {
     const item = document.createElement("li");
@@ -91,13 +94,20 @@ function messages(turns, findings) {
       const link = document.createElement("a");
       link.className = "finding-marker";
       link.href = "#finding-" + id;
-      link.textContent = "Memory finding";
-      link.setAttribute("aria-label", "Memory finding: " + finding.summary.split("\n")[0]);
+      link.textContent = finding.summary.split("\n")[0];
+      link.setAttribute("aria-label", "View finding: " + link.textContent);
       link.dataset.finding = id;
       link.addEventListener("click", (event) => {
         const card = byId("finding-" + id);
         if (!card) return;
         event.preventDefault();
+        selectedFinding = id;
+        document.querySelectorAll(".finding[data-selected], .finding-marker[aria-current]").forEach((previous) => {
+          previous.removeAttribute("data-selected");
+          previous.removeAttribute("aria-current");
+        });
+        card.setAttribute("data-selected", "");
+        link.setAttribute("aria-current", "true");
         card.scrollIntoView({ block: "nearest" });
         card.querySelector("h3").focus({ preventScroll: true });
       });
@@ -152,7 +162,7 @@ function display(data) {
   const findingCount = byId("finding-count");
   findingCount.hidden = count === 0;
   findingCount.textContent = count + (count === 1 ? " finding" : " findings");
-  showFindings(byId("findings"), data.findings, data.checks_complete);
+  showFindings(byId("findings"), data.findings, data.checks_complete, selectedFinding);
 }
 function notice(message) {
   byId("notice").hidden = false;

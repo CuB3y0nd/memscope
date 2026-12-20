@@ -5,6 +5,7 @@ import json
 import shutil
 import sys
 import time
+import traceback
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -18,7 +19,7 @@ from benchmarks.evaluators.journal import dispatch, private_output, save_private
 from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.repair import SCENARIOS
 from benchmarks.repair.scenario import prepare_treatment
-from benchmarks.walkthrough import Stopped
+from benchmarks.walkthrough import Stopped, failure_cause
 from benchmarks.walkthrough.analyst import investigate
 from benchmarks.walkthrough.review import evaluate
 from benchmarks.walkthrough.runtime import (
@@ -68,9 +69,9 @@ def _event_page(owner: Journal) -> Row:
 def _publish_capture(
     rows: list[Row], through: object, publish: Publish
 ) -> None:
-    """Bind answer and stored-version links from the same committed Journal cut."""
+    """Bind answers and stored memory observations to the exact task."""
     runs = {}
-    writes: dict[tuple[str, str], list[str]] = {}
+    writes: dict[tuple[str, str], list[dict[str, str]]] = {}
     for row in rows:
         event = record(row["observation"])
         if event["session_id"] is None or event["run_id"] is None:
@@ -84,10 +85,12 @@ def _publish_capture(
                 "through": through,
             }
         elif kind == "mutation" and row.get("observed_version_id"):
-            versions = writes.setdefault((session, run), [])
-            version = text(row["observed_version_id"])
-            if version not in versions:
-                versions.append(version)
+            writes.setdefault((session, run), []).append(
+                {
+                    "source": text(row["source_id"]),
+                    "id": text(event["event_id"]),
+                }
+            )
     saved = {
         session: writes.get((session, text(ref["id"])), [])
         for session, ref in runs.items()
@@ -306,7 +309,7 @@ class Pipeline:
                 offer = branch.offer()
                 offers.append((branch, finding, offer))
             except Exception as error:
-                branch.failed(error)
+                branch.failed(error, stage="comparison_error")
         # Present every eligible offer before waiting on any decision.
         while offers:
             for branch, finding, offer in offers[:]:
@@ -322,7 +325,7 @@ class Pipeline:
                             "Declined. The proposed edit was not applied.",
                         )
                 except Exception as error:
-                    branch.failed(error)
+                    branch.failed(error, stage="repair_error")
                 offers.remove((branch, finding, offer))
             if offers:
                 time.sleep(0.8)
@@ -398,25 +401,29 @@ class Pipeline:
                         )
                         branches.append((branch, finding, write, replacement))
                     except Exception as error:
-                        branch.failed(error)
+                        branch.failed(error, stage="investigation_error")
                 waiting.clear()
             if finished:
                 save_private(self.root / "coverage.json", screening.coverage())
                 return branches
             done.wait(0.75)
 
-    def failed(self, error: Exception) -> None:
-        """Keep another finding live if an experiment or a paid turn fails."""
-        save_private(self.root / "failure.json", {"detail": str(error)})
-        if isinstance(error, ComparisonOutcome):
-            stage = error.stage
-        elif isinstance(error, Stopped):
+    def failed(self, error: Exception, *, stage: str) -> None:
+        """Record nested diagnostics locally and expose only the failed phase."""
+        save_private(
+            self.root / "failure.json",
+            {"detail": "".join(traceback.format_exception(error))},
+        )
+        cause = failure_cause(error)
+        if isinstance(cause, ComparisonOutcome):
+            stage = cause.stage
+        elif isinstance(cause, Stopped):
             stage = "paused"
-        else:
-            stage = "workflow_error"
         self.progress(
             stage,
-            str(error) if isinstance(error, Stopped) else "Workflow error",
+            str(cause)
+            if isinstance(cause, Stopped)
+            else stage.replace("_", " "),
         )
 
     def execute(

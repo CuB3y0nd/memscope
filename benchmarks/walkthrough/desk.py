@@ -153,12 +153,17 @@ class Desk:
                     and session in saved
                     and turn.get("operation") == "save_note"
                 ):
-                    turn["memories"] = [
-                        self._link(
-                            view="activity", kind="memory", id=text(version)
+                    links = []
+                    for value in items(saved[session]):
+                        write_ref = record(value)
+                        links.append(
+                            self._link(
+                                view="activity",
+                                observation=text(write_ref["id"]),
+                                observationSource=text(write_ref["source"]),
+                            )
                         )
-                        for version in items(saved[session])
-                    ]
+                    turn["memories"] = links
                 if (
                     turn["role"] == "agent"
                     and isinstance(session, str)
