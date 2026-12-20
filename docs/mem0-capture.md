@@ -83,6 +83,14 @@ The replay records the selected text at the native OpenAI Chat Completions reque
 
 The preview v1 batch carries observations and capture-gap reports as separate records. **Recorded activity** shows task start, context and result events alongside memory observations. The standard event list defaults to memory observations. Coverage queries read the retained gap reports. The preview stores the recorded result as Target-owned evidence. Recreate a disposable development database if it predates the current initial migration. [Journal API and event fields](journal-contract.md)
 
+With a fixed HaluMem question and three requested candidates, the
+first-hit and ranked-budget replays returned the same three memory texts
+in the same order. The Journal verified one and three submitted
+fragments respectively. Both local answers reported that the job title
+was unavailable. The extra fragments added background about the person
+without establishing the requested fact. This two-run control measures
+context assembly. It provides no general answer-quality estimate.
+
 The Journal smoke test resolved a recall that arrived after the context event. Claims with a different session, native ID, slot, or text stayed unverified. A duplicate recall slot with a missing version retained only its recall link.
 
 The inspector reports missing request or result evidence separately. The recorded model answer establishes what the model returned. The benchmark evaluator supplies the separate reference answer. [Inspect a replay](../examples/benchmark-agent/README.md#run-a-case)

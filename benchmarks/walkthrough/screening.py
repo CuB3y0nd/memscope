@@ -276,11 +276,14 @@ class Screening:
                 if key in prompts:
                     prompts[key] = ""
                 else:
-                    prompts[key] = (
-                        text(request["text"])
-                        if request.get("status") == "available"
-                        else ""
-                    )
+                    if request.get("status") == "available":
+                        try:
+                            body = record(json.loads(text(request["text"])))
+                        except ValueError, KeyError:
+                            continue
+                        if body.get("operation") == "save_note":
+                            prompts[key] = text(body["note"])
+
             if (
                 row["source_id"] == self.backend
                 and payload["kind"] == "mutation"

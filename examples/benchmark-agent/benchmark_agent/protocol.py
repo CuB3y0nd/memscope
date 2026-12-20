@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import BinaryIO, Literal, TextIO
 
+from benchmark_agent.memory.context import RecallPolicy
+
 _LOG = logging.getLogger(__name__)
 _ID = re.compile(r"[A-Za-z0-9_.-]{1,96}")
 MAX_FRAME_BYTES = 1024 * 1024  # Transport frame, including its newline.
@@ -53,6 +55,7 @@ class TaskRequest(RequestScope):
     task_id: str
     question: str
     frame: dict[str, object] = field(repr=False)
+    recall: RecallPolicy = RecallPolicy()
 
 
 @dataclass(frozen=True)
@@ -191,7 +194,9 @@ def parse_request(frame: dict[str, object], request_id: str) -> Request:
     else:
         raise RequestError("Expected an ingest, save_note or task operation")
     if not required <= frame.keys() or frame.keys() - (
-        required | {"reference_date"}
+        required
+        | {"reference_date"}
+        | ({"recall"} if operation == "task" else set())
     ):
         raise RequestError(f"Unexpected fields for {operation} request")
     history_id = _text(frame["history_id"], "history_id", 128)
@@ -216,6 +221,7 @@ def parse_request(frame: dict[str, object], request_id: str) -> Request:
             _text(frame["task_id"], "task_id", 256),
             _text(frame["question"], "question", 16384),
             frame,
+            RecallPolicy.parse(frame.get("recall", {})),
         )
     items = frame["messages"]
     if not isinstance(items, list) or len(items) < 1:

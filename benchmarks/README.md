@@ -257,3 +257,29 @@ For the pinned HaluMem utilization selector, review the employment status in the
 Pass `--memory-context-expectation EXPECTATION` with `--journal-output JOURNAL`, `--check-output CHECK`, and `--review-output REVIEW`. Omit the Sandbox. The launcher freezes the check and input before execution and selects the sole actual model invocation. Review the exact injected premises and the frozen claim when the check is pending. A positive decision cites the original zero-based injected fragment positions. A violation requires complete mapping and independently supported absence. An ambiguous or incomplete recording produces an inconclusive result.
 
 Compare the original ordered recall slots with the linked fragments in the retained request. A fact present in recall and absent from the qualified injection identifies an application memory-use issue at that boundary. Use a separate experiment to test its effect on the answer or to qualify a repair. Add `--serve` if you want the read-only Workbench to stay available after exporting the evidence.
+
+
+## Freeze recall and model context separately
+
+HaluMem and STALE use the same local Mem0 OSS execution defaults. They
+request three native candidates and send the ranked prefix that fits a
+4,096-byte UTF-8 memory message, up to eight independently traceable
+fragments. The SDK records original positions and the actual model text.
+The byte budget includes the preamble and separators. Model context limits
+still apply to the complete request.
+
+To isolate context assembly, run the same frozen input with
+`--recall-top-k 3 --memory-context-bytes 4096` and compare
+`--memory-context-limit 1` with `--memory-context-limit 8`. Record the
+resolved policy with the trace and confirm the returned records actually
+match before attributing any answer change to assembly. Both ranks and
+question/session identity remain original to each run. The controlled
+repair walkthrough fixes first-hit injection for its predeclared
+comparison. Change retrieval depth separately.
+
+The [upstream HaluMem Mem0 evaluation](https://github.com/MemTensor/HaluMem/blob/main/eval/eval_memzero.py)
+defaults to 20 hosted candidates and formats the returned list as context.
+Report that separately from the Mem0 OSS configuration here.
+[HEAMS documents its STALE session adaptation](https://milatechtransfer.github.io/heams/benchmarks/stale/#evaluation).
+Its chained probes can carry earlier answers forward. Keep the current
+prepared task's approved session policy fixed in a retrieval comparison.

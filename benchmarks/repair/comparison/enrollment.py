@@ -134,7 +134,7 @@ class Enrollment:
                 else None,
             },
             slots,
-            tuple(frame["request_id"] for frame in frames),
+            tuple(text(frame["request_id"]) for frame in frames),
             normal,
         )
 

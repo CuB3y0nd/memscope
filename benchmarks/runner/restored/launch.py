@@ -200,7 +200,7 @@ def run_restored(
 
 def task_frame(
     request: str, scope: str, question: str, index: int = 0
-) -> dict[str, str]:
+) -> dict[str, object]:
     """Use the same complete JSON Lines entry for admission and dispatch."""
     return {
         "request_id": request,
@@ -209,6 +209,7 @@ def task_frame(
         "history_id": scope,
         "session_id": f"restored-workload-{index}",
         "question": question,
+        "recall": {"top_k": 3, "limit": 1, "bytes": 4096},
     }
 
 

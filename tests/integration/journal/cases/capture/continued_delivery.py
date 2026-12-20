@@ -276,11 +276,14 @@ def run_arm(
         model_requests, by_kind["context_use"], strict=True
     ):
         assert invocation["context_event_id"] == context["event_id"]
+        memory_texts = [
+            fragment["injected"]["text"]
+            for fragment in context["payload"]["memories"]
+        ]
         assert invocation["memory_context"] == (
-            context["payload"]["memories"][0]["injected"]["text"]
-            if context["payload"]["memories"]
-            else None
+            "\n\n".join(memory_texts) or None
         )
+
     return {
         "writes": [event["payload"]["text"] for event in writes],
         "recall": [hit["text"] for hit in hits],

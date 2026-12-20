@@ -31,11 +31,13 @@ def test_verifier_resolves_the_exact_recall_slot_without_a_write(
                 "run_id": "task",
                 "session_id": "session",
                 "journal_delivery_confirmed": True,
-                "context_use": {
-                    "recall_position": 0,
-                    "native_id": "point",
-                    "text": text,
-                },
+                "context_use": [
+                    {
+                        "recall_position": 0,
+                        "native_id": "point",
+                        "text": text,
+                    }
+                ],
                 "retrieval_event_id": "recall",
                 "output": output,
                 "model_requests": [
@@ -240,7 +242,8 @@ def test_journal_output_keeps_all_pages_when_context_is_unverified(
                     "execution_source_id": "execution",
                     "run_id": "task",
                     "journal_delivery_confirmed": True,
-                    "context_use": None,
+                    "context_use": [],
+                    "retrieval_event_id": None,
                 }
             ),
             encoding="utf-8",
@@ -329,7 +332,7 @@ def test_journal_output_keeps_all_pages_when_context_is_unverified(
             [str(command), str(trace), "--journal-output", str(output)],
         )
         message = (
-            "model request did not verify"
+            "recall event was not queued"
             if has_run
             else "no context or result for the replay"
         )

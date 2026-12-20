@@ -40,6 +40,7 @@ class Traffic:
                     task_id=f"desk-{index}",
                     session_id=f"desk-{index}",
                     question=prompt,
+                    recall={"top_k": 3, "limit": 1, "bytes": 4096},
                 )
             else:
                 session = next(remaining, None)

@@ -24,6 +24,7 @@ from memscope import BusinessTime, MemScope, Origin
 from openai import AsyncOpenAI
 
 from benchmark_agent.ingestion import ingest
+from benchmark_agent.memory.context import Placement, pack
 from benchmark_agent.memory.qualification import (
     qualify_backend,
     reference_profile,
@@ -152,7 +153,8 @@ class BenchmarkAgent:
             (Message("user", request.note, None, None),),
         )
         with self.sdk.task(
-            input=request.note, session_id=request.session_id
+            input={"operation": "save_note", "note": request.note},
+            session_id=request.session_id,
         ) as task:
             count = ingest(
                 self.memory, entry, historical_dates=self.historical_dates
@@ -188,11 +190,11 @@ class BenchmarkAgent:
                     "user_id": request.history_id,
                     "history_id": request.history_id,
                 },
-                top_k=3,
+                top_k=request.recall.top_k,
             )
-            native_id, memory = _first_hit(hits)
+            inserted, placements = pack(hits, request.recall)
             recall = task.recall_event(hits)
-            turns = _Turns(memory)
+            turns = _Turns(inserted.removeprefix(MEMORY_PREFIX) or None)
             bash = self.bash
             instructions = (
                 f"{INSTRUCTIONS}\n\n{TOOL_INSTRUCTIONS}"
@@ -217,22 +219,22 @@ class BenchmarkAgent:
                 {"role": "system", "content": instructions}
             ]
             origins: list[Origin] = []
-            inserted = MEMORY_PREFIX + memory if memory is not None else None
-            if inserted is not None:
+            if inserted:
                 messages.append({"role": "user", "content": inserted})
-                origins.append(
+                origins.extend(
                     {
                         "message_index": 1,
-                        "span": (len(MEMORY_PREFIX), len(inserted)),
-                        "sources": [(hits, 0)],
+                        "span": entry.span,
+                        "sources": [(hits, entry.position)],
                     }
+                    for entry in placements
                 )
             messages.append({"role": "user", "content": question})
 
             def model_input(call: CallModelData[None]) -> ModelInputData:
                 """Supply current recall without writing it into the session."""
                 data = call.model_data
-                if inserted is not None:
+                if inserted:
                     data.input.insert(0, {"role": "user", "content": inserted})
                 return data
 
@@ -270,8 +272,7 @@ class BenchmarkAgent:
                 request,
                 task.run_id,
                 recall,
-                native_id,
-                memory,
+                placements,
                 answer,
                 turns.requests,
                 task.context_events,
@@ -283,8 +284,7 @@ class BenchmarkAgent:
         request: TaskRequest,
         run_id: str | None,
         recall: str | None,
-        native_id: str | None,
-        memory: str | None,
+        placements: list[Placement],
         answer: str,
         requests: list[dict[str, object]],
         contexts: tuple[str, ...],
@@ -309,11 +309,15 @@ class BenchmarkAgent:
             if request.reference_date is not None
             else None,
             "retrieval_event_id": recall,
-            "context_use": (
-                {"text": memory, "recall_position": 0, "native_id": native_id}
-                if recall is not None and memory is not None and contexts
-                else None
-            ),
+            "recall_policy": asdict(request.recall),
+            "context_use": [
+                {
+                    "text": entry.text,
+                    "recall_position": entry.position,
+                    "native_id": entry.identity,
+                }
+                for entry in placements
+            ],
             "model_requests": [
                 {
                     **entry,
@@ -342,21 +346,3 @@ class BenchmarkAgent:
                 "profile": PROFILE,
             },
         }
-
-
-def _first_hit(hits: object) -> tuple[str | None, str | None]:
-    """Use the first original Mem0 hit, leaving all others in native recall."""
-    if (
-        type(hits) is dict
-        and type(results := hits.get("results")) is list
-        and results
-    ):
-        hit = results[0]
-        if (
-            type(hit) is dict
-            and isinstance(identity := hit.get("id"), str)
-            and isinstance(memory := hit.get("memory"), str)
-            and memory
-        ):
-            return identity, memory
-    return None, None

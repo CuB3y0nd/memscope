@@ -65,24 +65,16 @@ def main() -> None:
 
     if not trace["journal_delivery_confirmed"]:
         raise SystemExit("Journal delivery was incomplete.")
-    context = trace["context_use"]
-    if context is None:
-        raise SystemExit("The model request did not verify the fragment.")
+    contexts = trace["context_use"]
     retrieval_id = trace["retrieval_event_id"]
     if retrieval_id is None:
         raise SystemExit("The recall event was not queued.")
     recall = get(f"events/{backend}/{retrieval_id}")
-    position = context["recall_position"]
     if run is None:
         run = get(run_path)
     payload = recall["observation"]["payload"]
-    if (
-        payload["kind"] != "retrieval"
-        or type(position) is not int
-        or not 0 <= position < len(payload["hits"])
-    ):
-        raise SystemExit("The recorded recall does not contain that slot.")
-    hit = payload["hits"][position]
+    if payload["kind"] != "retrieval":
+        raise SystemExit("The recorded recall is not a retrieval event.")
 
     if (
         recall["observation"]["session_id"] != trace["session_id"]
@@ -107,35 +99,53 @@ def main() -> None:
         raise SystemExit(
             "The initial model request has no matching Journal event."
         )
-    origin = {
-        "source_id": backend,
-        "event_id": retrieval_id,
-        "position": position,
-    }
-    fragments = [
-        memory["injected"]
-        for memory in recorded_context["memories"]
-        for source in memory["sources"]
-        if source is not None
-        and all(source.get(key) == value for key, value in origin.items())
-    ]
     if (
-        len(fragments) != 1
-        or fragments[0]["status"] != "available"
-        or recall["source_id"] != backend
+        recall["source_id"] != backend
         or run["source_id"] != execution
+        or len(recorded_context["memories"]) != len(contexts)
     ):
         raise SystemExit(
-            "The Journal could not verify the recorded recall slot in context."
+            "The Journal could not verify the submitted memory set."
         )
-    if hit["native_id"] != context["native_id"]:
-        raise SystemExit(
-            "The native memory identity differs across the recorded evidence."
-        )
-    if not hit["text"] == context["text"] == fragments[0]["text"]:
-        raise SystemExit(
-            "The outgoing fragment differs from the recorded memory text."
-        )
+    previous = -1
+    for entry, observed in zip(
+        contexts, recorded_context["memories"], strict=True
+    ):
+        position = entry["recall_position"]
+        if type(position) is not int or not previous < position < len(
+            payload["hits"]
+        ):
+            raise SystemExit(
+                "The recorded recall does not contain that ordered slot."
+            )
+        previous = position
+        hit = payload["hits"][position]
+        sources = observed["sources"]
+        if (
+            len(sources) != 1
+            or sources[0] is None
+            or (
+                sources[0]["source_id"],
+                sources[0]["event_id"],
+                sources[0]["position"],
+            )
+            != (backend, retrieval_id, position)
+        ):
+            raise SystemExit(
+                "The Journal could not verify the recorded recall slot in context."
+            )
+        if hit["native_id"] != entry["native_id"]:
+            raise SystemExit(
+                "The native memory identity differs across the recorded evidence."
+            )
+        if (
+            observed["injected"]
+            != {"status": "available", "text": entry["text"]}
+            or hit["text"] != entry["text"]
+        ):
+            raise SystemExit(
+                "The outgoing fragment differs from the recorded memory text."
+            )
     if (
         run["result"] is None
         or run["result"]["outcome"] != "completed"
@@ -143,7 +153,7 @@ def main() -> None:
     ):
         raise SystemExit("The Journal could not verify the recorded answer.")
     print(
-        f"Verified recall position {position} against the actual model context."
+        f"Verified {len(contexts)} recalled fragments against the actual model context."
     )
     if run["tools"] or any(request["tool_results"] for request in requests):
         _verify_tool_results(get, execution, run, requests)

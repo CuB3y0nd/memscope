@@ -14,6 +14,11 @@ check_output=${8:-}
 review_output=${9:-}
 serve=${10:-}
 integrity_output=${11:-}
+recall_policy=${12:-}
+recall_args=()
+if [[ -n "$recall_policy" ]]; then
+    recall_args=(--recall "$recall_policy")
+fi
 sandbox_mount=()
 sandbox_args=()
 cd "$(dirname "$0")/../.."
@@ -125,7 +130,7 @@ cp --reflink=auto -- "$build_target_dir"/debug/memscope-{server,worker} "$bin_di
 
 # Prepare the allowed input before the Target is started.
 uv run --no-project --no-env-file python -m benchmarks.application prepare \
-    "$input" >"$scratch/requests.jsonl"
+    "$input" "${recall_args[@]}" >"$scratch/requests.jsonl"
 
 # Supply the image builder with repository code and lock files only.
 (

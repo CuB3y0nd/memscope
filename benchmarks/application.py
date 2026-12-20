@@ -56,7 +56,9 @@ def ingestion_requests(history: History) -> Iterator[dict[str, object]]:
             yield frame
 
 
-def requests(path: Path) -> Iterator[dict[str, object]]:
+def requests(
+    path: Path, recall: dict[str, object] | None = None
+) -> Iterator[dict[str, object]]:
     """Build finite session input and the task, if the workload requests one.
 
     Preserve one native add per source session unless consecutive messages
@@ -75,14 +77,16 @@ def requests(path: Path) -> Iterator[dict[str, object]]:
         "task_id": task.task_id,
         "question": task.question,
     }
+    if recall is not None:
+        frame["recall"] = recall
     if day := _date(task.original_time):
         frame["reference_date"] = day
     yield frame
 
 
-def write_requests(path: Path) -> None:
+def write_requests(path: Path, recall: dict[str, object] | None = None) -> None:
     """Write bounded frames for the trusted launcher to stream on stdin."""
-    for count, frame in enumerate(requests(path), start=1):
+    for count, frame in enumerate(requests(path, recall), start=1):
         if count > _MAX_REQUESTS:
             raise ValueError(
                 "Prepared workload exceeds the Target request limit"
@@ -153,13 +157,17 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     prepare = commands.add_parser("prepare")
     prepare.add_argument("input", type=Path)
+    prepare.add_argument("--recall", type=json.loads)
     verify = commands.add_parser("verify")
     verify.add_argument("requests", type=Path)
     verify.add_argument("responses", type=Path)
     args = parser.parse_args()
     try:
         if args.command == "prepare":
-            write_requests(args.input)
+            write_requests(
+                args.input,
+                record(args.recall) if args.recall is not None else None,
+            )
         else:
             verify_responses(args.requests, args.responses)
     except (OSError, ValueError, KeyError) as error:

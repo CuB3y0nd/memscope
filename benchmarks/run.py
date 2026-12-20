@@ -114,7 +114,31 @@ def main() -> None:
         type=Path,
         help="Save owner-only source-integrity checks for the observed writes.",
     )
+    parser.add_argument(
+        "--recall-top-k",
+        type=int,
+        default=3,
+        help="Number of native candidates to request (1–20).",
+    )
+    parser.add_argument(
+        "--memory-context-limit",
+        type=int,
+        default=8,
+        help="Maximum ranked memory records to submit (0–8).",
+    )
+    parser.add_argument(
+        "--memory-context-bytes",
+        type=int,
+        default=4096,
+        help="UTF-8 byte budget for the inserted memory message (0–16384).",
+    )
     args = parser.parse_args()
+    if not (
+        1 <= args.recall_top_k <= 20
+        and 0 <= args.memory_context_limit <= 8
+        and 0 <= args.memory_context_bytes <= 16384
+    ):
+        parser.error("Recall settings exceed the supported evidence limits")
     if args.serve and not args.journal_output:
         parser.error("--serve requires --journal-output")
     if args.integrity_output and (
@@ -272,6 +296,16 @@ def main() -> None:
             if args.integrity_output:
                 command.extend([""] * (11 - len(command)))
                 command.append(str(args.integrity_output.resolve()))
+            command.extend([""] * (12 - len(command)))
+            command.append(
+                json.dumps(
+                    {
+                        "top_k": args.recall_top_k,
+                        "limit": args.memory_context_limit,
+                        "bytes": args.memory_context_bytes,
+                    }
+                )
+            )
             if status := run_launcher(command):
                 if args.memory_context_expectation:
                     disposition = {
