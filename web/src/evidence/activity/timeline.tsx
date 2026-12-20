@@ -89,9 +89,6 @@ export function Activity({
       <h3 ref={observations} tabIndex={-1} className="px-4 py-3">
         Observations
       </h3>
-      {path && linked.isPending && (
-        <Loading>Finding the linked observation…</Loading>
-      )}
       {path && linked.isError && <ReadError error={linked.error} />}
       {page.isPending && <Loading>Loading activity…</Loading>}
       {page.isError && <ReadError error={page.error} />}
