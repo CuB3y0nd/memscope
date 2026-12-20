@@ -1,5 +1,6 @@
 """Start an isolated native vector store and remove only its own resources."""
 
+import os
 import secrets
 import subprocess
 import time
@@ -68,6 +69,17 @@ def issue_recall_credential(
     return credential
 
 
+def _storage_user() -> list[str]:
+    """Keep bind-mounted scratch removable by its unprivileged host owner."""
+    security = docker(
+        ["info", "--format", "{{json .SecurityOptions}}"],
+        timeout=_NATIVE_TIMEOUT,
+    ).stdout.decode()
+    if "name=rootless" in security:
+        return []
+    return ["--user", f"{os.getuid()}:{os.getgid()}"]
+
+
 @contextmanager
 def vector_store(
     state: Path,
@@ -104,7 +116,7 @@ def vector_store(
             "--entrypoint",
             "/qdrant/qdrant",
             "--mount",
-            f"type=bind,src={snapshot},dst=/approved.snapshot,readonly",
+            f"type=bind,source={snapshot},dst=/approved.snapshot,readonly",
         ]
         if snapshot is not None
         else []
@@ -117,7 +129,7 @@ def vector_store(
     auth_mount = (
         [
             "--mount",
-            f"type=bind,src={auth_config},dst=/runner-qdrant.yaml,readonly",
+            f"type=bind,source={auth_config},dst=/runner-qdrant.yaml,readonly",
             *(
                 []
                 if snapshot is not None
@@ -139,6 +151,7 @@ def vector_store(
             created = docker(
                 [
                     "create",
+                    *_storage_user(),
                     "--label",
                     owner,
                     "--name",
@@ -148,6 +161,8 @@ def vector_store(
                     "QDRANT__TELEMETRY_DISABLED=true",
                     "--env",
                     "QDRANT__STORAGE__WAL__WAL_CAPACITY_MB=1",
+                    "--env",
+                    "QDRANT__STORAGE__SNAPSHOTS_PATH=/qdrant/storage/snapshots",
                     "--mount",
                     f"type=bind,source={storage},target=/qdrant/storage",
                     *snapshot_mount,

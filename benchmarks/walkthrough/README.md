@@ -10,14 +10,17 @@ to apply that exact change. The original recording stays intact.
 Use a Linux host with the [development tools](../../CONTRIBUTING.md),
 a local Docker Engine with Compose and the
 [Benchmark Agent model files](../../examples/benchmark-agent/model-profile.json)
-under `~/.local/share/llama.cpp/models/`. Put `llama-server` and `codex`
-on PATH. Sign in to a Codex subscription offering GPT-6.1 Terra. The local models handle memory, embeddings and answers. The
-subscription handles independent review and investigation. All incidents
-use fictional data. No external benchmark download is required.
+under `~/.local/share/llama.cpp/models/`. Put `llama-server` and `kimi`
+on PATH. Run `kimi login` with a membership that includes Kimi Code. The
+local models handle memory, embeddings and answers. Kimi handles independent
+review and investigation. All incidents use fictional data. No external
+benchmark download is required. To use the previous Codex profile instead,
+set `MEMSCOPE_ANALYST_PROVIDER=codex` and sign in to Codex with ChatGPT.
 
 Leave loopback ports 5700 and 5701 free. The launcher starts its own model
-router on port 8080 or checks the model pins of an existing router. Allow
-time for the first build. From the repository root run
+router on port 8080 or checks the model pins of an existing router. Set
+`MEMSCOPE_MODEL_PORT` to use a different loopback port when 8080 is occupied.
+Allow time for the first build. From the repository root run
 
 ```sh
 ./scripts/demo
@@ -27,17 +30,22 @@ Keep the terminal open. On a local desktop the launcher opens **REPLAY**. Otherw
 and Workbench access token private. They grant different access. The link
 can start a single simulation. The token opens the Workbench on this machine.
 
-**Start simulation** replays the full selected shift and authorizes Codex
-review of its fictional evidence. Calls can consume purchased Credits.
-The starting allowance is 5 estimated Credits and 180 seconds per request.
-Change the allowance and the independent Analyst and Reviewer profiles in
-**Workbench → Setup → Operations**. Both roles start at Terra Medium.
-The account controls the available models and reasoning settings.
-The Analyst must
-finish before its separate evidence grant expires. The initial opt-in
-applies only to this exercise and never overrides an updated budget.
-The estimate stops new calls. The provider can charge for work already
-sent. An unpriced attempt pauses new calls.
+**Start simulation** replays the selected shift and authorizes Kimi review
+of its fictional evidence. Membership quota and any enabled Extra Usage are
+governed by the Kimi account. The starting allowance is 5 estimated Credits
+and 180 seconds per request. You can change it in **Workbench → Setup →
+Operations**. The Analyst must finish before its separate evidence grant
+expires. The initial opt-in applies only to this exercise and never overrides
+an updated budget. Kimi token counts come from the actual remote turn, but
+its per-request price is unavailable. After recording that usage, Core pauses
+further online calls for owner reconciliation instead of inventing a charge.
+The provider can charge for work already sent.
+
+For the Codex alternative, change the independent Analyst and Reviewer
+profiles in **Workbench → Setup → Operations**. Both roles start at Terra
+Medium. The account controls the available models and reasoning settings.
+Codex uses its pinned estimated token rates, and an unpriced attempt pauses
+new calls.
 
 ## Follow the evidence
 

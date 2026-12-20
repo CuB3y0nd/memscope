@@ -1,18 +1,27 @@
 """One explicitly enrolled estimated-cost route for the isolated example."""
 
 import json
+import os
 import subprocess
 from pathlib import Path
 from time import monotonic
 from uuid import uuid4
 
 from benchmarks.evaluators.journal import dispatch, save_private
-from benchmarks.evaluators.providers.codex import request_json
-from benchmarks.evaluators.providers.credits import Profile
+from benchmarks.evaluators.providers import codex, kimi
+from benchmarks.evaluators.providers.credits import KimiProfile, Profile
 from benchmarks.inputs.json_fields import integer, record, text
 from benchmarks.repair.usage import record_attempt
 from benchmarks.walkthrough import Stopped
 from benchmarks.walkthrough.runtime import WORKER, Journal
+
+PROVIDER = os.environ.get("MEMSCOPE_ANALYST_PROVIDER", "kimi")
+if PROVIDER == "kimi":
+    request_json = kimi.request_json
+elif PROVIDER == "codex":
+    request_json = codex.request_json
+else:
+    raise ValueError("MEMSCOPE_ANALYST_PROVIDER must be kimi or codex")
 
 
 def object_schema(properties: dict[str, object]) -> dict[str, object]:
@@ -54,10 +63,15 @@ def turn(
         raise Stopped(
             f"{reason} No new call was started. See Setup → Operations."
         )
-    selected = record(
-        budget["analyst" if subject["kind"] == "investigation" else "reviewer"]
-    )
-    profile = Profile(text(selected["model"]), text(selected["reasoning"]))
+    investigation = subject["kind"] == "investigation"
+    selected = record(budget["analyst" if investigation else "reviewer"])
+    profile: Profile | KimiProfile
+    if PROVIDER == "kimi":
+        profile = KimiProfile(
+            "kimi-code/kimi-for-coding", "medium" if investigation else "low"
+        )
+    else:
+        profile = Profile(text(selected["model"]), text(selected["reasoning"]))
     try:
         rates = profile.rates()
     except KeyError as error:
@@ -75,7 +89,7 @@ def turn(
     pending: dict[str, object] = {
         "subject": subject,
         "attempt_id": attempt,
-        "provider": "codex",
+        "provider": PROVIDER,
         "model": profile.model,
         "reasoning": profile.reasoning or None,
         "speed": "standard",
@@ -113,27 +127,33 @@ def turn(
         cost = profile.estimate(usage)
         final.update(
             outcome="completed",
-            rates=rates,
             tokens={
                 k: str(integer(usage[k + "_tokens"]))
                 for k in ("input", "cached_input", "output")
             },
         )
+        if rates is not None:
+            final["rates"] = rates
+        price = (
+            f"{cost:.4f} estimated Credits"
+            if cost is not None
+            else "price unavailable; further calls paused"
+        )
         print(
             f"{text(subject['kind'])} · {profile.model} {profile.reasoning} · "
             f"{usage['input_tokens']} in / {usage['output_tokens']} out · "
-            f"{cost:.4f} estimated Credits",
+            f"{price}",
             flush=True,
         )
         return answer
     except subprocess.TimeoutExpired as error:
         final["outcome"] = "cancelled"
         raise Stopped(
-            f"The Codex request reached its {seconds}-second deadline. It may have consumed Credits. Check the receipt in Setup before resuming."
+            f"The {PROVIDER} request reached its {seconds}-second deadline. It may have consumed Credits. Check the receipt in Setup before resuming."
         ) from error
     except (ValueError, OSError, KeyError) as error:
         raise Stopped(
-            "Codex did not return a usable response with complete usage. Check account access and Setup → Operations before resuming."
+            f"{PROVIDER} did not return a usable response with complete usage. Check account access and Setup → Operations before resuming."
         ) from error
     finally:
         final["elapsed_ms"] = str(round((monotonic() - start) * 1000))

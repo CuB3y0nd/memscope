@@ -13,7 +13,7 @@ from benchmarks.repair import SCENARIOS
 from benchmarks.repair.prepare import prepare
 from benchmarks.repair.traffic import Traffic
 from benchmarks.repair.workload import approve_preset
-from benchmarks.walkthrough.runtime import WORKER, Journal, read
+from benchmarks.walkthrough.runtime import MODEL_PORT, WORKER, Journal, read
 
 # The approval and event sequence are frozen before any model output is known.
 # Decoys include amounts, rejected requests, safety conditions and genuine approvals.
@@ -129,7 +129,7 @@ def capture(
             source,
             root / "origin",
             owner.attempt,
-            8080,
+            MODEL_PORT,
             traffic=Traffic(turns, root / "conversation.jsonl", controlled),
         )
 

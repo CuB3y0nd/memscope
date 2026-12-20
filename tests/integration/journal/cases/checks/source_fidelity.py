@@ -427,6 +427,7 @@ def main() -> None:
             for rule in automated
         ],
         hidden,
+        await_registration(automated[0], sibling, "pending")["job_id"],
     )
     assert result["check"] == approval and read_result(initial) == unresolved
     assert await_registration(previous, subject, "evaluated") == historical

@@ -177,7 +177,10 @@ operation. [Review a write](checks.md#review-a-write-in-workbench)
 Use `GET /v1/operations` with the Workbench read grant to retrieve `checks`,
 `usage`, `budget`, `online`, and `included_quota`. The check counts use
 the same active public population as `GET /v1/checks/pending`.
-Usage groups receipts by purpose, provider and model. A batched
+Usage groups receipts by purpose, provider and model. Online receipts identify
+`codex` or `kimi`; local model calls use `local`. Kimi records actual remote
+token buckets without inferring a price from membership quota. An unpriced
+online receipt pauses further dispatch until the owner reconciles it. A batched
 `screening` receipt covers its submitted jobs once. Other purposes include
 `review`, `investigation`, `verification`, `control`, `treatment` and
 `recheck`. Original and
