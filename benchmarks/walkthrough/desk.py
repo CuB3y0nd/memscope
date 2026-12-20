@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 
 from markdown_it import MarkdownIt
 
-from benchmarks.inputs.json_fields import record, text
+from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.repair import SCENARIOS
 from benchmarks.runner.image import ROOT
 from benchmarks.walkthrough.runtime import read
@@ -54,6 +54,7 @@ class Desk:
         self._complete = False
         self._findings: dict[str, dict[str, object]] = {}
         self._runs: dict[str, object] = {}
+        self._saved: dict[str, object] = {}
         self._through = 0
         self._error: str | None = None
 
@@ -90,6 +91,7 @@ class Desk:
                 through = int(text(values["through"]))
                 if through >= self._through:
                     self._runs = record(values["runs"])
+                    self._saved = record(values["saved"])
                     self._through = through
             elif key == "check":
                 self._complete = values["complete"] is True
@@ -105,7 +107,6 @@ class Desk:
                         for field in (
                             "summary",
                             "stage",
-                            "message",
                             "reference",
                             "session",
                         )
@@ -132,6 +133,7 @@ class Desk:
             }
             findings = {key: row.copy() for key, row in self._findings.items()}
             runs = self._runs.copy()
+            saved = self._saved.copy()
         if not result["scenario"]:
             result["choices"] = {
                 key: text(read(path)["title"]).split(" · ")[0]
@@ -149,7 +151,24 @@ class Desk:
                 session = turn.pop("session", None)
                 if turn["role"] == "agent" and turn.get("operation") == "task":
                     turn["answer_html"] = render_answer(text(turn["text"]))
-                if isinstance(session, str) and session in runs:
+                if (
+                    turn["role"] == "agent"
+                    and isinstance(session, str)
+                    and session in saved
+                    and turn.get("operation") == "save_note"
+                ):
+                    turn["memories"] = [
+                        self._link(
+                            view="activity", kind="memory", id=text(version)
+                        )
+                        for version in items(saved[session])
+                    ]
+                if (
+                    turn["role"] == "agent"
+                    and isinstance(session, str)
+                    and session in runs
+                    and turn.get("operation") == "task"
+                ):
                     turn["timeline"] = self._link(
                         view="activity",
                         kind="run",

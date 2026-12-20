@@ -51,19 +51,19 @@
             <h1 id="title">Conversation</h1>
             <span id="count" aria-live="polite"></span>
           </div>
-          <ol id="log" aria-label="Application conversation"></ol>
+          <ol id="log" aria-label="Application conversation" tabindex="0"></ol>
           <p id="empty" class="intro">Waiting for the first message…</p>
         </section>
         <aside class="checks" aria-label="Memory checks">
-          <details id="checks-panel" open>
-            <summary><span>Memory checks</span><small id="finding-count"></small></summary>
-            <div class="checks-body">
-              <p id="monitor" role="status"></p>
-              <p id="error" role="status" hidden></p>
-              <div id="findings" aria-label="Findings"></div>
-              <a id="activity" target="_blank" rel="noopener">Workbench activity ↗</a>
-            </div>
-          </details>
+          <div class="checks-heading">
+            <h2>Memory checks</h2>
+            <small id="finding-count"></small>
+          </div>
+          <div class="checks-body">
+            <p id="monitor" role="status"></p>
+            <p id="error" role="status" hidden></p>
+            <div id="findings" aria-label="Findings"></div>
+          </div>
         </aside>
       </section>
     </main>

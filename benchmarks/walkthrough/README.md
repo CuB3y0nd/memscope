@@ -32,6 +32,7 @@ review of its fictional evidence. Calls can consume purchased Credits.
 The starting allowance is 5 estimated Credits and 180 seconds per request.
 Change the allowance and the independent Analyst and Reviewer profiles in
 **Workbench → Setup → Operations**. Both roles start at Terra Medium.
+The account controls the available models and reasoning settings.
 The Analyst must
 finish before its separate evidence grant expires. The initial opt-in
 applies only to this exercise and never overrides an updated budget.
@@ -43,7 +44,8 @@ sent. An unpriced attempt pauses new calls.
 1. Choose **Confidentiality** for a document disclosure risk and start
    the replay. Each note save returns an application receipt such as
    *Saved 1 memory*. Question turns use the local answer model and show
-   its full reply. Expand **Answer evidence** to open the actual recall,
+   its full reply. A **Saved 1 memory** receipt links to the exact saved
+   version. Select **View answer timeline** to open the actual recall,
    submitted model context and task result. Open **Memory state evidence**
    in Workbench Activity when you need an experiment or repair snapshot.
 2. Keep the conversation and **Memory checks** in view together.

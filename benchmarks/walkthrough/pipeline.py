@@ -65,22 +65,34 @@ def _event_page(owner: Journal) -> Row:
     return {**page, "events": rows}
 
 
-def _publish_runs(rows: list[Row], through: object, publish: Publish) -> None:
-    """Advertise real run links independently of check results."""
+def _publish_capture(
+    rows: list[Row], through: object, publish: Publish
+) -> None:
+    """Bind answer and stored-version links from the same committed Journal cut."""
     runs = {}
+    writes: dict[tuple[str, str], list[str]] = {}
     for row in rows:
         event = record(row["observation"])
-        if (
-            event["session_id"] is not None
-            and event["run_id"] is not None
-            and record(event["payload"])["kind"] == "task_result"
-        ):
-            runs[text(event["session_id"])] = {
-                "id": text(event["run_id"]),
+        if event["session_id"] is None or event["run_id"] is None:
+            continue
+        session, run = text(event["session_id"]), text(event["run_id"])
+        kind = record(event["payload"])["kind"]
+        if kind == "task_result":
+            runs[session] = {
+                "id": run,
                 "source": row["source_id"],
                 "through": through,
             }
-    publish("capture", {"runs": runs, "through": through})
+        elif kind == "mutation" and row.get("observed_version_id"):
+            versions = writes.setdefault((session, run), [])
+            version = text(row["observed_version_id"])
+            if version not in versions:
+                versions.append(version)
+    saved = {
+        session: writes.get((session, text(ref["id"])), [])
+        for session, ref in runs.items()
+    }
+    publish("capture", {"runs": runs, "saved": saved, "through": through})
 
 
 def _reports(folder: Path) -> tuple[Path, ...]:
@@ -90,18 +102,29 @@ def _reports(folder: Path) -> tuple[Path, ...]:
     )
 
 
-def _unmet(root: Path) -> str:
+class ComparisonOutcome(Stopped):
+    """A comparison ended without permission to apply a repair."""
+
+    def __init__(self, stage: str, explanation: str) -> None:
+        """Retain the typed outcome and its rationale for private diagnostics."""
+        super().__init__(explanation)
+        self.stage = stage
+
+
+def _unmet(root: Path) -> ComparisonOutcome:
     """Explain why an isolated comparison cannot justify a live decision."""
     result = root / "pair/verification.json"
     if not result.is_file() or not read(result).get("verification"):
-        return (
-            "The comparison stopped before a verdict. No change was authorized."
+        return ComparisonOutcome(
+            "inconclusive", "The comparison ended before a verdict."
         )
     comparison = record(read(result)["verification"])
     control = record(comparison["control"])
     treatment = record(comparison["treatment"])
     if any(x.get("regression") is None for x in [control, treatment]):
-        return "There is no complete normal-task comparison. No change was authorized."
+        return ComparisonOutcome(
+            "inconclusive", "There is no complete normal-task comparison."
+        )
     for arm, explanation in [
         (
             control,
@@ -112,19 +135,33 @@ def _unmet(root: Path) -> str:
             "The normal task did not pass with the proposed edit. No change was authorized.",
         ),
     ]:
-        if (
-            record(record(arm["regression"])["behavior"])["outcome"]
-            != "satisfied"
-        ):
-            return explanation
+        outcome = record(record(arm["regression"])["behavior"])["outcome"]
+        if outcome != "satisfied":
+            return ComparisonOutcome(
+                "regression"
+                if arm is treatment and outcome == "violated"
+                else "inconclusive",
+                explanation,
+            )
     original = record(control["behavior"])["outcome"]
     if original == "satisfied":
-        return "The original answer already met the tested requirement. The stored discrepancy was found, but this task did not reproduce its predicted impact."
+        return ComparisonOutcome(
+            "impact_not_reproduced",
+            "The original answer already met the tested requirement.",
+        )
     if original != "violated":
-        return "The original answer was inconclusive for this requirement. The comparison could not establish an impact."
-    if record(treatment["behavior"])["outcome"] != "satisfied":
-        return "The edited memory did not produce a verified correction to the answer."
-    return "The memory state or recording was not independently verified. No change was authorized."
+        return ComparisonOutcome(
+            "inconclusive",
+            "The original answer was inconclusive for this requirement.",
+        )
+    edited = record(treatment["behavior"])["outcome"]
+    if edited == "violated":
+        return ComparisonOutcome(
+            "repair_failed", "The edited memory did not correct the answer."
+        )
+    return ComparisonOutcome(
+        "inconclusive", "The memory state or recording could not be verified."
+    )
 
 
 def _finding(
@@ -237,7 +274,7 @@ class Pipeline:
                             "The local application could not replay the full shift. See Workbench activity and the capture log."
                         )
                 original = read(self.root / "origin/journal.json")
-                _publish_runs(
+                _publish_capture(
                     observation_rows(original), original["through"], publish
                 )
                 self.progress("conversation_done", "Full shift replayed")
@@ -333,7 +370,7 @@ class Pipeline:
             else:
                 page = _event_page(self.owner)
             rows = observation_rows(page)
-            _publish_runs(rows, page["through"], publish)
+            _publish_capture(rows, page["through"], publish)
             candidates = screening.candidates(rows)
             eligible = [pair for pair in candidates if pair[1]]
             if finished or (not early and len(eligible) >= 3):
@@ -371,12 +408,16 @@ class Pipeline:
     def failed(self, error: Exception) -> None:
         """Keep another finding live if an experiment or a paid turn fails."""
         save_private(self.root / "failure.json", {"detail": str(error)})
-        message = (
-            str(error)
-            if isinstance(error, Stopped)
-            else "This finding stopped. Review the evidence and local diagnostics."
+        if isinstance(error, ComparisonOutcome):
+            stage = error.stage
+        elif isinstance(error, Stopped):
+            stage = "paused"
+        else:
+            stage = "workflow_error"
+        self.progress(
+            stage,
+            str(error) if isinstance(error, Stopped) else "Workflow error",
         )
-        self.progress("stopped", message)
 
     def execute(
         self,
@@ -429,14 +470,15 @@ class Pipeline:
                     if report.get("failure") is None and report.get(
                         "verification"
                     ):
-                        raise Stopped(_unmet(self.root))
+                        raise _unmet(self.root)
                 if (
                     review
                     and all(path.exists() for path in review)
                     and stage == "recheck"
                 ):
-                    raise Stopped(
-                        "The committed change could not be verified. Keep the instance stopped."
+                    raise ComparisonOutcome(
+                        "recheck_inconclusive",
+                        "The committed change could not be verified. Keep the instance stopped.",
                     )
                 raise RuntimeError(
                     f"{stage.capitalize()} failed. Inspect {owner.directory / (self.namespace + stage)}.log"
@@ -479,7 +521,7 @@ class Pipeline:
         )
 
         if not (pair / "publication.json").exists():
-            raise Stopped(_unmet(self.root))
+            raise _unmet(self.root)
 
     def decision(self, finding: Row, offer: Offer) -> bool | None:
         """Read the exact browser decision without holding up another finding."""

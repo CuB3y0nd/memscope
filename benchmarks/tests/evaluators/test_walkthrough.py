@@ -128,7 +128,18 @@ def test_finding_tracks_are_bound_to_their_own_conversation_and_run(
     turns = [
         {"role": "operator", "session": "one", "text": "First note"},
         {"role": "operator", "session": "two", "text": "Second note"},
-        {"role": "agent", "session": "two", "text": "Assistant reply"},
+        {
+            "role": "agent",
+            "operation": "task",
+            "session": "two",
+            "text": "Assistant reply",
+        },
+        {
+            "role": "agent",
+            "operation": "save_note",
+            "session": "one",
+            "text": "Saved 1 memory.",
+        },
     ]
     (tmp_path / "conversation.jsonl").write_text(
         "".join(json.dumps(turn) + "\n" for turn in turns)
@@ -138,9 +149,10 @@ def test_finding_tracks_are_bound_to_their_own_conversation_and_run(
         {
             "through": "12",
             "runs": {"two": {"id": "second", "source": "sdk", "through": "12"}},
+            "saved": {"one": ["exact-version"]},
         },
     )
-    desk.update("capture", {"through": "9", "runs": {}})
+    desk.update("capture", {"through": "9", "runs": {}, "saved": {}})
     desk.update(
         "1",
         {
@@ -176,6 +188,9 @@ def test_finding_tracks_are_bound_to_their_own_conversation_and_run(
     assert (
         "kind=run&id=second&source=sdk&through=12" in transcript[2]["timeline"]
     )
+    assert transcript[3]["memories"] == [
+        "http://127.0.0.1:5700/workbench?view=activity&kind=memory&id=exact-version"
+    ]
     assert all("session" not in turn for turn in transcript)
 
 

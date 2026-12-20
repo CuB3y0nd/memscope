@@ -7,13 +7,19 @@ const stages = {
   compare: "Testing a patch",
   evaluate: "Checking test results",
   enroll: "Preparing a stopped copy",
-  decision: "Needs your decision",
+  decision: "Awaiting approval",
   declined: "Declined",
   apply: "Applying approved patch",
   recheck: "Replaying the tasks",
   reassess: "Checking the repaired answers",
   verified: "Repair verified",
-  stopped: "Stopped",
+  impact_not_reproduced: "Impact not reproduced",
+  regression: "Regression detected",
+  repair_failed: "Patch did not resolve the issue",
+  inconclusive: "Inconclusive",
+  recheck_inconclusive: "Recheck inconclusive",
+  paused: "Paused",
+  workflow_error: "Workflow error",
 };
 
 export function externalLink(label, url) {
@@ -43,23 +49,19 @@ export function showFindings(container, findings, complete) {
     const signature = JSON.stringify(finding);
     if (card?.dataset.version === signature) continue;
     if (!card) {
-      card = el("details", "", "finding");
-      card.name = "finding";
+      card = el("article", "", "finding");
       card.id = "finding-" + id;
       container.append(card);
     }
     card.dataset.version = signature;
     const [title, ...reason] = finding.summary.split("\n");
     const status = el("span", stages[finding.stage], "tag");
-    const heading = el("summary", "", "finding-heading");
-    heading.append(el("span", title), status);
-    card.replaceChildren(heading);
-    const body = el("div", "", "finding-body");
-    body.append(el("p", reason.join(" ")));
-    if (finding.stage === "stopped") {
-      body.append(el("p", finding.message, "finding-progress"));
-    }
-    body.append(externalLink("Open finding ↗", finding.summary_url));
-    card.append(body);
+    status.dataset.stage = finding.stage;
+    const heading = el("h3", title);
+    heading.tabIndex = -1;
+    const body = el("p", reason.join(" "), "finding-body");
+    card.replaceChildren(status, heading);
+    if (reason.length) card.append(body);
+    card.append(externalLink("Open finding ↗", finding.summary_url));
   }
 }
