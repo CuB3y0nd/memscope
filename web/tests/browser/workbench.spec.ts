@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import observations from "../../../tests/contracts/observations.json" with { type: "json" };
+import { eventPage } from "../../src/journal/evidence/event";
 import { settings } from "../../src/journal/settings";
 import {
   credentials,
@@ -11,6 +12,45 @@ import {
   source,
   url,
 } from "./workbench";
+
+test("focuses a saved observation and pages through recent observations", async ({
+  page,
+}) => {
+  const { baseUrl } = credentials();
+  await page.goto(baseUrl);
+  await signIn(page);
+  const response = await page.request.get(
+    `${baseUrl}/v1/events?include_runs=true&limit=100`,
+  );
+  const { events } = eventPage.parse(await response.json());
+  const linked = events
+    .slice(12)
+    .find(({ observation }) => observation.payload.kind === "mutation");
+  expect(linked).toBeDefined();
+  if (!linked) throw new Error("Fixture is missing an older write.");
+  const args = new URLSearchParams({
+    view: "activity",
+    observation: linked.observation.event_id,
+    observationSource: linked.source_id,
+  });
+
+  await page.goto(`${baseUrl}/workbench?${args.toString()}`);
+  const pinned = page
+    .getByRole("row")
+    .filter({ hasText: "Linked observation" });
+  await expect(pinned).toHaveAttribute("aria-current", "true");
+  await expect(pinned).toBeFocused();
+  await expect(inspector(page)).toHaveCount(0);
+  const pages = page.getByRole("navigation", { name: "Observation pages" });
+  const previous = pages.getByRole("button", { name: "Previous page" });
+  await expect(previous).toBeDisabled();
+  await pages.getByRole("button", { name: "Next page" }).click();
+  await expect(pages.getByText("Page 2", { exact: true })).toBeVisible();
+  await expect(pinned).toHaveCount(0);
+  await previous.click();
+  await expect(pages.getByText("Page 1", { exact: true })).toBeVisible();
+  await expect(pinned).toBeVisible();
+});
 
 test("browses activity and literal memory search from the Overview", async ({
   page,

@@ -18,6 +18,8 @@ export function EvidenceLink({
       search={(current) => ({
         view: current.view,
         finding: current.finding,
+        observation: current.observation,
+        observationSource: current.observationSource,
         kind: reference.kind,
         id: reference.id,
         ...("source" in reference ? { source: reference.source } : {}),

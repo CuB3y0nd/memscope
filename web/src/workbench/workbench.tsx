@@ -26,7 +26,16 @@ const FindingList = lazy(async () => ({
 
 /** Browse findings and observations with one shared evidence Inspector. */
 export function Workbench() {
-  const { view, kind, id, source, through, finding } = useSearch({
+  const {
+    view,
+    kind,
+    id,
+    source,
+    through,
+    finding,
+    observation,
+    observationSource,
+  } = useSearch({
     from: "/workbench",
   });
   const navigate = useNavigate({ from: "/workbench" });
@@ -78,6 +87,10 @@ export function Workbench() {
       ? review.data?.conversation
       : undefined;
   const activity = view === "activity";
+  const focus =
+    observation && observationSource
+      ? { id: observation, source: observationSource }
+      : undefined;
   const home = !activity && !finding;
   let title = activity ? "Recorded activity" : "Overview";
   if (finding) {
@@ -144,7 +157,12 @@ export function Workbench() {
         )}
         {activity && (
           <Suspense fallback={<Loading>Loading recorded activity…</Loading>}>
-            <Activity registration={deployment?.capture_sources} queue={work} />
+            <Activity
+              key={focus ? `${focus.source}/${focus.id}` : undefined}
+              registration={deployment?.capture_sources}
+              queue={work}
+              focus={focus}
+            />
           </Suspense>
         )}
         {finding && (
@@ -188,11 +206,12 @@ export function Workbench() {
             checkedFinding={checkedFinding}
             registration={deployment?.capture_sources}
             close={() => {
-              void navigate({ search: { view, finding }, replace: true }).then(
-                () => {
-                  heading.current?.focus();
-                },
-              );
+              void navigate({
+                search: { view, finding, observation, observationSource },
+                replace: true,
+              }).then(() => {
+                heading.current?.focus();
+              });
             }}
           />
         </Suspense>
