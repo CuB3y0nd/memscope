@@ -2,7 +2,9 @@
 
 import copy
 import json
+import os
 import uuid
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
@@ -144,6 +146,8 @@ def pages_match_snapshot() -> None:
     assert ids(remainder) == ids(current)
     assert remainder["through"] == full_first["through"]
     assert remainder["next_cursor"] is None
+    if version_file := os.environ.get("MEMSCOPE_TEST_USES_VERSION_FILE"):
+        Path(version_file).write_text(version_id, encoding="utf-8")
     print(
         "Paging smoke passed: fixed snapshots, late binds, repeatable cursors, limits, empty pages, and authorization."
     )
