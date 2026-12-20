@@ -103,13 +103,18 @@ def verify_dispatch(
     initial = settings["budget"]
 
     def reserve(
-        batch: list[str], revision: str, *, accepted: bool = False
+        batch: list[str],
+        revision: str,
+        *,
+        accepted: bool = False,
+        reasoning: str = "medium",
     ) -> WireObject:
         receipt = {
             "subject": {"kind": "screening", "jobs": batch},
             "attempt_id": str(uuid4()),
             "provider": "codex",
-            "model": "test-model",
+            "model": "gpt-6.1-terra",
+            "reasoning": reasoning,
             "speed": "standard",
             "outcome": "pending",
             "elapsed_ms": "0",
@@ -124,6 +129,13 @@ def verify_dispatch(
     reserve(jobs[:1], initial["revision"])
     request(
         "operations/budget",
+        400,
+        token=READ_TOKEN,
+        body=initial
+        | {"analyst": {"model": "account-test-model", "reasoning": "medium"}},
+    )
+    request(
+        "operations/budget",
         token=READ_TOKEN,
         body=initial | {"allow_credits": True, "credit_limit": "1"},
     )
@@ -131,6 +143,7 @@ def verify_dispatch(
     reserve(jobs[:1], initial["revision"])
     reserve(jobs, revision)
     reserve([jobs[0], jobs[0]], revision)
+    reserve(jobs[:1], revision, reasoning="low")
     first = reserve(jobs[:1], revision, accepted=True)
     reserve(jobs[1:], revision)
     record(first | {"outcome": "completed", "charged_credits": "0.2"})
@@ -160,6 +173,15 @@ def verify_dispatch(
         "outcome": "pending",
         "elapsed_ms": "0",
     }
+    for mismatch in ({"model": "gpt-6.1-terra"}, {"reasoning": "medium"}):
+        owner(
+            "reserve",
+            {
+                "receipt": kimi | mismatch | {"attempt_id": str(uuid4())},
+                "revision": revision,
+            },
+            accepted=False,
+        )
     owner("reserve", {"receipt": kimi, "revision": revision}, accepted=True)
     record(
         kimi

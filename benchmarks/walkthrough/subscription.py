@@ -15,17 +15,10 @@ from benchmarks.repair.usage import record_attempt
 from benchmarks.walkthrough import Stopped
 from benchmarks.walkthrough.runtime import WORKER, Journal
 
-# Keep verification independent from the proposal, including its conversation.
-REVIEWER: Profile | KimiProfile
-ANALYST: Profile | KimiProfile
 PROVIDER = os.environ.get("MEMSCOPE_ANALYST_PROVIDER", "kimi")
 if PROVIDER == "kimi":
-    REVIEWER = KimiProfile("kimi-code/kimi-for-coding", "low")
-    ANALYST = KimiProfile("kimi-code/kimi-for-coding", "medium")
     request_json = kimi.request_json
 elif PROVIDER == "codex":
-    REVIEWER = Profile("gpt-6.1-terra", "low")
-    ANALYST = Profile("gpt-6-luna", "medium")
     request_json = codex.request_json
 else:
     raise ValueError("MEMSCOPE_ANALYST_PROVIDER must be kimi or codex")
@@ -45,7 +38,6 @@ def turn(
     owner: Journal,
     root: Path,
     subject: dict[str, object],
-    profile: Profile | KimiProfile,
     payload: object,
     instructions: str,
     schema: dict[str, object],
@@ -60,7 +52,6 @@ def turn(
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     if len(encoded.encode()) > 64 * 1024:
         raise ValueError("Evidence exceeds the approved turn envelope")
-    rates = profile.rates()
     status = owner.api("operations")
     budget = record(status["budget"])
     if status["online"] != "estimated" or not budget["allow_credits"]:
@@ -72,6 +63,21 @@ def turn(
         raise Stopped(
             f"{reason} No new call was started. See Setup → Operations."
         )
+    investigation = subject["kind"] == "investigation"
+    selected = record(budget["analyst" if investigation else "reviewer"])
+    profile: Profile | KimiProfile
+    if PROVIDER == "kimi":
+        profile = KimiProfile(
+            "kimi-code/kimi-for-coding", "medium" if investigation else "low"
+        )
+    else:
+        profile = Profile(text(selected["model"]), text(selected["reasoning"]))
+    try:
+        rates = profile.rates()
+    except KeyError as error:
+        raise Stopped(
+            "Credit pricing is unavailable for the selected model."
+        ) from error
     seconds = integer(budget["deadline_seconds"])
     if scope_deadline is not None:
         seconds = min(seconds, int(scope_deadline - monotonic()) - 10)
@@ -85,7 +91,7 @@ def turn(
         "attempt_id": attempt,
         "provider": PROVIDER,
         "model": profile.model,
-        "reasoning": profile.reasoning,
+        "reasoning": profile.reasoning or None,
         "speed": "standard",
         "outcome": "pending",
         "elapsed_ms": "0",

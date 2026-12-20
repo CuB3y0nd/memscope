@@ -197,6 +197,15 @@ start_server() {
     return 1
 }
 
+seed_model_catalog() {
+    "${compose[@]}" exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U memscope -d "$1" <<'SQL'
+INSERT INTO codex_models (singleton, models) VALUES (true, '[
+   {"model":"gpt-6.1-terra","label":"GPT-6.1 Terra","efforts":["low","medium","high"],"default_effort":"medium"},
+   {"model":"account-test-model","label":"Account test model","efforts":["max","persistent"],"default_effort":"max"}
+]');
+SQL
+}
+
 run_smoke() (
     local module=$1
     shift
@@ -212,6 +221,7 @@ verify_write_review() {
     DATABASE_URL="$database_base/check_settings" run_smoke checks.management
     stop_server
     start_server check_settings --allow-write-review
+    seed_model_catalog check_settings
     (
         cd "$scratch"
         MEM0_TELEMETRY=false MEM0_DIR="$scratch/check-mem0" DATABASE_URL="$database_base/check_settings" \
@@ -437,6 +447,7 @@ run_smoke workbench.mcp
 run_smoke workbench.browser_session
 run_smoke experiments.non_interference
 if [[ "${1:-}" == --browser ]]; then
+    seed_model_catalog memscope
     PYTHONPATH="$repository/python/sdk/src" run_smoke workbench.setup connect
     pnpm --dir web test:e2e
 fi

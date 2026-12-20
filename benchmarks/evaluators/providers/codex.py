@@ -12,6 +12,7 @@ _MAX_EVENT_BYTES = 512 * 1024
 _PROVIDER_ENVIRONMENT = (
     "PATH",
     "HOME",
+    "CODEX_HOME",
     "XDG_CONFIG_HOME",
     "XDG_DATA_HOME",
     "XDG_RUNTIME_DIR",
@@ -29,6 +30,15 @@ _PROVIDER_ENVIRONMENT = (
 )
 
 
+def account_environment() -> dict[str, str]:
+    """Share the same restricted login environment for discovery and inference."""
+    return {
+        key: os.environ[key]
+        for key in _PROVIDER_ENVIRONMENT
+        if key in os.environ
+    }
+
+
 def request_json(
     prompt: str,
     instructions_text: str,
@@ -43,11 +53,6 @@ def request_json(
     Forward the user's login environment without passing Journal credentials.
     The caller approves egress and bounds the input before dispatch.
     """
-    environment = {
-        key: os.environ[key]
-        for key in _PROVIDER_ENVIRONMENT
-        if key in os.environ
-    }
     with TemporaryDirectory(prefix="memscope-codex-") as directory:
         work = Path(directory)
         schema = work / "response.json"
@@ -102,8 +107,14 @@ def request_json(
                     "skills.include_instructions=false",
                     "-c",
                     f"model_instructions_file={json.dumps(str(instructions))}",
-                    "-c",
-                    f'model_reasoning_effort="{reasoning}"',
+                    *(
+                        [
+                            "-c",
+                            "model_reasoning_effort=" + json.dumps(reasoning),
+                        ]
+                        if reasoning
+                        else []
+                    ),
                     "--model",
                     model,
                     "--output-schema",
@@ -112,7 +123,7 @@ def request_json(
                     "-",
                 ],
                 cwd=work,
-                env=environment,
+                env=account_environment(),
                 input=prompt.encode(),
                 stdout=output,
                 stderr=subprocess.DEVNULL,

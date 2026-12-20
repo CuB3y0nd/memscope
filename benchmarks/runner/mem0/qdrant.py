@@ -40,14 +40,16 @@ def write_native_auth(scratch: Path) -> tuple[Path, str]:
     return service, master
 
 
-def issue_recall_credential(scratch: Path, master: str) -> Path:
+def issue_recall_credential(
+    scratch: Path, master: str, *, seconds: int = 120
+) -> Path:
     """Issue a short-lived token for the restored collections before guest launch."""
     credential = scratch / "native-access"
     credential.touch(mode=0o600)
     credential.write_text(
         jwt.encode(
             {
-                "exp": int(time.time()) + 120,
+                "exp": int(time.time()) + seconds,
                 "access": [
                     {"collection": name, "access": "rw"}
                     for name in (

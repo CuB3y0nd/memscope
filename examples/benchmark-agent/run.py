@@ -18,6 +18,7 @@ from benchmark_agent.profile import model_url
 from benchmark_agent.protocol import serve
 from memscope import MemScope
 from memscope.capture.completion import ProducerCompletion
+from qdrant_client import QdrantClient
 
 
 def main() -> int:
@@ -46,6 +47,11 @@ def main() -> int:
         help="Existing native collection in the approved runtime.",
     )
     parser.add_argument(
+        "--native-credential",
+        type=Path,
+        help="Owner-issued credential scoped to an existing native collection.",
+    )
+    parser.add_argument(
         "--model-socket",
         type=Path,
         help="Trusted Unix socket for answer requests.",
@@ -63,6 +69,10 @@ def main() -> int:
     args = parser.parse_args()
     if (args.history_db is None) != (args.collection is None):
         parser.error("--history-db and --collection require each other")
+    if args.native_credential is not None and args.history_db is None:
+        parser.error(
+            "--native-credential requires an existing native collection"
+        )
     for path in (args.trace_output, args.capture_completion_output):
         if path is not None and path.exists():
             parser.error("Each output must name a new file")
@@ -107,6 +117,24 @@ def main() -> int:
                     )
                 )
             else:
+                qdrant = (
+                    resources.enter_context(
+                        closing(
+                            QdrantClient(
+                                host="127.0.0.1",
+                                port=qdrant_port,
+                                https=False,
+                                api_key=args.native_credential.read_text(
+                                    encoding="utf-8"
+                                ).strip(),
+                                trust_env=False,
+                                check_compatibility=False,
+                            )
+                        )
+                    )
+                    if args.native_credential is not None
+                    else None
+                )
                 store = resources.enter_context(
                     closing(
                         connect_store(
@@ -114,6 +142,7 @@ def main() -> int:
                             endpoint,
                             qdrant_port,
                             args.collection,
+                            qdrant=qdrant,
                         )
                     )
                 )

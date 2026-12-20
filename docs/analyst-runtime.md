@@ -217,15 +217,25 @@ also respects the remaining grant, leaving time to submit the proposal.
 Check **Setup → Operations** for usage. An unmatched attempt holds further
 dispatch. A timeout cannot certify remote cancellation or zero spend.
 
-The earlier [profile comparison](research/operations-desk.md) selected Luna
-Medium for this exercise's proposal and kept Terra Low for independent review.
-Those measurements belong to the Codex alternative, not to Kimi. Kimi Code
-uses its configured membership model and exposes token usage without a
-per-request charge. An unpriced receipt pauses subsequent calls rather than
-claiming included quota or zero cost. This host-mediated trial does not
-qualify a general automatic App Server deployment. That requires isolated
-account access, restricted egress, provider-enforceable bounds and independent
-cleanup qualification.
+Kimi Code uses its configured membership model and exposes token usage
+without a per-request charge. An unpriced receipt pauses subsequent calls
+rather than claiming included quota or zero cost.
+
+For the Codex alternative, **Setup → Operations** configures the Analyst and
+Reviewer profiles independently alongside the deadline and Credits. Both start
+at GPT-6.1 Terra with Medium reasoning. The Analyst proposes changes. The
+Reviewer checks sources and independently evaluates the original and repaired
+copies. The local walkthrough refreshes the connected Codex account's text
+model catalog. Model choices and supported reasoning efforts come from
+`model/list`. Discovery sends no task evidence and starts no turn. New
+reservations require a model and effort present in the current catalog.
+Automatic subscription work also requires a published rate so the Credit
+budget can be reconciled.
+[Codex model discovery](https://learn.chatgpt.com/docs/app-server#list-models-modellist)
+[Measured model comparisons](research/operations-desk.md)
+This host-mediated trial does not qualify a general automatic App Server
+deployment. That requires isolated account access, restricted egress,
+provider-enforceable bounds and independent cleanup qualification.
 
 ### Qualify a known memory use
 

@@ -5,6 +5,7 @@
 
 mod checks;
 mod comparisons;
+mod models;
 mod repairs;
 
 use std::env;
@@ -34,6 +35,8 @@ enum Request {
     Experiment(Box<comparisons::Request>),
     /// Registration or execution of an already approved change.
     Repair(Box<repairs::Request>),
+    /// Read picker choices from the owner's connected Codex account.
+    DiscoverModels {},
     /// Enroll an independently approved public check for estimated dispatch.
     Enroll(memscope_protocol::check::CheckRef),
     /// Reserve a single turn on the exact budget revision before egress.
@@ -82,6 +85,7 @@ async fn dispatch() -> Result<(), Failure> {
         Request::Check(req) => req.run(&database).await?,
         Request::Experiment(req) => req.run(&database).await?,
         Request::Repair(req) => req.run(&database).await?,
+        Request::DiscoverModels {} => models::refresh(&database).await?,
         Request::Enroll(check) => to_value(operations::enroll(&database, &check).await?)?,
         Request::Reserve { revision, receipt } => serde_json::json!({
             "attempt_id":operations::reserve_turn(&database,&revision,*receipt).await?

@@ -7,6 +7,7 @@ mod events;
 pub(crate) mod extraction;
 mod inspection;
 mod runs;
+mod tasks;
 mod uses;
 
 pub use content::{ContentChunk, ContentStatus, ContentSummary};
@@ -15,6 +16,7 @@ pub use inspection::{EvidenceDetail, EvidenceMatches};
 pub use runs::{RecordedRecall, RecordedRecallHit, RunRecalls};
 pub use runs::{RunContext, RunEvidence, RunResult, RunStart, VerifiedRecall};
 pub use runs::{RunContextMemory, RunToolCall};
+pub use tasks::{TaskEntry, TaskList};
 pub use uses::{MemoryUse, MemoryUsePage};
 
 /// Byte limit for captured memory text and encoded task output.

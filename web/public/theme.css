@@ -1,0 +1,14 @@
+:root {
+  --ms-canvas: #f3f6f7;
+  --ms-surface: #fff;
+  --ms-rule: #dce5e8;
+  --ms-ink: #182b35;
+  --ms-muted: #4c626d;
+  --ms-accent: #096971;
+  --ms-accent-bg: #e7f3f3;
+  --ms-warn: #87580c;
+  --ms-danger: #9b2335;
+  --ms-radius-sm: 4px;
+  --ms-radius-md: 6px;
+  --ms-radius-lg: 8px;
+}

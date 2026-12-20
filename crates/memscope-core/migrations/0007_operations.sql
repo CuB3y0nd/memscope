@@ -5,11 +5,15 @@ CREATE TABLE review_budgets (
     allow_credits boolean NOT NULL,
     credit_limit numeric(16, 6) NOT NULL CHECK (credit_limit >= 0),
     deadline_seconds integer NOT NULL CHECK (deadline_seconds BETWEEN 1 AND 900),
+    analyst jsonb NOT NULL,
+    reviewer jsonb NOT NULL,
     changed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     CHECK (NOT allow_credits OR credit_limit > 0)
 );
-INSERT INTO review_budgets (allow_credits, credit_limit, deadline_seconds)
-VALUES (false, 0, 180);
+INSERT INTO review_budgets (allow_credits, credit_limit, deadline_seconds, analyst, reviewer)
+VALUES (false, 0, 180,
+        '{"model":"gpt-6.1-terra","reasoning":"medium"}',
+        '{"model":"gpt-6.1-terra","reasoning":"medium"}');
 
 -- Only a local owner can opt an exact public check into estimated dispatch.
 -- A replacement rule must be enrolled again. Editing the budget grants no scope.
@@ -84,3 +88,8 @@ CROSS JOIN LATERAL (
 ) latest
 WHERE NOT b.private AND b.revoked_at IS NULL AND b.superseded_through IS NULL
   AND (latest.result IS NULL OR latest.result ->> 'outcome' = 'inconclusive');
+
+CREATE TABLE codex_models (
+    singleton boolean PRIMARY KEY CHECK (singleton),
+    models jsonb NOT NULL
+);

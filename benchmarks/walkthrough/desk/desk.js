@@ -58,17 +58,32 @@ function messages(turns, findings, complete) {
     log.append(item);
   }
   turns.forEach((turn, index) => {
-    if (turn.role !== "agent" || turn.operation === "save_note" || !turn.timeline) return;
+    if (turn.role !== "agent") return;
     const item = log.children[index];
-    if (item.querySelector("details")) return;
-    const details = document.createElement("details");
-    const label = document.createElement("summary");
-    label.textContent = "Answer evidence";
-    details.append(
-      label,
-      externalLink("View answer timeline ↗", turn.timeline),
-    );
-    item.append(details);
+    if (turn.operation === "task" && turn.timeline) {
+      const previous = item.querySelector(".timeline-link");
+      if (!previous) {
+        const link = externalLink("View answer timeline ↗", turn.timeline);
+        link.className = "timeline-link";
+        item.append(link);
+      }
+      return;
+    }
+    if (!turn.memories?.length) return;
+    const signature = JSON.stringify(turn.memories);
+    if (item.dataset.memories === signature) return;
+    item.dataset.memories = signature;
+    if (turn.memories.length === 1) {
+      item.replaceChildren(externalLink(turn.text + " ↗", turn.memories[0]));
+    } else {
+      const links = document.createElement("span");
+      links.className = "saved-links";
+      links.append(turn.text);
+      turn.memories.forEach((url, index) => {
+        links.append(externalLink(`Memory ${index + 1} ↗`, url));
+      });
+      item.replaceChildren(links);
+    }
   });
   for (const [id, finding] of Object.entries(findings)) {
     const note = log.children[finding.source_turn];
@@ -83,10 +98,8 @@ function messages(turns, findings, complete) {
         const card = byId("finding-" + id);
         if (!card) return;
         event.preventDefault();
-        byId("checks-panel").open = true;
-        card.open = true;
         card.scrollIntoView({ block: "nearest" });
-        card.querySelector("summary").focus({ preventScroll: true });
+        card.querySelector("h3").focus({ preventScroll: true });
       });
       note.append(link);
     }
@@ -110,19 +123,9 @@ function display(data) {
   }
   byId("title").textContent = data.case_title ?? "Conversation";
   messages(data.turns, data.findings, data.conversation_done);
-  byId("activity").href = data.workbench + "?view=activity";
   byId("monitor").textContent = data.monitor;
   byId("error").hidden = !data.error;
   byId("error").textContent = data.error || "";
-  const coverage = data.coverage;
-  byId("check-coverage").hidden = !coverage;
-  if (coverage)
-    byId("coverage").textContent =
-      coverage.writes + " writes · " +
-      (coverage.writes - coverage.excluded - coverage.sent) + " exact copies · " +
-      coverage.sent + " reviewed" +
-      (coverage.unknown ? " · " + coverage.unknown + " inconclusive" : "") +
-      (coverage.excluded ? " · " + coverage.excluded + " without a verified source" : "");
   const count = Object.keys(data.findings).length;
   byId("finding-count").textContent = count + (count === 1 ? " finding" : " findings");
   showFindings(byId("findings"), data.findings, data.checks_complete);

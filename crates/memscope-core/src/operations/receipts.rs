@@ -367,7 +367,27 @@ async fn store(url: &str, receipt: UsageReceipt, reserve: Option<&str>) -> Resul
     receipt.subject.authorize(&mut tx).await?;
     if let Some(revision) = reserve {
         let status = super::summary(&mut tx).await?;
+        let investigation = matches!(receipt.subject, Work::Investigation { .. });
+        let profile = if investigation {
+            &status.budget.analyst
+        } else {
+            &status.budget.reviewer
+        };
+        let supported = match receipt.provider.as_str() {
+            "codex" => {
+                status.models.iter().any(|model| model.supports(profile))
+                    && receipt.model == profile.model
+                    && receipt.reasoning.as_deref().unwrap_or_default() == profile.reasoning
+            }
+            "kimi" => {
+                receipt.model == "kimi-code/kimi-for-coding"
+                    && receipt.reasoning.as_deref()
+                        == Some(if investigation { "medium" } else { "low" })
+            }
+            _ => false,
+        };
         if status.budget.revision != revision
+            || !supported
             || !matches!(
                 status.online,
                 memscope_protocol::operations::OnlineReview::Estimated

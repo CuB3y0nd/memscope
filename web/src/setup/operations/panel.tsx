@@ -25,6 +25,7 @@ const onlineStatus = {
 export function OperationsPanel() {
   const status = useQuery({
     queryKey: ["operations"],
+    refetchInterval: 30_000,
     queryFn: ({ signal }) => readJournal("operations", operations, signal),
   });
   return (
@@ -77,7 +78,7 @@ function OperationsSummary({ data }: { data: Operations }) {
       )}
       <UsageBreakdown usage={usage} />
       <div className="detail-stack border-t border-rule pt-3">
-        <h3>Operator budget</h3>
+        <h3>Models and budget</h3>
         <p className="text-sm text-muted">
           {data.online === "manual_only"
             ? "Each online run needs approval. "
@@ -87,6 +88,7 @@ function OperationsSummary({ data }: { data: Operations }) {
         </p>
         {editing ? (
           <BudgetEditor
+            models={data.models}
             initial={editing}
             stale={editing.revision !== saved.revision}
             close={() => {
@@ -95,6 +97,32 @@ function OperationsSummary({ data }: { data: Operations }) {
           />
         ) : (
           <>
+            <dl className="grid grid-cols-2 gap-2 text-sm">
+              <div>
+                <dt>Analyst</dt>
+                <dd>
+                  {data.models.find(
+                    (model) => model.model === saved.analyst.model,
+                  )?.label ?? saved.analyst.model}
+                  {" · "}
+                  <span className="capitalize">
+                    {saved.analyst.reasoning || "Default"}
+                  </span>
+                </dd>
+              </div>
+              <div>
+                <dt>Reviewer</dt>
+                <dd>
+                  {data.models.find(
+                    (model) => model.model === saved.reviewer.model,
+                  )?.label ?? saved.reviewer.model}
+                  {" · "}
+                  <span className="capitalize">
+                    {saved.reviewer.reasoning || "Default"}
+                  </span>
+                </dd>
+              </div>
+            </dl>
             <p role="status">
               {saved.allow_credits
                 ? `Credit limit ${saved.credit_limit}`

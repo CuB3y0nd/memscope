@@ -1,15 +1,18 @@
 @import "tailwindcss";
 
-@theme {
-  --color-canvas: #f3f6f7;
-  --color-surface: #fff;
-  --color-rule: #dce5e8;
-  --color-ink: #182b35;
-  --color-muted: #4c626d;
-  --color-accent: #096971;
-  --color-accent-bg: #e7f3f3;
-  --color-warn: #87580c;
-  --color-danger: #9b2335;
+@theme inline {
+  --color-canvas: var(--ms-canvas);
+  --color-surface: var(--ms-surface);
+  --color-rule: var(--ms-rule);
+  --color-ink: var(--ms-ink);
+  --color-muted: var(--ms-muted);
+  --color-accent: var(--ms-accent);
+  --color-accent-bg: var(--ms-accent-bg);
+  --color-warn: var(--ms-warn);
+  --color-danger: var(--ms-danger);
+  --radius-sm: var(--ms-radius-sm);
+  --radius-md: var(--ms-radius-md);
+  --radius-lg: var(--ms-radius-lg);
 }
 
 @layer base {

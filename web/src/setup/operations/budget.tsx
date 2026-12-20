@@ -2,16 +2,24 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useCsrf } from "../../app/session-context";
 import { JournalError, readJournal } from "../../journal/client";
-import { budget, operations, type Budget } from "../../journal/operations";
+import {
+  budget,
+  type AccountModel,
+  operations,
+  type Budget,
+  type ModelProfile,
+} from "../../journal/operations";
 import { ReadError } from "../../ui/status";
 
 /** Save a budget against the exact revision the operator reviewed. */
 export function BudgetEditor({
   initial,
+  models,
   stale,
   close,
 }: {
   initial: Budget;
+  models: AccountModel[];
   stale: boolean;
   close: () => void;
 }) {
@@ -22,6 +30,8 @@ export function BudgetEditor({
     initial.credit_limit === "0" ? "5" : initial.credit_limit,
   );
   const [deadline, setDeadline] = useState(String(initial.deadline_seconds));
+  const [analyst, setAnalyst] = useState(initial.analyst);
+  const [reviewer, setReviewer] = useState(initial.reviewer);
   const csrf = useCsrf();
   const cache = useQueryClient();
   const update = useMutation({
@@ -50,6 +60,8 @@ export function BudgetEditor({
     allow_credits: allowed,
     credit_limit: allowed ? limit : "0",
     deadline_seconds: Number(deadline),
+    analyst,
+    reviewer,
   });
   const invalidLimit = next.error?.issues.some(
     (issue) => issue.path[0] === "credit_limit",
@@ -67,6 +79,27 @@ export function BudgetEditor({
         className="detail-stack"
         disabled={update.isPending || conflict}
       >
+        <h4>Model profiles</h4>
+        {models.length === 0 && (
+          <p className="text-sm text-muted">
+            Codex account models are unavailable.
+          </p>
+        )}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <ProfileFields
+            role="Analyst"
+            value={analyst}
+            models={models}
+            change={setAnalyst}
+          />
+          <ProfileFields
+            role="Reviewer"
+            value={reviewer}
+            models={models}
+            change={setReviewer}
+          />
+        </div>
+        <h4>Credits and deadline</h4>
         <label className="field">
           Deadline in seconds
           <input
@@ -139,5 +172,77 @@ export function BudgetEditor({
         </button>
       </div>
     </form>
+  );
+}
+
+/** Select the model and supported reasoning settings for one role. */
+function ProfileFields({
+  role,
+  value,
+  models,
+  change,
+}: {
+  role: "Analyst" | "Reviewer";
+  value: ModelProfile;
+  models: AccountModel[];
+  change: (next: ModelProfile) => void;
+}) {
+  const selected = models.find((model) => model.model === value.model);
+  const efforts = selected?.efforts ?? [];
+  return (
+    <fieldset className="detail-stack" disabled={models.length === 0}>
+      <legend>{role}</legend>
+      <label className="field">
+        <span className="sr-only">{role} model</span>
+        <select
+          value={value.model}
+          onChange={(event) => {
+            const choice = models.find(
+              (model) => model.model === event.currentTarget.value,
+            );
+            if (choice)
+              change({
+                model: choice.model,
+                reasoning: choice.efforts.includes("medium")
+                  ? "medium"
+                  : choice.default_effort,
+              });
+          }}
+        >
+          {!selected && (
+            <option value={value.model}>{value.model} (unavailable)</option>
+          )}
+          {models.map((choice) => (
+            <option key={choice.model} value={choice.model}>
+              {choice.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        <span className="sr-only">{role} reasoning</span>
+        <select
+          value={value.reasoning}
+          disabled={efforts.length === 0}
+          onChange={(event) => {
+            const reasoning = event.currentTarget.value;
+            if (efforts.includes(reasoning)) change({ ...value, reasoning });
+          }}
+        >
+          {!efforts.includes(value.reasoning) && (
+            <option value={value.reasoning}>
+              {value.reasoning ? `${value.reasoning} (unavailable)` : "Default"}
+            </option>
+          )}
+          {efforts.map((effort) => (
+            <option key={effort} value={effort}>
+              {effort === "xhigh"
+                ? "Extra high"
+                : effort.charAt(0).toUpperCase() + effort.slice(1)}
+            </option>
+          ))}
+        </select>
+      </label>
+    </fieldset>
   );
 }

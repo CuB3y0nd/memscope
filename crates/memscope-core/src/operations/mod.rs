@@ -9,8 +9,8 @@ mod receipts;
 pub use receipts::{UsageReceipt, record_usage, reserve_turn};
 
 use memscope_protocol::operations::{
-    CheckQueue, IncludedQuota, OnlineReview, Operations, ReviewBudget, ReviewItem, ReviewQueue,
-    UsageSummary,
+    AccountModel, CheckQueue, IncludedQuota, OnlineReview, Operations, ReviewBudget, ReviewItem,
+    ReviewQueue, UsageSummary,
 };
 use sqlx::{PgConnection, types::Json};
 
@@ -73,6 +73,8 @@ impl Journal {
                     .credit_limit
                     .contains(['1', '2', '3', '4', '5', '6', '7', '8', '9']))
             || !(1..=900).contains(&next.deadline_seconds)
+            || !next.analyst.valid()
+            || !next.reviewer.valid()
         {
             return Err(Error::InvalidEvidenceRequest);
         }
@@ -80,13 +82,29 @@ impl Journal {
         sqlx::query("LOCK TABLE review_budgets IN SHARE ROW EXCLUSIVE MODE")
             .execute(&mut *tx)
             .await?;
+        let current = summary(&mut tx).await?;
+        if current.budget.revision != next.revision {
+            return Err(Error::Conflict);
+        }
+        if [
+            (&next.analyst, &current.budget.analyst),
+            (&next.reviewer, &current.budget.reviewer),
+        ]
+        .into_iter()
+        .any(|(chosen, saved)| {
+            chosen != saved && !current.models.iter().any(|model| model.supports(chosen))
+        }) {
+            return Err(Error::InvalidEvidenceRequest);
+        }
         let changed = sqlx::query(
-            "INSERT INTO review_budgets (allow_credits, credit_limit, deadline_seconds)
-             SELECT $1, $2::text::numeric, $3 WHERE $4 = (SELECT max(revision)::text FROM review_budgets)",
+            "INSERT INTO review_budgets (allow_credits, credit_limit, deadline_seconds, analyst, reviewer)
+             SELECT $1, $2::text::numeric, $3, $4, $5 WHERE $6 = (SELECT max(revision)::text FROM review_budgets)",
         )
         .bind(next.allow_credits)
         .bind(next.credit_limit)
         .bind(i32::try_from(next.deadline_seconds).map_err(|_| Error::InvalidEvidenceRequest)?)
+        .bind(Json(&next.analyst))
+        .bind(Json(&next.reviewer))
         .bind(next.revision)
         .execute(&mut *tx).await?;
         if changed.rows_affected() != 1 {
@@ -96,6 +114,29 @@ impl Journal {
         tx.commit().await?;
         Ok(value)
     }
+}
+
+/// Replace the local account-model projection using the private deployment grant.
+///
+/// # Errors
+/// Rejects invalid catalog entries and reports database failures.
+pub async fn store_models(url: &str, models: &[AccountModel]) -> Result<(), Error> {
+    if models.len() > 1000 || models.iter().any(|model| !model.valid()) {
+        return Err(Error::InvalidEvidenceRequest);
+    }
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(url)
+        .await?;
+    sqlx::query(
+        "INSERT INTO codex_models (singleton, models) VALUES (true, $1)
+         ON CONFLICT (singleton) DO UPDATE SET models = excluded.models
+         WHERE codex_models.models IS DISTINCT FROM excluded.models",
+    )
+    .bind(Json(models))
+    .execute(&pool)
+    .await?;
+    Ok(())
 }
 
 /// Enroll a local, public, continuous check for estimated dispatch by a trusted
@@ -152,7 +193,8 @@ fn decimal(raw: &str) -> bool {
 async fn summary(tx: &mut PgConnection) -> Result<Operations, Error> {
     let Json(budget) = sqlx::query_scalar::<_, Json<ReviewBudget>>(
         "SELECT jsonb_build_object('revision', revision::text, 'credit_limit', trim_scale(credit_limit)::text,
-                  'allow_credits', allow_credits, 'deadline_seconds', deadline_seconds)
+                  'allow_credits', allow_credits, 'deadline_seconds', deadline_seconds,
+                  'analyst', analyst, 'reviewer', reviewer)
          FROM review_budgets ORDER BY revision DESC LIMIT 1",
     ).fetch_one(&mut *tx).await?;
     let (open, reached): (bool, bool) = sqlx::query_as(
@@ -193,9 +235,15 @@ async fn summary(tx: &mut PgConnection) -> Result<Operations, Error> {
            'oldest_seconds', floor(extract(epoch FROM statement_timestamp() - (min(created_at) FILTER (WHERE pending))))::bigint::text,
            'inconclusive', (count(*) FILTER (WHERE NOT pending))::text)
          FROM public_check_work",
-    ).fetch_one(tx).await?;
+    ).fetch_one(&mut *tx).await?;
+    let Json(models) = sqlx::query_scalar::<_, Json<Vec<AccountModel>>>(
+        "SELECT coalesce((SELECT models FROM codex_models WHERE singleton), '[]'::jsonb)",
+    )
+    .fetch_one(tx)
+    .await?;
     Ok(Operations {
         budget,
+        models,
         online,
         included_quota: IncludedQuota::Unknown,
         usage,

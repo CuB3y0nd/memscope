@@ -3,6 +3,7 @@
 import json
 import sys
 from contextlib import closing, nullcontext, suppress
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -14,6 +15,7 @@ from benchmark_agent.memory.store import connect_store
 from benchmark_agent.model.inventory import verify_models
 from journal_evidence import journal_reader
 from memscope import MemScope
+from qdrant_client import QdrantClient
 
 from benchmarks.application import ingestion_requests
 from benchmarks.evaluators.journal import save_private
@@ -36,8 +38,10 @@ from benchmarks.runner.mem0.paired import (
 )
 from benchmarks.runner.mem0.qdrant import (
     COLLECTION,
+    issue_recall_credential,
     require_port,
     vector_store,
+    write_native_auth,
 )
 from benchmarks.runner.mem0.replacement import (
     bodies,
@@ -45,6 +49,25 @@ from benchmarks.runner.mem0.replacement import (
     read_points,
 )
 from benchmarks.runner.restored.responses import correlate
+
+
+@dataclass(frozen=True)
+class _ProtectedIntake:
+    """Distinct native authority for the owner and the ordinary replay process."""
+
+    admin_key: str = field(repr=False)
+    application_credential: Path
+
+    def client(self, port: int) -> QdrantClient:
+        """Keep the master key on the snapshot owner side of the replay."""
+        return QdrantClient(
+            host="127.0.0.1",
+            port=port,
+            https=False,
+            api_key=self.admin_key,
+            trust_env=False,
+            check_compatibility=False,
+        )
 
 
 def _ingest(
@@ -56,6 +79,7 @@ def _ingest(
     port: int,
     traffic: Traffic | None,
     calls: list[dict[str, object]],
+    protection: _ProtectedIntake | None = None,
 ) -> None:
     """Keep the native task process separate from the owner and its approvals."""
     history, task = read_prepared(source)
@@ -79,6 +103,18 @@ def _ingest(
         else traffic.frames(history)
     )
     history_db = scratch / "history.sqlite"
+    if protection is not None:
+        # The owner creates both Mem0 collections before admitting a client
+        # that can update points but cannot create or delete collections.
+        with (
+            closing(protection.client(port)) as bootstrap,
+            closing(
+                connect_store(
+                    history_db, base_url, port, COLLECTION, qdrant=bootstrap
+                )
+            ),
+        ):
+            pass
     endpoint = (
         controlled_extractions(base_url, traffic.turns, calls)
         if traffic and traffic.controlled
@@ -93,6 +129,14 @@ def _ingest(
                 str(history_db),
                 "--collection",
                 COLLECTION,
+                *(
+                    [
+                        "--native-credential",
+                        str(protection.application_credential),
+                    ]
+                    if protection is not None
+                    else []
+                ),
                 "--capture-completion-output",
                 str(scratch / "capture-completion.json"),
             ],
@@ -133,13 +177,27 @@ def _ingest(
         raise ValueError("The source ingestion has incomplete capture")
     if not rows:
         raise ValueError("No committed original observations are available")
-    with closing(
-        connect_store(history_db, base_url, port, COLLECTION)
-    ) as store:
+    with (
+        (
+            closing(protection.client(port))
+            if protection is not None
+            else nullcontext(None)
+        ) as admin,
+        closing(
+            connect_store(history_db, base_url, port, COLLECTION, qdrant=admin)
+        ) as store,
+    ):
         points = read_points(store, binding.scope, with_vectors=True)
         captured = datetime.now(UTC).isoformat()
         artifact = capture_pair(
-            store, output / "native", binding, port, base_url=base_url
+            store,
+            output / "native",
+            binding,
+            port,
+            base_url=base_url,
+            snapshot_api_key=protection.admin_key
+            if protection is not None
+            else None,
         )
     values = bodies(points)
     if not values or (
@@ -251,10 +309,26 @@ def prepare(
     try:
         with TemporaryDirectory(prefix="memscope-ingest-") as temp:
             scratch = Path(temp)
-            with vector_store(scratch) as (_, exposed):
+            config, master = (
+                write_native_auth(scratch)
+                if traffic is not None
+                else (None, None)
+            )
+            with vector_store(scratch, auth_config=config) as (_, exposed):
                 url = f"http://127.0.0.1:{model_port}/v1"
                 port = require_port(exposed)
                 if action == "capture":
+                    protection = None
+                    if config is not None and master is not None:
+                        # Docker retains the read-only bind after startup. Remove
+                        # the owner key file from the replay's host filesystem.
+                        config.unlink()
+                        protection = _ProtectedIntake(
+                            master,
+                            issue_recall_credential(
+                                scratch, master, seconds=600
+                            ),
+                        )
                     _ingest(
                         source,
                         output,
@@ -264,6 +338,7 @@ def prepare(
                         port,
                         traffic,
                         calls,
+                        protection,
                     )
                 else:
                     _treatment(source, output, journal, scratch, url, port)

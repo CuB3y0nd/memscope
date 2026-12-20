@@ -128,7 +128,18 @@ def test_finding_tracks_are_bound_to_their_own_conversation_and_run(
     turns = [
         {"role": "operator", "session": "one", "text": "First note"},
         {"role": "operator", "session": "two", "text": "Second note"},
-        {"role": "agent", "session": "two", "text": "Assistant reply"},
+        {
+            "role": "agent",
+            "operation": "task",
+            "session": "two",
+            "text": "Assistant reply",
+        },
+        {
+            "role": "agent",
+            "operation": "save_note",
+            "session": "one",
+            "text": "Saved 1 memory.",
+        },
     ]
     (tmp_path / "conversation.jsonl").write_text(
         "".join(json.dumps(turn) + "\n" for turn in turns)
@@ -138,9 +149,10 @@ def test_finding_tracks_are_bound_to_their_own_conversation_and_run(
         {
             "through": "12",
             "runs": {"two": {"id": "second", "source": "sdk", "through": "12"}},
+            "saved": {"one": ["exact-version"]},
         },
     )
-    desk.update("capture", {"through": "9", "runs": {}})
+    desk.update("capture", {"through": "9", "runs": {}, "saved": {}})
     desk.update(
         "1",
         {
@@ -176,64 +188,35 @@ def test_finding_tracks_are_bound_to_their_own_conversation_and_run(
     assert (
         "kind=run&id=second&source=sdk&through=12" in transcript[2]["timeline"]
     )
+    assert transcript[3]["memories"] == [
+        "http://127.0.0.1:5700/workbench?view=activity&kind=memory&id=exact-version"
+    ]
     assert all("session" not in turn for turn in transcript)
 
 
-def test_stopped_comparison_exposes_replies_without_held_expectations(
+def test_replay_finding_leaves_comparisons_in_the_workbench(
     tmp_path: Path,
 ) -> None:
-    """A comparison that fails its safety gate still shows the actual reply."""
+    """A replay publishes finding status without duplicating experiment evidence."""
     desk = Desk(tmp_path, "http://127.0.0.1:5700")
     assert desk.select("maple")
     desk.update(
         "1",
         {
             "summary": "Source discrepancy",
-            "stage": "stopped",
+            "stage": "proposed",
             "reference": "first/1",
+            "replacement": "Proposed text",
+            "answers": ["Comparison body"],
         },
     )
-    pair = tmp_path / "finding-1" / "pair"
-    original = pair / "control"
-    original.mkdir(parents=True)
-    (pair / "verification.json").write_text("{}")
-    (original / "behavior-check.json").write_text(
-        json.dumps(
-            {
-                "pending": {
-                    "requests": [
-                        {
-                            "actual": "Only the cover page.",
-                            "evidence": ["held reference"],
-                        }
-                    ]
-                }
-            }
-        )
-    )
-    (original / "behavior-review.json").write_text(
-        json.dumps(
-            {
-                "verification": {
-                    "decisions": [{"holds": True, "basis": "private review"}]
-                }
-            }
-        )
-    )
-    status = desk.snapshot()
-    findings = status["findings"]
+    findings = desk.snapshot()["findings"]
     assert isinstance(findings, dict)
-    assert findings["1"]["answers"] == [
-        {
-            "arm": "Original memory",
-            "task": "Affected question",
-            "reply": "Only the cover page.",
-            "answer_html": "<p>Only the cover page.</p>\n",
-            "met_requirement": True,
-        }
-    ]
-    assert "comparison_url" not in findings["1"]
-    assert "held reference" not in json.dumps(status)
+    assert findings["1"] == {
+        "summary": "Source discrepancy",
+        "stage": "proposed",
+        "summary_url": "http://127.0.0.1:5700/workbench?view=summary&finding=first%2F1",
+    }
 
 
 def test_answer_markdown_renders_text_without_active_html_or_images() -> None:

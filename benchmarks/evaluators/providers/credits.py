@@ -11,6 +11,13 @@ from benchmarks.inputs.json_fields import integer
 
 _RATES = {
     # Uncached input, cached input, output per million tokens.
+    "gpt-6.3-astra": ("200", "10", "1000"),
+    "gpt-6.2-astra": ("200", "10", "1000"),
+    "gpt-6-astra": ("250", "25", "1250"),
+    "gpt-6-sol": ("50", "5", "250"),
+    "gpt-5.6-luna": ("5", "0.5", "30"),
+    "gpt-5.6-sol": ("125", "12.5", "750"),
+    "gpt-5.6-terra": ("50", "5", "300"),
     "gpt-6-luna": ("2.5", "0.25", "12.5"),
     "gpt-6.1-terra": ("25", "1.25", "125"),
     "gpt-6.1-sol": ("50", "2.5", "250"),
@@ -27,12 +34,10 @@ class Profile:
 
     def rates(self) -> dict[str, str]:
         """Pin exact prices independently of later changes to the provider page."""
-        if self.reasoning not in ("low", "medium", "high", "xhigh"):
-            raise ValueError("Unapproved reasoning effort")
         prompt, cached, output = _RATES[self.model]
         return {
             "source": "https://learn.chatgpt.com/docs/pricing#token-rates",
-            "date": "2026-12-19",
+            "date": "2026-12-20",
             "input": prompt,
             "cached_input": cached,
             "output": output,

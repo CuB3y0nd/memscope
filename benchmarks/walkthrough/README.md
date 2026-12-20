@@ -26,8 +26,7 @@ Allow time for the first build. From the repository root run
 ./scripts/demo
 ```
 
-Keep the terminal open. On a local desktop the launcher opens **Agent
-replay**. Otherwise open its private link from the terminal. Keep the link
+Keep the terminal open. On a local desktop the launcher opens **REPLAY**. Otherwise open its private link from the terminal. Keep the link
 and Workbench access token private. They grant different access. The link
 can start a single simulation. The token opens the Workbench on this machine.
 
@@ -40,15 +39,21 @@ expires. The initial opt-in applies only to this exercise and never overrides
 an updated budget. Kimi token counts come from the actual remote turn, but
 its per-request price is unavailable. After recording that usage, Core pauses
 further online calls for owner reconciliation instead of inventing a charge.
-The provider can charge for work already sent. Codex uses its pinned estimated
-token rates when that alternative profile is selected.
+The provider can charge for work already sent.
+
+For the Codex alternative, change the independent Analyst and Reviewer
+profiles in **Workbench → Setup → Operations**. Both roles start at Terra
+Medium. The account controls the available models and reasoning settings.
+Codex uses its pinned estimated token rates, and an unpriced attempt pauses
+new calls.
 
 ## Follow the evidence
 
 1. Choose **Confidentiality** for a document disclosure risk and start
    the replay. Each note save returns an application receipt such as
    *Saved 1 memory*. Question turns use the local answer model and show
-   its full reply. Expand **Answer evidence** to open the actual recall,
+   its full reply. A **Saved 1 memory** receipt links to the exact saved
+   version. Select **View answer timeline** to open the actual recall,
    submitted model context and task result. Open **Memory state evidence**
    in Workbench Activity when you need an experiment or repair snapshot.
 2. Keep the conversation and **Memory checks** in view together.
@@ -56,19 +61,20 @@ token rates when that alternative profile is selected.
    check finds a supported discrepancy, its card explains what changed
    and links back to the note. That finding can trigger an independent
    Analyst proposal while the conversation continues.
-3. Follow each finding's own patch and test evidence. The controlled shift
+3. Open a finding in the Workbench to see its patch and test evidence. The
+   controlled shift
    can also contain the Atlas refund discrepancy. Each finding with an
    independently approved task pair gets its own isolated comparison.
    A finding without a task pair can still have a proposal and remains
    untested. If the original answer already meets the tested requirement,
-   compare the actual replies in the finding card. The comparison does
+   compare the actual replies in the Workbench. The comparison does
    not qualify for application.
 4. For a qualifying comparison, select **Review patch**. Approve or
    decline that exact edit on its named stopped copy. The executor checks
    authorization and native state again. After application the card shows
    the fresh recheck, including the affected answer and the normal task.
 
-Keep Agent replay open if a check is pending. End the run with Ctrl+C in the
+Keep REPLAY open if a check is pending. End the run with Ctrl+C in the
 launch window. This removes owned services and temporary volumes.
 Evidence under `benchmarks/results/` stays local.
 
@@ -90,6 +96,12 @@ come from the note endpoint. The local model generates the answers
 from actual Mem0 retrieval. The incident question runs in the original
 conversation on its own schedule. Later independent tests use isolated
 copies and preserve both actual replies.
+
+Each replay creates a fresh Qdrant collection lifecycle. The application
+credential can read and change points in its collections. Creation,
+deletion of collections and snapshot access are reserved for the local
+owner. The Journal links a recalled version only when it can match the
+native revision to an observed write within that lifecycle.
 
 The Atlas example came from a live extraction and can also be replayed
 as a recorded case. It shares a background note with other shifts.

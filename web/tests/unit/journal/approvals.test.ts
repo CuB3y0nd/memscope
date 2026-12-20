@@ -124,6 +124,8 @@ describe("operator budget", () => {
       allow_credits: false,
       credit_limit: "0",
       deadline_seconds: 60,
+      analyst: { model: "gpt-6.1-terra", reasoning: "medium" },
+      reviewer: { model: "gpt-6.1-terra", reasoning: "medium" },
     };
     expect(budget.parse(saved)).toEqual(saved);
     const approved = { ...saved, allow_credits: true };

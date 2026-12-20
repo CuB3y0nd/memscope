@@ -14,6 +14,7 @@ from markdown_it import MarkdownIt
 
 from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.repair import SCENARIOS
+from benchmarks.runner.image import ROOT
 from benchmarks.walkthrough.runtime import read
 
 _ASSETS = {
@@ -52,10 +53,9 @@ class Desk:
         self._monitor = "Waiting for captured writes"
         self._complete = False
         self._findings: dict[str, dict[str, object]] = {}
-        self._history: dict[str, list[str]] = {}
         self._runs: dict[str, object] = {}
+        self._saved: dict[str, object] = {}
         self._through = 0
-        self._coverage: object = None
         self._error: str | None = None
 
     def select(self, name: str) -> bool:
@@ -91,13 +91,9 @@ class Desk:
                 through = int(text(values["through"]))
                 if through >= self._through:
                     self._runs = record(values["runs"])
+                    self._saved = record(values["saved"])
                     self._through = through
             elif key == "check":
-                coverage = record(values["coverage"])
-                self._coverage = {
-                    field: coverage[field]
-                    for field in ("writes", "sent", "excluded", "unknown")
-                }
                 self._complete = values["complete"] is True
                 self._monitor = (
                     "Checking complete"
@@ -105,11 +101,18 @@ class Desk:
                     else "Waiting for more writes"
                 )
             else:
-                row = self._findings.setdefault(key, {})
-                stage = values.get("stage")
-                if isinstance(stage, str) and stage != row.get("stage"):
-                    self._history.setdefault(key, []).append(stage)
-                row.update(values)
+                self._findings.setdefault(key, {}).update(
+                    {
+                        field: values[field]
+                        for field in (
+                            "summary",
+                            "stage",
+                            "reference",
+                            "session",
+                        )
+                        if field in values
+                    }
+                )
         if key not in ("capture", "check") and "message" in values:
             print(values["message"], flush=True)
 
@@ -126,14 +129,11 @@ class Desk:
                 "conversation_done": self._conversation_done,
                 "monitor": self._monitor,
                 "checks_complete": self._complete,
-                "coverage": self._coverage,
                 "error": self._error,
             }
-            findings = {
-                key: {**row, "history": self._history.get(key, []).copy()}
-                for key, row in self._findings.items()
-            }
+            findings = {key: row.copy() for key, row in self._findings.items()}
             runs = self._runs.copy()
+            saved = self._saved.copy()
         if not result["scenario"]:
             result["choices"] = {
                 key: text(read(path)["title"]).split(" · ")[0]
@@ -151,7 +151,24 @@ class Desk:
                 session = turn.pop("session", None)
                 if turn["role"] == "agent" and turn.get("operation") == "task":
                     turn["answer_html"] = render_answer(text(turn["text"]))
-                if isinstance(session, str) and session in runs:
+                if (
+                    turn["role"] == "agent"
+                    and isinstance(session, str)
+                    and session in saved
+                    and turn.get("operation") == "save_note"
+                ):
+                    turn["memories"] = [
+                        self._link(
+                            view="activity", kind="memory", id=text(version)
+                        )
+                        for version in items(saved[session])
+                    ]
+                if (
+                    turn["role"] == "agent"
+                    and isinstance(session, str)
+                    and session in runs
+                    and turn.get("operation") == "task"
+                ):
                     turn["timeline"] = self._link(
                         view="activity",
                         kind="run",
@@ -166,50 +183,12 @@ class Desk:
                             row["source_turn"] = len(turns)
                 turns.append(turn)
         result["turns"] = turns
-        for key, row in findings.items():
+        for row in findings.values():
             row.pop("session", None)
-            folder = self.directory / f"finding-{key}" / "pair"
-            reference = text(row["reference"])
+            reference = text(row.pop("reference"))
             row["summary_url"] = self._link(view="summary", finding=reference)
-            if (folder / "publication.json").is_file():
-                row["comparison_url"] = self._link(
-                    view="verification", finding=reference
-                )
-            if (folder / "verification.json").is_file():
-                row["answers"] = _answers(folder)
         result["findings"] = findings
         return result
-
-
-def _answers(folder: Path) -> list[dict[str, object]]:
-    """Show actual affected and normal replies without publishing held references."""
-    answers = []
-    for arm, label in (
-        ("control", "Original memory"),
-        ("treatment", "Proposed memory"),
-    ):
-        pair = folder / arm
-        for slot, task in (
-            ("behavior", "Affected question"),
-            ("regression", "Normal question"),
-        ):
-            report = pair / f"{slot}-review.json"
-            if not report.is_file():
-                continue
-            pending = record(read(pair / f"{slot}-check.json")["pending"])
-            (request,) = map(record, items(pending["requests"]))
-            verification = record(read(report)["verification"])
-            (decision,) = map(record, items(verification["decisions"]))
-            answers.append(
-                {
-                    "arm": label,
-                    "task": task,
-                    "reply": text(request["actual"]),
-                    "answer_html": render_answer(text(request["actual"])),
-                    "met_requirement": decision["holds"],
-                }
-            )
-    return answers
 
 
 def _handler(desk: Desk) -> type[BaseHTTPRequestHandler]:
@@ -258,6 +237,12 @@ def _handler(desk: Desk) -> type[BaseHTTPRequestHandler]:
             """Send static assets or a private snapshot of this simulation."""
             if self.headers.get("Host") != self._host():
                 return self._send(403)
+            if self.path == "/theme.css":
+                return self._send(
+                    200,
+                    "text/css",
+                    (ROOT / "web/public/theme.css").read_bytes(),
+                )
             if asset := _ASSETS.get(self.path):
                 filename, mime = asset
                 return self._send(
