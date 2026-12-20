@@ -275,7 +275,12 @@ resolved policy with the trace and confirm the returned records actually
 match before attributing any answer change to assembly. Both ranks and
 question/session identity remain original to each run. The controlled
 repair walkthrough fixes first-hit injection for its predeclared
-comparison. Change retrieval depth separately.
+comparison. Change retrieval depth separately. For a workload with
+an independent fact or fault hypothesis, compare a deeper retrieve arm
+when the evidence lies beyond the initial candidates. Keep the memory
+budget fixed in that comparison. If the returned hit was already present
+but not submitted, vary the injection limit instead. Freeze the selected
+profile before measuring results on held-out cases.
 
 The [upstream HaluMem Mem0 evaluation](https://github.com/MemTensor/HaluMem/blob/main/eval/eval_memzero.py)
 defaults to 20 hosted candidates and formats the returned list as context.

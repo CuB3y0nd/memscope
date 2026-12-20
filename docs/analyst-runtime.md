@@ -95,6 +95,18 @@ conversation would make the shared evidence harder to audit. The current
 demo uses independent sessions. Cross-Finding coordination has no comparative
 quality result yet.
 
+The Coordinator need not resume the original sessions. Each investigation
+can return a structured handoff with its Finding revision, cited evidence,
+hypotheses, proposed edit, and open questions. A scoped Coordinator receives
+those handoffs for the selected group. It assigns follow-up questions by
+evidence scope, such as verifying one extraction in a single Finding or
+testing a proposed shared cause in a scope authorized for both. Start each
+follow-up in a fresh session with its own grants, budget, and requested
+output. Keep downstream conclusions as cited hypotheses until independent
+review or a paired experiment supports them. For a proposed joint edit,
+verify the combined effect and a normal control before requesting approval.
+
+
 The operator keeps the capture grants, Workbench credential and database
 connection on the host. Only the MCP streams enter the restricted process.
 
