@@ -49,7 +49,7 @@ export function ReviewedCheck({
       {result.isError && <ReadError error={result.error} />}
       {current && (
         <Link
-          to="/workbench"
+          to="/findings"
           search={{ view: "summary", finding: findingPath(current) }}
           className="evidence-link"
         >

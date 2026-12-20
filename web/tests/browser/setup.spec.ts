@@ -258,30 +258,34 @@ test("opens Setup after the SDK connects without submitting a task", async ({
     page.getByRole("heading", { name: "Diagnostics" }),
   ).toBeVisible();
 
-  await page.getByRole("link", { name: "Overview", exact: true }).click();
-  await page.getByRole("link", { name: "Browse activity" }).click();
-  const activity = page.getByRole("region", { name: "Recorded activity" });
-  await expect(activity.getByRole("table")).toBeVisible();
-  const eventId = randomUUID();
-  const newObservation = activity
-    .getByRole("link")
-    .and(page.locator(`a[href*="${eventId}"]`));
-  await expect(newObservation).toHaveCount(0);
+  await page.getByRole("link", { name: "Traces", exact: true }).click();
+  const tasks = page.getByRole("region", { name: "Recorded tasks" });
+  await expect(tasks).toBeVisible();
+  const runId = randomUUID();
+  const newTask = tasks.getByRole("listitem").filter({
+    has: page.locator(`a[href*="${runId}"]`),
+  });
+  await expect(newTask).toHaveCount(0);
+  const start = permitted[0];
+  if (!start) throw new Error("Fixture is missing an allowed task start");
   const appended = await request.post(eventsUrl, {
     headers: ingest,
     data: {
       schema_version: 1,
       events: [
+        { ...start, event_id: randomUUID(), run_id: runId },
         {
-          event_id: eventId,
-          producer_id: randomUUID(),
-          producer_epoch: randomUUID(),
-          run_id: randomUUID(),
+          ...start,
+          event_id: randomUUID(),
+          run_id: runId,
           payload: { kind: "task_result", outcome: "completed" },
         },
       ],
     },
   });
   expect(appended.ok()).toBe(true);
-  await expect(newObservation).toHaveText("Task result recorded");
+  await expect(
+    newTask.getByRole("link", { name: "Captured task" }),
+  ).toBeVisible();
+  await expect(newTask).toContainText("completed");
 });

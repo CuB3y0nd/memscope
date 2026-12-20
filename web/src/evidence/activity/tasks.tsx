@@ -26,79 +26,54 @@ const taskList = z.object({
     .max(100),
 });
 
-type Task = {
-  source: string;
-  run: string;
-  question: string;
-  outcome: string | null;
-  savedNote: boolean;
-};
-
-/** List actual starts independently of the raw Activity event cursor. */
-export function ActivityTasks() {
-  const index = useQuery({
+/** Read captured task starts with their outcomes independently of the observation cursor. */
+export function useRecentTasks() {
+  return useQuery({
     queryKey: ["activity-tasks"],
     queryFn: ({ signal }) => readJournal("tasks", taskList, signal),
+    select: ({ through, tasks, truncated }) => ({
+      through,
+      truncated,
+      tasks: tasks.filter(
+        ({ input }) =>
+          input.status !== "available" ||
+          describeTaskInput(input.text).operation !== "save_note",
+      ),
+    }),
   });
+}
+
+/** Show recorded agent tasks and open the exact evidence timeline for each. */
+export function ActivityTasks() {
+  const index = useRecentTasks();
   if (index.isError) return <ReadError error={index.error} />;
   if (!index.isSuccess) return null;
   const { through, tasks, truncated } = index.data;
-  const visible = tasks.map((entry): Task => ({
-    source: entry.source_id,
-    run: entry.run_id,
-    question: taskInputPreview(entry.input) ?? "Captured task",
-    savedNote:
-      entry.input.status === "available" &&
-      describeTaskInput(entry.input.text).operation === "save_note",
-    outcome: entry.outcome,
-  }));
-  const requests = visible.filter((task) => !task.savedNote);
-  const saves = visible.filter((task) => task.savedNote);
-  if (visible.length === 0) return null;
+  if (!tasks.length)
+    return <p className="text-muted">No agent tasks recorded yet.</p>;
   return (
-    <section aria-label="Recent tasks" className="border-b border-rule p-4">
-      {requests.length > 0 && (
-        <>
-          <h3 className="mb-2">Tasks</h3>
-          <TaskLinks tasks={requests} through={through} />
-        </>
-      )}
+    <section aria-label="Recorded tasks" className="surface trace-tasks">
+      <ul className="divide-y divide-rule">
+        {tasks.map((task) => (
+          <li key={`${task.source_id}/${task.run_id}`}>
+            <EvidenceLink
+              reference={capturedRun(task.source_id, task.run_id, through)}
+            >
+              <span className="line-clamp-2 wrap-anywhere">
+                {taskInputPreview(task.input) ?? "Captured task"}
+              </span>
+            </EvidenceLink>
+            <span className="text-sm text-muted capitalize">
+              {task.outcome ?? "No recorded result"}
+            </span>
+          </li>
+        ))}
+      </ul>
       {truncated && (
-        <p className="text-sm text-muted">
-          Older starts are available in Activity history.
+        <p className="px-4 py-3 text-sm text-muted">
+          Showing tasks from the most recent captured starts.
         </p>
       )}
-      {saves.length > 0 && (
-        <details className={requests.length ? "mt-3" : undefined}>
-          <summary className="cursor-pointer text-sm font-medium text-muted">
-            Saved notes ({saves.length})
-          </summary>
-          <TaskLinks tasks={saves} through={through} />
-        </details>
-      )}
     </section>
-  );
-}
-
-function TaskLinks({ tasks, through }: { tasks: Task[]; through: string }) {
-  return (
-    <ul className="grid gap-3">
-      {tasks.map((task) => (
-        <li
-          key={`${task.source}/${task.run}`}
-          className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1"
-        >
-          <div className="min-w-0 max-w-[68ch]">
-            <p className="line-clamp-2 wrap-anywhere">{task.question}</p>
-            {task.outcome && !task.savedNote && (
-              <p className="text-sm text-muted capitalize">{task.outcome}</p>
-            )}
-          </div>
-          <EvidenceLink reference={capturedRun(task.source, task.run, through)}>
-            {task.savedNote ? "View save activity" : "View task timeline"}
-          </EvidenceLink>
-        </li>
-      ))}
-    </ul>
   );
 }

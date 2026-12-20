@@ -252,7 +252,7 @@ test("authors a registered check from a write and publishes the independently re
   await run.getByRole("button", { name: "Run check", exact: true }).click();
   await expect(run.getByText("Your assessment")).toBeVisible();
   await run.getByRole("button", { name: "Close Run check" }).click();
-  await page.getByRole("link", { name: "Checks", exact: true }).click();
+  await page.getByRole("link", { name: "Trigger", exact: true }).click();
   await page.reload();
   await page.getByText(/^Outstanding checks ·/).click();
   const work = page

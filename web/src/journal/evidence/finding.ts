@@ -78,6 +78,9 @@ export const findingInbox = z.strictObject({
   truncated: z.boolean(),
 });
 
+/** Current inbox row, including the approved public summary. */
+export type FindingEntry = z.infer<typeof findingInbox>["findings"][number];
+
 /** A deep link carries only the opaque Finding identity and its exact revision. */
 export const findingSelection = z
   .string()

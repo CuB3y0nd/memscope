@@ -169,7 +169,13 @@ Operators choose which Memory IR evidence kinds an investigation starts with. Co
 
 ## Workbench
 
-The Workbench keeps **Overview**, **Checks**, and **Setup** in a shared navigation rail that moves above the content on narrow screens. Overview lists confirmed Findings with their check names and times. The table links directly to published comparisons and filters the findings loaded from the Journal. **Browse activity** opens recorded tasks and memory operations in the same layout. Memory search and activity are available from Overview before a Finding exists.
+The Workbench uses a shared navigation rail for **Overview**, **Findings**,
+**Traces**, **Trigger**, and **Setup**. Overview summarizes confirmed
+findings, recent tasks and outstanding reviews. Findings has a searchable
+inbox with states derived from recorded proposals, comparisons and
+repair outcomes. Traces separates agent tasks from memory activity.
+Memory observations, including snapshots, appear in Journal receipt
+order. Memory search remains available before a Finding exists.
 
 An extraction shows the memories written by that operation. A write shows its own version, links to the extraction, and surfaces approved findings for that exact write. A published finding can pinpoint the reviewed source message. A link from a write to a shared extraction establishes which operation produced the write.
 
@@ -185,9 +191,9 @@ Use React, strict TypeScript, Vite, pnpm, Tailwind CSS, shadcn/ui with Radix, Ta
 
 The same-origin Web session uses HttpOnly cookies with Secure under TLS and appropriate SameSite, Origin and cross-site request forgery (CSRF) checks for state changes. Treat SSE as a permission-checked invalidation signal and refetch durable state after changes or reconnect. Close subscriptions when their scope is revoked. Key in-memory query state by session, project, permission scope, evidence boundary, and resource. On logout, revocation, or deletion, cancel applicable in-flight reads and clear affected caches and selected evidence. Prevent late responses from repopulating them. Render untrusted content as text and keep sensitive bodies, queries, and credentials out of URLs, logs, and persistent browser caches. [Security policy](../SECURITY.md)
 
-### Checks
+### Trigger
 
-The Checks page lists active check settings and their triggers. Operators can start from a preset and edit the question. Analyst preparation has its own trigger and starting evidence selections on the approved revision. The Finding previews the selected evidence and gaps before any model dispatch. The local Workbench session authorizes public check settings. Held evaluation uses the owner entry point. SDK capture, Analyst investigation, and native repair each use their own constrained authority.
+The Trigger page lists active check settings and their triggers. Operators can start from a preset and edit the question. Analyst preparation has its own trigger and starting evidence selections on the approved revision. The Finding previews the selected evidence and gaps before any model dispatch. The local Workbench session authorizes public check settings. Held evaluation uses the owner entry point. SDK capture, Analyst investigation, and native repair each use their own constrained authority.
 
 | Action | Required behavior |
 | --- | --- |

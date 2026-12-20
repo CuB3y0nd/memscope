@@ -15,7 +15,6 @@ import {
 import { captureRole, type CaptureSources } from "../../journal/settings";
 import { Loading, ReadError, Unknown } from "../../ui/status";
 import { eventPreview, eventTitle } from "./event-title";
-import { ActivityTasks } from "./tasks";
 import { ReceiptTime } from "./receipt-time";
 import { EvidenceLink } from "../links";
 
@@ -36,7 +35,7 @@ export function Activity({
   const page = useQuery({
     queryKey: ["activity", cursor],
     queryFn: ({ signal }) => {
-      const args = new URLSearchParams({ include_runs: "true", limit: "12" });
+      const args = new URLSearchParams({ limit: "12" });
       if (cursor) args.set("after", cursor);
       return readJournal(`events?${args.toString()}`, eventPage, signal);
     },
@@ -66,17 +65,8 @@ export function Activity({
     row.focus({ preventScroll: true });
     row.scrollIntoView({ block: "center" });
   }, [selectedPosition]);
-  const snapshots =
-    page.data?.events.filter(
-      (row) =>
-        row !== onPage && row.observation.payload.kind === "state_observed",
-    ) ?? [];
-  const activity =
-    page.data?.events.filter(
-      (row) =>
-        row.observation.payload.kind !== "state_observed" || row === onPage,
-    ) ?? [];
-  const visible = pinned ? [pinned, ...activity] : activity;
+  const observed = page.data?.events ?? [];
+  const visible = pinned ? [pinned, ...observed] : observed;
   const move = (target: string | null) => {
     setPages((history) =>
       target === null ? history.slice(0, -1) : [...history, target],
@@ -85,7 +75,6 @@ export function Activity({
   };
   return (
     <section className="surface activity-panel" aria-label="Recorded activity">
-      <ActivityTasks />
       <h3 ref={observations} tabIndex={-1} className="px-4 py-3">
         Observations
       </h3>
@@ -170,31 +159,6 @@ export function Activity({
                 </tbody>
               </table>
             </div>
-          )}
-          {snapshots.length > 0 && (
-            <details className="border-t border-rule p-4">
-              <summary className="cursor-pointer font-medium">
-                Memory state evidence ({snapshots.length})
-              </summary>
-              <p className="my-2 text-sm text-muted">
-                Captured memory state used to verify an experiment or a repair.
-              </p>
-              <ul className="grid gap-2">
-                {snapshots.map(({ source_id, received_at, observation }) => (
-                  <li
-                    key={`${source_id}/${observation.event_id}`}
-                    className="flex flex-wrap gap-x-4"
-                  >
-                    <EvidenceLink
-                      reference={capturedEvent(source_id, observation.event_id)}
-                    >
-                      Inspect captured state
-                    </EvidenceLink>
-                    <ReceiptTime value={received_at} />
-                  </li>
-                ))}
-              </ul>
-            </details>
           )}
         </>
       )}

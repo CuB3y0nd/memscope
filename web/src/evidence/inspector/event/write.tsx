@@ -72,7 +72,7 @@ export function WriteDetail({
               <li key={findingPath(finding)}>
                 <Link
                   className="evidence-link"
-                  to="/workbench"
+                  to="/findings"
                   search={{ view: "summary", finding: findingPath(finding) }}
                 >
                   {findingHeadline(finding.subject_kind, finding.summary)}

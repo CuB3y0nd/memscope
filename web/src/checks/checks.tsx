@@ -36,7 +36,7 @@ export function Checks() {
   return (
     <main className="checks-page">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1>Checks</h1>
+        <h1>Trigger</h1>
         <div className="flex flex-wrap items-center gap-3">
           <Link to="/setup" hash="operations-title" className="evidence-link">
             Usage and limits
@@ -79,8 +79,8 @@ export function Checks() {
           </p>
           <Link
             className="evidence-link"
-            to="/workbench"
-            search={{ view: "activity" }}
+            to="/traces"
+            search={{ trace: "memory" }}
           >
             Browse activity
           </Link>

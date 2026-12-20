@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Home, Layers3, Settings, ShieldCheck } from "lucide-react";
+import { Activity, Flag, Home, Layers3, Settings, Zap } from "lucide-react";
 
 /** Workbench destinations available in every signed-in view. */
 export function WorkbenchNavigation() {
@@ -10,11 +10,17 @@ export function WorkbenchNavigation() {
         MemScope
       </span>
       <nav aria-label="Workbench" className="product-nav">
-        <Link to="/workbench" search={{}}>
+        <Link to="/workbench" search={{}} activeOptions={{ exact: true }}>
           <Home size={16} aria-hidden="true" /> Overview
         </Link>
+        <Link to="/findings" search={{}}>
+          <Flag size={16} aria-hidden="true" /> Findings
+        </Link>
+        <Link to="/traces" search={{}}>
+          <Activity size={16} aria-hidden="true" /> Traces
+        </Link>
         <Link to="/checks" search={{}}>
-          <ShieldCheck size={16} aria-hidden="true" /> Checks
+          <Zap size={16} aria-hidden="true" /> Trigger
         </Link>
         <Link to="/setup">
           <Settings size={16} aria-hidden="true" /> Setup

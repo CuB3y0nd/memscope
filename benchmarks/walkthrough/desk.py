@@ -8,7 +8,7 @@ from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Event, Lock, Thread
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urljoin
 
 from markdown_it import MarkdownIt
 
@@ -116,8 +116,8 @@ class Desk:
         if key not in ("capture", "check") and "message" in values:
             print(values["message"], flush=True)
 
-    def _link(self, **query: str) -> str:
-        return self.workbench + "?" + urlencode(query)
+    def _link(self, destination: str, **query: str) -> str:
+        return urljoin(self.workbench, destination) + "?" + urlencode(query)
 
     def snapshot(self) -> dict[str, object]:
         """Show conversation and per-finding state with authorized navigation."""
@@ -158,7 +158,8 @@ class Desk:
                         write_ref = record(value)
                         links.append(
                             self._link(
-                                view="activity",
+                                "/traces",
+                                trace="memory",
                                 observation=text(write_ref["id"]),
                                 observationSource=text(write_ref["source"]),
                             )
@@ -171,7 +172,8 @@ class Desk:
                     and turn.get("operation") == "task"
                 ):
                     turn["timeline"] = self._link(
-                        view="activity",
+                        "/traces",
+                        trace="tasks",
                         kind="run",
                         **{
                             key: text(val)
@@ -187,7 +189,7 @@ class Desk:
         for row in findings.values():
             row.pop("session", None)
             reference = text(row.pop("reference"))
-            row["summary_url"] = self._link(view="summary", finding=reference)
+            row["summary_url"] = self._link("/findings", finding=reference)
         result["findings"] = findings
         return result
 

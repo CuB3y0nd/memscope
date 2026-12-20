@@ -1,6 +1,6 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Activity as ActivityIcon, Search } from "lucide-react";
+import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
+import { Search } from "lucide-react";
 import { lazy, Suspense, useRef, useState } from "react";
 import { useReviewQueue } from "../checks/pending/queue";
 import { ReviewLink } from "../checks/pending/link";
@@ -12,22 +12,29 @@ import { findingDetail } from "../journal/evidence/finding";
 import type { EvidenceReference } from "../journal/evidence/references";
 import { useSettings } from "../journal/use-settings";
 import { Loading, ReadError } from "../ui/status";
+import { readWorkbenchSearch } from "./location";
+import { Overview } from "./overview";
 
 const FindingTabs = lazy(async () => ({
   default: (await import("./findings/tabs")).FindingTabs,
 }));
 const Inspector = lazy(() => import("../evidence/inspector"));
-const Activity = lazy(async () => ({
-  default: (await import("../evidence/activity/timeline")).Activity,
+const Traces = lazy(async () => ({
+  default: (await import("./traces")).Traces,
 }));
 const FindingList = lazy(async () => ({
   default: (await import("./findings/list")).FindingList,
 }));
 
 /** Browse findings and observations with one shared evidence Inspector. */
-export function Workbench() {
+export function Workbench({
+  destination = "overview",
+}: {
+  destination?: "overview" | "findings" | "traces";
+}) {
   const {
     view,
+    trace,
     kind,
     id,
     source,
@@ -35,10 +42,10 @@ export function Workbench() {
     finding,
     observation,
     observationSource,
-  } = useSearch({
-    from: "/workbench",
-  });
-  const navigate = useNavigate({ from: "/workbench" });
+  } = useSearch({ strict: false, select: readWorkbenchSearch });
+  const path = useLocation({ select: (location) => location.pathname });
+  const to = path === "/findings" || path === "/traces" ? path : "/workbench";
+  const navigate = useNavigate();
   const heading = useRef<HTMLHeadingElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const reference: EvidenceReference | undefined =
@@ -86,13 +93,22 @@ export function Workbench() {
     extraction.event_id === reference.id
       ? review.data?.conversation
       : undefined;
-  const activity = view === "activity";
+  const traces = destination === "traces" || view === "activity";
+  const traceView =
+    trace ?? (view === "activity" || observation ? "memory" : "tasks");
+  const inbox = destination === "findings" && !finding;
   const focus =
     observation && observationSource
       ? { id: observation, source: observationSource }
       : undefined;
-  const home = !activity && !finding;
-  let title = activity ? "Recorded activity" : "Overview";
+  const home = !traces && !inbox && !finding;
+  let title = traces
+    ? view === "activity"
+      ? "Recorded activity"
+      : "Traces"
+    : inbox
+      ? "Findings"
+      : "Overview";
   if (finding) {
     title = detail.isSuccess
       ? findingHeadline(
@@ -115,15 +131,6 @@ export function Workbench() {
             {title}
           </h1>
           <div className="workbench-actions">
-            {home && (
-              <Link
-                className="button quiet"
-                to="/workbench"
-                search={{ view: "activity" }}
-              >
-                <ActivityIcon size={16} aria-hidden="true" /> Browse activity
-              </Link>
-            )}
             <button
               type="button"
               className="button"
@@ -147,7 +154,10 @@ export function Workbench() {
           </p>
         )}
         {home && (
-          <Suspense fallback={<Loading>Loading findings…</Loading>}>
+          <Overview findingsAvailable={findings === "available"} queue={work} />
+        )}
+        {inbox && (
+          <Suspense fallback={null}>
             <FindingList
               available={findings && findings === "available"}
               error={capabilities.error}
@@ -155,10 +165,10 @@ export function Workbench() {
             />
           </Suspense>
         )}
-        {activity && (
-          <Suspense fallback={<Loading>Loading recorded activity…</Loading>}>
-            <Activity
-              key={focus ? `${focus.source}/${focus.id}` : undefined}
+        {traces && (
+          <Suspense fallback={null}>
+            <Traces
+              view={traceView}
               registration={deployment?.capture_sources}
               queue={work}
               focus={focus}
@@ -207,7 +217,14 @@ export function Workbench() {
             registration={deployment?.capture_sources}
             close={() => {
               void navigate({
-                search: { view, finding, observation, observationSource },
+                to,
+                search: {
+                  view,
+                  trace,
+                  finding,
+                  observation,
+                  observationSource,
+                },
                 replace: true,
               }).then(() => {
                 heading.current?.focus();

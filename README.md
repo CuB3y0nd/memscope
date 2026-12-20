@@ -33,7 +33,7 @@ uv run --no-project --no-env-file python -m benchmarks.run \
   --manifest benchmarks/manifests/dev-halumem.json
 ```
 
-Open the Workbench and enter the token printed in the terminal. Select **Browse activity**, open **Task result recorded**, and follow **Open latest run** in the Inspector. Select a model request to inspect submitted memory and its observed source. Press Ctrl+C in the launcher terminal to stop the example. [Open Workbench](http://127.0.0.1:5700/workbench)
+Open the Workbench and enter the token printed in the terminal. Select **Traces**, then open a task to see its request, result, and memory evidence in the Inspector. Select a model request to inspect submitted memory and its observed source. Open **Memory activity** to browse backend observations separately. Press Ctrl+C in the launcher terminal to stop the example. [Open Workbench](http://127.0.0.1:5700/workbench)
 
 ## Use the preview API
 

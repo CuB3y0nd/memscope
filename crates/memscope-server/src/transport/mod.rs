@@ -33,6 +33,8 @@ pub(super) fn router(
     let app = Router::new()
         .nest("/v1", http)
         .route_service("/workbench", index.clone())
+        .route_service("/findings", index.clone())
+        .route_service("/traces", index.clone())
         .route_service("/checks", index.clone())
         .route_service("/setup", index.clone())
         .route_service("/setup/connect", index)

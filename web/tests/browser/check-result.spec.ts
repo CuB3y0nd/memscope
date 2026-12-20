@@ -219,7 +219,7 @@ test("runs an approved reference from an observed task", async ({ page }) => {
   ).toBeVisible();
   await sheet.getByRole("button", { name: "Close Run check" }).click();
   await page.getByRole("link", { name: "Overview", exact: true }).click();
-  await page.getByRole("link", { name: /Checks .*pending/ }).click();
+  await page.getByRole("link", { name: "Review queue" }).click();
   const queue = page.getByRole("list", { name: "Outstanding checks" });
   const current = queue
     .getByRole("listitem")

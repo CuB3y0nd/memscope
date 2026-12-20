@@ -37,7 +37,7 @@ export function FindingSummary({ detail }: { detail: FindingDetail }) {
         {finding.has_comparison && (
           <Link
             className="button primary"
-            to="/workbench"
+            to="/findings"
             search={{ view: "verification", finding: selection }}
           >
             View comparison
@@ -62,7 +62,7 @@ export function FindingSummary({ detail }: { detail: FindingDetail }) {
       <div className="flex flex-wrap gap-x-5 gap-y-2">
         <Link
           className="evidence-link"
-          to="/workbench"
+          to="/findings"
           search={{ view: "evidence", finding: selection }}
         >
           See the evidence

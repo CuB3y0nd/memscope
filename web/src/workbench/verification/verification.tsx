@@ -1,11 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
-import { readJournal } from "../../journal/client";
-import { findingExperiments } from "../../journal/evidence/experiment";
 import type { FindingDetail } from "../../journal/evidence/finding";
 import { Loading, ReadError, Unknown } from "../../ui/status";
 import { approvalState } from "./application";
 import { Comparison, outcomes } from "./comparison";
+import { comparisonQuery } from "./query";
 import { Recovery } from "./recovery";
 
 /** Open authorized sealed comparisons for the currently selected Finding. */
@@ -17,25 +16,7 @@ export function Verification({
   subject: FindingDetail["finding"]["subject_kind"];
 }) {
   const selected = useLocation({ select: (location) => location.hash });
-  const result = useQuery({
-    queryKey: ["findings", finding, "experiments"],
-    queryFn: ({ signal }) =>
-      readJournal(
-        `findings/${finding}/experiments`,
-        findingExperiments,
-        signal,
-      ),
-    refetchInterval: (query) =>
-      query.state.data?.experiments.some(
-        ({ repair_approval }) =>
-          repair_approval &&
-          ["approved", "applying", "committed", "rechecking"].includes(
-            repair_approval.state,
-          ),
-      )
-        ? 30_000
-        : false,
-  });
+  const result = useQuery(comparisonQuery(finding));
   return (
     <section
       className="surface investigation-panel"
@@ -45,7 +26,7 @@ export function Verification({
         <h2 className="text-xl font-semibold">Repair verification</h2>
         <Link
           className="evidence-link"
-          to="/workbench"
+          to="/findings"
           search={{ view: "evidence", finding }}
         >
           See the finding evidence

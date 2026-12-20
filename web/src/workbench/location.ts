@@ -11,6 +11,7 @@ const searchParams = z.object({
     .enum(["activity", ...findingSection.options])
     .optional()
     .catch(undefined),
+  trace: z.enum(["tasks", "memory"]).optional().catch(undefined),
   finding: findingSelection.optional().catch(undefined),
   observation: opaqueReference.optional().catch(undefined),
   observationSource: opaqueReference.optional().catch(undefined),
@@ -32,12 +33,10 @@ export function readWorkbenchSearch(
       : { ...search, through: undefined },
   );
   if (!result.success) return {};
-  const { view, finding, observation, observationSource, ...reference } =
+  const { view, finding, trace, observation, observationSource, ...reference } =
     result.data;
   const selection =
-    view === "activity" && observation && observationSource
-      ? { observation, observationSource }
-      : {};
+    observation && observationSource ? { observation, observationSource } : {};
   if (finding) {
     return {
       ...reference,
@@ -48,6 +47,7 @@ export function readWorkbenchSearch(
   return {
     ...reference,
     ...selection,
+    trace,
     view: view === "activity" ? view : undefined,
   };
 }
