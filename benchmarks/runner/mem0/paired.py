@@ -270,6 +270,7 @@ def capture_pair(
     qdrant_port: int,
     *,
     base_url: str,
+    snapshot_api_key: str | None = None,
 ) -> PairedSnapshot:
     """Seal the Qdrant collections and SQLite backup as one local artifact.
 
@@ -320,6 +321,9 @@ def capture_pair(
             base_url=base_url,
             timeout=30,
             trust_env=False,
+            headers={"api-key": snapshot_api_key}
+            if snapshot_api_key is not None
+            else None,
         ) as http:
             vectors = _capture_vectors(
                 qdrant, http, collection, directory / _VECTORS

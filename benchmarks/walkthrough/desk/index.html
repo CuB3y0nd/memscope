@@ -3,14 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Agent replay · MemScope</title>
+    <title>Replay · MemScope</title>
+    <link rel="stylesheet" href="/theme.css" />
     <link rel="stylesheet" href="/desk.css" />
     <script type="module" src="/desk.js"></script>
   </head>
   <body>
     <header class="site-header">
       <nav aria-label="Simulation">
-        <span class="brand">Agent replay</span>
+        <span class="brand">REPLAY</span>
         <a id="workbench" target="_blank" rel="noopener">Workbench ↗</a>
       </nav>
     </header>
@@ -60,10 +61,6 @@
               <p id="monitor" role="status"></p>
               <p id="error" role="status" hidden></p>
               <div id="findings" aria-label="Findings"></div>
-              <details id="check-coverage" hidden>
-                <summary>Capture coverage</summary>
-                <p id="coverage"></p>
-              </details>
               <a id="activity" target="_blank" rel="noopener">Workbench activity ↗</a>
             </div>
           </details>

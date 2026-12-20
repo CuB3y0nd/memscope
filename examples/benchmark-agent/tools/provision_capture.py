@@ -24,9 +24,16 @@ def main() -> None:
         action="store_true",
         help="Qualify the Benchmark Agent's supported tool-free capture boundary.",
     )
+    parser.add_argument(
+        "--protected-revisions",
+        action="store_true",
+        help="Enable revision reporting for a separately registered native lifecycle.",
+    )
     args = parser.parse_args()
     profile_path = Path(__file__).resolve().parents[1] / "memory-profile.json"
     profile = json.loads(profile_path.read_text(encoding="utf-8"))
+    if args.protected_revisions:
+        profile["observations"].append("recall_revision")
     backend, execution = f"{args.target}-backend", f"{args.target}-execution"
     config = {
         "sdk": {

@@ -11,8 +11,7 @@ Use a Linux host with the [development tools](../../CONTRIBUTING.md),
 a local Docker Engine with Compose and the
 [Benchmark Agent model files](../../examples/benchmark-agent/model-profile.json)
 under `~/.local/share/llama.cpp/models/`. Put `llama-server` and `codex`
-on PATH. Sign in to Codex with a subscription that offers GPT-6 Luna and
-GPT-6.1 Terra. The local models handle memory, embeddings and answers. The
+on PATH. Sign in to a Codex subscription offering GPT-6.1 Terra. The local models handle memory, embeddings and answers. The
 subscription handles independent review and investigation. All incidents
 use fictional data. No external benchmark download is required.
 
@@ -24,15 +23,16 @@ time for the first build. From the repository root run
 ./scripts/demo
 ```
 
-Keep the terminal open. On a local desktop the launcher opens **Agent
-replay**. Otherwise open its private link from the terminal. Keep the link
+Keep the terminal open. On a local desktop the launcher opens **REPLAY**. Otherwise open its private link from the terminal. Keep the link
 and Workbench access token private. They grant different access. The link
 can start a single simulation. The token opens the Workbench on this machine.
 
 **Start simulation** replays the full selected shift and authorizes Codex
 review of its fictional evidence. Calls can consume purchased Credits.
 The starting allowance is 5 estimated Credits and 180 seconds per request.
-You can change it in **Workbench → Setup → Operations**. The Analyst must
+Change the allowance and the independent Analyst and Reviewer profiles in
+**Workbench → Setup → Operations**. Both roles start at Terra Medium.
+The Analyst must
 finish before its separate evidence grant expires. The initial opt-in
 applies only to this exercise and never overrides an updated budget.
 The estimate stops new calls. The provider can charge for work already
@@ -51,19 +51,20 @@ sent. An unpriced attempt pauses new calls.
    check finds a supported discrepancy, its card explains what changed
    and links back to the note. That finding can trigger an independent
    Analyst proposal while the conversation continues.
-3. Follow each finding's own patch and test evidence. The controlled shift
+3. Open a finding in the Workbench to see its patch and test evidence. The
+   controlled shift
    can also contain the Atlas refund discrepancy. Each finding with an
    independently approved task pair gets its own isolated comparison.
    A finding without a task pair can still have a proposal and remains
    untested. If the original answer already meets the tested requirement,
-   compare the actual replies in the finding card. The comparison does
+   compare the actual replies in the Workbench. The comparison does
    not qualify for application.
 4. For a qualifying comparison, select **Review patch**. Approve or
    decline that exact edit on its named stopped copy. The executor checks
    authorization and native state again. After application the card shows
    the fresh recheck, including the affected answer and the normal task.
 
-Keep Agent replay open if a check is pending. End the run with Ctrl+C in the
+Keep REPLAY open if a check is pending. End the run with Ctrl+C in the
 launch window. This removes owned services and temporary volumes.
 Evidence under `benchmarks/results/` stays local.
 
@@ -85,6 +86,12 @@ come from the note endpoint. The local model generates the answers
 from actual Mem0 retrieval. The incident question runs in the original
 conversation on its own schedule. Later independent tests use isolated
 copies and preserve both actual replies.
+
+Each replay creates a fresh Qdrant collection lifecycle. The application
+credential can read and change points in its collections. Creation,
+deletion of collections and snapshot access are reserved for the local
+owner. The Journal links a recalled version only when it can match the
+native revision to an observed write within that lifecycle.
 
 The Atlas example came from a live extraction and can also be replayed
 as a recorded case. It shares a background note with other shifts.

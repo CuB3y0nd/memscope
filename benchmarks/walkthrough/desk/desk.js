@@ -114,15 +114,6 @@ function display(data) {
   byId("monitor").textContent = data.monitor;
   byId("error").hidden = !data.error;
   byId("error").textContent = data.error || "";
-  const coverage = data.coverage;
-  byId("check-coverage").hidden = !coverage;
-  if (coverage)
-    byId("coverage").textContent =
-      coverage.writes + " writes · " +
-      (coverage.writes - coverage.excluded - coverage.sent) + " exact copies · " +
-      coverage.sent + " reviewed" +
-      (coverage.unknown ? " · " + coverage.unknown + " inconclusive" : "") +
-      (coverage.excluded ? " · " + coverage.excluded + " without a verified source" : "");
   const count = Object.keys(data.findings).length;
   byId("finding-count").textContent = count + (count === 1 ? " finding" : " findings");
   showFindings(byId("findings"), data.findings, data.checks_complete);

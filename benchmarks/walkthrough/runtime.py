@@ -13,14 +13,17 @@ from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 from benchmark_agent.model.inventory import verify_models
 from httpx import Client
 from memscope import MemScope
 
+from benchmarks.evaluators.journal import save_private
 from benchmarks.inputs.json_fields import record, text
 from benchmarks.runner.image import ROOT
 from benchmarks.runner.journal import AttemptJournal
+from benchmarks.runner.mem0.qdrant import COLLECTION
 
 WORKER = Path(
     os.environ.get("MEMSCOPE_WORKER", ROOT / "target/debug/memscope-worker")
@@ -264,6 +267,16 @@ class Deployment:
             "exec", "-T", "postgres", "createdb", "-U", "memscope", name
         )
         capture = folder / _CAPTURE
+        registration = folder / "memscope-native-write.json"
+        if workbench:
+            save_private(
+                registration,
+                {
+                    "native_scope": COLLECTION,
+                    "scope_lifecycle": str(uuid4()),
+                },
+            )
+            self.resources.callback(registration.unlink, missing_ok=True)
         subprocess.run(
             [
                 sys.executable,
@@ -271,6 +284,7 @@ class Deployment:
                 str(capture),
                 name,
                 "--complete-context-mapping",
+                *(["--protected-revisions"] if workbench else []),
             ],
             env={
                 **_environment(),
@@ -310,7 +324,15 @@ class Deployment:
                     f"127.0.0.1:{port}",
                     "--web-dir",
                     str(web),
-                    *(["--allow-repair-decisions"] if workbench else []),
+                    *(
+                        [
+                            "--allow-repair-decisions",
+                            "--native-write-registration",
+                            str(registration),
+                        ]
+                        if workbench
+                        else []
+                    ),
                 ],
                 {
                     "PATH": os.environ["PATH"],

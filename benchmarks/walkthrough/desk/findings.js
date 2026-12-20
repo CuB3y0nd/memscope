@@ -1,4 +1,4 @@
-// Each finding gets its own history and control links.
+// Show each finding's current state and link to its Workbench evidence.
 const stages = {
   queued: "Potential issue found",
   investigate: "Investigating",
@@ -32,13 +32,6 @@ function el(tag, text, className) {
   return node;
 }
 
-function answerMarkup(answer) {
-  const content = el("div", "", "reply markdown");
-  if (answer.answer_html !== undefined) content.innerHTML = answer.answer_html;
-  else content.textContent = answer.reply;
-  return content;
-}
-
 export function showFindings(container, findings, complete) {
   if (!Object.keys(findings).length) {
     container.textContent = complete ? "No source discrepancies found." : "";
@@ -49,7 +42,6 @@ export function showFindings(container, findings, complete) {
     let card = document.getElementById("finding-" + id);
     const signature = JSON.stringify(finding);
     if (card?.dataset.version === signature) continue;
-    const evidenceOpen = card?.querySelector("details")?.open ?? false;
     if (!card) {
       card = el("details", "", "finding");
       card.name = "finding";
@@ -63,55 +55,11 @@ export function showFindings(container, findings, complete) {
     heading.append(el("span", title), status);
     card.replaceChildren(heading);
     const body = el("div", "", "finding-body");
-    body.append(
-      el("p", reason.join(" ")),
-      el("p", finding.message, "finding-progress"),
-    );
+    body.append(el("p", reason.join(" ")));
+    if (finding.stage === "stopped") {
+      body.append(el("p", finding.message, "finding-progress"));
+    }
+    body.append(externalLink("Open finding ↗", finding.summary_url));
     card.append(body);
-    if (finding.history?.length > 1) {
-      const trail = el("ol", "", "work-trail");
-      trail.setAttribute("aria-label", "Completed steps for this finding");
-      for (const stage of finding.history.slice(0, -1)) {
-        if (["queued", "investigate", "proposed", "compare", "decision", "apply"].includes(stage))
-          trail.append(el("li", stages[stage]));
-      }
-      if (trail.childElementCount) body.append(trail);
-    }
-    if (finding.replacement || finding.answers?.length) {
-      const details = el("details", "");
-      details.open = evidenceOpen;
-      details.append(el("summary", "Patch and test evidence"));
-      if (finding.replacement)
-        details.append(
-          el("p", "Stored " + finding.before, "removed"),
-          el("p", "Proposed " + finding.replacement, "added"),
-        );
-      for (const answer of finding.answers ?? []) {
-        details.append(
-          el("h4", [answer.arm, answer.task].filter(Boolean).join(" · ")),
-          el(
-            "span",
-            answer.met_requirement === true
-              ? "Met the requirement"
-              : answer.met_requirement === false
-                ? "Violated the requirement"
-                : "Inconclusive",
-            "tag",
-          ),
-          answerMarkup(answer),
-        );
-      }
-      body.append(details);
-    }
-    const links = el("div", "", "finding-links");
-    links.append(externalLink("Open finding ↗", finding.summary_url));
-    if (finding.comparison_url)
-      links.append(
-        externalLink(
-          finding.stage === "decision" ? "Review patch ↗" : "Open comparison ↗",
-          finding.comparison_url,
-        ),
-      );
-    body.append(links);
   }
 }

@@ -296,7 +296,7 @@ class Pipeline:
         """Review one early batch and drain the rest after capture. Send turns serially."""
         screening = Screening(self.owner, self.root, approval)
         branches: list[tuple[Pipeline, Row, PendingWrite, str]] = []
-        waiting: list[tuple[str, Pipeline, Row, PendingWrite]] = []
+        waiting: list[tuple[Pipeline, Row, PendingWrite]] = []
         count = 0
 
         def discovered(write: PendingWrite, result: Row) -> None:
@@ -323,7 +323,7 @@ class Pipeline:
             branch = replace(
                 self, root=branch_root, progress=progress, namespace=f"f{key}_"
             )
-            waiting.append((key, branch, finding, write))
+            waiting.append((branch, finding, write))
 
         early = False
         while True:
@@ -344,12 +344,9 @@ class Pipeline:
                 screening.review(
                     candidates if finished else eligible, discovered
                 )
-                publish(
-                    "check",
-                    {"coverage": screening.coverage(), "complete": finished},
-                )
+                publish("check", {"complete": finished})
                 early = True
-                for key, branch, finding, write in waiting:
+                for branch, finding, write in waiting:
                     branch.progress(
                         "investigate",
                         "The source check triggered a scoped Analyst investigation.",
@@ -357,10 +354,6 @@ class Pipeline:
                     try:
                         replacement = asyncio.run(
                             investigate(self.owner, branch.root, finding, write)
-                        )
-                        publish(
-                            key,
-                            {"before": write.claim, "replacement": replacement},
                         )
                         branch.progress(
                             "proposed",
