@@ -55,3 +55,21 @@ class Profile:
             )
             / 1_000_000
         )
+
+
+@dataclass(frozen=True)
+class KimiProfile:
+    """A Kimi membership model whose per-request charge is not exposed."""
+
+    model: str
+    reasoning: str
+
+    def rates(self) -> None:
+        """Do not invent a token price for included quota or Extra Usage."""
+        if self.reasoning not in ("low", "medium", "high", "xhigh"):
+            raise ValueError("Unapproved reasoning effort")
+        return None
+
+    def estimate(self, usage: dict[str, object]) -> None:
+        """Leave pricing unknown so Core pauses before another online call."""
+        return None

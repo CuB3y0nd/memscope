@@ -260,7 +260,7 @@ impl UsageReceipt {
             value.is_empty() || value.len() > 128 || value.chars().any(char::is_control)
         };
         if self.attempt_id.is_nil()
-            || !matches!(self.provider.as_str(), "codex" | "local")
+            || !matches!(self.provider.as_str(), "codex" | "kimi" | "local")
             || invalid_label(&self.model)
             || self.speed.as_deref().is_some_and(invalid_label)
             || self.reasoning.as_deref().is_some_and(invalid_label)
@@ -333,7 +333,7 @@ impl UsageReceipt {
 /// mismatched evidence and duplicate work, including partially overlapping batches.
 pub async fn reserve_turn(url: &str, revision: &str, receipt: UsageReceipt) -> Result<Uuid, Error> {
     if receipt.outcome != Outcome::Pending
-        || receipt.provider != "codex"
+        || !matches!(receipt.provider.as_str(), "codex" | "kimi")
         || receipt.tokens.is_some()
         || receipt.elapsed_ms != 0
         || receipt.speed.as_deref() != Some("standard")
@@ -359,7 +359,7 @@ async fn store(url: &str, receipt: UsageReceipt, reserve: Option<&str>) -> Resul
     receipt.validate()?;
     let pool = PgPoolOptions::new().max_connections(1).connect(url).await?;
     let mut tx = pool.begin().await?;
-    if receipt.provider == "codex" {
+    if matches!(receipt.provider.as_str(), "codex" | "kimi") {
         sqlx::query("LOCK TABLE review_budgets IN SHARE ROW EXCLUSIVE MODE")
             .execute(&mut *tx)
             .await?;
