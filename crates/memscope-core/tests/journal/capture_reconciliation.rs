@@ -1,5 +1,6 @@
 //! Verify finite producer reports against a disposable PostgreSQL Journal.
 
+use memscope_core::evidence::EventFilter;
 use memscope_core::journal::{
     CaptureCompletion, CaptureReconciliation, CaptureSource, CaptureSources,
 };
@@ -105,7 +106,7 @@ async fn append(journal: &Journal, token: &str, events: Vec<Value>, gaps: Vec<Va
 /// Read the cut the Journal actually knows, including reports without observations.
 async fn current(journal: &Journal) -> JournalPosition {
     journal
-        .event_page(READ, true, None, None)
+        .event_page(READ, EventFilter::ALL, None, None)
         .await
         .expect("read timeline")
         .through

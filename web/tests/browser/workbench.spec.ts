@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import observations from "../../../tests/contracts/observations.json" with { type: "json" };
-import snapshots from "../../../tests/contracts/snapshot-observations.json" with { type: "json" };
 import { eventPage } from "../../src/journal/evidence/event";
 import { settings } from "../../src/journal/settings";
 import {
@@ -15,52 +14,48 @@ import {
   url,
 } from "./workbench";
 
-test("shows the latest snapshot on page one and keeps tasks separate", async ({
+test("lists memory operations separately from tasks and snapshot evidence", async ({
   page,
 }) => {
-  await page.route("**/v1/events?limit=12", (route) =>
-    route.fulfill({
-      json: {
-        events: [
-          {
-            source_id: source,
-            position: "2",
-            received_at: "2026-01-02 12:00:00",
-            observation: snapshots.events[0],
-            recall_versions: [],
-          },
-        ],
-        through: "2",
-        next_cursor: "1",
-      },
-    }),
-  );
-  await page.goto(`${credentials().baseUrl}/traces`);
+  const { baseUrl } = credentials();
+  await page.goto(`${baseUrl}/traces`);
   await signIn(page);
-  const tabs = page.getByRole("navigation", { name: "Trace views" });
-  await expect(tabs.getByRole("link", { name: "Tasks" })).toHaveAttribute(
+  const navigation = page.getByRole("group", { name: "Trace views" });
+  await expect(navigation.getByRole("link", { name: "Tasks" })).toHaveAttribute(
     "aria-current",
     "page",
   );
   await expect(
     page.getByRole("region", { name: "Recorded tasks" }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("region", { name: "Recorded activity" }),
-  ).toHaveCount(0);
-  await tabs.getByRole("link", { name: "Memory activity" }).click();
+  await expect(page.getByRole("form", { name: "Memory search" })).toHaveCount(
+    0,
+  );
+
+  const unfiltered = await page.request.get(`${baseUrl}/v1/events?limit=100`);
+  const { events } = eventPage.parse(await unfiltered.json());
+  const snapshot = events.find(
+    ({ observation }) => observation.payload.kind === "state_observed",
+  );
+  if (!snapshot) throw new Error("Fixture is missing a snapshot");
+  await navigation.getByRole("link", { name: "Memory activity" }).click();
   const activity = page.getByRole("region", { name: "Recorded activity" });
-  await expect(activity.getByText("Page 1", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Memory activity",
+  );
+  await expect(activity.getByRole("listitem").first()).toBeVisible();
   await expect(
-    activity.getByRole("link", { name: "Verified snapshot" }),
-  ).toBeVisible();
-  await expect(
-    activity.getByText("The verified region is west."),
-  ).toBeVisible();
-  await expect(activity.getByText("Memory state evidence")).toHaveCount(0);
+    activity.getByRole("link", { name: "Memory snapshot" }),
+  ).toHaveCount(0);
   await expect(
     page.getByRole("region", { name: "Recorded tasks" }),
   ).toHaveCount(0);
+  await page.goto(
+    url("event", snapshot.observation.event_id, snapshot.source_id),
+  );
+  await expect(
+    inspector(page).getByRole("heading", { name: "Memory snapshot" }),
+  ).toBeVisible();
 });
 
 test("focuses a saved observation and pages through recent observations", async ({
@@ -69,7 +64,9 @@ test("focuses a saved observation and pages through recent observations", async 
   const { baseUrl } = credentials();
   await page.goto(baseUrl);
   await signIn(page);
-  const response = await page.request.get(`${baseUrl}/v1/events?limit=100`);
+  const response = await page.request.get(
+    `${baseUrl}/v1/events?include_snapshots=false&limit=100`,
+  );
   const { events } = eventPage.parse(await response.json());
   const linked = events
     .slice(12)
@@ -84,7 +81,7 @@ test("focuses a saved observation and pages through recent observations", async 
 
   await page.goto(`${baseUrl}/workbench?${args.toString()}`);
   const pinned = page
-    .getByRole("row")
+    .getByRole("listitem")
     .filter({ hasText: "Linked observation" });
   await expect(pinned).toHaveAttribute("aria-current", "true");
   await expect(pinned).toBeFocused();
@@ -112,47 +109,48 @@ test("browses activity and literal memory search from the Overview", async ({
   const findings = page.getByRole("region", { name: "Findings" });
   await expect(title).toHaveText("Overview");
   await expect(findings).toBeVisible();
+  await expect(page.getByRole("form", { name: "Memory search" })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole("region", { name: "Trigger", exact: true }),
+  ).toHaveCount(0);
   const homeHeading = await title.boundingBox();
 
   await page.getByRole("link", { name: "Browse activity" }).click();
-  await expect(title).toHaveText("Traces");
+  await expect(title).toHaveText("Memory activity");
   await expect(
     page.getByRole("region", { name: "Recorded activity" }),
   ).toBeVisible();
   expect((await title.boundingBox())?.x).toBe(homeHeading?.x);
   await expect(findings).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Memory search" })).toHaveCount(
-    0,
-  );
-  await expect(page.getByRole("tablist")).toHaveCount(0);
-
-  await overview.click();
-  await expect(title).toHaveText("Overview");
-  const openSearch = page.getByRole("button", { name: "Search memory" });
-  await openSearch.click();
-  await expect(
-    page.getByRole("button", { name: "Close memory search" }),
-  ).toHaveAttribute("aria-expanded", "true");
-  const lookup = page.getByRole("region", { name: "Memory search" });
+  const lookup = page.getByRole("form", { name: "Memory search" });
   await lookup.getByLabel("Search recorded memory").fill(" WEST ");
   const [read] = await Promise.all([
     page.waitForRequest((request) =>
       request.url().endsWith("/v1/memories/search"),
     ),
-    lookup.getByRole("button", { name: "Search memory" }).click(),
+    lookup.getByRole("button", { name: "Search", exact: true }).click(),
   ]);
   expect(read.method()).toBe("POST");
   expect(read.postData()).toBe(JSON.stringify({ query: " WEST " }));
   expect(read.headers()["authorization"]).toBeUndefined();
   expect(page.url()).not.toContain("WEST");
-  await expect(lookup.locator("mark").first()).toHaveText("west");
-  await lookup
+  const matches = page.getByRole("region", { name: "Memory search results" });
+  await expect(matches.locator("mark").first()).toHaveText("west");
+  await matches
     .getByRole("link", { name: "Open observed version" })
     .first()
     .click();
   await expect(
     inspector(page).getByRole("heading", { name: "Observed version" }),
   ).toBeVisible();
+
+  await lookup.getByLabel("Search recorded memory").clear();
+  await expect(
+    page.getByRole("region", { name: "Recorded activity" }),
+  ).toBeVisible();
+  await expect(matches).toHaveCount(0);
 
   await page.getByRole("link", { name: "Setup" }).click();
   await expect(nav.getByRole("link", { name: "Setup" })).toHaveAttribute(
@@ -320,7 +318,7 @@ test("separates pending checks from gaps on the same event ID at another source"
   ).toBeVisible();
   await page.getByRole("link", { name: "Browse activity" }).click();
   await page
-    .getByRole("row")
+    .getByRole("listitem")
     .getByRole("link", { name: "1 pending", exact: true })
     .click();
   await expect(
@@ -441,6 +439,7 @@ test("keeps findings without a published comparison in the inbox", async ({
   await expect(findings.getByRole("status")).toHaveText(
     "No findings match these filters.",
   );
-  await findings.getByRole("button", { name: "Clear filters" }).click();
+  await findings.getByLabel("Filter by status").selectOption("");
+  await findings.getByLabel("Search findings").clear();
   await expect(findings.getByRole("table").locator("tbody tr")).toHaveCount(4);
 });

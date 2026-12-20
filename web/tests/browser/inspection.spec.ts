@@ -84,7 +84,9 @@ test("clears the Inspector between views and preserves direct evidence links", a
   await expect(detail).toHaveCount(0);
   memoryReads.length = 0;
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Traces" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Memory activity" }),
+  ).toBeVisible();
   await expect(detail).toHaveCount(0);
   expect(memoryReads).toHaveLength(0);
 });
@@ -157,7 +159,7 @@ test("follows extraction through a confirmed write and back to the operation", a
   const [latest] = observations;
   if (!latest) throw new Error("The Journal is missing the recorded write");
   // Use the real receipts and their actual bodies in a small activity window.
-  await page.route("**/v1/events?limit=12", (route) =>
+  await page.route("**/v1/events?include_snapshots=false&limit=12", (route) =>
     route.fulfill({
       json: {
         events: observations,
@@ -187,26 +189,20 @@ test("follows extraction through a confirmed write and back to the operation", a
   await page.goto(url());
   await signIn(page);
   const activity = page.getByRole("region", { name: "Recorded activity" });
-  await expect(
-    activity.getByRole("columnheader", { name: "Captured by" }),
-  ).toBeVisible();
-  const writeRow = activity.getByRole("row").filter({
+  const writeRow = activity.getByRole("listitem").filter({
     has: page.getByRole("link", { name: "Memory write" }),
   });
   await expect(
     writeRow.getByText("Stored memory", { exact: true }),
   ).toBeVisible();
   await expect(writeRow).toContainText("The notebook is in the east locker.");
-  const inputRow = activity.getByRole("row").filter({
+  const inputRow = activity.getByRole("listitem").filter({
     has: page.getByRole("link", { name: "Memory extraction" }),
   });
   await expect(
     inputRow.getByText("Conversation input", { exact: true }),
   ).toBeVisible();
   await expect(inputRow).toContainText("I need to find my notebook.");
-  await expect(
-    activity.getByRole("cell", { name: "Backend Adapter" }),
-  ).toHaveCount(2);
   await inputRow.getByRole("link", { name: "Memory extraction" }).click();
   const detail = inspector(page);
   await expect(
@@ -297,7 +293,7 @@ test("opens retained versions after deletion and keeps the current state uncerta
   await detail.getByRole("button", { name: "Close Inspector" }).click();
   await expect(detail).toHaveCount(0);
   await expect(
-    page.getByRole("heading", { name: "Recorded activity" }),
+    page.getByRole("heading", { name: "Memory activity" }),
   ).toBeFocused();
 });
 
@@ -308,10 +304,6 @@ test("traces ordered duplicate recall and submitted context to the exact version
   await page.goto(url("run", run.run_id, execution));
   await signIn(page);
   const detail = inspector(page);
-  const activity = page.getByRole("region", { name: "Recorded activity" });
-  await expect(
-    activity.getByRole("cell", { name: "Backend Adapter" }).first(),
-  ).toBeVisible();
   await expect(detail.getByText("Recorded run · Execution Hook")).toBeVisible();
   const coverage = detail.getByLabel("Capture coverage");
   await expect(coverage.getByText("Backend capture")).toBeVisible();
@@ -553,14 +545,14 @@ test("opens an observed snapshot and preserves uncertainty after later evidence"
   await signIn(page);
   const detail = inspector(page);
   await expect(
-    detail.getByRole("heading", { name: "Verified snapshot" }),
+    detail.getByRole("heading", { name: "Memory snapshot" }),
   ).toBeVisible();
   await detail.getByRole("link", { name: "Open observed version" }).click();
   const state = detail.getByRole("region", { name: "Current state" });
   await expect(state.getByText("Known at snapshot")).toBeVisible();
   await state.getByRole("link", { name: "Open verified snapshot" }).click();
   await expect(
-    detail.getByRole("heading", { name: "Verified snapshot" }),
+    detail.getByRole("heading", { name: "Memory snapshot" }),
   ).toBeVisible();
   await page.goto(url("event", "446aed3d-606d-4e8b-a0df-c1e45765f901", source));
   await detail.getByRole("link", { name: "Open observed version" }).click();

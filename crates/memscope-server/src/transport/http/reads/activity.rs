@@ -4,7 +4,9 @@ use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
-use memscope_core::evidence::{ContentChunk, EventPage, JournalEvent, RunEvidence, TaskList};
+use memscope_core::evidence::{
+    ContentChunk, EventFilter, EventPage, JournalEvent, RunEvidence, TaskList,
+};
 use memscope_core::{Error, Journal};
 use memscope_protocol::coverage::{CaptureCoverage, CaptureCoverageQuery};
 use memscope_protocol::evidence::{ContentField, JournalPosition};
@@ -47,6 +49,8 @@ struct EventPageOptions {
     /// Use the same filter on every page of the query. Defaults to false.
     #[serde(default)]
     include_runs: bool,
+    /// Retain state observations unless the caller selects operational activity.
+    include_snapshots: Option<bool>,
     /// Requested page size. Core defaults the first page to 20 and accepts 1 through 100.
     limit: Option<u8>,
     /// Previous page's opaque continuation token, when continuing a query.
@@ -72,7 +76,10 @@ async fn event_page(
         journal
             .event_page(
                 bearer.token(),
-                options.include_runs,
+                EventFilter {
+                    include_runs: options.include_runs,
+                    include_snapshots: options.include_snapshots.unwrap_or(true),
+                },
                 options.limit,
                 options.after.as_deref(),
             )

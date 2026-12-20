@@ -382,7 +382,7 @@ For approvals, review work, and usage, see [Prepare and run a check](#prepare-an
 | --- | --- |
 | `GET /health` | `status` is `ok` with HTTP 200 when the Journal responds within one second, or `unavailable` with HTTP 503 otherwise. This tests PostgreSQL access. |
 | `POST /events` | Accepts the observation batch. Each receipt contains `event_id` for the producer and the committed Journal `position`. Identical retries return the original positions. |
-| `GET /events` | Page stored observations in descending Journal order. `include_runs=true` includes task starts, submitted requests and results. `limit` and `after` bind the page to its query and knowledge boundary. |
+| `GET /events` | Page stored observations in descending Journal order. `include_runs=true` includes task starts, submitted requests and results. `include_snapshots=false` excludes snapshots before pagination. `limit` and `after` bind the page to its filters and knowledge boundary. |
 | `GET /events/{source_id}/{event_id}` | Resolves one authorized observation in the named source, regardless of event kind. |
 | `GET /events/{source_id}/{event_id}/content/{field}/{index}` | Reads one authorized chunk from the named parent event and field. A missing chunk returns 404. |
 | `GET /memory-versions/{version_id}` | Retrieves one immutable historical version by its Journal-assigned ID. |

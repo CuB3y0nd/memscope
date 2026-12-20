@@ -232,8 +232,11 @@ test("authors a registered check from a write and publishes the independently re
   const memory = "The user booked a train ticket.";
   await page.goto(url());
   await signIn(page);
-  const row = page.getByRole("row").filter({ hasText: memory });
-  await row.getByRole("link", { name: "Memory write" }).click();
+  const write = page
+    .getByRole("region", { name: "Recorded activity" })
+    .getByRole("listitem")
+    .filter({ hasText: memory });
+  await write.getByRole("link", { name: "Memory write" }).click();
   await inspector(page)
     .getByRole("button", { name: "Create a check for this recording" })
     .click();

@@ -145,6 +145,26 @@ def snapshots() -> None:
             f"events/{SOURCE_ID}/{observation['event_id']}", token=READ_TOKEN
         )
         assert exact["observation"] == observation
+        with_snapshot = request("events?limit=1", token=READ_TOKEN)
+        assert with_snapshot["events"][0]["observation"] == observation
+        activity = request(
+            "events?limit=1&include_snapshots=false", token=READ_TOKEN
+        )
+        assert activity["through"] == with_snapshot["through"]
+        assert (
+            activity["events"][0]["observation"]["event_id"]
+            == write["event_id"]
+        )
+        cursor = activity["next_cursor"]
+        assert cursor
+        older = request(
+            f"events?include_snapshots=false&after={cursor}", token=READ_TOKEN
+        )
+        assert older["through"] == activity["through"]
+        assert int(older["events"][0]["position"]) < int(
+            activity["events"][0]["position"]
+        )
+        request(f"events?after={cursor}", 400, token=READ_TOKEN)
         version = exact["observed_version_id"]
         assert old != version
         path = f"memory-versions/{version}/head"

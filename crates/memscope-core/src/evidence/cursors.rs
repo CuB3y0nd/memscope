@@ -35,8 +35,8 @@ pub(super) enum CursorScope<'a> {
     Timeline {
         /// Backend source registered with the Journal.
         source: &'a str,
-        /// Whether the query includes execution events.
-        include_runs: bool,
+        /// Which observations count toward the page.
+        filter: super::EventFilter,
     },
 }
 
@@ -167,9 +167,12 @@ fn signature(
             mac.update(b"memory-uses\0");
             mac.update(version.as_bytes());
         }
-        CursorScope::Timeline { include_runs, .. } => {
+        CursorScope::Timeline { filter, .. } => {
             mac.update(b"timeline\0");
-            mac.update(&[u8::from(include_runs)]);
+            mac.update(&[
+                u8::from(filter.include_runs),
+                u8::from(filter.include_snapshots),
+            ]);
         }
     }
     mac.update(b"\0");
@@ -220,7 +223,7 @@ mod tests {
         let key = [43; 32];
         let scope = CursorScope::Timeline {
             source: "source",
-            include_runs: true,
+            filter: crate::evidence::EventFilter::ALL,
         };
         for (through, before, limit) in [(0, 1, 1), (5, 0, 1), (5, 6, 1), (5, 5, 0), (5, 5, 101)] {
             let token = Cursor {

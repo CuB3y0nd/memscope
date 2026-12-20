@@ -52,7 +52,6 @@ export function FindingList({
   const matches = useFindingStages(candidates).filter(
     ({ stage }) => !status || stage.group === status,
   );
-  const filtered = Boolean(needle || check || status || range);
 
   return (
     <section className="findings" aria-label="Findings">
@@ -68,7 +67,7 @@ export function FindingList({
       {inbox.isSuccess && items.length > 0 && (
         <>
           <div className="findings-filters">
-            <label className="finding-search">
+            <label className="search-field">
               <Search size={16} aria-hidden="true" />
               <span className="sr-only">Search findings</span>
               <input
@@ -129,20 +128,6 @@ export function FindingList({
                 ))}
               </select>
             </label>
-            {filtered && (
-              <button
-                className="button quiet"
-                type="button"
-                onClick={() => {
-                  setQuery("");
-                  setCheck("");
-                  setStatus("");
-                  setRange("");
-                }}
-              >
-                Clear filters
-              </button>
-            )}
           </div>
           {matches.length === 0 ? (
             <p role="status" className="text-muted">

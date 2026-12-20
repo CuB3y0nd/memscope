@@ -1,10 +1,8 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
-import { Search } from "lucide-react";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useRef } from "react";
 import { useReviewQueue } from "../checks/pending/queue";
 import { ReviewLink } from "../checks/pending/link";
-import { EvidenceLookup } from "../evidence/lookup";
 import { findingHeadline } from "./findings/title";
 import { useFindingEvidence } from "./findings/use-evidence";
 import { readJournal } from "../journal/client";
@@ -12,7 +10,7 @@ import { findingDetail } from "../journal/evidence/finding";
 import type { EvidenceReference } from "../journal/evidence/references";
 import { useSettings } from "../journal/use-settings";
 import { Loading, ReadError } from "../ui/status";
-import { readWorkbenchSearch } from "./location";
+import { readWorkbenchSearch, traceView } from "./location";
 import { Overview } from "./overview";
 
 const FindingTabs = lazy(async () => ({
@@ -47,7 +45,6 @@ export function Workbench({
   const to = path === "/findings" || path === "/traces" ? path : "/workbench";
   const navigate = useNavigate();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [searchOpen, setSearchOpen] = useState(false);
   const reference: EvidenceReference | undefined =
     kind === "check" && id
       ? { kind, id }
@@ -94,8 +91,7 @@ export function Workbench({
       ? review.data?.conversation
       : undefined;
   const traces = destination === "traces" || view === "activity";
-  const traceView =
-    trace ?? (view === "activity" || observation ? "memory" : "tasks");
+  const tracePage = traceView({ trace, view, observation });
   const inbox = destination === "findings" && !finding;
   const focus =
     observation && observationSource
@@ -103,9 +99,9 @@ export function Workbench({
       : undefined;
   const home = !traces && !inbox && !finding;
   let title = traces
-    ? view === "activity"
-      ? "Recorded activity"
-      : "Traces"
+    ? tracePage === "tasks"
+      ? "Tasks"
+      : "Memory activity"
     : inbox
       ? "Findings"
       : "Overview";
@@ -130,24 +126,7 @@ export function Workbench({
           <h1 id="workbench-title" ref={heading} tabIndex={-1}>
             {title}
           </h1>
-          <div className="workbench-actions">
-            <button
-              type="button"
-              className="button"
-              aria-expanded={searchOpen}
-              aria-controls="workbench-memory-search"
-              onClick={() => {
-                setSearchOpen(!searchOpen);
-              }}
-            >
-              <Search size={16} aria-hidden="true" />{" "}
-              {searchOpen ? "Close memory search" : "Search memory"}
-            </button>
-          </div>
         </header>
-        <div id="workbench-memory-search" hidden={!searchOpen}>
-          <EvidenceLookup />
-        </div>
         {checks && queue.isError && (
           <p role="status" className="text-sm text-muted">
             Outstanding checks could not be read.
@@ -167,12 +146,7 @@ export function Workbench({
         )}
         {traces && (
           <Suspense fallback={null}>
-            <Traces
-              view={traceView}
-              registration={deployment?.capture_sources}
-              queue={work}
-              focus={focus}
-            />
+            <Traces view={tracePage} queue={work} focus={focus} />
           </Suspense>
         )}
         {finding && (

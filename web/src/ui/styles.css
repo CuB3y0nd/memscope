@@ -96,6 +96,18 @@
     @apply border-accent bg-accent-bg text-accent;
   }
 
+  .product-nav a[data-section="current"] {
+    @apply border-transparent bg-transparent text-ink;
+  }
+
+  .trace-destinations {
+    @apply ms-4 flex flex-col gap-0.5 border-s border-rule ps-2;
+  }
+
+  .trace-destinations a {
+    @apply min-h-8 border-0 px-2 text-sm;
+  }
+
   .session-actions {
     @apply mt-auto grid gap-2 text-sm;
   }
@@ -132,16 +144,22 @@
     @apply max-w-[60ch] leading-tight wrap-anywhere;
   }
 
-  .workbench-actions,
   .findings-filters {
     @apply flex flex-wrap items-center gap-2;
   }
 
-  .lookup {
-    @apply flex flex-col gap-4 rounded-lg border border-rule bg-surface p-5;
+  .memory-search {
+    @apply flex w-full max-w-lg items-center gap-2;
   }
 
-  .lookup h2,
+  .memory-search .search-field {
+    @apply min-w-0;
+  }
+
+  .memory-matches {
+    @apply grid gap-3 p-4;
+  }
+
   .setup-section h2 {
     @apply flex items-center gap-2;
   }
@@ -313,7 +331,7 @@
   }
 
   .overview-cards {
-    @apply grid gap-3 md:grid-cols-3;
+    @apply grid gap-3 sm:grid-cols-2;
   }
 
   .overview-card {
@@ -324,18 +342,6 @@
     @apply font-semibold text-accent hover:underline;
   }
 
-  .trace-nav {
-    @apply flex gap-5 border-b border-rule;
-  }
-
-  .trace-nav a {
-    @apply border-b-2 border-transparent pb-2 font-medium text-muted hover:text-accent;
-  }
-
-  .trace-nav a[aria-current="page"] {
-    @apply border-accent text-accent;
-  }
-
   .trace-tasks li {
     @apply grid min-w-0 gap-1 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-6;
   }
@@ -344,11 +350,11 @@
     @apply min-w-0;
   }
 
-  .finding-search {
+  .search-field {
     @apply flex min-w-48 flex-1 items-center gap-2 rounded-md border border-rule bg-surface px-3 text-muted focus-within:border-accent;
   }
 
-  .finding-search input {
+  .search-field input {
     @apply min-h-9 w-full min-w-0 text-sm text-ink outline-none;
   }
 
@@ -479,28 +485,22 @@
     @apply m-4;
   }
 
-  .table-scroll {
-    @apply overflow-x-auto;
+  .activity-list > li {
+    @apply grid gap-1 border-b border-rule px-4 py-3 last:border-b-0;
   }
 
-  .evidence-table {
-    @apply w-full border-collapse text-start;
+  .activity-list > li[aria-current="true"] {
+    @apply bg-accent-bg;
   }
 
-  .evidence-table th {
-    @apply bg-[#f8fafb] text-sm font-medium text-muted;
+  .activity-entry-heading {
+    @apply flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1;
   }
 
-  .evidence-table th,
-  .evidence-table td {
-    @apply border-b border-rule px-4 py-2.5 text-start;
+  .activity-entry-heading time {
+    @apply text-xs text-muted tabular-nums;
   }
 
-  .evidence-table tr:last-child td {
-    @apply border-b-0;
-  }
-
-  .evidence-table time,
   .mono {
     @apply font-mono text-xs tabular-nums;
   }
@@ -803,8 +803,12 @@
       @apply col-span-2 row-start-2 grid grid-cols-5;
     }
 
-    .product-nav a {
+    .product-nav > a {
       @apply justify-center border-s-0 border-b-2 px-1 max-sm:flex-col max-sm:gap-1 max-sm:py-1 max-sm:text-xs;
+    }
+
+    .trace-destinations {
+      @apply col-span-full row-start-2 ms-0 mt-1 flex-row gap-1 border-s-0 border-t px-1 pt-1;
     }
 
     .session-actions {

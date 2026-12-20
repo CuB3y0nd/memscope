@@ -1,14 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
-import { useState, type SubmitEvent } from "react";
+import { useState, type ReactNode, type SubmitEvent } from "react";
 import { readJournal } from "../journal/client";
 import { memorySearchResults } from "../journal/evidence/memory";
 import { capturedMemory } from "../journal/evidence/references";
 import { Loading, ReadError, Unknown } from "../ui/status";
 import { EvidenceLink } from "./links";
 
-/** Find recorded memory by its retained text and open an authorized version. */
-export function EvidenceLookup() {
+/** Search retained memory text or show the live activity when the query is empty. */
+export function EvidenceLookup({ children }: { children: ReactNode }) {
   const [submitted, setSubmitted] = useState("");
   const [limit, setLimit] = useState(8);
   const matches = useQuery({
@@ -35,12 +35,14 @@ export function EvidenceLookup() {
   }
 
   return (
-    <section className="lookup" aria-label="Memory search">
-      <h2>
-        <Search aria-hidden="true" size={17} /> Memory search
-      </h2>
-      <form className="detail-stack" onSubmit={search}>
-        <label className="field">
+    <>
+      <form
+        className="memory-search"
+        aria-label="Memory search"
+        onSubmit={search}
+      >
+        <label className="search-field">
+          <Search aria-hidden="true" size={16} />
           <span className="sr-only">Search recorded memory</span>
           <input
             type="search"
@@ -49,25 +51,29 @@ export function EvidenceLookup() {
             maxLength={256}
             autoComplete="off"
             required
+            onChange={(event) => {
+              if (event.currentTarget.value === "") setSubmitted("");
+            }}
           />
         </label>
-        <button className="button primary" type="submit">
-          Search memory
+        <button className="button" type="submit">
+          Search
         </button>
       </form>
+      {!submitted && children}
       {submitted && matches.isPending && (
         <Loading>Searching recorded memory…</Loading>
       )}
       {matches.isError && <ReadError error={matches.error} />}
       {matches.isSuccess && (
-        <>
+        <section
+          className="surface memory-matches"
+          aria-label="Memory search results"
+        >
           {matches.data.versions.length === 0 && (
             <Unknown>No retained versions match this text.</Unknown>
           )}
-          <ul
-            className="reference-list search-results"
-            aria-label="Memory search results"
-          >
+          <ul className="reference-list search-results">
             {matches.data.versions.slice(0, limit).map((match) => (
               <li key={match.version_id}>
                 <Snippet text={match.text} query={submitted} />
@@ -93,9 +99,9 @@ export function EvidenceLookup() {
               Only the 100 newest matching versions were returned.
             </Unknown>
           )}
-        </>
+        </section>
       )}
-    </section>
+    </>
   );
 }
 

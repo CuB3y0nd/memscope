@@ -11,7 +11,7 @@ export function eventTitle(payload: Event["observation"]["payload"]): string {
     case "mutation":
       return payload.change === "delete" ? "Deletion recorded" : "Memory write";
     case "state_observed":
-      return "Verified snapshot";
+      return "Memory snapshot";
     case "retrieval":
       return "Native recall";
     case "task_started":

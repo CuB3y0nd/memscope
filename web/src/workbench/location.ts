@@ -23,6 +23,15 @@ const searchParams = z.object({
   through: journalPosition.nullable().optional().catch(null),
 });
 
+/** Resolve the active Traces page for both canonical and saved evidence links. */
+export function traceView({
+  trace,
+  view,
+  observation,
+}: z.output<typeof searchParams>) {
+  return trace ?? (view === "activity" || observation ? "memory" : "tasks");
+}
+
 /** Parse a Workbench destination, linked observation and optional Inspector. */
 export function readWorkbenchSearch(
   search: Record<string, unknown>,

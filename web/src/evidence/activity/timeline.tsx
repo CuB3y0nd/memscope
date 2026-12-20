@@ -12,7 +12,6 @@ import {
   capturedEvent,
   referencePath,
 } from "../../journal/evidence/references";
-import { captureRole, type CaptureSources } from "../../journal/settings";
 import { Loading, ReadError, Unknown } from "../../ui/status";
 import { eventPreview, eventTitle } from "./event-title";
 import { ReceiptTime } from "./receipt-time";
@@ -21,21 +20,22 @@ import { EvidenceLink } from "../links";
 /** A bounded window onto real observations, ordered by Journal receipt. */
 export function Activity({
   queue,
-  registration,
   focus,
 }: {
   queue: ReviewPage | undefined;
-  registration: CaptureSources | undefined;
   focus: { source: string; id: string } | undefined;
 }) {
   const [pages, setPages] = useState<string[]>([]);
   const cursor = pages.at(-1);
-  const observationRow = useRef<HTMLTableRowElement>(null);
-  const observations = useRef<HTMLHeadingElement>(null);
+  const observationItem = useRef<HTMLLIElement>(null);
+  const activity = useRef<HTMLElement>(null);
   const page = useQuery({
     queryKey: ["activity", cursor],
     queryFn: ({ signal }) => {
-      const args = new URLSearchParams({ limit: "12" });
+      const args = new URLSearchParams({
+        include_snapshots: "false",
+        limit: "12",
+      });
       if (cursor) args.set("after", cursor);
       return readJournal(`events?${args.toString()}`, eventPage, signal);
     },
@@ -60,10 +60,10 @@ export function Activity({
   const selected = onPage ?? pinned;
   const selectedPosition = selected?.position;
   useEffect(() => {
-    const row = observationRow.current;
-    if (selectedPosition === undefined || !row) return;
-    row.focus({ preventScroll: true });
-    row.scrollIntoView({ block: "center" });
+    const item = observationItem.current;
+    if (selectedPosition === undefined || !item) return;
+    item.focus({ preventScroll: true });
+    item.scrollIntoView({ block: "center" });
   }, [selectedPosition]);
   const observed = page.data?.events ?? [];
   const visible = pinned ? [pinned, ...observed] : observed;
@@ -71,94 +71,71 @@ export function Activity({
     setPages((history) =>
       target === null ? history.slice(0, -1) : [...history, target],
     );
-    observations.current?.focus();
+    activity.current?.focus({ preventScroll: true });
   };
   return (
-    <section className="surface activity-panel" aria-label="Recorded activity">
-      <h3 ref={observations} tabIndex={-1} className="px-4 py-3">
-        Observations
-      </h3>
+    <section
+      ref={activity}
+      tabIndex={-1}
+      className="surface activity-panel"
+      aria-label="Recorded activity"
+    >
       {path && linked.isError && <ReadError error={linked.error} />}
       {page.isPending && <Loading>Loading activity…</Loading>}
       {page.isError && <ReadError error={page.error} />}
       {page.isSuccess && (
         <>
           {page.data.events.length === 0 && visible.length === 0 && (
-            <Unknown>No observations recorded yet.</Unknown>
+            <Unknown>No memory activity recorded yet.</Unknown>
           )}
           {visible.length > 0 && (
-            <div className="table-scroll">
-              <table className="evidence-table">
-                <thead>
-                  <tr>
-                    <th>Observation</th>
-                    <th>Captured by</th>
-                    <th>Received at</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map((event) => {
-                    const { payload, event_id: id } = event.observation;
-                    const isExtraction =
-                      payload.kind === "operation" &&
-                      payload.name === "extract";
-                    const preview =
-                      isExtraction && "text" in payload.inputs.new_messages
-                        ? payload.inputs.new_messages.text
-                        : eventPreview(payload);
-                    const label = previewLabel(payload);
-                    const focused = event === selected;
-                    return (
-                      <tr
-                        key={`${event.source_id}/${id}`}
-                        ref={focused ? observationRow : undefined}
-                        tabIndex={focused ? -1 : undefined}
-                        aria-current={focused ? "true" : undefined}
-                        className={focused ? "bg-accent-bg" : undefined}
+            <ol className="activity-list">
+              {visible.map((event) => {
+                const { payload, event_id: id } = event.observation;
+                const isExtraction =
+                  payload.kind === "operation" && payload.name === "extract";
+                const preview =
+                  isExtraction && "text" in payload.inputs.new_messages
+                    ? payload.inputs.new_messages.text
+                    : eventPreview(payload);
+                const label = previewLabel(payload);
+                const focused = event === selected;
+                return (
+                  <li
+                    key={`${event.source_id}/${id}`}
+                    ref={focused ? observationItem : undefined}
+                    tabIndex={focused ? -1 : undefined}
+                    aria-current={focused ? "true" : undefined}
+                  >
+                    {event === pinned && (
+                      <p className="text-xs font-medium text-accent">
+                        Linked observation
+                      </p>
+                    )}
+                    <div className="activity-entry-heading">
+                      <EvidenceLink
+                        reference={capturedEvent(event.source_id, id)}
                       >
-                        <td>
-                          {event === pinned && (
-                            <p className="mb-1 text-xs font-medium text-accent">
-                              Linked observation
-                            </p>
-                          )}
-                          <EvidenceLink
-                            reference={capturedEvent(event.source_id, id)}
-                          >
-                            {eventTitle(payload)}
-                          </EvidenceLink>
-                          {preview && (
-                            <div className="detail-stack mt-1">
-                              {label && (
-                                <p className="text-xs font-medium text-muted">
-                                  {label}
-                                </p>
-                              )}
-                              <p className="line-clamp-2 max-w-[48ch] wrap-anywhere text-muted">
-                                {preview}
-                              </p>
-                            </div>
-                          )}
-                          <ReviewLink
-                            page={queue}
-                            subject={{
-                              source_id: event.source_id,
-                              event_id: id,
-                            }}
-                          />
-                        </td>
-                        <td className="text-muted" title={event.source_id}>
-                          {captureRole(event.source_id, registration)}
-                        </td>
-                        <td>
-                          <ReceiptTime value={event.received_at} />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        {eventTitle(payload)}
+                      </EvidenceLink>
+                      <ReceiptTime value={event.received_at} />
+                    </div>
+                    {preview && (
+                      <div className="grid gap-0.5">
+                        {label && <p className="text-xs text-muted">{label}</p>}
+                        <p className="line-clamp-2 max-w-[72ch] wrap-anywhere text-muted">
+                          {preview}
+                        </p>
+                      </div>
+                    )}
+                    <ReviewLink
+                      page={queue}
+                      subject={{ source_id: event.source_id, event_id: id }}
+                    />
+                  </li>
+                );
+              })}
+            </ol>
           )}
         </>
       )}

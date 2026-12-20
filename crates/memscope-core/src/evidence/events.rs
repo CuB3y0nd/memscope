@@ -88,6 +88,23 @@ pub struct EventPage {
     pub next_cursor: Option<String>,
 }
 
+/// Select which observations count toward an event page.
+#[derive(Clone, Copy)]
+pub struct EventFilter {
+    /// Include task starts, model context, tools and results.
+    pub include_runs: bool,
+    /// Include stored state observations as rows in the paginated list.
+    pub include_snapshots: bool,
+}
+
+impl EventFilter {
+    /// Read every observation kind, including evidence used only by inspectors.
+    pub const ALL: Self = Self {
+        include_runs: true,
+        include_snapshots: true,
+    };
+}
+
 impl Journal {
     /// Resolve one exact event and its recorded field ownership.
     ///
@@ -101,7 +118,7 @@ impl Journal {
     ) -> Result<JournalEvent, Error> {
         authorize(token, &self.read_token)?;
         let (_, rows) = self
-            .read_events(Some((source, event_id)), true, None, 1)
+            .read_events(Some((source, event_id)), EventFilter::ALL, None, 1)
             .await?;
         let (_, mut event) = rows.into_iter().next().ok_or(Error::NotFound)?;
         event.contents = content_summaries(&self.pool, source, event_id).await?;
@@ -110,7 +127,7 @@ impl Journal {
 
     /// Opens or continues an event page at a fixed Journal position.
     ///
-    /// Pass the read credential and the same run filter on every page. With
+    /// Pass the read credential and the same filter on every page. With
     /// no cursor, the Journal chooses the current boundary. With a cursor,
     /// the original boundary limits both listed events and resolved links.
     ///
@@ -119,18 +136,18 @@ impl Journal {
     pub async fn event_page(
         &self,
         token: &str,
-        include_runs: bool,
+        filter: EventFilter,
         limit: Option<u8>,
         after: Option<&str>,
     ) -> Result<EventPage, Error> {
         authorize(token, &self.read_token)?;
         let scope = CursorScope::Timeline {
             source: &self.sources.backend.id,
-            include_runs,
+            filter,
         };
         let page = PageRequest::open(&self.cursor_key, scope, limit, after)?;
         let (through, rows) = self
-            .read_events(None, include_runs, page.cursor(), page.fetch_count())
+            .read_events(None, filter, page.cursor(), page.fetch_count())
             .await?;
         let (events, next_cursor) = page.finish(rows, through, &self.cursor_key, scope)?;
         Ok(EventPage {
@@ -147,7 +164,7 @@ impl Journal {
     async fn read_events(
         &self,
         reference: Option<(&str, &str)>,
-        include_runs: bool,
+        filter: EventFilter,
         cursor: Option<&Cursor>,
         fetch: i64,
     ) -> Result<(i64, Vec<(i64, JournalEvent)>), Error> {
@@ -221,6 +238,7 @@ impl Journal {
                        AND ($2::text IS NULL OR event_id = $2)
                        AND ($3 OR (observation #>> '{payload,kind}' NOT IN ('task_started', 'context_use', 'task_result')
                             AND (observation #>> '{payload,name}') IS DISTINCT FROM 'tool'))
+                       AND ($9 OR observation #>> '{payload,kind}' <> 'state_observed')
                        AND position <= boundary.through
                        AND ($5::bigint IS NULL OR position < $5)
                      ORDER BY position DESC LIMIT $6
@@ -231,12 +249,13 @@ impl Journal {
         )
         .bind(reference.map(|(source, _)| source))
         .bind(reference.map(|(_, id)| id))
-        .bind(include_runs)
+        .bind(filter.include_runs)
         .bind(cursor.map(|value| value.through))
         .bind(cursor.map(|value| value.before))
         .bind(fetch)
         .bind(i64::from(MAX_OPERATION_WRITES) + 1)
         .bind(i64::from(deletion_limit) + 1)
+        .bind(filter.include_snapshots)
         .fetch_all(&self.pool)
         .await?;
         let through = rows.first().ok_or(Error::NotFound)?.try_get("through")?;

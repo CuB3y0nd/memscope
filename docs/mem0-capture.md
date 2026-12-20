@@ -81,7 +81,7 @@ performed. [Retrieval lifecycle control](../tests/integration/backends/mem0/READ
 
 The replay records the selected text at the native OpenAI Chat Completions request boundary and links it to the exact recall slot. It records the structured answer separately. In the workbench, the model context and the result each open their own source event. The Journal serves both events from its stored evidence.
 
-The preview v1 batch carries observations and capture-gap reports as separate records. Open a task under **Traces** → **Tasks** to see its start, context and result. **Memory activity** shows backend observations with the same scope as the default event list. Coverage queries read the retained gap reports. The preview stores the recorded result as Target-owned evidence. Recreate a disposable development database if it predates the current initial migration. [Journal API and event fields](journal-contract.md)
+The preview v1 batch carries observations and capture-gap reports as separate records. Open a task under **Traces** → **Tasks** to see its start, context and result. **Memory activity** shows backend operations. Open a snapshot from the evidence that cites it or select one for a state check. Coverage queries read the retained gap reports. The preview stores the recorded result as Target-owned evidence. Recreate a disposable development database if it predates the current initial migration. [Journal API and event fields](journal-contract.md)
 
 With a fixed HaluMem question and three requested candidates, the
 first-hit and ranked-budget replays returned the same three memory texts

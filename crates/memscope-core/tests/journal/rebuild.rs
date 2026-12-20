@@ -1,5 +1,6 @@
 //! Verify that an isolated Journal can reconstruct its derived historical evidence.
 
+use memscope_core::evidence::EventFilter;
 use memscope_core::{Error, Journal};
 use memscope_protocol::coverage::CaptureCoverageQuery;
 use memscope_protocol::observation::EventBatch;
@@ -135,7 +136,7 @@ async fn captured_version_id(journal: &Journal, event_id: &str) -> String {
 
 async fn history(journal: &Journal, version_id: &str) -> Value {
     let events = journal
-        .event_page(READ, true, Some(100), None)
+        .event_page(READ, EventFilter::ALL, Some(100), None)
         .await
         .expect("read retained activity");
     assert!(
@@ -156,11 +157,16 @@ async fn history(journal: &Journal, version_id: &str) -> Value {
         );
     }
     let first_events = journal
-        .event_page(READ, true, Some(3), None)
+        .event_page(READ, EventFilter::ALL, Some(3), None)
         .await
         .expect("first Timeline page");
     let older_events = journal
-        .event_page(READ, true, None, first_events.next_cursor.as_deref())
+        .event_page(
+            READ,
+            EventFilter::ALL,
+            None,
+            first_events.next_cursor.as_deref(),
+        )
         .await
         .expect("older Timeline page");
     assert_eq!(first_events.through, older_events.through);
@@ -272,7 +278,7 @@ async fn reconstructs_historical_versions_and_verified_uses(pool: PgPool) {
     rebuild_projection(&pool).await;
     assert_eq!(
         journal
-            .event_page(READ, true, None, None)
+            .event_page(READ, EventFilter::ALL, None, None)
             .await
             .expect("read empty Timeline")
             .through,

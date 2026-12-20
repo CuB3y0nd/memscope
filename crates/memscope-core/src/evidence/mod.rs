@@ -11,7 +11,9 @@ mod tasks;
 mod uses;
 
 pub use content::{ContentChunk, ContentStatus, ContentSummary};
-pub use events::{DeletionHistory, EventPage, JournalEvent, OperationWrites, VersionPreview};
+pub use events::{
+    DeletionHistory, EventFilter, EventPage, JournalEvent, OperationWrites, VersionPreview,
+};
 pub use inspection::{EvidenceDetail, EvidenceMatches};
 pub use runs::{RecordedRecall, RecordedRecallHit, RunRecalls};
 pub use runs::{RunContext, RunEvidence, RunResult, RunStart, VerifiedRecall};

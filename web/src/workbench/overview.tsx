@@ -4,7 +4,7 @@ import type { ReviewPage } from "../checks/pending/queue";
 import { useFindingInbox } from "./findings/inbox";
 import { findingHeadline } from "./findings/title";
 
-/** Summarize recent activity with a direct route to each workspace. */
+/** Summarize findings and tasks, with a review link when a check is waiting. */
 export function Overview({
   findingsAvailable,
   queue,
@@ -21,9 +21,7 @@ export function Overview({
   const taskTotal = tasks
     ? `${tasks.tasks.length.toLocaleString()}${tasks.truncated ? "+" : ""} recent tasks`
     : "Browse recorded tasks";
-  const reviewTotal = queue
-    ? `${queue.items.length.toLocaleString()}${queue.truncated ? "+" : ""} outstanding reviews`
-    : "Browse check and investigation settings";
+  const reviewWaiting = queue?.items.some((item) => item.check_id === null);
 
   return (
     <div className="overview-cards">
@@ -38,6 +36,15 @@ export function Overview({
           <p className="line-clamp-2 text-sm text-muted">
             {findingHeadline(latest.subject_kind, latest.summary)}
           </p>
+        )}
+        {reviewWaiting && (
+          <Link
+            className="evidence-link text-sm"
+            to="/checks"
+            search={{ queue: true }}
+          >
+            Review queue
+          </Link>
         )}
       </section>
       <section className="surface overview-card" aria-label="Traces">
@@ -54,23 +61,6 @@ export function Overview({
         >
           Browse activity
         </Link>
-      </section>
-      <section className="surface overview-card" aria-label="Trigger">
-        <h2>
-          <Link to="/checks" search={{}}>
-            Trigger
-          </Link>
-        </h2>
-        <p>{reviewTotal}</p>
-        {queue?.items.length ? (
-          <Link
-            className="evidence-link text-sm"
-            to="/checks"
-            search={{ queue: true }}
-          >
-            Review queue
-          </Link>
-        ) : null}
       </section>
     </div>
   );
