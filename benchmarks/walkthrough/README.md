@@ -49,6 +49,8 @@ sent. An unpriced attempt pauses new calls.
    submitted model context and task result. Open **Memory state evidence**
    in Workbench Activity when you need an experiment or repair snapshot.
 2. Keep the conversation and **Memory checks** in view together.
+   **Replay complete** means the conversation has finished. The side panel
+   continues to show any checks or investigations still in progress.
    The first batch can begin while requests are still arriving. When a
    check finds a supported discrepancy, its card explains what changed
    and links back to the note. That finding can trigger an independent

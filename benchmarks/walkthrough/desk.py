@@ -96,7 +96,7 @@ class Desk:
             elif key == "check":
                 self._complete = values["complete"] is True
                 self._monitor = (
-                    "Checking complete"
+                    "Source checks complete"
                     if self._complete
                     else "Waiting for more writes"
                 )
@@ -139,10 +139,6 @@ class Desk:
                 key: text(read(path)["title"]).split(" · ")[0]
                 for key, path in SCENARIOS.items()
             }
-        elif self.name:
-            result["case_title"] = text(
-                read(SCENARIOS[self.name])["title"]
-            ).split(" · ")[0]
         transcript = self.directory / "conversation.jsonl"
         turns: list[dict[str, object]] = []
         if transcript.exists():
