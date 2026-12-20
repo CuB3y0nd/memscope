@@ -82,6 +82,11 @@ async def investigate(
             "DATABASE_URL": owner.database,
             "MEMSCOPE_READ_TOKEN": owner.read_token,
             "MEMSCOPE_INVESTIGATION": json.dumps(ref),
+            **(
+                {"MEMSCOPE_NATIVE_REGISTRATION": str(owner.native_registration)}
+                if owner.native_registration.is_file()
+                else {}
+            ),
         },
     )
     deadline = time.monotonic() + 180

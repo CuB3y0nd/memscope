@@ -30,6 +30,7 @@ WORKER = Path(
 )
 _AGENT = ROOT / "examples/benchmark-agent"
 _CAPTURE = "memscope-capture.json"
+_NATIVE_REGISTRATION = "memscope-native-write.json"
 
 
 def read(path: Path) -> dict[str, object]:
@@ -114,6 +115,11 @@ class Journal:
     def capture(self) -> Path:
         """Location of the local source registration. Never mounted in the guest."""
         return self.directory / _CAPTURE
+
+    @property
+    def native_registration(self) -> Path:
+        """The owner-scoped lifecycle record shared by HTTP and private MCP."""
+        return self.directory / _NATIVE_REGISTRATION
 
     @property
     def attempt(self) -> AttemptJournal:
@@ -267,7 +273,7 @@ class Deployment:
             "exec", "-T", "postgres", "createdb", "-U", "memscope", name
         )
         capture = folder / _CAPTURE
-        registration = folder / "memscope-native-write.json"
+        registration = folder / _NATIVE_REGISTRATION
         if workbench:
             save_private(
                 registration,
