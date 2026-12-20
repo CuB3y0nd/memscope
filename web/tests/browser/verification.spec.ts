@@ -10,30 +10,37 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
 
   await page.goto(credentials().baseUrl);
   await signIn(page);
+  await page
+    .getByRole("navigation", { name: "Workbench", exact: true })
+    .getByRole("link", { name: "Findings", exact: true })
+    .click();
   await expect(page.getByText("Open known reference")).toHaveCount(0);
   const inbox = page.getByRole("region", { name: "Findings" });
   const table = inbox.getByRole("table", { name: "Confirmed findings" });
   await expect(
-    table.getByRole("columnheader", { name: "Check", exact: true }),
+    table.getByRole("columnheader", { name: "Check type", exact: true }),
   ).toBeVisible();
   const filter = inbox.getByLabel("Search findings");
   await filter.fill("unmatched title");
   await expect(inbox.getByRole("status")).toHaveText(
-    "No listed findings match these filters.",
+    "No findings match these filters.",
   );
   await filter.fill("stored memory");
   await expect(table.getByRole("row")).toHaveCount(2);
   await inbox
     .getByLabel("Filter by check")
     .selectOption({ label: "Effective state" });
-  await inbox.getByRole("link", { name: "View comparison" }).click();
+  await inbox.getByRole("link", { name: /open comparison/ }).click();
   await expect(
     page.getByRole("region", { name: "Experiment verification" }),
   ).toBeVisible();
   expect(new URL(page.url()).searchParams.get("finding")).toBe(finding);
   await page.goBack();
   await inbox
-    .getByRole("link", { name: "Stored memory failed an approved check" })
+    .getByRole("link", {
+      name: "Stored memory failed an approved check",
+      exact: true,
+    })
     .click();
   const overview = page.getByRole("region", { name: "Finding summary" });
   const proposal = overview.getByRole("region", { name: "Analyst hypothesis" });
@@ -130,10 +137,10 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
     page.getByRole("region", { name: "Recorded activity" }),
   ).toHaveCount(0);
 
-  await page.getByRole("link", { name: "Checks", exact: true }).click();
+  await page.getByRole("link", { name: "Trigger", exact: true }).click();
   await expect(detail).toHaveCount(0);
   await expect(
-    page.getByRole("heading", { name: "Checks", exact: true }),
+    page.getByRole("heading", { name: "Trigger", exact: true }),
   ).toBeVisible();
   await page.getByRole("link", { name: /^Effective state/ }).click();
   await page.reload();
@@ -157,7 +164,7 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
   const finding = process.env["MEMSCOPE_TEST_RECOVERY"] ?? "";
   test.skip(!finding);
   const { baseUrl } = credentials();
-  await page.goto(baseUrl);
+  await page.goto(`${baseUrl}/findings`);
   await signIn(page);
   const inbox = page.getByRole("region", { name: "Findings" });
   await inbox

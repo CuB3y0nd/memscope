@@ -8,7 +8,7 @@ from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Event, Lock, Thread
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urljoin
 
 from markdown_it import MarkdownIt
 
@@ -96,7 +96,7 @@ class Desk:
             elif key == "check":
                 self._complete = values["complete"] is True
                 self._monitor = (
-                    "Checking complete"
+                    "Source checks complete"
                     if self._complete
                     else "Waiting for more writes"
                 )
@@ -116,8 +116,8 @@ class Desk:
         if key not in ("capture", "check") and "message" in values:
             print(values["message"], flush=True)
 
-    def _link(self, **query: str) -> str:
-        return self.workbench + "?" + urlencode(query)
+    def _link(self, destination: str, **query: str) -> str:
+        return urljoin(self.workbench, destination) + "?" + urlencode(query)
 
     def snapshot(self) -> dict[str, object]:
         """Show conversation and per-finding state with authorized navigation."""
@@ -139,10 +139,6 @@ class Desk:
                 key: text(read(path)["title"]).split(" · ")[0]
                 for key, path in SCENARIOS.items()
             }
-        elif self.name:
-            result["case_title"] = text(
-                read(SCENARIOS[self.name])["title"]
-            ).split(" · ")[0]
         transcript = self.directory / "conversation.jsonl"
         turns: list[dict[str, object]] = []
         if transcript.exists():
@@ -157,12 +153,18 @@ class Desk:
                     and session in saved
                     and turn.get("operation") == "save_note"
                 ):
-                    turn["memories"] = [
-                        self._link(
-                            view="activity", kind="memory", id=text(version)
+                    links = []
+                    for value in items(saved[session]):
+                        write_ref = record(value)
+                        links.append(
+                            self._link(
+                                "/traces",
+                                trace="memory",
+                                observation=text(write_ref["id"]),
+                                observationSource=text(write_ref["source"]),
+                            )
                         )
-                        for version in items(saved[session])
-                    ]
+                    turn["memories"] = links
                 if (
                     turn["role"] == "agent"
                     and isinstance(session, str)
@@ -170,7 +172,8 @@ class Desk:
                     and turn.get("operation") == "task"
                 ):
                     turn["timeline"] = self._link(
-                        view="activity",
+                        "/traces",
+                        trace="tasks",
                         kind="run",
                         **{
                             key: text(val)
@@ -186,7 +189,7 @@ class Desk:
         for row in findings.values():
             row.pop("session", None)
             reference = text(row.pop("reference"))
-            row["summary_url"] = self._link(view="summary", finding=reference)
+            row["summary_url"] = self._link("/findings", finding=reference)
         result["findings"] = findings
         return result
 

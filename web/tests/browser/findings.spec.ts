@@ -24,7 +24,7 @@ test("opens a persisted finding and its original independent check", async ({
   page,
 }) => {
   test.skip(!process.env["MEMSCOPE_TEST_CHECK"]);
-  await page.goto(credentials().baseUrl);
+  await page.goto(`${credentials().baseUrl}/findings`);
   await signIn(page);
   const title = "A task result failed an approved check";
   const inbox = page.getByRole("region", { name: "Findings" });
@@ -214,7 +214,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     route.fulfill({ contentType: "application/json", body: "null" }),
   );
   await enableChangeNotice(page);
-  await page.goto(baseUrl);
+  await page.goto(`${baseUrl}/findings`);
   await signIn(page);
   const inbox = page.getByRole("region", { name: "Findings" });
   const listed = inbox.getByRole("link", { name: headline, exact: true });

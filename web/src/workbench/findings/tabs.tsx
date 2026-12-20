@@ -17,13 +17,14 @@ export function FindingTabs({
   detail: FindingDetail;
   section: "summary" | "evidence" | "verification";
 }) {
-  const navigate = useNavigate({ from: "/workbench" });
+  const navigate = useNavigate({ from: "/findings" });
   const finding = findingPath(detail.finding);
   return (
     <Tabs.Root
       value={section}
       onValueChange={(value) => {
         void navigate({
+          to: "/findings",
           search: { view: findingSection.parse(value), finding },
         });
       }}

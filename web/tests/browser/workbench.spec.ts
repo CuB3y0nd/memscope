@@ -1,9 +1,12 @@
 import { expect, test } from "@playwright/test";
 import observations from "../../../tests/contracts/observations.json" with { type: "json" };
+import snapshots from "../../../tests/contracts/snapshot-observations.json" with { type: "json" };
+import { eventPage } from "../../src/journal/evidence/event";
 import { settings } from "../../src/journal/settings";
 import {
   credentials,
   completionDefinition,
+  enableChangeNotice,
   eventFixture,
   execution,
   inspector,
@@ -11,6 +14,91 @@ import {
   source,
   url,
 } from "./workbench";
+
+test("shows the latest snapshot on page one and keeps tasks separate", async ({
+  page,
+}) => {
+  await page.route("**/v1/events?limit=12", (route) =>
+    route.fulfill({
+      json: {
+        events: [
+          {
+            source_id: source,
+            position: "2",
+            received_at: "2026-01-02 12:00:00",
+            observation: snapshots.events[0],
+            recall_versions: [],
+          },
+        ],
+        through: "2",
+        next_cursor: "1",
+      },
+    }),
+  );
+  await page.goto(`${credentials().baseUrl}/traces`);
+  await signIn(page);
+  const tabs = page.getByRole("navigation", { name: "Trace views" });
+  await expect(tabs.getByRole("link", { name: "Tasks" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(
+    page.getByRole("region", { name: "Recorded tasks" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Recorded activity" }),
+  ).toHaveCount(0);
+  await tabs.getByRole("link", { name: "Memory activity" }).click();
+  const activity = page.getByRole("region", { name: "Recorded activity" });
+  await expect(activity.getByText("Page 1", { exact: true })).toBeVisible();
+  await expect(
+    activity.getByRole("link", { name: "Verified snapshot" }),
+  ).toBeVisible();
+  await expect(
+    activity.getByText("The verified region is west."),
+  ).toBeVisible();
+  await expect(activity.getByText("Memory state evidence")).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { name: "Recorded tasks" }),
+  ).toHaveCount(0);
+});
+
+test("focuses a saved observation and pages through recent observations", async ({
+  page,
+}) => {
+  const { baseUrl } = credentials();
+  await page.goto(baseUrl);
+  await signIn(page);
+  const response = await page.request.get(`${baseUrl}/v1/events?limit=100`);
+  const { events } = eventPage.parse(await response.json());
+  const linked = events
+    .slice(12)
+    .find(({ observation }) => observation.payload.kind === "mutation");
+  expect(linked).toBeDefined();
+  if (!linked) throw new Error("Fixture is missing an older write.");
+  const args = new URLSearchParams({
+    view: "activity",
+    observation: linked.observation.event_id,
+    observationSource: linked.source_id,
+  });
+
+  await page.goto(`${baseUrl}/workbench?${args.toString()}`);
+  const pinned = page
+    .getByRole("row")
+    .filter({ hasText: "Linked observation" });
+  await expect(pinned).toHaveAttribute("aria-current", "true");
+  await expect(pinned).toBeFocused();
+  await expect(inspector(page)).toHaveCount(0);
+  const pages = page.getByRole("navigation", { name: "Observation pages" });
+  const previous = pages.getByRole("button", { name: "Previous page" });
+  await expect(previous).toBeDisabled();
+  await pages.getByRole("button", { name: "Next page" }).click();
+  await expect(pages.getByText("Page 2", { exact: true })).toBeVisible();
+  await expect(pinned).toHaveCount(0);
+  await previous.click();
+  await expect(pages.getByText("Page 1", { exact: true })).toBeVisible();
+  await expect(pinned).toBeVisible();
+});
 
 test("browses activity and literal memory search from the Overview", async ({
   page,
@@ -27,7 +115,7 @@ test("browses activity and literal memory search from the Overview", async ({
   const homeHeading = await title.boundingBox();
 
   await page.getByRole("link", { name: "Browse activity" }).click();
-  await expect(title).toHaveText("Recorded activity");
+  await expect(title).toHaveText("Traces");
   await expect(
     page.getByRole("region", { name: "Recorded activity" }),
   ).toBeVisible();
@@ -92,7 +180,7 @@ test("browses activity and literal memory search from the Overview", async ({
     2,
   );
   await expect(
-    page.getByRole("heading", { name: "Checks", exact: true }),
+    page.getByRole("heading", { name: "Trigger", exact: true }),
   ).toHaveCount(0);
   const runtime = page.getByRole("region", { name: "Diagnostics" });
   await expect(runtime.getByText("Storage", { exact: true })).toBeVisible();
@@ -108,13 +196,13 @@ test("browses activity and literal memory search from the Overview", async ({
     "An operator applies the repair outside Workbench",
   );
   await expect(runtime.getByRole("button")).toHaveCount(0);
-  await page.getByRole("link", { name: "Checks", exact: true }).click();
-  await expect(nav.getByRole("link", { name: "Checks" })).toHaveAttribute(
+  await page.getByRole("link", { name: "Trigger", exact: true }).click();
+  await expect(nav.getByRole("link", { name: "Trigger" })).toHaveAttribute(
     "aria-current",
     "page",
   );
   await expect(
-    page.getByRole("heading", { name: "Checks", exact: true }),
+    page.getByRole("heading", { name: "Trigger", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("main")).toContainText(
     "No approved checks are available.",
@@ -157,11 +245,13 @@ test("shows only authorized checks and clears stale status on denial", async ({
   );
   await page.goto(credentials().baseUrl);
   await signIn(page);
-  await expect(
-    page.getByText("No confirmed problems in this scope."),
-  ).toBeVisible();
+  await page
+    .getByRole("link", { name: "Findings", exact: true })
+    .first()
+    .click();
+  await expect(page.getByText("No confirmed findings yet.")).toBeVisible();
   await expect(page.getByText(/registered check coverage/)).toHaveCount(0);
-  await page.getByRole("link", { name: "Checks", exact: true }).click();
+  await page.getByRole("link", { name: "Trigger", exact: true }).click();
   const checks = page.getByRole("main");
   await expect(checks.getByRole("region", { name: "Triggers" })).toContainText(
     "On matching task results after approval",
@@ -225,7 +315,7 @@ test("separates pending checks from gaps on the same event ID at another source"
   await signIn(page);
   await expect(
     page.getByRole("link", {
-      name: "Checks · 1 pending · 1 inconclusive",
+      name: "Review queue",
     }),
   ).toBeVisible();
   await page.getByRole("link", { name: "Browse activity" }).click();
@@ -266,6 +356,36 @@ test("shows one Inspector at desktop and narrow widths", async ({ page }) => {
 test("keeps findings without a published comparison in the inbox", async ({
   page,
 }) => {
+  let repairOffered = false;
+  await enableChangeNotice(page);
+  await page.route("**/v1/findings/finding-1/1/experiments", (route) =>
+    route.fulfill({
+      json: {
+        truncated: false,
+        experiments: [
+          {
+            reference: {
+              id: "00000000-0000-4000-8000-000000000001",
+              revision: "1",
+            },
+            goal: "recovery",
+            outcome: "passed",
+            control: null,
+            treatment: null,
+            ...(repairOffered
+              ? {
+                  repair_offer: {
+                    target_id: "00000000-0000-4000-8000-000000000002",
+                    target_label: "Independent copy",
+                    declined: false,
+                  },
+                }
+              : {}),
+          },
+        ],
+      },
+    }),
+  );
   const stories = [
     "Wrong day",
     "Refund status changed",
@@ -295,14 +415,32 @@ test("keeps findings without a published comparison in the inbox", async ({
       },
     }),
   );
-  await page.goto(credentials().baseUrl);
+  await page.goto(`${credentials().baseUrl}/findings`);
   await signIn(page);
   const findings = page.getByRole("region", { name: "Findings" });
-  await expect(findings).toHaveText(/4 of 4 findings in this Journal/);
+  await expect(findings.getByRole("table").locator("tbody tr")).toHaveCount(4);
   for (const title of stories) {
-    await expect(findings.getByRole("link", { name: title })).toBeVisible();
+    await expect(
+      findings.getByRole("link", { name: title, exact: true }),
+    ).toBeVisible();
   }
   await expect(
-    findings.getByRole("link", { name: "View comparison" }),
+    findings.getByRole("link", { name: /open comparison for Wrong day/ }),
   ).toHaveCount(1);
+  await expect(
+    findings.getByText("Comparison ready", { exact: true }),
+  ).toBeVisible();
+  repairOffered = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("journal-commit")));
+  await expect(
+    findings.getByRole("link", { name: /Awaiting approval: open comparison/ }),
+  ).toBeVisible();
+  await findings.getByLabel("Filter by status").selectOption("approval");
+  await expect(findings.getByRole("table").locator("tbody tr")).toHaveCount(1);
+  await findings.getByLabel("Search findings").fill("refund");
+  await expect(findings.getByRole("status")).toHaveText(
+    "No findings match these filters.",
+  );
+  await findings.getByRole("button", { name: "Clear filters" }).click();
+  await expect(findings.getByRole("table").locator("tbody tr")).toHaveCount(4);
 });

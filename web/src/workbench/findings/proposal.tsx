@@ -99,7 +99,7 @@ function Source({
       return (
         <Link
           className="evidence-link"
-          to="/workbench"
+          to="/findings"
           search={{ view: "summary", finding: selection }}
           hash="finding-assessment"
         >
@@ -110,7 +110,7 @@ function Source({
       return (
         <Link
           className="evidence-link"
-          to="/workbench"
+          to="/findings"
           search={{ view: "verification", finding: selection }}
           hash={`comparison-${origin.reference.id}`}
         >

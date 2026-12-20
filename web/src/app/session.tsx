@@ -62,7 +62,12 @@ export function WorkbenchSession({ children }: { children: ReactNode }) {
   const endSession = useCallback(
     (message?: string) => {
       const { pathname } = router.state.location;
-      if (pathname === "/workbench" || pathname === "/checks") {
+      if (
+        pathname === "/workbench" ||
+        pathname === "/checks" ||
+        pathname === "/findings" ||
+        pathname === "/traces"
+      ) {
         void router.navigate({ to: pathname, search: {}, replace: true });
       }
       setAccess((current) =>

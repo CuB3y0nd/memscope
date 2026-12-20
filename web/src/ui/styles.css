@@ -312,41 +312,146 @@
     @apply flex min-w-0 flex-col gap-3;
   }
 
+  .overview-cards {
+    @apply grid gap-3 md:grid-cols-3;
+  }
+
+  .overview-card {
+    @apply grid content-start gap-2 p-4;
+  }
+
+  .overview-card h2 a {
+    @apply font-semibold text-accent hover:underline;
+  }
+
+  .trace-nav {
+    @apply flex gap-5 border-b border-rule;
+  }
+
+  .trace-nav a {
+    @apply border-b-2 border-transparent pb-2 font-medium text-muted hover:text-accent;
+  }
+
+  .trace-nav a[aria-current="page"] {
+    @apply border-accent text-accent;
+  }
+
+  .trace-tasks li {
+    @apply grid min-w-0 gap-1 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-6;
+  }
+
+  .trace-tasks a {
+    @apply min-w-0;
+  }
+
+  .finding-search {
+    @apply flex min-w-48 flex-1 items-center gap-2 rounded-md border border-rule bg-surface px-3 text-muted focus-within:border-accent;
+  }
+
+  .finding-search input {
+    @apply min-h-9 w-full min-w-0 text-sm text-ink outline-none;
+  }
+
+  .finding-filters select.button {
+    @apply min-h-9;
+  }
+
+  .finding-filter {
+    @apply relative;
+  }
+
+  .finding-filter svg {
+    @apply pointer-events-none absolute top-2.5 start-2.5 text-muted;
+  }
+
+  .finding-filter select {
+    @apply ps-8;
+  }
+
   .findings-table {
     @apply min-w-0 rounded-lg border border-rule bg-surface;
   }
 
   .findings-table table {
-    @apply w-full table-fixed border-collapse text-start text-[13px];
+    @apply w-full table-fixed border-collapse text-start text-sm;
   }
 
-  .findings-table th,
+  .finding-title-col {
+    width: 45%;
+  }
+  .finding-status-col {
+    width: 24%;
+  }
+  .finding-type-col {
+    width: 15%;
+  }
+  .finding-time-col {
+    width: 16%;
+  }
+
+  .findings-table tr {
+    @apply border-b border-rule last:border-b-0 hover:bg-canvas;
+  }
+
   .findings-table td {
-    @apply border-b border-rule px-3 py-3 text-start align-top wrap-anywhere max-sm:px-2;
-  }
-
-  .findings-table th {
-    @apply bg-canvas font-medium text-muted;
-  }
-
-  .findings-table th:first-child {
-    @apply w-[48%] rounded-ss-lg;
-  }
-
-  .findings-table th:last-child {
-    @apply w-[26%] rounded-se-lg;
-  }
-
-  .findings-table tr:last-child td {
-    @apply border-b-0;
+    @apply px-3 py-3 text-start align-middle wrap-anywhere;
   }
 
   .finding-open {
-    @apply max-w-full truncate font-medium hover:text-accent hover:underline;
+    @apply font-medium hover:text-accent hover:underline;
   }
 
-  .finding-links {
-    @apply flex flex-wrap items-baseline gap-x-3 gap-y-1 max-sm:flex-col;
+  .finding-stage {
+    @apply inline-flex items-baseline gap-2 font-medium;
+  }
+
+  .finding-stage::before {
+    content: "";
+    @apply block size-2 shrink-0 self-center rounded-full bg-muted;
+  }
+
+  .finding-stage[data-stage="open"]::before {
+    @apply bg-accent;
+  }
+  .finding-stage[data-stage="approval"]::before,
+  .finding-stage[data-stage="attention"]::before {
+    @apply bg-warn;
+  }
+  .finding-stage[data-stage="verified"]::before {
+    @apply bg-emerald-600;
+  }
+  a.finding-stage {
+    @apply hover:underline;
+  }
+  .finding-type,
+  .finding-time {
+    @apply text-xs text-muted;
+  }
+
+  @media (max-width: 640px) {
+    .findings-table table,
+    .findings-table tbody {
+      @apply block;
+    }
+
+    .findings-table colgroup {
+      @apply hidden;
+    }
+
+    .findings-table tr {
+      @apply grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 px-3 py-3;
+    }
+
+    .findings-table td {
+      @apply p-0;
+    }
+
+    .finding-name {
+      @apply col-span-2;
+    }
+    .finding-time {
+      @apply col-span-2;
+    }
   }
 
   .login-icon {
@@ -695,11 +800,11 @@
     }
 
     .product-nav {
-      @apply col-span-2 row-start-2 flex-row;
+      @apply col-span-2 row-start-2 grid grid-cols-5;
     }
 
     .product-nav a {
-      @apply border-s-0 border-b-2;
+      @apply justify-center border-s-0 border-b-2 px-1 max-sm:flex-col max-sm:gap-1 max-sm:py-1 max-sm:text-xs;
     }
 
     .session-actions {

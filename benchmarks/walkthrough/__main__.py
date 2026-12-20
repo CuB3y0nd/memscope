@@ -16,7 +16,7 @@ from benchmarks.evaluators.providers.codex import account_environment
 from benchmarks.inputs.json_fields import record
 from benchmarks.repair import SCENARIOS
 from benchmarks.runner.image import ROOT
-from benchmarks.walkthrough import Stopped
+from benchmarks.walkthrough import Stopped, failure_cause
 from benchmarks.walkthrough.desk import Desk, serve
 from benchmarks.walkthrough.pipeline import Pipeline
 from benchmarks.walkthrough.runtime import WORKER, Deployment, Journal
@@ -88,12 +88,7 @@ def _walk(root: Path) -> None:
             # known explanations. Process errors may include sensitive paths.
             with (root / "failure.log").open("w") as output:
                 traceback.print_exc(file=output)
-            cause: BaseException = error
-            while (
-                isinstance(cause, BaseExceptionGroup)
-                and len(cause.exceptions) == 1
-            ):
-                cause = cause.exceptions[0]
+            cause = failure_cause(error)
             if isinstance(cause, Stopped):
                 message = str(cause)
             elif isinstance(cause, (TimeoutError, subprocess.TimeoutExpired)):

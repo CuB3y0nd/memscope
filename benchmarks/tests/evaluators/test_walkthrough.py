@@ -149,7 +149,7 @@ def test_finding_tracks_are_bound_to_their_own_conversation_and_run(
         {
             "through": "12",
             "runs": {"two": {"id": "second", "source": "sdk", "through": "12"}},
-            "saved": {"one": ["exact-version"]},
+            "saved": {"one": [{"source": "backend", "id": "exact-write"}]},
         },
     )
     desk.update("capture", {"through": "9", "runs": {}, "saved": {}})
@@ -189,7 +189,7 @@ def test_finding_tracks_are_bound_to_their_own_conversation_and_run(
         "kind=run&id=second&source=sdk&through=12" in transcript[2]["timeline"]
     )
     assert transcript[3]["memories"] == [
-        "http://127.0.0.1:5700/workbench?view=activity&kind=memory&id=exact-version"
+        "http://127.0.0.1:5700/traces?trace=memory&observation=exact-write&observationSource=backend"
     ]
     assert all("session" not in turn for turn in transcript)
 
@@ -215,7 +215,7 @@ def test_replay_finding_leaves_comparisons_in_the_workbench(
     assert findings["1"] == {
         "summary": "Source discrepancy",
         "stage": "proposed",
-        "summary_url": "http://127.0.0.1:5700/workbench?view=summary&finding=first%2F1",
+        "summary_url": "http://127.0.0.1:5700/findings?finding=first%2F1",
     }
 
 

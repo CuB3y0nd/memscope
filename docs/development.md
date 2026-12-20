@@ -39,7 +39,7 @@ Open **Overview**, choose a Finding, compare its source and stored wording,
 then select **View comparison**. In Verification check the exact change,
 the two actual answers, the normal task and the fresh demo outcome.
 The owner explicitly publishes those excerpts. A private comparison gives
-a reader no access to either isolated Journal. Use **Checks** to inspect an
+a reader no access to either isolated Journal. Use **Trigger** to inspect an
 approved question, trigger and evidence settings. **Setup** reports
 observation and usage separately from permission to start a new operation.
 

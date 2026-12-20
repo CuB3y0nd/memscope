@@ -38,8 +38,11 @@ function choices(data) {
     byId("cases").append(option);
   }
 }
-function messages(turns, findings, complete) {
+let selectedFinding;
+
+function messages(turns, findings) {
   const log = byId("log");
+  log.hidden = turns.length === 0;
   const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
   for (const turn of turns.slice(log.childElementCount)) {
     const item = document.createElement("li");
@@ -91,13 +94,20 @@ function messages(turns, findings, complete) {
       const link = document.createElement("a");
       link.className = "finding-marker";
       link.href = "#finding-" + id;
-      link.textContent = "Memory finding";
-      link.setAttribute("aria-label", "Memory finding: " + finding.summary.split("\n")[0]);
+      link.textContent = finding.summary.split("\n")[0];
+      link.setAttribute("aria-label", "View finding: " + link.textContent);
       link.dataset.finding = id;
       link.addEventListener("click", (event) => {
         const card = byId("finding-" + id);
         if (!card) return;
         event.preventDefault();
+        selectedFinding = id;
+        document.querySelectorAll(".finding[data-selected], .finding-marker[aria-current]").forEach((previous) => {
+          previous.removeAttribute("data-selected");
+          previous.removeAttribute("aria-current");
+        });
+        card.setAttribute("data-selected", "");
+        link.setAttribute("aria-current", "true");
         card.scrollIntoView({ block: "nearest" });
         card.querySelector("h3").focus({ preventScroll: true });
       });
@@ -105,30 +115,54 @@ function messages(turns, findings, complete) {
     }
   }
   if (follow) log.scrollTop = log.scrollHeight;
-  byId("empty").hidden = turns.length > 0;
+}
+
+function replayProgress({ turns, conversation_done: done, error }) {
+  const [state, label] = done
+    ? ["complete", "Replay complete"]
+    : error
+      ? ["interrupted", "Replay interrupted"]
+      : turns.length
+        ? ["running", "Replaying"]
+        : ["preparing", "Preparing replay"];
+  const status = byId("replay-status");
+  if (status.dataset.state !== state) {
+    status.dataset.state = state;
+    status.textContent = label;
+  }
+  const count = byId("count");
+  count.hidden = !done;
+  if (!done) return;
   const receipts = turns.filter((t) => t.role === "agent" && t.operation === "save_note").length;
   const answers = turns.filter((t) => t.role === "agent" && t.operation === "task").length;
   const saveCount = receipts + (receipts === 1 ? " save" : " saves");
   const answerCount = answers + (answers === 1 ? " answer" : " answers");
-  byId("count").textContent = complete ? saveCount + " · " + answerCount : "Replaying…";
+  count.textContent = saveCount + " · " + answerCount;
 }
 function display(data) {
   const ready = !data.scenario;
   byId("workbench").href = data.workbench;
+  byId("budget-workbench").href = new URL("/setup", data.workbench).href;
   byId("start").hidden = !ready;
   byId("running").hidden = ready;
   if (ready) {
     choices(data.choices);
     return;
   }
-  byId("title").textContent = data.case_title ?? "Conversation";
-  messages(data.turns, data.findings, data.conversation_done);
-  byId("monitor").textContent = data.monitor;
-  byId("error").hidden = !data.error;
-  byId("error").textContent = data.error || "";
+  messages(data.turns, data.findings);
+  replayProgress(data);
+  byId("empty").hidden = data.turns.length > 0 || Boolean(data.error);
+  if (byId("monitor").textContent !== data.monitor)
+    byId("monitor").textContent = data.monitor;
+  const error = byId("error");
+  error.hidden = !data.error;
+  if (error.textContent !== (data.error ?? ""))
+    error.textContent = data.error ?? "";
   const count = Object.keys(data.findings).length;
-  byId("finding-count").textContent = count + (count === 1 ? " finding" : " findings");
-  showFindings(byId("findings"), data.findings, data.checks_complete);
+  const findingCount = byId("finding-count");
+  findingCount.hidden = count === 0;
+  findingCount.textContent = count + (count === 1 ? " finding" : " findings");
+  showFindings(byId("findings"), data.findings, data.checks_complete, selectedFinding);
 }
 function notice(message) {
   byId("notice").hidden = false;

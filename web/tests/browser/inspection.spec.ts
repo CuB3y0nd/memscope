@@ -69,7 +69,7 @@ test("clears the Inspector between views and preserves direct evidence links", a
   memoryReads.length = 0;
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Findings", exact: true }),
+    page.getByRole("heading", { name: "Overview", level: 1 }),
   ).toBeVisible();
   await expect(detail).toHaveCount(0);
   expect(memoryReads).toHaveLength(0);
@@ -84,9 +84,7 @@ test("clears the Inspector between views and preserves direct evidence links", a
   await expect(detail).toHaveCount(0);
   memoryReads.length = 0;
   await page.reload();
-  await expect(
-    page.getByRole("heading", { name: "Recorded activity" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Traces" })).toBeVisible();
   await expect(detail).toHaveCount(0);
   expect(memoryReads).toHaveLength(0);
 });
@@ -159,7 +157,7 @@ test("follows extraction through a confirmed write and back to the operation", a
   const [latest] = observations;
   if (!latest) throw new Error("The Journal is missing the recorded write");
   // Use the real receipts and their actual bodies in a small activity window.
-  await page.route("**/v1/events?include_runs=true&limit=12", (route) =>
+  await page.route("**/v1/events?limit=12", (route) =>
     route.fulfill({
       json: {
         events: observations,
@@ -313,9 +311,6 @@ test("traces ordered duplicate recall and submitted context to the exact version
   const activity = page.getByRole("region", { name: "Recorded activity" });
   await expect(
     activity.getByRole("cell", { name: "Backend Adapter" }).first(),
-  ).toBeVisible();
-  await expect(
-    activity.getByRole("cell", { name: "Execution Hook" }).first(),
   ).toBeVisible();
   await expect(detail.getByText("Recorded run · Execution Hook")).toBeVisible();
   const coverage = detail.getByLabel("Capture coverage");

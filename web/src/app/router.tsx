@@ -33,6 +33,20 @@ const workbenchRoute = createRoute({
   component: Workbench,
 });
 
+const findingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/findings",
+  validateSearch: readWorkbenchSearch,
+  component: () => <Workbench destination="findings" />,
+});
+
+const tracesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/traces",
+  validateSearch: readWorkbenchSearch,
+  component: () => <Workbench destination="traces" />,
+});
+
 const setupRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/setup",
@@ -66,6 +80,8 @@ export const router = createRouter({
   routeTree: rootRoute.addChildren([
     initialRoute,
     workbenchRoute,
+    findingsRoute,
+    tracesRoute,
     checksRoute,
     setupRoute,
     setupGuideRoute,

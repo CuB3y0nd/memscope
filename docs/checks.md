@@ -10,8 +10,8 @@ Establishing its effect on an answer requires separate evidence.
 
 | Goal | Start here |
 | --- | --- |
-| Inspect or review a write | Open **Overview** → **Checks** or pick a write in **Browse activity**. The [walkthrough](../benchmarks/walkthrough/README.md) starts with an empty Journal. |
-| Choose a question, queue future writes or stop a check | Use **Checks** in the Workbench. Approval applies to one source and one version of the settings. |
+| Inspect or review a write | Open the **Review queue** from **Overview**, or pick a write in **Traces** → **Memory activity**. The [walkthrough](../benchmarks/walkthrough/README.md) starts with an empty Journal. |
+| Choose a question, queue future writes or stop a check | Use **Trigger** in the Workbench. Approval applies to one source and one version of the settings. |
 | Explain the fault or inspect a tested change | Open the Finding, follow its evidence and select **Verification**. A prepared [Analyst investigation](analyst-runtime.md#investigate-a-prepared-finding) can suggest a change. It has no repair authority. |
 | Deploy an instance, handle withheld labels or authorize a native write | The owner prepares the deployment and independent evidence outside the Target. In an enrolled exercise only the browser session can approve that exact edit. The browser receives neither database credentials nor an execution grant. |
 
@@ -75,7 +75,7 @@ approved criterion to the full ordered collection and reference.
 
 To approve an independent check, follow these steps.
 
-1. Open **Checks** and select **New check**.
+1. Open **Trigger** and select **New check**.
 2. Select the preset and registered source. Enter a descriptive **Check name**.
    Keep the proposed question or edit it where the preset permits. Task
    completion has a fixed condition.
@@ -279,7 +279,7 @@ rechecks the exact relationship under the active approval and keeps the
 earlier result. For a Selected check, select the subject again after new
 evidence arrives. An unchanged selection and evidence reuse the same attempt.
 
-Use **Checks** to inspect pending reviews and unresolved gaps. Open
+Use **Trigger** to inspect pending reviews and unresolved gaps. Open
 **Usage and limits** for reported costs and the local allowance. Preview
 byte counts describe text demand. Actual token counts and charges come from
 usage receipts. For the HTTP fields and failure codes, see the

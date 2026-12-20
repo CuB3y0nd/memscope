@@ -11,7 +11,10 @@ const searchParams = z.object({
     .enum(["activity", ...findingSection.options])
     .optional()
     .catch(undefined),
+  trace: z.enum(["tasks", "memory"]).optional().catch(undefined),
   finding: findingSelection.optional().catch(undefined),
+  observation: opaqueReference.optional().catch(undefined),
+  observationSource: opaqueReference.optional().catch(undefined),
   kind: z.enum(["event", "memory", "run", "check"]).optional(),
   id: opaqueReference.optional(),
   source: opaqueReference.optional(),
@@ -20,7 +23,7 @@ const searchParams = z.object({
   through: journalPosition.nullable().optional().catch(null),
 });
 
-/** Parse a Workbench destination and its optional Inspector selection. */
+/** Parse a Workbench destination, linked observation and optional Inspector. */
 export function readWorkbenchSearch(
   search: Record<string, unknown>,
 ): z.output<typeof searchParams> {
@@ -30,7 +33,10 @@ export function readWorkbenchSearch(
       : { ...search, through: undefined },
   );
   if (!result.success) return {};
-  const { view, finding, ...reference } = result.data;
+  const { view, finding, trace, observation, observationSource, ...reference } =
+    result.data;
+  const selection =
+    observation && observationSource ? { observation, observationSource } : {};
   if (finding) {
     return {
       ...reference,
@@ -38,5 +44,10 @@ export function readWorkbenchSearch(
       view: view === "activity" ? undefined : view,
     };
   }
-  return { ...reference, view: view === "activity" ? view : undefined };
+  return {
+    ...reference,
+    ...selection,
+    trace,
+    view: view === "activity" ? view : undefined,
+  };
 }
