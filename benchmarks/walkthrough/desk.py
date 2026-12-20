@@ -4,10 +4,13 @@ import json
 import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Event, Lock, Thread
 from urllib.parse import urlencode
+
+from markdown_it import MarkdownIt
 
 from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.repair import SCENARIOS
@@ -19,6 +22,14 @@ _ASSETS = {
     "/findings.js": ("findings.js", "text/javascript"),
     "/desk.css": ("desk.css", "text/css"),
 }
+
+
+@lru_cache(maxsize=128)
+def render_answer(body: str) -> str:
+    """Render recorded Markdown while escaping HTML and omitting image loads."""
+    return text(
+        MarkdownIt("js-default", {"html": False}).disable("image").render(body)
+    )
 
 
 class Desk:
@@ -53,7 +64,7 @@ class Desk:
             if self.ready.is_set() or name not in SCENARIOS:
                 return False
             self.name = name
-            self._conversation = "Preparing the operations desk"
+            self._conversation = "Preparing the conversation"
             self.ready.set()
             return True
 
@@ -128,12 +139,18 @@ class Desk:
                 key: text(read(path)["title"]).split(" · ")[0]
                 for key, path in SCENARIOS.items()
             }
+        elif self.name:
+            result["case_title"] = text(
+                read(SCENARIOS[self.name])["title"]
+            ).split(" · ")[0]
         transcript = self.directory / "conversation.jsonl"
         turns: list[dict[str, object]] = []
         if transcript.exists():
             for line in transcript.read_bytes().split(b"\n")[:-1]:
                 turn = record(json.loads(line))
                 session = turn.pop("session", None)
+                if turn["role"] == "agent" and turn.get("operation") == "task":
+                    turn["answer_html"] = render_answer(text(turn["text"]))
                 if isinstance(session, str) and session in runs:
                     turn["timeline"] = self._link(
                         view="activity",
@@ -188,6 +205,7 @@ def _answers(folder: Path) -> list[dict[str, object]]:
                     "arm": label,
                     "task": task,
                     "reply": text(request["actual"]),
+                    "answer_html": render_answer(text(request["actual"])),
                     "met_requirement": decision["holds"],
                 }
             )

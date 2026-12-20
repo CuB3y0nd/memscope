@@ -38,7 +38,7 @@ def _walk(root: Path) -> None:
         desk = Desk(root / "case", owner.url)
         url = resources.enter_context(serve(desk))
         print(
-            f"\nOperations desk           {url}\n"
+            f"\nAgent replay               {url}\n"
             f"Workbench                 {owner.url}/workbench\n"
             f"Workbench access token    {owner.read_token}\n\n"
             "Choose a simulation in the browser. No terminal decisions.\n"
@@ -51,7 +51,7 @@ def _walk(root: Path) -> None:
             try:
                 subprocess.run(["xdg-open", url], check=False, timeout=8)
             except OSError, subprocess.TimeoutExpired:
-                print("Open the operations desk link above.", flush=True)
+                print("Open the Agent replay link above.", flush=True)
         desk.ready.wait()
         try:
             _enable(owner)

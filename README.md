@@ -11,7 +11,7 @@ Run this in an interactive terminal at the repository root.
 ./scripts/demo
 ```
 
-Open **Operations desk** from the launcher and choose **Start simulation**.
+Open **Agent replay** from the launcher and choose **Start simulation**.
 The fictional application records a shift of notes and questions. The
 [walkthrough](benchmarks/walkthrough/README.md#follow-the-evidence) uses
 your signed-in Codex account to check changed wording, propose a repair

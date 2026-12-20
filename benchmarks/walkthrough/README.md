@@ -24,8 +24,8 @@ time for the first build. From the repository root run
 ./scripts/demo
 ```
 
-Keep the terminal open. On a local desktop the launcher opens **Operations
-desk**. Otherwise open its private link from the terminal. Keep the link
+Keep the terminal open. On a local desktop the launcher opens **Agent
+replay**. Otherwise open its private link from the terminal. Keep the link
 and Workbench access token private. They grant different access. The link
 can start a single simulation. The token opens the Workbench on this machine.
 
@@ -46,7 +46,7 @@ sent. An unpriced attempt pauses new calls.
    its full reply. Expand **Answer evidence** to open the actual recall,
    submitted model context and task result. Open **Memory state evidence**
    in Workbench Activity when you need an experiment or repair snapshot.
-2. Keep the conversation and **Background checks** in view together.
+2. Keep the conversation and **Memory checks** in view together.
    The first batch can begin while requests are still arriving. When a
    check finds a supported discrepancy, its card explains what changed
    and links back to the note. That finding can trigger an independent
@@ -63,7 +63,7 @@ sent. An unpriced attempt pauses new calls.
    authorization and native state again. After application the card shows
    the fresh recheck, including the affected answer and the normal task.
 
-Keep the desk open if a check is pending. End the run with Ctrl+C in the
+Keep Agent replay open if a check is pending. End the run with Ctrl+C in the
 launch window. This removes owned services and temporary volumes.
 Evidence under `benchmarks/results/` stays local.
 

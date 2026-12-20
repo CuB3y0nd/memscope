@@ -13,7 +13,7 @@ const stages = {
   recheck: "Replaying the tasks",
   reassess: "Checking the repaired answers",
   verified: "Repair verified",
-  stopped: "Comparison or investigation stopped",
+  stopped: "Stopped",
 };
 
 export function externalLink(label, url) {
@@ -32,33 +32,42 @@ function el(tag, text, className) {
   return node;
 }
 
+function answerMarkup(answer) {
+  const content = el("div", "", "reply markdown");
+  if (answer.answer_html !== undefined) content.innerHTML = answer.answer_html;
+  else content.textContent = answer.reply;
+  return content;
+}
+
 export function showFindings(container, findings, complete) {
   if (!Object.keys(findings).length) {
     container.textContent = complete ? "No source discrepancies found." : "";
     return;
   }
-  let heading = container.querySelector("h3.finding-count");
-  if (!heading) {
-    heading = el("h3", "", "finding-count");
-    container.replaceChildren(heading);
-  }
-  const count = Object.keys(findings).length;
-  heading.textContent = count === 1 ? "1 finding in this replay" : count + " findings in this replay";
+  if (!container.querySelector(".finding")) container.replaceChildren();
   for (const [id, finding] of Object.entries(findings)) {
     let card = document.getElementById("finding-" + id);
     const signature = JSON.stringify(finding);
     if (card?.dataset.version === signature) continue;
-    const open = card?.querySelector("details")?.open ?? Boolean(finding.answers?.length);
+    const evidenceOpen = card?.querySelector("details")?.open ?? false;
     if (!card) {
-      card = el("article", "", "finding");
+      card = el("details", "", "finding");
+      card.name = "finding";
       card.id = "finding-" + id;
       container.append(card);
     }
     card.dataset.version = signature;
     const [title, ...reason] = finding.summary.split("\n");
     const status = el("span", stages[finding.stage], "tag");
-    card.replaceChildren(status, el("h3", title), el("p", reason.join(" ")));
-    card.append(el("p", finding.message, "finding-progress"));
+    const heading = el("summary", "", "finding-heading");
+    heading.append(el("span", title), status);
+    card.replaceChildren(heading);
+    const body = el("div", "", "finding-body");
+    body.append(
+      el("p", reason.join(" ")),
+      el("p", finding.message, "finding-progress"),
+    );
+    card.append(body);
     if (finding.history?.length > 1) {
       const trail = el("ol", "", "work-trail");
       trail.setAttribute("aria-label", "Completed steps for this finding");
@@ -66,11 +75,11 @@ export function showFindings(container, findings, complete) {
         if (["queued", "investigate", "proposed", "compare", "decision", "apply"].includes(stage))
           trail.append(el("li", stages[stage]));
       }
-      if (trail.childElementCount) card.append(trail);
+      if (trail.childElementCount) body.append(trail);
     }
     if (finding.replacement || finding.answers?.length) {
       const details = el("details", "");
-      details.open = open;
+      details.open = evidenceOpen;
       details.append(el("summary", "Patch and test evidence"));
       if (finding.replacement)
         details.append(
@@ -89,10 +98,10 @@ export function showFindings(container, findings, complete) {
                 : "Inconclusive",
             "tag",
           ),
-          el("p", answer.reply, "reply"),
+          answerMarkup(answer),
         );
       }
-      card.append(details);
+      body.append(details);
     }
     const links = el("div", "", "finding-links");
     links.append(externalLink("Open finding ↗", finding.summary_url));
@@ -103,6 +112,6 @@ export function showFindings(container, findings, complete) {
           finding.comparison_url,
         ),
       );
-    card.append(links);
+    body.append(links);
   }
 }

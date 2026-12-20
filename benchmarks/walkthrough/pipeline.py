@@ -527,7 +527,7 @@ class Pipeline:
                 "prepare",
                 *args,
                 "--label",
-                f"Operations desk · finding {self.namespace[1:-1]} copy",
+                f"Agent replay · finding {self.namespace[1:-1]} copy",
             ],
         )
         entry = read(target / "registration.json")

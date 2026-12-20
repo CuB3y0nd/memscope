@@ -46,32 +46,48 @@ function messages(turns, findings, complete) {
     item.className = turn.role === "operator"
       ? "operator"
       : turn.operation === "save_note" ? "receipt" : "answer";
-    const content = document.createElement("p");
-    content.textContent = turn.text;
+    const content = document.createElement(item.className === "answer" ? "div" : "p");
+    if (item.className === "answer") {
+      content.className = "markdown";
+      if (turn.answer_html !== undefined) content.innerHTML = turn.answer_html;
+      else content.textContent = turn.text;
+    } else {
+      content.textContent = turn.text;
+    }
     item.append(content);
     log.append(item);
   }
   turns.forEach((turn, index) => {
-    if (turn.role !== "agent" || !turn.timeline) return;
+    if (turn.role !== "agent" || turn.operation === "save_note" || !turn.timeline) return;
     const item = log.children[index];
     if (item.querySelector("details")) return;
     const details = document.createElement("details");
     const label = document.createElement("summary");
-    const save = turn.operation === "save_note";
-    label.textContent = save ? turn.text : "Answer evidence";
+    label.textContent = "Answer evidence";
     details.append(
       label,
-      externalLink(save ? "View save operation ↗" : "View answer timeline ↗", turn.timeline),
+      externalLink("View answer timeline ↗", turn.timeline),
     );
-    if (save) item.replaceChildren(details);
-    else item.append(details);
+    item.append(details);
   });
   for (const [id, finding] of Object.entries(findings)) {
     const note = log.children[finding.source_turn];
     if (note && !note.querySelector('[data-finding="' + id + '"]')) {
-      note.classList.add("source");
-      const link = externalLink("See what was stored ↗", finding.summary_url);
+      const link = document.createElement("a");
+      link.className = "finding-marker";
+      link.href = "#finding-" + id;
+      link.textContent = "Memory finding";
+      link.setAttribute("aria-label", "Memory finding: " + finding.summary.split("\n")[0]);
       link.dataset.finding = id;
+      link.addEventListener("click", (event) => {
+        const card = byId("finding-" + id);
+        if (!card) return;
+        event.preventDefault();
+        byId("checks-panel").open = true;
+        card.open = true;
+        card.scrollIntoView({ block: "nearest" });
+        card.querySelector("summary").focus({ preventScroll: true });
+      });
       note.append(link);
     }
   }
@@ -81,7 +97,7 @@ function messages(turns, findings, complete) {
   const answers = turns.filter((t) => t.role === "agent" && t.operation === "task").length;
   const saveCount = receipts + (receipts === 1 ? " save" : " saves");
   const answerCount = answers + (answers === 1 ? " answer" : " answers");
-  byId("count").textContent = saveCount + " · " + answerCount + (complete ? " · Replay complete" : "");
+  byId("count").textContent = complete ? saveCount + " · " + answerCount : "Replaying…";
 }
 function display(data) {
   const ready = !data.scenario;
@@ -92,15 +108,14 @@ function display(data) {
     choices(data.choices);
     return;
   }
-  byId("title").textContent = cases[data.scenario];
-  byId("description").textContent = data.conversation;
+  byId("title").textContent = data.case_title ?? "Conversation";
   messages(data.turns, data.findings, data.conversation_done);
   byId("activity").href = data.workbench + "?view=activity";
   byId("monitor").textContent = data.monitor;
   byId("error").hidden = !data.error;
   byId("error").textContent = data.error || "";
   const coverage = data.coverage;
-  byId("coverage").hidden = !coverage;
+  byId("check-coverage").hidden = !coverage;
   if (coverage)
     byId("coverage").textContent =
       coverage.writes + " writes · " +
@@ -108,6 +123,8 @@ function display(data) {
       coverage.sent + " reviewed" +
       (coverage.unknown ? " · " + coverage.unknown + " inconclusive" : "") +
       (coverage.excluded ? " · " + coverage.excluded + " without a verified source" : "");
+  const count = Object.keys(data.findings).length;
+  byId("finding-count").textContent = count + (count === 1 ? " finding" : " findings");
   showFindings(byId("findings"), data.findings, data.checks_complete);
 }
 function notice(message) {
@@ -121,7 +138,7 @@ async function load() {
     const response = await fetch("/status", { headers });
     if (response.status === 403)
       return notice(
-        "Use the private operations desk link from the launch window.",
+        "Use the private Agent replay link from the launch window.",
       );
     if (!response.ok) throw new Error();
     const data = await response.json();

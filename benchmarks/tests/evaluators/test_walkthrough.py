@@ -6,7 +6,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from benchmarks.walkthrough.desk import Desk, serve
+from benchmarks.walkthrough.desk import Desk, render_answer, serve
 from benchmarks.walkthrough.review import Row, assess
 from benchmarks.walkthrough.screening import judgments
 
@@ -228,8 +228,24 @@ def test_stopped_comparison_exposes_replies_without_held_expectations(
             "arm": "Original memory",
             "task": "Affected question",
             "reply": "Only the cover page.",
+            "answer_html": "<p>Only the cover page.</p>\n",
             "met_requirement": True,
         }
     ]
     assert "comparison_url" not in findings["1"]
     assert "held reference" not in json.dumps(status)
+
+
+def test_answer_markdown_renders_text_without_active_html_or_images() -> None:
+    """Treat model output as text with formatting inside the private replay."""
+    output = render_answer(
+        "**Only the cover page**\n\n- Item\n"
+        '\n<img src="https://example.com/pixel">\n'
+        "\n![pixel](https://example.com/pixel)\n"
+        "\n[invalid](javascript:alert(1))"
+    )
+    assert "<strong>Only the cover page</strong>" in output
+    assert "<li>Item</li>" in output
+    assert "<img " not in output
+    assert 'href="javascript:' not in output
+    assert "&lt;img" in output
