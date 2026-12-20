@@ -48,18 +48,15 @@ button:disabled { opacity: .5; cursor: wait; }
 #log > li { display: flex; flex-direction: column; margin-bottom: 22px; }
 #log .operator, #log .receipt { align-items: end; }
 #log .operator p {
-  --inline-padding: 15px;
-  padding: 10px var(--inline-padding);
+  padding: 10px 15px;
   border-radius: var(--ms-radius-lg);
   background: var(--bubble);
-  max-width: min(86%, calc(63ch + 2 * var(--inline-padding)));
+  max-inline-size: 86%;
   white-space: pre-wrap;
-  text-wrap: balance;
-  text-wrap: pretty;
   overflow-wrap: anywhere;
 }
 #log .receipt { margin-top: -15px; color: var(--muted); font-size: 12px; }
-#log .answer { max-width: 76ch; gap: 6px; }
+#log .answer { gap: 6px; }
 #log .finding-marker {
   display: inline-flex;
   margin-top: 5px;
