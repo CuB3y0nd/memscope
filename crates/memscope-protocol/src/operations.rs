@@ -32,13 +32,10 @@ pub struct ModelProfile {
 }
 
 impl ModelProfile {
-    /// Bound selections to the supported, priced subscription profiles.
+    /// Validate the identifiers before checking the connected account's catalog.
     #[must_use]
     pub fn valid(&self) -> bool {
-        matches!(
-            self.model.as_str(),
-            "gpt-6.1-terra" | "gpt-6-luna" | "gpt-6.1-sol" | "gpt-6.2-sol"
-        ) && matches!(self.reasoning.as_str(), "low" | "medium" | "high" | "xhigh")
+        setting(&self.model) && (self.reasoning.is_empty() || setting(&self.reasoning))
     }
 }
 
@@ -51,6 +48,49 @@ pub struct CheckQueue {
     pub oldest_seconds: Option<String>,
     /// Active checks whose latest decision cannot yet establish a result.
     pub inconclusive: String,
+}
+
+/// A text model exposed by the connected Codex account.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct AccountModel {
+    /// Name passed to Codex when a turn is dispatched.
+    pub model: String,
+    /// Provider's display label.
+    pub label: String,
+    /// Reasoning settings in provider order. Empty means no user-selectable effort.
+    pub efforts: Vec<String>,
+    /// Provider's recommended effort, or an empty string for a model without efforts.
+    pub default_effort: String,
+}
+
+impl AccountModel {
+    /// Check that a catalog row can represent a valid model and effort selection.
+    #[must_use]
+    pub fn valid(&self) -> bool {
+        setting(&self.model)
+            && (1..=128).contains(&self.label.len())
+            && !self.label.chars().any(char::is_control)
+            && self.efforts.len() <= 20
+            && self.efforts.iter().all(|effort| setting(effort))
+            && (self.efforts.is_empty() && self.default_effort.is_empty()
+                || self.efforts.contains(&self.default_effort))
+    }
+
+    /// An empty effort is valid only where the provider offers no effort setting.
+    #[must_use]
+    pub fn supports(&self, profile: &ModelProfile) -> bool {
+        self.model == profile.model
+            && (self.efforts.contains(&profile.reasoning)
+                || self.efforts.is_empty() && profile.reasoning.is_empty())
+    }
+}
+
+/// Bound identifiers that can be used as values in Codex configuration.
+fn setting(value: &str) -> bool {
+    (1..=128).contains(&value.len())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
 }
 
 /// A grouping of attempts in the same phase, on the same provider and model.
@@ -113,6 +153,8 @@ pub enum IncludedQuota {
 pub struct Operations {
     /// Current local policy, separate from account-level allowance.
     pub budget: ReviewBudget,
+    /// Model choices observed for the connected account, with each model's efforts.
+    pub models: Vec<AccountModel>,
     /// Current constraint on online work.
     pub online: OnlineReview,
     /// Status of the subscription allowance for this deployment.

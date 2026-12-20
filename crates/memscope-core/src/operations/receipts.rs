@@ -373,8 +373,9 @@ async fn store(url: &str, receipt: UsageReceipt, reserve: Option<&str>) -> Resul
             &status.budget.reviewer
         };
         if status.budget.revision != revision
+            || !status.models.iter().any(|model| model.supports(profile))
             || receipt.model != profile.model
-            || receipt.reasoning.as_ref() != Some(&profile.reasoning)
+            || receipt.reasoning.as_deref().unwrap_or_default() != profile.reasoning
             || !matches!(
                 status.online,
                 memscope_protocol::operations::OnlineReview::Estimated

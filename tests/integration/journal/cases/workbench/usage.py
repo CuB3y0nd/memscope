@@ -128,6 +128,13 @@ def verify_dispatch(
     reserve(jobs[:1], initial["revision"])
     request(
         "operations/budget",
+        400,
+        token=READ_TOKEN,
+        body=initial
+        | {"analyst": {"model": "account-test-model", "reasoning": "medium"}},
+    )
+    request(
+        "operations/budget",
         token=READ_TOKEN,
         body=initial | {"allow_credits": True, "credit_limit": "1"},
     )

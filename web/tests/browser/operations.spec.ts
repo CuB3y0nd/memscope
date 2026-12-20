@@ -52,7 +52,14 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   await deadline.fill("901");
   await expect(save).toBeDisabled();
   await deadline.fill("45");
-  await panel.getByLabel("Analyst reasoning").selectOption("high");
+  await panel.getByLabel("Analyst model").selectOption("account-test-model");
+  const effort = panel.getByLabel("Analyst reasoning");
+  await expect(effort.locator("option")).toHaveText(["Max", "Persistent"]);
+  await expect(effort).toHaveValue("max");
+  await effort.selectOption("persistent");
+  await expect(
+    panel.getByLabel("Reviewer reasoning").locator("option"),
+  ).toHaveText(["Low", "Medium", "High"]);
   await save.click();
   await expect(status).toHaveText("Credit spending off · Deadline 45 seconds");
   await page.reload();
@@ -65,13 +72,13 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
     allow_credits: false,
     credit_limit: "0",
     deadline_seconds: 45,
-    analyst: { model: "gpt-6.1-terra", reasoning: "high" },
+    analyst: { model: "account-test-model", reasoning: "persistent" },
     reviewer: initial.budget.reviewer,
   });
   expect(updated.budget.revision).not.toBe(initial.budget.revision);
   await edit.click();
   await deadline.fill("180");
-  await panel.getByLabel("Analyst reasoning").selectOption("medium");
+  await panel.getByLabel("Analyst model").selectOption("gpt-6.1-terra");
   await save.click();
   await expect(status).toHaveText("Credit spending off · Deadline 180 seconds");
 });
@@ -91,6 +98,7 @@ test("keeps estimates, receipts and incomplete usage distinct and detects stale 
     },
     online: "pending_receipt",
     included_quota: "unknown",
+    models: [],
     checks: { pending: "3", oldest_seconds: "8", inconclusive: "2" },
     usage: [
       {

@@ -4,7 +4,6 @@ import { Activity } from "lucide-react";
 import { useState } from "react";
 import { readJournal } from "../../journal/client";
 import {
-  models,
   operations,
   type Budget,
   type Operations,
@@ -26,6 +25,7 @@ const onlineStatus = {
 export function OperationsPanel() {
   const status = useQuery({
     queryKey: ["operations"],
+    refetchInterval: 30_000,
     queryFn: ({ signal }) => readJournal("operations", operations, signal),
   });
   return (
@@ -88,6 +88,7 @@ function OperationsSummary({ data }: { data: Operations }) {
         </p>
         {editing ? (
           <BudgetEditor
+            models={data.models}
             initial={editing}
             stale={editing.revision !== saved.revision}
             close={() => {
@@ -100,15 +101,25 @@ function OperationsSummary({ data }: { data: Operations }) {
               <div>
                 <dt>Analyst</dt>
                 <dd>
-                  {models[saved.analyst.model]} ·{" "}
-                  <span className="capitalize">{saved.analyst.reasoning}</span>
+                  {data.models.find(
+                    (model) => model.model === saved.analyst.model,
+                  )?.label ?? saved.analyst.model}
+                  {" · "}
+                  <span className="capitalize">
+                    {saved.analyst.reasoning || "Default"}
+                  </span>
                 </dd>
               </div>
               <div>
                 <dt>Reviewer</dt>
                 <dd>
-                  {models[saved.reviewer.model]} ·{" "}
-                  <span className="capitalize">{saved.reviewer.reasoning}</span>
+                  {data.models.find(
+                    (model) => model.model === saved.reviewer.model,
+                  )?.label ?? saved.reviewer.model}
+                  {" · "}
+                  <span className="capitalize">
+                    {saved.reviewer.reasoning || "Default"}
+                  </span>
                 </dd>
               </div>
             </dl>

@@ -9,15 +9,17 @@ import traceback
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import mkdtemp
-from threading import Event
+from threading import Event, Thread
 
+from benchmarks.evaluators.journal import dispatch
+from benchmarks.evaluators.providers.codex import account_environment
 from benchmarks.inputs.json_fields import record
 from benchmarks.repair import SCENARIOS
 from benchmarks.runner.image import ROOT
 from benchmarks.walkthrough import Stopped
 from benchmarks.walkthrough.desk import Desk, serve
 from benchmarks.walkthrough.pipeline import Pipeline
-from benchmarks.walkthrough.runtime import Deployment, Journal
+from benchmarks.walkthrough.runtime import WORKER, Deployment, Journal
 
 
 def _enable(owner: Journal) -> None:
@@ -30,11 +32,34 @@ def _enable(owner: Journal) -> None:
         )
 
 
+def _refresh_models(owner: Journal, stop: Event) -> None:
+    """Keep the local account picker current without starting model turns."""
+    while not stop.is_set():
+        try:
+            dispatch(
+                WORKER,
+                "discover_models",
+                {},
+                database=owner.database,
+                connections=account_environment(),
+            )
+        except ValueError, OSError, subprocess.TimeoutExpired:
+            logging.warning("Codex model discovery did not complete")
+        stop.wait(60)
+
+
 def _walk(root: Path) -> None:
     """Own all temporary services until the local operator closes the walkthrough."""
     with ExitStack() as resources:
         deployment = Deployment(root, resources)
         owner = deployment.start()
+        stop = Event()
+        catalog = Thread(
+            target=_refresh_models, args=(owner, stop), daemon=True
+        )
+        catalog.start()
+        resources.callback(catalog.join, 16)
+        resources.callback(stop.set)
         desk = Desk(root / "case", owner.url)
         url = resources.enter_context(serve(desk))
         print(

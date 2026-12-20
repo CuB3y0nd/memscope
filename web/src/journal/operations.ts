@@ -3,17 +3,21 @@ import { z } from "zod";
 const counter = z.string().regex(/^(0|[1-9][0-9]*)$/);
 const credits = z.string().regex(/^(0|[1-9][0-9]*)(\.[0-9]+)?$/);
 
-/** Named subscription models available in the local operations plan. */
-export const models = {
-  "gpt-6.1-terra": "GPT-6.1 Terra",
-  "gpt-6-luna": "GPT-6 Luna",
-  "gpt-6.1-sol": "GPT-6.1 Sol",
-  "gpt-6.2-sol": "GPT-6.2 Sol",
-};
+const identifier = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/);
 const profile = z.strictObject({
-  model: z.enum(["gpt-6.1-terra", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.2-sol"]),
-  reasoning: z.enum(["low", "medium", "high", "xhigh"]),
+  model: identifier,
+  reasoning: z.union([identifier, z.literal("")]),
 });
+
+const accountModel = z.strictObject({
+  model: identifier,
+  label: z.string().min(1),
+  efforts: z.array(identifier),
+  default_effort: z.union([identifier, z.literal("")]),
+});
+
+/** One model choice and its reasoning options from the connected account. */
+export type AccountModel = z.infer<typeof accountModel>;
 
 /** One role's model and effort, stored together with its prospective budget. */
 export type ModelProfile = z.infer<typeof profile>;
@@ -63,6 +67,7 @@ const usage = z.strictObject({
 /** Aggregate operator activity only. Missing receipts have no known charge. */
 export const operations = z.strictObject({
   budget,
+  models: z.array(accountModel),
   online: z.enum([
     "manual_only",
     "estimated",

@@ -88,3 +88,8 @@ CROSS JOIN LATERAL (
 ) latest
 WHERE NOT b.private AND b.revoked_at IS NULL AND b.superseded_through IS NULL
   AND (latest.result IS NULL OR latest.result ->> 'outcome' = 'inconclusive');
+
+CREATE TABLE codex_models (
+    singleton boolean PRIMARY KEY CHECK (singleton),
+    models jsonb NOT NULL
+);

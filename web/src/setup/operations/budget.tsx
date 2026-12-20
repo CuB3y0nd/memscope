@@ -4,7 +4,7 @@ import { useCsrf } from "../../app/session-context";
 import { JournalError, readJournal } from "../../journal/client";
 import {
   budget,
-  models,
+  type AccountModel,
   operations,
   type Budget,
   type ModelProfile,
@@ -14,10 +14,12 @@ import { ReadError } from "../../ui/status";
 /** Save a budget against the exact revision the operator reviewed. */
 export function BudgetEditor({
   initial,
+  models,
   stale,
   close,
 }: {
   initial: Budget;
+  models: AccountModel[];
   stale: boolean;
   close: () => void;
 }) {
@@ -78,11 +80,22 @@ export function BudgetEditor({
         disabled={update.isPending || conflict}
       >
         <h4>Model profiles</h4>
+        {models.length === 0 && (
+          <p className="text-sm text-muted">
+            Codex account models are unavailable.
+          </p>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
-          <ProfileFields role="Analyst" value={analyst} change={setAnalyst} />
+          <ProfileFields
+            role="Analyst"
+            value={analyst}
+            models={models}
+            change={setAnalyst}
+          />
           <ProfileFields
             role="Reviewer"
             value={reviewer}
+            models={models}
             change={setReviewer}
           />
         </div>
@@ -162,32 +175,46 @@ export function BudgetEditor({
   );
 }
 
-/** Select the model and reasoning level of one independently dispatched role. */
+/** Select the model and supported reasoning settings for one role. */
 function ProfileFields({
   role,
   value,
+  models,
   change,
 }: {
   role: "Analyst" | "Reviewer";
   value: ModelProfile;
+  models: AccountModel[];
   change: (next: ModelProfile) => void;
 }) {
+  const selected = models.find((model) => model.model === value.model);
+  const efforts = selected?.efforts ?? [];
   return (
-    <fieldset className="detail-stack">
+    <fieldset className="detail-stack" disabled={models.length === 0}>
       <legend>{role}</legend>
       <label className="field">
         <span className="sr-only">{role} model</span>
         <select
           value={value.model}
           onChange={(event) => {
-            const model = event.currentTarget.value;
-            if (model in models)
-              change({ ...value, model: model as ModelProfile["model"] });
+            const choice = models.find(
+              (model) => model.model === event.currentTarget.value,
+            );
+            if (choice)
+              change({
+                model: choice.model,
+                reasoning: choice.efforts.includes("medium")
+                  ? "medium"
+                  : choice.default_effort,
+              });
           }}
         >
-          {Object.entries(models).map(([model, label]) => (
-            <option key={model} value={model}>
-              {label}
+          {!selected && (
+            <option value={value.model}>{value.model} (unavailable)</option>
+          )}
+          {models.map((choice) => (
+            <option key={choice.model} value={choice.model}>
+              {choice.label}
             </option>
           ))}
         </select>
@@ -196,21 +223,24 @@ function ProfileFields({
         <span className="sr-only">{role} reasoning</span>
         <select
           value={value.reasoning}
+          disabled={efforts.length === 0}
           onChange={(event) => {
             const reasoning = event.currentTarget.value;
-            if (
-              reasoning === "low" ||
-              reasoning === "medium" ||
-              reasoning === "high" ||
-              reasoning === "xhigh"
-            )
-              change({ ...value, reasoning });
+            if (efforts.includes(reasoning)) change({ ...value, reasoning });
           }}
         >
-          <option value="low">Low</option>
-          <option value="medium">Medium</option>
-          <option value="high">High</option>
-          <option value="xhigh">Extra high</option>
+          {!efforts.includes(value.reasoning) && (
+            <option value={value.reasoning}>
+              {value.reasoning ? `${value.reasoning} (unavailable)` : "Default"}
+            </option>
+          )}
+          {efforts.map((effort) => (
+            <option key={effort} value={effort}>
+              {effort === "xhigh"
+                ? "Extra high"
+                : effort.charAt(0).toUpperCase() + effort.slice(1)}
+            </option>
+          ))}
         </select>
       </label>
     </fieldset>

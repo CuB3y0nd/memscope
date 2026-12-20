@@ -208,6 +208,13 @@ Under **Setup → Operations**, configure the Analyst and Reviewer profiles
 independently alongside the deadline and Credits. Both start at GPT-6.1
 Terra with Medium reasoning. The Analyst proposes changes. The Reviewer
 checks sources and independently evaluates the original and repaired copies.
+The local walkthrough refreshes the connected Codex account's text model
+catalog. Model choices and supported reasoning efforts come from
+`model/list`. Discovery sends no task evidence and starts no turn. New
+reservations require a model and effort present in the current catalog.
+Automatic subscription work also requires a published rate so the Credit
+budget can be reconciled.
+[Codex model discovery](https://learn.chatgpt.com/docs/app-server#list-models-modellist)
 [Measured model comparisons](research/operations-desk.md)
 This host-mediated trial does not qualify a general automatic App Server
 deployment. That requires isolated account access, restricted egress,

@@ -263,6 +263,11 @@ The operations budget stores separate `analyst` and `reviewer` model
 profiles alongside the deadline and Credits policy. A new turn must use
 the profile for its role in the exact budget revision it reserves. Updating
 the profiles applies to future turns and preserves existing usage receipts.
+`GET /v1/operations` includes the model labels and supported reasoning
+settings published by the local Codex account discovery worker. The
+browser can choose from that projection. It cannot provide its own model
+catalog. A catalog or pricing gap prevents dispatch until the operator's
+selection can be verified and metered.
 
 ### Register a task authentication boundary
 

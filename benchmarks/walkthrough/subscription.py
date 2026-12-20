@@ -58,7 +58,12 @@ def turn(
         budget["analyst" if subject["kind"] == "investigation" else "reviewer"]
     )
     profile = Profile(text(selected["model"]), text(selected["reasoning"]))
-    rates = profile.rates()
+    try:
+        rates = profile.rates()
+    except KeyError as error:
+        raise Stopped(
+            "Credit pricing is unavailable for the selected model."
+        ) from error
     seconds = integer(budget["deadline_seconds"])
     if scope_deadline is not None:
         seconds = min(seconds, int(scope_deadline - monotonic()) - 10)
@@ -72,7 +77,7 @@ def turn(
         "attempt_id": attempt,
         "provider": "codex",
         "model": profile.model,
-        "reasoning": profile.reasoning,
+        "reasoning": profile.reasoning or None,
         "speed": "standard",
         "outcome": "pending",
         "elapsed_ms": "0",
