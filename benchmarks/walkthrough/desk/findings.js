@@ -82,7 +82,7 @@ export function showFindings(container, findings, complete) {
                 : "Inconclusive",
             "tag",
           ),
-          el("p", answer.reply.join("\n"), "reply"),
+          el("p", answer.reply, "reply"),
         );
       }
       card.append(details);

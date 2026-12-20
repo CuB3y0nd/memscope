@@ -177,3 +177,59 @@ def test_finding_tracks_are_bound_to_their_own_conversation_and_run(
         "kind=run&id=second&source=sdk&through=12" in transcript[2]["timeline"]
     )
     assert all("session" not in turn for turn in transcript)
+
+
+def test_stopped_comparison_exposes_replies_without_held_expectations(
+    tmp_path: Path,
+) -> None:
+    """A comparison that fails its safety gate still shows the actual reply."""
+    desk = Desk(tmp_path, "http://127.0.0.1:5700")
+    assert desk.select("maple")
+    desk.update(
+        "1",
+        {
+            "summary": "Source discrepancy",
+            "stage": "stopped",
+            "reference": "first/1",
+        },
+    )
+    pair = tmp_path / "finding-1" / "pair"
+    original = pair / "control"
+    original.mkdir(parents=True)
+    (pair / "verification.json").write_text("{}")
+    (original / "behavior-check.json").write_text(
+        json.dumps(
+            {
+                "pending": {
+                    "requests": [
+                        {
+                            "actual": "Only the cover page.",
+                            "evidence": ["held reference"],
+                        }
+                    ]
+                }
+            }
+        )
+    )
+    (original / "behavior-review.json").write_text(
+        json.dumps(
+            {
+                "verification": {
+                    "decisions": [{"holds": True, "basis": "private review"}]
+                }
+            }
+        )
+    )
+    status = desk.snapshot()
+    findings = status["findings"]
+    assert isinstance(findings, dict)
+    assert findings["1"]["answers"] == [
+        {
+            "arm": "Original memory",
+            "task": "Affected question",
+            "reply": "Only the cover page.",
+            "met_requirement": True,
+        }
+    ]
+    assert "comparison_url" not in findings["1"]
+    assert "held reference" not in json.dumps(status)

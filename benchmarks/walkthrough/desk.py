@@ -187,7 +187,7 @@ def _answers(folder: Path) -> list[dict[str, object]]:
                 {
                     "arm": label,
                     "task": task,
-                    "reply": list(map(text, items(request["actual"]))),
+                    "reply": text(request["actual"]),
                     "met_requirement": decision["holds"],
                 }
             )

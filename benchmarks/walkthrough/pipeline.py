@@ -430,6 +430,13 @@ class Pipeline:
                         child.stdin.write(json.dumps(decision).encode() + b"\n")
                     child.stdin.close()
             if child.wait(timeout=1000):
+                comparison = self.root / "pair/verification.json"
+                if stage == "compare" and comparison.is_file():
+                    report = read(comparison)
+                    if report.get("failure") is None and report.get(
+                        "verification"
+                    ):
+                        raise Stopped(_unmet(self.root))
                 if (
                     review
                     and all(path.exists() for path in review)
@@ -439,7 +446,7 @@ class Pipeline:
                         "The committed change could not be verified. Keep the instance stopped."
                     )
                 raise RuntimeError(
-                    f"{stage.capitalize()} failed. Inspect {owner.directory / stage}.log"
+                    f"{stage.capitalize()} failed. Inspect {owner.directory / (self.namespace + stage)}.log"
                 )
 
     def compare(self, scenario: Path) -> None:
