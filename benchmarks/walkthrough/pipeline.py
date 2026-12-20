@@ -22,6 +22,7 @@ from benchmarks.walkthrough import Stopped
 from benchmarks.walkthrough.analyst import investigate
 from benchmarks.walkthrough.review import evaluate
 from benchmarks.walkthrough.runtime import (
+    MODEL_PORT,
     WORKER,
     Deployment,
     Journal,
@@ -492,7 +493,7 @@ class Pipeline:
         )
         edit = self.deployment.journal(self.namespace + "edit")
         with edit.owner():
-            prepare_treatment(self.root, edit.attempt, 8080, scenario)
+            prepare_treatment(self.root, edit.attempt, MODEL_PORT, scenario)
         left, right = (
             self.deployment.journal(self.namespace + "original"),
             self.deployment.journal(self.namespace + "changed"),
@@ -506,7 +507,7 @@ class Pipeline:
             "compare",
             [
                 "benchmarks.repair.comparison",
-                "8080",
+                str(MODEL_PORT),
                 str(self.root / "plan.json"),
                 str(pair),
             ],

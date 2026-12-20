@@ -77,13 +77,23 @@ The peer receives a scoped MCP stream. It cannot switch Findings.
 
 The walkthrough starts a separate MCP process for each prepared Finding
 revision. The trusted supervisor obtains the authorized evidence and submits
-it in a new ephemeral Codex turn. It disables agent memory, external memory
-import, and delegation. The remote model receives the bounded prompt and has
-no direct MCP connection or repair credentials. The local supervisor
-submits the cited proposal back into that same scope. A sibling Finding's
-proposal is absent from the next prompt. The offline App Server preflight
-covers a separately confined runtime. Provider limits and online isolation
-remain separate release gates.
+it in a new ephemeral Kimi Code session by default. The dedicated
+[Kimi configuration](../deploy/analyst/kimi.toml) and
+[Agent policy](../deploy/analyst/kimi-agent.md) use a temporary data root and
+fresh session and share only the existing OAuth credential directory. A
+non-empty global `tools.enabled` allowlist intersects with the Agent's empty
+tool and delegation lists. Only the `mcp__memscope__*` namespace can pass the
+global boundary; no MCP server is configured for these structured turns. The
+provider validates this list and runs `kimi doctor` before starting print mode,
+whose automatic approvals therefore cannot expose shell, file, web, task or
+subagent tools. The remote model receives the bounded prompt and has no direct
+MCP connection or repair credentials. The local supervisor submits the
+cited proposal back into that same scope. A sibling Finding's proposal is
+absent from the next prompt. Set `MEMSCOPE_ANALYST_PROVIDER=codex` to retain
+the previous ephemeral Codex turns with agent memory, external memory import,
+and delegation disabled. The offline Codex App Server preflight and its
+container image are unchanged. Provider limits and online isolation remain
+separate release gates.
 
 An independent session gives each finding its own evidence and budget.
 For suspected shared causes, prefer a separate coordination step with an
@@ -184,9 +194,12 @@ evidence path.
 In the [operations desk](../benchmarks/walkthrough/README.md) starting
 one fictional shift permits a bounded subscription exercise. The host
 reserves each stage against an exact public enrollment and the current
-budget in Core. It uses the locally signed-in Codex client in a fresh
-directory, at standard speed, with a structured response, no application
-tools, no project extensions and no Journal credential.
+budget in Core. By default it uses the locally signed-in Kimi Code client
+with a fresh temporary data root, a schema-checked structured response, no
+application tools, no project extensions and no Journal credential. Its
+stdout supplies the answer; the provider reads the same ephemeral session's
+complete remote usage record and rejects estimated or unrelated accounting.
+The previous Codex client remains available as an explicitly selected profile.
 
 1. A separate reviewer sees the changed pairs of admitted source and
    memory, with any recorded date needed to interpret them. Core checks
@@ -204,12 +217,16 @@ also respects the remaining grant, leaving time to submit the proposal.
 Check **Setup → Operations** for usage. An unmatched attempt holds further
 dispatch. A timeout cannot certify remote cancellation or zero spend.
 
-Under **Setup → Operations**, configure the Analyst and Reviewer profiles
-independently alongside the deadline and Credits. Both start at GPT-6.1
-Terra with Medium reasoning. The Analyst proposes changes. The Reviewer
-checks sources and independently evaluates the original and repaired copies.
-The local walkthrough refreshes the connected Codex account's text model
-catalog. Model choices and supported reasoning efforts come from
+Kimi Code uses its configured membership model and exposes token usage
+without a per-request charge. An unpriced receipt pauses subsequent calls
+rather than claiming included quota or zero cost.
+
+For the Codex alternative, **Setup → Operations** configures the Analyst and
+Reviewer profiles independently alongside the deadline and Credits. Both start
+at GPT-6.1 Terra with Medium reasoning. The Analyst proposes changes. The
+Reviewer checks sources and independently evaluates the original and repaired
+copies. The local walkthrough refreshes the connected Codex account's text
+model catalog. Model choices and supported reasoning efforts come from
 `model/list`. Discovery sends no task evidence and starts no turn. New
 reservations require a model and effort present in the current catalog.
 Automatic subscription work also requires a published rate so the Credit

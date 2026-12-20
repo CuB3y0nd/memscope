@@ -200,7 +200,7 @@ async fn summary(tx: &mut PgConnection) -> Result<Operations, Error> {
     let (open, reached): (bool, bool) = sqlx::query_as(
         "SELECT coalesce(bool_or(NOT final OR (estimate IS NULL AND charged_credits IS NULL)), false),
                 coalesce(sum(coalesce(charged_credits,estimate)), 0) >= $1::text::numeric
-         FROM measured_work WHERE provider = 'codex'",
+         FROM measured_work WHERE provider IN ('codex', 'kimi')",
     ).bind(&budget.credit_limit).fetch_one(&mut *tx).await?;
     let online = if open {
         OnlineReview::PendingReceipt

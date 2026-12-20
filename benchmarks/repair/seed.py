@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
 from time import monotonic_ns
 
+from benchmark_agent.model.client import MODEL_TIMEOUT
 from benchmark_agent.profile import PROFILE, model_url
 from benchmark_agent.protocol import MAX_FRAME_BYTES
 from httpx import Client
@@ -119,7 +120,7 @@ def controlled_extractions(
     planned = len(expected)
     with (
         Client(
-            base_url=model_url(models), timeout=120, trust_env=False
+            base_url=model_url(models), timeout=MODEL_TIMEOUT, trust_env=False
         ) as upstream,
         HTTPServer(("127.0.0.1", 0), Handler) as server,
     ):
