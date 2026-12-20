@@ -40,14 +40,11 @@ export function Activity({
     ) ?? [];
   return (
     <section className="surface activity-panel" aria-label="Recorded activity">
+      <ActivityTasks />
       {page.isPending && <Loading>Loading activity…</Loading>}
       {page.isError && <ReadError error={page.error} />}
       {page.isSuccess && (
         <>
-          <ActivityTasks
-            events={page.data.events}
-            through={page.data.through}
-          />
           {page.data.events.length === 0 && (
             <Unknown>No observations recorded yet.</Unknown>
           )}

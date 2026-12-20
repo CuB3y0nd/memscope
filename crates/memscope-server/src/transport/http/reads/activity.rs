@@ -4,7 +4,7 @@ use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
-use memscope_core::evidence::{ContentChunk, EventPage, JournalEvent, RunEvidence};
+use memscope_core::evidence::{ContentChunk, EventPage, JournalEvent, RunEvidence, TaskList};
 use memscope_core::{Error, Journal};
 use memscope_protocol::coverage::{CaptureCoverage, CaptureCoverageQuery};
 use memscope_protocol::evidence::{ContentField, JournalPosition};
@@ -17,6 +17,7 @@ pub(super) fn routes() -> Router<Journal> {
     Router::new()
         .route("/sources/{source_id}/coverage", get(capture_coverage))
         .route("/events", get(event_page))
+        .route("/tasks", get(task_list))
         .route("/events/{source_id}/{event_id}", get(event))
         .route(
             "/events/{source_id}/{event_id}/content/{field}/{index}",
@@ -77,6 +78,14 @@ async fn event_page(
             )
             .await?,
     ))
+}
+
+/// List recent observed starts independently of Activity pagination.
+async fn task_list(
+    State(journal): State<Journal>,
+    bearer: Bearer,
+) -> Result<Json<TaskList>, ApiError> {
+    Ok(Json(journal.task_list(bearer.token()).await?))
 }
 
 /// Resolve an immutable event by its reporting source and exact event ID.

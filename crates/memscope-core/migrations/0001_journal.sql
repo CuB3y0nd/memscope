@@ -412,3 +412,7 @@ CREATE INDEX journal_definite_capture_gaps_by_run
 -- Check whether a run had any observation at the requested Journal position.
 CREATE INDEX journal_run_observations_by_position
     ON journal_events (run_id, position) WHERE run_id IS NOT NULL;
+
+CREATE INDEX journal_task_entries_by_position
+    ON journal_events (position DESC)
+    WHERE run_id IS NOT NULL AND observation #>> '{payload,kind}' = 'task_started';

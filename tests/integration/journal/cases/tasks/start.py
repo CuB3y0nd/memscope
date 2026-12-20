@@ -82,6 +82,22 @@ def task_starts() -> None:
     run = request(omitted_path, token=READ_TOKEN)
     assert run["start"] == _start_evidence(omitted)
     assert not run["contexts"] and run["result"] is None
+    # A one-entry observation page cannot hide earlier starts from the task index.
+    [latest] = request("events?include_runs=true&limit=1", token=READ_TOKEN)[
+        "events"
+    ]
+    assert latest["observation"] == omitted
+    request("tasks", 401, token=EXECUTION_TOKEN)
+    listed = request("tasks", token=READ_TOKEN)
+    assert listed["through"] == run["coverage"]["through"]
+    tasks = {
+        task["run_id"]: task
+        for task in listed["tasks"]
+        if task["source_id"] == EXECUTION_SOURCE
+    }
+    assert tasks[start["run_id"]]["input"] == start["payload"]["input"]
+    assert tasks[start["run_id"]]["outcome"] == before["result"]["outcome"]
+    assert tasks[omitted["run_id"]]["outcome"] is None
     [identity_claim] = json.loads(
         FIXTURE.with_name("task-authentication-observations.json").read_text()
     )["events"]

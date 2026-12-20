@@ -254,6 +254,16 @@ The browser submits the Workbench token to `POST /v1/session` on the server's ow
 
 `GET /v1/settings` reports the workflows currently exposed by the server. The `analyst` flag requires an enrolled, active public check. See `/v1/operations` for its budget status. The `apply` flag reports whether this deployment accepts repair decisions. Eligibility and one-time approval are checked separately for each target. Check actual Journal evidence for the coverage of any source or run. `GET /v1/updates` opens an authorized browser event stream. A `changed` notice follows an accepted Journal append, SDK connection confirmation, or a committed public check or Finding change. The Workbench rereads durable resources after a notice or reconnect. Revocation emits `session-ended` and ends the stream. Notifications can coalesce and carry no evidence. [Workbench architecture](architecture.md#workbench)
 
+`GET /v1/tasks` returns the most recent 100 actual task starts and their
+recorded terminal outcomes at one Journal position. The task list is
+independent of the separate, paginated observation list. A task without
+a recorded result has a null outcome.
+
+The operations budget stores separate `analyst` and `reviewer` model
+profiles alongside the deadline and Credits policy. A new turn must use
+the profile for its role in the exact budget revision it reserves. Updating
+the profiles applies to future turns and preserves existing usage receipts.
+
 ### Register a task authentication boundary
 
 When your Target provides an authenticated task entry, qualify that boundary with a positive and a missing-evidence control. Set `execution_authentication` in the deployment capture file before the Journal's first start. Its `issuer` is the identity authority and its `method` names the mechanism the Target actually uses. Each value is 1 to 128 printable, non-space ASCII characters. Reuse the same registration on restart. To try a different authority during development, start a fresh Journal.
