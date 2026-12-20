@@ -48,11 +48,14 @@ button:disabled { opacity: .5; cursor: wait; }
 #log > li { display: flex; flex-direction: column; margin-bottom: 22px; }
 #log .operator, #log .receipt { align-items: end; }
 #log .operator p {
-  padding: 10px 15px;
+  --inline-padding: 15px;
+  padding: 10px var(--inline-padding);
   border-radius: var(--ms-radius-lg);
   background: var(--bubble);
-  max-width: min(86%, 63ch);
+  max-width: min(86%, calc(63ch + 2 * var(--inline-padding)));
   white-space: pre-wrap;
+  text-wrap: balance;
+  text-wrap: pretty;
   overflow-wrap: anywhere;
 }
 #log .receipt { margin-top: -15px; color: var(--muted); font-size: 12px; }
