@@ -6,13 +6,17 @@ import shutil
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
+from threading import Event
+from urllib.parse import urlencode
 
-from benchmarks.evaluators.journal import dispatch, save_private
+from benchmarks.evaluators.journal import dispatch, private_output, save_private
 from benchmarks.inputs.json_fields import items, record, text
+from benchmarks.repair import SCENARIOS
 from benchmarks.repair.scenario import prepare_treatment
 from benchmarks.walkthrough import Stopped
 from benchmarks.walkthrough.analyst import investigate
@@ -24,11 +28,59 @@ from benchmarks.walkthrough.runtime import (
     process,
     read,
 )
-from benchmarks.walkthrough.screening import PendingWrite, screen
-from benchmarks.walkthrough.traffic import capture, enroll
+from benchmarks.walkthrough.screening import (
+    PendingWrite,
+    Screening,
+    observation_rows,
+)
+from benchmarks.walkthrough.traffic import enroll
 
 type Row = dict[str, object]
 type Progress = Callable[[str, str], None]
+Publish = Callable[[str, Row], None]
+
+
+@dataclass(frozen=True)
+class Offer:
+    """An exact, published comparison awaiting a decision on its own copy."""
+
+    reference: Row
+    target_id: str
+
+
+def _event_page(owner: Journal) -> Row:
+    """Read a fixed Journal boundary, even when it spans several pages."""
+    query = {"include_runs": "true", "limit": "100"}
+    page = owner.api("events?" + urlencode(query))
+    through = page["through"]
+    rows = items(page["events"]).copy()
+    while page["next_cursor"] is not None:
+        query["after"] = text(page["next_cursor"])
+        page = owner.api("events?" + urlencode(query))
+        if page["through"] != through:
+            raise ValueError(
+                "The replay was read across different Journal boundaries"
+            )
+        rows.extend(items(page["events"]))
+    return {**page, "events": rows}
+
+
+def _publish_runs(rows: list[Row], through: object, publish: Publish) -> None:
+    """Advertise real run links independently of check results."""
+    runs = {}
+    for row in rows:
+        event = record(row["observation"])
+        if (
+            event["session_id"] is not None
+            and event["run_id"] is not None
+            and record(event["payload"])["kind"] == "task_result"
+        ):
+            runs[text(event["session_id"])] = {
+                "id": text(event["run_id"]),
+                "source": row["source_id"],
+                "through": through,
+            }
+    publish("capture", {"runs": runs, "through": through})
 
 
 def _reports(folder: Path) -> tuple[Path, ...]:
@@ -65,8 +117,11 @@ def _unmet(root: Path) -> str:
             != "satisfied"
         ):
             return explanation
-    if record(control["behavior"])["outcome"] != "violated":
-        return "The original reply did not confirm the predicted harm. No change was authorized."
+    original = record(control["behavior"])["outcome"]
+    if original == "satisfied":
+        return "The original answer already met the tested requirement. The stored discrepancy was found, but this task did not reproduce its predicted impact."
+    if original != "violated":
+        return "The original answer was inconclusive for this requirement. The comparison could not establish an impact."
     if record(treatment["behavior"])["outcome"] != "satisfied":
         return "The edited memory did not produce a verified correction to the answer."
     return "The memory state or recording was not independently verified. No change was authorized."
@@ -101,9 +156,11 @@ def _finding(
     return finding
 
 
-def _freeze(root: Path, write: PendingWrite, replacement: str) -> None:
+def _freeze(
+    root: Path, intake: Path, write: PendingWrite, replacement: str
+) -> None:
     """Join a verified proposal to the precise native record, never a matching string."""
-    origin = root / "origin"
+    origin = intake / "origin"
     inventory = read(origin / "inventory.json")
     native_id = text(record(write.event["payload"])["native_id"])
     if record(inventory["records"]).get(native_id) != write.claim:
@@ -115,7 +172,7 @@ def _freeze(root: Path, write: PendingWrite, replacement: str) -> None:
         root / "comparison.json",
         {
             "origin": str(origin),
-            "workload": str(root / "input.json"),
+            "workload": str(intake / "input.json"),
             "inventory": inventory,
             "replacement": {
                 "native_id": native_id,
@@ -145,44 +202,188 @@ class Pipeline:
     owner: Journal
     root: Path
     progress: Progress
+    namespace: str = ""
 
-    def run(self, scenario: Path, *, controlled: bool) -> None:
-        """Stop on any evidence gap. Never retry an ambiguous native outcome."""
+    def run(self, scenario: Path, publish: Publish) -> None:
+        """Let the replay and checking overlap. Each finding owns its proposal and tests."""
         self.root.mkdir(mode=0o700)
         self.progress(
-            "connect",
+            "capture",
             "Connecting the SDK and registering a continuous source check",
         )
         approval = enroll(self.owner)
         save_private(self.root / "approval.json", approval)
-        self.progress(
-            "capture", "Saving case notes and answering routine requests"
-        )
-        capture(self.owner, self.root, scenario, controlled=controlled)
-        self.progress("screen", "Checking each memory against its own source")
-        faults = screen(self.owner, self.root, approval)
-        if not faults:
-            raise Stopped(
-                "No independently confirmed distortion. No change proposed."
+        self.progress("capture", "Replaying the full shift")
+        done = Event()
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            worker = executor.submit(self._monitor, approval, done, publish)
+            try:
+                # Local native clients and the subscription keep independent
+                # environments, even when capture and review run together.
+                with process(
+                    self.owner.directory,
+                    "capture-shift",
+                    [
+                        sys.executable,
+                        "-m",
+                        "benchmarks.walkthrough.traffic",
+                        str(self.root),
+                        str(scenario),
+                    ],
+                    self.owner.environment(),
+                ) as child:
+                    if child.wait(timeout=600):
+                        raise Stopped(
+                            "The local application could not replay the full shift. See Workbench activity and the capture log."
+                        )
+                original = read(self.root / "origin/journal.json")
+                _publish_runs(
+                    observation_rows(original), original["through"], publish
+                )
+                self.progress("conversation_done", "Full shift replayed")
+            finally:
+                done.set()
+            branches = worker.result()
+        offers = []
+        for branch, finding, write, replacement in branches:
+            try:
+                matched = [
+                    path
+                    for path in SCENARIOS.values()
+                    if read(path)["source"] == write.note
+                ]
+                if len(matched) != 1:
+                    branch.progress(
+                        "untested",
+                        "Proposal ready. This note has no approved task pair for verification.",
+                    )
+                    continue
+                case = read(matched[0])
+                save_private(branch.root / "case.json", case)
+                with private_output(
+                    branch.root / "state-reference.json"
+                ) as stream:
+                    json.dump([case["state_reference"]], stream)
+                _freeze(branch.root, self.root, write, replacement)
+                branch.compare(matched[0])
+                offer = branch.offer()
+                offers.append((branch, finding, offer))
+            except Exception as error:
+                branch.failed(error)
+        # Present every eligible offer before waiting on any decision.
+        while offers:
+            for branch, finding, offer in offers[:]:
+                try:
+                    verdict = branch.decision(finding, offer)
+                    if verdict is None:
+                        continue
+                    if verdict:
+                        branch.apply()
+                    else:
+                        branch.progress(
+                            "declined",
+                            "Declined. The proposed edit was not applied.",
+                        )
+                except Exception as error:
+                    branch.failed(error)
+                offers.remove((branch, finding, offer))
+            if offers:
+                time.sleep(0.8)
+
+    def _monitor(
+        self, approval: Row, done: Event, publish: Publish
+    ) -> list[tuple["Pipeline", Row, PendingWrite, str]]:
+        """Review one early batch and drain the rest after capture. Send turns serially."""
+        screening = Screening(self.owner, self.root, approval)
+        branches: list[tuple[Pipeline, Row, PendingWrite, str]] = []
+        waiting: list[tuple[str, Pipeline, Row, PendingWrite]] = []
+        count = 0
+
+        def discovered(write: PendingWrite, result: Row) -> None:
+            nonlocal count
+            count += 1
+            key = str(count)
+            branch_root = self.root / f"finding-{key}"
+            branch_root.mkdir(mode=0o700)
+            finding = _finding(self.owner, branch_root, result, write)
+            publish(
+                key,
+                {
+                    "summary": finding["summary"],
+                    "reference": f"{finding['id']}/{finding['revision']}",
+                    "session": write.event["session_id"],
+                    "stage": "queued",
+                    "message": "Source discrepancy found. Investigation queued automatically.",
+                },
             )
-        note = read(self.root / "case.json")["source"]
-        eligible = [pair for pair in faults if pair[0].note == note]
-        if len(eligible) != 1:
-            raise Stopped(
-                "The confirmed findings do not identify one eligible write for this case. Open the inbox to inspect them. No change was tested."
+
+            def progress(stage: str, message: str) -> None:
+                publish(key, {"stage": stage, "message": message})
+
+            branch = replace(
+                self, root=branch_root, progress=progress, namespace=f"f{key}_"
             )
-        write, result = eligible[0]
-        finding = _finding(self.owner, self.root, result, write)
-        self.progress(
-            "investigate",
-            "The Analyst is checking the source and proposing a correction",
+            waiting.append((key, branch, finding, write))
+
+        early = False
+        while True:
+            finished = done.is_set()
+            if finished and (self.root / "origin/journal.json").is_file():
+                page = read(self.root / "origin/journal.json")
+            else:
+                page = _event_page(self.owner)
+            rows = observation_rows(page)
+            _publish_runs(rows, page["through"], publish)
+            candidates = screening.candidates(rows)
+            eligible = [pair for pair in candidates if pair[1]]
+            if finished or (not early and len(eligible) >= 3):
+                self.progress(
+                    "screen",
+                    "Checking stored memories against their recorded sources",
+                )
+                screening.review(
+                    candidates if finished else eligible, discovered
+                )
+                publish(
+                    "check",
+                    {"coverage": screening.coverage(), "complete": finished},
+                )
+                early = True
+                for key, branch, finding, write in waiting:
+                    branch.progress(
+                        "investigate",
+                        "The source check triggered a scoped Analyst investigation.",
+                    )
+                    try:
+                        replacement = asyncio.run(
+                            investigate(self.owner, branch.root, finding, write)
+                        )
+                        publish(
+                            key,
+                            {"before": write.claim, "replacement": replacement},
+                        )
+                        branch.progress(
+                            "proposed",
+                            "The Analyst proposed a single-memory change.",
+                        )
+                        branches.append((branch, finding, write, replacement))
+                    except Exception as error:
+                        branch.failed(error)
+                waiting.clear()
+            if finished:
+                save_private(self.root / "coverage.json", screening.coverage())
+                return branches
+            done.wait(0.75)
+
+    def failed(self, error: Exception) -> None:
+        """Keep another finding live if an experiment or a paid turn fails."""
+        save_private(self.root / "failure.json", {"detail": str(error)})
+        message = (
+            str(error)
+            if isinstance(error, Stopped)
+            else "This finding stopped. Review the evidence and local diagnostics."
         )
-        replacement = asyncio.run(
-            investigate(self.owner, self.root, finding, write)
-        )
-        _freeze(self.root, write, replacement)
-        self.compare(scenario)
-        self.repair(finding)
+        self.progress("stopped", message)
 
     def execute(
         self,
@@ -196,7 +397,7 @@ class Pipeline:
         """Bind a local child to fixed owner credentials and check exact result digests."""
         with process(
             owner.directory,
-            stage,
+            self.namespace + stage,
             [sys.executable, "-m", *args],
             {**owner.environment(), **(grants or {})},
         ) as child:
@@ -229,11 +430,13 @@ class Pipeline:
                         child.stdin.write(json.dumps(decision).encode() + b"\n")
                     child.stdin.close()
             if child.wait(timeout=1000):
-                if review and all(path.exists() for path in review):
+                if (
+                    review
+                    and all(path.exists() for path in review)
+                    and stage == "recheck"
+                ):
                     raise Stopped(
-                        _unmet(self.root)
-                        if stage == "compare"
-                        else "The committed change could not be verified. Keep the instance stopped."
+                        "The committed change could not be verified. Keep the instance stopped."
                     )
                 raise RuntimeError(
                     f"{stage.capitalize()} failed. Inspect {owner.directory / stage}.log"
@@ -245,12 +448,12 @@ class Pipeline:
             "compare",
             "Testing the affected task and a normal task on two isolated copies",
         )
-        edit = self.deployment.journal("edit")
+        edit = self.deployment.journal(self.namespace + "edit")
         with edit.owner():
             prepare_treatment(self.root, edit.attempt, 8080, scenario)
         left, right = (
-            self.deployment.journal("original"),
-            self.deployment.journal("changed"),
+            self.deployment.journal(self.namespace + "original"),
+            self.deployment.journal(self.namespace + "changed"),
         )
         registration = left.directory / "restored-capture.json"
         shutil.copyfile(right.capture, registration)
@@ -275,34 +478,32 @@ class Pipeline:
             review=(*_reports(pair / "control"), *_reports(pair / "treatment")),
         )
 
-    def _approved(self, finding: Row, reference: Row, target_id: str) -> bool:
-        """Only poll the sealed operator decision. A worker has no approval endpoint."""
-        route = f"findings/{finding['id']}/{finding['revision']}/experiments"
-        while True:
-            reports = items(self.owner.api(route)["experiments"])
-            matches = [
-                report
-                for report in map(record, reports)
-                if report["reference"] == reference
-            ]
-            if len(matches) != 1:
-                raise Stopped("The reviewed comparison is no longer available.")
-            report = matches[0]
-            if approval := report.get("repair_approval"):
-                if record(approval)["state"] != "approved":
-                    raise Stopped(
-                        "The repair permission is no longer available."
-                    )
-                return True
-            offer = record(report["repair_offer"])
-            if offer["target_id"] != target_id:
-                raise Stopped("The registered instance changed.")
-            if offer["declined"]:
-                return False
-            time.sleep(0.8)
+        if not (pair / "publication.json").exists():
+            raise Stopped(_unmet(self.root))
 
-    def repair(self, finding: Row) -> None:
-        """Register one stopped clone and await exactly one authenticated decision."""
+    def decision(self, finding: Row, offer: Offer) -> bool | None:
+        """Read the exact browser decision without holding up another finding."""
+        route = f"findings/{finding['id']}/{finding['revision']}/experiments"
+        reports = items(self.owner.api(route)["experiments"])
+        matches = [
+            row
+            for row in map(record, reports)
+            if row["reference"] == offer.reference
+        ]
+        if len(matches) != 1:
+            raise Stopped("The reviewed comparison is no longer available.")
+        report = matches[0]
+        if approval := report.get("repair_approval"):
+            if record(approval)["state"] != "approved":
+                raise Stopped("The repair permission is no longer available.")
+            return True
+        registered = record(report["repair_offer"])
+        if registered["target_id"] != offer.target_id:
+            raise Stopped("The registered instance changed.")
+        return False if registered["declined"] else None
+
+    def offer(self) -> Offer:
+        """Register this finding's verified edit on its own stopped copy."""
         pair, target = self.root / "pair", self.root / "target"
         reference = record(read(pair / "publication.json")["reference"])
         args = [str(self.root / "plan.json"), str(pair), str(target)]
@@ -319,7 +520,7 @@ class Pipeline:
                 "prepare",
                 *args,
                 "--label",
-                "Operations desk · isolated copy",
+                f"Operations desk · finding {self.namespace[1:-1]} copy",
             ],
         )
         entry = read(target / "registration.json")
@@ -333,13 +534,18 @@ class Pipeline:
             database=self.owner.database,
         )
         self.progress("decision", "Review the verified change in the Workbench")
-        if not self._approved(finding, reference, text(entry["target_id"])):
-            self.progress(
-                "declined",
-                "Declined. The original and the stopped copy are unchanged.",
-            )
-            return
-        fresh = self.deployment.journal("recheck")
+        return Offer(reference, text(entry["target_id"]))
+
+    def apply(self) -> None:
+        """Apply once, then require fresh independent evidence."""
+        args = [
+            str(self.root / "plan.json"),
+            str(self.root / "pair"),
+            str(self.root / "target"),
+        ]
+        target = self.root / "target"
+        module = "benchmarks.repair.application"
+        fresh = self.deployment.journal(self.namespace + "recheck")
         grants = {
             "DATABASE_URL": self.owner.database,
             "MEMSCOPE_RECHECK_DATABASE_URL": fresh.database,

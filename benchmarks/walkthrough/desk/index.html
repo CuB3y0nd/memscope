@@ -33,8 +33,8 @@
       <section id="start" hidden>
         <h1>Run a shift with a memory-enabled assistant</h1>
         <p class="intro">
-          Follow 15 requests from an operator. Watch MemScope check what the
-          assistant remembers before it answers a related question.
+          Follow a complete shift of operator requests while MemScope checks
+          what the assistant remembers.
         </p>
         <form class="columns">
           <fieldset class="panel">
@@ -42,26 +42,13 @@
             <div id="cases"></div>
           </fieldset>
           <section class="panel settings">
-            <h2>How should the assistant remember?</h2>
-            <label class="option"
-              ><input type="radio" name="mode" value="replay" checked /><span
-                ><strong>Replay a known error</strong>Reproduce a faulty
-                extraction. Mem0 storage, retrieval, answers and repairs run
-                live.</span
-              ></label
-            >
-            <label class="option"
-              ><input type="radio" name="mode" value="native" /><span
-                ><strong>Use live extraction</strong>Let the local model extract
-                every memory. This takes longer and may produce no
-                finding.</span
-              ></label
-            >
+            <h2>Full shift replay</h2>
+            <p class="caption">Replay the recorded notes, questions, and extraction results.
+              The local assistant generates the answers as you watch.</p>
             <div class="spending">
               <h3>Codex subscription</h3>
               <p>
-                Up to four calls review these fictional records and test a
-                proposed change. Calls can use purchased Credits.
+                Background checks and investigations on these fictional records can use purchased Credits.
               </p>
               <p>
                 Default stop threshold <b>5 estimated Credits</b> ·
@@ -88,25 +75,19 @@
               <h2>Operator and assistant</h2>
               <span id="count"></span>
             </div>
+            <nav id="answer-links" aria-label="Recorded answers" hidden></nav>
             <ol id="log" aria-label="Application conversation"></ol>
             <p id="empty" class="intro">Waiting for the first request…</p>
           </section>
           <section class="panel progress">
             <div class="row">
-              <h2>MemScope</h2>
-              <span class="tag" id="status"></span>
+              <h2>Background checks</h2>
+              <a href="" id="activity" target="_blank" rel="noopener">Activity ↗</a>
             </div>
-            <ol id="steps">
-              <li>Observe the conversation</li>
-              <li>Check stored memories</li>
-              <li>Investigate the finding</li>
-              <li>Test the change on copies</li>
-              <li>Review the proposed change</li>
-              <li>Apply and recheck</li>
-            </ol>
-            <p id="detail" role="status"></p>
+            <p id="monitor" role="status"></p>
             <p id="coverage" hidden></p>
-            <a class="action" id="follow" target="_blank" rel="noopener"></a>
+            <p id="error" role="status" hidden></p>
+            <div id="findings" aria-label="Findings"></div>
             <p class="caption">
               Use the Workbench access token from the launch window to sign in
               once.

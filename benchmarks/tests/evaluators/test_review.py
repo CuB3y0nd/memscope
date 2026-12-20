@@ -74,7 +74,14 @@ def test_publish_model_headline_from_public_reason_only(
         sent.append(prompt)
         return {"headline": expected_headline}, usage
 
-    def journal(_binary: Path, command: str, data: object) -> dict[str, str]:
+    def journal(
+        _binary: Path,
+        command: str,
+        data: object,
+        *,
+        database: str | None = None,
+    ) -> dict[str, str]:
+        assert database is None
         if command == "verify":
             verification = record(record(data)["decision"])
             publication = record(verification["publication"])

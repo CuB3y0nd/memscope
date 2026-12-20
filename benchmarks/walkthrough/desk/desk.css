@@ -151,8 +151,7 @@ strong {
   display: block;
   margin-bottom: 3px;
 }
-.spending,
-#detail {
+.spending {
   margin: 23px 0 19px;
   padding-top: 18px;
   border-top: 1px solid var(--line);
@@ -223,7 +222,7 @@ button:disabled {
   background: #fff6de;
   box-shadow: inset 3px 0 #bd761e;
 }
-#log .source a {
+#log a {
   display: block;
   margin-top: 6px;
   font-size: 14px;
@@ -243,45 +242,55 @@ button:disabled {
   padding-top: 0;
   padding-bottom: 2px;
 }
-#steps {
-  list-style: none;
-  counter-reset: idx;
-  margin-top: 20px;
-}
-#steps li {
-  counter-increment: idx;
-  color: var(--muted);
-  padding: 7px 0;
-  display: flex;
-  align-items: center;
-  gap: 11px;
-}
-#steps li:before {
-  content: counter(idx);
-  display: grid;
-  place-items: center;
-  height: 24px;
-  width: 24px;
-  border-radius: 50%;
-  font-size: 12px;
-  background: #f3f6f7;
-}
-#steps li.done:before {
-  content: "✓";
-  background: #e7f3f3;
-  color: var(--accent);
-}
-#steps li.now {
-  color: var(--accent);
-  font-weight: 620;
-}
-#steps li.now:before {
-  background: var(--accent);
-  color: white;
+#monitor,
+#error {
+  margin-top: 12px;
 }
 #coverage {
-  margin: -9px 0 18px;
+  margin: 5px 0 12px;
 }
+.finding {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 16px;
+}
+.finding h3 {
+  font-size: 16px;
+  margin-top: 8px;
+}
+.finding p {
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+.finding-progress {
+  color: var(--muted);
+}
+.finding-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  margin-top: 10px;
+}
+.finding details {
+  margin-top: 10px;
+}
+.finding summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+.finding details h4 {
+  margin-bottom: 4px;
+}
+.finding .removed,
+.finding .added,
+.finding .reply {
+  padding: 8px;
+  border-radius: 5px;
+  white-space: pre-wrap;
+}
+.removed { background: #fce9e7; }
+.added { background: #e6f4eb; }
+.reply { background: #f3f6f7; }
 #notice,
 .tag.warn {
   color: #87580c;
@@ -295,9 +304,6 @@ button:disabled {
 @media (max-width: 810px) {
   .columns {
     grid-template-columns: 1fr;
-  }
-  .progress {
-    grid-row: 1;
   }
   .brand .tag {
     display: none;
@@ -318,4 +324,34 @@ button:disabled {
   nav a {
     font-size: 13px;
   }
+}
+
+
+#answer-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  min-height: 0;
+  width: auto;
+  margin-top: 12px;
+}
+#answer-links a {
+  background: #e7f3f3;
+  padding: 4px 8px;
+  border-radius: 5px;
+}
+
+
+.work-trail {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.work-trail li + li::before {
+  content: "→";
+  margin-right: 8px;
 }

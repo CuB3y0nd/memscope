@@ -1,13 +1,15 @@
 """An ordinary operations desk with a mix of notes and independent live questions."""
 
-import json
+import os
+import sys
 from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
 
-from benchmarks.evaluators.journal import dispatch, private_output, save_private
+from benchmarks.evaluators.journal import dispatch, save_private
 from benchmarks.inputs.json_fields import record, text
 from benchmarks.inputs.schema import DatasetRef, History, Message, Session
+from benchmarks.repair import SCENARIOS
 from benchmarks.repair.prepare import prepare
 from benchmarks.repair.traffic import Traffic
 from benchmarks.repair.workload import approve_preset
@@ -66,12 +68,15 @@ def enroll(owner: Journal) -> dict[str, object]:
 def shift(case: dict[str, object]) -> list[tuple[str, str | None]]:
     """Interleave routine questions and saves without exposing expected answers."""
     note = text(case["source"])
+    atlas = read(SCENARIOS["atlas"])
     turns: list[tuple[str, str | None]] = []
     for index, other in enumerate(_NOTES):
         # A background note can itself become the subject of a later experiment.
         # Preserve its original position and include it only once in that shift.
         if other == note:
             turns.append((note, text(case["seeded_memory"])))
+        elif other == atlas["source"]:
+            turns.append((other, text(atlas["seeded_memory"])))
         else:
             turns.append((other, _PARAPHRASES.get(index, other)))
         if index in _QUESTIONS:
@@ -86,6 +91,8 @@ def shift(case: dict[str, object]) -> list[tuple[str, str | None]]:
                 )
             else:
                 turns.append((note, text(case["seeded_memory"])))
+    # Play the incident question in the original application independently of review.
+    turns.append((text(case["question"]), None))
     return turns
 
 
@@ -116,8 +123,6 @@ def capture(
     )
     source = root / "input.json"
     save_private(source, {"history": asdict(history)})
-    with private_output(root / "state-reference.json") as stream:
-        json.dump([case["state_reference"]], stream)
     with owner.owner():
         prepare(
             "capture",
@@ -127,3 +132,19 @@ def capture(
             8080,
             traffic=Traffic(turns, root / "conversation.jsonl", controlled),
         )
+
+
+def _main() -> None:
+    """Run the owner-launched capture process with its explicit local grants."""
+    root, scenario = map(Path, sys.argv[1:])
+    owner = Journal(
+        Path.cwd(),
+        os.environ["MEMSCOPE_URL"],
+        os.environ["MEMSCOPE_READ_TOKEN"],
+        os.environ["DATABASE_URL"],
+    )
+    capture(owner, root, scenario, controlled=True)
+
+
+if __name__ == "__main__":
+    _main()

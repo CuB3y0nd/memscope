@@ -56,7 +56,7 @@ def _walk(root: Path) -> None:
         try:
             _enable(owner)
             Pipeline(deployment, owner, desk.directory, desk.progress).run(
-                SCENARIOS[desk.name], controlled=desk.controlled
+                SCENARIOS[desk.name], desk.update
             )
         except Exception as error:
             # Task groups can wrap a single MCP or billing failure. Only show

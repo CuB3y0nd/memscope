@@ -32,6 +32,7 @@ def persist_review(
     *,
     approve_summary_egress: bool = False,
     local_model: LlamaCppModel | None = None,
+    database: str | None = None,
 ) -> None:
     """Store one independent review and read it back before Journal teardown.
 
@@ -86,7 +87,10 @@ def persist_review(
             }
             report["headline_generation"] = usage
         verified = check(
-            binary, "verify", {"job_id": job, "decision": verification}
+            binary,
+            "verify",
+            {"job_id": job, "decision": verification},
+            database=database,
         )
         json.dump(
             {**report, "verification": verification, "result": verified},
@@ -94,7 +98,9 @@ def persist_review(
             ensure_ascii=False,
         )
         receipt.write("\n")
-    stored = check(binary, "read", text(verified["check_id"]))
+    stored = check(
+        binary, "read", text(verified["check_id"]), database=database
+    )
     if stored != verified:
         raise ValueError("The stored check differs from the verified result")
 

@@ -46,9 +46,13 @@ def dispatch(
     return record(json.loads(result.stdout))
 
 
-def check(binary: Path, method: str, data: object) -> dict[str, object]:
+def check(
+    binary: Path, method: str, data: object, *, database: str | None = None
+) -> dict[str, object]:
     """Submit only the selected evaluator operation to the local Journal."""
-    return dispatch(binary, "check", {"method": method, "params": data})
+    return dispatch(
+        binary, "check", {"method": method, "params": data}, database=database
+    )
 
 
 @contextmanager

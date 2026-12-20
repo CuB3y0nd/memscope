@@ -51,7 +51,7 @@ def prepare_treatment(
             "state_reference_file": str(root / "state-reference.json"),
             "checkpoints": {
                 "control": {
-                    "directory": str(root / "origin/native"),
+                    "directory": str(Path(str(frozen["origin"])) / "native"),
                     "sha256": inventory["baseline_sha256"],
                 },
                 "treatment": {

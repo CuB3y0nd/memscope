@@ -21,7 +21,7 @@ def test_only_the_launch_page_can_start_one_installed_run(
         with httpx.Client(base_url=address, trust_env=False) as client:
             assert client.get("/status").status_code == 403
             client.headers["Authorization"] = f"Bearer {secret}"
-            request = {"scenario": "juniper", "controlled": True}
+            request = {"scenario": "juniper"}
             assert client.post("/start", json=request).status_code == 403
             client.headers["Origin"] = address
             assert (
@@ -32,16 +32,13 @@ def test_only_the_launch_page_can_start_one_installed_run(
             )
             assert not desk.ready.is_set()
             assert client.post("/start", json=request).status_code == 202
-            assert (
-                client.post(
-                    "/start", json={**request, "controlled": False}
-                ).status_code
-                == 409
-            )
+            assert client.post("/start", json=request).status_code == 409
             desk.progress("capture", "Saving notes")
             desk.progress("stopped", "Interrupted")
             status = client.get("/status").json()
-            assert status["controlled"] and status["stopped_at"] == "capture"
+            assert status["conversation"] == "Replay interrupted"
+            assert status["monitor"] == "Background checks paused"
+            assert status["error"] == "Interrupted"
             assert secret not in json.dumps(status)
 
 
@@ -120,3 +117,63 @@ def test_a_missing_review_is_never_counted_as_a_pass() -> None:
     for invalid in ([], [3, 7], [2, 3], [3, 3], [True]):
         with pytest.raises(ValueError):
             judgments({**reply, "faithful": invalid}, {3, 7})
+
+
+def test_finding_tracks_are_bound_to_their_own_conversation_and_run(
+    tmp_path: Path,
+) -> None:
+    """Two simultaneous findings stay attached to different notes and outcomes."""
+    desk = Desk(tmp_path, "http://127.0.0.1:5700")
+    assert desk.select("maple")
+    turns = [
+        {"role": "operator", "session": "one", "text": "First note"},
+        {"role": "operator", "session": "two", "text": "Second note"},
+        {"role": "agent", "session": "two", "text": "Assistant reply"},
+    ]
+    (tmp_path / "conversation.jsonl").write_text(
+        "".join(json.dumps(turn) + "\n" for turn in turns)
+    )
+    desk.update(
+        "capture",
+        {
+            "through": "12",
+            "runs": {"two": {"id": "second", "source": "sdk", "through": "12"}},
+        },
+    )
+    desk.update("capture", {"through": "9", "runs": {}})
+    desk.update(
+        "1",
+        {
+            "summary": "First discrepancy",
+            "reference": "first/1",
+            "session": "one",
+            "stage": "investigate",
+        },
+    )
+    desk.update(
+        "2",
+        {
+            "summary": "Second discrepancy",
+            "reference": "second/1",
+            "session": "two",
+            "stage": "queued",
+        },
+    )
+    desk.update("1", {"stage": "decision"})
+    status = desk.snapshot()
+    findings = status["findings"]
+    assert isinstance(findings, dict)
+    assert (findings["1"]["stage"], findings["1"]["source_turn"]) == (
+        "decision",
+        0,
+    )
+    assert (findings["2"]["stage"], findings["2"]["source_turn"]) == (
+        "queued",
+        1,
+    )
+    transcript = status["turns"]
+    assert isinstance(transcript, list)
+    assert (
+        "kind=run&id=second&source=sdk&through=12" in transcript[2]["timeline"]
+    )
+    assert all("session" not in turn for turn in transcript)

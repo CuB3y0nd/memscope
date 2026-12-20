@@ -8,6 +8,12 @@ questions. The comparisons below separate those costs.
 
 ## Follow a shift
 
+The measurements below describe the frozen study schedule. The current
+[interactive replay](../../benchmarks/walkthrough/README.md) includes the
+incident question in the original conversation, can check writes in
+the background, and tracks each finding's investigation and tests separately.
+Use the independent timing controls below for lead-time claims.
+
 Run `./scripts/demo` using the [walkthrough](../../benchmarks/walkthrough/README.md).
 Select a scenario and follow the live conversation and **Browse activity**.
 Only the decision about an independently verified edit needs a person.

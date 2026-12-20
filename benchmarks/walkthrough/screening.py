@@ -1,12 +1,13 @@
 """Independent checks on freshly registered writes, before releasing any probe."""
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from time import monotonic, sleep
 
-from benchmarks.evaluators.journal import check, save_private
+from benchmarks.evaluators.journal import check
 from benchmarks.evaluators.review import persist_review
 from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.walkthrough.runtime import WORKER, Journal, read
@@ -99,7 +100,9 @@ class PendingWrite:
             row["observation_date"] = self.observation_date
         return row
 
-    def submit(self, root: Path, key: int, judgment: Row) -> Row:
+    def submit(
+        self, owner: Journal, root: Path, key: int, judgment: Row
+    ) -> Row:
         """Publish only unique actual quotes, verified again by Core against this job."""
         verdict = judgment["verdict"]
         holds = {"faithful": True, "distorted": False, "unknown": None}[
@@ -142,6 +145,7 @@ class PendingWrite:
             self.pending,
             output,
             BytesIO(json.dumps(response).encode()),
+            database=owner.database,
         )
         return record(read(output)["result"])
 
@@ -157,11 +161,11 @@ def unique(body: str, quote: str) -> bool:
 
 
 def _pending(
-    owner: Journal, approval: Row, event: Row, note: str
+    owner: Journal, approval: Row, source: str, event: Row, note: str
 ) -> PendingWrite | None:
     """Wait for continuous registration. Never manufacture a manual substitute."""
     subject = {
-        "source_id": text(record(read(owner.capture)["backend"])["id"]),
+        "source_id": source,
         "event_id": event["event_id"],
     }
     deadline = monotonic() + 15
@@ -179,7 +183,9 @@ def _pending(
     request = record(preview["registration"])
     if request["status"] != "pending":
         return None
-    pending = check(WORKER, "pending", text(request["job_id"]))
+    pending = check(
+        WORKER, "pending", text(request["job_id"]), database=owner.database
+    )
     (predicate,) = map(record, items(pending["requests"]))
     claim = text(record(event["payload"])["text"])
     if (
@@ -230,61 +236,104 @@ def _pending(
     )
 
 
-def load_writes(
-    owner: Journal, root: Path, approval: Row
-) -> tuple[list[PendingWrite], int]:
-    """Return eligible writes and the count that lack a unique supported source."""
-    rows = items(read(root / "origin/journal.json")["events"])
-    events = [record(record(row)["observation"]) for row in reversed(rows)]
-    prompts: dict[tuple[str, str], str] = {}
-    writes = []
-    for event in events:
-        body = record(event["payload"])
-        if body["kind"] == "task_started":
-            request = record(body["input"])
-            key = (text(event["run_id"]), text(event["session_id"]))
-            if key in prompts or request.get("status") != "available":
-                raise ValueError("The user request is unavailable or ambiguous")
-            prompts[key] = text(request["text"])
-        if body["kind"] == "mutation" and body["change"] == "write":
-            writes.append(event)
-    pending = []
-    with owner.owner():
-        for write in writes:
-            note = prompts.get(
-                (text(write["run_id"]), text(write["session_id"]))
+def observation_rows(page: Row) -> list[Row]:
+    """Read the retained page set in capture order."""
+    return list(map(record, reversed(items(page["events"]))))
+
+
+class Screening:
+    """Review settled writes in small batches without waiting for the replay."""
+
+    def __init__(self, owner: Journal, root: Path, approval: Row) -> None:
+        """Track one approved check and its receipts for this whole shift."""
+        self.owner = owner
+        self.root = root
+        self.approval = approval
+        capture = read(owner.capture)
+        self.backend = text(record(capture["backend"])["id"])
+        self.execution = text(record(capture["execution"])["id"])
+        self.seen: set[str] = set()
+        self.results: list[Row] = []
+        self.sent = 0
+        self.excluded = 0
+
+    def candidates(self, rows: list[Row]) -> list[tuple[Row, str]]:
+        """Match exact registered source, run and session after both events arrive."""
+        prompts: dict[tuple[str, str], str] = {}
+        writes: list[Row] = []
+        for row in rows:
+            event = record(row["observation"])
+            payload = record(event["payload"])
+            run, session = event.get("run_id"), event.get("session_id")
+            if not isinstance(run, str) or not isinstance(session, str):
+                continue
+            if (
+                payload["kind"] == "task_started"
+                and row["source_id"] == self.execution
+            ):
+                request = record(payload["input"])
+                key = (run, session)
+                if key in prompts:
+                    prompts[key] = ""
+                else:
+                    prompts[key] = (
+                        text(request["text"])
+                        if request.get("status") == "available"
+                        else ""
+                    )
+            if (
+                row["source_id"] == self.backend
+                and payload["kind"] == "mutation"
+                and payload["change"] == "write"
+                and text(event["event_id"]) not in self.seen
+            ):
+                writes.append(event)
+        return [
+            (
+                event,
+                prompts.get(
+                    (text(event["run_id"]), text(event["session_id"])), ""
+                ),
             )
-            if note:
-                job = _pending(owner, approval, write, note)
-                if job:
-                    pending.append(job)
-    return pending, len(writes) - len(pending)
+            for event in writes
+        ]
 
-
-def screen(
-    owner: Journal, root: Path, approval: Row
-) -> list[tuple[PendingWrite, Row]]:
-    """Review the full cohort. Exact equality proves only this one-note copy check."""
-    writes, excluded = load_writes(owner, root, approval)
-    review = {i: job for i, job in enumerate(writes) if job.claim != job.note}
-    decisions: dict[int, Row] = {}
-    if review:
-        result = turn(
-            owner,
-            root,
-            {
-                "kind": "screening",
-                "jobs": [job.pending["job_id"] for job in review.values()],
-            },
-            REVIEWER,
-            [job.evidence(i) for i, job in review.items()],
-            INSTRUCTIONS,
-            SCHEMA,
-        )
-        decisions = judgments(result, set(review))
-    problems = []
-    results: list[Row] = []
-    with owner.owner():
+    def review(
+        self,
+        candidates: list[tuple[Row, str]],
+        on_finding: Callable[[PendingWrite, Row], None],
+    ) -> None:
+        """Commit a verdict per write, retaining gaps and emitting a finding as it lands."""
+        writes = []
+        for event, note in candidates:
+            job = (
+                _pending(self.owner, self.approval, self.backend, event, note)
+                if note
+                else None
+            )
+            self.seen.add(text(event["event_id"]))
+            if job:
+                writes.append(job)
+            else:
+                self.excluded += 1
+        review = {
+            i: job for i, job in enumerate(writes) if job.claim != job.note
+        }
+        decisions: dict[int, Row] = {}
+        if review:
+            result = turn(
+                self.owner,
+                self.root,
+                {
+                    "kind": "screening",
+                    "jobs": [job.pending["job_id"] for job in review.values()],
+                },
+                REVIEWER,
+                [job.evidence(i) for i, job in review.items()],
+                INSTRUCTIONS,
+                SCHEMA,
+            )
+            decisions = judgments(result, set(review))
         for i, job in enumerate(writes):
             judgment = decisions.get(
                 i,
@@ -293,23 +342,27 @@ def screen(
                     "reason": "The submitted single user note and the entire recorded memory are identical.",
                 },
             )
-            result = job.submit(root, i, judgment)
-            results.append(
+            result = job.submit(
+                self.owner, self.root, len(self.results), judgment
+            )
+            self.results.append(
                 {
                     "method": "independent" if i in decisions else "verbatim",
                     "outcome": result["outcome"],
                 }
             )
             if result["outcome"] == "violated" and not result["gaps"]:
-                problems.append((job, result))
-    save_private(
-        root / "coverage.json",
-        {
-            "results": results,
-            "sent": len(decisions),
-            "writes": len(results) + excluded,
-            "excluded": excluded,
-            "unknown": sum(row["outcome"] == "inconclusive" for row in results),
-        },
-    )
-    return problems
+                on_finding(job, result)
+        self.sent += len(decisions)
+
+    def coverage(self) -> Row:
+        """Count checked, excluded and inconclusive writes independently."""
+        return {
+            "results": self.results,
+            "sent": self.sent,
+            "writes": len(self.results) + self.excluded,
+            "excluded": self.excluded,
+            "unknown": sum(
+                row["outcome"] == "inconclusive" for row in self.results
+            ),
+        }

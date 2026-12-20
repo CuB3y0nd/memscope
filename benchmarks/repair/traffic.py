@@ -126,6 +126,8 @@ def send_frames(
                     json.dumps(
                         {
                             "role": "agent",
+                            "operation": frame["operation"],
+                            "session": frame["session_id"],
                             "text": text(record(answer)["answer"]),
                         }
                     ),
