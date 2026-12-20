@@ -102,13 +102,18 @@ def verify_dispatch(
     initial = settings["budget"]
 
     def reserve(
-        batch: list[str], revision: str, *, accepted: bool = False
+        batch: list[str],
+        revision: str,
+        *,
+        accepted: bool = False,
+        reasoning: str = "medium",
     ) -> WireObject:
         receipt = {
             "subject": {"kind": "screening", "jobs": batch},
             "attempt_id": str(uuid4()),
             "provider": "codex",
-            "model": "test-model",
+            "model": "gpt-6.1-terra",
+            "reasoning": reasoning,
             "speed": "standard",
             "outcome": "pending",
             "elapsed_ms": "0",
@@ -130,6 +135,7 @@ def verify_dispatch(
     reserve(jobs[:1], initial["revision"])
     reserve(jobs, revision)
     reserve([jobs[0], jobs[0]], revision)
+    reserve(jobs[:1], revision, reasoning="low")
     first = reserve(jobs[:1], revision, accepted=True)
     reserve(jobs[1:], revision)
     record(first | {"outcome": "completed", "charged_credits": "0.2"})

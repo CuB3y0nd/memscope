@@ -73,6 +73,8 @@ impl Journal {
                     .credit_limit
                     .contains(['1', '2', '3', '4', '5', '6', '7', '8', '9']))
             || !(1..=900).contains(&next.deadline_seconds)
+            || !next.analyst.valid()
+            || !next.reviewer.valid()
         {
             return Err(Error::InvalidEvidenceRequest);
         }
@@ -81,12 +83,14 @@ impl Journal {
             .execute(&mut *tx)
             .await?;
         let changed = sqlx::query(
-            "INSERT INTO review_budgets (allow_credits, credit_limit, deadline_seconds)
-             SELECT $1, $2::text::numeric, $3 WHERE $4 = (SELECT max(revision)::text FROM review_budgets)",
+            "INSERT INTO review_budgets (allow_credits, credit_limit, deadline_seconds, analyst, reviewer)
+             SELECT $1, $2::text::numeric, $3, $4, $5 WHERE $6 = (SELECT max(revision)::text FROM review_budgets)",
         )
         .bind(next.allow_credits)
         .bind(next.credit_limit)
         .bind(i32::try_from(next.deadline_seconds).map_err(|_| Error::InvalidEvidenceRequest)?)
+        .bind(Json(&next.analyst))
+        .bind(Json(&next.reviewer))
         .bind(next.revision)
         .execute(&mut *tx).await?;
         if changed.rows_affected() != 1 {
@@ -152,7 +156,8 @@ fn decimal(raw: &str) -> bool {
 async fn summary(tx: &mut PgConnection) -> Result<Operations, Error> {
     let Json(budget) = sqlx::query_scalar::<_, Json<ReviewBudget>>(
         "SELECT jsonb_build_object('revision', revision::text, 'credit_limit', trim_scale(credit_limit)::text,
-                  'allow_credits', allow_credits, 'deadline_seconds', deadline_seconds)
+                  'allow_credits', allow_credits, 'deadline_seconds', deadline_seconds,
+                  'analyst', analyst, 'reviewer', reviewer)
          FROM review_budgets ORDER BY revision DESC LIMIT 1",
     ).fetch_one(&mut *tx).await?;
     let (open, reached): (bool, bool) = sqlx::query_as(

@@ -14,10 +14,6 @@ from benchmarks.repair.usage import record_attempt
 from benchmarks.walkthrough import Stopped
 from benchmarks.walkthrough.runtime import WORKER, Journal
 
-# Keep verification independent from the proposal, including its conversation.
-REVIEWER = Profile("gpt-6.1-terra", "low")
-ANALYST = Profile("gpt-6-luna", "medium")
-
 
 def object_schema(properties: dict[str, object]) -> dict[str, object]:
     """Require every response field and reject unrelated output."""
@@ -33,7 +29,6 @@ def turn(
     owner: Journal,
     root: Path,
     subject: dict[str, object],
-    profile: Profile,
     payload: object,
     instructions: str,
     schema: dict[str, object],
@@ -48,7 +43,6 @@ def turn(
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     if len(encoded.encode()) > 64 * 1024:
         raise ValueError("Evidence exceeds the approved turn envelope")
-    rates = profile.rates()
     status = owner.api("operations")
     budget = record(status["budget"])
     if status["online"] != "estimated" or not budget["allow_credits"]:
@@ -60,6 +54,11 @@ def turn(
         raise Stopped(
             f"{reason} No new call was started. See Setup → Operations."
         )
+    selected = record(
+        budget["analyst" if subject["kind"] == "investigation" else "reviewer"]
+    )
+    profile = Profile(text(selected["model"]), text(selected["reasoning"]))
+    rates = profile.rates()
     seconds = integer(budget["deadline_seconds"])
     if scope_deadline is not None:
         seconds = min(seconds, int(scope_deadline - monotonic()) - 10)

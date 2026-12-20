@@ -367,7 +367,14 @@ async fn store(url: &str, receipt: UsageReceipt, reserve: Option<&str>) -> Resul
     receipt.subject.authorize(&mut tx).await?;
     if let Some(revision) = reserve {
         let status = super::summary(&mut tx).await?;
+        let profile = if matches!(receipt.subject, Work::Investigation { .. }) {
+            &status.budget.analyst
+        } else {
+            &status.budget.reviewer
+        };
         if status.budget.revision != revision
+            || receipt.model != profile.model
+            || receipt.reasoning.as_ref() != Some(&profile.reasoning)
             || !matches!(
                 status.online,
                 memscope_protocol::operations::OnlineReview::Estimated

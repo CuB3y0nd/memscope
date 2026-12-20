@@ -4,6 +4,7 @@ import { Activity } from "lucide-react";
 import { useState } from "react";
 import { readJournal } from "../../journal/client";
 import {
+  models,
   operations,
   type Budget,
   type Operations,
@@ -77,7 +78,7 @@ function OperationsSummary({ data }: { data: Operations }) {
       )}
       <UsageBreakdown usage={usage} />
       <div className="detail-stack border-t border-rule pt-3">
-        <h3>Operator budget</h3>
+        <h3>Models and budget</h3>
         <p className="text-sm text-muted">
           {data.online === "manual_only"
             ? "Each online run needs approval. "
@@ -95,6 +96,22 @@ function OperationsSummary({ data }: { data: Operations }) {
           />
         ) : (
           <>
+            <dl className="grid grid-cols-2 gap-2 text-sm">
+              <div>
+                <dt>Analyst</dt>
+                <dd>
+                  {models[saved.analyst.model]} ·{" "}
+                  <span className="capitalize">{saved.analyst.reasoning}</span>
+                </dd>
+              </div>
+              <div>
+                <dt>Reviewer</dt>
+                <dd>
+                  {models[saved.reviewer.model]} ·{" "}
+                  <span className="capitalize">{saved.reviewer.reasoning}</span>
+                </dd>
+              </div>
+            </dl>
             <p role="status">
               {saved.allow_credits
                 ? `Credit limit ${saved.credit_limit}`

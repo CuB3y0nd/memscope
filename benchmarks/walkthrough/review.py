@@ -6,7 +6,7 @@ from random import SystemRandom
 
 from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.walkthrough.runtime import Journal, read
-from benchmarks.walkthrough.subscription import REVIEWER, object_schema, turn
+from benchmarks.walkthrough.subscription import object_schema, turn
 
 type Row = dict[str, object]
 
@@ -74,9 +74,7 @@ def evaluate(
         }
     return assess(
         reports,
-        lambda values: turn(
-            owner, root, subject, REVIEWER, values, _CRITERIA, _SCHEMA
-        ),
+        lambda values: turn(owner, root, subject, values, _CRITERIA, _SCHEMA),
     )
 
 

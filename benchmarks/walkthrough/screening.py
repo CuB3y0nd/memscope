@@ -11,7 +11,7 @@ from benchmarks.evaluators.journal import check
 from benchmarks.evaluators.review import persist_review
 from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.walkthrough.runtime import WORKER, Journal, read
-from benchmarks.walkthrough.subscription import REVIEWER, object_schema, turn
+from benchmarks.walkthrough.subscription import object_schema, turn
 
 type Row = dict[str, object]
 
@@ -331,7 +331,6 @@ class Screening:
                     "kind": "screening",
                     "jobs": [job.pending["job_id"] for job in review.values()],
                 },
-                REVIEWER,
                 [job.evidence(i) for i, job in review.items()],
                 INSTRUCTIONS,
                 SCHEMA,

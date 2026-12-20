@@ -18,6 +18,11 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   const initial = operations.parse(await (await page.request.get(url)).json());
   expect(initial.budget.allow_credits).toBe(false);
   expect(initial.budget.credit_limit).toBe("0");
+  expect(initial.budget.analyst).toEqual({
+    model: "gpt-6.1-terra",
+    reasoning: "medium",
+  });
+  expect(initial.budget.reviewer).toEqual(initial.budget.analyst);
   const denied = await page.request.post(`${url}/budget`, {
     headers: { Origin: path },
     data: initial.budget,
@@ -47,6 +52,7 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   await deadline.fill("901");
   await expect(save).toBeDisabled();
   await deadline.fill("45");
+  await panel.getByLabel("Analyst reasoning").selectOption("high");
   await save.click();
   await expect(status).toHaveText("Credit spending off · Deadline 45 seconds");
   await page.reload();
@@ -59,10 +65,13 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
     allow_credits: false,
     credit_limit: "0",
     deadline_seconds: 45,
+    analyst: { model: "gpt-6.1-terra", reasoning: "high" },
+    reviewer: initial.budget.reviewer,
   });
   expect(updated.budget.revision).not.toBe(initial.budget.revision);
   await edit.click();
   await deadline.fill("180");
+  await panel.getByLabel("Analyst reasoning").selectOption("medium");
   await save.click();
   await expect(status).toHaveText("Credit spending off · Deadline 180 seconds");
 });
@@ -75,6 +84,8 @@ test("keeps estimates, receipts and incomplete usage distinct and detects stale 
     budget: {
       revision: "1",
       deadline_seconds: 60,
+      analyst: { model: "gpt-6.1-terra", reasoning: "medium" },
+      reviewer: { model: "gpt-6.1-terra", reasoning: "medium" },
       credit_limit: "0",
       allow_credits: false,
     },

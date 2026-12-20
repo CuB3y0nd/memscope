@@ -15,6 +15,31 @@ pub struct ReviewBudget {
     pub credit_limit: String,
     /// Hard local elapsed-time limit per turn, including any cleanup.
     pub deadline_seconds: u32,
+    /// Profile for the scoped investigation and proposal.
+    pub analyst: ModelProfile,
+    /// Profile for screening, independent comparisons, and rechecks.
+    pub reviewer: ModelProfile,
+}
+
+/// Prospectively selected Codex model and reasoning effort.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelProfile {
+    /// Exact supported Codex model name.
+    pub model: String,
+    /// Named reasoning level written to the usage receipt.
+    pub reasoning: String,
+}
+
+impl ModelProfile {
+    /// Bound selections to the supported, priced subscription profiles.
+    #[must_use]
+    pub fn valid(&self) -> bool {
+        matches!(
+            self.model.as_str(),
+            "gpt-6.1-terra" | "gpt-6-luna" | "gpt-6.1-sol" | "gpt-6.2-sol"
+        ) && matches!(self.reasoning.as_str(), "low" | "medium" | "high" | "xhigh")
+    }
 }
 
 /// Latest visible review states for active public approvals.
