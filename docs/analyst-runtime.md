@@ -74,6 +74,27 @@ The trusted host starts `memscope-investigation` with a fixed
 `MEMSCOPE_INVESTIGATION` reference in the already initialized Journal's
 private directory. Supply the same native registration when qualified.
 The peer receives a scoped MCP stream. It cannot switch Findings.
+
+The walkthrough starts a separate MCP process for each prepared Finding
+revision. The trusted supervisor obtains the authorized evidence and submits
+it in a new ephemeral Codex turn. It disables agent memory, external memory
+import, and delegation. The remote model receives the bounded prompt and has
+no direct MCP connection or repair credentials. The local supervisor
+submits the cited proposal back into that same scope. A sibling Finding's
+proposal is absent from the next prompt. The offline App Server preflight
+covers a separately confined runtime. Provider limits and online isolation
+remain separate release gates.
+
+An independent session gives each finding its own evidence and budget.
+For suspected shared causes, prefer a separate coordination step with an
+explicitly approved set of Finding revisions. Supply only authorized cited
+summaries and exact relationships, such as a shared extraction or native
+revision. The coordinator can propose a joint test. It needs its own grant
+to expand evidence and cannot verify or apply a patch. A persistent parent
+conversation would make the shared evidence harder to audit. The current
+demo uses independent sessions. Cross-Finding coordination has no comparative
+quality result yet.
+
 The operator keeps the capture grants, Workbench credential and database
 connection on the host. Only the MCP streams enter the restricted process.
 
