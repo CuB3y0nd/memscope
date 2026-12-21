@@ -75,9 +75,13 @@ def write_recovery_inputs(
         original = record(frozen["original_task"])
         frame = qualified_task(record(original["frame"]))
         if (
-            task is None
-            or frame.question != task.question
-            or frame.task_id != task.task_id
+            (
+                task is not None
+                and (
+                    frame.question != task.question
+                    or frame.task_id != task.task_id
+                )
+            )
             or frame.history_id != history.history_id
             or frame.question != approved.proposal["affected_task"]
             or original["checkpoint_sha256"] != comparison.baseline.sha256

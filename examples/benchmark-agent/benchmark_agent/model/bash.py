@@ -126,6 +126,54 @@ class Bash:
         return _result(response)
 
 
+class RecordedBash(Bash):
+    """Return only complete results from this task's ordered tool recording."""
+
+    def __init__(self, path: Path) -> None:
+        """Load the owner-mounted data without opening an execution socket."""
+        with path.open("rb") as stream:
+            raw = stream.read(2 * _MAX_RESPONSE_BYTES + 1)
+        if len(raw) > 2 * _MAX_RESPONSE_BYTES:
+            raise ValueError("The Bash recording exceeds the replay budget")
+        document = json.loads(raw)
+        calls = document.get("calls") if isinstance(document, dict) else None
+        if (
+            not isinstance(calls, list)
+            or len(calls) > _MAX_CALLS_PER_TASK
+            or any(
+                not isinstance(call, dict)
+                or call.keys() != {"command", "output"}
+                or not isinstance(call["command"], str)
+                or not isinstance(call["output"], str)
+                or not _bounded_utf8(call["command"], _MAX_COMMAND_BYTES)
+                or not _bounded_utf8(call["output"], _MAX_OUTPUT_BYTES + 128)
+                for call in calls
+            )
+        ):
+            raise ValueError("The Bash recording is invalid")
+        self._calls: list[dict[str, str]] = calls
+        self._next = 0
+        self._diverged = False
+
+    async def invoke(self, command: str) -> str:
+        """Supply the exact original output without executing the command."""
+        if (
+            self._diverged
+            or self._next >= len(self._calls)
+            or self._calls[self._next]["command"] != command
+        ):
+            self._diverged = True
+            raise SandboxError("The tool call differs from the recording")
+        output = self._calls[self._next]["output"]
+        self._next += 1
+        return output
+
+    def finish(self) -> None:
+        """Reject an incomplete or diverged tool sequence."""
+        if self._diverged or self._next != len(self._calls):
+            raise SandboxError("The recorded tool sequence was not reproduced")
+
+
 def _result(response: bytes) -> str:
     """Validate the worker reply before exposing its complete text to the model."""
     try:

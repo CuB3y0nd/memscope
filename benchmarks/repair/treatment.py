@@ -14,10 +14,9 @@ from benchmarks.repair.prepare import prepare
 from benchmarks.runner.journal import AttemptJournal
 
 
-def _freeze(plan: Plan, intake: Path) -> Row:
+def freeze(plan: Plan, intake: Path) -> Row:
     """Resolve identity by the exact observation. Never rediscover it by text."""
     origin = intake / "origin"
-    inventory = read(origin / "inventory.json")
     subject = record(plan.finding["subject"])
     raw = (origin / "journal.json").read_bytes()
     events = items(record(json.loads(raw))["events"])
@@ -33,31 +32,52 @@ def _freeze(plan: Plan, intake: Path) -> Row:
     native_id = text(mutation["native_id"])
     previous = text(mutation["text"])
     replacement = text(plan.proposal["replacement"])
+    _, task = read_prepared(intake / "input.json")
+    receipts = [
+        (path.parent, read(path))
+        for path in (
+            origin / "original-task.json",
+            *(origin / "tasks").glob("*/original-task.json"),
+        )
+        if path.is_file()
+    ]
+    matching_question = [
+        (directory, receipt)
+        for directory, receipt in receipts
+        if record(receipt["frame"])["question"]
+        == plan.proposal["affected_task"]
+    ]
+    matching_use = [
+        (directory, receipt)
+        for directory, receipt in matching_question
+        if {"native_id": native_id, "text": previous}
+        in items(receipt["records"])
+    ]
+    if len(matching_use) > 1:
+        raise Stopped(
+            "Several original tasks match. Select the exact observed run."
+        )
+    original = None
+    if matching_use:
+        ((origin, original),) = matching_use
+    elif matching_question or (
+        task is not None and task.question == plan.proposal["affected_task"]
+    ):
+        raise Stopped(
+            "The original task lacks verified use of the reviewed memory."
+        )
+    inventory = read(origin / "inventory.json")
     if (
         record(inventory["records"]).get(native_id) != previous
         or previous == replacement
+        or (
+            original is not None
+            and original["checkpoint_sha256"] != inventory["baseline_sha256"]
+        )
     ):
         raise Stopped(
             "The proposed edit no longer matches the native readback."
         )
-    _, task = read_prepared(intake / "input.json")
-    original = None
-    if task is not None and task.question == plan.proposal["affected_task"]:
-        retained = origin / "original-task.json"
-        if not retained.is_file():
-            raise Stopped(
-                "The original task lacks a verified entry and model request."
-            )
-        original = read(retained)
-        if original["checkpoint_sha256"] != inventory[
-            "baseline_sha256"
-        ] or not any(
-            item == {"native_id": native_id, "text": previous}
-            for item in items(original["records"])
-        ):
-            raise Stopped(
-                "The original task did not submit the reviewed memory from this baseline."
-            )
     return {
         "origin": str(origin),
         "workload": str(intake / "input.json"),
@@ -79,11 +99,10 @@ def _freeze(plan: Plan, intake: Path) -> Row:
 
 
 def prepare_treatment(
-    root: Path, journal: AttemptJournal, port: int, intake: Path, plan: Plan
+    root: Path, journal: AttemptJournal, port: int, frozen: Row
 ) -> None:
     """Bind the treatment receipt to both reviewed tasks before either can run."""
     candidate = root / "comparison.json"
-    frozen = _freeze(plan, intake)
     save_private(candidate, frozen)
     inventory = record(frozen["inventory"])
     changed = root / "edited"
@@ -101,7 +120,7 @@ def prepare_treatment(
             "replacement_source": journal.capture["backend"]["id"],
             "checkpoints": {
                 "control": {
-                    "directory": str(intake / "origin/native"),
+                    "directory": str(Path(text(frozen["origin"])) / "native"),
                     "sha256": inventory["baseline_sha256"],
                 },
                 "treatment": {

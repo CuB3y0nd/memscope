@@ -144,13 +144,15 @@ another record can check for spillover as a separate experiment.
 [Probe design](research/repair-probe-design.md)
 
 An observed task has its own replay eligibility. The known input must be
-complete, and the owner must have sealed the native state immediately
-before dispatch while the isolated Target accepted no other work. Reuse
-the recorded application input with a fresh request ID. Confirm that the
-original memory reached the model, and require the restored control to
-submit exactly the recorded model request. The two arms still need the
-independent checks and the normal task. A newly proposed question can
-test the behavior without establishing replay of the original task.
+complete, and the owner must have sealed the native and session state
+immediately before dispatch while the isolated Target accepted no other
+work. Reuse the recorded application input with a fresh request ID.
+Recorded model and tool results are returned only for their exact
+requests under the isolated replay capability. Verify the resulting
+native writeback and session alongside the actual recall and answer.
+Controlled comparisons still need a valid counterfactual and the normal
+task. An independently proposed question can test the behavior within
+its own evidence scope.
 [Original task acceptance](runner-isolation.md#replay-a-recorded-benchmark-task)
 
 Freeze each execution's evidence and checks by revision. Late evidence can produce a new review without changing the prior result. Runner completion, SDK evidence reception, evaluation, and authorization are separate conditions for application.

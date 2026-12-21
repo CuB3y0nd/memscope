@@ -254,29 +254,36 @@ Comparison publication conveys no approval for native application.
 
 ### Replay a recorded benchmark task
 
-The historical workload can end with the benchmark's original independent
-question. The local launcher seals the native stores after the history
-prefix and before it sends that question. It reconciles capture, verifies
-the exact recorded input and known business date, and ties the actual
-recall slots and provider request to the task entry. The task and its
-evidence stay in the owner directory. Benchmark labels remain outside the
-Target and investigation.
+The local launcher can record the benchmark's original question or a
+turn in a continuing conversation. It seals Qdrant, the Mem0 SQLite
+history and the Agents SDK SQLite session immediately before sending
+the task. A complete Journal input, its verified business date and its
+actual ordered model and tool calls bind the sealed state to that run.
+The recorded model traffic and returned tool data stay in the private
+owner directory. Benchmark labels stay outside the Target and investigation.
 
 For an independently approved affected question matching that task, the
 Runner reuses the recorded frame, replacing only the request ID. The
-native scope, session, question, reference date and recall policy come
-from that frame. The selected memory must be present in the sealed state
-and in the historical model request. The control must reproduce that
-request before the treatment runs. This is a separate requirement from
-reproducing an incorrect answer. The independent review can still find a
-different outcome on the replay. A source task that fails qualification
-does not silently turn into a proposed probe with the same wording.
+native scope, session, question, reference date, recall policy and
+writeback setting come from that frame. The selected memory must be
+present in the sealed state and in the historical model request.
+The same confined Runner opens a private socket that returns only the
+recorded model reply for each matching call. The Bash function returns
+the previously captured result for the exact arguments. The replay
+requires every recorded dependency in order and has no live model or
+tool execution fallback. The application still performs reads,
+assembles new requests, processes tool output and commits permitted
+writeback on the restored stores.
 
-This qualification covers independent, read-only Benchmark Agent tasks
-with one tool-free model request and complete context evidence. A
-writeback, a prior conversation in the same model session, tools,
-external service state, or a missing native checkpoint require their own
-restoration proof. A live SDK observation alone supplies no checkpoint.
+Verify the actual answer, ordered native recall, tool sequence, model
+requests, native commits, the post-task vector and SQLite state, and the
+continued session. The case is inconclusive when capture is missing,
+requests diverge, or the original checkpoint is unavailable. A live SDK
+observation alone supplies no checkpoint. This proves execution with the
+original recorded dependencies. A changed memory requires independent
+validation under admissible dependencies before it can authorize a repair.
+The repair path can use a separately reviewed probe when the original
+tool or writeback trajectory cannot serve as a controlled counterfactual.
 
 ### Verify a recovery from a reviewed write
 

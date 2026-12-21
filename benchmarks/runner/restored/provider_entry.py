@@ -31,6 +31,7 @@ from benchmarks.runner.restored.responses import (
 )
 
 _MODEL_SOCKET = "/run/memscope-model.sock"
+_RECORDED_TOOLS = "/run/memscope-recorded-tools.json"
 _PROVIDER_PORT = 18080
 _NATIVE_PORT = 6333
 _RESPONSE_MARKER = "Observed restored memory: "
@@ -48,6 +49,7 @@ class Provider(BaseHTTPRequestHandler):
     answers: ClassVar[int] = 0
     allow_controlled_answers: ClassVar[bool] = True
     live_embeddings: ClassVar[bool] = False
+    replay: ClassVar[bool] = False
 
     timeout = 5
 
@@ -71,6 +73,9 @@ class Provider(BaseHTTPRequestHandler):
             self._reply(400, {"error": "Invalid provider request length"})
             return
         raw = self.rfile.read(int(length))
+        if Provider.replay:
+            self._relay(raw)
+            return
         body = json.loads(raw)
         model = body.get("model")
         if (
@@ -81,7 +86,7 @@ class Provider(BaseHTTPRequestHandler):
         ):
             Provider.embeddings += 1
             if Provider.live_embeddings:
-                self._embed(raw)
+                self._relay(raw)
                 return
             dimensions = PROFILE["embedding"]["dimensions"]
             self._reply(
@@ -144,8 +149,8 @@ class Provider(BaseHTTPRequestHandler):
         else:
             self._reply(403, {"error": "Unregistered provider request"})
 
-    def _embed(self, body: bytes) -> None:
-        """Relay the exact embedding frame through the fixed host capability."""
+    def _relay(self, body: bytes) -> None:
+        """Use only the fixed host capability for the unchanged wire request."""
         try:
             with Client(
                 transport=HTTPTransport(uds=_MODEL_SOCKET),
@@ -153,10 +158,10 @@ class Provider(BaseHTTPRequestHandler):
                 timeout=18,
                 trust_env=False,
             ) as client:
-                response = client.post("/v1/embeddings", content=body)
+                response = client.post(self.path, content=body)
             self._reply(response.status_code, response.json())
         except TransportError, ValueError:
-            self._reply(502, {"error": "The embedding capability failed"})
+            self._reply(502, {"error": "The model capability failed"})
 
 
 def _verify_before_start(canary: Path) -> None:
@@ -199,6 +204,9 @@ def main(
     live: bool,
     live_embeddings: bool,
     checkpoint_scope: str,
+    replay: bool = False,
+    post_count: int = 0,
+    recorded_native_day: str = "",
 ) -> int:
     """Launch a fixed application build after confinement and readiness checks."""
     _verify_before_start(canary)
@@ -216,6 +224,7 @@ def main(
     os.environ["MEMSCOPE_MODEL_URL"] = f"http://127.0.0.1:{_PROVIDER_PORT}/v1"
     Provider.allow_controlled_answers = not live
     Provider.live_embeddings = live_embeddings
+    Provider.replay = replay
     capability = guest_capture() if live else nullcontext()
     if live and any(
         not Path(path).is_socket() or not os.statvfs(path).f_flag & os.ST_RDONLY
@@ -238,7 +247,23 @@ def main(
                 "/native/history.sqlite",
                 "--collection",
                 collection,
-                *(("--model-socket", _MODEL_SOCKET) if live else ()),
+                "--session-db",
+                "/native/sessions.sqlite",
+                *(
+                    ("--model-socket", _MODEL_SOCKET)
+                    if live and not replay
+                    else ()
+                ),
+                *(
+                    ("--recorded-bash", _RECORDED_TOOLS)
+                    if replay and Path(_RECORDED_TOOLS).is_file()
+                    else ()
+                ),
+                *(
+                    ("--recorded-native-day", recorded_native_day)
+                    if replay and recorded_native_day
+                    else ()
+                ),
                 *(
                     ("--capture-completion-output", str(_CAPTURE_COMPLETION))
                     if live
@@ -298,10 +323,15 @@ def main(
             provider.shutdown()
             thread.join()
     if result == 0 and (Provider.embeddings, Provider.answers) != (
-        expected_tasks,
+        0 if replay else expected_tasks,
         0 if live else expected_tasks,
     ):
         raise RuntimeError("Unexpected actual embedding or answer call count")
+    if result == 0 and replay:
+        post = capture_checkpoint(collection, checkpoint_scope, post_count)
+        sys.stdout.buffer.write(
+            json.dumps({"post": post}, ensure_ascii=False).encode() + b"\n"
+        )
     if live:
         _forward_completion()
     return result
@@ -344,8 +374,11 @@ if __name__ == "__main__":
             Path(sys.argv[2]),
             int(sys.argv[3]),
             int(sys.argv[4]),
-            live=sys.argv[5] in ("live", "live-embedding"),
+            live=sys.argv[5] in ("live", "live-embedding", "replay"),
             live_embeddings=sys.argv[5] == "live-embedding",
             checkpoint_scope=sys.argv[6],
+            replay=sys.argv[5] == "replay",
+            post_count=int(sys.argv[7]),
+            recorded_native_day=sys.argv[8],
         )
     )

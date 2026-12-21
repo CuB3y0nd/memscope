@@ -82,7 +82,14 @@ class Comparison:
             if arm == "treatment"
             else before
         )
-        capture_pair(store, bundle, binding, port, base_url=base_url)
+        capture_pair(
+            store,
+            bundle,
+            binding,
+            port,
+            base_url=base_url,
+            session_db=self.baseline.session(),
+        )
         return after, {
             "arm": arm,
             "plan_sha256": self.digest,

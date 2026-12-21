@@ -30,8 +30,9 @@ or incomparable use stay inconclusive. The Finding shows why the
 comparison stopped. Only a verified comparison is eligible for approval.
 
 For an independently selected original benchmark question, dispatch the
-recorded full frame from the pre-task native checkpoint and check its
-model request against the original evidence before running the treatment.
+recorded full frame from the pre-task native and session checkpoint.
+Reproduce the tool and model interactions from the observed exchanges
+and verify the actual post-task state before considering treatment.
 An unrelated or inadmissible original is insufficient to prove the
 recovery of that task. [Replay requirements](../../docs/runner-isolation.md#replay-a-recorded-benchmark-task)
 

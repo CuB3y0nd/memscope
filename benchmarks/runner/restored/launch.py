@@ -32,6 +32,7 @@ from benchmarks.runner.restored.container import (
 )
 from benchmarks.runner.restored.responses import (
     correlate,
+    decode_object,
     read_frame,
     split_capture_completion,
 )
@@ -51,6 +52,9 @@ class RestoredCapabilities:
     expected_records: int | None = None
     before_tasks: Callable[[bytes], None] | None = None
     retain_capture_completion: Callable[[dict[str, object]], None] | None = None
+    replay_post_count: int | None = None
+    recorded_tools: Path | None = None
+    recorded_native_day: str | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +71,7 @@ class RestoredWorkload:
 
     results: tuple[RestoredResult, ...]
     capture_completion: dict[str, object]
+    post: dict[str, object] | None = None
 
 
 def run_restored(
@@ -97,12 +102,27 @@ def run_restored(
     ):
         raise ValueError("Expected a verified image, native copy and workload")
     extra_mounts: list[str] = []
+    replay = (
+        capabilities is not None and capabilities.replay_post_count is not None
+    )
     if capabilities is not None:
         # The application receives only the attempt's SDK token.
-        for mount, destination in (
+        mounts = [
             (capabilities.model.address, MODEL_SOCKET),
             (capabilities.capture, CAPTURE_SOCKET),
-        ):
+        ]
+        if capabilities.recorded_tools is not None:
+            if not replay:
+                raise ValueError(
+                    "Tool recordings require exact dependency replay"
+                )
+            mounts.append(
+                (
+                    capabilities.recorded_tools,
+                    "/run/memscope-recorded-tools.json",
+                )
+            )
+        for mount, destination in mounts:
             if not mount.is_absolute() or "," in str(mount):
                 raise ValueError("Expected an exact restricted mount path")
             extra_mounts.extend(
@@ -145,7 +165,9 @@ def run_restored(
                 if capabilities
                 else "0",
                 (
-                    "control"
+                    "replay"
+                    if replay
+                    else "control"
                     if capabilities is None
                     else "live-embedding"
                     if capabilities.live_embeddings
@@ -153,6 +175,12 @@ def run_restored(
                 ),
                 native_scope
                 if capabilities and capabilities.before_tasks is not None
+                else "",
+                str(capabilities.replay_post_count)
+                if replay and capabilities
+                else "0",
+                capabilities.recorded_native_day or ""
+                if replay and capabilities
                 else "",
             ],
             timeout=DOCKER_TIMEOUT,
@@ -174,10 +202,15 @@ def run_restored(
                 check=True,
             ).stdout
         completion: dict[str, object] = {}
+        post = None
         if capabilities is not None:
             reply, completion = split_capture_completion(
-                reply, len(request_ids)
+                reply, len(request_ids) + int(replay)
             )
+            if replay:
+                *business, post_line, _ = reply.split(b"\n")
+                post = decode_object(post_line)
+                reply = b"\n".join(business) + b"\n"
             if capabilities.retain_capture_completion is not None:
                 capabilities.retain_capture_completion(completion)
         results = tuple(
@@ -186,7 +219,7 @@ def run_restored(
                 request_ids, correlate(reply, request_ids), strict=True
             )
         )
-        return RestoredWorkload(results, completion)
+        return RestoredWorkload(results, completion, post)
     finally:
         if capabilities is not None:
             capabilities.model.interrupt()

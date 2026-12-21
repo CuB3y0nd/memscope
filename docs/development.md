@@ -30,6 +30,18 @@ memory failure or qualify a treatment. The separate
 recorded application date and a non-default recall policy on two fresh
 copies. [Replay requirements](runner-isolation.md#replay-a-recorded-benchmark-task)
 
+A continuing Benchmark Agent conversation restored the prior SQLite
+session and replayed the following task with its tool endpoint stopped.
+The original had called the normal Bash client against an arithmetic
+result fixture. The replay matched five observed model exchanges, the
+tool arguments and result, and the answer. A second controlled extraction
+returned one new fact through the normal Mem0 write path. Its isolated
+replay matched six model exchanges, one tool call, one committed native
+mutation, and the final Qdrant, Mem0 history and session state. The replay
+used no live model calls and executed no tool command. These cases
+qualify replay of the original executions. The evidence does not
+authorize a different tool call or a repair that changes their behavior.
+
 ### Earlier controlled repairs
 
 Four development cases reached a fresh recheck after one native edit.

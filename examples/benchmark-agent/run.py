@@ -8,11 +8,12 @@ import os
 import sys
 from contextlib import ExitStack, closing, redirect_stdout
 from dataclasses import asdict
+from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from agents import set_tracing_disabled
-from benchmark_agent.model.bash import Bash
+from benchmark_agent.model.bash import Bash, RecordedBash
 from benchmark_agent.model.client import answer_client
 from benchmark_agent.profile import model_url
 from benchmark_agent.protocol import serve
@@ -37,10 +38,16 @@ def main() -> int:
         action="store_true",
         help="Use unmodified Mem0 date behavior for a separate control.",
     )
+    parser.add_argument("--recorded-native-day", type=date.fromisoformat)
     parser.add_argument(
         "--history-db",
         type=Path,
         help="SQLite file in the approved native runtime.",
+    )
+    parser.add_argument(
+        "--session-db",
+        type=Path,
+        help="SQLite session state owned by the workload launcher.",
     )
     parser.add_argument(
         "--collection",
@@ -56,10 +63,16 @@ def main() -> int:
         type=Path,
         help="Trusted Unix socket for answer requests.",
     )
-    parser.add_argument(
+    sandbox = parser.add_mutually_exclusive_group()
+    sandbox.add_argument(
         "--sandbox-socket",
         type=Path,
         help="Approved private Unix socket for Bash.",
+    )
+    sandbox.add_argument(
+        "--recorded-bash",
+        type=Path,
+        help="Owner-verified tool outputs for one historical task.",
     )
     parser.add_argument(
         "--ready-fd",
@@ -82,7 +95,13 @@ def main() -> int:
     ):
         parser.error("The trace and capture completion need distinct paths")
     try:
-        bash = Bash(args.sandbox_socket) if args.sandbox_socket else None
+        bash = (
+            RecordedBash(args.recorded_bash)
+            if args.recorded_bash
+            else Bash(args.sandbox_socket)
+            if args.sandbox_socket
+            else None
+        )
         endpoint = model_url()
     except ValueError as error:
         parser.error(str(error))
@@ -153,18 +172,22 @@ def main() -> int:
                 store,
                 model,
                 sdk,
-                directory / "sessions.sqlite",
+                args.session_db or directory / "sessions.sqlite",
                 historical_dates=not args.native_dates,
                 bash=bash,
+                recorded_native_day=args.recorded_native_day,
             )
             if args.ready_fd is not None:
                 with os.fdopen(args.ready_fd, "wb") as readiness:
                     readiness.write(b"1")
-            return serve(
+            result = serve(
                 sys.stdin.buffer,
                 output,
                 lambda request: runtime.run(target.handle(request)),
             )
+            if isinstance(bash, RecordedBash):
+                bash.finish()
+            return result
     finally:
         with redirect_stdout(sys.stderr):
             completion = sdk.finish()

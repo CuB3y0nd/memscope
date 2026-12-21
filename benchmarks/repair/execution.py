@@ -7,6 +7,7 @@ import time
 import traceback
 from dataclasses import dataclass, replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from memscope_runner.fields import items, record, text
 from memscope_runner.worker import WORKER, dispatch, read, save_private
@@ -15,8 +16,10 @@ from memscope_runner.workflow.coordinator import Candidate, interrupt
 from memscope_runner.workflow.planning import Plan
 from memscope_runner.workflow.review import evaluate
 
-from benchmarks.repair.treatment import prepare_treatment
+from benchmarks.repair.replay import replay_original
+from benchmarks.repair.treatment import freeze, prepare_treatment
 from benchmarks.runner.deployment import Deployment, Journal, process
+from benchmarks.runner.image import build_agent_image
 
 
 @dataclass(frozen=True)
@@ -183,9 +186,30 @@ class Verification:
             "compare",
             "Testing the affected task and a normal task on two isolated copies",
         )
+        frozen = freeze(plan, intake)
+        if frozen["original_task"] is not None:
+            original = record(frozen["original_task"])
+            historical = self.deployment.journal(self.namespace + "historical")
+            with TemporaryDirectory(
+                prefix="recorded-benchmark-task-"
+            ) as folder:
+                replay_original(
+                    original,
+                    record(frozen["inventory"]),
+                    Path(text(frozen["origin"])) / "native",
+                    build_agent_image(Path(folder)),
+                    historical.attempt,
+                    self.root / "exact-replay",
+                )
+            if original["requires_dependency_replay"]:
+                interrupt(self.owner, self.root)
+                raise ComparisonOutcome(
+                    "original_replayed",
+                    "The historical task and its effects were reproduced. A repair needs an independently admissible counterfactual for those dependencies.",
+                )
         edit = self.deployment.journal(self.namespace + "edit")
         with edit.owner():
-            prepare_treatment(self.root, edit.attempt, 8080, intake, plan)
+            prepare_treatment(self.root, edit.attempt, 8080, frozen)
         left, right = (
             self.deployment.journal(self.namespace + "original"),
             self.deployment.journal(self.namespace + "changed"),

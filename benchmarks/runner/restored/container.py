@@ -81,3 +81,6 @@ def prepare_history(history: Path) -> None:
     """Assign only the disposable SQLite directory to the mapped guest."""
     history.chmod(0o777)
     (history / "history.sqlite").chmod(0o666)
+    session = history / "sessions.sqlite"
+    if session.is_file():
+        session.chmod(0o666)

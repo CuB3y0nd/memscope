@@ -1,16 +1,20 @@
-"""Qualify a recorded independent task at its sealed pre-task state."""
+"""Qualify an observed task and its captured dependencies at its native cut."""
 
 import json
 from dataclasses import asdict
+from hashlib import sha256
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
 from benchmark_agent.memory.context import pack
+from benchmark_agent.memory.observation_time import extraction_day
+from benchmark_agent.profile import PROFILE
+from benchmark_agent.protocol import TaskRequest, parse_request, read_request_id
 from journal_evidence import ReadResource, read_content
 from memscope_runner.fields import items, record, text
 from memscope_runner.worker import save_private
 
-from benchmarks.runner.restored.verification import qualified_task
+from benchmarks.runner.model_recording import Playback
 
 
 def _body(
@@ -40,14 +44,17 @@ def retain_original_task(
     journal: dict[str, object],
     checkpoint: str,
     path: Path,
+    dependencies: dict[str, object],
 ) -> dict[str, object]:
-    """Bind one actual start, terminal result and tool-free request to its checkpoint.
+    """Bind one actual start, terminal result and ordered effects to its checkpoint.
 
-    The source launcher passes the only task sent after sealing the prefix.
-    The Journal supplies the immutable input, verified business date, exact
-    recall slots and actual provider request. Keep the packet on the owner side.
+    The owner has sealed the prefix before dispatch and retains every model
+    exchange through the response boundary. Journal proof binds that tape
+    and any tool replies to the ordinary task and its actual effects.
     """
-    task = qualified_task(frame)
+    task = parse_request(frame, read_request_id(frame))
+    if not isinstance(task, TaskRequest):
+        raise ValueError("Expected an observed application task")
     rows = list(map(record, items(journal["events"])))
     (entry,) = [
         row
@@ -55,6 +62,7 @@ def retain_original_task(
         if row["source_id"] == source
         and record(record(row["observation"])["payload"])["kind"]
         == "task_started"
+        and _matches_frame(row, frame)
     ]
     observed = record(entry["observation"])
     through = text(journal["through"])
@@ -78,7 +86,6 @@ def retain_original_task(
         or provided["status"] != "available"
         or json.loads(text(provided["text"])) != frame
         or result["outcome"] != "completed"
-        or run["tools"]
         or run.get("tools_truncated")
         or run.get("contexts_truncated")
         or record(start.get("business_time") or {}).get("date") != business_date
@@ -86,12 +93,14 @@ def retain_original_task(
         raise ValueError(
             "The original task has incomplete or incompatible evidence"
         )
-    (context,) = map(record, items(run["contexts"]))
+    contexts = list(map(record, items(run["contexts"])))
+    if not contexts:
+        raise ValueError("The original task has no observed model invocation")
+    context = contexts[0]
     recalls = record(run["recalls"])
     (recall,) = map(record, items(recalls["searches"]))
     if (
-        context["mapping_coverage"] != "complete"
-        or recalls["truncated"]
+        recalls["truncated"]
         or recall["source_id"] != backend
         or recall["query"] != task.question
     ):
@@ -122,24 +131,36 @@ def retain_original_task(
             raise ValueError(
                 "The original memory fragment lacks a verified recall slot"
             )
-    context_event = text(context["event_id"])
-    model = record(
-        json.loads(
-            _body(
-                get, source, context_event, context["request"], "model_request"
-            )
+    observed_models = recorded_model_requests(get, source, run)
+    tape = Playback.parse(dependencies["models"])
+    native_days = {
+        day
+        for call in tape.calls
+        if call.request["model"] == PROFILE["extraction"]["name"]
+        for message in map(record, items(call.request["messages"]))
+        if message.get("role") == "user"
+        and isinstance(content := message.get("content"), str)
+        and (day := extraction_day(content)) is not None
+    }
+    if len(native_days) > 1:
+        raise ValueError(
+            "The native extraction clock changed during the original task"
         )
-    )
+    if observed_models != [
+        call.request
+        for call in tape.calls
+        if call.request["model"] == PROFILE["answer"]["name"]
+    ]:
+        raise ValueError(
+            "The model tape did not match the Journal's actual invocations"
+        )
+    model = observed_models[0]
     messages = items(model["messages"])
     if (
-        not placements
-        or len(messages) != 3
+        len(messages) < 2
         or record(messages[0])["role"] != "system"
-        or messages[1:]
-        != [
-            {"role": "user", "content": injected},
-            {"role": "user", "content": task.model_question},
-        ]
+        or (injected and messages[1] != {"role": "user", "content": injected})
+        or messages[-1] != {"role": "user", "content": task.model_question}
     ):
         raise ValueError(
             "The original request did not submit recall and the approved question"
@@ -154,6 +175,21 @@ def retain_original_task(
             "frame": frame,
             "recall_policy": asdict(task.recall),
             "model_request": model,
+            "model_requests": observed_models,
+            "recall_hits": recall_hits(run, backend),
+            "tools": recorded_tools(get, source, run),
+            "dependencies_sha256": sha256(
+                (path.parent / "dependencies.json").read_bytes()
+            ).hexdigest(),
+            "answer": result["output"],
+            "native_day": next(iter(native_days), None),
+            "mutations": mutations_for_run(rows, run_id, backend),
+            "requires_dependency_replay": (
+                task.remember_input
+                or len(messages) != (3 if injected else 2)
+                or bool(dependencies["tool_enabled"])
+                or len(observed_models) != 1
+            ),
             "records": [
                 {"native_id": placed.identity, "text": placed.text}
                 for placed in placements
@@ -161,3 +197,105 @@ def retain_original_task(
         },
     )
     return entry
+
+
+def _matches_frame(row: dict[str, object], frame: dict[str, object]) -> bool:
+    value = record(record(record(row["observation"])["payload"])["input"])
+    return (
+        value["status"] == "available"
+        and json.loads(text(value["text"])) == frame
+    )
+
+
+def recorded_tools(
+    get: ReadResource, source: str, run: dict[str, object]
+) -> list[dict[str, str]]:
+    """Expose complete returned Bash data from the same authorized task only."""
+    tools = []
+    for tool in map(record, items(run["tools"])):
+        arguments = record(tool["arguments"])
+        if (
+            tool["tool_name"] != "bash"
+            or tool["status"] != "returned"
+            or arguments["status"] != "available"
+        ):
+            raise ValueError(
+                "The original tool result is unsupported or incomplete"
+            )
+        values = record(json.loads(text(arguments["text"])))
+        if values.keys() != {"command"}:
+            raise ValueError("Unexpected recorded tool arguments")
+        tools.append(
+            {
+                "command": text(values["command"]),
+                "output": _body(
+                    get,
+                    source,
+                    text(tool["event_id"]),
+                    tool["output"],
+                    "tool_output",
+                ),
+            }
+        )
+    return tools
+
+
+def recorded_model_requests(
+    get: ReadResource, source: str, run: dict[str, object]
+) -> list[dict[str, object]]:
+    """Read the complete ordered requests owned by this actual task."""
+    if run["contexts_truncated"]:
+        raise ValueError("The recorded model request sequence is incomplete")
+    return [
+        record(
+            json.loads(
+                _body(
+                    get,
+                    source,
+                    text(item["event_id"]),
+                    item["request"],
+                    "model_request",
+                )
+            )
+        )
+        for item in map(record, items(run["contexts"]))
+    ]
+
+
+def recall_hits(
+    run: dict[str, object], backend: str
+) -> list[dict[str, object]]:
+    """Keep the native identities in actual order, independently of version labels."""
+    recalled = record(run["recalls"])
+    (search,) = map(record, items(recalled["searches"]))
+    if recalled["truncated"] or search["source_id"] != backend:
+        raise ValueError(
+            "The original recall sequence is incomplete or unrelated"
+        )
+    return [
+        {"native_id": hit["native_id"], "text": hit["text"]}
+        for hit in map(record, items(search["hits"]))
+    ]
+
+
+def mutations_for_run(
+    rows: list[dict[str, object]], run_id: str, backend: str
+) -> list[dict[str, object]]:
+    """Keep the ordered committed operations independently of attempt IDs."""
+    effects: list[dict[str, object]] = []
+    for row in sorted(rows, key=lambda item: int(text(item["position"]))):
+        observation = record(row["observation"])
+        payload = record(observation["payload"])
+        if (
+            row["source_id"] == backend
+            and observation.get("run_id") == run_id
+            and payload["kind"] == "mutation"
+        ):
+            effects.append(
+                {
+                    key: payload[key]
+                    for key in ("change", "text")
+                    if key in payload
+                }
+            )
+    return effects

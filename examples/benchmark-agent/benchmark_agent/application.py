@@ -5,6 +5,7 @@ import json
 import sqlite3
 from contextlib import closing
 from dataclasses import asdict
+from datetime import date
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -121,6 +122,7 @@ class BenchmarkAgent:
         *,
         historical_dates: bool,
         bash: Bash | None = None,
+        recorded_native_day: date | None = None,
     ) -> None:
         """Attach existing clients once and bind the attempt-local session file."""
         self.memory, client = sdk.instrument(memory, client)
@@ -131,6 +133,7 @@ class BenchmarkAgent:
         self.session_db = session_db
         self.bash = bash
         self.historical_dates = historical_dates
+        self.recorded_native_day = recorded_native_day
         self.trace: dict[str, object] | None = None
 
     async def handle(self, request: Request) -> dict[str, object]:
@@ -250,7 +253,10 @@ class BenchmarkAgent:
                     (Message("user", request.question, None, None),),
                 )
                 ingest(
-                    self.memory, entry, historical_dates=self.historical_dates
+                    self.memory,
+                    entry,
+                    historical_dates=self.historical_dates,
+                    recorded_native_day=self.recorded_native_day,
                 )
             task.record_result(answer)
             self.trace = self._trace(

@@ -37,7 +37,7 @@ from benchmarks.repair.comparison.plan import (
 from benchmarks.repair.usage import record_usage
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.comparison import Comparison
-from benchmarks.runner.mem0.paired import PairedSnapshot
+from benchmarks.runner.mem0.paired import SESSION_FILE, PairedSnapshot
 from benchmarks.runner.mem0.qdrant import (
     COLLECTION,
     COPY_BUDGET,
@@ -149,6 +149,8 @@ def prepare_target(
         history = state / "native" / "history.sqlite"
         history.parent.mkdir(parents=True, mode=0o700)
         shutil.copyfile(artifact.directory / "history.sqlite", history)
+        if session := artifact.session():
+            shutil.copyfile(session, history.parent / SESSION_FILE)
         if (
             sha256(history.read_bytes()).hexdigest()
             != artifact.verified_manifest()["files"]["sqlite"]["sha256"]

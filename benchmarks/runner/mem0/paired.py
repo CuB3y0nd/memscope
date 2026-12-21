@@ -34,6 +34,7 @@ _MANIFEST = "manifest.json"
 _VECTORS = "collection.snapshot"
 _ENTITIES = "entities.snapshot"
 _HISTORY = "history.sqlite"
+SESSION_FILE = "sessions.sqlite"
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,7 @@ class _FileIdentity(TypedDict):
 class _NativeFiles(TypedDict):
     qdrant: _FileIdentity
     sqlite: _FileIdentity
+    session: NotRequired[_FileIdentity]
 
 
 class _EntityIndex(TypedDict):
@@ -116,9 +118,31 @@ class PairedSnapshot:
         manifest = _read_manifest(self)
         _verify_file(self.directory / _VECTORS, manifest["files"]["qdrant"])
         _verify_file(self.directory / _HISTORY, manifest["files"]["sqlite"])
+        if identity := manifest["files"].get("session"):
+            _verify_file(self.directory / SESSION_FILE, identity)
         if entity_index := manifest.get("entity_index"):
             _verify_file(self.directory / _ENTITIES, entity_index["snapshot"])
         return manifest
+
+    def session(self) -> Path | None:
+        """Return the exact sealed SQLite session state, when captured."""
+        identity = _read_manifest(self)["files"].get("session")
+        if identity is None:
+            return None
+        path = self.directory / SESSION_FILE
+        _verify_file(path, identity)
+        return path
+
+
+def _backup_sqlite(source: Path, destination: Path) -> None:
+    """Copy committed SQLite state without sharing a live WAL with a guest."""
+    with (
+        closing(
+            sqlite3.connect(f"{source.as_uri()}?mode=ro", uri=True)
+        ) as live,
+        closing(sqlite3.connect(destination)) as backup,
+    ):
+        live.backup(backup)
 
 
 def _read_manifest(artifact: PairedSnapshot) -> _Manifest:
@@ -271,6 +295,7 @@ def capture_pair(
     *,
     base_url: str,
     snapshot_api_key: str | None = None,
+    session_db: Path | None = None,
 ) -> PairedSnapshot:
     """Seal the Qdrant collections and SQLite backup as one local artifact.
 
@@ -302,13 +327,7 @@ def capture_pair(
     directory.mkdir(mode=0o700)
     try:
         history_path = directory / _HISTORY
-        with (
-            closing(
-                sqlite3.connect(f"{history.as_uri()}?mode=ro", uri=True)
-            ) as live,
-            closing(sqlite3.connect(history_path)) as backup,
-        ):
-            live.backup(backup)
+        _backup_sqlite(history, history_path)
         verify_visible_scope(
             qdrant,
             collection,
@@ -352,6 +371,15 @@ def capture_pair(
                 "sqlite": _file_identity(history_path),
             },
         }
+        if session_db is not None:
+            session_path = directory / SESSION_FILE
+            if session_db.is_file():
+                _backup_sqlite(session_db, session_path)
+            else:
+                # The owned application has never initialized a session at
+                # this pre-task boundary.
+                session_path.touch(exist_ok=False)
+            manifest["files"]["session"] = _file_identity(session_path)
         if entity_index is not None:
             manifest["entity_index"] = entity_index
         content = json.dumps(

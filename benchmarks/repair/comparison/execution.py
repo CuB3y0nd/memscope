@@ -28,6 +28,7 @@ from benchmarks.repair.comparison.plan import (
     checkpoint,
 )
 from benchmarks.runner.journal import AttemptJournal
+from benchmarks.runner.mem0.paired import SESSION_FILE
 from benchmarks.runner.mem0.qdrant import COLLECTION, COPY_BUDGET, vector_store
 from benchmarks.runner.restored.verification import (
     CapturedRun,
@@ -134,6 +135,8 @@ def execute(
                 "The staged SQLite file differs from the approved checkpoint"
             )
         snapshot = artifact.directory / "collection.snapshot"
+        if session := artifact.session():
+            shutil.copyfile(session, native / SESSION_FILE)
     else:
         target.verify()
     canary = directory / f"{arm}-host-only"

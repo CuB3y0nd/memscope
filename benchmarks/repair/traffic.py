@@ -28,6 +28,7 @@ class Traffic:
     live: bool = False
     transcript: Path | None = None
     timeout: int = 600
+    sandbox: Path | None = None
 
     def frames(
         self, history: History, task: TaskInput | None = None
@@ -91,7 +92,8 @@ def send_frames(
     frames: list[dict[str, object]],
     transcript: Path | None,
     *,
-    before_task: Callable[[], None] | None = None,
+    before_task: Callable[[dict[str, object]], None] | None = None,
+    after_task: Callable[[dict[str, object]], None] | None = None,
 ) -> bytes:
     """Use the same sequential transport with or without a transcript.
 
@@ -128,7 +130,7 @@ def send_frames(
                 live = frame["operation"] == "task"
                 if live:
                     if before_task is not None:
-                        before_task()
+                        before_task(frame)
                     _message(stream, "user", text(frame["question"]), session)
                 else:
                     for turn in map(record, items(frame["messages"])):
@@ -146,6 +148,8 @@ def send_frames(
                 response = read_frame(app.stdout, timeout=180)
                 (answer,) = correlate(response, (text(frame["request_id"]),))
                 if live:
+                    if after_task is not None:
+                        after_task(frame)
                     _message(
                         stream, "assistant", text(answer["answer"]), session
                     )

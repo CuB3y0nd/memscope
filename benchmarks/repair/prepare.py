@@ -2,7 +2,8 @@
 
 import json
 import sys
-from contextlib import closing, nullcontext, suppress
+from collections.abc import Iterator
+from contextlib import closing, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -11,8 +12,9 @@ from tempfile import TemporaryDirectory
 from time import monotonic_ns
 from typing import Literal
 from urllib.error import HTTPError
+from urllib.parse import urlsplit
 
-from benchmark_agent.memory.store import connect_store
+from benchmark_agent.memory.store import Memory, connect_store
 from benchmark_agent.model.inventory import verify_models
 from journal_evidence import journal_reader
 from memscope import MemScope
@@ -48,6 +50,12 @@ from benchmarks.runner.mem0.replacement import (
     bodies,
     points_digest,
     read_points,
+)
+from benchmarks.runner.model_recording import record_model_calls
+from benchmarks.runner.replay_state import (
+    memory_history_state,
+    native_state,
+    session_state,
 )
 from benchmarks.runner.restored.responses import correlate
 
@@ -93,24 +101,10 @@ def _ingest(
     models = verify_models(base_url)
     frames = traffic.frames(history, task)
     history_db = scratch / "history.sqlite"
-    if protection is not None:
-        # The owner creates both Mem0 collections before admitting a client
-        # that can update points but cannot create or delete collections.
-        with (
-            closing(protection.client(port)) as bootstrap,
-            closing(
-                connect_store(
-                    history_db, base_url, port, COLLECTION, qdrant=bootstrap
-                )
-            ),
-        ):
-            pass
-    inventory: dict[str, object] = {}
-    captured = ""
+    session_db = scratch / "sessions.sqlite"
 
-    def seal() -> None:
-        """Capture only while the owner has not sent the next input."""
-        nonlocal inventory, captured
+    @contextmanager
+    def native() -> Iterator[Memory]:
         with (
             (
                 closing(protection.client(port))
@@ -123,60 +117,126 @@ def _ingest(
                 )
             ) as store,
         ):
+            yield store
+
+    if protection is not None:
+        # Only the owner creates collections on the original isolated Target.
+        with native():
+            pass
+
+    def seal(directory: Path) -> dict[str, object]:
+        """Capture only while the owner has not sent the next input."""
+        with native() as store:
             points = read_points(store, binding.scope, with_vectors=True)
             captured = datetime.now(UTC).isoformat()
             artifact = capture_pair(
                 store,
-                output / "native",
+                directory / "native",
                 binding,
                 port,
                 base_url=base_url,
                 snapshot_api_key=protection.admin_key
                 if protection is not None
                 else None,
+                session_db=session_db,
             )
-        inventory = {
+        inventory: dict[str, object] = {
             "baseline_sha256": artifact.sha256,
             "workload_sha256": binding.history_sha256,
             "points_sha256": points_digest(points),
             "records": bodies(points),
             "models": models,
+            "captured_at": captured,
         }
-        save_private(output / "inventory.json", inventory)
+        save_private(directory / "inventory.json", inventory)
+        return inventory
 
-    responses = send_frames(
-        [
-            sys.executable,
-            str(ROOT / "examples/benchmark-agent/run.py"),
-            "--history-db",
-            str(history_db),
-            "--collection",
-            COLLECTION,
-            *(
-                [
-                    "--native-credential",
-                    str(protection.application_credential),
-                ]
-                if protection is not None
-                else []
-            ),
-            "--capture-completion-output",
-            str(scratch / "capture-completion.json"),
-        ],
-        environment={
-            "MEM0_DIR": str(scratch),
-            "MEM0_TELEMETRY": "false",
-            "OPENAI_AGENTS_DISABLE_TRACING": "1",
-            "MEMSCOPE_URL": journal.origin,
-            "MEMSCOPE_SDK_TOKEN": journal.capture["sdk"]["token"],
-            "MEMSCOPE_MODEL_URL": base_url,
-            "QDRANT_PORT": str(port),
-        },
-        directory=scratch,
-        frames=frames,
-        transcript=traffic.transcript,
-        before_task=seal if task is not None else None,
-    )
+    packet_dirs: dict[str, Path] = {}
+    with record_model_calls(require_port(urlsplit(base_url).port)) as (
+        model_url,
+        recording,
+    ):
+
+        def before(frame: dict[str, object]) -> None:
+            identity = text(frame["request_id"])
+            directory = (
+                output if task is not None else output / "tasks" / identity
+            )
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            packet_dirs[identity] = directory
+            seal(directory)
+            recording.begin()
+
+        def after(frame: dict[str, object]) -> None:
+            directory = packet_dirs[text(frame["request_id"])]
+            try:
+                exchanges = recording.end()
+                inventory = read(directory / "inventory.json")
+                before_ids = set(record(inventory["records"]))
+                with native() as store:
+                    points = read_points(
+                        store, binding.scope, with_vectors=True
+                    )
+                save_private(
+                    directory / "dependencies.json",
+                    {
+                        "models": exchanges,
+                        "tool_enabled": traffic.sandbox is not None,
+                        "post": native_state(points, before_ids),
+                        "memory_history": memory_history_state(
+                            history_db, before_ids
+                        ),
+                        "session": session_state(
+                            session_db, binding.scope, text(frame["session_id"])
+                        ),
+                    },
+                )
+            except (OSError, ValueError) as error:
+                save_private(
+                    directory / "original-task-gap.json", {"detail": str(error)}
+                )
+
+        responses = send_frames(
+            [
+                sys.executable,
+                str(ROOT / "examples/benchmark-agent/run.py"),
+                "--history-db",
+                str(history_db),
+                "--collection",
+                COLLECTION,
+                "--session-db",
+                str(session_db),
+                *(
+                    ["--sandbox-socket", str(traffic.sandbox)]
+                    if traffic.sandbox
+                    else []
+                ),
+                *(
+                    [
+                        "--native-credential",
+                        str(protection.application_credential),
+                    ]
+                    if protection is not None
+                    else []
+                ),
+                "--capture-completion-output",
+                str(scratch / "capture-completion.json"),
+            ],
+            environment={
+                "MEM0_DIR": str(scratch),
+                "MEM0_TELEMETRY": "false",
+                "OPENAI_AGENTS_DISABLE_TRACING": "1",
+                "MEMSCOPE_URL": journal.origin,
+                "MEMSCOPE_SDK_TOKEN": journal.capture["sdk"]["token"],
+                "MEMSCOPE_MODEL_URL": model_url,
+                "QDRANT_PORT": str(port),
+            },
+            directory=scratch,
+            frames=frames,
+            transcript=traffic.transcript,
+            before_task=before,
+            after_task=after,
+        )
     completion = scratch / "capture-completion.json"
     reports = (
         record(json.loads(completion.read_bytes()))
@@ -201,39 +261,62 @@ def _ingest(
         raise ValueError("The source ingestion has incomplete capture")
     if not rows:
         raise ValueError("No committed original observations are available")
-    if task is None:
-        seal()
-    digest = text(inventory["baseline_sha256"])
-    if task is not None:
+    observed = read(output / "journal.json")
+    for frame in frames:
+        if frame["operation"] != "task":
+            continue
+        directory = packet_dirs[text(frame["request_id"])]
+        if not (directory / "dependencies.json").is_file():
+            continue
+        inventory = read(directory / "inventory.json")
+        digest = text(inventory["baseline_sha256"])
         try:
             entry = retain_original_task(
                 journal_reader(journal.port, journal.read_token),
                 journal.capture["execution"]["id"],
                 journal.capture["backend"]["id"],
-                frames[-1],
-                read(output / "journal.json"),
+                frame,
+                observed,
                 digest,
-                output / "original-task.json",
+                directory / "original-task.json",
+                read(directory / "dependencies.json"),
             )
         except (HTTPError, KeyError, TypeError, ValueError) as error:
             save_private(
-                output / "original-task-gap.json",
+                directory / "original-task-gap.json",
                 {
                     "reason": "The original task could not be qualified",
                     "detail": str(error),
                 },
             )
         else:
-            rows = [entry]
+            _register_checkpoint(journal, directory, inventory, [entry])
+    if task is None:
+        _register_checkpoint(journal, output, seal(output), rows)
+    elif not (output / "original-task.json").is_file():
+        _register_checkpoint(
+            journal, output, read(output / "inventory.json"), rows
+        )
+
+
+def _register_checkpoint(
+    journal: AttemptJournal,
+    directory: Path,
+    inventory: dict[str, object],
+    rows: list[dict[str, object]],
+) -> None:
+    """Attach the exact captured checkpoint to its observed Journal cut."""
     register_original(
         journal,
-        PairedSnapshot(output / "native", digest),
+        PairedSnapshot(
+            directory / "native", text(inventory["baseline_sha256"])
+        ),
         COLLECTION,
         {
             key: text(value)
             for key, value in record(inventory["records"]).items()
         },
-        captured,
+        text(inventory["captured_at"]),
         rows,
     )
 
