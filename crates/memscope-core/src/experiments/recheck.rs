@@ -27,6 +27,7 @@ pub(crate) struct RecheckContract {
     obligations: [u8; 32],
     inventory: [u8; 32],
     request: [u8; 32],
+    normal_request: [u8; 32],
 }
 
 /// Reservation made after a matching commit but before executing fresh tasks.
@@ -91,7 +92,17 @@ impl RecheckContract {
             obligations: obligations(tx, &admission.plan.treatment, scope).await?,
             inventory: fingerprint(&mutation::inventory(tx, &run.state.subject).await?)?,
             request: fingerprint(
-                &mutation::submitted(tx, scope, run, native_id, replacement).await?,
+                &mutation::submitted(
+                    tx,
+                    scope,
+                    (&run.run_id, &run.behavior),
+                    native_id,
+                    replacement,
+                )
+                .await?,
+            )?,
+            normal_request: fingerprint(
+                &mutation::protected_request(tx, scope, run, native_id, replacement).await?,
             )?,
         })
     }
@@ -198,9 +209,22 @@ impl RecheckContract {
             .get(native_id)
             .is_some_and(|body| body == replacement)
             && self.inventory == fingerprint(&inventory)?;
-        let request_matches =
-            match mutation::submitted(tx, scope, &run, native_id, replacement).await {
-                Ok(request) => self.request == fingerprint(&request)?,
+        let request_matches = match mutation::submitted(
+            tx,
+            scope,
+            (&run.run_id, &run.behavior),
+            native_id,
+            replacement,
+        )
+        .await
+        {
+            Ok(request) => self.request == fingerprint(&request)?,
+            Err(ExperimentError::Invalid(_)) => false,
+            Err(error) => return Err(error),
+        };
+        let normal_matches =
+            match mutation::protected_request(tx, scope, &run, native_id, replacement).await {
+                Ok(request) => self.normal_request == fingerprint(&request)?,
                 Err(ExperimentError::Invalid(_)) => false,
                 Err(error) => return Err(error),
             };
@@ -218,7 +242,7 @@ impl RecheckContract {
         let result = RecheckResult {
             state: outcome(&run.state, unchanged),
             behavior: outcome(&run.behavior, request_matches),
-            regression: outcome(&normal.behavior, true),
+            regression: outcome(&normal.behavior, normal_matches),
             capture_complete: run.capture.complete(),
         };
         Ok((run, result))

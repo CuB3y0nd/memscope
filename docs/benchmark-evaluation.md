@@ -260,6 +260,13 @@ ambiguous evidence as its own outcome.
 | Workbench and native comparison | Follow a Finding to the write, actual submitted fragment and answer. Freeze the affected and normal tasks. Use independent copies of one cold baseline. Verify the intended native edit and the unaffected state. Compare actual recall ranks and submitted records before attributing recovery to the changed wording. Require the affected behavior to recover with the normal task passing before and after. Require separate authorization and a fresh recheck for demo application. |
 | Prospective measurement | Freeze eligible new histories, ordinary tasks, model settings, limits and independent criteria before observing outcomes. Retain normal, non-memory and unresolved cases. Keep shared origins together across benchmark variants and offline traces. |
 
+For a one-record repair, prefer a normal task that needs another correct
+fact in that record. Confirm that both arms submit their checkpoint copy of
+the target record and that the recall rank and surrounding request match.
+Record a passing unrelated task as spillover coverage. If a normal answer
+passes without the expected memory use, leave the preservation claim open.
+[Research and case selection](research/repair-probe-design.md)
+
 Advance the first two lines on the verified development fault. Use the third
 to test generalization once the delivery path can record all outcomes.
 Family vacation is a development control for the whole loop. The online

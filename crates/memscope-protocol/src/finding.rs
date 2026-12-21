@@ -99,6 +99,8 @@ pub enum InvestigationStop {
     AnswerNotFixed,
     /// The normal task passed before the edit and failed after it.
     Regression,
+    /// A passing normal task lacked comparable, verified use of the record in both copies.
+    NormalTaskUseUnverified,
     /// The worker could not finish its assigned operation.
     Interrupted,
 }

@@ -22,8 +22,12 @@ and requirements. Identical checks can share one decision while retaining
 each arm's original binding.
 
 A recovery needs a reproduced failure, correct post-edit state and behavior,
-and a normal task that succeeds on both sides. Every failed condition stays
-visible on the Finding. An inconclusive run cannot authorize a write.
+and a normal task that succeeds on both sides. The normal task checks a
+useful fact that the same record should retain. Core verifies each arm's
+actual recall slot and submitted checkpoint text and compares the
+requests after masking the text under test. Passing answers with missing
+or incomparable use stay inconclusive. The Finding shows why the
+comparison stopped. Only a verified comparison is eligible for approval.
 
 ## Apply a verified change
 
@@ -31,6 +35,7 @@ Publication and repair authorization are separate. The Workbench offers
 approval only for a registered quiescent target and an exact qualified
 comparison. After approval, the executor rechecks the native precondition,
 consumes one permit and verifies the committed state on fresh tasks.
+The normal task must again pass with the verified treatment request.
 An ambiguous commit or a failed recheck leaves the instance stopped.
 [Deployment boundaries](../../docs/runner-isolation.md#approve-a-verified-change-for-a-stopped-demo)
 

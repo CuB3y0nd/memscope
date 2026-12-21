@@ -522,7 +522,9 @@ For prepared work, `stage` distinguishes `prepared`, `investigating`,
 `awaiting_comparison`, `comparing`, `evaluating` and `stopped`.
 A stopped investigation carries only enumerated
 [reasons](../crates/memscope-protocol/src/finding.rs). Several failed
-conditions can coexist. A published comparison and its repair decision
+conditions can coexist. `normal_task_use_unverified` means the answer checks
+passed but Core could not verify comparable submitted use of the reviewed
+record in the two normal tasks. A published comparison and its repair decision
 have their own status. No diagnostic trace, hidden answer, reviewer prompt
 or authority to run the proposal is included.
 

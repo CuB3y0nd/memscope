@@ -99,7 +99,7 @@ function writeFinding(write: Event): FindingDetail["finding"] {
     subject_kind: "mutation",
     investigation: {
       stage: "stopped",
-      reasons: ["state_not_fixed", "baseline_failed"],
+      reasons: ["normal_task_use_unverified"],
     },
     has_comparison: false,
     subject: {
@@ -228,7 +228,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   const listed = inbox.getByRole("link", { name: headline, exact: true });
   const search = inbox.getByRole("searchbox", { name: "Search findings" });
   await expect(listed).toBeVisible();
-  await expect(inbox.getByText("Memory still fails")).toBeVisible();
+  await expect(inbox.getByText("Normal task needs evidence")).toBeVisible();
   await expect(inbox.getByText(rationale)).toHaveCount(0);
   await search.fill("unrelated");
   await expect(listed).toHaveCount(0);
@@ -239,9 +239,8 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   const summary = page.getByRole("region", { name: "Finding summary" });
   await expect(summary.getByText(rationale)).toBeVisible();
   const stopped = summary.getByRole("region", { name: "Why work stopped" });
-  await expect(stopped).toContainText("The edited memory state still fails");
   await expect(stopped).toContainText(
-    "normal task already failed on the original",
+    "we could not verify comparable use of the edited memory in both copies",
   );
   const hypothesis = summary.getByRole("region", {
     name: "Analyst hypothesis",

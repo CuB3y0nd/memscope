@@ -167,8 +167,11 @@ def main() -> int:
             reports,
         )
         verification = owner.call("read")
-        if verification["outcome"] != "passed":
-            verification["stops"] = owner.call("report_stops")["reasons"]
+        stops = owner.call("report_stops")["reasons"]
+        if stops:
+            verification["stops"] = stops
+            if verification["outcome"] == "passed":
+                verification["outcome"] = "inconclusive"
         else:
             publication = owner.call("publish")
             save_private(args.output / "publication.json", publication)

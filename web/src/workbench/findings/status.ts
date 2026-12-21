@@ -103,6 +103,10 @@ const stops = {
     "Baseline failed",
     "The normal task already failed on the original copy. It cannot establish that the edit preserves working answers.",
   ],
+  normal_task_use_unverified: [
+    "Normal task needs evidence",
+    "Both answers passed, but we could not verify comparable use of the edited memory in both copies.",
+  ],
   state_not_fixed: [
     "Memory still fails",
     "The edited memory state still fails the check.",

@@ -19,7 +19,7 @@ use super::{
 use crate::checks::approved_reference;
 use crate::findings::parse_revision;
 use crate::{Error, Journal};
-use memscope_protocol::finding::FindingRef;
+use memscope_protocol::finding::{FindingRef, InvestigationStop};
 use memscope_protocol::investigation::evidence::PublishedResult;
 
 /// Bound the comparison history returned with one Finding revision.
@@ -173,8 +173,8 @@ impl ExperimentAdministration {
         self.admit_in_scope(plan, scope(None)).await
     }
 
-    /// Expose only verified stop reasons on a reviewed public recovery. A
-    /// non-passing pair never receives a repair candidate or a publication.
+    /// Record verified stops on a reviewed public recovery. Passing answer
+    /// checks still require comparable normal-task use of the edited record.
     ///
     /// # Errors
     /// Rejects a missing arm, unrelated owner, private comparison, or stale grant.
@@ -182,7 +182,7 @@ impl ExperimentAdministration {
         &self,
         origin: &str,
         id: Uuid,
-    ) -> Result<Vec<memscope_protocol::finding::InvestigationStop>, ExperimentError> {
+    ) -> Result<Vec<InvestigationStop>, ExperimentError> {
         let mut control = arm::read(&self.control).await?;
         let report = verification(&mut control, id).await?;
         let ExperimentScope::Finding {
@@ -198,12 +198,7 @@ impl ExperimentAdministration {
         let (Some(before), Some(after)) = (&report.control, &report.treatment) else {
             return Err(ExperimentError::NotFound);
         };
-        let reasons = super::recovery_stops(Some(before), Some(after));
-        if reasons.is_empty() || report.outcome == VerificationOutcome::Passed {
-            return Err(ExperimentError::Invalid(
-                "a passing trial has no stop reasons",
-            ));
-        }
+        let mut reasons = super::recovery_stops(Some(before), Some(after));
         let mut treatment = arm::read(&self.treatment).await?;
         arm::project(&mut control, &report.admission, Arm::Control, Some(before)).await?;
         arm::project(
@@ -223,7 +218,27 @@ impl ExperimentAdministration {
         if owner != *journal_id || original.check_id != *check_id {
             return Err(ExperimentError::NotFound);
         }
-        mutation::origin(&mut tx, &original, &report.admission.plan, Some(readback)).await?;
+        let (write, _) =
+            mutation::origin(&mut tx, &original, &report.admission.plan, Some(readback)).await?;
+        if reasons.is_empty() {
+            let replacement = mutation::checkpoint_replacement(
+                (&mut control, before),
+                (&mut treatment, after),
+                &write,
+            )
+            .await?;
+            if mutation::preserves_protected_task(
+                (&mut control, &report.admission.control, before),
+                (&mut treatment, &report.admission.treatment, after),
+                &write,
+                &replacement,
+            )
+            .await?
+            {
+                return Ok(reasons);
+            }
+            reasons.push(InvestigationStop::NormalTaskUseUnverified);
+        }
         let row = sqlx::query(
             "UPDATE finding_task_reviews t SET stopped = $3
              WHERE t.finding_revision = $1 AND t.experiment_id = $2 AND t.stopped IS NULL

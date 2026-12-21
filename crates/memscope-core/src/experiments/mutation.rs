@@ -97,13 +97,16 @@ pub(super) async fn verify_comparison(
 ) -> Result<String, ExperimentError> {
     let (control_tx, control_scope, control_run) = control;
     let (treatment_tx, treatment_scope, treatment_run) = treatment;
-    let control_state = inventory(control_tx, &control_run.state.subject).await?;
-    let treatment_state = inventory(treatment_tx, &treatment_run.state.subject).await?;
-    let replacement = single_replacement(control_state, treatment_state, original)?;
+    let replacement = checkpoint_replacement(
+        (control_tx, control_run),
+        (treatment_tx, treatment_run),
+        original,
+    )
+    .await?;
     let before = submitted(
         control_tx,
         control_scope,
-        control_run,
+        (&control_run.run_id, &control_run.behavior),
         &original.native_id,
         &original.body,
     )
@@ -111,7 +114,7 @@ pub(super) async fn verify_comparison(
     let after = submitted(
         treatment_tx,
         treatment_scope,
-        treatment_run,
+        (&treatment_run.run_id, &treatment_run.behavior),
         &original.native_id,
         &replacement,
     )
@@ -121,7 +124,75 @@ pub(super) async fn verify_comparison(
             "recall position or unrelated model input changed",
         ));
     }
+    if !preserves_protected_task(
+        (control_tx, control_scope, control_run),
+        (treatment_tx, treatment_scope, treatment_run),
+        original,
+        &replacement,
+    )
+    .await?
+    {
+        return Err(ExperimentError::Invalid(
+            "the normal task lacks comparable use of the reviewed record",
+        ));
+    }
     Ok(replacement)
+}
+
+/// Find the exact replacement in the admitted task-entry inventories.
+pub(super) async fn checkpoint_replacement(
+    control: (&mut PgConnection, &ArmVerification),
+    treatment: (&mut PgConnection, &ArmVerification),
+    original: &OriginWrite,
+) -> Result<String, ExperimentError> {
+    let before = inventory(control.0, &control.1.state.subject).await?;
+    let after = inventory(treatment.0, &treatment.1.state.subject).await?;
+    single_replacement(before, after, original)
+}
+
+/// A normal task supports a preservation claim only when both real requests
+/// contain the correct checkpoint text, with comparable recall rank and input.
+pub(super) async fn preserves_protected_task(
+    control: (&mut PgConnection, &JournalAdmission, &ArmVerification),
+    treatment: (&mut PgConnection, &JournalAdmission, &ArmVerification),
+    original: &OriginWrite,
+    replacement: &str,
+) -> Result<bool, ExperimentError> {
+    let (tx, scope, run) = control;
+    let before = match protected_request(tx, scope, run, &original.native_id, &original.body).await
+    {
+        Ok(request) => request,
+        Err(ExperimentError::Invalid(_)) => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    let (tx, scope, run) = treatment;
+    match protected_request(tx, scope, run, &original.native_id, replacement).await {
+        Ok(after) => Ok(before == after),
+        Err(ExperimentError::Invalid(_)) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// Read the normal task's actual input using the same evidence rules as recovery.
+pub(super) async fn protected_request(
+    tx: &mut PgConnection,
+    scope: &JournalAdmission,
+    run: &ArmVerification,
+    native_id: &str,
+    body: &str,
+) -> Result<(i32, serde_json::Value), ExperimentError> {
+    let normal = run
+        .regression
+        .as_ref()
+        .ok_or(ExperimentError::Invalid("missing the normal task"))?;
+    submitted(
+        tx,
+        scope,
+        (&normal.run_id, &normal.behavior),
+        native_id,
+        body,
+    )
+    .await
 }
 
 /// Resolve every original inventory member using its own immutable body.
@@ -183,7 +254,7 @@ fn single_replacement(
 pub(super) async fn submitted(
     tx: &mut PgConnection,
     scope: &JournalAdmission,
-    run: &ArmVerification,
+    (run_id, check): (&str, &super::CheckEvidence),
     native_id: &str,
     body: &str,
 ) -> Result<(i32, serde_json::Value), ExperimentError> {
@@ -207,15 +278,21 @@ pub(super) async fn submitted(
            AND context.observation #> '{payload,memories}' -> linked.memory_index::int
                #>> '{injected,text}' = $7
            AND NOT EXISTS (
+               SELECT 1 FROM journal_events changed WHERE changed.source_id = $5
+                 AND changed.position > $3 AND changed.position <= $4
+                 AND changed.observation #>> '{payload,kind}' = 'mutation'
+                 AND changed.observation #>> '{payload,native_id}' = $6
+           )
+           AND NOT EXISTS (
                SELECT 1 FROM journal_events other WHERE other.source_id = context.source_id
                  AND other.run_id = context.run_id AND other.event_id <> context.event_id
                  AND other.position <= $4 AND other.observation #>> '{payload,kind}' = 'context_use'
            )",
     )
     .bind(&scope.execution_source)
-    .bind(&run.run_id)
+    .bind(run_id)
     .bind(scope.through.get())
-    .bind(run.behavior.through.get())
+    .bind(check.through.get())
     .bind(&scope.backend_source)
     .bind(native_id)
     .bind(body)
@@ -257,7 +334,10 @@ fn mask_injection(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use memscope_protocol::evidence::JournalPosition;
     use serde_json::json;
+    use sqlx::{PgPool, types::Json};
+    use uuid::Uuid;
 
     #[test]
     fn only_the_reviewed_body_may_change() {
@@ -295,5 +375,99 @@ mod tests {
         assert_ne!(moved, original);
         assert!(mask_injection(&mut request("unrelated"), 0, "pinned").is_err());
         assert!(mask_injection(&mut request("original"), 1, "original").is_err());
+    }
+
+    #[sqlx::test]
+    async fn a_passing_normal_answer_does_not_prove_use_of_the_checkpoint_record(pool: PgPool) {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query(
+            "INSERT INTO journal_sources (kind, source_id, complete_context_mapping)
+             VALUES ('backend', 'backend', false), ('execution', 'execution', true)",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO run_bindings (run_id, session_id) VALUES ('normal', 'session')")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+
+        let text = "The notebook is in locker A.";
+        let recall = json!({
+            "run_id": "normal", "session_id": "session",
+            "payload": {"kind": "retrieval", "hits": [{"native_id": "notebook", "text": text}]}
+        });
+        let submitted_memory = json!({
+            "injected": {"status": "available", "text": text},
+            "sources": [{"source_id": "backend", "event_id": "recall", "position": 0, "native_id": "notebook"}]
+        });
+        let context = json!({
+            "run_id": "normal", "session_id": "session",
+            "payload": {
+                "kind": "context_use", "invocation_id": "model-call", "mapping_coverage": "complete",
+                "request": {"status": "available", "text": json!({
+                    "model": "pinned",
+                    "messages": [{"content": text}, {"content": "Where is the notebook?"}]
+                }).to_string()},
+                "memories": [submitted_memory]
+            },
+        });
+        sqlx::query(
+            "INSERT INTO journal_events (position, source_id, event_id, observation)
+             VALUES (2, 'backend', 'recall', $1), (3, 'execution', 'context', $2)",
+        )
+        .bind(Json(recall))
+        .bind(Json(context))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        let position = |value: &str| JournalPosition::try_from(value.to_owned()).unwrap();
+        let scope = JournalAdmission {
+            journal_id: Uuid::new_v4(),
+            through: position("1"),
+            backend_source: "backend".into(),
+            execution_source: "execution".into(),
+        };
+        let check = super::super::CheckEvidence {
+            check_id: "check".into(),
+            subject: EventRef {
+                source_id: "execution".into(),
+                event_id: "result".into(),
+            },
+            input: memscope_protocol::check::CheckInputRef {
+                id: "input".into(),
+                revision: "1".into(),
+            },
+            through: position("5"),
+            outcome: memscope_protocol::check::CheckOutcome::Satisfied,
+            gaps: Vec::new(),
+        };
+        let evidence = ("normal", &check);
+        assert!(
+            submitted(&mut tx, &scope, evidence, "notebook", text)
+                .await
+                .is_ok()
+        );
+        for (id, body) in [
+            ("other", text),
+            ("notebook", "The notebook is in locker B."),
+        ] {
+            assert!(matches!(
+                submitted(&mut tx, &scope, evidence, id, body).await,
+                Err(ExperimentError::Invalid(_))
+            ));
+        }
+
+        sqlx::query(
+            "INSERT INTO journal_events (position, source_id, event_id, observation)
+             VALUES (4, 'backend', 'delete', '{\"payload\":{\"kind\":\"mutation\",\"change\":\"delete\",\"native_id\":\"notebook\"}}')",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        assert!(matches!(
+            submitted(&mut tx, &scope, evidence, "notebook", text).await,
+            Err(ExperimentError::Invalid(_))
+        ));
     }
 }

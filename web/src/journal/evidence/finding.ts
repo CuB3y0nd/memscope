@@ -17,6 +17,7 @@ const stopReason = z.enum([
   "state_not_fixed",
   "answer_not_fixed",
   "regression",
+  "normal_task_use_unverified",
   "interrupted",
 ]);
 

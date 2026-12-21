@@ -132,6 +132,17 @@ Before dispatch, freeze the tasks, configuration, checkpoints, roles, repetition
 
 Every required slot must resolve to a real subject in the admitted run. A blank inventory, an absent event, an incomplete capture and an unresolved judgment have different meanings. Verify the relevant coverage before relying on absence. A failed or missing normal control cannot authorize application.
 
+For a repair of one written memory, freeze an affected task and a normal task
+before testing. The affected task should fail under the original evidence and
+recover after the edit. The normal task checks a different useful fact that
+the same record should continue to supply. It must pass in both copies.
+Core checks each real model request against the exact record and text in its
+own sealed checkpoint. It compares the recall rank and the request after
+masking just the changed memory text. A passing answer with missing or
+different use evidence leaves preservation unverified. A task supported by
+another record can check for spillover as a separate experiment.
+[Probe design](research/repair-probe-design.md)
+
 Freeze each execution's evidence and checks by revision. Late evidence can produce a new review without changing the prior result. Runner completion, SDK evidence reception, evaluation, and authorization are separate conditions for application.
 
 The MVP permits application to a separately authorized, quiescent demo instance. The entry point rechecks the specific immutable plan, approval, current authority, validation dependencies, and real native preconditions. Record intent before writing and distinguish actual commit from new Journal observation. Stop on partial or unknown outcome and keep reconciliation separate from retry. Apply only the original approved edit plan. On fresh evidence, assess required state and behavior separately. A successful state check can precede a still-pending behavior check. Resolve a Finding only after the required current claims pass. [Isolation and repair ADR](adr/0003-isolate-experiments-and-authorize-native-repair.md)
@@ -165,11 +176,16 @@ Thread and Turn. The Target has neither role's credentials.
 A deterministic terminal check needs no Analyst. A semantic check can report
 a violation independently. Investigation is a separate operation on that
 Finding. Its cited hypothesis can include a replacement and must include an
-affected task and an independent normal task. A fresh Reviewer examines the
-source, write and questions before any experiment. Keep its criteria and
-hidden evaluations out of the Analyst's session. Admission binds both
-questions and the independent criteria to the exact proposal. A rejected
-task or inconclusive comparison leaves the Finding readable.
+affected task and an independent normal task. Reuse a representative task
+from the affected behavior when its input can be replayed. The Analyst can
+propose a natural question about the changed fact and a question about a
+separate fact that the edit must preserve. A fresh Reviewer examines the
+source, write and questions before any experiment. Both questions must be
+answerable from the authorized evidence. Neither question should supply the
+disputed answer or assume the event occurred. Keep the Reviewer's criteria
+and hidden evaluations out of the Analyst's session. Admission binds both
+questions and independent criteria to the exact proposal. A rejected task
+or inconclusive comparison leaves the Finding readable.
 
 The general read service offers authorized Finding, memory search and
 historical inspection operations. The private
