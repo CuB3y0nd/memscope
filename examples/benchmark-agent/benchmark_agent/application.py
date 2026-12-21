@@ -150,11 +150,7 @@ class BenchmarkAgent:
             if request.reference_date is not None
             else None
         )
-        question = (
-            f"Business reference date: {request.reference_date.isoformat()}\n{request.question}"
-            if request.reference_date is not None
-            else request.question
-        )
+        question = request.model_question
         with self.sdk.task(
             input=request.frame,
             session_id=request.session_id,

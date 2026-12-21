@@ -105,15 +105,3 @@ def load_selection(
                 for selector in selectors
             ]
     return cases
-
-
-def prepare_history(
-    manifest: Manifest, dataset: Path, selector: str, destination: Path
-) -> PreparedCase:
-    """Use the original selection cutoff without exporting a probe or a label."""
-    ((history, task, _),) = load_selection(
-        manifest, dataset, (selector,), export_labels=False
-    )
-    if len(history.sessions) != task.session_count:
-        raise ValueError("The selected history has a different session cutoff")
-    return export_case(destination, manifest, history, None, None)

@@ -10,7 +10,7 @@ from memscope_runner.worker import save_private
 
 from benchmarks.loaders.scenario import scenario, simulate
 from benchmarks.preparation.manifest import load_manifest
-from benchmarks.preparation.selection import prepare_history
+from benchmarks.preparation.selection import prepare_cases
 from benchmarks.repair.prepare import prepare
 from benchmarks.repair.traffic import Traffic
 from benchmarks.runner.deployment import Journal
@@ -28,22 +28,24 @@ class Source:
     timeout: int = 900
 
     def admit(self, root: Path) -> Traffic:
-        """Keep the history and its provenance. Do not export a benchmark task."""
+        """Keep the original workload and provenance without exporting labels."""
         target = root / "input.json"
         if self.selector is None:
             history = simulate(self.path)
             save_private(target, {"history": asdict(history)})
         else:
             manifest = load_manifest(self.path)
-            prepared = prepare_history(
+            prepared = prepare_cases(
                 manifest,
                 ROOT / "benchmarks/data" / manifest.file,
-                self.selector,
-                root,
-            )
+                root / "prepared",
+                (self.selector,),
+                export_labels=False,
+            )[self.selector]
             prepared.input.rename(target)
             prepared.provenance.rename(root / "provenance.json")
             prepared.input.parent.rmdir()
+            (root / "prepared").rmdir()
         return Traffic(
             live=self.selector is None,
             transcript=root / "conversation.jsonl",
@@ -67,7 +69,7 @@ def sources() -> dict[str, Source]:
         for index, selector in enumerate(manifest.task_ids, 1):
             key = (
                 manifest.dataset,
-                selector.rsplit("#", 1)[0],
+                selector,
                 manifest.session_count,
             )
             if key in seen:

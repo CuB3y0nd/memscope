@@ -64,6 +64,13 @@ class TaskRequest(RequestScope):
     recall: RecallPolicy = RecallPolicy()
     remember_input: bool = False
 
+    @property
+    def model_question(self) -> str:
+        """Render the business date exactly as the ordinary Target submits it."""
+        if self.reference_date is None:
+            return self.question
+        return f"Business reference date: {self.reference_date.isoformat()}\n{self.question}"
+
 
 type Request = IngestRequest | TaskRequest
 

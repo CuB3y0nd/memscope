@@ -143,6 +143,16 @@ different use evidence leaves preservation unverified. A task supported by
 another record can check for spillover as a separate experiment.
 [Probe design](research/repair-probe-design.md)
 
+An observed task has its own replay eligibility. The known input must be
+complete, and the owner must have sealed the native state immediately
+before dispatch while the isolated Target accepted no other work. Reuse
+the recorded application input with a fresh request ID. Confirm that the
+original memory reached the model, and require the restored control to
+submit exactly the recorded model request. The two arms still need the
+independent checks and the normal task. A newly proposed question can
+test the behavior without establishing replay of the original task.
+[Original task acceptance](runner-isolation.md#replay-a-recorded-benchmark-task)
+
 Freeze each execution's evidence and checks by revision. Late evidence can produce a new review without changing the prior result. Runner completion, SDK evidence reception, evaluation, and authorization are separate conditions for application.
 
 The MVP permits application to a separately authorized, quiescent demo instance. The entry point rechecks the specific immutable plan, approval, current authority, validation dependencies, and real native preconditions. Record intent before writing and distinguish actual commit from new Journal observation. Stop on partial or unknown outcome and keep reconciliation separate from retry. Apply only the original approved edit plan. On fresh evidence, assess required state and behavior separately. A successful state check can precede a still-pending behavior check. Resolve a Finding only after the required current claims pass. [Isolation and repair ADR](adr/0003-isolate-experiments-and-authorize-native-repair.md)

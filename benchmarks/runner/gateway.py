@@ -122,6 +122,7 @@ class _Gateway(UnixStreamServer):
         answer: Answer,
         embedding: EmbeddingGrant | None,
         questions: tuple[str, ...],
+        model_questions: tuple[str, ...],
     ) -> None:
         self.port = port
         self.model = answer["name"]
@@ -129,6 +130,7 @@ class _Gateway(UnixStreamServer):
         self.usage: list[Usage] = []
         self.embedding = embedding
         self.questions = questions
+        self.model_questions = model_questions
         self.reserved: set[tuple[str, str]] = set()
         self._client: socket.socket | None = None
         self._provider: socket.socket | None = None
@@ -232,9 +234,9 @@ class _Gateway(UnixStreamServer):
         if not valid:
             return None
         question = request["messages"][-1]["content"]
-        if self.questions and question not in self.questions:
+        if self.model_questions and question not in self.model_questions:
             return None
-        return (path, question if self.questions else "")
+        return (path, question if self.model_questions else "")
 
     def forward(
         self, reservation: tuple[str, str], body: bytes, model: str
@@ -396,6 +398,7 @@ def answer_gateway(
     *,
     embedding: EmbeddingGrant | None = None,
     questions: tuple[str, ...] = (),
+    model_questions: tuple[str, ...] | None = None,
 ) -> Iterator[ModelCapability]:
     """Bind one verified answer request to a disposable execution capability.
 
@@ -407,8 +410,13 @@ def answer_gateway(
     Signal interruption at the execution deadline. The context waits for
     usage accounting and socket removal on exit.
     """
+    if model_questions is None:
+        model_questions = questions
     if (
         len(questions) > 2
+        or len(model_questions) != len(questions)
+        or len(set(model_questions)) != len(questions)
+        or any(not message.strip() for message in model_questions)
         or any(not question.strip() for question in questions)
         or len({q.replace("\n", " ") for q in questions}) != len(questions)
         or (
@@ -426,7 +434,9 @@ def answer_gateway(
     )
     with TemporaryDirectory(prefix="memscope-model-") as scratch:
         address = Path(scratch) / "call.sock"
-        with _Gateway(address, port, answer, embedding, questions) as server:
+        with _Gateway(
+            address, port, answer, embedding, questions, model_questions
+        ) as server:
             # The private parent directory is host-only. Docker exposes only
             # this inode to the mapped non-root execution user.
             address.chmod(0o666)

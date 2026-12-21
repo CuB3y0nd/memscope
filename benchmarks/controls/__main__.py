@@ -30,6 +30,7 @@ from benchmarks.runner.mem0.qdrant import (
     require_port,
     vector_store,
 )
+from benchmarks.runner.restored.launch import probe_frames
 from benchmarks.runner.restored.verification import verify_restored_capture
 
 
@@ -149,14 +150,20 @@ class Trial:
                 directory / "history",
                 COLLECTION,
                 case.name,
-                case.question,
+                probe_frames(
+                    case.name,
+                    *(
+                        (case.question, case.normal)
+                        if final
+                        else (case.question,)
+                    ),
+                ),
                 (identity, body),
                 self.canary,
                 self.port,
                 self.journal,
                 live_embeddings=True,
                 expected_records=1,
-                normal_question=case.normal if final else None,
                 retain_usage=lambda calls: save_private(
                     arm / f"{step}-calls.json", {"calls": calls}
                 ),

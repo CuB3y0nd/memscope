@@ -267,6 +267,14 @@ Record a passing unrelated task as spillover coverage. If a normal answer
 passes without the expected memory use, leave the preservation claim open.
 [Research and case selection](research/repair-probe-design.md)
 
+Keep exact original-task replay separate from a newly proposed experiment
+question. For the original task, retain the known business date at source
+precision, the completed run and its pre-task checkpoint. Confirm the
+restored control's actual model request before attributing a change to an
+edit. An equal request establishes input fidelity. It does not establish a
+memory fault or guarantee an identical answer.
+[Original task acceptance](runner-isolation.md#replay-a-recorded-benchmark-task)
+
 Advance the first two lines on the verified development fault. Use the third
 to test generalization once the delivery path can record all outcomes.
 Family vacation is a development control for the whole loop. The online

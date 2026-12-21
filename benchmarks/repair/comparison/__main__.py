@@ -78,9 +78,11 @@ def _execute_arms(
     plan_digest: str,
     approved: Plan,
     reports: dict[str, dict[str, object]],
+    original: dict[str, object] | None,
 ) -> None:
     enrolled = [
-        Enrollment.prepare(owner.binary, arm, plan, approved) for arm in arms
+        Enrollment.prepare(owner.binary, arm, plan, approved, original)
+        for arm in arms
     ]
     with TemporaryDirectory(prefix="native-verification-") as temporary:
         scratch = Path(temporary)
@@ -130,7 +132,7 @@ def main() -> int:
     args = parser.parse_args()
     source = args.plan.read_bytes()
     plan = record(json.loads(source))
-    reports, approved = write_recovery_inputs(plan)
+    reports, approved, original = write_recovery_inputs(plan)
     finding = (text(approved.finding["id"]), text(approved.finding["revision"]))
     if not args.output.is_absolute():
         parser.error("The output must be a new absolute directory")
@@ -165,8 +167,11 @@ def main() -> int:
             digest,
             approved,
             reports,
+            original,
         )
         verification = owner.call("read")
+        if original is not None:
+            verification["original_task"] = original["start"]
         stops = owner.call("report_stops")["reasons"]
         if stops:
             verification["stops"] = stops

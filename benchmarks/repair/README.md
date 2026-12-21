@@ -29,6 +29,12 @@ requests after masking the text under test. Passing answers with missing
 or incomparable use stay inconclusive. The Finding shows why the
 comparison stopped. Only a verified comparison is eligible for approval.
 
+For an independently selected original benchmark question, dispatch the
+recorded full frame from the pre-task native checkpoint and check its
+model request against the original evidence before running the treatment.
+An unrelated or inadmissible original is insufficient to prove the
+recovery of that task. [Replay requirements](../../docs/runner-isolation.md#replay-a-recorded-benchmark-task)
+
 ## Apply a verified change
 
 Publication and repair authorization are separate. The Workbench offers

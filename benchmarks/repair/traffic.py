@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from collections.abc import Callable
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,8 +11,8 @@ from uuid import uuid4
 
 from memscope_runner.fields import items, record, text
 
-from benchmarks.application import ingestion_requests
-from benchmarks.inputs.schema import History
+from benchmarks.application import ingestion_requests, task_request
+from benchmarks.inputs.schema import History, TaskInput
 from benchmarks.runner.restored.launch import task_frame
 from benchmarks.runner.restored.responses import correlate, read_frame
 
@@ -28,10 +29,19 @@ class Traffic:
     transcript: Path | None = None
     timeout: int = 600
 
-    def frames(self, history: History) -> list[dict[str, object]]:
+    def frames(
+        self, history: History, task: TaskInput | None = None
+    ) -> list[dict[str, object]]:
         """Keep each live request in its own session with shared long-term memory."""
         if not self.live:
-            return list(ingestion_requests(history))
+            frames = list(ingestion_requests(history))
+            if task is not None:
+                frames.append(task_request(task))
+            return frames
+        if task is not None:
+            raise ValueError(
+                "A source task requires the independent benchmark workload"
+            )
         frames = []
         for index, session in enumerate(history.sessions):
             (user,) = session.messages
@@ -80,6 +90,8 @@ def send_frames(
     directory: Path,
     frames: list[dict[str, object]],
     transcript: Path | None,
+    *,
+    before_task: Callable[[], None] | None = None,
 ) -> bytes:
     """Use the same sequential transport with or without a transcript.
 
@@ -115,6 +127,8 @@ def send_frames(
                 session = frame["session_id"]
                 live = frame["operation"] == "task"
                 if live:
+                    if before_task is not None:
+                        before_task()
                     _message(stream, "user", text(frame["question"]), session)
                 else:
                     for turn in map(record, items(frame["messages"])):

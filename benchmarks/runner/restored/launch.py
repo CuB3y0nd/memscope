@@ -10,6 +10,7 @@ from time import monotonic
 from uuid import uuid4
 
 from benchmark_agent.memory.context import RecallPolicy
+from benchmark_agent.protocol import read_request_id
 from memscope_runner.docker import (
     CONTAINER_ID,
     DOCKER_TIMEOUT,
@@ -49,7 +50,6 @@ class RestoredCapabilities:
     live_embeddings: bool = False
     expected_records: int | None = None
     before_tasks: Callable[[bytes], None] | None = None
-    request_ids: tuple[str, ...] = ()
     retain_capture_completion: Callable[[dict[str, object]], None] | None = None
 
 
@@ -75,7 +75,7 @@ def run_restored(
     history: Path,
     collection: str,
     native_scope: str,
-    questions: tuple[str, ...],
+    frames: tuple[dict[str, object], ...],
     canary: Path,
     *,
     capabilities: RestoredCapabilities | None = None,
@@ -93,7 +93,7 @@ def run_restored(
         and CONTAINER_ID.fullmatch(vector_container)
         and history.is_absolute()
         and "," not in str(history)
-        and len(questions) in (1, 2)
+        and len(frames) in (1, 2)
     ):
         raise ValueError("Expected a verified image, native copy and workload")
     extra_mounts: list[str] = []
@@ -118,22 +118,16 @@ def run_restored(
         )
     prepare_history(history)
     owner = f"{OWNER_LABEL}={uuid4().hex}"
-    reserved = capabilities.request_ids if capabilities is not None else ()
-    if reserved and (
-        len(reserved) != len(questions) or len(set(reserved)) != len(reserved)
+    request_ids = tuple(map(read_request_id, frames))
+    if len(set(request_ids)) != len(frames) or any(
+        frame.get("history_id") != native_scope for frame in frames
     ):
         raise ValueError("Each approved task needs a distinct reserved request")
-    request_ids = reserved or tuple(uuid4().hex for _ in questions)
     requests = b"".join(
-        (
-            json.dumps(task_frame(request, native_scope, question, index))
-            + "\n"
-        ).encode()
-        for index, (request, question) in enumerate(
-            zip(request_ids, questions, strict=True)
-        )
+        (json.dumps(frame, ensure_ascii=False, allow_nan=False) + "\n").encode()
+        for frame in frames
     )
-    workload_timeout = _LIVE_ATTEMPT_TIMEOUT + (len(questions) - 1) * 40
+    workload_timeout = _LIVE_ATTEMPT_TIMEOUT + (len(frames) - 1) * 40
     try:
         created = docker(
             [
@@ -146,7 +140,7 @@ def run_restored(
                 "benchmarks.runner.restored.provider_entry",
                 collection,
                 str(canary),
-                str(len(questions)),
+                str(len(frames)),
                 str(capabilities.expected_records or 0)
                 if capabilities
                 else "0",
@@ -212,6 +206,14 @@ def task_frame(
         "question": question,
         "recall": asdict(RecallPolicy()),
     }
+
+
+def probe_frames(scope: str, *questions: str) -> tuple[dict[str, object], ...]:
+    """Create ordinary task inputs for newly proposed independent probes."""
+    return tuple(
+        task_frame(uuid4().hex, scope, question, index)
+        for index, question in enumerate(questions)
+    )
 
 
 def _with_checkpoint(

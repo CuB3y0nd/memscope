@@ -47,9 +47,11 @@ before starting. Use only material approved for these recipients.
 - A locally installed [development manifest](../README.md#get-the-pinned-files)
   adds its verified conversation histories to the selector. The existing
   loader supplies historical user and assistant turns. History imports
-  show recorded messages and extraction events. There is no invented
-  live task for a historical assistant message. Benchmark questions,
-  labels and reference answers stay outside the investigation.
+  show recorded messages and extraction events. After the history, the
+  Target answers the benchmark's original question from a sealed
+  pre-task checkpoint. Historical assistant messages remain original
+  turns. Labels and reference answers stay outside the Target and
+  investigation. [Original task qualification](../../docs/runner-isolation.md#replay-a-recorded-benchmark-task)
 
 These inputs carry no prescribed faulty extraction, investigation prompt,
 experimental question, replacement or expected outcome. Each fresh

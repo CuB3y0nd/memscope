@@ -67,8 +67,8 @@ class Enrollment:
     arm: Arm
     plan: dict[str, object]
     slots: dict[str, VerificationSlot]
-    requests: tuple[str, ...]
-    questions: tuple[str, str]
+    frames: tuple[dict[str, object], dict[str, object]]
+    original: dict[str, object] | None
 
     @classmethod
     def prepare(
@@ -77,6 +77,7 @@ class Enrollment:
         arm: Arm,
         workload: dict[str, object],
         approved: Plan,
+        original: dict[str, object] | None,
         target: AppliedTarget | None = None,
     ) -> "Enrollment":
         """Approve all references and reserve distinct request IDs before use."""
@@ -93,10 +94,20 @@ class Enrollment:
             "origin": "Verified user input for the reviewed write",
             "excerpt": approved.source,
         }
-        frames = [
+        affected, normal = (
             task_frame(uuid4().hex, scope, question, index)
             for index, question in enumerate(questions)
-        ]
+        )
+        if original is not None:
+            frame = record(original["frame"])
+            affected = {**frame, "request_id": affected["request_id"]}
+            # The normal probe starts in a different session with the same
+            # business clock and native recall policy as the affected task.
+            for field in ("reference_date", "recall"):
+                if field in frame:
+                    normal[field] = frame[field]
+                else:
+                    normal.pop(field, None)
         with owner_connection(arm.database):
             slots = {
                 "state": VerificationSlot.approve(
@@ -125,17 +136,17 @@ class Enrollment:
                 if target is None
                 else target.verify(),
                 "native_scope": COLLECTION,
-                "task": frames[0],
+                "task": affected,
                 "state": slots["state"].plan(),
                 "behavior": slots["behavior"].plan(),
                 "regression": {
-                    "task": frames[1],
+                    "task": normal,
                     "behavior": slots["regression"].plan(),
                 },
             },
             slots,
-            tuple(text(frame["request_id"]) for frame in frames),
-            questions,
+            (affected, normal),
+            original,
         )
 
     def execute(
@@ -163,8 +174,8 @@ class Enrollment:
                 port,
                 arm.directory / "journal.json",
                 expected,
-                self.requests,
-                self.questions,
+                self.frames,
+                self.original,
                 target,
             )
             jobs = {}

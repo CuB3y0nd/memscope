@@ -98,8 +98,8 @@ def execute(
     port: int,
     output: Path,
     approved: dict[str, object],
-    requests: tuple[str, ...],
-    questions: tuple[str, str],
+    frames: tuple[dict[str, object], dict[str, object]],
+    original: dict[str, object] | None,
     target: AppliedTarget | None,
 ) -> tuple[tuple[CapturedRun, ...], dict[str, object], list[str]]:
     """Restore one approved arm and correlate its native evidence with the real tasks."""
@@ -174,7 +174,7 @@ def execute(
                 native,
                 COLLECTION,
                 manifest["workload"].scope,
-                questions[0],
+                frames,
                 None,
                 canary,
                 port,
@@ -182,12 +182,18 @@ def execute(
                 live_embeddings=True,
                 expected_records=count,
                 before_tasks=before_tasks,
-                request_ids=requests,
-                normal_question=questions[1],
                 retain_capture_completion=retain_completion,
                 retain_usage=lambda calls: measured.update(
                     {"model_calls": calls}
                 ),
+            )
+        if (
+            arm == "control"
+            and original is not None
+            and (runs[0].model_request != original["model_request"])
+        ):
+            raise ValueError(
+                "The restored control did not reproduce the original model request"
             )
     except (
         RuntimeError,

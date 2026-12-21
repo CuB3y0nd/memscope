@@ -1,4 +1,4 @@
-"""Seal a real ingestion-only checkpoint, or prepare its one-edit treatment."""
+"""Seal a real native checkpoint, or prepare its one-edit treatment."""
 
 import json
 import sys
@@ -10,13 +10,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic_ns
 from typing import Literal
+from urllib.error import HTTPError
 
 from benchmark_agent.memory.store import connect_store
 from benchmark_agent.model.inventory import verify_models
 from journal_evidence import journal_reader
 from memscope import MemScope
 from memscope_runner.fields import record, text
-from memscope_runner.worker import save_private
+from memscope_runner.worker import read, save_private
 from qdrant_client import QdrantClient
 
 from benchmarks.inputs.prepared import read_prepared
@@ -26,10 +27,12 @@ from benchmarks.repair.comparison.evidence import (
     retain_native_journal,
 )
 from benchmarks.repair.comparison.plan import frozen_comparison
+from benchmarks.repair.original import retain_original_task
 from benchmarks.repair.traffic import Traffic, send_frames
 from benchmarks.runner.image import ROOT
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.paired import (
+    PairedSnapshot,
     WorkloadBinding,
     capture_pair,
     restore_pair,
@@ -80,10 +83,6 @@ def _ingest(
 ) -> None:
     """Keep the native task process separate from the owner and its approvals."""
     history, task = read_prepared(source)
-    if task is not None:
-        raise ValueError(
-            "A recovery checkpoint requires an ingestion-only history"
-        )
     binding = WorkloadBinding(
         sha256(source.read_bytes()).hexdigest(),
         "conversation" if traffic.live else "original_history_prefix",
@@ -92,7 +91,7 @@ def _ingest(
         "llama.cpp",
     )
     models = verify_models(base_url)
-    frames = traffic.frames(history)
+    frames = traffic.frames(history, task)
     history_db = scratch / "history.sqlite"
     if protection is not None:
         # The owner creates both Mem0 collections before admitting a client
@@ -106,6 +105,45 @@ def _ingest(
             ),
         ):
             pass
+    inventory: dict[str, object] = {}
+    captured = ""
+
+    def seal() -> None:
+        """Capture only while the owner has not sent the next input."""
+        nonlocal inventory, captured
+        with (
+            (
+                closing(protection.client(port))
+                if protection is not None
+                else nullcontext(None)
+            ) as admin,
+            closing(
+                connect_store(
+                    history_db, base_url, port, COLLECTION, qdrant=admin
+                )
+            ) as store,
+        ):
+            points = read_points(store, binding.scope, with_vectors=True)
+            captured = datetime.now(UTC).isoformat()
+            artifact = capture_pair(
+                store,
+                output / "native",
+                binding,
+                port,
+                base_url=base_url,
+                snapshot_api_key=protection.admin_key
+                if protection is not None
+                else None,
+            )
+        inventory = {
+            "baseline_sha256": artifact.sha256,
+            "workload_sha256": binding.history_sha256,
+            "points_sha256": points_digest(points),
+            "records": bodies(points),
+            "models": models,
+        }
+        save_private(output / "inventory.json", inventory)
+
     responses = send_frames(
         [
             sys.executable,
@@ -137,6 +175,7 @@ def _ingest(
         directory=scratch,
         frames=frames,
         transcript=traffic.transcript,
+        before_task=seal if task is not None else None,
     )
     completion = scratch / "capture-completion.json"
     reports = (
@@ -162,40 +201,41 @@ def _ingest(
         raise ValueError("The source ingestion has incomplete capture")
     if not rows:
         raise ValueError("No committed original observations are available")
-    with (
-        (
-            closing(protection.client(port))
-            if protection is not None
-            else nullcontext(None)
-        ) as admin,
-        closing(
-            connect_store(history_db, base_url, port, COLLECTION, qdrant=admin)
-        ) as store,
-    ):
-        points = read_points(store, binding.scope, with_vectors=True)
-        captured = datetime.now(UTC).isoformat()
-        artifact = capture_pair(
-            store,
-            output / "native",
-            binding,
-            port,
-            base_url=base_url,
-            snapshot_api_key=protection.admin_key
-            if protection is not None
-            else None,
-        )
-    values = bodies(points)
-    save_private(
-        output / "inventory.json",
+    if task is None:
+        seal()
+    digest = text(inventory["baseline_sha256"])
+    if task is not None:
+        try:
+            entry = retain_original_task(
+                journal_reader(journal.port, journal.read_token),
+                journal.capture["execution"]["id"],
+                journal.capture["backend"]["id"],
+                frames[-1],
+                read(output / "journal.json"),
+                digest,
+                output / "original-task.json",
+            )
+        except (HTTPError, KeyError, TypeError, ValueError) as error:
+            save_private(
+                output / "original-task-gap.json",
+                {
+                    "reason": "The original task could not be qualified",
+                    "detail": str(error),
+                },
+            )
+        else:
+            rows = [entry]
+    register_original(
+        journal,
+        PairedSnapshot(output / "native", digest),
+        COLLECTION,
         {
-            "baseline_sha256": artifact.sha256,
-            "workload_sha256": binding.history_sha256,
-            "points_sha256": points_digest(points),
-            "records": values,
-            "models": models,
+            key: text(value)
+            for key, value in record(inventory["records"]).items()
         },
+        captured,
+        rows,
     )
-    register_original(journal, artifact, COLLECTION, values, captured, rows)
 
 
 def _treatment(

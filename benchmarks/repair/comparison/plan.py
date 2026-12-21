@@ -1,6 +1,7 @@
 """Bind the reviewed proposal to the exact captured native checkpoints."""
 
 import json
+from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from benchmarks.inputs.prepared import read_prepared
 from benchmarks.runner.mem0.comparison import Comparison
 from benchmarks.runner.mem0.paired import PairedSnapshot
 from benchmarks.runner.mem0.replacement import Replacement
+from benchmarks.runner.restored.verification import qualified_task
 
 
 def checkpoint(plan: dict[str, object], arm: str) -> PairedSnapshot:
@@ -52,14 +54,14 @@ def frozen_comparison(path: Path) -> tuple[dict[str, object], Comparison]:
 
 def write_recovery_inputs(
     plan: dict[str, object],
-) -> tuple[dict[str, dict[str, object]], Plan]:
+) -> tuple[dict[str, dict[str, object]], Plan, dict[str, object] | None]:
     """Bind a reviewed write, its sealed stores, and an independently reviewed task pair."""
     workload = Path(text(plan["admitted_input"]))
     history, task = read_prepared(workload)
     workload_digest = sha256(workload.read_bytes()).hexdigest()
-    if task is not None or workload_digest != plan["workload_sha256"]:
+    if workload_digest != plan["workload_sha256"]:
         raise ValueError(
-            "A write recovery requires the admitted ingestion-only workload"
+            "A write recovery requires the exact admitted workload"
         )
     frozen, comparison = frozen_comparison(Path(text(plan["comparison_file"])))
     approved = Plan(
@@ -68,6 +70,26 @@ def write_recovery_inputs(
         record(frozen["proposal"]),
         record(frozen["review"]),
     )
+    original = None
+    if frozen.get("original_task") is not None:
+        original = record(frozen["original_task"])
+        frame = qualified_task(record(original["frame"]))
+        if (
+            task is None
+            or frame.question != task.question
+            or frame.task_id != task.task_id
+            or frame.history_id != history.history_id
+            or frame.question != approved.proposal["affected_task"]
+            or original["checkpoint_sha256"] != comparison.baseline.sha256
+            or original["recall_policy"] != asdict(frame.recall)
+        ):
+            raise ValueError(
+                "The frozen original task is unrelated to this recovery"
+            )
+    elif (
+        task is not None and task.question == approved.proposal["affected_task"]
+    ):
+        raise ValueError("The original task lacks an authorized replay receipt")
     if approved.proposal[
         "replacement"
     ] != comparison.replacement.content or plan["records"] != len(
@@ -113,14 +135,20 @@ def write_recovery_inputs(
         raise ValueError(
             "The recovery checkpoints do not prove a single approved native replacement"
         )
-    return {
-        "control": {
-            "records": plan["records"],
-            "comparison": {
-                **receipt,
-                "arm": "control",
-                "task_entry_points_sha256": receipt["previous_points_sha256"],
+    return (
+        {
+            "control": {
+                "records": plan["records"],
+                "comparison": {
+                    **receipt,
+                    "arm": "control",
+                    "task_entry_points_sha256": receipt[
+                        "previous_points_sha256"
+                    ],
+                },
             },
+            "treatment": {"records": plan["records"], "comparison": receipt},
         },
-        "treatment": {"records": plan["records"], "comparison": receipt},
-    }, approved
+        approved,
+        original,
+    )

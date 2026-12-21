@@ -237,7 +237,7 @@ each arm and publishes only the approved fields through the
 [private experiment interface](../crates/memscope-server/src/bin/memscope-worker/comparisons.rs).
 The browser and Analyst have no channel to supply commands or connections.
 
-Publication readsPublish reads each retained arm from its original Journal, verifies its
+Publication reads each retained arm from its original Journal, verifies its
 approved checks and scopes, and seals the result under the original Finding
 revision. An exact retry returns the same publication. A partial comparison
 retains its missing arm and inconclusive decision. Publish after both arms
@@ -251,6 +251,32 @@ summary through the origin session. Read access to an origin Finding carries
 no access to the arm Journals. The owner can withdraw a revision to remove
 the published summary from the Workbench while retaining its stored result.
 Comparison publication conveys no approval for native application.
+
+### Replay a recorded benchmark task
+
+The historical workload can end with the benchmark's original independent
+question. The local launcher seals the native stores after the history
+prefix and before it sends that question. It reconciles capture, verifies
+the exact recorded input and known business date, and ties the actual
+recall slots and provider request to the task entry. The task and its
+evidence stay in the owner directory. Benchmark labels remain outside the
+Target and investigation.
+
+For an independently approved affected question matching that task, the
+Runner reuses the recorded frame, replacing only the request ID. The
+native scope, session, question, reference date and recall policy come
+from that frame. The selected memory must be present in the sealed state
+and in the historical model request. The control must reproduce that
+request before the treatment runs. This is a separate requirement from
+reproducing an incorrect answer. The independent review can still find a
+different outcome on the replay. A source task that fails qualification
+does not silently turn into a proposed probe with the same wording.
+
+This qualification covers independent, read-only Benchmark Agent tasks
+with one tool-free model request and complete context evidence. A
+writeback, a prior conversation in the same model session, tools,
+external service state, or a missing native checkpoint require their own
+restoration proof. A live SDK observation alone supplies no checkpoint.
 
 ### Verify a recovery from a reviewed write
 

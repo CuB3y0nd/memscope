@@ -323,14 +323,16 @@ def recheck_target(
             directory / "committed-manifest.json",
             text(receipt["after_points_sha256"]),
         )
-        _, approved = write_recovery_inputs(plan)
+        _, approved, original = write_recovery_inputs(plan)
         arm = Arm(
             "treatment",
             journal,
             "MEMSCOPE_RECHECK_DATABASE_URL",
             directory / "fresh",
         )
-        enrolled = Enrollment.prepare(owner.binary, arm, plan, approved, target)
+        enrolled = Enrollment.prepare(
+            owner.binary, arm, plan, approved, original, target
+        )
         application = {"application_id": receipt["application_id"]}
         prepared = owner.call(
             "prepare_recheck", data={**application, "arm": enrolled.plan}

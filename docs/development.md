@@ -18,6 +18,18 @@ and Journal admission. All ten writes awaited independent review. This
 test used no online judgment. Browser and isolated Journal tests
 exercise progress and stop reasons without sending model requests.
 
+### Original task replay
+
+The pinned [HaluMem utilization workload](../benchmarks/manifests/dev-halumem-utilization.json)
+ran its source question after sealing 14 real Mem0 records and their
+native history. A fresh confined control reproduced the complete model
+request on the pinned local llama.cpp service and returned the same
+answer. This qualifies the replay of that task. It does not establish a
+memory failure or qualify a treatment. The separate
+`./scripts/check runner --restored-gateway PORT` control verified a
+recorded application date and a non-default recall policy on two fresh
+copies. [Replay requirements](runner-isolation.md#replay-a-recorded-benchmark-task)
+
 ### Earlier controlled repairs
 
 Four development cases reached a fresh recheck after one native edit.

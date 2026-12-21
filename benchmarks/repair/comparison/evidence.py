@@ -78,11 +78,11 @@ def register_original(
     captured: str,
     rows: list[dict[str, object]],
 ) -> None:
-    """Record the approved bodies before any task can provide an inventory anchor."""
+    """Bind the quiescent readbacks to the task entry or completed intake."""
     anchor = max(rows, key=lambda row: int(text(row["position"])))
     manifest = artifact.directory / "manifest.json"
-    # An inventory anchor requires a real task start. The ingestion-only
-    # baseline instead supplies a record readback for each observed body.
+    # Recovery admission uses individual readbacks. For an observed task the
+    # caller supplies only its verified entry as the anchor for this baseline.
     lifecycle = str(uuid4())
     for index, (identity, value) in enumerate(values.items()):
         import_snapshot(
