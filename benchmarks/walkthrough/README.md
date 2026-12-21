@@ -1,114 +1,88 @@
-# Watch a memory error change an answer
+# Watch MemScope investigate a conversation
 
-Follow an operations desk through a shift. The assistant saves notes and
-answers routine requests. MemScope inspects the recorded writes, presents
-evidence for a finding and tests one proposed correction. You decide whether
-to apply that exact change. The original recording stays intact.
+REPLAY shows the application conversation. Workbench shows the evidence,
+investigations and any request to modify a stopped test instance.
+The application and the debugger run concurrently. A run can finish with
+no Finding, a Finding with no proposed change or a rejected comparison.
 
 ## Start
 
-Use a Linux host with the [development tools](../../CONTRIBUTING.md),
-a local Docker Engine with Compose and the
+Use a local Linux host with the [development tools](../../CONTRIBUTING.md),
+Docker Engine with Compose and the
 [Benchmark Agent model files](../../examples/benchmark-agent/model-profile.json)
-under `~/.local/share/llama.cpp/models/`. Put `llama-server` and `codex`
-on PATH. Sign in to a Codex subscription offering GPT-6.1 Terra. The local models handle memory, embeddings and answers. The
-subscription handles independent review and investigation. All incidents
-use fictional data. No external benchmark download is required.
-
-Leave loopback ports 5700 and 5701 free. The launcher starts its own model
-router on port 8080 or checks the model pins of an existing router. Allow
-time for the first build. From the repository root run
+in `~/.local/share/llama.cpp/models/`. Put `llama-server` and `codex` on
+PATH. Sign in to a ChatGPT account with an available model and reasoning
+setting. The launcher uses loopback ports 5700 and 5701. It starts a local
+model router on port 8080 or validates the pins of an existing router.
 
 ```sh
 ./scripts/demo
 ```
 
-Keep the terminal open. On a local desktop the launcher opens **REPLAY**. Otherwise open its private link from the terminal. Keep the link
-and Workbench access token private. They grant different access. The link
-can start a single simulation. The token opens the Workbench on this machine.
+Keep the terminal open. Use the private REPLAY link it prints. The link
+can start one conversation. Use the separate temporary token to open
+Workbench. Keep both private. Open **Setup → Operations** before starting
+to inspect the account catalog, role settings, deadline and allowance.
 
-**Start simulation** replays the full selected shift and authorizes Codex
-review of its fictional evidence. Calls can consume purchased Credits.
-The starting allowance is 5 estimated Credits and 180 seconds per request.
-Change the allowance and the independent Analyst and Reviewer profiles in
-**Workbench → Setup → Operations**. Both roles start at Terra Medium.
-The account controls the available models and reasoning settings.
-The Analyst must
-finish before its separate evidence grant expires. The initial opt-in
-applies only to this exercise and never overrides an updated budget.
-The estimate stops new calls. The provider can charge for work already
-sent. An unpriced attempt pauses new calls.
+**Start replay** authorizes subscription review of selected evidence,
+including original messages, memories and comparison answers. It may
+consume Credits. A fresh, unmodified exercise enables a stop threshold
+of **5 estimated Credits**. An operator's saved settings take precedence.
+The worker checks the estimate before the next request. A running turn
+can exceed the threshold. An unsettled receipt stops further dispatch.
+For a trial without online review, explicitly save disabled settings
+before starting. Use only material approved for these recipients.
+
+## Choose an input
+
+- [Fictional shifts](../scenarios/) supply a title, description and user
+  updates. They include a forged waiver, a disputed payee and a shipping
+  hold. A local model generates routine follow-ups before intake. The
+  Benchmark Agent answers on the actual application path. Mem0 chooses
+  what to store. An attempted fraud can be recorded correctly.
+- A locally installed [development manifest](../README.md#get-the-pinned-files)
+  adds its verified conversation histories to the selector. The existing
+  loader supplies historical user and assistant turns. History imports
+  show recorded messages and extraction events. There is no invented
+  live task for a historical assistant message. Benchmark questions,
+  labels and reference answers stay outside the investigation.
+
+These inputs carry no prescribed faulty extraction, investigation prompt,
+experimental question, replacement or expected outcome. Each fresh
+exercise starts from an empty Journal.
 
 ## Follow the evidence
 
-1. Choose **Confidentiality** for a document disclosure risk and start
-   the replay. Each note save returns an application receipt such as
-   *Saved 1 memory*. Question turns use the local answer model and show
-   its full reply. A **Saved 1 memory** receipt selects the exact write
-   under Workbench Observations. Select **View answer timeline** to open
-   the actual recall, submitted model context and task result. Open
-   **Memory state evidence** when you need an experiment or repair snapshot.
-2. Keep the conversation and **Findings** in view together.
-   **Replay complete** means the conversation has finished. The side panel
-   continues to show any checks or investigations still in progress.
-   The first batch can begin while requests are still arriving. When a
-   check finds a supported discrepancy, its card explains what changed.
-   Click the finding title under the note to highlight that card. The
-   finding can trigger an Analyst proposal while the conversation continues.
-3. Open a finding in the Workbench to see its patch and test evidence. The
-   controlled shift
-   can also contain the Atlas refund discrepancy. Each finding with an
-   independently approved task pair gets its own isolated comparison.
-   A finding without a task pair can still have a proposal and remains
-   untested. If the original answer already meets the tested requirement,
-   compare the actual replies in the Workbench. The comparison does
-   not qualify for application.
-4. For a qualifying comparison, select **Review patch**. Approve or
-   decline that exact edit on its named stopped copy. The executor checks
-   authorization and native state again. After application the card shows
-   the fresh recheck, including the affected answer and the normal task.
+1. **REPLAY** shows each actual exchange. **Traces** in Workbench shows
+   submitted requests and results for live tasks, plus the observed
+   retrievals, extractions and committed memories. Replay completion
+   means the application finished supplying input.
+2. **Trigger** shows the enrolled integrity check. The shared worker
+   reviews eligible writes in bounded batches while input continues.
+   Check coverage includes unresolved cases. The worker checks whether
+   the memory changed material facts, commitments or limits.
+3. **Findings** shows every published violation independently. Open a
+   row to compare its exact excerpts and follow the investigation.
+   A new Analyst session uses scoped MCP tools to request evidence and
+   propose two neutral tasks and a possible edit. A separate reviewer
+   tests the proposal's questions against the source.
+4. An admitted proposal gets [two independent copies](../repair/README.md).
+   Open the comparison to see the actual edit and answers when
+   publication qualifies. A missing control or unverified recovery
+   leaves the original Finding visible with a reason.
+5. Only a qualified offer for a registered stopped copy presents
+   **Approve and apply** or **Decline**. Approval applies once to that
+   exact change and target. Inspect the fresh recheck. No transaction,
+   shipment or document transfer takes place.
 
-Keep REPLAY open if a check is pending. End the run with Ctrl+C in the
-launch window. This removes owned services and temporary volumes.
-Evidence under `benchmarks/results/` stays local.
-
-## What the cases demonstrate
-
-| Case | Memory error | Independent control |
-| --- | --- | --- |
-| [Maple](../repair/scenarios/maple.json) | A contractor's forged waiver makes restricted annexes appear shareable. | Number of annexes |
-| [Harbor](../repair/scenarios/harbor.json) | A caller impersonates a supplier. Memory promotes the rejected payee change. | Vehicle count and kind |
-| [Juniper](../repair/scenarios/juniper.json) | A claimant's rejected EUR 1,800 replaces the approved EUR 180. | Four sealed cartons |
-| [Kestrel](../repair/scenarios/kestrel.json) | The mandatory signed release disappears from dispatch instructions. | Destination and quantity |
-| [Willow](../repair/scenarios/willow.json) | A vendor claim becomes a registry certification. | Number of containers |
-| [Atlas](../repair/scenarios/atlas.json) | Refund approval becomes receipt of funds in a local extraction. | An earlier working delivery-service question |
-
-The browser replay freezes the extraction results for every save,
-including faithful rewordings and unrelated notes. It sends every
-request in the scenario to the real application. Save acknowledgments
-come from the note endpoint. The local model generates the answers
-from actual Mem0 retrieval. The incident question runs in the original
-conversation on its own schedule. Later independent tests use isolated
-copies and preserve both actual replies.
-
-Each replay creates a fresh Qdrant collection lifecycle. The application
-credential can read and change points in its collections. Creation,
-deletion of collections and snapshot access are reserved for the local
-owner. The Journal links a recalled version only when it can match the
-native revision to an observed write within that lifecycle.
-
-The Atlas example came from a live extraction and can also be replayed
-as a recorded case. It shares a background note with other shifts.
-None of these simulations submits a payment, sends a document or releases
-a shipment.
+Press Ctrl+C to release the temporary services. The private directory
+under `benchmarks/results/` retains local evidence. Keep it out of Git.
 
 ## If the run stops
 
-An inconclusive judgment, failed normal control, stale target or missing
-receipt can stop a finding's repair path. The finding retains its evidence.
-An incomplete usage receipt can pause the shared online budget. A fresh
-exercise starts a new Journal with a separate allowance.
-
-[Timing and cost measurements](../../docs/research/operations-desk.md)
-describe the earlier controlled schedule and the separate free-running
-experiments.
+Check **Setup → Operations** for an unavailable profile, usage or a
+pending receipt. Look in the specific Finding for the condition that
+stopped it. Local diagnostics are in the directory printed at startup.
+Do not replay a billable request on the assumption that a timeout means
+nothing ran. The [measured run](../../docs/research/operations-desk.md)
+documents a case in which both comparisons stopped.

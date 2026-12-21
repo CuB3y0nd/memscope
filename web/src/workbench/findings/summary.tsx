@@ -7,6 +7,7 @@ import { checkLabel } from "../../checks/approval";
 import { ApprovedCheck } from "../../checks/explanation";
 import { FindingExplanation } from "./explanation";
 import { FindingInvestigation } from "./investigation";
+import { investigationStage, reasonText } from "./status";
 import { FindingProposal } from "./proposal";
 import { FindingMemoryUse } from "./memory-use";
 
@@ -14,6 +15,9 @@ import { FindingMemoryUse } from "./memory-use";
 export function FindingSummary({ detail }: { detail: FindingDetail }) {
   const { finding, current } = detail;
   const selection = findingPath(finding);
+  const progress =
+    current && !finding.has_comparison ? finding.investigation : null;
+  const stage = progress && investigationStage(progress);
   return (
     <section
       className="surface investigation-panel"
@@ -24,7 +28,9 @@ export function FindingSummary({ detail }: { detail: FindingDetail }) {
         <div className="detail-stack">
           <h2 className="text-xl font-semibold">
             {current
-              ? "Confirmed check violation"
+              ? finding.subject_kind === "mutation"
+                ? "Potential source discrepancy"
+                : "Check violation"
               : "Historical check violation"}
           </h2>
           <p className="text-muted">
@@ -34,6 +40,15 @@ export function FindingSummary({ detail }: { detail: FindingDetail }) {
             </time>
           </p>
         </div>
+        {stage && (
+          <span
+            className="finding-stage"
+            data-stage={stage.group}
+            role="status"
+          >
+            {stage.label}
+          </span>
+        )}
         {finding.has_comparison && (
           <Link
             className="button primary"
@@ -45,6 +60,19 @@ export function FindingSummary({ detail }: { detail: FindingDetail }) {
         )}
       </div>
       <FindingExplanation detail={detail} />
+      {progress?.stage === "stopped" && (
+        <section
+          className="detail-stack border-t border-rule pt-4"
+          aria-label="Why work stopped"
+        >
+          <h3>Why work stopped</h3>
+          <ul className="grid gap-1 text-sm">
+            {progress.reasons.map((reason) => (
+              <li key={reason}>{reasonText(reason)}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       {current && <FindingProposal selection={selection} />}
       {current && finding.subject_kind === "mutation" && (
         <FindingMemoryUse selection={selection} />

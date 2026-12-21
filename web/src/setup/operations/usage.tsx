@@ -3,6 +3,7 @@ import type { Operations } from "../../journal/operations";
 const purpose = {
   review: "Independent review",
   screening: "Source checks",
+  probe_review: "Experiment design review",
   verification: "Independent comparison",
   investigation: "Investigation",
   control: "Original copy",

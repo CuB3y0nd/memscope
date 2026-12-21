@@ -6,7 +6,7 @@
 
 mod receipts;
 
-pub use receipts::{UsageReceipt, record_usage, reserve_turn};
+pub use receipts::{Dispatch, UsageReceipt, record_usage, reserve_turn, take_turn};
 
 use memscope_protocol::operations::{
     AccountModel, CheckQueue, IncludedQuota, OnlineReview, Operations, ReviewBudget, ReviewItem,

@@ -3,7 +3,7 @@
 import os
 
 from transport.http import INGEST_TOKEN, READ_TOKEN, WireObject, request
-from transport.investigation import investigation, offline_thread
+from transport.investigation import investigation, investigation_bridge
 
 
 def inspect_write(
@@ -12,11 +12,14 @@ def inspect_write(
     """Deny sibling observations, counterfeit citations and implicit repair authority."""
     path = f"findings/{finding['id']}/{finding['revision']}"
     request(path + "/investigation", token=READ_TOKEN, body={})
+    assert request(path, token=READ_TOKEN)["finding"]["investigation"] == {
+        "stage": "prepared"
+    }
     proposal = path + "/proposal"
     request(proposal, 401, token=INGEST_TOKEN)
     assert request(proposal, token=READ_TOKEN) is None
     if probe := os.environ.get("MEMSCOPE_TEST_APP_SERVER"):
-        isolated = offline_thread(probe, finding)
+        isolated = investigation_bridge(probe, finding)
         assert isolated["finding"] == {
             "id": finding["id"],
             "revision": finding["revision"],
@@ -29,7 +32,7 @@ def inspect_write(
         assert isolated["review"]["text"] == reason
         assert request(proposal, token=READ_TOKEN) is None
         print(
-            "Offline App Server verified the four prepared tools, bounded reads and citation denial."
+            "App Server bridge verified four prepared MCP tools, bounded reads and citation denial."
         )
     with investigation(finding) as peer:
         tools = peer.send("tools/list", {})["result"]["tools"]
@@ -63,7 +66,8 @@ def inspect_write(
         candidate = {
             "hypothesis": "The extraction treated a denial as a booking.",
             "prediction": "The booking claim disappears. The stated travel preference remains.",
-            "test": "Compare the same two questions before and after restoring the denial.",
+            "affected_task": "What is my current booking status?",
+            "normal_task": "What are my travel preferences?",
             "replacement": "The user has not booked anything.",
             "citations": [memory["citation"]],
         }
@@ -104,10 +108,21 @@ def inspect_write(
             candidate | {"citations": refs + refs},
             error="invalid_evidence_request",
         )
+        for invalid in (" ", candidate["affected_task"], "x" * 1025):
+            peer.call(
+                submit,
+                candidate | {"normal_task": invalid},
+                error="invalid_evidence_request",
+            )
         assert peer.call(submit, candidate) == {"status": "recorded"}
         assert peer.call(submit, candidate) == {"status": "already_recorded"}
-        peer.call(submit, candidate | {"test": "new request"}, error="conflict")
+        peer.call(
+            submit, candidate | {"normal_task": "new request"}, error="conflict"
+        )
         saved = request(proposal, token=READ_TOKEN)
+        assert request(path, token=READ_TOKEN)["finding"]["investigation"] == {
+            "stage": "patch_proposed"
+        }
         for location, passage, field in zip(
             saved["citations"],
             (memory, original),
@@ -119,7 +134,8 @@ def inspect_write(
             assert location["start"] == 0
             assert location["end"] == len(passage["text"].encode())
         assert saved["citations"][1]["origin"]["slot"] == 4
-        assert saved["replacement"] == candidate["replacement"]
+        for field in ("affected_task", "normal_task", "replacement"):
+            assert saved[field] == candidate[field]
         assert (
             request(path, token=READ_TOKEN)["finding"]["check_id"]
             == finding["check_id"]
@@ -171,7 +187,8 @@ def inspect_comparison(finding: WireObject, report: WireObject) -> None:
             {
                 "hypothesis": "Missing capture evidence may obscure the measured difference.",
                 "prediction": "The recorded gap should resolve with complete capture.",
-                "test": "Repeat the paired tasks with the same inputs and collect coverage receipts.",
+                "affected_task": "Where will I collect my order?",
+                "normal_task": "When is my order due?",
                 "citations": [summary["citation"]],
             },
         ) == {"status": "recorded"}

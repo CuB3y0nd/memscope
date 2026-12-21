@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
-from benchmarks.evaluators.journal import check
-from benchmarks.inputs.json_fields import items, record, text
+from memscope_runner.fields import items, record, text
+from memscope_runner.worker import check
 
 
 def approve_preset(
@@ -13,7 +13,7 @@ def approve_preset(
     preset: str,
     source: str,
     *,
-    private: bool,
+    private: bool = False,
     continuous: bool = False,
     investigate: bool = False,
 ) -> dict[str, object]:
@@ -59,11 +59,8 @@ class VerificationSlot:
         reference: list[str],
         provenance: dict[str, object] | None,
     ) -> "VerificationSlot":
-        """Freeze a registered check and its evidence in the owning Journal.
-
-        Only a reviewed excerpt can enter a public comparison. Owner-held
-        references are kept private and cannot be published.
-        """
+        """Freeze the exact approved source excerpt and independent expectation."""
+        # Standalone calibration controls have no publishable source.
         private = provenance is None
         approval = approve_preset(binary, preset, source, private=private)
         data = check(
@@ -77,7 +74,7 @@ class VerificationSlot:
                 if provenance is not None
                 else {
                     "kind": "Attestation",
-                    "note": "Independently reviewed development workload.",
+                    "note": "Independent private calibration control.",
                 },
             },
         )

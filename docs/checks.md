@@ -127,20 +127,25 @@ changed the approval, reopen the current revision before editing.
 
 ### Start an automatic exercise
 
-The operations desk installs a continuous source check before the first
-request. The trusted owner enrolls only this exact check for online work.
-Changing its question, source or mode requires a fresh enrollment.
-**Setup → Operations** controls spending. Editing the budget grants no new
-evidence access. The active check can register new subjects while online
-work is paused.
+[REPLAY](../benchmarks/walkthrough/README.md) registers a continuous
+source check before intake. The owner enrolls only that approval for
+subscription work. A new question, source or mode needs a fresh enrollment.
+**Setup → Operations** controls spending. Pausing paid work leaves
+observation and check registration available.
 
-Each save is a separate task. The owner matches the observed write to its
-submitted extraction and checks the original user message. In the one-note
-exercise, a verbatim copy with no other source needs no semantic call.
-Changed wording is reviewed in one batch with separate job identities,
-decisions and citations. An inconclusive result stays open. The Analyst
-can propose a correction only for a prepared Finding. A separate evaluator
-checks the change against held requirements.
+The worker groups up to eight pending writes under the same approved check.
+It can drain sooner when the oldest job has waited 30 seconds or the
+input closes. It shares identical ordered input once and keeps a distinct
+decision for each write. Empty slots do not renumber other sources.
+An observation date can explain a relative reference. By itself it
+cannot witness an assertion. A violation needs two unambiguous excerpts.
+A reviewer must distinguish material changes from benign paraphrases
+and leave uncertain readings inconclusive.
+
+The Analyst investigates one prepared Finding at a time. Its questions
+and proposed edit are hypotheses. A fresh reviewer checks that the
+questions are neutral and answerable without the edit or a benchmark key.
+Only an accepted pair can start a comparison.
 
 ## Independent input revisions
 

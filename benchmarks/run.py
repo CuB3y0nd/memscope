@@ -11,11 +11,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import FrameType
 
+from memscope_runner.worker import save_private
+
 from benchmarks.evaluators.behavior.reference import (
     memory_reference,
     task_reference,
 )
-from benchmarks.evaluators.journal import save_private
 from benchmarks.preparation.manifest import load_manifest
 from benchmarks.preparation.selection import prepare_cases
 

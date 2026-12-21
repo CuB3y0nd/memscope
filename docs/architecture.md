@@ -147,23 +147,36 @@ incomplete receipts, deadlines, charges and estimates. The private worker
 reserves each job or exact Finding once under the current budget lock.
 A missing receipt, inactive grant or exhausted budget blocks new dispatch.
 
-The [operations desk](../benchmarks/walkthrough/README.md) is a finite
-exception for synthetic data. Starting the exercise permits up to four
-estimated subscription calls on explicitly enrolled work. Each one can
-overrun the estimate. General production dispatch requires enforceable
-limits, isolated authentication, approved egress and verified cleanup.
+The [local exercise](../benchmarks/walkthrough/README.md) allows estimated
+subscription work for one explicitly selected conversation and enrolled
+trigger. Starting it authorizes evidence transfer. A running call may exceed
+the threshold. Production scheduling still requires enforceable limits,
+appropriate account isolation, approved egress and verified cleanup.
 
 ### Analyst integration
 
-The planned automated Analyst uses Codex App Server JSON-RPC for session and turn lifecycle. The current [offline App Server qualification](analyst-runtime.md) and the [bounded subscription exercise](analyst-runtime.md#subscription-exercise) verify separate parts of that design.
+The worker uses [Codex App Server](analyst-runtime.md#subscription-exercise)
+for both roles. It opens an isolated, ephemeral Thread per turn. The
+Reviewer receives bounded, typed evidence and no tools. The Analyst receives
+the approved question and starting material via an exact Finding MCP grant.
+The trusted host negotiates that grant and relays calls from the chosen
+Thread and Turn. The Target has neither role's credentials.
 
-For an automatic investigation, Core must own the product adapter. Require the restricted runtime to have its own identity, isolated container, authentication and configuration home, network allowlist, and investigation workspace. MCP carries authorized debugging tool calls. Persist investigation facts and proposals in Core so a background turn can restart from evidence without shared thread state. Only scoped investigation evidence may enter its thread. Keep persistent agent memory disabled. Require explicit authorization for provider egress and independently check shell, network, and tool boundaries. Keep a human investigation possible when the AI is unavailable.
+A deterministic terminal check needs no Analyst. A semantic check can report
+a violation independently. Investigation is a separate operation on that
+Finding. Its cited hypothesis can include a replacement and must include an
+affected task and an independent normal task. A fresh Reviewer examines the
+source, write and questions before any experiment. Keep its criteria and
+hidden evaluations out of the Analyst's session. Admission binds both
+questions and the independent criteria to the exact proposal. A rejected
+task or inconclusive comparison leaves the Finding readable.
 
-Use temporary background Threads and keep interactive Thread resumption within one investigation after reauthorization. Verify the supported ChatGPT login or API-key mode and provider egress separately. Protect interactive account capacity. Pause automatic dispatch on stale, unknown or changed quota. Credits default off. Verify provider-enforced hard limits before strict automatic dispatch. Estimation needs separate authorization, trusted rates and usage.
-
-The general read server exposes the same authorized Finding, memory search and historical inspection operations as the browser. The private MCP server opens one prepared Finding and shares the evidence allowance across its streams. It can read an explicitly released review or comparison, follow individual verified relations, and submit a cited hypothesis with a proposed test or edit. The Workbench labels this suggestion as unverified. It grants no authority to judge, approve or execute a change. [Analyst runtime](analyst-runtime.md#investigate-a-prepared-finding)
-
-A check can proceed without an Analyst. For example, Core can verify the terminal outcome directly. On a source-fidelity question, an independent reviewer compares the claim with its verified inputs. An Analyst may then propose an explanation or an isolated test. A proposal never changes an independent result.
+The general read service offers authorized Finding, memory search and
+historical inspection operations. The private
+[investigation service](analyst-runtime.md#investigate-a-prepared-finding)
+can read released results, follow individual verified relations and submit
+a proposal. Its capabilities exclude approving checks, running experiments
+and applying changes.
 
 Operators choose which Memory IR evidence kinds an investigation starts with. Core selects a minimal authorized context at a fixed evidence boundary and resolves additional evidence against specific gaps. The registered check retains its own required evidence and coverage. [Evidence selection ADR](adr/0009-minimize-analyst-evidence.md)
 

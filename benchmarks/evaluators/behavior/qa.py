@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from uuid import UUID
 
-from benchmarks.inputs.json_fields import record, text
+from memscope_runner.fields import record, text
 
 
 def main() -> None:

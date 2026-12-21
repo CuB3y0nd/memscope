@@ -14,8 +14,7 @@ from memscope.configuration import (
     ExecutionSource,
     Source,
 )
-
-from benchmarks.inputs.json_fields import items, record
+from memscope_runner.fields import items, record
 
 
 @dataclass

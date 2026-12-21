@@ -117,88 +117,28 @@ The normal benchmark launcher can mount this specific capability read-only and p
 
 ## Verify state and normal behavior in one run
 
-Use two previously reviewed, sealed task-entry checkpoints from the
-[native state comparison](../tests/integration/backends/mem0/README.md#compare-one-native-content-replacement).
-The private plan keeps the published question, upstream source locator,
-independent answer, and approved state reference outside the Target. Set
-`behavior_goal` to `preservation` for a normal task at the same published
-history cutoff. Set `question`, `reference` (task requirement followed by the publisher answer),
-`source_task`, `admitted_input`, `provenance_sha256` for its companion
-source mapping, `dataset_file`, `dataset_sha256`, and `state_reference_file`.
-Set `workload_sha256` and
-`records` to the approved native history digest and complete inventory count.
-For each arm in `checkpoints`, provide the absolute `directory`, its manifest
-`sha256`, plus the SHA-256 of the original `state-check.json` and `review.json`
-as `state_check_sha256` and `review_sha256`. Keep those two files beside each
-checkpoint directory.
-
-```sh
-./scripts/check journal --restored-verification 8080 PLAN OUTPUT
-```
-
-Use an absolute plan path and a new absolute output directory. The local owner
-admits both previously verified states and the original question and cutoff.
-Before dispatch, the owner approves the required checks and freezes all
-independent reference text in the local plan. The owner binds each frozen
-reference through Core once its actual Journal subject is available. Each arm restores separate native state and
-uses its own Journal. The Benchmark Agent signals readiness from its normal
-entry point. Its owning launcher holds the task input, reads the bounded
-complete inventory, and sends it to the host owner. The owner retains and
-checks that exact inventory against the admitted checkpoint before releasing
-the normal JSON Lines task. The artifact stays outside the guest's writable
-mounts. The local model
-capability permits one exact-question embedding and one pinned tool-free
-answer. Content-free local provider loads precede each attempt.
-
-Read each arm's private `state-check.json`, `behavior-check.json`, and
-`journal.json` before supplying independent decisions. Send four JSON lines
-on stdin in this order: control state, control behavior, treatment state,
-treatment behavior. Each line uses that check's exact `request_sha256` and
-`decisions` as documented in the
-[snapshot procedure](../tests/integration/backends/mem0/README.md).
-The owner persists and reads back each decision. `verification.json` records
-the plan digest, expected and actual outcomes, and all four check references.
-A missing or undecidable slot leaves this screen inconclusive. Each arm also
-requires reconciled capture endings from its Backend Adapter and Execution
-Hook. A decisive mismatch fails the screen. The command returns a nonzero
-status for an inconclusive or failed screen. A passing development screen establishes that the control
-reproduced the state violation, treatment met the state check, and both arms
-met the normal task requirement. Formal Worker authority, broader coverage,
-regression and authorization to apply a Patch remain separate gates.
+Use the [supervised replay](../benchmarks/walkthrough/README.md) for a
+complete local investigation. The deployment supplies the owner connections
+and separate arm credentials to the shared workflow. The case supplies
+application input only. For a model gateway check without online review,
+use the ordinary restored-application test described above.
 
 ### Compare the original task
 
-Set `behavior_goal` to `recovery` and use the exact publisher question from
-the approved workload. The launcher verifies the source task identity,
-wording, reference answer, and history cutoff against the approved input,
-source mapping, and publisher dataset before either arm starts.
-A recovery plan also freezes a `regression` object. Supply its `question`,
-`source_task`, and `reference` from a separate original normal task at the
-same approved cutoff. The launcher verifies both task identities against the
-pinned source and reserves both complete inputs before dispatch. Each restored
-copy executes the original task, then the normal task, through the same
-application process. The model gateway grants a separate embedding and
-answer reservation for each exact question.
+A recovery plan pins two approved tasks. Both copies execute the affected
+task and then the normal task through the same application entry. Their
+independent checks cover the initial native state and the two actual
+answers on each copy. The reviewer sees the observations and requirements
+in shuffled order with no proposal or arm labels. The owner retains each
+check's exact subject and digest. It also reconciles capture from both
+the Backend Adapter and Execution Hook across both Runs.
 
-Review control state, control behavior, control regression, treatment state,
-treatment behavior, and treatment regression in that order. Each review uses
-its own actual subject and approved independent reference. Core verifies
-that the normal result follows the original result in the same restored arm
-and reconciles both sources across both Runs. A recovery pass requires the
-original control failure, treatment success, and satisfaction of the normal
-task in both arms. The same state and capture requirements apply to both goals.
-
-With the expected state checks and both endings verified, two satisfactory
-answers yield `control_not_reproduced`.
-If the treatment violates the check, Core retains `not_met` and the actual
-check results. An unresolved check or missing capture leaves the comparison
-`inconclusive`. The command exits successfully only for `passed`.
-
-Read the native recall and actual submitted context in each arm's private
-`journal.json` before attributing any answer difference to the memory edit.
-A single paired comparison measures the observed behavior for that setup.
-Retain the normal-task result in the same admission and run approved
-repetitions for a formal recovery claim.
+A passing recovery requires the control state and affected answer to
+violate their requirements, the treatment to satisfy both and the normal
+task to succeed in both copies. An already failing normal task cannot
+demonstrate preservation. Missing evidence leaves the result inconclusive.
+The [earlier task experiments](https://github.com/CuB3y0nd/memscope/blob/9fb6e68/docs/runner-isolation.md#compare-the-original-task)
+used frozen benchmark questions as separate controls.
 
 ## Check cold native storage
 
@@ -314,27 +254,18 @@ Comparison publication conveys no approval for native application.
 
 ### Verify a recovery from a reviewed write
 
-A public write Finding can also own a recovery comparison. Before any
-probe task, use the original native artifact to import an owner-verified
-record readback for the exact write. Include the original `manifest.json`
-as a verified snapshot artifact. The independent Finding check must see
-both the write and its readback at its fixed Journal position. Its
-public explanation can be seen in the Workbench before launching the
-approved probe. Observe that visible warning before dispatch when testing
-early detection. The later model request must actually include the
-reviewed memory.
+A public write Finding owns the comparison. The original Finding keeps
+the evidence cutoff of the check. A separately verified native readback
+can pin the later baseline. Before admitting work, bind the proposed
+task strings and independently frozen criteria to the original Finding
+revision. The launcher supplies the application field pointer and keeps
+the candidate replacement, native receipt, checkpoints and input history
+under local owner control. An accepted review cannot authorize a different
+proposal or be reused for another experiment.
 
-Use `--restored-verification` with an owner-approved recovery plan.
-The local plan names `origin_finding` with its exact `id`, `revision`,
-and public excerpt `reference_source`. Supply the origin owner connection
-as `MEMSCOPE_FINDING_DATABASE_URL`. Keep the same control and treatment
-checkpoint fields, and provide the frozen `comparison_file`, verified
-`replacement_receipt` and `replacement_journal`, plus the
-`replacement_source` in that Journal. The comparison file retains the
-original ingestion workload, approved replacement, inventory and
-independently reviewed neutral questions. Use the original history
-without altering it, and keep the separate normal task and its
-independent expectation in `regression`.
+To claim an early warning, measure when the Finding became readable and
+when the Target actually submitted the reviewed version in a model
+request. Neither the end of intake nor the first question alone proves it.
 
 Core checks that the control uses the original native baseline. Before
 publication, it verifies the exact write against both complete
@@ -390,8 +321,8 @@ have no decision authority. [Decision contract](journal-contract.md)
 3. Replay both tasks on the resulting state and check the fresh inventory
    against the same independent requirements. Incorrect scope, capture
    gaps or failures keep the repair unverified.
-4. Read the fresh outcomes in **Verification**. The [operations
-   desk](../benchmarks/walkthrough/README.md) retains the public comparison
+4. Read the fresh outcomes in **Verification**. The [local
+   exercise](../benchmarks/walkthrough/README.md) retains the public comparison
    and the approved excerpts independently of the temporary arm credentials.
 
 A source check keeps its own historical cutoff. The owner may seal the

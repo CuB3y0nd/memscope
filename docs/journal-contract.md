@@ -179,7 +179,7 @@ Use `GET /v1/operations` with the Workbench read grant to retrieve `checks`,
 the same active public population as `GET /v1/checks/pending`.
 Usage groups receipts by purpose, provider and model. A batched
 `screening` receipt covers its submitted jobs once. Other purposes include
-`review`, `investigation`, `verification`, `control`, `treatment` and
+`review`, `investigation`, `probe_review`, `verification`, `control`, `treatment` and
 `recheck`. Original and
 corrected copies bind to a published comparison. Fresh checks bind to the
 separately claimed application with an admitted recheck. Counts include
@@ -394,7 +394,7 @@ For approvals, review work, and usage, see [Prepare and run a check](#prepare-an
 | `GET /findings/{id}/{revision}/evidence` | Returns approved excerpts, the exact extraction reference, and a verified selection in the conversation when available. The Workbench read grant is required. |
 | `GET /findings/{id}/{revision}/investigation` | Previews only the selected starting evidence for a current public Finding. An unavailable selection has a null body. A Finding without applicable investigation settings returns null. |
 | `POST /findings/{id}/{revision}/investigation` | Records the operator's explicit preparation for that exact Finding. Repeating the same request preserves the preparation. The operation requires the local operator grant and browser CSRF validation. |
-| `GET /findings/{id}/{revision}/proposal` | Read one unverified [Analyst suggestion](analyst-runtime.md#inspect-a-suggestion) under the Finding grant. It contains a hypothesis, test, prediction, optional replacement, fixed cutoff and server-resolved citation ranges. Returns `null` without current authorization for the complete supporting record. |
+| `GET /findings/{id}/{revision}/proposal` | Read one unverified [Analyst suggestion](analyst-runtime.md#inspect-a-suggestion) under the Finding grant. It contains a hypothesis, `affected_task`, `normal_task`, prediction, optional replacement, fixed cutoff and server-resolved citation ranges. Returns `null` without current authorization for the complete supporting record. |
 | `GET /findings/{id}/{revision}/memory-use` | Returns one verified model request for this exact current Finding and the Journal cut needed to open it, or `null` when no qualified use is available. Requires the Workbench read grant. |
 | `GET /findings/{id}/{revision}/experiments` | Lists comparisons published for this exact Finding. Each check includes the approved question, the recorded memory count or task termination, the required and observed decisions, and known gaps. |
 | `GET /sources/{source_id}/coverage` | Reads retained capture and delivery reports for an authorized source at an inclusive Journal boundary. |
@@ -512,6 +512,19 @@ summaries provide the inspection view of individual fragments.
 To expand one field through its owning event, provide a section of kind `event_content` with `field`, zero-based `index` and `maximum_bytes`. An oversized chunk returns `content_budget_exceeded`. To read the start of a version's frozen text, use `memory_text` with `maximum_bytes`. It returns a UTF-8 bounded excerpt and a truncation flag. Select from 1 to 8192 bytes. Inspecting metadata and searching omit bodies. An invalid combination of reference and section returns `invalid_evidence_request`. An unknown or inexact reference returns `not_found`. [MCP transport](../crates/memscope-server/src/transport/mcp.rs) · [HTTP and MCP verification](../tests/integration/journal/cases/workbench/mcp.py)
 
 An extraction's content summaries cover inline and attached fields. Read a captured inline field at index `0` through the same event and field authorization as an attached chunk. Use the summary to distinguish available bytes from a captured prefix. A captured empty field is readable as an empty string. A field without recorded content has no readable slot.
+
+## Follow investigation progress
+
+The inbox and exact Finding reads project `investigation` under the existing
+Finding grant. An absent value means no prepared investigation is available.
+For prepared work, `stage` distinguishes `prepared`, `investigating`,
+`hypothesis_ready`, `patch_proposed`, `reviewing_tasks`,
+`awaiting_comparison`, `comparing`, `evaluating` and `stopped`.
+A stopped investigation carries only enumerated
+[reasons](../crates/memscope-protocol/src/finding.rs). Several failed
+conditions can coexist. A published comparison and its repair decision
+have their own status. No diagnostic trace, hidden answer, reviewer prompt
+or authority to run the proposal is included.
 
 ## Verify the contract
 

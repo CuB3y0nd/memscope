@@ -5,7 +5,7 @@
 mod http;
 mod mcp;
 
-pub use mcp::InvestigationMcp;
+pub use mcp::{InvestigationBridge, InvestigationMcp};
 
 use std::net::SocketAddr;
 use std::path::Path;

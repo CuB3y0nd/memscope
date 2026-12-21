@@ -28,7 +28,12 @@ impl Investigation {
     pub async fn submit(&mut self, request: SubmitHypothesis) -> Result<ProposalReceipt, Error> {
         if !self.started
             || !valid_input(&request.hypothesis, 1024)
-            || !valid_input(&request.test, 1024)
+            || !valid_input(&request.affected_task, 1024)
+            || !valid_input(&request.normal_task, 1024)
+            || request
+                .affected_task
+                .trim()
+                .eq_ignore_ascii_case(request.normal_task.trim())
             || !valid_input(&request.prediction, 1024)
             || request.citations.is_empty()
             || request.citations.len() > self.history.seen.len()
@@ -49,7 +54,8 @@ impl Investigation {
         let proposal = AnalystProposal {
             through: self.cut.through,
             hypothesis: request.hypothesis,
-            test: request.test,
+            affected_task: request.affected_task,
+            normal_task: request.normal_task,
             prediction: request.prediction,
             replacement: request.replacement,
             citations: citations

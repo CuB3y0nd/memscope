@@ -62,7 +62,7 @@ export function FindingList({
       )}
       {inbox.isError && <ReadError error={inbox.error} />}
       {inbox.isSuccess && items.length === 0 && (
-        <p className="text-muted">No confirmed findings yet.</p>
+        <p className="text-muted">No findings yet.</p>
       )}
       {inbox.isSuccess && items.length > 0 && (
         <>
@@ -135,7 +135,7 @@ export function FindingList({
             </p>
           ) : (
             <div className="findings-table">
-              <table aria-label="Confirmed findings">
+              <table aria-label="Findings">
                 <colgroup>
                   <col className="finding-title-col" />
                   <col className="finding-status-col" />

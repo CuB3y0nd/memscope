@@ -3,9 +3,10 @@
 import json
 from dataclasses import dataclass
 
+from memscope_runner.fields import integer, items, record, text
+
 from benchmarks.evaluators.semantic.prompt import SCHEMA, SYSTEM
 from benchmarks.evaluators.semantic.review import check_witnesses
-from benchmarks.inputs.json_fields import integer, items, record, text
 
 MAX_CLAIMS_PER_TURN = 6
 REVIEW_GUIDANCE = (

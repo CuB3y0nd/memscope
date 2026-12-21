@@ -1,9 +1,9 @@
 """Exercise evidence validation independently of grouping or evaluator calls."""
 
 import pytest
+from memscope_runner.fields import items, record
 
 from benchmarks.evaluators.fidelity.evidence import verify_source_checks
-from benchmarks.inputs.json_fields import items, record
 
 
 def _evidence(

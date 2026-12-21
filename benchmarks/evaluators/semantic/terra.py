@@ -6,13 +6,14 @@ import os
 import re
 from dataclasses import dataclass, field
 
+from memscope_runner.fields import integer, items, record, text
+
 from benchmarks.evaluators.semantic.prompt import (
     MAX_RESPONSE_BYTES,
     SCHEMA,
     SYSTEM,
     predicate_text,
 )
-from benchmarks.inputs.json_fields import integer, items, record, text
 
 MODEL = "gpt-6.1-terra"
 REASONING = "low"

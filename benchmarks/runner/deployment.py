@@ -1,6 +1,5 @@
-"""Own only this walkthrough's throwaway Compose project and loopback processes."""
+"""Own disposable storage and loopback services for the local Mem0 deployment."""
 
-import json
 import os
 import secrets
 import signal
@@ -18,24 +17,17 @@ from uuid import uuid4
 from benchmark_agent.model.inventory import verify_models
 from httpx import Client
 from memscope import MemScope
+from memscope_runner.fields import record, text
+from memscope_runner.worker import WORKER, read, save_private
+from memscope_runner.workflow import Stopped
 
-from benchmarks.evaluators.journal import save_private
-from benchmarks.inputs.json_fields import record, text
 from benchmarks.runner.image import ROOT
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.qdrant import COLLECTION
 
-WORKER = Path(
-    os.environ.get("MEMSCOPE_WORKER", ROOT / "target/debug/memscope-worker")
-)
 _AGENT = ROOT / "examples/benchmark-agent"
 _CAPTURE = "memscope-capture.json"
 _NATIVE_REGISTRATION = "memscope-native-write.json"
-
-
-def read(path: Path) -> dict[str, object]:
-    """Require a single object in a report from a trusted local command."""
-    return record(json.loads(path.read_bytes()))
 
 
 def _available(port: int) -> bool:
@@ -142,7 +134,10 @@ class Journal:
                 else client.post(route, json=data)
             )
             response.raise_for_status()
-            return record(response.json())
+            payload = response.json()
+            if payload is None:
+                raise Stopped("The requested evidence is unavailable.")
+            return record(payload)
 
     @contextmanager
     def owner(self) -> Iterator[None]:
@@ -252,7 +247,7 @@ class Deployment:
                     break
         verify_models("http://127.0.0.1:8080/v1")
         self.start_storage()
-        return self.journal("intake", workbench=True)
+        return self.journal("intake", workbench=True, port=5700)
 
     def start_storage(self) -> None:
         """Allocate isolated Journal storage for one study or walkthrough."""
@@ -264,7 +259,9 @@ class Deployment:
         )
         self.address = self._compose("port", "postgres", "5432")
 
-    def journal(self, name: str, *, workbench: bool = False) -> Journal:
+    def journal(
+        self, name: str, *, workbench: bool = False, port: int = 0
+    ) -> Journal:
         """Issue distinct grants for a new database. Only the origin serves UI files."""
         folder = self.directory / name
         folder.mkdir()
@@ -319,7 +316,6 @@ class Deployment:
                 timeout=180,
                 check=True,
             )
-        port = 5700 if workbench else 0
         child = self.resources.enter_context(
             process(
                 folder,

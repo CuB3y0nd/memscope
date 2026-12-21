@@ -8,10 +8,10 @@ from uuid import uuid4
 
 from journal_evidence import journal_reader, save_journal
 from memscope.capture.completion import ProducerCompletion
+from memscope_runner.fields import items, record, text
+from memscope_runner.worker import save_private
 from qdrant_client.models import Record
 
-from benchmarks.evaluators.journal import save_private
-from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.comparison import Comparison
 from benchmarks.runner.mem0.paired import PairedSnapshot

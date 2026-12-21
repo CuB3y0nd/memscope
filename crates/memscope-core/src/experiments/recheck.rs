@@ -5,11 +5,11 @@
 
 use std::collections::BTreeSet;
 
+use super::fingerprint;
 use memscope_protocol::check::CheckOutcome;
 use memscope_protocol::evidence::EventRef;
 use memscope_protocol::experiment::RecheckResult;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
@@ -34,11 +34,6 @@ pub(crate) struct RecheckContract {
 pub(crate) struct Reservation {
     plan: ArmPlan,
     journal: JournalAdmission,
-}
-
-/// Canonical maps and ordered evidence lists preserve repeated observations.
-fn fingerprint(value: &impl Serialize) -> Result<[u8; 32], ExperimentError> {
-    Ok(Sha256::digest(serde_json::to_vec(value)?).into())
 }
 
 /// The same tasks and the same qualified references must be used on every

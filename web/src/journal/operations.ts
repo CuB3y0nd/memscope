@@ -45,6 +45,7 @@ const usage = z.strictObject({
   purpose: z.enum([
     "review",
     "screening",
+    "probe_review",
     "verification",
     "investigation",
     "control",

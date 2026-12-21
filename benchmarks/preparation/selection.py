@@ -55,6 +55,24 @@ def prepare_cases(
     Raises:
         ValueError: The selection or dataset violates the manifest.
     """
+    cases = load_selection(
+        manifest, dataset, selection, export_labels=export_labels
+    )
+    destination.mkdir(mode=0o700)
+    return {
+        task.task_id: export_case(destination, manifest, history, task, labels)
+        for history, task, labels in cases
+    }
+
+
+def load_selection(
+    manifest: Manifest,
+    dataset: Path,
+    selection: tuple[str, ...],
+    *,
+    export_labels: bool,
+) -> list[halumem.LoadedCase]:
+    """Read each admitted history prefix with the same pinned format loader."""
     if (
         not selection
         or len(set(selection)) != len(selection)
@@ -86,8 +104,16 @@ def prepare_cases(
                 )
                 for selector in selectors
             ]
-    destination.mkdir(mode=0o700)
-    return {
-        task.task_id: export_case(destination, manifest, history, task, labels)
-        for history, task, labels in cases
-    }
+    return cases
+
+
+def prepare_history(
+    manifest: Manifest, dataset: Path, selector: str, destination: Path
+) -> PreparedCase:
+    """Use the original selection cutoff without exporting a probe or a label."""
+    ((history, task, _),) = load_selection(
+        manifest, dataset, (selector,), export_labels=False
+    )
+    if len(history.sessions) != task.session_count:
+        raise ValueError("The selected history has a different session cutoff")
+    return export_case(destination, manifest, history, None, None)

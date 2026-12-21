@@ -11,16 +11,16 @@ Run this in an interactive terminal at the repository root.
 ./scripts/demo
 ```
 
-Open **Agent replay** from the launcher and choose **Start simulation**.
-The fictional application records a shift of notes and questions. The
-[walkthrough](benchmarks/walkthrough/README.md#follow-the-evidence) uses
-your signed-in Codex account to check changed wording, propose a repair
-and evaluate separate Mem0 copies. It may spend Credits. To examine the
-evidence, open the Workbench from the desk and enter the temporary token.
-The [cost and timing study](docs/research/operations-desk.md) explains
-what can be detected before a customer asks a question.
-Only **Approve and apply** permits a change to the stopped test instance.
-**Decline** leaves it untouched. Press Ctrl+C to release the services.
+Open **REPLAY** and choose a conversation. **Start replay** allows
+subscription review of the evidence and may spend Credits. The default
+local stop threshold is 5 estimated Credits. In-flight work can exceed it.
+Use the temporary token to open Workbench. Follow each [Finding](benchmarks/walkthrough/README.md#follow-the-evidence)
+from the original message to any proposed edit and independent comparison.
+
+Only **Approve and apply** permits a change to a stopped test instance.
+**Decline** leaves it untouched. An inconclusive comparison has no approval
+action. See [measured outcomes and costs](docs/research/operations-desk.md).
+Press Ctrl+C to release the services.
 
 ## Run the local preview
 
@@ -29,7 +29,7 @@ Install the pinned Rust and Node.js versions, pnpm, Docker with Compose, and uv.
 Run the example from the repository root.
 
 ```sh
-uv run --no-project --no-env-file python -m benchmarks.run \
+PYTHONPATH=python/runner/src uv run --no-project --no-env-file python -m benchmarks.run \
   --manifest benchmarks/manifests/dev-halumem.json
 ```
 

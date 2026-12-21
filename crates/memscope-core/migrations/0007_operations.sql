@@ -37,6 +37,9 @@ CREATE TABLE work_receipts (
     model text NOT NULL,
     receipt jsonb NOT NULL,
     final boolean NOT NULL,
+    reserved_revision bigint REFERENCES review_budgets,
+    dispatched_at timestamptz,
+    CHECK (dispatched_at IS NULL OR reserved_revision IS NOT NULL),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 -- A worker can reserve a review only once per immutable job, or an investigation
@@ -47,6 +50,29 @@ CREATE TABLE reserved_work (
     attempt_id uuid NOT NULL REFERENCES work_receipts,
     PRIMARY KEY (purpose, identity)
 );
+
+-- Only the owner can attest an independent task review. Keep the criteria
+-- private and bind any subsequent experiment to their exact digest.
+CREATE TABLE finding_task_reviews (
+    finding_revision bigint PRIMARY KEY REFERENCES finding_proposals ON DELETE CASCADE,
+    attempt_id uuid NOT NULL UNIQUE REFERENCES work_receipts,
+    criteria_digest bytea,
+    rejected jsonb,
+    experiment_id uuid UNIQUE,
+    stopped jsonb,
+    CHECK ((criteria_digest IS NOT NULL) <> (rejected IS NOT NULL)),
+    CHECK (experiment_id IS NULL OR criteria_digest IS NOT NULL),
+    CHECK (stopped IS NULL OR experiment_id IS NOT NULL)
+);
+
+CREATE TRIGGER notify_finding_trial
+AFTER INSERT OR UPDATE ON finding_task_reviews FOR EACH ROW EXECUTE FUNCTION notify_finding_change();
+
+-- Receipt identity, not a job name or text match, determines the visible stage.
+CREATE VIEW finding_turns AS
+SELECT w.identity, w.purpose, r.dispatched_at, r.receipt ->> 'outcome' AS outcome
+FROM reserved_work w JOIN work_receipts r USING (attempt_id)
+WHERE w.purpose IN ('investigation', 'probe_review', 'verification');
 
 CREATE INDEX work_receipts_incomplete ON work_receipts (provider) WHERE NOT final;
 

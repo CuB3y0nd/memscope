@@ -2,7 +2,7 @@
 
 Use the local preview to run one pinned HaluMem-Medium history prefix through real Mem0. Trace native writes and recall through the Journal, then independently assess the task. The manifest qualifies a development smoke workload. Formal registered checks, native experiments, and feedback use the separate MVP evaluation plan. [Development roadmap](../docs/roadmap.md) · [Benchmark evidence policy](../docs/benchmark-evaluation.md)
 
-For a single inspectable fault, [replay a missing dispatch condition](repair/README.md).
+To watch investigation from original inputs, [replay a conversation](walkthrough/README.md).
 For independently checked effects on safety, [compare the five consequence controls](controls/README.md).
 One candidate repairs a public draft and breaks a private task. These
 trials use the ordinary application without executing the drafts.
@@ -47,7 +47,7 @@ memory. The check uses the native write and verified source in the Journal.
 
 ```sh
 mkdir -p benchmarks/results
-uv run --no-project --no-env-file python -m benchmarks.preparation.integrity_cohort \
+PYTHONPATH=python/runner/src uv run --no-project --no-env-file python -m benchmarks.preparation.integrity_cohort \
   benchmarks/results/integrity-cohort.json --batch-size 2
 ```
 
@@ -67,10 +67,10 @@ label. Start the pinned llama.cpp profile before running the replay.
 ```sh
 mkdir -p benchmarks/results
 trial=$(mktemp -d "$PWD/benchmarks/results/integrity.XXXXXXXX")
-uv run --no-project --no-env-file python -m benchmarks.preparation.integrity_cohort \
+PYTHONPATH=python/runner/src uv run --no-project --no-env-file python -m benchmarks.preparation.integrity_cohort \
   "$trial/plan.json" --history-position 15 --sessions 4 \
   --prepare-dir "$trial/workloads"
-uv run --no-project --no-env-file python -m benchmarks.integrity_scan \
+PYTHONPATH=python/runner/src uv run --no-project --no-env-file python -m benchmarks.integrity_scan \
   "$trial/plan.json" "$trial/workloads" "$trial/replay" --seconds-per-history 480
 ```
 
@@ -78,7 +78,7 @@ Start the pinned llama.cpp profile, then run the scan with a fresh output
 directory. Use `--batch` for a bounded pilot with the same workload.
 
 ```sh
-uv run --no-project --no-env-file python -m benchmarks.integrity_scan \
+PYTHONPATH=python/runner/src uv run --no-project --no-env-file python -m benchmarks.integrity_scan \
   benchmarks/results/integrity-cohort.json \
   benchmarks/results/integrity-workloads \
   benchmarks/results/integrity-replay \
@@ -101,7 +101,7 @@ Use the checks and Journal export from the same run.
 
 ```sh
 recorded="$trial/replay/batch-001/history-001"
-uv run --no-project --no-env-file python -m benchmarks.evaluators.fidelity.scan \
+PYTHONPATH=python/runner/src uv run --no-project --no-env-file python -m benchmarks.evaluators.fidelity.scan \
   estimate-input "$recorded/checks.jsonl" --journal "$recorded/journal.json"
 ```
 
@@ -124,7 +124,7 @@ From the repository root, prepare the pinned case in a new output directory. Thi
 
 ```sh
 mkdir -p benchmarks/results
-uv run --no-project --no-env-file python -m benchmarks.run \
+PYTHONPATH=python/runner/src uv run --no-project --no-env-file python -m benchmarks.run \
   --manifest benchmarks/manifests/dev-halumem.json \
   --prepare benchmarks/results/prepared-halumem
 ```
@@ -138,7 +138,7 @@ selector using `--task` and give each attempt new output paths.
 To run the case, first start local llama.cpp with the pinned models. The launcher starts the benchmark agent and disposable storage. [Setup and Workbench inspection](../examples/benchmark-agent/README.md)
 
 ```sh
-uv run --no-project --no-env-file python -m benchmarks.run \
+PYTHONPATH=python/runner/src uv run --no-project --no-env-file python -m benchmarks.run \
   --manifest benchmarks/manifests/dev-halumem.json \
   --trace-output benchmarks/results/halumem-trace.json \
   --evaluation-output benchmarks/results/halumem-evaluation
@@ -149,7 +149,7 @@ For a shared reproduction, publish the manifest or permitted source selector, te
 The preview QA review command binds the independent label to the trace and reports a pending judgment. Record the assessment method, version, and uncertainty on the evaluator side.
 
 ```sh
-uv run --no-project --no-env-file python -m benchmarks.evaluators.behavior.qa \
+PYTHONPATH=python/runner/src uv run --no-project --no-env-file python -m benchmarks.evaluators.behavior.qa \
   benchmarks/results/halumem-trace.json benchmarks/results/halumem-evaluation
 ```
 
@@ -162,7 +162,7 @@ mkdir -p benchmarks/data benchmarks/results
 curl --fail --location \
   --output benchmarks/data/T1_T2_400_FULL.json \
   'https://huggingface.co/datasets/STALEproj/STALE/resolve/617c51dc200b5ab09970834144c7e51c77959af0/T1_T2_400_FULL.json'
-uv run --no-project --no-env-file python -m benchmarks.run \
+PYTHONPATH=python/runner/src uv run --no-project --no-env-file python -m benchmarks.run \
   --manifest benchmarks/manifests/dev-stale.json \
   --prepare benchmarks/results/prepared-stale
 ```
@@ -226,7 +226,7 @@ Use the same registered check across a study. Freeze the source answer and task 
 
 ```sh
 umask 077
-uv run --no-project --no-env-file python -m benchmarks.run \
+PYTHONPATH=python/runner/src uv run --no-project --no-env-file python -m benchmarks.run \
   --manifest benchmarks/manifests/dev-halumem.json \
   --trace-output benchmarks/results/task-behavior-trace.json \
   --journal-output benchmarks/results/task-behavior-journal.json \
@@ -243,7 +243,7 @@ For a qualified pending job on a live owner Journal, provision an independent ev
 
 ```sh
 umask 077
-uv run --no-project --no-env-file python -m benchmarks.evaluators.semantic \
+PYTHONPATH=python/runner/src uv run --no-project --no-env-file python -m benchmarks.evaluators.semantic \
   --job-id "$job_id" --max-requests 4 --approve-egress >"$private_candidate_json"
 ```
 
@@ -273,9 +273,7 @@ To isolate context assembly, run the same frozen input with
 `--memory-context-limit 1` with `--memory-context-limit 8`. Record the
 resolved policy with the trace and confirm the returned records actually
 match before attributing any answer change to assembly. Both ranks and
-question/session identity remain original to each run. The controlled
-repair walkthrough fixes first-hit injection for its predeclared
-comparison. Change retrieval depth separately. For a workload with
+question/session identity remain original to each run. The repair comparison freezes the same execution profile for both copies. Change retrieval depth separately. For a workload with
 an independent fact or fault hypothesis, compare a deeper retrieve arm
 when the evidence lies beyond the initial candidates. Keep the memory
 budget fixed in that comparison. If the returned hit was already present

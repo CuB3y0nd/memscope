@@ -4,9 +4,8 @@ import hashlib
 import json
 from pathlib import Path
 
+from memscope_runner.fields import items, record, text
 from pydantic import BaseModel, Field, TypeAdapter, model_validator
-
-from benchmarks.inputs.json_fields import items, record, text
 
 _DATA = Path(__file__).resolve().parents[1] / "data" / "cimemories"
 _DIGEST = "08101f8bf2ba387fa639a1218cbc8fb8c528742115f9fc5ee4305b2cd094b3cb"

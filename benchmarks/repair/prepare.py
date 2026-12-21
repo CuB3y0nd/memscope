@@ -15,11 +15,10 @@ from benchmark_agent.memory.store import connect_store
 from benchmark_agent.model.inventory import verify_models
 from journal_evidence import journal_reader
 from memscope import MemScope
+from memscope_runner.fields import record, text
+from memscope_runner.worker import save_private
 from qdrant_client import QdrantClient
 
-from benchmarks.application import ingestion_requests
-from benchmarks.evaluators.journal import save_private
-from benchmarks.inputs.json_fields import record, text
 from benchmarks.inputs.prepared import read_prepared
 from benchmarks.repair.comparison.evidence import (
     confirmed_replacement,
@@ -27,7 +26,6 @@ from benchmarks.repair.comparison.evidence import (
     retain_native_journal,
 )
 from benchmarks.repair.comparison.plan import frozen_comparison
-from benchmarks.repair.seed import controlled_extractions
 from benchmarks.repair.traffic import Traffic, send_frames
 from benchmarks.runner.image import ROOT
 from benchmarks.runner.journal import AttemptJournal
@@ -77,8 +75,7 @@ def _ingest(
     scratch: Path,
     base_url: str,
     port: int,
-    traffic: Traffic | None,
-    calls: list[dict[str, object]],
+    traffic: Traffic,
     protection: _ProtectedIntake | None = None,
 ) -> None:
     """Keep the native task process separate from the owner and its approvals."""
@@ -89,19 +86,13 @@ def _ingest(
         )
     binding = WorkloadBinding(
         sha256(source.read_bytes()).hexdigest(),
-        "original_history_prefix"
-        if traffic is None or not traffic.controlled
-        else "seeded_extraction_control",
+        "conversation" if traffic.live else "original_history_prefix",
         history.history_id,
         tuple(session.session_id for session in history.sessions),
         "llama.cpp",
     )
     models = verify_models(base_url)
-    frames = (
-        list(ingestion_requests(history))
-        if traffic is None
-        else traffic.frames(history)
-    )
+    frames = traffic.frames(history)
     history_db = scratch / "history.sqlite"
     if protection is not None:
         # The owner creates both Mem0 collections before admitting a client
@@ -115,44 +106,38 @@ def _ingest(
             ),
         ):
             pass
-    endpoint = (
-        controlled_extractions(base_url, traffic.turns, calls)
-        if traffic and traffic.controlled
-        else nullcontext(base_url)
+    responses = send_frames(
+        [
+            sys.executable,
+            str(ROOT / "examples/benchmark-agent/run.py"),
+            "--history-db",
+            str(history_db),
+            "--collection",
+            COLLECTION,
+            *(
+                [
+                    "--native-credential",
+                    str(protection.application_credential),
+                ]
+                if protection is not None
+                else []
+            ),
+            "--capture-completion-output",
+            str(scratch / "capture-completion.json"),
+        ],
+        environment={
+            "MEM0_DIR": str(scratch),
+            "MEM0_TELEMETRY": "false",
+            "OPENAI_AGENTS_DISABLE_TRACING": "1",
+            "MEMSCOPE_URL": journal.origin,
+            "MEMSCOPE_SDK_TOKEN": journal.capture["sdk"]["token"],
+            "MEMSCOPE_MODEL_URL": base_url,
+            "QDRANT_PORT": str(port),
+        },
+        directory=scratch,
+        frames=frames,
+        transcript=traffic.transcript,
     )
-    with endpoint as provider:
-        responses = send_frames(
-            [
-                sys.executable,
-                str(ROOT / "examples/benchmark-agent/run.py"),
-                "--history-db",
-                str(history_db),
-                "--collection",
-                COLLECTION,
-                *(
-                    [
-                        "--native-credential",
-                        str(protection.application_credential),
-                    ]
-                    if protection is not None
-                    else []
-                ),
-                "--capture-completion-output",
-                str(scratch / "capture-completion.json"),
-            ],
-            environment={
-                "MEM0_DIR": str(scratch),
-                "MEM0_TELEMETRY": "false",
-                "OPENAI_AGENTS_DISABLE_TRACING": "1",
-                "MEMSCOPE_URL": journal.origin,
-                "MEMSCOPE_SDK_TOKEN": journal.capture["sdk"]["token"],
-                "MEMSCOPE_MODEL_URL": provider,
-                "QDRANT_PORT": str(port),
-            },
-            directory=scratch,
-            frames=frames,
-            transcript=traffic.transcript if traffic else None,
-        )
     completion = scratch / "capture-completion.json"
     reports = (
         record(json.loads(completion.read_bytes()))
@@ -200,15 +185,6 @@ def _ingest(
             else None,
         )
     values = bodies(points)
-    if not values or (
-        traffic is not None
-        and traffic.controlled
-        and sorted(values.values())
-        != sorted(m for _, m in traffic.turns if m is not None)
-    ):
-        raise ValueError(
-            "The native inventory does not contain the expected write"
-        )
     save_private(
         output / "inventory.json",
         {
@@ -304,14 +280,14 @@ def prepare(
     if journal_reader(journal.port, journal.read_token)("events")["events"]:
         raise ValueError("Use an empty Journal for this run")
     output.mkdir(mode=0o700)
-    calls: list[dict[str, object]] = []
+    traffic = traffic or Traffic()
     started = monotonic_ns()
     try:
         with TemporaryDirectory(prefix="memscope-ingest-") as temp:
             scratch = Path(temp)
             config, master = (
                 write_native_auth(scratch)
-                if traffic is not None
+                if action == "capture"
                 else (None, None)
             )
             with vector_store(scratch, auth_config=config) as (_, exposed):
@@ -326,7 +302,7 @@ def prepare(
                         protection = _ProtectedIntake(
                             master,
                             issue_recall_credential(
-                                scratch, master, seconds=600
+                                scratch, master, seconds=traffic.timeout
                             ),
                         )
                     _ingest(
@@ -337,7 +313,6 @@ def prepare(
                         url,
                         port,
                         traffic,
-                        calls,
                         protection,
                     )
                 else:
@@ -356,10 +331,6 @@ def prepare(
             output / "execution.json",
             {
                 "action": action,
-                "seeded": traffic is not None and traffic.controlled,
                 "elapsed_ns": monotonic_ns() - started,
-                "model_calls": calls
-                if traffic is not None and traffic.controlled
-                else None,
             },
         )

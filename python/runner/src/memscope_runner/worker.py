@@ -9,7 +9,14 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import IO
 
-from benchmarks.inputs.json_fields import record
+from memscope_runner.fields import record, text
+
+WORKER = Path(os.environ.get("MEMSCOPE_WORKER", "target/debug/memscope-worker"))
+
+
+def read(path: Path) -> dict[str, object]:
+    """Read a single object from a local owner artifact."""
+    return record(json.loads(path.read_bytes()))
 
 
 def dispatch(
@@ -19,25 +26,31 @@ def dispatch(
     *,
     database: str | None = None,
     connections: dict[str, str] | None = None,
+    directory: Path | None = None,
+    timeout: int = 30,
 ) -> dict[str, object]:
     """Send one bounded request to Core with only the required owner grants.
 
     Interrupted operations must be reconciled against their retained receipts.
     Never replay a lost write by retrying the process.
     """
-    url = database or os.environ.get("DATABASE_URL")
-    if not url:
+    detached = (
+        service == "codex" and record(request).get("kind") == "evaluation"
+    )
+    url = None if detached else database or os.environ.get("DATABASE_URL")
+    if not url and not detached:
         raise ValueError("Missing owner connection for the private worker")
     result = subprocess.run(
         [binary.resolve()],
-        env={"DATABASE_URL": url, **(connections or {})},
+        cwd=directory,
+        env={**({"DATABASE_URL": url} if url else {}), **(connections or {})},
         input=json.dumps(
             {"service": service, "request": request}, ensure_ascii=False
         ),
         capture_output=True,
         text=True,
         check=False,
-        timeout=30,
+        timeout=timeout,
     )
     if result.returncode:
         raise ValueError(
@@ -71,3 +84,36 @@ def save_private(path: Path, value: dict[str, object]) -> None:
     with private_output(path) as output:
         json.dump(value, output, ensure_ascii=False)
         output.write("\n")
+
+
+def settle(
+    binary: Path,
+    job: str,
+    verification: dict[str, object],
+    output: Path,
+    *,
+    report: dict[str, object] | None = None,
+    database: str | None = None,
+) -> dict[str, object]:
+    """Preserve the committed receipt even if the independent readback fails."""
+    report = report or {}
+    with private_output(output) as receipt:
+        verified = check(
+            binary,
+            "verify",
+            {"job_id": job, "decision": verification},
+            database=database,
+        )
+        json.dump(
+            {**report, "verification": verification, "result": verified},
+            receipt,
+            ensure_ascii=False,
+        )
+        receipt.write("\n")
+    stored = check(
+        binary, "read", text(verified["check_id"]), database=database
+    )
+    if stored != verified:
+        raise ValueError("The stored check differs from the verified result")
+
+    return stored

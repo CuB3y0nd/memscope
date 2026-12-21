@@ -4,6 +4,7 @@ from collections.abc import Callable
 from unittest.mock import patch
 
 from benchmark_agent.memory.store import Memory
+from memscope_runner.fields import items, record, text
 from qdrant_client.models import UpdateResult
 
 from backends.mem0.suite.native.lifecycle import (
@@ -19,7 +20,6 @@ from backends.mem0.suite.observations.extraction import (
     observe_extraction_responses,
 )
 from backends.mem0.suite.observations.observer import observe_native
-from benchmarks.inputs.json_fields import items, record, text
 
 
 def verify_capture(store: Memory, collection: str) -> dict[str, object]:

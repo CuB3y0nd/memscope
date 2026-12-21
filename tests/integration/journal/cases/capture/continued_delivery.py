@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 from benchmark_agent.model.inventory import verify_models
 from benchmark_agent.profile import model_url
 from memscope import MemScope
+from memscope_runner.fields import items, record
 from transport.http import (
     BASE_URL,
     EXECUTION_SOURCE,
@@ -23,7 +24,6 @@ from transport.http import (
 from transport.relay import Fault, delivery_relay
 from transport.sdk import sdk_environment
 
-from benchmarks.inputs.json_fields import items, record
 from benchmarks.inputs.schema import (
     DatasetRef,
     History,

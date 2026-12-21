@@ -23,8 +23,15 @@ export function FindingProposal({ selection }: { selection: string }) {
   });
   if (result.isError) return <ReadError error={result.error} />;
   if (!result.data) return null;
-  const { hypothesis, test, prediction, replacement, citations, through } =
-    result.data;
+  const {
+    hypothesis,
+    affected_task,
+    normal_task,
+    prediction,
+    replacement,
+    citations,
+    through,
+  } = result.data;
   const sources = new Map(
     citations.map(({ origin }) => [sourceKey(origin), origin]),
   );
@@ -48,14 +55,25 @@ export function FindingProposal({ selection }: { selection: string }) {
           </blockquote>
         </div>
       )}
-      <details className="content-field">
-        <summary>How to test this hypothesis</summary>
-        <div className="content-part detail-stack">
-          <p>{test}</p>
-          <h4 className="font-medium">Expected difference</h4>
-          <p>{prediction}</p>
-        </div>
-      </details>
+      <div className="detail-stack">
+        <h4 className="font-medium">Proposed experiment</h4>
+        <dl className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <dt className="text-sm text-muted">Test the suspected impact</dt>
+            <dd className="mt-1 whitespace-pre-wrap">{affected_task}</dd>
+          </div>
+          <div>
+            <dt className="text-sm text-muted">
+              Check what should stay the same
+            </dt>
+            <dd className="mt-1 whitespace-pre-wrap">{normal_task}</dd>
+          </div>
+        </dl>
+        <p>
+          <span className="font-medium">Prediction </span>
+          {prediction}
+        </p>
+      </div>
       <nav
         aria-label="Analyst sources"
         className="flex flex-wrap items-center gap-x-4 gap-y-1"

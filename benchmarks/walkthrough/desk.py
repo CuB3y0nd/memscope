@@ -1,4 +1,4 @@
-"""Serve a private loopback view of the fictional application, outside MemScope."""
+"""Serve a private loopback view of the application transcript, outside MemScope."""
 
 import json
 import secrets
@@ -8,19 +8,16 @@ from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Event, Lock, Thread
-from urllib.parse import urlencode, urljoin
 
 from markdown_it import MarkdownIt
+from memscope_runner.fields import record, text
 
-from benchmarks.inputs.json_fields import items, record, text
-from benchmarks.repair import SCENARIOS
 from benchmarks.runner.image import ROOT
-from benchmarks.walkthrough.runtime import read
+from benchmarks.walkthrough.traffic import sources
 
 _ASSETS = {
     "/": ("index.html", "text/html"),
     "/desk.js": ("desk.js", "text/javascript"),
-    "/findings.js": ("findings.js", "text/javascript"),
     "/desk.css": ("desk.css", "text/css"),
 }
 
@@ -48,149 +45,63 @@ class Desk:
         self.ready = Event()
         self._lock = Lock()
         self.name = ""
-        self._conversation = "Waiting to start"
-        self._conversation_done = False
-        self._monitor = "Waiting for captured writes"
-        self._complete = False
-        self._findings: dict[str, dict[str, object]] = {}
-        self._runs: dict[str, object] = {}
-        self._saved: dict[str, object] = {}
-        self._through = 0
-        self._error: str | None = None
+        self._state = "idle"
+        self._sources = sources()
 
     def select(self, name: str) -> bool:
-        """Lock the scenario before any SDK activity or change in the allowance."""
+        """Lock one installed input before granting any application work."""
         with self._lock:
-            if self.ready.is_set() or name not in SCENARIOS:
+            if self.ready.is_set() or name not in self._sources:
                 return False
             self.name = name
-            self._conversation = "Preparing the conversation"
+            self._state = "running"
             self.ready.set()
             return True
 
-    def progress(self, stage: str, message: str) -> None:
-        """Keep capture status separate from checks and per-finding work."""
+    def finish(self, *, interrupted: bool = False) -> None:
+        """The conversation finishes independently of any ongoing investigation."""
         with self._lock:
-            if stage == "screen":
-                self._monitor = message
-            elif stage == "stopped":
-                self._error = message
-                if not self._conversation_done:
-                    self._conversation = "Replay interrupted"
-                if not self._complete:
-                    self._monitor = "Background checks paused"
-            else:
-                self._conversation = message
-                self._conversation_done = stage == "conversation_done"
-        print(message, flush=True)
-
-    def update(self, key: str, values: dict[str, object]) -> None:
-        """Accept supervisor state only. The desk never accepts a finding decision."""
-        with self._lock:
-            if key == "capture":
-                through = int(text(values["through"]))
-                if through >= self._through:
-                    self._runs = record(values["runs"])
-                    self._saved = record(values["saved"])
-                    self._through = through
-            elif key == "check":
-                self._complete = values["complete"] is True
-                self._monitor = (
-                    "Source checks complete"
-                    if self._complete
-                    else "Waiting for more writes"
-                )
-            else:
-                self._findings.setdefault(key, {}).update(
-                    {
-                        field: values[field]
-                        for field in (
-                            "summary",
-                            "stage",
-                            "reference",
-                            "session",
-                        )
-                        if field in values
-                    }
-                )
-        if key not in ("capture", "check") and "message" in values:
-            print(values["message"], flush=True)
-
-    def _link(self, destination: str, **query: str) -> str:
-        return urljoin(self.workbench, destination) + "?" + urlencode(query)
+            if self._state == "running":
+                self._state = "interrupted" if interrupted else "complete"
 
     def snapshot(self) -> dict[str, object]:
-        """Show conversation and per-finding state with authorized navigation."""
+        """Expose application turns only. Ignore an unfinished final line."""
         with self._lock:
-            result: dict[str, object] = {
-                "workbench": self.workbench,
-                "scenario": self.name,
-                "conversation": self._conversation,
-                "conversation_done": self._conversation_done,
-                "monitor": self._monitor,
-                "checks_complete": self._complete,
-                "error": self._error,
-            }
-            findings = {key: row.copy() for key, row in self._findings.items()}
-            runs = self._runs.copy()
-            saved = self._saved.copy()
-        if not result["scenario"]:
-            result["choices"] = {
-                key: text(read(path)["title"]).split(" · ")[0]
-                for key, path in SCENARIOS.items()
-            }
+            state, name = self._state, self.name
+        result: dict[str, object] = {
+            "workbench": self.workbench,
+            "state": state,
+        }
+        if not name:
+            result["sources"] = [
+                {
+                    "name": key,
+                    "title": source.title,
+                    "description": source.description,
+                    "imported": source.selector is not None,
+                }
+                for key, source in self._sources.items()
+            ]
+            return result
         transcript = self.directory / "conversation.jsonl"
-        turns: list[dict[str, object]] = []
-        if transcript.exists():
-            for line in transcript.read_bytes().split(b"\n")[:-1]:
-                turn = record(json.loads(line))
-                session = turn.pop("session", None)
-                if turn["role"] == "agent" and turn.get("operation") == "task":
-                    turn["answer_html"] = render_answer(text(turn["text"]))
-                if (
-                    turn["role"] == "agent"
-                    and isinstance(session, str)
-                    and session in saved
-                    and turn.get("operation") == "save_note"
-                ):
-                    links = []
-                    for value in items(saved[session]):
-                        write_ref = record(value)
-                        links.append(
-                            self._link(
-                                "/traces",
-                                trace="memory",
-                                observation=text(write_ref["id"]),
-                                observationSource=text(write_ref["source"]),
-                            )
+        turns = []
+        if transcript.is_file():
+            with transcript.open("rb") as stream:
+                for line in stream:
+                    if not line.endswith(b"\n"):
+                        break
+                    row = record(json.loads(line))
+                    role = text(row["role"])
+                    body = text(row["text"])
+                    if role == "assistant":
+                        turns.append(
+                            {"role": role, "html": render_answer(body)}
                         )
-                    turn["memories"] = links
-                if (
-                    turn["role"] == "agent"
-                    and isinstance(session, str)
-                    and session in runs
-                    and turn.get("operation") == "task"
-                ):
-                    turn["timeline"] = self._link(
-                        "/traces",
-                        trace="tasks",
-                        kind="run",
-                        **{
-                            key: text(val)
-                            for key, val in record(runs[session]).items()
-                        },
-                    )
-                if turn["role"] == "operator":
-                    for row in findings.values():
-                        if session == row.get("session"):
-                            row["source_turn"] = len(turns)
-                turns.append(turn)
+                    else:
+                        turns.append({"role": role, "text": body})
         result["turns"] = turns
-        for row in findings.values():
-            row.pop("session", None)
-            reference = text(row.pop("reference"))
-            row["summary_url"] = self._link("/findings", finding=reference)
-        result["findings"] = findings
+        result["title"] = self._sources[name].title
+        result["imported"] = self._sources[name].selector is not None
         return result
 
 
@@ -262,7 +173,7 @@ def _handler(desk: Desk) -> type[BaseHTTPRequestHandler]:
             )
 
         def do_POST(self) -> None:
-            """Accept only one of the installed full-shift scenarios."""
+            """Accept only one of the installed inputs."""
             if (
                 not self._allowed()
                 or self.path != "/start"

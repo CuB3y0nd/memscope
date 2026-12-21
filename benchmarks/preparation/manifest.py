@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
-from benchmarks.inputs.json_fields import integer, items, record, text
+from memscope_runner.fields import integer, items, record, text
+
 from benchmarks.inputs.schema import DatasetRef
 
 

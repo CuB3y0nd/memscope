@@ -15,9 +15,9 @@ from benchmark_agent.memory.store import Memory, connect_store
 from benchmark_agent.profile import PROFILE
 from benchmark_agent.protocol import MAX_FRAME_BYTES
 from memscope_runner.artifacts import ArtifactStore
+from memscope_runner.fields import text
 from memscope_runner.storage import SealedBaseline, seal_baseline
 
-from benchmarks.inputs.json_fields import text
 from benchmarks.runner.image import build_agent_image
 from benchmarks.runner.journal import AttemptJournal, comparison_journals
 from benchmarks.runner.mem0.qdrant import (

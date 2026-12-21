@@ -7,7 +7,8 @@ from collections.abc import Iterator
 from pathlib import Path
 from uuid import uuid4
 
-from benchmarks.inputs.json_fields import record
+from memscope_runner.fields import record
+
 from benchmarks.inputs.prepared import read_prepared
 from benchmarks.inputs.schema import (
     History,

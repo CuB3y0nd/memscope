@@ -56,16 +56,10 @@ class TaskRequest(RequestScope):
     question: str
     frame: dict[str, object] = field(repr=False)
     recall: RecallPolicy = RecallPolicy()
+    remember_input: bool = False
 
 
-@dataclass(frozen=True)
-class SaveNote(RequestScope):
-    """A live user request to save one note and report the native result."""
-
-    note: str
-
-
-type Request = IngestRequest | TaskRequest | SaveNote
+type Request = IngestRequest | TaskRequest
 
 
 def serve(
@@ -187,16 +181,14 @@ def parse_request(frame: dict[str, object], request_id: str) -> Request:
     operation = frame.get("operation")
     if operation == "ingest":
         required = _REQUIRED | {"messages"}
-    elif operation == "save_note":
-        required = _REQUIRED | {"note"}
     elif operation == "task":
         required = _REQUIRED | {"task_id", "question"}
     else:
-        raise RequestError("Expected an ingest, save_note or task operation")
+        raise RequestError("Expected an ingest or task operation")
     if not required <= frame.keys() or frame.keys() - (
         required
         | {"reference_date"}
-        | ({"recall"} if operation == "task" else set())
+        | ({"recall", "remember_input"} if operation == "task" else set())
     ):
         raise RequestError(f"Unexpected fields for {operation} request")
     history_id = _text(frame["history_id"], "history_id", 128)
@@ -204,15 +196,10 @@ def parse_request(frame: dict[str, object], request_id: str) -> Request:
     reference_date = (
         _date(frame["reference_date"]) if "reference_date" in frame else None
     )
-    if operation == "save_note":
-        return SaveNote(
-            request_id,
-            history_id,
-            session_id,
-            reference_date,
-            _text(frame["note"], "note", 16384),
-        )
     if operation == "task":
+        remember = frame.get("remember_input", False)
+        if not isinstance(remember, bool):
+            raise RequestError("Expected a boolean remember_input")
         return TaskRequest(
             request_id,
             history_id,
@@ -222,6 +209,7 @@ def parse_request(frame: dict[str, object], request_id: str) -> Request:
             _text(frame["question"], "question", 16384),
             frame,
             RecallPolicy.parse(frame.get("recall", {})),
+            remember,
         )
     items = frame["messages"]
     if not isinstance(items, list) or len(items) < 1:

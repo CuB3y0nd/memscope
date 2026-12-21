@@ -1,73 +1,14 @@
-//! Read account capabilities without opening a thread or sending evidence.
+//! Text models and efforts available to the current account.
 
-use std::process::Stdio;
-use std::time::Duration;
-
-use memscope_core::{analyst::AppServer, operations};
+use memscope_core::analyst::AppServer;
 use memscope_protocol::operations::AccountModel;
 use serde::Deserialize;
-use serde_json::{Value, json};
-use tokio::process::Command;
-
-use super::Failure;
-
-/// Publish only model capabilities. Account data and auth stay local to discovery.
-pub(super) async fn refresh(database: &str) -> Result<Value, Failure> {
-    let result = tokio::time::timeout(Duration::from_secs(15), account_models()).await;
-    let models = match result {
-        Ok(Ok(models)) => models,
-        _ => Vec::new(),
-    };
-    operations::store_models(database, &models).await?;
-    Ok(json!({"count": models.len()}))
-}
-
-/// Reuse the bounded RPC transport for the same provider used by subscription turns.
-async fn account_models() -> Result<Vec<AccountModel>, Failure> {
-    let mut child = Command::new("codex")
-        .args([
-            "app-server",
-            "--listen",
-            "stdio://",
-            "-c",
-            "model_provider=\"openai\"",
-        ])
-        .env_remove("DATABASE_URL")
-        .current_dir(std::env::temp_dir())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()?;
-    let mut rpc = AppServer::new(
-        child.stdout.take().ok_or("missing App Server output")?,
-        child.stdin.take().ok_or("missing App Server input")?,
-        Duration::from_secs(5),
-        512 * 1024,
-    );
-    // Account notifications are observed only as transport frames and never retained.
-    rpc.on_notification(|_, _| true);
-    rpc.request(
-        "initialize",
-        &json!({"clientInfo":{"name":"codex_cli_rs","version":env!("CARGO_PKG_VERSION")}}),
-    )
-    .await?;
-    rpc.notify("initialized", &json!({})).await?;
-    let account = rpc
-        .request("account/read", &json!({"refreshToken": false}))
-        .await?;
-    let models = if account["account"]["type"] == "chatgpt" {
-        list_models(&mut rpc).await?
-    } else {
-        Vec::new()
-    };
-    rpc.finish().await?;
-    child.wait().await?;
-    Ok(models)
-}
+use serde_json::json;
 
 /// Advance the provider's cursor only for this short account discovery.
-async fn list_models<R, W>(rpc: &mut AppServer<R, W>) -> Result<Vec<AccountModel>, Failure>
+pub(super) async fn list_models<R, W>(
+    rpc: &mut AppServer<R, W>,
+) -> Result<Vec<AccountModel>, std::io::Error>
 where
     R: tokio::io::AsyncRead + Unpin,
     W: tokio::io::AsyncWrite + Unpin,
@@ -80,7 +21,8 @@ where
                 "model/list",
                 &json!({"includeHidden": false, "limit": 100, "cursor": cursor}),
             )
-            .await?,
+            .await
+            .map_err(std::io::Error::other)?,
         )?;
         for model in page.data {
             if !model.supports_text() || models.iter().any(|known| known.model == model.model) {
@@ -88,7 +30,7 @@ where
             }
             let choice = model.into_choice();
             if !choice.valid() {
-                return Err("invalid account model or effort".into());
+                return Err(std::io::Error::other("invalid account model or effort"));
             }
             models.push(choice);
         }
@@ -97,7 +39,9 @@ where
             return Ok(models);
         }
     }
-    Err("model catalog exceeded its page limit".into())
+    Err(std::io::Error::other(
+        "model catalog exceeded its page limit",
+    ))
 }
 
 /// One page of the Codex picker, with provider-only metadata omitted.

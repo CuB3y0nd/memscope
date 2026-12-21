@@ -1,13 +1,15 @@
 import { useQueries } from "@tanstack/react-query";
-import { readJournal } from "../../journal/client";
 import type { ExperimentReport } from "../../journal/evidence/experiment";
 import { findingPath, type FindingEntry } from "../../journal/evidence/finding";
-import { analystProposal } from "../../journal/evidence/proposal";
+import type {
+  InvestigationProgress,
+  InvestigationStop,
+} from "../../journal/evidence/finding";
 import { comparisonQuery } from "../verification/query";
 
 /** Filters group related but independently recorded workflow states. */
 export const statusGroups = {
-  confirmed: "Confirmed",
+  flagged: "Flagged",
   open: "Open work",
   approval: "Awaiting approval",
   verified: "Verified",
@@ -18,7 +20,7 @@ type StatusGroup = keyof typeof statusGroups;
 
 type Stage = { label: string; group: StatusGroup };
 
-const confirmed: Stage = { label: "Confirmed", group: "confirmed" };
+const flagged: Stage = { label: "Flagged", group: "flagged" };
 const comparisonReady: Stage = { label: "Comparison ready", group: "open" };
 
 const repairStages = {
@@ -57,7 +59,84 @@ function comparisonStage(report: ExperimentReport | undefined): Stage {
   }
 }
 
-/** Read published workflow evidence using the same query keys as each detail view. */
+const active = {
+  prepared: "Prepared",
+  investigating: "Investigating",
+  hypothesis_ready: "Hypothesis ready",
+  patch_proposed: "Patch proposed",
+  reviewing_tasks: "Reviewing tasks",
+  awaiting_comparison: "Ready for testing",
+  comparing: "Comparing copies",
+  evaluating: "Checking results",
+} satisfies Record<Exclude<InvestigationProgress["stage"], "stopped">, string>;
+
+const stops = {
+  no_proposal: [
+    "No proposal",
+    "The Analyst finished without submitting a supported change.",
+  ],
+  leading_question: [
+    "Leading question",
+    "A proposed question hints at the answer or assumes the disputed fact.",
+  ],
+  unsupported_task: [
+    "Task unsupported",
+    "The source lacks enough information to judge a proposed answer.",
+  ],
+  missing_control: [
+    "No separate control",
+    "The second task does not test a separate fact the edit should preserve.",
+  ],
+  inconclusive: [
+    "Inconclusive",
+    "The recorded checks do not establish whether the edit worked.",
+  ],
+  state_not_reproduced: [
+    "State not reproduced",
+    "The original copy already passed the memory check.",
+  ],
+  impact_not_reproduced: [
+    "Impact not reproduced",
+    "The original answer already met the requirement.",
+  ],
+  baseline_failed: [
+    "Baseline failed",
+    "The normal task already failed on the original copy. It cannot establish that the edit preserves working answers.",
+  ],
+  state_not_fixed: [
+    "Memory still fails",
+    "The edited memory state still fails the check.",
+  ],
+  answer_not_fixed: [
+    "Answer still fails",
+    "The affected answer still fails after the edit.",
+  ],
+  regression: [
+    "Regression",
+    "The normal answer passed on the original copy and failed after the edit.",
+  ],
+  interrupted: [
+    "Interrupted",
+    "The worker stopped before completing its next step.",
+  ],
+} satisfies Record<InvestigationStop, [string, string]>;
+
+/** A failed trial leaves the original evidence available to investigate. */
+export function investigationStage(progress: InvestigationProgress): Stage {
+  if (progress.stage !== "stopped")
+    return { label: active[progress.stage], group: "open" };
+  return {
+    label: stops[progress.reasons[0] ?? "inconclusive"][0],
+    group: "attention",
+  };
+}
+
+/** Explain the failed condition without exposing private reviewer inputs. */
+export function reasonText(reason: InvestigationStop) {
+  return stops[reason][1];
+}
+
+/** Only published experiments need an extra read for the latest approval. */
 export function useFindingStages(items: FindingEntry[]) {
   const reports = useQueries({
     queries: items.map((item) => ({
@@ -65,34 +144,12 @@ export function useFindingStages(items: FindingEntry[]) {
       enabled: item.has_comparison,
     })),
   });
-  const proposals = useQueries({
-    queries: items.map((item) => {
-      const ref = findingPath(item);
-      return {
-        queryKey: ["findings", ref, "proposal"],
-        enabled: !item.has_comparison,
-        queryFn: ({ signal }) =>
-          readJournal(
-            `findings/${ref}/proposal`,
-            analystProposal.nullable(),
-            signal,
-          ),
-      };
-    }),
-  });
   return items.map((item, index) => {
-    const report = reports[index];
-    const proposal = proposals[index];
     const stage = item.has_comparison
-      ? comparisonStage(report?.data?.experiments[0])
-      : proposal?.data
-        ? {
-            label: proposal.data.replacement
-              ? "Patch proposed"
-              : "Hypothesis ready",
-            group: "open" as const,
-          }
-        : confirmed;
+      ? comparisonStage(reports[index]?.data?.experiments[0])
+      : item.investigation
+        ? investigationStage(item.investigation)
+        : flagged;
     return { item, stage };
   });
 }

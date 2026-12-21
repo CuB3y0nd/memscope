@@ -4,6 +4,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from memscope_runner.fields import items, record, text
+
 from benchmarks.evaluators.fidelity.evidence import verify_source_checks
 from benchmarks.evaluators.semantic.codex import MAX_INPUT_BYTES
 from benchmarks.evaluators.semantic.prompt import predicate_text
@@ -11,7 +13,6 @@ from benchmarks.evaluators.semantic.shared_entailment import (
     MAX_CLAIMS_PER_TURN,
     encode,
 )
-from benchmarks.inputs.json_fields import items, record, text
 
 _MAX_CHECK_LINE_BYTES = 256 * 1024
 

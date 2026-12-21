@@ -35,12 +35,72 @@ pub struct Finding {
     pub subject_kind: String,
     /// At least one comparison is currently published for this exact revision.
     pub has_comparison: bool,
+    /// Current public work on this exact revision. A stop never retracts the check.
+    pub investigation: Option<InvestigationProgress>,
     /// Actual source-local subject of the check.
     pub subject: EventRef,
     /// Journal position fixed for the original check.
     pub through: JournalPosition,
     /// Time at which the independent check produced its result.
     pub checked_at: String,
+}
+
+/// Progress derived from the prepared investigation, dispatched work and
+/// independently bound results. No model prose or private inputs are included.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "stage", rename_all = "snake_case", deny_unknown_fields)]
+pub enum InvestigationProgress {
+    /// Evidence is ready. The Analyst has not started.
+    Prepared,
+    /// The Analyst received the exact grant.
+    Investigating,
+    /// The Analyst submitted an explanation without an edit.
+    HypothesisReady,
+    /// The proposed edit has not yet passed independent review.
+    PatchProposed,
+    /// An independent reviewer is screening the proposed tasks.
+    ReviewingTasks,
+    /// Both tasks and their independent requirements passed review.
+    AwaitingComparison,
+    /// The original and edited workloads have been admitted.
+    Comparing,
+    /// The verification reviewer has received the observed answers.
+    Evaluating,
+    /// One or more independently established conditions prevent further work.
+    Stopped {
+        /// Only enumerated reasons, never internal diagnostics or answer keys.
+        reasons: Vec<InvestigationStop>,
+    },
+}
+
+/// Bounded explanations for the Workbench. Each reason names a missing proof.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InvestigationStop {
+    /// A completed investigation submitted no hypothesis.
+    NoProposal,
+    /// A task gives away the answer or presupposes the disputed event.
+    LeadingQuestion,
+    /// Both questions exercise the same fact.
+    MissingControl,
+    /// A proposed task needs information outside the source.
+    UnsupportedTask,
+    /// Review or capture was insufficient for a verdict.
+    Inconclusive,
+    /// The original memory state did not fail the independent check.
+    StateNotReproduced,
+    /// The affected answer on the original already met the requirement.
+    ImpactNotReproduced,
+    /// A clean baseline was unavailable for the normal task.
+    BaselineFailed,
+    /// The edited state still failed its independent check.
+    StateNotFixed,
+    /// The edited copy still gave a failing answer.
+    AnswerNotFixed,
+    /// The normal task passed before the edit and failed after it.
+    Regression,
+    /// The worker could not finish its assigned operation.
+    Interrupted,
 }
 
 /// Bounded inbox of Findings whose check and input still apply to their subjects.

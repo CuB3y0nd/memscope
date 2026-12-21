@@ -1,6 +1,7 @@
 //! Admission and authorized reads for independently established problems.
 
 mod memory_use;
+mod progress;
 
 use memscope_protocol::check::{CheckOutcome, CheckResult};
 use memscope_protocol::evidence::EventRef;
@@ -25,6 +26,14 @@ const FINDING_QUERY: &str = "
             SELECT 1 FROM finding_experiments e
             WHERE e.finding_revision = f.revision AND e.withdrawn_at IS NULL
         ) AS has_comparison,
+        i.finding_revision IS NOT NULL AS prepared,
+        i.interrupted_at IS NOT NULL AS interrupted,
+        p.finding_revision IS NOT NULL AS proposed,
+        p.proposal ->> 'replacement' IS NOT NULL AS has_edit,
+        analyst.outcome AS analyst_outcome, reviewer.outcome AS review_outcome,
+        verification.outcome AS verification_outcome,
+        trial.finding_revision IS NOT NULL AS reviewed,
+        trial.experiment_id IS NOT NULL AS admitted, trial.rejected, trial.stopped,
         CASE WHEN a.proof #>> '{verification,publication,reason}' IS NOT NULL AND EXISTS (
             SELECT 1 FROM reviewable_write_sources provenance
             WHERE provenance.source_id = r.source_id AND provenance.write_event_id = r.event_id
@@ -33,7 +42,16 @@ const FINDING_QUERY: &str = "
     FROM public_finding_revisions f
     JOIN check_registrations r ON r.registration_id = f.finding_id
     JOIN check_attempts a ON a.attempt_id = f.result ->> 'check_id'
-    JOIN check_bindings b ON b.approval_id = r.approval_id";
+    JOIN check_bindings b ON b.approval_id = r.approval_id
+    LEFT JOIN finding_investigations i ON i.finding_revision = f.revision AND f.current
+    LEFT JOIN finding_proposals p ON p.finding_revision = i.finding_revision
+    LEFT JOIN finding_task_reviews trial ON trial.finding_revision = i.finding_revision
+    LEFT JOIN finding_turns analyst ON analyst.identity = i.finding_revision::text
+        AND analyst.purpose = 'investigation' AND analyst.dispatched_at IS NOT NULL
+    LEFT JOIN finding_turns reviewer ON reviewer.identity = i.finding_revision::text
+        AND reviewer.purpose = 'probe_review' AND reviewer.dispatched_at IS NOT NULL
+    LEFT JOIN finding_turns verification ON verification.identity = i.finding_revision::text
+        AND verification.purpose = 'verification' AND verification.dispatched_at IS NOT NULL";
 
 /// Admit a public check violation in the same transaction that completes its check.
 pub(crate) async fn record(
@@ -64,6 +82,8 @@ struct FindingRow {
     subject_kind: String,
     summary: Option<String>,
     has_comparison: bool,
+    #[sqlx(flatten)]
+    work: progress::Work,
 }
 
 impl FindingRow {
@@ -78,6 +98,11 @@ impl FindingRow {
             check_name: result.check_name,
             subject_kind: self.subject_kind,
             has_comparison: self.has_comparison,
+            investigation: if self.has_comparison {
+                None
+            } else {
+                self.work.progress()
+            },
             subject: result.subject,
             through: result.through,
             checked_at: result.checked_at,

@@ -13,7 +13,7 @@ axum = "0.8.9"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 memscope-core = { path = "../memscope-core", version = "0.0.1" }
 memscope-protocol = { path = "../memscope-protocol", version = "0.0.1" }
-rmcp = { version = "3.12.1", default-features = false, features = ["macros", "server", "transport-async-rw", "transport-streamable-http-server"] }
+rmcp = { version = "3.12.1", default-features = false, features = ["macros", "server", "client", "transport-async-rw", "transport-streamable-http-server"] }
 serde.workspace = true
 serde_json.workspace = true
 subtle = "2.6"

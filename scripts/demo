@@ -14,6 +14,11 @@ if ! codex login status 2>&1 | grep -qi 'logged in using ChatGPT'; then
     printf 'Sign in to Codex with ChatGPT before starting the walkthrough. See benchmarks/walkthrough/README.md\n' >&2
     exit 1
 fi
+analyst=(docker compose --file deploy/analyst/compose.yaml)
+image="$("${analyst[@]}" config --images)"
+docker image inspect "$image" >/dev/null 2>&1 || "${analyst[@]}" build analyst
+export MEMSCOPE_ANALYST_IMAGE
+MEMSCOPE_ANALYST_IMAGE="$(docker image inspect --format '{{.Id}}' "$image")"
 printf 'Preparing the local Workbench and locked Benchmark Agent…\n'
 cargo build --quiet --locked -p memscope-server --bins
 pnpm --dir web install --frozen-lockfile --silent

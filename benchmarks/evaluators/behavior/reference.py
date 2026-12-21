@@ -4,8 +4,9 @@ import argparse
 import json
 from pathlib import Path
 
-from benchmarks.evaluators.journal import save_private
-from benchmarks.inputs.json_fields import record, text
+from memscope_runner.fields import record, text
+from memscope_runner.worker import save_private
+
 from benchmarks.inputs.prepared import read_workload
 from benchmarks.loaders import halumem
 from benchmarks.preparation.manifest import Manifest, load_manifest

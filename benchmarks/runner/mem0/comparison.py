@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Literal
 
 from benchmark_agent.memory.store import Memory
+from memscope_runner.fields import record, text
 from qdrant_client.models import Record
 
-from benchmarks.inputs.json_fields import record, text
 from benchmarks.runner.mem0.paired import (
     PairedSnapshot,
     WorkloadBinding,

@@ -4,9 +4,10 @@ from collections.abc import Callable
 from pathlib import Path
 from random import SystemRandom
 
-from benchmarks.inputs.json_fields import items, record, text
-from benchmarks.walkthrough.runtime import Journal, read
-from benchmarks.walkthrough.subscription import object_schema, turn
+from memscope_runner.fields import items, record, text
+from memscope_runner.worker import read
+from memscope_runner.workflow import Owner
+from memscope_runner.workflow.subscription import object_schema, turn
 
 type Row = dict[str, object]
 
@@ -51,7 +52,7 @@ def _predicate(raw: Row) -> Row:
 
 
 def evaluate(
-    owner: Journal, root: Path, reports: tuple[Path, ...], *, fresh: bool
+    owner: Owner, root: Path, reports: tuple[Path, ...], *, fresh: bool
 ) -> list[Row]:
     """Shuffle full checks and map each decision back to its own frozen request.
 

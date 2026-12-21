@@ -5,13 +5,10 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from benchmark_agent.profile import PROFILE
-from httpx import Client
+from memscope_runner.fields import record
 from qdrant_client.models import Record
 
-from benchmarks.inputs.json_fields import record
 from benchmarks.repair.comparison.evidence import register_original
-from benchmarks.repair.seed import controlled_extractions
 from benchmarks.repair.workload import VerificationSlot
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.paired import PairedSnapshot
@@ -21,7 +18,6 @@ from benchmarks.runner.mem0.replacement import (
     points_digest,
     replace_content,
 )
-from runner.fixture.provider import provider
 
 
 def test_authorization_expires_after_final_readback() -> None:
@@ -99,46 +95,6 @@ def test_pending_review_rejects_substitution(
     with pytest.raises(ValueError, match="operands"):
         slot.pending(Path("memscope"), subject, "response")
     assert command.call_count == 2
-
-
-def test_seed_is_one_extraction_and_cannot_answer_tasks() -> None:
-    """Forward only embeddings for the note and seed, then close the fixture."""
-    model = PROFILE["embedding"]["name"]
-    note = "Requires confirmation."
-    memory = "Confirmed."
-    usage: list[dict[str, object]] = []
-    with (
-        provider("unused", embedding_model=model) as (port, posted),
-        controlled_extractions(
-            f"http://127.0.0.1:{port}/v1", [(note, memory)], usage
-        ) as base,
-        Client(base_url=base, trust_env=False) as client,
-    ):
-        body = {"model": model, "input": [f"user: {note} "]}
-        client.post("embeddings", json=body).raise_for_status()
-        response = client.post(
-            "chat/completions",
-            json={
-                "model": PROFILE["extraction"]["name"],
-                "messages": [{"role": "user", "content": note}],
-            },
-        ).raise_for_status()
-        raw = response.json()["choices"][0]["message"]["content"]
-        assert json.loads(raw) == {"memory": [{"text": memory}]}
-        client.post(
-            "embeddings", json={"model": model, "input": [memory]}
-        ).raise_for_status()
-        assert (
-            client.post(
-                "chat/completions", json={"model": PROFILE["answer"]["name"]}
-            ).status_code
-            == 400
-        )
-    assert [json.loads(raw)["input"] for raw in posted] == [
-        [f"user: {note} "],
-        [memory],
-    ]
-    assert len(usage) == 3 and usage[1]["provider"] == "seeded"
 
 
 def test_ingestion_readback_never_claims_a_task_start(

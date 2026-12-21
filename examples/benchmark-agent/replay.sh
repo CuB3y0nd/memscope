@@ -28,6 +28,7 @@ if [[ -n "$sandbox_socket" ]]; then
     sandbox_args=(--sandbox-socket /opt/target/sandbox.sock)
 fi
 repository=$PWD
+export PYTHONPATH="$repository/python/runner/src${PYTHONPATH:+:$PYTHONPATH}"
 build_target_dir=${CARGO_TARGET_DIR:-"$repository/target"}
 if [[ "$build_target_dir" != /* ]]; then
     build_target_dir="$repository/$build_target_dir"

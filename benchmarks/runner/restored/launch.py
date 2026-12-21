@@ -3,12 +3,13 @@
 import json
 import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import TemporaryFile
 from time import monotonic
 from uuid import uuid4
 
+from benchmark_agent.memory.context import RecallPolicy
 from memscope_runner.docker import (
     CONTAINER_ID,
     DOCKER_TIMEOUT,
@@ -209,7 +210,7 @@ def task_frame(
         "history_id": scope,
         "session_id": f"restored-workload-{index}",
         "question": question,
-        "recall": {"top_k": 3, "limit": 1, "bytes": 4096},
+        "recall": asdict(RecallPolicy()),
     }
 
 

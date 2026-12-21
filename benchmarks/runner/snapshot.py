@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from benchmarks.evaluators.journal import dispatch
+from memscope_runner.worker import dispatch
 
 type WireObject = dict[str, Any]
 

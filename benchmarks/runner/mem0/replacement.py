@@ -8,9 +8,8 @@ from typing import cast
 
 from benchmark_agent.memory.native_collections import entity_collection_name
 from benchmark_agent.memory.store import Memory
+from memscope_runner.fields import items, record, text
 from qdrant_client.models import ExtendedPointId, Record
-
-from benchmarks.inputs.json_fields import items, record, text
 
 _CONTENT_FIELDS = {"data", "hash", "text_lemmatized", "updated_at"}
 

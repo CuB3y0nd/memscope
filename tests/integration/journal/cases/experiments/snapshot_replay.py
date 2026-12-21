@@ -25,6 +25,8 @@ from fixtures.state import approve
 from fixtures.subjects import identity, run_body
 from journal_evidence import journal_reader, save_journal
 from memscope import MemScope
+from memscope_runner.fields import items, record
+from memscope_runner.worker import save_private
 from openai import APITimeoutError
 from transport.http import (
     BASE_URL,
@@ -37,9 +39,7 @@ from transport.http import (
 from transport.sdk import sdk_environment
 
 from benchmarks.application import requests
-from benchmarks.evaluators.journal import save_private
 from benchmarks.evaluators.review import persist_review
-from benchmarks.inputs.json_fields import items, record
 from benchmarks.inputs.prepared import read_workload
 from benchmarks.runner.mem0.comparison import Comparison
 from benchmarks.runner.mem0.paired import (

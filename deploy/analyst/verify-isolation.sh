@@ -6,7 +6,7 @@ set -eu
 [ "$(id -g)" = 65532 ]
 [ "${CODEX_HOME:-}" = /state ]
 [ "${HOME:-}" = /state ]
-[ -S /run/memscope/journal.sock ]
+[ -S "/run/memscope/${1:-journal}.sock" ]
 [ ! -e /var/run/docker.sock ]
 [ -z "${OPENAI_API_KEY+x}" ]
 [ -z "${CODEX_API_KEY+x}" ]

@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from benchmark_agent.memory.context import RecallPolicy, pack
 from benchmark_agent.profile import PROFILE
 
 from benchmarks.runner.gateway import (
@@ -262,25 +263,47 @@ def _verify_evidence(
             "An unexpected model or final message reached the provider"
         )
 
-    (fragment,) = context["observation"]["payload"]["memories"]
+    # Verify every admitted occurrence against the exact ordered search.
+    # Equal text does not identify a slot or justify dropping duplicates.
+    inserted, placements = pack(
+        {
+            "results": [
+                {"id": row["native_id"], "memory": row["text"]}
+                for row in recall["hits"]
+            ]
+        },
+        RecallPolicy.parse(recorded["recall"]),
+    )
+    fragments = context["observation"]["payload"]["memories"]
     (submitted,) = run["contexts"]
-    (resolved,) = submitted["memories"]
-    origin = {
-        "source_id": backend_source,
-        "event_id": recall["event_id"],
-        "position": 0,
-    }
     if (
-        not hit["text"]
-        or fragment["injected"] != {"status": "available", "text": hit["text"]}
-        or fragment["sources"] != [{**origin, "native_id": hit["native_id"]}]
+        not placements
         or submitted["event_id"] != context["observation"]["event_id"]
-        or resolved["injected"] != fragment["injected"]
-        or resolved["sources"] != [{**origin, "version_id": hit["version_id"]}]
+        or model_request["messages"][1:-1]
+        != [{"role": "user", "content": inserted}]
     ):
         raise ValueError(
-            "The submitted memory cannot be traced to the first returned slot"
+            "The model did not receive the complete ranked memory input"
         )
+    for placed, fragment, resolved in zip(
+        placements, fragments, submitted["memories"], strict=True
+    ):
+        origin = {
+            "source_id": backend_source,
+            "event_id": recall["event_id"],
+            "position": placed.position,
+        }
+        hit = recall["hits"][placed.position]
+        if (
+            fragment["injected"] != {"status": "available", "text": placed.text}
+            or fragment["sources"] != [{**origin, "native_id": placed.identity}]
+            or resolved["injected"] != fragment["injected"]
+            or resolved["sources"]
+            != [{**origin, "version_id": hit["version_id"]}]
+        ):
+            raise ValueError(
+                "Submitted memory does not match its original recall position"
+            )
 
     # An open-ended producer has no completeness guarantee. Core separately
     # reconciles both finite producer reports before accepting the arm.

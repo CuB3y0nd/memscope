@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 
-from benchmarks.inputs.json_fields import items, record, text
+from memscope_runner.fields import items, record, text
 
 
 def _position(value: object) -> int:

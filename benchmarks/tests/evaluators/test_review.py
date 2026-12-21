@@ -5,11 +5,11 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
+from memscope_runner.fields import items, record
 
 from benchmarks.evaluators.investigation.finding_summary import summarize
 from benchmarks.evaluators.providers.llama_cpp import LlamaCppModel
 from benchmarks.evaluators.review import persist_review
-from benchmarks.inputs.json_fields import items, record
 
 
 @pytest.mark.parametrize(
@@ -94,7 +94,7 @@ def test_publish_model_headline_from_public_reason_only(
         "benchmarks.evaluators.investigation.finding_summary.request_json",
         generate,
     )
-    monkeypatch.setattr("benchmarks.evaluators.review.check", journal)
+    monkeypatch.setattr("memscope_runner.worker.check", journal)
     destination = tmp_path / "review.json"
     persist_review(
         tmp_path / "memscope",

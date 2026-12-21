@@ -16,8 +16,8 @@ export function Overview({
   const tasks = useRecentTasks().data;
   const latest = findings?.findings[0];
   const findingTotal = findings
-    ? `${findings.findings.length.toLocaleString()}${findings.truncated ? "+" : ""} confirmed`
-    : "Browse confirmed findings";
+    ? `${findings.findings.length.toLocaleString()}${findings.truncated ? "+" : ""} flagged by checks`
+    : "Browse findings";
   const taskTotal = tasks
     ? `${tasks.tasks.length.toLocaleString()}${tasks.truncated ? "+" : ""} recent tasks`
     : "Browse recorded tasks";

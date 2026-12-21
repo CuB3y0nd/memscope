@@ -247,7 +247,7 @@ test("shows only authorized checks and clears stale status on denial", async ({
     .getByRole("link", { name: "Findings", exact: true })
     .first()
     .click();
-  await expect(page.getByText("No confirmed findings yet.")).toBeVisible();
+  await expect(page.getByText("No findings yet.")).toBeVisible();
   await expect(page.getByText(/registered check coverage/)).toHaveCount(0);
   await page.getByRole("link", { name: "Trigger", exact: true }).click();
   const checks = page.getByRole("main");
@@ -401,6 +401,7 @@ test("keeps findings without a published comparison in the inbox", async ({
           check: { id: "approval", revision: "1" },
           check_name: "Source fidelity",
           subject_kind: "mutation",
+          investigation: null,
           has_comparison: index === 0,
           subject: {
             source_id: source,

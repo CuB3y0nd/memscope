@@ -24,7 +24,7 @@ The launcher registers the sources in the Journal and injects one SDK token into
 From the repository root, run the pinned HaluMem development case.
 
 ```sh
-uv run --no-project --no-env-file python -m benchmarks.run \
+PYTHONPATH=python/runner/src uv run --no-project --no-env-file python -m benchmarks.run \
   --manifest benchmarks/manifests/dev-halumem.json
 ```
 
@@ -60,7 +60,7 @@ Use `--journal-output` to export the recorded Journal and close the disposable s
 ```sh
 mkdir -p benchmarks/results
 MEMSCOPE_PORT=5701 MEMSCOPE_POSTGRES_PORT=0 MEMSCOPE_QDRANT_PORT=0 \
-  uv run --no-project --no-env-file python -m benchmarks.run \
+  PYTHONPATH=python/runner/src uv run --no-project --no-env-file python -m benchmarks.run \
   --manifest benchmarks/manifests/dev-halumem.json \
   --trace-output benchmarks/results/halumem-trace.json \
   --journal-output benchmarks/results/halumem-journal.json

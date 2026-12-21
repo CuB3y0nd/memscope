@@ -408,7 +408,7 @@ def main() -> None:
             "inspect",
             "--format",
             "{{.Id}}",
-            "memscope-local/analyst:codex-0.174.0",
+            "memscope-local/analyst:codex-0.179.0",
         ],
         check=True,
         capture_output=True,

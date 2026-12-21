@@ -6,7 +6,9 @@ mod mutation;
 mod publication;
 pub(crate) mod recheck;
 mod recovery;
+mod trial;
 mod types;
+pub use trial::{TaskReview, interrupt};
 
 pub use delivery::{
     AttemptCompletion, CaptureEnd, CaptureEndGap, CaptureReportIssue, ProducerEnding, SourceEnding,
@@ -16,15 +18,22 @@ pub(crate) use publication::origin::current_finding;
 pub use types::{
     Arm, ArmPlan, ArmVerification, BindArm, CheckEvidence, CheckPlan, ExperimentAdmission,
     ExperimentPlan, ExperimentScope, ExperimentVerification, JournalAdmission, RegressionEvidence,
-    RegressionPlan, verdict,
+    RegressionPlan, recovery_stops, verdict,
 };
 
 use memscope_protocol::evidence::JournalPosition;
+use serde::Serialize;
+use sha2::{Digest, Sha256};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::types::Json;
 use sqlx::{PgPool, Postgres, Transaction};
 use thiserror::Error;
 use uuid::Uuid;
+
+/// Canonical maps and ordered evidence lists preserve repeated observations.
+fn fingerprint(value: &impl Serialize) -> Result<[u8; 32], ExperimentError> {
+    Ok(Sha256::digest(serde_json::to_vec(value)?).into())
+}
 
 /// An unsuccessful local experiment operation.
 #[derive(Debug, Error)]

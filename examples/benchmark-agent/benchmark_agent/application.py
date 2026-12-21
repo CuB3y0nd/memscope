@@ -41,7 +41,6 @@ from benchmark_agent.protocol import (
     IngestRequest,
     Message,
     Request,
-    SaveNote,
     TaskRequest,
 )
 
@@ -133,8 +132,6 @@ class BenchmarkAgent:
 
     async def handle(self, request: Request) -> dict[str, object]:
         """Dispatch original history to Mem0 or one task to the Agents SDK."""
-        if isinstance(request, SaveNote):
-            return self._save_note(request)
         if isinstance(request, IngestRequest):
             return {
                 "added": ingest(
@@ -142,30 +139,6 @@ class BenchmarkAgent:
                 )
             }
         return {"answer": await self._answer(request)}
-
-    def _save_note(self, request: SaveNote) -> dict[str, object]:
-        """Acknowledge a real note request. Passive history imports have no such turn."""
-        entry = IngestRequest(
-            request.request_id,
-            request.history_id,
-            request.session_id,
-            request.reference_date,
-            (Message("user", request.note, None, None),),
-        )
-        with self.sdk.task(
-            input={"operation": "save_note", "note": request.note},
-            session_id=request.session_id,
-        ) as task:
-            count = ingest(
-                self.memory, entry, historical_dates=self.historical_dates
-            )
-            answer = (
-                f"Saved {count} memory."
-                if count == 1
-                else f"Saved {count} memories."
-            )
-            task.record_result(answer)
-            return {"added": count, "answer": answer}
 
     async def _answer(self, request: TaskRequest) -> str:
         """Observe the real task, keeping exact recall and conversation scopes."""
@@ -266,6 +239,19 @@ class BenchmarkAgent:
             ):
                 raise AnswerError(
                     "The model did not return a bounded final answer"
+                )
+            # Write only the submitted text, never the generated answer or
+            # retrieved context. Isolated experiment tasks stay read-only.
+            if request.remember_input:
+                entry = IngestRequest(
+                    request.request_id,
+                    request.history_id,
+                    request.session_id,
+                    request.reference_date,
+                    (Message("user", request.question, None, None),),
+                )
+                ingest(
+                    self.memory, entry, historical_dates=self.historical_dates
                 )
             task.record_result(answer)
             self.trace = self._trace(

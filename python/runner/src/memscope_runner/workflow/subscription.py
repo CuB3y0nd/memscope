@@ -1,4 +1,4 @@
-"""One explicitly enrolled estimated-cost route for the isolated example."""
+"""Meter every role using the same explicit, Journal-scoped reservation."""
 
 import json
 import subprocess
@@ -6,13 +6,11 @@ from pathlib import Path
 from time import monotonic
 from uuid import uuid4
 
-from benchmarks.evaluators.journal import dispatch, save_private
-from benchmarks.evaluators.providers.codex import request_json
-from benchmarks.evaluators.providers.credits import Profile
-from benchmarks.inputs.json_fields import integer, record, text
-from benchmarks.repair.usage import record_attempt
-from benchmarks.walkthrough import Stopped
-from benchmarks.walkthrough.runtime import WORKER, Journal
+from memscope_runner.fields import integer, record, text
+from memscope_runner.worker import WORKER, dispatch, save_private
+from memscope_runner.workflow import Owner, Stopped
+from memscope_runner.workflow.codex import account_environment
+from memscope_runner.workflow.credits import Profile
 
 
 def object_schema(properties: dict[str, object]) -> dict[str, object]:
@@ -26,23 +24,34 @@ def object_schema(properties: dict[str, object]) -> dict[str, object]:
 
 
 def turn(
-    owner: Journal,
+    owner: Owner,
     root: Path,
     subject: dict[str, object],
-    payload: object,
-    instructions: str,
-    schema: dict[str, object],
-    *,
-    scope_deadline: float | None = None,
+    payload: object = None,
+    instructions: str | None = None,
+    schema: dict[str, object] | None = None,
 ) -> dict[str, object]:
     """Reserve once, send no identifiers, record all known usage even on failure.
 
     Subscription timeouts only bound local waiting. An unmatched receipt
     prevents further estimated dispatch until the owner reconciles it.
     """
-    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    if len(encoded.encode()) > 64 * 1024:
-        raise ValueError("Evidence exceeds the approved turn envelope")
+    investigation = subject["kind"] == "investigation"
+    review = None
+    if investigation:
+        if any(value is not None for value in (payload, instructions, schema)):
+            raise ValueError(
+                "An Analyst must obtain its assignment through MCP"
+            )
+    else:
+        encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        if not instructions or not schema or len(encoded.encode()) > 64 * 1024:
+            raise ValueError("Missing or oversized review input")
+        review = {
+            "input": encoded,
+            "instructions": instructions,
+            "schema": schema,
+        }
     status = owner.api("operations")
     budget = record(status["budget"])
     if status["online"] != "estimated" or not budget["allow_credits"]:
@@ -65,12 +74,6 @@ def turn(
             "Credit pricing is unavailable for the selected model."
         ) from error
     seconds = integer(budget["deadline_seconds"])
-    if scope_deadline is not None:
-        seconds = min(seconds, int(scope_deadline - monotonic()) - 10)
-    if seconds < 1:
-        raise Stopped(
-            "The evidence grant expired before dispatch. No investigation was sent."
-        )
     attempt = str(uuid4())
     pending: dict[str, object] = {
         "subject": subject,
@@ -102,17 +105,28 @@ def turn(
     start = monotonic()
     final = {**pending, "outcome": "failed"}
     try:
-        answer, usage = request_json(
-            encoded,
-            instructions,
-            schema,
-            model=profile.model,
-            reasoning=profile.reasoning,
-            timeout=seconds,
+        grants = account_environment()
+        if investigation:
+            grants["MEMSCOPE_READ_TOKEN"] = owner.read_token
+            if owner.native_registration.is_file():
+                grants["MEMSCOPE_NATIVE_REGISTRATION"] = str(
+                    owner.native_registration
+                )
+        reply = dispatch(
+            WORKER,
+            "codex",
+            {"kind": "reserved", "attempt": attempt, "review": review},
+            database=owner.database,
+            connections=grants,
+            directory=owner.directory,
+            timeout=seconds + 180,
         )
+        usage = record(reply["usage"])
         cost = profile.estimate(usage)
         final.update(
-            outcome="completed",
+            outcome="cancelled"
+            if reply["status"] == "interrupted"
+            else "failed",
             rates=rates,
             tokens={
                 k: str(integer(usage[k + "_tokens"]))
@@ -125,7 +139,19 @@ def turn(
             f"{cost:.4f} estimated Credits",
             flush=True,
         )
-        return answer
+        if reply["status"] != "completed":
+            raise Stopped(
+                "The provider turn did not complete. Check its usage receipt."
+            )
+        if investigation:
+            result = {"tools": reply["tools"]}
+            save_private(directory / f"{attempt}.tools.json", result)
+        else:
+            if reply["tools"]:
+                raise Stopped("A review attempted to use investigation tools.")
+            result = record(reply["answer"])
+        final["outcome"] = "completed"
+        return result
     except subprocess.TimeoutExpired as error:
         final["outcome"] = "cancelled"
         raise Stopped(
@@ -138,4 +164,4 @@ def turn(
     finally:
         final["elapsed_ms"] = str(round((monotonic() - start) * 1000))
         save_private(directory / f"{attempt}.receipt.json", final)
-        record_attempt(WORKER, owner.database, final)
+        dispatch(WORKER, "usage", final, database=owner.database)

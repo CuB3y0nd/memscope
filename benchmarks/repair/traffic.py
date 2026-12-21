@@ -1,66 +1,77 @@
-"""Run ordered, local application requests in front of a cold capture boundary."""
+"""Send ordinary application requests and, optionally, display the conversation."""
 
 import json
 import subprocess
-import time
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TextIO
 from uuid import uuid4
 
-from benchmarks.inputs.json_fields import record, text
+from memscope_runner.fields import items, record, text
+
+from benchmarks.application import ingestion_requests
 from benchmarks.inputs.schema import History
+from benchmarks.runner.restored.launch import task_frame
 from benchmarks.runner.restored.responses import correlate, read_frame
 
 
 @dataclass(frozen=True)
 class Traffic:
-    """Controlled extraction results, optional questions and application transcript.
+    """Select original historical imports or live replies to simulated users.
 
-    The Target receives only ordinary note or question frames. Expected task
-    answers and the repair plan are never available to this traffic driver.
+    Presentation never changes a request. Historical assistant turns are
+    original evidence, so they must never appear as new task results.
     """
 
-    turns: list[tuple[str, str | None]]
-    transcript: Path
-    controlled: bool = True
+    live: bool = False
+    transcript: Path | None = None
+    timeout: int = 600
 
     def frames(self, history: History) -> list[dict[str, object]]:
-        """Bind every note to its exact admitted session before starting the Target."""
-        remaining = iter(history.sessions)
+        """Keep each live request in its own session with shared long-term memory."""
+        if not self.live:
+            return list(ingestion_requests(history))
         frames = []
-        for index, (prompt, memory) in enumerate(self.turns):
-            frame: dict[str, object] = {
-                "history_id": history.history_id,
-                "request_id": str(uuid4()),
-            }
-            if memory is None:
-                frame.update(
-                    operation="task",
-                    task_id=f"desk-{index}",
-                    session_id=f"desk-{index}",
-                    question=prompt,
-                    recall={"top_k": 3, "limit": 1, "bytes": 4096},
-                )
-            else:
-                session = next(remaining, None)
-                if (
-                    not session
-                    or len(session.messages) != 1
-                    or session.messages[0].content != prompt
-                ):
-                    raise ValueError(
-                        "The note sequence differs from the admitted history"
-                    )
-                frame.update(
-                    operation="save_note",
-                    session_id=session.session_id,
-                    note=prompt,
-                )
+        for index, session in enumerate(history.sessions):
+            (user,) = session.messages
+            if user.original_role != "user":
+                raise ValueError("A live request needs one original user input")
+            frame = task_frame(
+                uuid4().hex, history.history_id, user.content, index
+            )
+            frame.update(
+                session_id=session.session_id,
+                task_id=user.message_id,
+                remember_input=True,
+            )
             frames.append(frame)
-        if next(remaining, None) is not None:
-            raise ValueError("A session was omitted from the traffic plan")
         return frames
+
+
+def _message(
+    stream: TextIO | None,
+    role: str,
+    content: str,
+    session: object,
+    *,
+    imported: bool = False,
+) -> None:
+    """Publish only original turns or actual live model responses."""
+    if stream:
+        print(
+            json.dumps(
+                {
+                    "role": role,
+                    "text": content,
+                    "session": session,
+                    "imported": imported,
+                },
+                ensure_ascii=False,
+            ),
+            file=stream,
+            flush=True,
+        )
 
 
 def send_frames(
@@ -70,74 +81,61 @@ def send_frames(
     frames: list[dict[str, object]],
     transcript: Path | None,
 ) -> bytes:
-    """Surface requests when sent and acknowledgments only after actual SDK delivery.
+    """Use the same sequential transport with or without a transcript.
 
-    The transcript records application activity only. The Journal independently
-    decides what was captured and whether a check may use any of it.
+    Stop before the next frame on any ambiguous response. Never manufacture
+    assistant text from native write counts or ingest acknowledgments.
     """
-    if transcript is None:
-        return subprocess.run(
-            command,
-            env=environment,
-            cwd=directory,
-            input=b"".join(
-                (json.dumps(frame, ensure_ascii=False) + "\n").encode()
-                for frame in frames
-            ),
-            stdout=subprocess.PIPE,
-            timeout=480,
-            check=True,
-        ).stdout
     responses = bytearray()
-    with (
-        transcript.open("x", encoding="utf-8") as stream,
-        transcript.with_suffix(".stderr.log").open("xb") as diagnostic,
-        subprocess.Popen(
-            command,
-            env=environment,
-            cwd=directory,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=diagnostic,
-        ) as app,
-    ):
+    with ExitStack() as stack:
+        stream = (
+            stack.enter_context(transcript.open("x", encoding="utf-8"))
+            if transcript
+            else None
+        )
+        log = (
+            transcript.with_suffix(".stderr.log")
+            if transcript
+            else directory / "agent.log"
+        )
+        diagnostic = stack.enter_context(log.open("xb"))
+        app = stack.enter_context(
+            subprocess.Popen(
+                command,
+                env=environment,
+                cwd=directory,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=diagnostic,
+            )
+        )
         assert app.stdin and app.stdout
         try:
             for frame in frames:
-                request = text(frame.get("note", frame.get("question")))
-                print(
-                    json.dumps(
-                        {
-                            "role": "operator",
-                            "session": frame["session_id"],
-                            "text": request,
-                            "operation": frame["operation"],
-                        }
-                    ),
-                    file=stream,
-                    flush=True,
-                )
+                session = frame["session_id"]
+                live = frame["operation"] == "task"
+                if live:
+                    _message(stream, "user", text(frame["question"]), session)
+                else:
+                    for turn in map(record, items(frame["messages"])):
+                        _message(
+                            stream,
+                            text(turn["role"]),
+                            text(turn["content"]),
+                            session,
+                            imported=True,
+                        )
                 app.stdin.write(
                     (json.dumps(frame, ensure_ascii=False) + "\n").encode()
                 )
                 app.stdin.flush()
                 response = read_frame(app.stdout, timeout=180)
                 (answer,) = correlate(response, (text(frame["request_id"]),))
-                print(
-                    json.dumps(
-                        {
-                            "role": "agent",
-                            "operation": frame["operation"],
-                            "session": frame["session_id"],
-                            "text": text(record(answer)["answer"]),
-                        }
-                    ),
-                    file=stream,
-                    flush=True,
-                )
+                if live:
+                    _message(
+                        stream, "assistant", text(answer["answer"]), session
+                    )
                 responses.extend(response)
-                # Pace the simulated operator, never the memory or SDK calls.
-                time.sleep(0.65)
             app.stdin.close()
             if app.wait(timeout=20) or app.stdout.read(1):
                 raise ValueError("The application did not complete cleanly")

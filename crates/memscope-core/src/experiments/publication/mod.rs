@@ -74,6 +74,7 @@ impl ExperimentAdministration {
         id: &str,
         revision: &str,
         plan: ExperimentPlan,
+        task_pointer: Option<&str>,
     ) -> Result<ExperimentAdmission, ExperimentError> {
         let version = parse_revision(revision).map_err(|_| ExperimentError::NotFound)?;
         let pool = PgPoolOptions::new()
@@ -103,8 +104,13 @@ impl ExperimentAdministration {
             "task_result" => &plan.control.behavior,
             "mutation" => {
                 let (_, readback) = mutation::origin(&mut tx, &result, &plan, None).await?;
+                let mut control = arm::read(&self.control).await?;
+                super::trial::bind_review(&mut tx, &mut control, version, &plan, task_pointer)
+                    .await?;
+                control.commit().await?;
+                let admission = self.admit_in_scope(plan, scope(Some(readback))).await?;
                 tx.commit().await?;
-                return self.admit_in_scope(plan, scope(Some(readback))).await;
+                return Ok(admission);
             }
             _ => {
                 return Err(ExperimentError::Invalid(
@@ -165,6 +171,76 @@ impl ExperimentAdministration {
         }
         control.commit().await?;
         self.admit_in_scope(plan, scope(None)).await
+    }
+
+    /// Expose only verified stop reasons on a reviewed public recovery. A
+    /// non-passing pair never receives a repair candidate or a publication.
+    ///
+    /// # Errors
+    /// Rejects a missing arm, unrelated owner, private comparison, or stale grant.
+    pub async fn report_stops(
+        &self,
+        origin: &str,
+        id: Uuid,
+    ) -> Result<Vec<memscope_protocol::finding::InvestigationStop>, ExperimentError> {
+        let mut control = arm::read(&self.control).await?;
+        let report = verification(&mut control, id).await?;
+        let ExperimentScope::Finding {
+            journal_id,
+            finding_id,
+            revision,
+            check_id,
+            baseline_readback: Some(readback),
+        } = &report.admission.scope
+        else {
+            return Err(ExperimentError::NotFound);
+        };
+        let (Some(before), Some(after)) = (&report.control, &report.treatment) else {
+            return Err(ExperimentError::NotFound);
+        };
+        let reasons = super::recovery_stops(Some(before), Some(after));
+        if reasons.is_empty() || report.outcome == VerificationOutcome::Passed {
+            return Err(ExperimentError::Invalid(
+                "a passing trial has no stop reasons",
+            ));
+        }
+        let mut treatment = arm::read(&self.treatment).await?;
+        arm::project(&mut control, &report.admission, Arm::Control, Some(before)).await?;
+        arm::project(
+            &mut treatment,
+            &report.admission,
+            Arm::Treatment,
+            Some(after),
+        )
+        .await?;
+        let pool = PgPoolOptions::new()
+            .max_connections(1)
+            .connect(origin)
+            .await?;
+        let mut tx = pool.begin().await?;
+        let version = parse_revision(revision)?;
+        let (owner, original, _, _) = origin::current_finding(&mut tx, finding_id, version).await?;
+        if owner != *journal_id || original.check_id != *check_id {
+            return Err(ExperimentError::NotFound);
+        }
+        mutation::origin(&mut tx, &original, &report.admission.plan, Some(readback)).await?;
+        let row = sqlx::query(
+            "UPDATE finding_task_reviews t SET stopped = $3
+             WHERE t.finding_revision = $1 AND t.experiment_id = $2 AND t.stopped IS NULL
+               AND EXISTS(SELECT FROM finding_turns w WHERE w.identity = $1::bigint::text
+                   AND w.purpose = 'verification' AND w.dispatched_at IS NOT NULL
+                   AND w.outcome = 'completed')",
+        )
+        .bind(version)
+        .bind(id)
+        .bind(Json(&reasons))
+        .execute(&mut *tx)
+        .await?;
+        if row.rows_affected() != 1 {
+            return Err(ExperimentError::Conflict);
+        }
+        tx.commit().await?;
+        Ok(reasons)
     }
 
     /// Seal the actual independently bound results in the original Finding Journal.
@@ -253,6 +329,8 @@ impl ExperimentAdministration {
                 &write,
             )
             .await?;
+            super::trial::verify_edit(&mut tx, version, report.admission.plan.id, &replacement)
+                .await?;
             if let Some(pointer) = recovery_task_text {
                 published.recovery = Some(
                     recovery::public_evidence(

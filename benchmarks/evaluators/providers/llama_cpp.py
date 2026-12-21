@@ -8,7 +8,7 @@ from hashlib import file_digest
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from benchmarks.inputs.json_fields import integer, items, record, text
+from memscope_runner.fields import integer, items, record, text
 
 _MAX_RESPONSE_BYTES = 64 * 1024
 

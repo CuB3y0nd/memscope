@@ -1,7 +1,7 @@
 services:
   analyst:
     build: .
-    image: memscope-local/analyst:codex-0.174.0
+    image: memscope-local/analyst:codex-0.179.0
     network_mode: none
     cgroup: private
     logging:

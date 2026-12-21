@@ -15,10 +15,10 @@ from urllib.parse import quote, urlencode
 from benchmark_agent.profile import PROFILE
 from httpx import Client
 from journal_evidence import journal_reader, save_journal
+from memscope_runner.fields import items, record, text
 from memscope_runner.storage import cold_manifest
+from memscope_runner.worker import save_private
 
-from benchmarks.evaluators.journal import save_private
-from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.repair.comparison.evidence import (
     ObservedCheckpoint,
     register_checkpoint,
@@ -99,7 +99,7 @@ def execute(
     output: Path,
     approved: dict[str, object],
     requests: tuple[str, ...],
-    normal_question: str | None,
+    questions: tuple[str, str],
     target: AppliedTarget | None,
 ) -> tuple[tuple[CapturedRun, ...], dict[str, object], list[str]]:
     """Restore one approved arm and correlate its native evidence with the real tasks."""
@@ -174,7 +174,7 @@ def execute(
                 native,
                 COLLECTION,
                 manifest["workload"].scope,
-                text(plan["question"]),
+                questions[0],
                 None,
                 canary,
                 port,
@@ -183,7 +183,7 @@ def execute(
                 expected_records=count,
                 before_tasks=before_tasks,
                 request_ids=requests,
-                normal_question=normal_question,
+                normal_question=questions[1],
                 retain_capture_completion=retain_completion,
                 retain_usage=lambda calls: measured.update(
                     {"model_calls": calls}

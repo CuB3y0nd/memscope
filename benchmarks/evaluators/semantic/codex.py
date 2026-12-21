@@ -3,7 +3,9 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from benchmarks.evaluators.providers.codex import request_json
+from memscope_runner.fields import items, record
+from memscope_runner.workflow.codex import request_json
+
 from benchmarks.evaluators.semantic.prompt import SCHEMA, SYSTEM, predicate_text
 from benchmarks.evaluators.semantic.shared_entailment import (
     INSTRUCTIONS,
@@ -14,7 +16,6 @@ from benchmarks.evaluators.semantic.shared_entailment import (
     encode,
 )
 from benchmarks.evaluators.semantic.terra import MODEL
-from benchmarks.inputs.json_fields import items, record
 
 MAX_INPUT_BYTES = 128 * 1024
 _TURN_SECONDS = 90

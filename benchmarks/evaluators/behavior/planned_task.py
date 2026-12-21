@@ -7,10 +7,11 @@ import sys
 from pathlib import Path
 from uuid import uuid4
 
+from memscope_runner.fields import items, record, text
+from memscope_runner.worker import check, save_private
+
 from benchmarks.application import last_frame
-from benchmarks.evaluators.journal import check, save_private
 from benchmarks.evaluators.review import persist_review
-from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.inputs.prepared import read_workload
 
 _MAX_ARTIFACT_BYTES = 8 * 1024 * 1024

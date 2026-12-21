@@ -12,17 +12,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from benchmarks.evaluators.journal import dispatch, save_private
-from benchmarks.inputs.json_fields import items, record, text
+from memscope_runner.fields import record, text
+from memscope_runner.worker import dispatch, save_private
+from memscope_runner.workflow.planning import Plan
+
 from benchmarks.repair.comparison.enrollment import Arm, Enrollment
-from benchmarks.repair.comparison.plan import (
-    BehaviorGoal,
-    checkpoint,
-    state_reference,
-    verify_checkpoints,
-    verify_task,
-    write_recovery_inputs,
-)
+from benchmarks.repair.comparison.plan import write_recovery_inputs
 from benchmarks.repair.usage import record_usage
 from benchmarks.runner.image import build_agent_image
 from benchmarks.runner.journal import comparison_journals
@@ -34,27 +29,27 @@ class ExperimentOwner:
 
     binary: Path
     id: str
-    finding: tuple[str, str] | None = None
+    finding: tuple[str, str]
 
     def call(
         self,
         action: str,
         data: dict[str, object] | None = None,
-        *,
-        recovery_task_text: str | None = None,
     ) -> dict[str, object]:
         """Bind the immutable comparison to its privately provisioned Journals."""
         params: object
         if action == "admit":
-            finding = None
-            if self.finding:
-                finding = {"id": self.finding[0], "revision": self.finding[1]}
-            params = {"plan": data, "finding": finding}
+            finding = {"id": self.finding[0], "revision": self.finding[1]}
+            params = {
+                "plan": data,
+                "finding": finding,
+                "task_pointer": "/question",
+            }
         elif action == "bind":
             params = {"id": self.id, "binding": data}
         elif action == "publish":
-            params = {"id": self.id, "recovery_task_text": recovery_task_text}
-        elif action == "read":
+            params = {"id": self.id, "recovery_task_text": "/question"}
+        elif action in ("read", "report_stops"):
             params = self.id
         else:
             raise ValueError("Unknown comparison operation")
@@ -63,10 +58,9 @@ class ExperimentOwner:
                 "MEMSCOPE_RESTORED_DATABASE"
             ],
         }
-        if self.finding:
-            connections["MEMSCOPE_FINDING_DATABASE_URL"] = os.environ[
-                "MEMSCOPE_FINDING_DATABASE_URL"
-            ]
+        connections["MEMSCOPE_FINDING_DATABASE_URL"] = os.environ[
+            "MEMSCOPE_FINDING_DATABASE_URL"
+        ]
         return dispatch(
             self.binary,
             "experiment",
@@ -82,16 +76,11 @@ def _execute_arms(
     owner: ExperimentOwner,
     port: int,
     plan_digest: str,
-    current_state: list[str],
+    approved: Plan,
     reports: dict[str, dict[str, object]],
-    behavior_goal: BehaviorGoal,
-    public_source: dict[str, object] | None = None,
 ) -> None:
     enrolled = [
-        Enrollment.prepare(
-            owner.binary, arm, plan, current_state, public_source
-        )
-        for arm in arms
+        Enrollment.prepare(owner.binary, arm, plan, approved) for arm in arms
     ]
     with TemporaryDirectory(prefix="native-verification-") as temporary:
         scratch = Path(temporary)
@@ -104,7 +93,7 @@ def _execute_arms(
                 "comparison_sha256": prior["plan_sha256"],
                 "baseline_sha256": prior["baseline_sha256"],
                 "image_sha256": image,
-                "behavior_goal": behavior_goal.value,
+                "behavior_goal": "recovery",
                 **{entry.arm.name: entry.plan for entry in enrolled},
             },
         )
@@ -141,32 +130,8 @@ def main() -> int:
     args = parser.parse_args()
     source = args.plan.read_bytes()
     plan = record(json.loads(source))
-    reference = list(map(text, items(plan["reference"])))
-    if not reference or not all(ref.strip() for ref in reference):
-        parser.error("A frozen independent reference is required")
-    public = plan.get("origin_finding")
-    recovery_task_text = None
-    if public is None:
-        behavior_goal = verify_task(plan)
-        reports = verify_checkpoints(plan)
-        current_state = state_reference(plan, reports)
-        finding = None
-        public_source = None
-    else:
-        reports, current_state = write_recovery_inputs(plan)
-        behavior_goal = BehaviorGoal.RECOVERY
-        origin = record(public)
-        finding = (text(origin["id"]), text(origin["revision"]))
-        public_source = record(origin["reference_source"])
-        if "recovery_task_text" in origin:
-            recovery_task_text = text(origin["recovery_task_text"])
-    if (
-        checkpoint(plan, "control").sha256
-        == checkpoint(plan, "treatment").sha256
-    ):
-        parser.error(
-            "Supply both independently verified task-entry checkpoints"
-        )
+    reports, approved = write_recovery_inputs(plan)
+    finding = (text(approved.finding["id"]), text(approved.finding["revision"]))
     if not args.output.is_absolute():
         parser.error("The output must be a new absolute directory")
     journals = comparison_journals()
@@ -198,16 +163,14 @@ def main() -> int:
             owner,
             args.port,
             digest,
-            current_state,
+            approved,
             reports,
-            behavior_goal,
-            public_source,
         )
         verification = owner.call("read")
-        if verification["outcome"] == "passed" and finding is not None:
-            publication = owner.call(
-                "publish", recovery_task_text=recovery_task_text
-            )
+        if verification["outcome"] != "passed":
+            verification["stops"] = owner.call("report_stops")["reasons"]
+        else:
+            publication = owner.call("publish")
             save_private(args.output / "publication.json", publication)
             for arm in arms:
                 record_usage(
@@ -222,7 +185,7 @@ def main() -> int:
     finally:
         # Preserve the original failure even if admission never committed.
         if verification is None and failure is not None:
-            with suppress(RuntimeError, subprocess.SubprocessError):
+            with suppress(ValueError, RuntimeError, subprocess.SubprocessError):
                 verification = owner.call("read")
         save_private(
             args.output / "verification.json",

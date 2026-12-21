@@ -3,7 +3,6 @@
 import json
 import os
 import subprocess
-import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -104,26 +103,11 @@ def investigation(finding: WireObject) -> Iterator[Peer]:
                 raise
 
 
-def offline_thread(probe: str, finding: WireObject) -> WireObject:
-    """Attach one private socket to the same MCP server used by direct peers."""
-    endpoint = Path.cwd() / "prepared.sock"
-    image = subprocess.check_output(
-        [
-            "docker",
-            "image",
-            "inspect",
-            "--format",
-            "{{.Id}}",
-            "memscope-local/analyst:codex-0.174.0",
-        ],
-        text=True,
-        timeout=15,
-    ).strip()
+def investigation_bridge(probe: str, finding: WireObject) -> WireObject:
+    """Exercise the product App Server callback adapter with offline requests."""
     reference = json.dumps(
         {"id": finding["id"], "revision": finding["revision"]}
     )
-    result = subprocess.check_output(
-        [probe, str(endpoint), image, str(uuid.uuid4()), reference], timeout=240
-    )
+    result = subprocess.check_output([probe, reference], timeout=20)
     evidence: WireObject = json.loads(result)
     return evidence

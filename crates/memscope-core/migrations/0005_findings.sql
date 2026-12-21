@@ -206,8 +206,12 @@ $$;
 
 CREATE TABLE finding_investigations (
     finding_revision bigint PRIMARY KEY REFERENCES finding_revisions (revision) ON DELETE CASCADE,
-    prepared_at timestamptz NOT NULL DEFAULT statement_timestamp()
+    prepared_at timestamptz NOT NULL DEFAULT statement_timestamp(),
+    interrupted_at timestamptz
 );
+
+CREATE TRIGGER notify_investigation
+AFTER INSERT OR UPDATE ON finding_investigations FOR EACH ROW EXECUTE FUNCTION notify_finding_change();
 
 CREATE FUNCTION prepare_confirmed_investigation() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

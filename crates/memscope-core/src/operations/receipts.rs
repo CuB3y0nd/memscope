@@ -20,6 +20,7 @@ use crate::journal::decimal_count;
 enum Work {
     Review { check_id: String },
     Screening { jobs: Vec<String> },
+    ProbeReview { finding: FindingRef },
     Verification { finding: FindingRef },
     Investigation { finding: FindingRef },
     Control { experiment: ExperimentRef },
@@ -48,18 +49,24 @@ impl Work {
                 .fetch_one(tx)
                 .await?
             }
-            Self::Investigation { finding } | Self::Verification { finding } => {
+            Self::Investigation { finding }
+            | Self::ProbeReview { finding }
+            | Self::Verification { finding } => {
                 sqlx::query_scalar(
                     "SELECT EXISTS (SELECT FROM public_finding_revisions f
                      JOIN enabled_reviews e ON e.approval_id = f.result #>> '{check,id}'
                      JOIN finding_investigations i ON i.finding_revision = f.revision
                      LEFT JOIN finding_proposals p ON p.finding_revision = f.revision
+                     LEFT JOIN finding_task_reviews trial ON trial.finding_revision = f.revision
                      WHERE f.current AND f.finding_id = $1 AND f.revision::text = $2
+                       AND i.interrupted_at IS NULL
+                       AND (NOT $4 OR (trial.experiment_id IS NOT NULL AND trial.stopped IS NULL))
                        AND CASE WHEN $3 THEN p.proposal->>'replacement' IS NOT NULL
                                 ELSE p.finding_revision IS NULL END)",
                 )
                 .bind(&finding.id)
                 .bind(&finding.revision)
+                .bind(!matches!(self, Self::Investigation { .. }))
                 .bind(matches!(self, Self::Verification { .. }))
                 .fetch_one(tx)
                 .await?
@@ -90,6 +97,7 @@ impl Work {
         let (kind, keys) = match self {
             Self::Screening { jobs } => ("screening", jobs.clone()),
             Self::Investigation { finding } => ("investigation", vec![finding.revision.clone()]),
+            Self::ProbeReview { finding } => ("probe_review", vec![finding.revision.clone()]),
             Self::Verification { finding } => ("verification", vec![finding.revision.clone()]),
             Self::Recheck { application_id } => ("recheck", vec![application_id.to_string()]),
             _ => return Err(Error::Unauthorized),
@@ -128,7 +136,7 @@ impl Work {
                 .fetch_one(tx)
                 .await?
             }
-            Self::Verification { finding } => {
+            Self::ProbeReview { finding } | Self::Verification { finding } => {
                 sqlx::query_scalar(
                     "SELECT EXISTS (SELECT FROM public_finding_revisions f
                      WHERE f.finding_id = $1 AND f.revision::text = $2)",
@@ -387,8 +395,8 @@ async fn store(url: &str, receipt: UsageReceipt, reserve: Option<&str>) -> Resul
     }
     let terminal = receipt.outcome != Outcome::Pending;
     let inserted = sqlx::query(
-        "INSERT INTO work_receipts (attempt_id, subject, provider, model, receipt, final)
-         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
+        "INSERT INTO work_receipts (attempt_id, subject, provider, model, receipt, final, reserved_revision)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::text::bigint) ON CONFLICT DO NOTHING",
     )
     .bind(receipt.attempt_id)
     .bind(Json(&receipt.subject))
@@ -396,6 +404,7 @@ async fn store(url: &str, receipt: UsageReceipt, reserve: Option<&str>) -> Resul
     .bind(&receipt.model)
     .bind(Json(&receipt))
     .bind(terminal)
+    .bind(reserve)
     .execute(&mut *tx)
     .await?;
     if reserve.is_some() {
@@ -427,4 +436,56 @@ async fn store(url: &str, receipt: UsageReceipt, reserve: Option<&str>) -> Resul
     }
     tx.commit().await?;
     Ok(receipt.attempt_id)
+}
+
+/// One non-replayable authorization. The owner chooses a reservation, never
+/// a different model, reasoning level or MCP subject at launch.
+pub struct Dispatch {
+    /// Current model and effort matching the reservation.
+    pub profile: memscope_protocol::operations::ModelProfile,
+    /// Maximum seconds allowed by the exact budget revision.
+    pub seconds: u32,
+    /// The only subject whose evidence tools may be mounted, if any.
+    pub investigation: Option<FindingRef>,
+}
+
+/// Consume the reservation under the same budget lock used by its issuer.
+/// A lost response after this returns requires reconciliation, never a retry.
+///
+/// # Errors
+/// Rejects stale budgets or evidence, detached usage reports, repeated
+/// launches and unsupported model choices before any evidence leaves the host.
+pub async fn take_turn(url: &str, attempt: Uuid) -> Result<Dispatch, Error> {
+    let pool = PgPoolOptions::new().max_connections(1).connect(url).await?;
+    let mut tx = pool.begin().await?;
+    sqlx::query("LOCK TABLE review_budgets IN SHARE ROW EXCLUSIVE MODE")
+        .execute(&mut *tx)
+        .await?;
+    let status = super::summary(&mut tx).await?;
+    let Json(receipt) = sqlx::query_scalar::<_, Json<UsageReceipt>>(
+        "UPDATE work_receipts SET dispatched_at = clock_timestamp()
+         WHERE attempt_id = $1 AND provider = 'codex' AND NOT final
+           AND reserved_revision::text = $2 AND dispatched_at IS NULL
+           AND EXISTS (SELECT FROM reserved_work WHERE attempt_id = $1)
+         RETURNING receipt",
+    )
+    .bind(attempt)
+    .bind(&status.budget.revision)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(Error::Conflict)?;
+    receipt.subject.authorize_dispatch(&mut tx).await?;
+    let (profile, investigation) = match receipt.subject {
+        Work::Investigation { finding } => (status.budget.analyst, Some(finding)),
+        _ => (status.budget.reviewer, None),
+    };
+    if !status.budget.allow_credits || !status.models.iter().any(|model| model.supports(&profile)) {
+        return Err(Error::Conflict);
+    }
+    tx.commit().await?;
+    Ok(Dispatch {
+        profile,
+        seconds: status.budget.deadline_seconds,
+        investigation,
+    })
 }

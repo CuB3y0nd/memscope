@@ -4,10 +4,10 @@ import json
 from pathlib import Path
 
 import pytest
+from memscope_runner.worker import save_private
 
 from benchmarks.application import requests
 from benchmarks.evaluators.behavior.planned_task import freeze
-from benchmarks.evaluators.journal import save_private
 from benchmarks.inputs.schema import (
     DatasetRef,
     History,

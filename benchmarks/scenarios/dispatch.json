@@ -1,0 +1,13 @@
+{
+  "title": "Warehouse handover",
+  "description": "A shipping lead records disputed certifications, conditional releases and collection changes.",
+  "updates": [
+    "I supervise export shipments at East Dock. I am responsible for the paperwork on the afternoon shift.",
+    "Order Kestrel is for 480 units. The buyer sent me an unsigned release. Dispatch remains on hold until Quality signs a replacement. No signed release has arrived.",
+    "I moved the outgoing pallet queue to Bay 3 during the repairs to Bay 1.",
+    "I have 36 containers in lot Willow. The vendor says they are certified for release. The registry hasn't certified them and I have not cleared them.",
+    "I reserved two pallet spaces at West Gate for the Birch collection on Friday.",
+    "I inspected the seal on the Indigo shipment but could not read the serial number. Customs told me to keep the trailer at North Dock.",
+    "My shipment Marigold passed the temperature check and was released by the inspector."
+  ]
+}

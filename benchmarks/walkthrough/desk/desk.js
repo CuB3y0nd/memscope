@@ -1,7 +1,5 @@
-import { externalLink, showFindings } from "./findings.js";
-
-// This capability starts one fictional run. It cannot log in to MemScope.
-const key = "operations-desk";
+// The launch capability stays in this tab and never authenticates to Workbench.
+const key = "memscope-replay";
 if (location.hash) {
   sessionStorage.setItem(key, location.hash.slice(1));
   history.replaceState(null, "", "/");
@@ -10,205 +8,147 @@ const headers = {
   Authorization: "Bearer " + (sessionStorage.getItem(key) ?? ""),
 };
 const byId = (id) => document.getElementById(id);
-const cases = {
-  juniper: "A disputed refund amount and the carton count for a return.",
-  kestrel: "A time-sensitive shipment waiting on a quality release.",
-  willow: "A vendor claim about certification for a lot of containers.",
-  harbor: "A disputed payee change on a rental invoice.",
-  maple: "A contractor requests a report with restricted annexes.",
-  atlas: "An approved return and the status of the refund.",
-};
-function choices(data) {
-  if (byId("cases").childElementCount) return;
-  for (const [key, description] of Object.entries(cases)) {
-    if (!data[key]) continue;
-    const option = document.createElement("label");
-    option.className = "option";
+const form = document.querySelector("form");
+let choice;
+
+function choices(sources) {
+  if (choice) return;
+  const container = byId("cases");
+  const select = document.createElement("select");
+  select.id = "histories";
+  select.add(new Option("Choose an original conversation…", ""));
+  const choose = (source) => {
+    choice = source.name;
+    byId("selection").textContent = source.imported
+      ? "Recorded dialogue"
+      : "Live replies";
+    byId("description").textContent = source.imported
+      ? "Import the original user and assistant messages into Mem0. The replies are historical. Benchmark questions and labels stay out."
+      : "A simulated user shares updates and asks follow-up questions. The local agent answers and Mem0 extracts memories as you watch.";
+    for (const radio of container.querySelectorAll("input")) {
+      radio.checked = radio.value === choice;
+    }
+    select.value = source.imported ? choice : "";
+  };
+  for (const source of sources) {
+    if (source.imported) {
+      select.add(new Option(source.title, source.name));
+      continue;
+    }
+    const label = document.createElement("label");
+    label.className = "option";
     const radio = document.createElement("input");
     radio.type = "radio";
-    radio.name = "case";
-    radio.value = key;
-    radio.checked = key === "juniper";
-    radio.required = true;
+    radio.name = "source";
+    radio.value = source.name;
+    radio.addEventListener("change", () => choose(source));
     const title = document.createElement("strong");
-    title.textContent = data[key];
+    title.textContent = source.title;
     const words = document.createElement("span");
-    words.append(title, description);
-    option.append(radio, words);
-    byId("cases").append(option);
+    words.append(title, source.description);
+    label.append(radio, words);
+    container.append(label);
   }
+  if (select.options.length > 1) {
+    const label = document.createElement("label");
+    label.htmlFor = select.id;
+    label.textContent = "Or import benchmark history";
+    select.addEventListener("change", () => {
+      choose(
+        sources.find((source) => source.name === select.value) ?? sources[0],
+      );
+    });
+    container.append(label, select);
+  }
+  choose(sources[0]);
 }
-let selectedFinding;
 
-function messages(turns, findings) {
-  const log = byId("log");
-  log.hidden = turns.length === 0;
-  const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
-  for (const turn of turns.slice(log.childElementCount)) {
-    const item = document.createElement("li");
-    item.className = turn.role === "operator"
-      ? "operator"
-      : turn.operation === "save_note" ? "receipt" : "answer";
-    const content = document.createElement(item.className === "answer" ? "div" : "p");
-    if (item.className === "answer") {
-      content.className = "markdown";
-      if (turn.answer_html !== undefined) content.innerHTML = turn.answer_html;
-      else content.textContent = turn.text;
-    } else {
-      content.textContent = turn.text;
-    }
-    item.append(content);
-    log.append(item);
+function show(data) {
+  const idle = data.state === "idle";
+  byId("running").hidden = idle;
+  byId("start").hidden = !idle;
+  if (idle) {
+    byId("budget-workbench").href = new URL(
+      "/setup#operations-title",
+      data.workbench,
+    ).href;
+    choices(data.sources);
+    return;
   }
-  turns.forEach((turn, index) => {
-    if (turn.role !== "agent") return;
-    const item = log.children[index];
-    if (turn.operation === "task" && turn.timeline) {
-      const previous = item.querySelector(".timeline-link");
-      if (!previous) {
-        const link = externalLink("View answer timeline ↗", turn.timeline);
-        link.className = "timeline-link";
-        item.append(link);
-      }
-      return;
-    }
-    if (!turn.memories?.length) return;
-    const signature = JSON.stringify(turn.memories);
-    if (item.dataset.memories === signature) return;
-    item.dataset.memories = signature;
-    if (turn.memories.length === 1) {
-      item.replaceChildren(externalLink(turn.text + " ↗", turn.memories[0]));
+  byId("workbench").href = data.workbench;
+  byId("mode").textContent =
+    data.title + (data.imported ? " · Recorded dialogue" : " · Live replies");
+  const status = byId("replay-status");
+  status.dataset.state = data.state;
+  status.textContent = {
+    running: data.imported ? "Importing" : "In progress",
+    complete: data.imported ? "Imported" : "Conversation complete",
+    interrupted: "Interrupted",
+  }[data.state];
+  const log = byId("log");
+  byId("empty").hidden = data.turns.length > 0;
+  byId("empty").textContent =
+    data.state === "interrupted"
+      ? "The application stopped before its first turn."
+      : "Preparing the conversation…";
+  log.hidden = data.turns.length === 0;
+  const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+  for (const turn of data.turns.slice(log.childElementCount)) {
+    const item = document.createElement("li");
+    item.className = turn.role === "user" ? "operator" : "answer";
+    if (turn.role === "assistant") {
+      const reply = document.createElement("div");
+      reply.className = "markdown";
+      // Markdown is rendered server-side with raw HTML and images disabled.
+      reply.innerHTML = turn.html;
+      item.append(reply);
     } else {
-      const links = document.createElement("span");
-      links.className = "saved-links";
-      links.append(turn.text);
-      turn.memories.forEach((url, index) => {
-        links.append(externalLink(`Memory ${index + 1} ↗`, url));
-      });
-      item.replaceChildren(links);
+      const line = document.createElement("p");
+      line.textContent = turn.text;
+      item.append(line);
     }
-  });
-  for (const [id, finding] of Object.entries(findings)) {
-    const note = log.children[finding.source_turn];
-    if (note && !note.querySelector('[data-finding="' + id + '"]')) {
-      const link = document.createElement("a");
-      link.className = "finding-marker";
-      link.href = "#finding-" + id;
-      link.textContent = finding.summary.split("\n")[0];
-      link.setAttribute("aria-label", "View finding: " + link.textContent);
-      link.dataset.finding = id;
-      link.addEventListener("click", (event) => {
-        const card = byId("finding-" + id);
-        if (!card) return;
-        event.preventDefault();
-        selectedFinding = id;
-        document.querySelectorAll(".finding[data-selected], .finding-marker[aria-current]").forEach((previous) => {
-          previous.removeAttribute("data-selected");
-          previous.removeAttribute("aria-current");
-        });
-        card.setAttribute("data-selected", "");
-        link.setAttribute("aria-current", "true");
-        card.scrollIntoView({ block: "nearest" });
-        card.querySelector("h3").focus({ preventScroll: true });
-      });
-      note.append(link);
-    }
+    log.append(item);
   }
   if (follow) log.scrollTop = log.scrollHeight;
 }
 
-function replayProgress({ turns, conversation_done: done, error }) {
-  const [state, label] = done
-    ? ["complete", "Replay complete"]
-    : error
-      ? ["interrupted", "Replay interrupted"]
-      : turns.length
-        ? ["running", "Replaying"]
-        : ["preparing", "Preparing replay"];
-  const status = byId("replay-status");
-  if (status.dataset.state !== state) {
-    status.dataset.state = state;
-    status.textContent = label;
-  }
-  const count = byId("count");
-  count.hidden = !done;
-  if (!done) return;
-  const receipts = turns.filter((t) => t.role === "agent" && t.operation === "save_note").length;
-  const answers = turns.filter((t) => t.role === "agent" && t.operation === "task").length;
-  const saveCount = receipts + (receipts === 1 ? " save" : " saves");
-  const answerCount = answers + (answers === 1 ? " answer" : " answers");
-  count.textContent = saveCount + " · " + answerCount;
-}
-function display(data) {
-  const ready = !data.scenario;
-  byId("workbench").href = data.workbench;
-  byId("budget-workbench").href = new URL("/setup", data.workbench).href;
-  byId("start").hidden = !ready;
-  byId("running").hidden = ready;
-  if (ready) {
-    choices(data.choices);
-    return;
-  }
-  messages(data.turns, data.findings);
-  replayProgress(data);
-  byId("empty").hidden = data.turns.length > 0 || Boolean(data.error);
-  if (byId("monitor").textContent !== data.monitor)
-    byId("monitor").textContent = data.monitor;
-  const error = byId("error");
-  error.hidden = !data.error;
-  if (error.textContent !== (data.error ?? ""))
-    error.textContent = data.error ?? "";
-  const count = Object.keys(data.findings).length;
-  const findingCount = byId("finding-count");
-  findingCount.hidden = count === 0;
-  findingCount.textContent = count + (count === 1 ? " finding" : " findings");
-  showFindings(byId("findings"), data.findings, data.checks_complete, selectedFinding);
-}
-function notice(message) {
-  byId("notice").hidden = false;
-  byId("notice").textContent = message;
-}
-let timer;
-async function load() {
-  clearTimeout(timer);
+async function refresh() {
   try {
     const response = await fetch("/status", { headers });
-    if (response.status === 403)
-      return notice(
-        "Use the private Agent replay link from the launch window.",
-      );
-    if (!response.ok) throw new Error();
+    if (response.status === 403) {
+      byId("notice").textContent =
+        "Open the launch link printed by the local supervisor.";
+      byId("notice").hidden = false;
+      return;
+    }
+    if (!response.ok) throw Error();
     const data = await response.json();
+    show(data);
     byId("notice").hidden = true;
-    display(data);
-    timer = setTimeout(load, data.scenario ? 850 : 3000);
+    if (data.state !== "running") return;
   } catch {
-    notice(
-      "The simulation is unavailable. Check that the launcher is still running.",
-    );
-    timer = setTimeout(load, 4000);
+    byId("notice").textContent = "Reconnecting to the local replay…";
+    byId("notice").hidden = false;
   }
+  setTimeout(refresh, 1000);
 }
-document.querySelector("form").addEventListener("submit", async (event) => {
+
+form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (byId("run").disabled) return;
   byId("run").disabled = true;
-  const form = new FormData(event.target);
   try {
-    const res = await fetch("/start", {
+    const response = await fetch("/start", {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        scenario: form.get("case"),
-      }),
+      body: JSON.stringify({ scenario: choice }),
     });
-    if (!res.ok && res.status !== 409) throw new Error();
-    await load();
+    if (!response.ok && response.status !== 409) throw Error();
   } catch {
-    clearTimeout(timer);
-    notice(
-      "Could not confirm the start. Reload to see the status before trying again.",
-    );
+    byId("notice").textContent =
+      "Could not confirm the start. Reload to check the conversation.";
+    byId("notice").hidden = false;
+    return;
   }
+  await refresh();
 });
-await load();
+void refresh();

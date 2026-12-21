@@ -6,20 +6,24 @@ import signal
 import subprocess
 import sys
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import mkdtemp
-from threading import Event, Thread
+from threading import Event
 
-from benchmarks.evaluators.journal import dispatch
-from benchmarks.evaluators.providers.codex import account_environment
-from benchmarks.inputs.json_fields import record
-from benchmarks.repair import SCENARIOS
+from memscope_runner.fields import record
+from memscope_runner.worker import WORKER, dispatch, save_private
+from memscope_runner.workflow import Stopped, failure_cause
+from memscope_runner.workflow.codex import account_environment
+from memscope_runner.workflow.coordinator import monitor
+
+from benchmarks.repair.execution import Verification
+from benchmarks.repair.workload import approve_preset
+from benchmarks.runner.deployment import Deployment, Journal, process
 from benchmarks.runner.image import ROOT
-from benchmarks.walkthrough import Stopped, failure_cause
 from benchmarks.walkthrough.desk import Desk, serve
-from benchmarks.walkthrough.pipeline import Pipeline
-from benchmarks.walkthrough.runtime import WORKER, Deployment, Journal
+from benchmarks.walkthrough.traffic import sources
 
 
 def _enable(owner: Journal) -> None:
@@ -32,20 +36,70 @@ def _enable(owner: Journal) -> None:
         )
 
 
-def _refresh_models(owner: Journal, stop: Event) -> None:
-    """Keep the local account picker current without starting model turns."""
-    while not stop.is_set():
-        try:
-            dispatch(
-                WORKER,
-                "discover_models",
-                {},
-                database=owner.database,
-                connections=account_environment(),
+def _discover_models(owner: Journal) -> None:
+    """Read the signed-in catalog once before enabling any paid work."""
+    dispatch(
+        WORKER,
+        "discover_models",
+        {},
+        database=owner.database,
+        connections=account_environment(),
+        timeout=90,
+    )
+
+
+def _replay(owner: Journal, desk: Desk) -> None:
+    """Publish only the application transcript and end of input."""
+    selection = sources()[desk.name]
+    with process(
+        owner.directory,
+        "capture",
+        [
+            sys.executable,
+            "-m",
+            "benchmarks.walkthrough.traffic",
+            str(desk.directory),
+            desk.name,
+        ],
+        owner.environment(),
+    ) as application:
+        if application.wait(timeout=selection.timeout + 90):
+            raise Stopped(
+                "Application input failed. See the private capture log."
             )
-        except ValueError, OSError, subprocess.TimeoutExpired:
-            logging.warning("Codex model discovery did not complete")
-        stop.wait(60)
+    desk.finish()
+
+
+def _launch(deployment: Deployment, owner: Journal, desk: Desk) -> None:
+    """Enroll an actual trigger and run its normal worker alongside the application."""
+    root = desk.directory
+    root.mkdir(mode=0o700)
+    owner.connect()
+    _enable(owner)
+    with owner.owner():
+        approval = approve_preset(
+            WORKER,
+            "source_fidelity",
+            owner.attempt.capture["backend"]["id"],
+            continuous=True,
+            investigate=True,
+        )
+        dispatch(WORKER, "enroll", approval)
+    save_private(root / "approval.json", approval)
+    finished = Event()
+    cancel = Event()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        background = pool.submit(
+            monitor, owner, root, approval, finished, cancel
+        )
+        try:
+            _replay(owner, desk)
+            finished.set()
+            candidates = background.result()
+        finally:
+            cancel.set()
+            finished.set()
+    Verification(deployment, owner, root).run(candidates)
 
 
 def _walk(root: Path) -> None:
@@ -53,13 +107,7 @@ def _walk(root: Path) -> None:
     with ExitStack() as resources:
         deployment = Deployment(root, resources)
         owner = deployment.start()
-        stop = Event()
-        catalog = Thread(
-            target=_refresh_models, args=(owner, stop), daemon=True
-        )
-        catalog.start()
-        resources.callback(catalog.join, 16)
-        resources.callback(stop.set)
+        _discover_models(owner)
         desk = Desk(root / "case", owner.url)
         url = resources.enter_context(serve(desk))
         print(
@@ -79,10 +127,7 @@ def _walk(root: Path) -> None:
                 print("Open the Agent replay link above.", flush=True)
         desk.ready.wait()
         try:
-            _enable(owner)
-            Pipeline(deployment, owner, desk.directory, desk.progress).run(
-                SCENARIOS[desk.name], desk.update
-            )
+            _launch(deployment, owner, desk)
         except Exception as error:
             # Task groups can wrap a single MCP or billing failure. Only show
             # known explanations. Process errors may include sensitive paths.
@@ -95,7 +140,8 @@ def _walk(root: Path) -> None:
                 message = "A local step timed out. Check the latest Workbench status and private failure log before retrying."
             else:
                 message = "Stopped without retrying. Check Workbench activity and the private failure log."
-            desk.progress("stopped", message)
+            desk.finish(interrupted=True)
+            print(message, flush=True)
         Event().wait()
 
 

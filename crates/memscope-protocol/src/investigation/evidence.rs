@@ -11,8 +11,7 @@ use crate::evidence::{EventRef, JournalPosition};
 use crate::experiment::ExperimentRef;
 use crate::finding::FindingRef;
 
-/// The launcher has already selected an exact Finding. Any peer-supplied
-/// subject, query or destination is outside the grant.
+/// Start the assigned investigation.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StartInvestigation {}
@@ -31,11 +30,11 @@ pub enum Direction {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReadLinkedEvidence {
-    /// Name the specific missing fact. This text never becomes a query.
+    /// Missing fact to resolve.
     pub question: String,
     /// A relationship from the current Finding.
     pub kind: InvestigationEvidenceKind,
-    /// Omit on the first read. Continue only when that side is incomplete.
+    /// Omit initially, then follow available directions.
     pub continuation: Option<Direction>,
 }
 
@@ -69,11 +68,11 @@ pub enum ComparisonPart {
 pub enum Publication {
     /// Reason explicitly released to readers of the Finding.
     Review,
-    /// A comparison version listed in investigation_context.
+    /// A listed comparison.
     Comparison {
         /// Decimal revision from the launcher's fixed list.
         revision: String,
-        /// One specific field. Text requires explicit disclosure at publication.
+        /// Read outcome first.
         part: ComparisonPart,
     },
 }
@@ -82,11 +81,11 @@ pub enum Publication {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReadPublishedResult {
-    /// The question that needs this decision or field.
+    /// Missing fact to resolve.
     pub question: String,
     /// An approved publication reachable from this Finding.
     pub result: Publication,
-    /// Omit on the first read. Continue only when that side is incomplete.
+    /// Omit initially, then follow available directions.
     pub continuation: Option<Direction>,
 }
 

@@ -7,7 +7,8 @@ from datetime import datetime
 from io import TextIOWrapper
 from typing import BinaryIO
 
-from benchmarks.inputs.json_fields import integer, items, record, text
+from memscope_runner.fields import integer, items, record, text
+
 from benchmarks.inputs.schema import (
     DatasetRef,
     History,

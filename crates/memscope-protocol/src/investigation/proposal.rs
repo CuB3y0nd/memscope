@@ -6,17 +6,19 @@ use serde::{Deserialize, Serialize};
 use super::evidence::Citation;
 use crate::evidence::JournalPosition;
 
-/// Submit one falsifiable explanation. Only issued passage handles can be cited.
+/// One falsifiable explanation.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SubmitHypothesis {
     /// Concise proposed cause of the observed problem.
     pub hypothesis: String,
-    /// Exact controlled comparison that could disprove the explanation.
-    pub test: String,
+    /// User request testing the predicted harm.
+    pub affected_task: String,
+    /// User request testing unaffected behavior.
+    pub normal_task: String,
     /// Observable difference expected between the copies, including a control.
     pub prediction: String,
-    /// Optional suggested text. Requires both complete source and stored memory.
+    /// Full proposed memory text, if supported.
     pub replacement: Option<String>,
     /// Distinct citation handles from this investigation.
     pub citations: Vec<u8>,
@@ -30,8 +32,10 @@ pub struct AnalystProposal {
     pub through: JournalPosition,
     /// Tentative explanation separate from the independent verdict.
     pub hypothesis: String,
-    /// Suggested experiment, expressed as data for the operator.
-    pub test: String,
+    /// Proposed task to run on both copies after independent review.
+    pub affected_task: String,
+    /// Distinct proposed task to check for a regression on the same copies.
+    pub normal_task: String,
     /// Expected outcome if the hypothesis is correct.
     pub prediction: String,
     /// Plain text proposal for one write. No executable patch or destination.

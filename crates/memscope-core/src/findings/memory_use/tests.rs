@@ -465,7 +465,8 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
     investigation
         .submit(SubmitHypothesis {
             hypothesis: "The submitted locker location may affect the answer.".into(),
-            test: "Compare the answers with and without that location.".into(),
+            affected_task: "Where do I pick up the package?".into(),
+            normal_task: "What is the opening time?".into(),
             prediction: "Only the first answer names locker A.".into(),
             replacement: None,
             citations: vec![2],

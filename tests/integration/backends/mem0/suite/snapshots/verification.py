@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import pytest
 from benchmark_agent.memory.store import Memory, connect_store, open_store
+from memscope_runner.fields import items, record
 from qdrant_client.http.exceptions import ResponseHandlingException
 from qdrant_client.models import VectorStructOutput
 
@@ -30,7 +31,6 @@ from backends.mem0.suite.snapshots.entities import (
     embedding_offset,
     verify_entity_snapshot,
 )
-from benchmarks.inputs.json_fields import items, record
 from benchmarks.runner.mem0.paired import (
     WorkloadBinding,
     capture_pair,

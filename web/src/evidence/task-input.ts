@@ -1,11 +1,6 @@
 import { z } from "zod";
 import type { CapturedText } from "../journal/evidence/schema";
 
-const noteSave = z.object({
-  operation: z.literal("save_note"),
-  note: z.string(),
-});
-
 const questionField = z.object({
   question: z.string().refine((text) => text.trim().length > 0),
 });
@@ -18,7 +13,6 @@ export function describeTaskInput(text: string): {
   label: string;
   request?: string;
   encoded: boolean;
-  operation?: "save_note";
 } {
   let parsed: unknown;
   try {
@@ -31,15 +25,6 @@ export function describeTaskInput(text: string): {
   }
   if (parsed === null || typeof parsed !== "object") {
     return { label: "Request", request: text, encoded: false };
-  }
-  const save = noteSave.safeParse(parsed);
-  if (save.success) {
-    return {
-      label: "Note",
-      request: save.data.note,
-      encoded: true,
-      operation: "save_note",
-    };
   }
   const question = questionField.safeParse(parsed);
   return question.success

@@ -13,58 +13,56 @@
       <p id="notice" role="alert" hidden></p>
       <section id="start" hidden>
         <h1>REPLAY</h1>
-        <p class="intro">Watch a local assistant store, recall, and use memory.</p>
+        <p class="intro">
+          Follow a conversation here. Open Workbench to inspect what the
+          assistant remembers.
+        </p>
         <form class="setup">
           <fieldset class="panel">
-            <legend>Choose a case</legend>
+            <legend>Conversation</legend>
             <div id="cases"></div>
           </fieldset>
           <section class="panel settings">
-            <h2>Start a replay</h2>
-            <p class="intro">
-              Replay the notes and recorded extraction results. The local
-              assistant generates its answers as you watch.
-            </p>
+            <h2 id="selection"></h2>
+            <p class="intro" id="description"></p>
             <div class="spending">
-              <h3>Codex subscription</h3>
-              <p>Background checks and investigations can use purchased Credits.</p>
+              <h3>Background checks</h3>
               <p>
-                Stop threshold <b>5 estimated Credits</b> · <b>180 s per call</b>.
-                A call in progress can exceed the estimate.
-                <a id="budget-workbench" target="_blank" rel="noopener">Adjust in Workbench ↗</a>
+                Starting sends selected evidence to Codex for review and
+                investigation using your subscription and Credits.
+              </p>
+              <p>
+                The default stop threshold is <b>5 estimated Credits</b>. A call
+                in progress can exceed it.
+              </p>
+              <p>
+                <a id="budget-workbench" target="_blank" rel="noopener"
+                  >Review budget in Workbench ↗</a
+                >
               </p>
             </div>
-            <button id="run" type="submit">Start simulation</button>
-            <p class="caption">Only you can approve an edit to an isolated copy.</p>
+            <button id="run" type="submit">Start replay</button>
           </section>
         </form>
       </section>
-      <section id="running" class="replay" hidden>
-        <section class="conversation" aria-labelledby="title">
-          <div class="conversation-header">
+      <section id="running" class="conversation" aria-labelledby="title" hidden>
+        <div class="conversation-header">
+          <div>
             <h1 id="title">REPLAY</h1>
-            <div class="replay-progress">
-              <span id="count" hidden></span>
-              <span id="replay-status" class="replay-status" role="status"></span>
-            </div>
+            <p id="mode"></p>
           </div>
-          <p id="empty" class="conversation-empty">Waiting for the first message…</p>
-          <ol id="log" aria-label="Application conversation" tabindex="0" hidden></ol>
-        </section>
-        <aside class="checks" aria-label="Findings">
-          <div class="checks-heading">
-            <div class="checks-title">
-              <h2>Findings</h2>
-              <small id="finding-count"></small>
-            </div>
+          <div class="replay-progress">
+            <span id="replay-status" class="replay-status" role="status"></span>
             <a id="workbench" target="_blank" rel="noopener">Workbench ↗</a>
           </div>
-          <div class="checks-body">
-            <p id="monitor" role="status"></p>
-            <p id="error" role="status" hidden></p>
-            <div id="findings"></div>
-          </div>
-        </aside>
+        </div>
+        <p id="empty" class="conversation-empty" role="status"></p>
+        <ol
+          id="log"
+          aria-label="Application conversation"
+          tabindex="0"
+          hidden
+        ></ol>
       </section>
     </main>
   </body>

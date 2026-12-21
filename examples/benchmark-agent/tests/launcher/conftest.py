@@ -333,7 +333,10 @@ with HTTPServer(("127.0.0.1", int(os.environ["TEST_JOURNAL_PORT"])), ReplayJourn
     monkeypatch.setenv("TEST_PYTHON", sys.executable)
     monkeypatch.setenv("TEST_REAL_TIMEOUT", real_timeout)
     monkeypatch.setenv("TEST_REAL_CURL", real_curl)
-    monkeypatch.setenv("PYTHONPATH", str(ROOT))
+    monkeypatch.setenv(
+        "PYTHONPATH",
+        os.pathsep.join([str(ROOT), str(ROOT / "python/runner/src")]),
+    )
     monkeypatch.delenv("CARGO_TARGET_DIR", raising=False)
 
     class ModelInventory(BaseHTTPRequestHandler):

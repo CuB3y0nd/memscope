@@ -16,16 +16,16 @@ from benchmark_agent.memory.store import Memory, connect_store
 from benchmark_agent.model.inventory import verify_models
 from memscope import MemScope
 from memscope_runner.docker import IMAGE_ID, docker
+from memscope_runner.fields import record, text
 from memscope_runner.repair import (
     ApprovedReplacement,
     RepairOwner,
     stopped_target,
 )
 from memscope_runner.storage import cold_manifest
+from memscope_runner.worker import save_private
 from qdrant_client import QdrantClient
 
-from benchmarks.evaluators.journal import save_private
-from benchmarks.inputs.json_fields import record, text
 from benchmarks.repair.comparison.enrollment import Arm, Enrollment
 from benchmarks.repair.comparison.evidence import confirmed_replacement
 from benchmarks.repair.comparison.execution import AppliedTarget
@@ -323,17 +323,14 @@ def recheck_target(
             directory / "committed-manifest.json",
             text(receipt["after_points_sha256"]),
         )
-        _, state = write_recovery_inputs(plan)
-        source = record(record(plan["origin_finding"])["reference_source"])
+        _, approved = write_recovery_inputs(plan)
         arm = Arm(
             "treatment",
             journal,
             "MEMSCOPE_RECHECK_DATABASE_URL",
             directory / "fresh",
         )
-        enrolled = Enrollment.prepare(
-            owner.binary, arm, plan, state, source, target
-        )
+        enrolled = Enrollment.prepare(owner.binary, arm, plan, approved, target)
         application = {"application_id": receipt["application_id"]}
         prepared = owner.call(
             "prepare_recheck", data={**application, "arm": enrolled.plan}
@@ -355,10 +352,6 @@ def recheck_target(
                 },
                 target,
             )
-        print(
-            "Review the fresh state, affected task and normal task in that order.",
-            flush=True,
-        )
         binding = review.binding(owner.binary, sys.stdin.buffer)
         save_private(directory / "recheck-binding.json", binding)
         result = owner.call("recheck", data={**application, "binding": binding})
@@ -373,7 +366,7 @@ def recheck_target(
 
 
 def main() -> None:
-    """Prepare, apply or recheck one verified Mem0 target from the owner shell."""
+    """Prepare, apply or recheck one verified Mem0 target via the local worker."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("prepare", "apply", "recheck"))
     parser.add_argument("plan", type=Path)
@@ -393,6 +386,8 @@ def main() -> None:
     admitted = record(record(verification["admission"])["plan"])
     if (
         report["plan_sha256"] != digest
+        or sha256(Path(text(plan["comparison_file"])).read_bytes()).hexdigest()
+        != admitted["comparison_sha256"]
         or verification["outcome"] != "passed"
         or publication["outcome"] != "passed"
         or not publication.get("recovery")

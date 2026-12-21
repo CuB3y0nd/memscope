@@ -1,4 +1,4 @@
-"""Validate JSON fields at benchmark input boundaries."""
+"""Validate JSON fields at Worker and application boundaries."""
 
 
 def record(value: object) -> dict[str, object]:

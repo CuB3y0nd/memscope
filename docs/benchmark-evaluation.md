@@ -172,7 +172,7 @@ The command checks each byte count and SHA-256 before projecting the graph.
 ```sh
 umask 077
 run_dir=$(mktemp -d benchmarks/results/original-traces.XXXXXX)
-uv run --no-project --no-env-file python -m benchmarks.evaluators.memtracebench \
+PYTHONPATH=python/runner/src uv run --no-project --no-env-file python -m benchmarks.evaluators.memtracebench \
   benchmarks/manifests/memtracebench-mem0-longmemeval.json \
   benchmarks/data/memtracebench "$run_dir/evidence" "$run_dir/evaluation"
 ```

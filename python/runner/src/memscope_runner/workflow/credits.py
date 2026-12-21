@@ -7,7 +7,7 @@ receipt can establish a charge. Never infer a charge from the quota window.
 from dataclasses import dataclass
 from decimal import Decimal
 
-from benchmarks.inputs.json_fields import integer
+from memscope_runner.fields import integer
 
 _RATES = {
     # Uncached input, cached input, output per million tokens.
