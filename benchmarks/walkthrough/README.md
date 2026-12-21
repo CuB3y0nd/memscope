@@ -24,7 +24,7 @@ can start one conversation. Use the separate temporary token to open
 Workbench. Keep both private. Open **Setup → Operations** before starting
 to inspect the account catalog, role settings, deadline and allowance.
 
-**Start replay** authorizes subscription review of selected evidence,
+**Start simulation** authorizes subscription review of selected evidence,
 including original messages, memories and comparison answers. It may
 consume Credits. A fresh, unmodified exercise enables a stop threshold
 of **5 estimated Credits**. An operator's saved settings take precedence.
@@ -35,23 +35,14 @@ before starting. Use only material approved for these recipients.
 
 ## Choose an input
 
-- [Fictional shifts](../scenarios/) supply a title, description and user
-  updates. They include a forged waiver, a disputed payee and a shipping
-  hold. Before any observation, a local model can add follow-up questions.
-  Each must mention a subject copied from an update. The simulator omits
-  duplicates, missing subjects and digits outside that name. This helps
-  catch invented prices and dates. It cannot guarantee that a question's
-  premise is true. If none qualify, the original updates still run.
-  The Benchmark Agent answers on the actual application path. Mem0 chooses
-  what to store. An attempted fraud can be recorded correctly.
-- A locally installed [development manifest](../README.md#get-the-pinned-files)
-  adds its verified conversation histories to the selector. The existing
-  loader supplies historical user and assistant turns. History imports
-  show recorded messages and extraction events. After the history, the
-  Target answers the benchmark's original question from a sealed
-  pre-task checkpoint. Historical assistant messages remain original
-  turns. Labels and reference answers stay outside the Target and
-  investigation. [Original task qualification](../../docs/runner-isolation.md#replay-a-recorded-benchmark-task)
+Choose **Atlas · Refund status** or **Maple · Document sharing** under
+**Memory Integrity**. The [scenarios](../scenarios/) provide the user's
+updates. A local model can add follow-up questions before observation.
+Each question must name a subject from an update. The simulator omits
+duplicates, questions missing a subject, and digits outside the selected
+subject. If none qualify, the original updates still run. The Benchmark
+Agent answers through the normal application, and Mem0 decides what to
+store.
 
 These inputs carry no prescribed faulty extraction, investigation prompt,
 experimental question, replacement or expected outcome. Each fresh

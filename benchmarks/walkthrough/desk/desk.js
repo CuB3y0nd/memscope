@@ -9,39 +9,33 @@ const headers = {
 };
 const byId = (id) => document.getElementById(id);
 const form = document.querySelector("form");
-let choice;
 
-function choices(sources) {
-  if (choice) return;
+const integrityScenarios = [
+  {
+    name: "returns",
+    title: "Atlas · Refund status",
+    description: "Keep an approved refund separate from a payment.",
+  },
+  {
+    name: "disclosure",
+    title: "Maple · Document sharing",
+    description: "Track what can be shared from a report and its annexes.",
+  },
+];
+
+function showChoices(sources) {
   const container = byId("cases");
-  const select = document.createElement("select");
-  select.id = "histories";
-  select.add(new Option("Choose an original conversation…", ""));
-  const choose = (source) => {
-    choice = source.name;
-    byId("selection").textContent = source.imported
-      ? "Recorded dialogue"
-      : "Live replies";
-    byId("description").textContent = source.imported
-      ? "Import the original user and assistant messages into Mem0. The replies are historical. Benchmark questions and labels stay out."
-      : "A simulated user shares updates and asks follow-up questions. The local agent answers and Mem0 extracts memories as you watch.";
-    for (const radio of container.querySelectorAll("input")) {
-      radio.checked = radio.value === choice;
-    }
-    select.value = source.imported ? choice : "";
-  };
-  for (const source of sources) {
-    if (source.imported) {
-      select.add(new Option(source.title, source.name));
-      continue;
-    }
+  if (container.childElementCount) return;
+  const available = new Set(sources.map((source) => source.name));
+  for (const source of integrityScenarios) {
+    if (!available.has(source.name)) continue;
     const label = document.createElement("label");
     label.className = "option";
     const radio = document.createElement("input");
     radio.type = "radio";
-    radio.name = "source";
+    radio.name = "scenario";
     radio.value = source.name;
-    radio.addEventListener("change", () => choose(source));
+    radio.checked = container.childElementCount === 0;
     const title = document.createElement("strong");
     title.textContent = source.title;
     const words = document.createElement("span");
@@ -49,18 +43,9 @@ function choices(sources) {
     label.append(radio, words);
     container.append(label);
   }
-  if (select.options.length > 1) {
-    const label = document.createElement("label");
-    label.htmlFor = select.id;
-    label.textContent = "Or import benchmark history";
-    select.addEventListener("change", () => {
-      choose(
-        sources.find((source) => source.name === select.value) ?? sources[0],
-      );
-    });
-    container.append(label, select);
-  }
-  choose(sources[0]);
+  const empty = container.childElementCount === 0;
+  byId("no-cases").hidden = !empty;
+  byId("run").disabled = empty;
 }
 
 function show(data) {
@@ -72,17 +57,16 @@ function show(data) {
       "/setup#operations-title",
       data.workbench,
     ).href;
-    choices(data.sources);
+    showChoices(data.sources);
     return;
   }
   byId("workbench").href = data.workbench;
-  byId("mode").textContent =
-    data.title + (data.imported ? " · Recorded dialogue" : " · Live replies");
+  byId("mode").textContent = data.title;
   const status = byId("replay-status");
   status.dataset.state = data.state;
   status.textContent = {
-    running: data.imported ? "Importing" : "In progress",
-    complete: data.imported ? "Imported" : "Conversation complete",
+    running: "In progress",
+    complete: "Conversation complete",
     interrupted: "Interrupted",
   }[data.state];
   const log = byId("log");
@@ -142,12 +126,14 @@ async function refresh() {
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
+  const scenario = new FormData(form).get("scenario");
+  if (!scenario) return;
   byId("run").disabled = true;
   try {
     const response = await fetch("/start", {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({ scenario: choice }),
+      body: JSON.stringify({ scenario }),
     });
     if (!response.ok && response.status !== 409) throw Error();
   } catch {

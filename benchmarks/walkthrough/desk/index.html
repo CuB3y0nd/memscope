@@ -14,34 +14,42 @@
       <section id="start" hidden>
         <h1>REPLAY</h1>
         <p class="intro">
-          Follow a conversation here. Open Workbench to inspect what the
-          assistant remembers.
+          Pick a scenario to watch the agent reply while MemScope checks its
+          memory.
         </p>
         <form class="setup">
           <fieldset class="panel">
             <legend>Conversation</legend>
-            <div id="cases"></div>
+            <div
+              class="case-group"
+              role="group"
+              aria-labelledby="integrity-title"
+            >
+              <h2 id="integrity-title">Memory Integrity</h2>
+              <div id="cases"></div>
+              <p class="intro" id="no-cases" hidden>
+                No simulations available.
+              </p>
+            </div>
           </fieldset>
           <section class="panel settings">
-            <h2 id="selection"></h2>
-            <p class="intro" id="description"></p>
             <div class="spending">
-              <h3>Background checks</h3>
+              <h2>Review and Credits</h2>
               <p>
-                Starting sends selected evidence to Codex for review and
-                investigation using your subscription and Credits.
+                Codex reviews selected evidence for memory problems using your
+                subscription. This may use Credits.
               </p>
               <p>
-                The default stop threshold is <b>5 estimated Credits</b>. A call
-                in progress can exceed it.
+                By default, new requests stop at an estimated <b>5 Credits</b>.
+                A request already in progress can go over.
               </p>
               <p>
                 <a id="budget-workbench" target="_blank" rel="noopener"
-                  >Review budget in Workbench ↗</a
+                  >Credit settings ↗</a
                 >
               </p>
             </div>
-            <button id="run" type="submit">Start replay</button>
+            <button id="run" type="submit" disabled>Start simulation</button>
           </section>
         </form>
       </section>

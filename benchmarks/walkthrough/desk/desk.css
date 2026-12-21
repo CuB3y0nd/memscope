@@ -18,7 +18,6 @@ body,
 p,
 h1,
 h2,
-h3,
 fieldset,
 #log {
   margin: 0;
@@ -56,16 +55,9 @@ legend {
   font-size: 16px;
   font-weight: 650;
 }
-h3 {
-  font-size: 14px;
-}
-.intro,
-.caption {
+.intro {
   margin-top: 8px;
   color: var(--muted);
-}
-.caption {
-  font-size: 13px;
 }
 #start {
   max-width: 960px;
@@ -87,6 +79,13 @@ h3 {
 }
 legend {
   display: contents;
+}
+.case-group {
+  margin-top: 14px;
+}
+.case-group h2 {
+  color: var(--muted);
+  font-size: 13px;
 }
 .option {
   display: flex;
@@ -113,9 +112,7 @@ input {
   margin: 4px 0 0;
 }
 .spending {
-  border-top: 1px solid var(--line);
-  margin-top: 18px;
-  padding: 16px 0;
+  margin-bottom: 16px;
 }
 .spending p {
   margin-top: 7px;
@@ -276,24 +273,6 @@ button:disabled {
   font-size: 13px;
   margin: 5px 0 0;
   color: var(--muted);
-}
-#cases {
-  margin-top: 15px;
-}
-#cases > label {
-  display: block;
-  color: var(--muted);
-  font-size: 13px;
-  margin: 20px 0 5px;
-}
-select {
-  border: 1px solid var(--line);
-  border-radius: var(--ms-radius-md);
-  padding: 10px;
-  color: inherit;
-  width: 100%;
-  background: var(--surface);
-  font: inherit;
 }
 #log .answer {
   line-height: 1.65;

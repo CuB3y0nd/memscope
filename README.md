@@ -93,7 +93,7 @@ the REPLAY link, the Workbench link, and a temporary access token.
 ```
 
 1. Open **Workbench** and sign in with the printed token.
-2. Open **REPLAY**, choose a conversation, and select **Start replay**.
+2. Open **REPLAY**, choose a conversation, and select **Start simulation**.
    This authorizes online review of selected evidence using the account
    you signed in to through the Codex CLI. Review may use Credits. The
    default stop threshold is **5 estimated Credits**.

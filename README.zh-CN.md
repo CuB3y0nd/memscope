@@ -59,7 +59,7 @@
 ```
 
 1. 打开 **Workbench**，用终端里的令牌登录。
-2. 在 **REPLAY** 选一段对话，点 **Start replay**。这一步会用你在 Codex CLI 登录的账号在线复核选中的证据，可能消耗 Credits。默认估算用到 **5 Credits** 就停止发送新请求，已经发出的请求仍可能让总用量超出这个数。
+2. 在 **REPLAY** 选一段对话，点 **Start simulation**。这一步会用你在 Codex CLI 登录的账号在线复核选中的证据，可能消耗 Credits。默认估算用到 **5 Credits** 就停止发送新请求，已经发出的请求仍可能让总用量超出这个数。
 3. 在 **REPLAY** 看对话，在 Workbench 的 **Traces** 里查观测记录。如果出现 **Finding**，点进去看证据和补丁建议。对照实验通过后，可以点 **Approve and apply**，把补丁应用到已经停止写入的测试实例。
 
 在运行脚本的终端按 Ctrl+C 可以停止演示。[完整演示指南](benchmarks/walkthrough/README.md)
