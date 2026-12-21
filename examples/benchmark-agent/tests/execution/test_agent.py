@@ -100,8 +100,8 @@ def _client(transport: MockTransport) -> AsyncOpenAI:
 def test_local_answer_deadline_covers_the_walkthrough_read_budget() -> None:
     """A slow real response must not time out before the replay reader."""
     client = answer_client("http://127.0.0.1:8080/v1")
-    assert client.timeout == Timeout(180, connect=5)
-    assert _TASK_TIMEOUT == MODEL_TIMEOUT == 180
+    assert client.timeout == Timeout(600, connect=5)
+    assert _TASK_TIMEOUT == MODEL_TIMEOUT == 600
 
 
 def test_sqlite_session_keeps_legal_history_without_caching_recall(

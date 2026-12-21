@@ -218,8 +218,13 @@ Check **Setup → Operations** for usage. An unmatched attempt holds further
 dispatch. A timeout cannot certify remote cancellation or zero spend.
 
 Kimi Code uses its configured membership model and exposes token usage
-without a per-request charge. An unpriced receipt pauses subsequent calls
-rather than claiming included quota or zero cost.
+without a per-request charge. The shared budget has a separate unpriced call
+limit, defaulting to zero. The demo explicitly grants 24 attempts for its
+synthetic workload. Completed receipts consume that allowance without claiming
+included quota or zero cost; incomplete receipts still hold all dispatch, and
+exhaustion stops new calls. Reviewer turns use low reasoning and Analyst
+investigations use high reasoning; the pinned membership model rejected medium
+with HTTP 400 in a real isolated call.
 
 For the Codex alternative, **Setup → Operations** configures the Analyst and
 Reviewer profiles independently alongside the deadline and Credits. Both start

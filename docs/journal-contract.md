@@ -192,23 +192,26 @@ receipts for the same attempt. A receipt can acquire a later charge without
 counting the attempt twice.
 
 To change the local budget, send the current `revision`, `allow_credits`,
-`credit_limit`, and `deadline_seconds` to `POST /v1/operations/budget`.
-Use an unsigned decimal string with up to ten whole digits and six fractional
-digits for the limit. Enabling Credits requires a positive limit. Use an
-integer from 1 to 900 for the deadline in seconds. A stale revision conflicts.
-The response returns the updated operations summary.
+`credit_limit`, `unpriced_call_limit`, and `deadline_seconds` to
+`POST /v1/operations/budget`. Use an unsigned decimal string with up to ten
+whole digits and six fractional digits for the Credit limit. Enabling Credits
+requires a positive limit. Use 0 to 64 for the independent unpriced call limit;
+zero grants no unpriced calls and other values bound attempts without
+asserting a price or included quota. Use an integer from 1 to 900 for the
+deadline in seconds. A stale revision conflicts. The response returns the
+updated operations summary.
 
-A new deployment starts with spending off and a 180-second deadline.
+A new deployment starts with spending and unpriced calls off and a 180-second deadline.
 **Setup** suggests 5 Credits after opt-in. No deployment can send data
 solely because an operator edits a budget.
 
 | Online state | Meaning |
 | --- | --- |
 | `manual_only` | No eligible local enrollment. |
-| `paused` | An enrolled check exists and spending is disabled. |
-| `estimated` | The authorized local worker can request one reservation per eligible job. In-flight charges can exceed the threshold. |
-| `pending_receipt` | An online attempt lacks a final price or charge. New attempts wait for reconciliation. |
-| `limit_reached` | The sum of known charges and estimates for other attempts reached the current limit. |
+| `paused` | An enrolled check exists, but neither Credits nor unpriced calls are allowed. |
+| `estimated` | The authorized local worker can request one reservation per eligible job within its provider-specific Credit or unpriced-count boundary. In-flight work can exceed the threshold. |
+| `pending_receipt` | An attempt is incomplete, or a Codex attempt lacks a final price or charge. New attempts wait for reconciliation. |
+| `limit_reached` | Known Codex charges and estimates reached the Credit limit, or recorded Kimi attempts exhausted the unpriced call limit. |
 
 The Journal reports the included quota as `unknown`. A budget change keeps
 prior usage. Only the deployment owner can enroll an exact continuous public

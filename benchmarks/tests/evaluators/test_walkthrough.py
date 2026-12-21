@@ -6,9 +6,37 @@ from pathlib import Path
 import httpx
 import pytest
 
+from benchmarks.evaluators.providers.credits import KimiProfile
 from benchmarks.walkthrough.desk import Desk, render_answer, serve
 from benchmarks.walkthrough.review import Row, assess
 from benchmarks.walkthrough.screening import judgments
+from benchmarks.walkthrough.subscription import _kimi_attempts
+
+
+def test_unpriced_allowance_reads_exact_decimal_attempt_counters() -> None:
+    """Core serializes usage counters as strings even when budgets use integers."""
+    status: dict[str, object] = {
+        "usage": [
+            {"provider": "kimi", "attempts": "2"},
+            {"provider": "codex", "attempts": "9"},
+            {"provider": "kimi", "attempts": "1"},
+        ]
+    }
+    assert _kimi_attempts(status) == 3
+    for invalid in ("01", "+1", "1.0", "1e3"):
+        with pytest.raises(ValueError, match="canonical decimal"):
+            _kimi_attempts(
+                {"usage": [{"provider": "kimi", "attempts": invalid}]}
+            )
+
+
+def test_kimi_roles_use_provider_supported_reasoning_efforts() -> None:
+    """The membership model accepts low and high, but rejects medium."""
+    model = "kimi-code/kimi-for-coding"
+    KimiProfile(model, "low").rates()
+    KimiProfile(model, "high").rates()
+    with pytest.raises(ValueError, match="reasoning"):
+        KimiProfile(model, "medium").rates()
 
 
 def test_only_the_launch_page_can_start_one_installed_run(

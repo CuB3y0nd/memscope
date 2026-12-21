@@ -4,14 +4,18 @@ CREATE TABLE review_budgets (
     revision bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     allow_credits boolean NOT NULL,
     credit_limit numeric(16, 6) NOT NULL CHECK (credit_limit >= 0),
+    unpriced_call_limit integer NOT NULL DEFAULT 0
+        CHECK (unpriced_call_limit BETWEEN 0 AND 64),
     deadline_seconds integer NOT NULL CHECK (deadline_seconds BETWEEN 1 AND 900),
     analyst jsonb NOT NULL,
     reviewer jsonb NOT NULL,
     changed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     CHECK (NOT allow_credits OR credit_limit > 0)
 );
-INSERT INTO review_budgets (allow_credits, credit_limit, deadline_seconds, analyst, reviewer)
-VALUES (false, 0, 180,
+INSERT INTO review_budgets (
+    allow_credits, credit_limit, unpriced_call_limit, deadline_seconds, analyst, reviewer
+)
+VALUES (false, 0, 0, 180,
         '{"model":"gpt-6.1-terra","reasoning":"medium"}',
         '{"model":"gpt-6.1-terra","reasoning":"medium"}');
 

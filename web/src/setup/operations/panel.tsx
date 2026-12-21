@@ -15,9 +15,9 @@ import { UsageBreakdown } from "./usage";
 
 const onlineStatus = {
   manual_only: "Manual only",
-  estimated: "Automatic · estimated cost",
-  paused: "Paused · credits off",
-  limit_reached: "Credit limit reached",
+  estimated: "Automatic · bounded online work",
+  paused: "Paused · online work off",
+  limit_reached: "Online request limit reached",
   pending_receipt: "Waiting for a receipt",
 };
 
@@ -84,7 +84,8 @@ function OperationsSummary({ data }: { data: Operations }) {
             ? "Each online run needs approval. "
             : "Only enrolled checks can start online work automatically. "}
           Codex may use included quota or Credits. The estimated limit stops new
-          requests. An active request can exceed it.
+          requests. Kimi calls without a published price use their separate
+          count limit. Active requests can exceed either boundary.
         </p>
         {editing ? (
           <BudgetEditor
@@ -127,6 +128,10 @@ function OperationsSummary({ data }: { data: Operations }) {
               {saved.allow_credits
                 ? `Credit limit ${saved.credit_limit}`
                 : "Credit spending off"}
+              {" · "}
+              {saved.unpriced_call_limit > 0
+                ? `${String(saved.unpriced_call_limit)} unpriced calls`
+                : "Unpriced calls off"}
               {" · "}Deadline {saved.deadline_seconds} seconds
             </p>
             <button

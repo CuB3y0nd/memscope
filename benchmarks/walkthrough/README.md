@@ -32,14 +32,15 @@ can start a single simulation. The token opens the Workbench on this machine.
 
 **Start simulation** replays the selected shift and authorizes Kimi review
 of its fictional evidence. Membership quota and any enabled Extra Usage are
-governed by the Kimi account. The starting allowance is 5 estimated Credits
-and 180 seconds per request. You can change it in **Workbench → Setup →
-Operations**. The Analyst must finish before its separate evidence grant
-expires. The initial opt-in applies only to this exercise and never overrides
-an updated budget. Kimi token counts come from the actual remote turn, but
-its per-request price is unavailable. After recording that usage, Core pauses
-further online calls for owner reconciliation instead of inventing a charge.
-The provider can charge for work already sent.
+governed by the Kimi account. The starting allowance is 5 estimated Credits,
+24 unpriced calls and 180 seconds per request. You can change these limits in
+**Workbench → Setup → Operations**. The Analyst must finish before its separate
+evidence grant expires. The initial opt-in applies only to this exercise and
+never overrides an updated budget. Kimi token counts come from the actual
+remote turn, but its per-request price is unavailable. Completed calls consume
+the explicit unpriced allowance instead of inventing a charge. Incomplete
+receipts pause all calls; exhausting the allowance stops new Kimi calls. The
+provider can charge for work already sent.
 
 For the Codex alternative, change the independent Analyst and Reviewer
 profiles in **Workbench → Setup → Operations**. Both roles start at Terra
@@ -78,7 +79,11 @@ new calls.
 
 Keep REPLAY open if a check is pending. End the run with Ctrl+C in the
 launch window. This removes owned services and temporary volumes.
-Evidence under `benchmarks/results/` stays local.
+Evidence stays local in an owner-only directory under `benchmarks/results/`
+when the filesystem supports `0700` permissions. Mounted filesystems that
+cannot enforce them fall back to the system temporary directory; the launcher
+always prints the exact path. Set `MEMSCOPE_WALKTHROUGH_RESULTS` to choose a
+different owner-only evidence parent.
 
 ## What the cases demonstrate
 

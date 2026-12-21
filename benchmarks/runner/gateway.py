@@ -17,6 +17,7 @@ from time import monotonic
 from typing import cast
 from uuid import uuid4
 
+from benchmark_agent.model.client import MODEL_TIMEOUT
 from benchmark_agent.model.inventory import verify_models
 from benchmark_agent.profile import Answer, Embedding
 
@@ -26,7 +27,7 @@ EMBED = "/v1/embeddings"
 MAX_REQUEST = 64 * 1024
 MAX_REPLY = 1024 * 1024
 LOCAL_CONNECT_TIMEOUT = 2
-PROVIDER_TIMEOUT = 40
+PROVIDER_TIMEOUT = MODEL_TIMEOUT
 
 
 @dataclass(frozen=True)

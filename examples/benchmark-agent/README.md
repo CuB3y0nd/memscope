@@ -15,7 +15,7 @@ The launcher registers the sources in the Journal and injects one SDK token into
   uv run --locked --no-env-file python -m tools.serve_models
   ```
 
-  The router loads models on demand. It uses the CPU for embeddings and keeps at most two models loaded to limit device memory. It listens at `http://127.0.0.1:8080/v1`. Keep the runtime on a trusted machine. Generation uses the embedded chat template and the pinned GGUF quantization. Embeddings use last-token pooling and a matching 1,024-dimensional Qdrant collection.
+  The router loads models on demand. It uses the CPU for embeddings and keeps at most two models loaded to limit device memory. It uses at most four inference threads by default to avoid CPU and swap contention on small hosts; pass `--threads 1` through `--threads 64` to tune that local resource bound. It listens at `http://127.0.0.1:8080/v1`. Keep the runtime on a trusted machine. Generation uses the embedded chat template and the pinned GGUF quantization. Embeddings use last-token pooling and a matching 1,024-dimensional Qdrant collection.
 
   Download the matching GGUF files if you do not already have them. Use the filenames from the model profile, including capitalization. The launcher verifies SHA-256 before loading. [Extraction GGUF mirror](https://huggingface.co/fzhnk/qwen3-4b-instruct-2507-gguf/blob/main/qwen3-4b-instruct-2507-q4_K_M.gguf) · [Qwen embedding GGUF](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/blob/main/Qwen3-Embedding-0.6B-Q8_0.gguf) · [Answer GGUF artifact](https://registry.ollama.ai/v2/library/qwen3.5/blobs/sha256:02d45dc1cf451ba2475ac33b301c2dd8f985abe4c182ce04a1f2f5bf0260278d)
 

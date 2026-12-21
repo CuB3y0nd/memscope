@@ -13,6 +13,9 @@ pub struct ReviewBudget {
     pub allow_credits: bool,
     /// Decimal Credits across this Journal's whole recorded workload.
     pub credit_limit: String,
+    /// Maximum completed or attempted calls without a published price. Zero
+    /// grants none. This bounds unknown-cost work independently of Credits.
+    pub unpriced_call_limit: u32,
     /// Hard local elapsed-time limit per turn, including any cleanup.
     pub deadline_seconds: u32,
     /// Profile for the scoped investigation and proposal.

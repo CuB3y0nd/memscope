@@ -382,12 +382,34 @@ async fn store(url: &str, receipt: UsageReceipt, reserve: Option<&str>) -> Resul
             "kimi" => {
                 receipt.model == "kimi-code/kimi-for-coding"
                     && receipt.reasoning.as_deref()
-                        == Some(if investigation { "medium" } else { "low" })
+                        == Some(if investigation { "high" } else { "low" })
+            }
+            _ => false,
+        };
+        let provider_allowed = match receipt.provider.as_str() {
+            "codex" => {
+                status.budget.allow_credits
+                    && !sqlx::query_scalar::<_, bool>(
+                        "SELECT coalesce(sum(coalesce(charged_credits,estimate)), 0)
+                            >= $1::text::numeric FROM measured_work WHERE provider = 'codex'",
+                    )
+                    .bind(&status.budget.credit_limit)
+                    .fetch_one(&mut *tx)
+                    .await?
+            }
+            "kimi" => {
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM measured_work WHERE provider = 'kimi'",
+                )
+                .fetch_one(&mut *tx)
+                .await?
+                    < i64::from(status.budget.unpriced_call_limit)
             }
             _ => false,
         };
         if status.budget.revision != revision
             || !supported
+            || !provider_allowed
             || !matches!(
                 status.online,
                 memscope_protocol::operations::OnlineReview::Estimated

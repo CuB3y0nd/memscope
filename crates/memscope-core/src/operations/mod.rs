@@ -72,6 +72,7 @@ impl Journal {
                 && !next
                     .credit_limit
                     .contains(['1', '2', '3', '4', '5', '6', '7', '8', '9']))
+            || next.unpriced_call_limit > 64
             || !(1..=900).contains(&next.deadline_seconds)
             || !next.analyst.valid()
             || !next.reviewer.valid()
@@ -97,16 +98,20 @@ impl Journal {
             return Err(Error::InvalidEvidenceRequest);
         }
         let changed = sqlx::query(
-            "INSERT INTO review_budgets (allow_credits, credit_limit, deadline_seconds, analyst, reviewer)
-             SELECT $1, $2::text::numeric, $3, $4, $5 WHERE $6 = (SELECT max(revision)::text FROM review_budgets)",
+            "INSERT INTO review_budgets (allow_credits, credit_limit, unpriced_call_limit,
+                                         deadline_seconds, analyst, reviewer)
+             SELECT $1, $2::text::numeric, $3, $4, $5, $6
+             WHERE $7 = (SELECT max(revision)::text FROM review_budgets)",
         )
         .bind(next.allow_credits)
         .bind(next.credit_limit)
+        .bind(i32::try_from(next.unpriced_call_limit).map_err(|_| Error::InvalidEvidenceRequest)?)
         .bind(i32::try_from(next.deadline_seconds).map_err(|_| Error::InvalidEvidenceRequest)?)
         .bind(Json(&next.analyst))
         .bind(Json(&next.reviewer))
         .bind(next.revision)
-        .execute(&mut *tx).await?;
+        .execute(&mut *tx)
+        .await?;
         if changed.rows_affected() != 1 {
             return Err(Error::Conflict);
         }
@@ -189,29 +194,39 @@ fn decimal(raw: &str) -> bool {
 }
 
 /// Display known counters even when rates or final counters are unavailable.
-/// An unfinished or unpriced online turn prevents further Credit spending.
+/// Incomplete work holds dispatch. Bounded unpriced calls do not alter Credits.
 async fn summary(tx: &mut PgConnection) -> Result<Operations, Error> {
     let Json(budget) = sqlx::query_scalar::<_, Json<ReviewBudget>>(
         "SELECT jsonb_build_object('revision', revision::text, 'credit_limit', trim_scale(credit_limit)::text,
-                  'allow_credits', allow_credits, 'deadline_seconds', deadline_seconds,
-                  'analyst', analyst, 'reviewer', reviewer)
+                  'allow_credits', allow_credits, 'unpriced_call_limit', unpriced_call_limit,
+                  'deadline_seconds', deadline_seconds, 'analyst', analyst, 'reviewer', reviewer)
          FROM review_budgets ORDER BY revision DESC LIMIT 1",
     ).fetch_one(&mut *tx).await?;
-    let (open, reached): (bool, bool) = sqlx::query_as(
-        "SELECT coalesce(bool_or(NOT final OR (estimate IS NULL AND charged_credits IS NULL)), false),
-                coalesce(sum(coalesce(charged_credits,estimate)), 0) >= $1::text::numeric
+    let (open, credit_reached, unpriced_used): (bool, bool, i64) = sqlx::query_as(
+        "SELECT coalesce(bool_or(NOT final OR (provider = 'codex'
+                    AND estimate IS NULL AND charged_credits IS NULL)), false),
+                coalesce(sum(coalesce(charged_credits,estimate))
+                    FILTER (WHERE provider = 'codex'), 0) >= $1::text::numeric,
+                count(*) FILTER (WHERE provider = 'kimi')
          FROM measured_work WHERE provider IN ('codex', 'kimi')",
-    ).bind(&budget.credit_limit).fetch_one(&mut *tx).await?;
+    )
+    .bind(&budget.credit_limit)
+    .fetch_one(&mut *tx)
+    .await?;
+    let credit_available = budget.allow_credits && !credit_reached;
+    let unpriced_available = unpriced_used < i64::from(budget.unpriced_call_limit);
     let online = if open {
         OnlineReview::PendingReceipt
-    } else if reached && budget.allow_credits {
-        OnlineReview::LimitReached
     } else if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM enabled_reviews)")
         .fetch_one(&mut *tx)
         .await?
     {
-        if budget.allow_credits {
+        if credit_available || unpriced_available {
             OnlineReview::Estimated
+        } else if (budget.allow_credits && credit_reached)
+            || (budget.unpriced_call_limit > 0 && !unpriced_available)
+        {
+            OnlineReview::LimitReached
         } else {
             OnlineReview::Paused
         }

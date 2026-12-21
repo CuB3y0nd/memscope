@@ -13,11 +13,14 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   await signIn(page);
   const panel = page.getByRole("region", { name: "Operations" });
   const status = panel.getByRole("status");
-  await expect(status).toHaveText("Credit spending off · Deadline 180 seconds");
+  await expect(status).toHaveText(
+    "Credit spending off · Unpriced calls off · Deadline 180 seconds",
+  );
   await expect(panel).toContainText("No usage recorded yet.");
   const initial = operations.parse(await (await page.request.get(url)).json());
   expect(initial.budget.allow_credits).toBe(false);
   expect(initial.budget.credit_limit).toBe("0");
+  expect(initial.budget.unpriced_call_limit).toBe(0);
   expect(initial.budget.analyst).toEqual({
     model: "gpt-6.1-terra",
     reasoning: "medium",
@@ -36,6 +39,7 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
     name: /Allow spending credits/,
   });
   const deadline = panel.getByLabel("Deadline in seconds");
+  const unpriced = panel.getByLabel("Unpriced call limit");
   await edit.click();
   await expect(allowed).not.toBeChecked();
   await allowed.check();
@@ -52,6 +56,9 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   await deadline.fill("901");
   await expect(save).toBeDisabled();
   await deadline.fill("45");
+  await unpriced.fill("65");
+  await expect(save).toBeDisabled();
+  await unpriced.fill("2");
   await panel.getByLabel("Analyst model").selectOption("account-test-model");
   const effort = panel.getByLabel("Analyst reasoning");
   await expect(effort.locator("option")).toHaveText(["Max", "Persistent"]);
@@ -61,9 +68,13 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
     panel.getByLabel("Reviewer reasoning").locator("option"),
   ).toHaveText(["Low", "Medium", "High"]);
   await save.click();
-  await expect(status).toHaveText("Credit spending off · Deadline 45 seconds");
+  await expect(status).toHaveText(
+    "Credit spending off · 2 unpriced calls · Deadline 45 seconds",
+  );
   await page.reload();
-  await expect(status).toHaveText("Credit spending off · Deadline 45 seconds");
+  await expect(status).toHaveText(
+    "Credit spending off · 2 unpriced calls · Deadline 45 seconds",
+  );
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
@@ -71,16 +82,20 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   expect(updated.budget).toMatchObject({
     allow_credits: false,
     credit_limit: "0",
+    unpriced_call_limit: 2,
     deadline_seconds: 45,
     analyst: { model: "account-test-model", reasoning: "persistent" },
     reviewer: initial.budget.reviewer,
   });
   expect(updated.budget.revision).not.toBe(initial.budget.revision);
   await edit.click();
+  await unpriced.fill("0");
   await deadline.fill("180");
   await panel.getByLabel("Analyst model").selectOption("gpt-6.1-terra");
   await save.click();
-  await expect(status).toHaveText("Credit spending off · Deadline 180 seconds");
+  await expect(status).toHaveText(
+    "Credit spending off · Unpriced calls off · Deadline 180 seconds",
+  );
 });
 
 test("keeps estimates, receipts and incomplete usage distinct and detects stale budgets", async ({
@@ -95,6 +110,7 @@ test("keeps estimates, receipts and incomplete usage distinct and detects stale 
       reviewer: { model: "gpt-6.1-terra", reasoning: "medium" },
       credit_limit: "0",
       allow_credits: false,
+      unpriced_call_limit: 0,
     },
     online: "pending_receipt",
     included_quota: "unknown",
@@ -115,6 +131,20 @@ test("keeps estimates, receipts and incomplete usage distinct and detects stale 
         estimated_credits: "2.12345678",
         charged_credits: null,
       },
+      {
+        purpose: "investigation",
+        provider: "kimi",
+        model: "kimi-code/kimi-for-coding",
+        attempts: "1",
+        failed: "0",
+        incomplete: "0",
+        input_tokens: "803",
+        cached_input_tokens: "0",
+        output_tokens: "286",
+        elapsed_ms: "7259",
+        estimated_credits: null,
+        charged_credits: null,
+      },
     ],
   };
   await enableChangeNotice(page);
@@ -127,7 +157,7 @@ test("keeps estimates, receipts and incomplete usage distinct and detects stale 
   await expect(panel).toContainText("Waiting for a receipt");
   await expect(panel).toContainText("Oldest pending check · 8 seconds");
   await expect(panel).toContainText(
-    "0 local · 8 Codex · 2 failed or cancelled",
+    "0 local · 8 Codex · 1 Kimi · 2 failed or cancelled",
   );
   await panel.getByText("Usage by model and purpose").click();
   await expect(panel.getByText("At least 9,007,199,254,740,993")).toBeVisible();

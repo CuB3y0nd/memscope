@@ -30,6 +30,7 @@ export function BudgetEditor({
     initial.credit_limit === "0" ? "5" : initial.credit_limit,
   );
   const [deadline, setDeadline] = useState(String(initial.deadline_seconds));
+  const [unpriced, setUnpriced] = useState(String(initial.unpriced_call_limit));
   const [analyst, setAnalyst] = useState(initial.analyst);
   const [reviewer, setReviewer] = useState(initial.reviewer);
   const csrf = useCsrf();
@@ -59,6 +60,7 @@ export function BudgetEditor({
     revision: initial.revision,
     allow_credits: allowed,
     credit_limit: allowed ? limit : "0",
+    unpriced_call_limit: Number(unpriced),
     deadline_seconds: Number(deadline),
     analyst,
     reviewer,
@@ -112,6 +114,22 @@ export function BudgetEditor({
               setDeadline(event.currentTarget.value);
             }}
           />
+        </label>
+        <label className="field">
+          Unpriced call limit
+          <input
+            type="number"
+            min={0}
+            max={64}
+            required
+            value={unpriced}
+            onChange={(event) => {
+              setUnpriced(event.currentTarget.value);
+            }}
+          />
+          <span className="text-sm font-normal text-muted">
+            Bounds Kimi calls without inventing a price. Zero disables them.
+          </span>
         </label>
         <label className="flex items-start gap-2">
           <input

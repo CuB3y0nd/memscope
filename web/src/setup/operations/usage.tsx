@@ -1,5 +1,7 @@
 import type { Operations } from "../../journal/operations";
 
+const provider = { local: "Local", codex: "Codex", kimi: "Kimi" };
+
 const purpose = {
   review: "Independent review",
   screening: "Source checks",
@@ -30,7 +32,7 @@ function tokens(row: Usage, amount: string) {
 
 /** Count attempts separately. A local inference receipt cannot establish an online charge. */
 function Attempts({ usage }: { usage: Usage[] }) {
-  const attempts = { local: 0n, codex: 0n };
+  const attempts = { local: 0n, codex: 0n, kimi: 0n };
   let failed = 0n;
   for (const row of usage) {
     attempts[row.provider] += BigInt(row.attempts);
@@ -55,6 +57,7 @@ function Attempts({ usage }: { usage: Usage[] }) {
       <p className="text-sm text-muted">
         Recorded model attempts · {attempts.local.toLocaleString()} local ·{" "}
         {attempts.codex.toLocaleString()} Codex
+        {attempts.kimi > 0n && ` · ${attempts.kimi.toLocaleString()} Kimi`}
         {failed > 0n && ` · ${failed.toLocaleString()} failed or cancelled`}
       </p>
     </div>
@@ -86,7 +89,7 @@ export function UsageBreakdown({ usage }: { usage: Operations["usage"] }) {
               <div className="flex flex-wrap items-baseline justify-between gap-x-2">
                 <h3 className="font-semibold">{purpose[row.purpose]}</h3>
                 <span className="wrap-anywhere text-muted">
-                  {row.provider === "local" ? "Local" : "Codex"} · {row.model}
+                  {provider[row.provider]} · {row.model}
                 </span>
               </div>
               <dl className="grid grid-cols-2 gap-x-3 gap-y-1 tabular-nums sm:grid-cols-4 [&_dt]:text-muted [&_dd]:wrap-anywhere [&_dd]:font-medium">

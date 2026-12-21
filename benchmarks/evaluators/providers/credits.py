@@ -71,10 +71,10 @@ class KimiProfile:
 
     def rates(self) -> None:
         """Do not invent a token price for included quota or Extra Usage."""
-        if self.reasoning not in ("low", "medium", "high", "xhigh"):
+        if self.reasoning not in ("low", "high"):
             raise ValueError("Unapproved reasoning effort")
         return None
 
     def estimate(self, usage: dict[str, object]) -> None:
-        """Leave pricing unknown so Core pauses before another online call."""
+        """Leave pricing unknown for the separate bounded unpriced allowance."""
         return None

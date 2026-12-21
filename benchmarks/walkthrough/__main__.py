@@ -3,6 +3,7 @@
 import logging
 import os
 import signal
+import stat
 import subprocess
 import sys
 import traceback
@@ -28,7 +29,12 @@ def _enable(owner: Journal) -> None:
     if budget["revision"] == "1" and not budget["allow_credits"]:
         owner.api(
             "operations/budget",
-            {**budget, "credit_limit": "5", "allow_credits": True},
+            {
+                **budget,
+                "credit_limit": "5",
+                "allow_credits": True,
+                "unpriced_call_limit": 24,
+            },
         )
 
 
@@ -104,14 +110,25 @@ def _stop(*_: object) -> None:
     raise KeyboardInterrupt
 
 
+def _evidence_root() -> Path:
+    """Use an owner-only directory, falling back when mounted permissions fail."""
+    configured = os.environ.get("MEMSCOPE_WALKTHROUGH_RESULTS")
+    directory = Path(configured) if configured else ROOT / "benchmarks/results"
+    directory.mkdir(parents=True, exist_ok=True)
+    root = Path(mkdtemp(prefix="walkthrough-", dir=directory))
+    root.chmod(0o700)
+    if stat.S_IMODE(root.stat().st_mode) == 0o700:
+        return root
+    root.rmdir()
+    return Path(mkdtemp(prefix="walkthrough-"))
+
+
 def main() -> None:
     """Protect evidence at rest and clean up interrupted runs."""
     os.umask(0o077)
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGHUP, _stop)
-    directory = ROOT / "benchmarks/results"
-    directory.mkdir(exist_ok=True)
-    root = Path(mkdtemp(prefix="walkthrough-", dir=directory))
+    root = _evidence_root()
     logging.basicConfig(
         filename=root / "diagnostics.log", level=logging.WARNING
     )

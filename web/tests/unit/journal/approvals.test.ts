@@ -123,6 +123,7 @@ describe("operator budget", () => {
       revision: "2",
       allow_credits: false,
       credit_limit: "0",
+      unpriced_call_limit: 0,
       deadline_seconds: 60,
       analyst: { model: "gpt-6.1-terra", reasoning: "medium" },
       reviewer: { model: "gpt-6.1-terra", reasoning: "medium" },
@@ -146,6 +147,11 @@ describe("operator budget", () => {
     expect(budget.parse(exact)).toEqual(exact);
     for (const deadline_seconds of [0, 1.5, 901]) {
       expect(budget.safeParse({ ...exact, deadline_seconds }).success).toBe(
+        false,
+      );
+    }
+    for (const unpriced_call_limit of [-1, 1.5, 65]) {
+      expect(budget.safeParse({ ...exact, unpriced_call_limit }).success).toBe(
         false,
       );
     }

@@ -15,6 +15,8 @@ from pathlib import Path
 from threading import Event
 from urllib.parse import urlencode
 
+from benchmark_agent.model.client import MODEL_TIMEOUT
+
 from benchmarks.evaluators.journal import dispatch, private_output, save_private
 from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.repair import SCENARIOS
@@ -40,6 +42,8 @@ from benchmarks.walkthrough.traffic import enroll
 type Row = dict[str, object]
 type Progress = Callable[[str, str], None]
 Publish = Callable[[str, Row], None]
+REPLAY_TIMEOUT = 1800
+COMPARISON_TIMEOUT = 2 * (2 * MODEL_TIMEOUT) + 300
 
 
 @dataclass(frozen=True)
@@ -273,7 +277,7 @@ class Pipeline:
                     ],
                     self.owner.environment(),
                 ) as child:
-                    if child.wait(timeout=600):
+                    if child.wait(timeout=REPLAY_TIMEOUT):
                         raise Stopped(
                             "The local application could not replay the full shift. See Workbench activity and the capture log."
                         )
@@ -444,7 +448,7 @@ class Pipeline:
             {**owner.environment(), **(grants or {})},
         ) as child:
             if review:
-                deadline = time.monotonic() + 900
+                deadline = time.monotonic() + COMPARISON_TIMEOUT
                 while child.poll() is None:
                     if time.monotonic() >= deadline:
                         raise TimeoutError(

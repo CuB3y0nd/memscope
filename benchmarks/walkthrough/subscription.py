@@ -10,7 +10,7 @@ from uuid import uuid4
 from benchmarks.evaluators.journal import dispatch, save_private
 from benchmarks.evaluators.providers import codex, kimi
 from benchmarks.evaluators.providers.credits import KimiProfile, Profile
-from benchmarks.inputs.json_fields import integer, record, text
+from benchmarks.inputs.json_fields import integer, items, record, text
 from benchmarks.repair.usage import record_attempt
 from benchmarks.walkthrough import Stopped
 from benchmarks.walkthrough.runtime import WORKER, Journal
@@ -22,6 +22,24 @@ elif PROVIDER == "codex":
     request_json = codex.request_json
 else:
     raise ValueError("MEMSCOPE_ANALYST_PROVIDER must be kimi or codex")
+
+
+def _kimi_attempts(status: dict[str, object]) -> int:
+    """Sum Core's exact decimal attempt counters without float coercion."""
+    total = 0
+    for row in items(status["usage"]):
+        usage = record(row)
+        if usage["provider"] != "kimi":
+            continue
+        raw = text(usage["attempts"])
+        if (
+            not raw.isascii()
+            or not raw.isdigit()
+            or (len(raw) > 1 and raw.startswith("0"))
+        ):
+            raise ValueError("Expected a canonical decimal attempt count")
+        total += int(raw)
+    return total
 
 
 def object_schema(properties: dict[str, object]) -> dict[str, object]:
@@ -54,21 +72,32 @@ def turn(
         raise ValueError("Evidence exceeds the approved turn envelope")
     status = owner.api("operations")
     budget = record(status["budget"])
-    if status["online"] != "estimated" or not budget["allow_credits"]:
+    if status["online"] != "estimated":
         reason = {
-            "limit_reached": "The estimated Credit limit has been reached.",
+            "limit_reached": "An online request limit has been reached.",
             "pending_receipt": "A previous request still needs a usage receipt.",
             "manual_only": "This deployment has no active online enrollment.",
         }.get(text(status["online"]), "Online work is turned off.")
         raise Stopped(
             f"{reason} No new call was started. See Setup → Operations."
         )
+    if PROVIDER == "kimi":
+        unpriced_limit = integer(budget["unpriced_call_limit"])
+        attempts = _kimi_attempts(status)
+        if attempts >= unpriced_limit:
+            raise Stopped(
+                "The unpriced call limit has been reached. No new call was started. See Setup → Operations."
+            )
+    elif not budget["allow_credits"]:
+        raise Stopped(
+            "Credit spending is turned off. No new call was started. See Setup → Operations."
+        )
     investigation = subject["kind"] == "investigation"
     selected = record(budget["analyst" if investigation else "reviewer"])
     profile: Profile | KimiProfile
     if PROVIDER == "kimi":
         profile = KimiProfile(
-            "kimi-code/kimi-for-coding", "medium" if investigation else "low"
+            "kimi-code/kimi-for-coding", "high" if investigation else "low"
         )
     else:
         profile = Profile(text(selected["model"]), text(selected["reasoning"]))
@@ -137,7 +166,7 @@ def turn(
         price = (
             f"{cost:.4f} estimated Credits"
             if cost is not None
-            else "price unavailable; further calls paused"
+            else "price unavailable; counted against the unpriced call limit"
         )
         print(
             f"{text(subject['kind'])} · {profile.model} {profile.reasoning} · "

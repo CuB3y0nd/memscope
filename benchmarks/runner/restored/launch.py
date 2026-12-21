@@ -9,6 +9,7 @@ from tempfile import TemporaryFile
 from time import monotonic
 from uuid import uuid4
 
+from benchmark_agent.model.client import MODEL_TIMEOUT
 from memscope_runner.docker import (
     CONTAINER_ID,
     DOCKER_TIMEOUT,
@@ -36,7 +37,6 @@ from benchmarks.runner.restored.responses import (
 
 # Includes confinement and native readiness, separate from the application budget.
 _ATTEMPT_TIMEOUT = 55
-_LIVE_ATTEMPT_TIMEOUT = 75
 
 
 @dataclass(frozen=True)
@@ -132,7 +132,7 @@ def run_restored(
             zip(request_ids, questions, strict=True)
         )
     )
-    workload_timeout = _LIVE_ATTEMPT_TIMEOUT + (len(questions) - 1) * 40
+    workload_timeout = MODEL_TIMEOUT * max(1, len(questions))
     try:
         created = docker(
             [

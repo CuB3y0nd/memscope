@@ -7,7 +7,7 @@ from openai import AsyncOpenAI
 
 from benchmark_agent.profile import LOCAL_MODEL_KEY, model_url
 
-MODEL_TIMEOUT = 180
+MODEL_TIMEOUT = 600
 
 
 def answer_client(url: str, *, socket: Path | None = None) -> AsyncOpenAI:

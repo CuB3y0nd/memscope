@@ -12,6 +12,7 @@ from threading import Thread
 from typing import ClassVar
 from urllib.request import Request, urlopen
 
+from benchmark_agent.model.client import MODEL_TIMEOUT
 from benchmark_agent.model.prompt import MEMORY_PREFIX
 from benchmark_agent.profile import PROFILE
 from benchmark_agent.protocol import MAX_FRAME_BYTES
@@ -36,7 +37,7 @@ _NATIVE_PORT = 6333
 _RESPONSE_MARKER = "Observed restored memory: "
 _READINESS = 15
 _CONTROL_TIMEOUT = 35
-_GATEWAY_TIMEOUT = 55
+_GATEWAY_TIMEOUT = MODEL_TIMEOUT
 _MAX_MODEL_FRAME = 64 * 1024
 _CAPTURE_COMPLETION = Path("/work/capture-completion.json")
 
@@ -246,9 +247,7 @@ def main(
                 ),
             ]
             timeout = (
-                _GATEWAY_TIMEOUT + (expected_tasks - 1) * 40
-                if live
-                else _CONTROL_TIMEOUT
+                _GATEWAY_TIMEOUT * expected_tasks if live else _CONTROL_TIMEOUT
             )
             if checkpoint_scope:
                 if expected_tasks not in (1, 2):

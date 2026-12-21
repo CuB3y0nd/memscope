@@ -163,6 +163,7 @@ def verify_dispatch(
         body=budget | {"allow_credits": True, "credit_limit": "100"},
     )
     revision = request("operations", token=READ_TOKEN)["budget"]["revision"]
+    assert initial["unpriced_call_limit"] == 0
     kimi = {
         "subject": {"kind": "screening", "jobs": [independent_job]},
         "attempt_id": str(uuid4()),
@@ -173,6 +174,19 @@ def verify_dispatch(
         "outcome": "pending",
         "elapsed_ms": "0",
     }
+    owner("reserve", {"receipt": kimi, "revision": revision}, accepted=False)
+    budget = request("operations", token=READ_TOKEN)["budget"]
+    request(
+        "operations/budget",
+        token=READ_TOKEN,
+        body=budget
+        | {
+            "allow_credits": False,
+            "credit_limit": "0",
+            "unpriced_call_limit": 1,
+        },
+    )
+    revision = request("operations", token=READ_TOKEN)["budget"]["revision"]
     for mismatch in ({"model": "gpt-6.1-terra"}, {"reasoning": "medium"}):
         owner(
             "reserve",
@@ -192,7 +206,7 @@ def verify_dispatch(
         }
     )
     result = request("operations", token=READ_TOKEN)
-    assert result["online"] == "pending_receipt"
+    assert result["online"] == "limit_reached"
     row = next(row for row in result["usage"] if row["provider"] == "kimi")
     assert row["input_tokens"] == "123" and row["output_tokens"] == "9"
     assert row["estimated_credits"] is None and row["charged_credits"] is None

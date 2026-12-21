@@ -10,6 +10,16 @@ Core resolves a fixed, registered evidence profile. The caller chooses a support
 
 For the local MVP, one Workbench credential authorizes investigation, public check management, and submission of checks and eligible independent references. Browser operations use a same-origin session and CSRF protection. The Workbench credential is confined to the Journal, trusted local clients, and the login exchange. Capture sources, the Analyst relay, held evaluation, and native repair have their own authorization boundaries.
 
+Unknown provider prices do not imply zero cost or a confirmed included-quota
+window. A completed receipt with final token usage is nevertheless different
+from an incomplete receipt. Core therefore keeps an independent
+`unpriced_call_limit` in the prospective review budget. It defaults to zero and
+bounds attempts without changing Credit accounting. The owner must grant a
+finite allowance explicitly. Incomplete work still blocks dispatch, while
+exhausting the unpriced count stops only new calls. No transport may bypass
+this Core admission rule or convert missing pricing into a charge or quota
+claim.
+
 An explicit launch grant can add independent review of an active public
 write to this local operator. The check must already have a frozen review
 request. Use the same Core validation, proof and retry path as the owner.
