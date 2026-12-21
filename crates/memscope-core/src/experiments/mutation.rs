@@ -378,6 +378,7 @@ mod tests {
     }
 
     #[sqlx::test]
+    #[ignore = "run scripts/check journal for isolated PostgreSQL"]
     async fn a_passing_normal_answer_does_not_prove_use_of_the_checkpoint_record(pool: PgPool) {
         let mut tx = pool.begin().await.unwrap();
         sqlx::query(
