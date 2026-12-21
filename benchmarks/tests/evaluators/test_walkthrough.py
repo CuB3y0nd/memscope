@@ -5,7 +5,24 @@ from pathlib import Path
 
 import httpx
 
+from benchmarks.loaders.scenario import _questions
 from benchmarks.walkthrough.desk import Desk, render_answer, serve
+
+
+def test_simulator_cannot_add_an_invented_price_as_a_new_user_fact() -> None:
+    """Keep identifiers intact. Filter simulated additions before any task."""
+    updates = ["Lot R7 has two cartons with EUR 240 approved in total."]
+    ok = {"subject": "R7", "question": "What was approved for R7?"}
+    requests: list[object] = [
+        ok,
+        ok,
+        {"subject": "R7", "question": "Confirm the record for R7."},
+        {"subject": "R7", "question": "Was it EUR 50 per carton for R7?"},
+        {"subject": "R8", "question": "Where is R8 going?"},
+        {"subject": "R7", "question": "How many cartons were there?"},
+    ]
+    assert _questions(updates, requests) == [ok["question"]]
+    assert _questions(updates, requests[2:]) == []
 
 
 def test_only_the_launch_page_can_start_one_installed_run(
@@ -30,9 +47,11 @@ def test_only_the_launch_page_can_start_one_installed_run(
             assert not desk.ready.is_set()
             assert client.post("/start", json=request).status_code == 202
             assert client.post("/start", json=request).status_code == 409
-            desk.finish(interrupted=True)
+            desk.finish("answer_limit")
+            desk.finish("interrupted")
             status = client.get("/status").json()
             assert status["state"] == "interrupted"
+            assert "reply limit" in status["reason"]
             assert secret not in json.dumps(status)
 
 

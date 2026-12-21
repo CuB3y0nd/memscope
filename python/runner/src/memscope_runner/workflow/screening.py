@@ -4,6 +4,7 @@ import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Event
 
 from memscope_runner.fields import items, record, text
 from memscope_runner.worker import WORKER, check, settle
@@ -252,7 +253,9 @@ class Screening:
             int(text(item["age_seconds"])) >= 30 for item in waiting
         )
 
-    def drain(self, on_finding: Callable[[PendingWrite, Row], None]) -> int:
+    def drain(
+        self, on_finding: Callable[[PendingWrite, Row], None], *, cancel: Event
+    ) -> int:
         """Submit one bounded batch from the persisted queue in creation order.
 
         An invocation never relies on a replay cursor. More work, including
@@ -285,6 +288,7 @@ class Screening:
             packet(self.statement, writes),
             _INSTRUCTIONS,
             schema(writes),
+            cancel=cancel,
         )
         decisions = judgments(answer, set(range(len(writes))))
         verified = [

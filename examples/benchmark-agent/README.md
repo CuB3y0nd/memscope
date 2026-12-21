@@ -4,6 +4,12 @@ Run the local preview on an original HaluMem-Medium history prefix using Mem0, Q
 
 The launcher registers the sources in the Journal and injects one SDK token into the application. The startup exchange supplies its approved write grants. The SDK observes supported existing memory and model clients and tracks the task at the application's entry. Keep the prepared history and task separate from hidden evaluator files. [SDK setup](../../python/sdk/README.md) · [Source registration](../../docs/journal-contract.md#register-capture-sources)
 
+The [model profile](model-profile.json) allows up to 512 local output
+tokens per answer model call. Both experiment copies use the same limit.
+A reply reaching the configured limit fails the task. Never use a partial
+answer as evidence of a successful task. The limit is separate from
+subscription usage for review and investigation.
+
 ## Before you begin
 
 - Install the pinned Rust and Node.js versions, pnpm, Docker with Compose, OpenSSL, curl, GNU timeout, uv, and `llama-server` from llama.cpp. The preview connects to host services on loopback. Qualified experiments use restricted networking. [llama.cpp server](https://github.com/ggml-org/llama.cpp/tree/master/tools/server)

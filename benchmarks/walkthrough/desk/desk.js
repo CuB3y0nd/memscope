@@ -109,6 +109,13 @@ function show(data) {
     }
     log.append(item);
   }
+  if (data.reason && log.lastElementChild && !byId("reply-issue")) {
+    const note = document.createElement("small");
+    note.id = "reply-issue";
+    note.setAttribute("role", "status");
+    note.textContent = data.reason;
+    log.lastElementChild.append(note);
+  }
   if (follow) log.scrollTop = log.scrollHeight;
 }
 

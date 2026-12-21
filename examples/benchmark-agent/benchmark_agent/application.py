@@ -38,6 +38,7 @@ from benchmark_agent.model.prompt import (
 )
 from benchmark_agent.profile import PROFILE
 from benchmark_agent.protocol import (
+    AnswerLimitExceeded,
     IngestRequest,
     Message,
     Request,
@@ -103,7 +104,9 @@ class _Turns(RunHooksBase[None, Agent[None]]):
             response.usage.output_tokens
             >= PROFILE["answer"]["options"]["max_tokens"]
         ):
-            raise AnswerError("Model exhausted the configured output budget")
+            raise AnswerLimitExceeded(
+                "Model exhausted the configured output budget"
+            )
 
 
 class BenchmarkAgent:

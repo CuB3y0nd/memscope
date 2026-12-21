@@ -137,6 +137,9 @@ button:disabled {
   cursor: wait;
 }
 .conversation {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 2 * var(--page-padding));
   min-width: 0;
   width: 100%;
   max-width: 860px;
@@ -158,9 +161,10 @@ button:disabled {
   flex-wrap: wrap;
   gap: 8px 12px;
 }
-#count {
-  color: var(--muted);
-  font-size: 12px;
+#reply-issue {
+  margin-top: 6px;
+  color: var(--ms-warn);
+  font-size: 13px;
 }
 .replay-status {
   display: inline-flex;
@@ -203,7 +207,7 @@ button:disabled {
 #log {
   list-style: none;
   padding: 20px 12px 30px;
-  min-height: min(300px, 50dvh);
+  min-height: 0;
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -216,6 +220,7 @@ button:disabled {
   align-items: flex-end;
 }
 #log .operator p {
+  width: fit-content;
   padding: 10px 15px;
   border-radius: var(--ms-radius-lg);
   background: var(--bubble);
@@ -290,16 +295,10 @@ select {
   background: var(--surface);
   font: inherit;
 }
-#log {
-  max-height: calc(100dvh - 2 * var(--page-padding) - 92px);
-}
-#log .operator p {
-  width: fit-content;
-}
 #log .answer {
   line-height: 1.65;
 }
-#log .answer:last-child {
+#log > li:last-child {
   margin-bottom: 0;
 }
 .replay-status[data-state="running"]::before {

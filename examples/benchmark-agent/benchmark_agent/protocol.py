@@ -17,6 +17,12 @@ _MAX_REQUESTS = 1024
 _REQUIRED = frozenset({"request_id", "operation", "history_id", "session_id"})
 
 
+class AnswerLimitExceeded(ValueError):
+    """The application stopped at its output limit without a complete reply."""
+
+    code = "answer_limit_exceeded"
+
+
 class RequestError(ValueError):
     """A frame violates the normal, finite Target request contract."""
 
@@ -114,7 +120,9 @@ def serve(
                 request_id,
                 "failed",
                 "error",
-                f"Application operation failed ({type(error).__name__})",
+                AnswerLimitExceeded.code
+                if isinstance(error, AnswerLimitExceeded)
+                else f"Application operation failed ({type(error).__name__})",
             )
             return 1
         _reply(output, request_id, "completed", "result", result)

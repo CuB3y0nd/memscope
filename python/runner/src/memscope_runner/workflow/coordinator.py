@@ -2,6 +2,7 @@
 
 import logging
 import traceback
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
@@ -52,39 +53,50 @@ def monitor(
     waiting: list[tuple[PendingWrite, Row]] = []
     ready: list[Candidate] = []
 
-    while not cancel.is_set():
-        finished = done.is_set()
-        if not finished and not screening.due():
-            done.wait(1)
-            continue
-        count = screening.drain(
-            lambda write, result: waiting.append((write, result))
-        )
-        for write, result in waiting:
-            if cancel.is_set():
-                return []
-            branch = root / f"finding-{text(result['check_id'])}"
-            branch.mkdir(mode=0o700)
-            try:
-                plan = investigate(owner, branch, write, result)
-            except Exception as error:
-                interrupt(owner, branch)
+    # A reviewed proposal still depends on a usable checkpoint. Hand off
+    # only after capture succeeds. An aborted intake must not leave any
+    # earlier proposal waiting indefinitely for its comparison.
+    with ExitStack() as unfinished:
+        while not cancel.is_set():
+            finished = done.is_set()
+            if not finished and not screening.due():
+                done.wait(1)
+                continue
+            count = screening.drain(
+                lambda write, result: waiting.append((write, result)),
+                cancel=cancel,
+            )
+            for write, result in waiting:
+                if cancel.is_set():
+                    return []
+                branch = root / f"finding-{text(result['check_id'])}"
+                branch.mkdir(mode=0o700)
+                try:
+                    plan = investigate(owner, branch, write, result, cancel)
+                except Exception as error:
+                    interrupt(owner, branch)
+                    save_private(
+                        branch / "failure.json",
+                        {
+                            "stage": "investigation"
+                            if not (branch / "proposal.json").is_file()
+                            else "review",
+                            "detail": "".join(
+                                traceback.format_exception(error)
+                            ),
+                        },
+                    )
+                else:
+                    if plan is not None:
+                        unfinished.callback(interrupt, owner, branch)
+                        ready.append(Candidate(branch, plan))
+            waiting.clear()
+            if finished and not count and not cancel.is_set():
                 save_private(
-                    branch / "failure.json",
-                    {
-                        "stage": "investigation"
-                        if not (branch / "proposal.json").is_file()
-                        else "review",
-                        "detail": "".join(traceback.format_exception(error)),
-                    },
+                    root / "coverage.json", {"checked": screening.results}
                 )
-            else:
-                if plan is not None:
-                    ready.append(Candidate(branch, plan))
-        waiting.clear()
-        if finished and not count:
-            save_private(root / "coverage.json", {"checked": screening.results})
-            return ready
-        if not count:
-            done.wait(1)
+                unfinished.pop_all()
+                return ready
+            if not count:
+                done.wait(1)
     return []

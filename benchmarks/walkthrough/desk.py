@@ -8,6 +8,7 @@ from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Event, Lock, Thread
+from typing import Literal
 
 from markdown_it import MarkdownIt
 from memscope_runner.fields import record, text
@@ -58,11 +59,16 @@ class Desk:
             self.ready.set()
             return True
 
-    def finish(self, *, interrupted: bool = False) -> None:
+    def finish(
+        self,
+        outcome: Literal[
+            "complete", "interrupted", "answer_limit"
+        ] = "complete",
+    ) -> None:
         """The conversation finishes independently of any ongoing investigation."""
         with self._lock:
             if self._state == "running":
-                self._state = "interrupted" if interrupted else "complete"
+                self._state = outcome
 
     def snapshot(self) -> dict[str, object]:
         """Expose application turns only. Ignore an unfinished final line."""
@@ -70,8 +76,10 @@ class Desk:
             state, name = self._state, self.name
         result: dict[str, object] = {
             "workbench": self.workbench,
-            "state": state,
+            "state": "interrupted" if state == "answer_limit" else state,
         }
+        if state == "answer_limit":
+            result["reason"] = "The local agent reached its reply limit."
         if not name:
             result["sources"] = [
                 {

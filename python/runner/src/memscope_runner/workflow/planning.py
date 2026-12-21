@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Event
 from urllib.parse import urlencode
 
 from memscope_runner.fields import items, record, text
@@ -78,7 +79,7 @@ def _source(evidence: Row) -> str:
 
 
 def investigate(
-    owner: Owner, root: Path, write: PendingWrite, result: Row
+    owner: Owner, root: Path, write: PendingWrite, result: Row, cancel: Event
 ) -> Plan | None:
     """Follow Core's exact Finding and require a persisted MCP proposal.
 
@@ -112,7 +113,9 @@ def investigate(
         raise Stopped("This trigger did not schedule an investigation.")
     # Resolve eligibility locally before reserving a paid investigation.
     source = _source(owner.api(path + "/evidence"))
-    activity = turn(owner, root, {"kind": "investigation", "finding": ref})
+    activity = turn(
+        owner, root, {"kind": "investigation", "finding": ref}, cancel=cancel
+    )
     calls = items(activity["tools"])
     if (
         not calls
@@ -136,6 +139,7 @@ def investigate(
         },
         _REVIEW,
         _SCHEMA,
+        cancel=cancel,
     )
     save_private(root / "task-review.json", review)
     decision = dispatch(

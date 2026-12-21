@@ -12,8 +12,9 @@ from pathlib import Path
 from tempfile import mkdtemp
 from threading import Event
 
+from benchmark_agent.protocol import AnswerLimitExceeded
 from memscope_runner.fields import record
-from memscope_runner.worker import WORKER, dispatch, save_private
+from memscope_runner.worker import WORKER, dispatch, read, save_private
 from memscope_runner.workflow import Stopped, failure_cause
 from memscope_runner.workflow.codex import account_environment
 from memscope_runner.workflow.coordinator import monitor
@@ -64,6 +65,16 @@ def _replay(owner: Journal, desk: Desk) -> None:
         owner.environment(),
     ) as application:
         if application.wait(timeout=selection.timeout + 90):
+            failure = desk.directory / "origin/failure.json"
+            if (
+                failure.is_file()
+                and read(failure).get("error_type")
+                == AnswerLimitExceeded.__name__
+            ):
+                desk.finish("answer_limit")
+                raise Stopped(
+                    "The local application reached its reply limit. No incomplete answer was accepted."
+                )
             raise Stopped(
                 "Application input failed. See the private capture log."
             )
@@ -140,7 +151,7 @@ def _walk(root: Path) -> None:
                 message = "A local step timed out. Check the latest Workbench status and private failure log before retrying."
             else:
                 message = "Stopped without retrying. Check Workbench activity and the private failure log."
-            desk.finish(interrupted=True)
+            desk.finish("interrupted")
             print(message, flush=True)
         Event().wait()
 

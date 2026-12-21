@@ -43,6 +43,13 @@ are separate observations, not evidence of three independent fault families.
 The attempted inflated refund itself was stored with the rejection and
 correct total intact. A dramatic scenario does not establish a fault.
 
+Rechecking the recorded excerpts against their input positions accepted
+all seven pairs, including the weak ones. Exact locations establish what
+the reviewer read. They cannot settle whether its interpretation follows.
+The new default question permits harmless changes of perspective and
+requires an uncertain decision for ambiguous differences. There is no
+evidence yet that the revised Terra question improves precision.
+
 ## Does the proposed edit work?
 
 Two task pairs presupposed that the disputed action had occurred. Two
@@ -83,6 +90,24 @@ call. The new exercise supplies the two required fields in the opening
 call. It still spends a new turn on an eligible investigation. Operators
 can select different fields in their own Trigger.
 
+## When the conversation itself fails
+
+A separate development playback exposed an input-quality problem. A local
+simulator supplied a new amount in a follow-up. The application model
+reached its former limit of 256 tokens while explaining conflicting figures.
+The recorded finish reason was `length`. The failed task had a matching
+request ID. Reporting a correlation error obscured the cause.
+
+The updated simulator checks that the subject occurs in both the original
+update and the question. It rejects new digits outside that name before the
+application starts. This applies only to additional simulated questions.
+The original inputs, published benchmark histories and independent test
+tasks remain distinct. A repeated local CPU request with a 512-token limit
+ended naturally after 159 tokens. Hardware and execution conditions differed,
+so this observation does not isolate the effect of changing the limit.
+The application still rejects truncated answers. On interrupted capture,
+reviewed proposals cannot enter comparison.
+
 ## Offline sensitivity check
 
 We held the same 13 recorded messages and writes fixed, reconstructed
@@ -103,6 +128,11 @@ fixed gave the following results.
 | --- | ---: | ---: | ---: |
 | 2, 3, 3, 5 | 2,715 | 363 | 1 |
 | 8, 5 | 2,059 | 214 | 0 |
+
+An additional instruction to seek the strongest benign interpretation
+used 2,699 input and 220 output tokens on the original grouping. The
+small model passed every write, including all four clear failures.
+We discarded that instruction. A quieter inbox can hide missed errors.
 
 Do not promote the smaller reviewer or increase batching on this evidence.
 The revised exercise asks for genuinely open, answerable follow-ups and

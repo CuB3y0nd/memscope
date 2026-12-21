@@ -6,7 +6,7 @@ import select
 from time import monotonic
 from typing import IO
 
-from benchmark_agent.protocol import MAX_FRAME_BYTES
+from benchmark_agent.protocol import MAX_FRAME_BYTES, AnswerLimitExceeded
 
 MAX_COMPLETION_BYTES = 8192
 
@@ -130,6 +130,17 @@ def correlate(
         if len(line) + 1 > MAX_FRAME_BYTES:
             raise ValueError("Response exceeds the Target frame limit")
         response = decode_object(line)
+        if (
+            response.keys() == {"request_id", "status", "error"}
+            and response["request_id"] == request_id
+            and response["status"] == "failed"
+            and isinstance(response["error"], str)
+        ):
+            if response["error"] == AnswerLimitExceeded.code:
+                raise AnswerLimitExceeded(
+                    "The local model reached its reply limit."
+                )
+            raise ValueError("The application reported a failed task")
         if (
             response.keys() != {"request_id", "status", "result"}
             or response["request_id"] != request_id

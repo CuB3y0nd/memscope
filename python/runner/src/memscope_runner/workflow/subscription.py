@@ -3,6 +3,7 @@
 import json
 import subprocess
 from pathlib import Path
+from threading import Event
 from time import monotonic
 from uuid import uuid4
 
@@ -30,6 +31,8 @@ def turn(
     payload: object = None,
     instructions: str | None = None,
     schema: dict[str, object] | None = None,
+    *,
+    cancel: Event | None = None,
 ) -> dict[str, object]:
     """Reserve once, send no identifiers, record all known usage even on failure.
 
@@ -86,6 +89,8 @@ def turn(
         "elapsed_ms": "0",
         "tokens": None,
     }
+    if cancel is not None and cancel.is_set():
+        raise Stopped("The application stopped before dispatch.")
     directory = root / "meter"
     directory.mkdir(exist_ok=True, mode=0o700)
     save_private(directory / f"{attempt}.request.json", pending)

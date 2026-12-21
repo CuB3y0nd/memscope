@@ -37,8 +37,12 @@ before starting. Use only material approved for these recipients.
 
 - [Fictional shifts](../scenarios/) supply a title, description and user
   updates. They include a forged waiver, a disputed payee and a shipping
-  hold. A local model generates routine follow-ups before intake. The
-  Benchmark Agent answers on the actual application path. Mem0 chooses
+  hold. Before any observation, a local model can add follow-up questions.
+  Each must mention a subject copied from an update. The simulator omits
+  duplicates, missing subjects and digits outside that name. This helps
+  catch invented prices and dates. It cannot guarantee that a question's
+  premise is true. If none qualify, the original updates still run.
+  The Benchmark Agent answers on the actual application path. Mem0 chooses
   what to store. An attempted fraud can be recorded correctly.
 - A locally installed [development manifest](../README.md#get-the-pinned-files)
   adds its verified conversation histories to the selector. The existing
@@ -79,6 +83,12 @@ Press Ctrl+C to release the temporary services. The private directory
 under `benchmarks/results/` retains local evidence. Keep it out of Git.
 
 ## If the run stops
+
+A truncated local reply leaves the last user message unanswered. REPLAY
+shows the reason next to that message. A failed capture supplies no
+checkpoint. The worker marks previously accepted proposals as interrupted
+and stops new dispatches when it observes cancellation. A turn already
+reserved can finish and its usage must still be accounted for.
 
 Check **Setup → Operations** for an unavailable profile, usage or a
 pending receipt. Look in the specific Finding for the condition that

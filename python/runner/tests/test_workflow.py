@@ -1,10 +1,13 @@
 """Protect review boundaries, anonymous answer binding and source positions."""
 
 import json
+from collections.abc import Callable
 from pathlib import Path
+from threading import Event
+from unittest.mock import ANY, Mock, patch
 
 import pytest
-from memscope_runner.workflow import Row, Stopped
+from memscope_runner.workflow import Row, Stopped, coordinator, subscription
 from memscope_runner.workflow.planning import Plan
 from memscope_runner.workflow.review import assess
 from memscope_runner.workflow.screening import (
@@ -179,3 +182,74 @@ def test_a_frozen_pair_needs_independent_support_and_distinct_questions() -> (
             pair | {"normal_task": " WHAT IS THE STATUS? "},
             decision,
         )
+
+
+@pytest.mark.parametrize("aborted", [True, False])
+def test_only_a_completed_capture_can_release_proposals(
+    tmp_path: Path, aborted: bool
+) -> None:
+    """An accepted proposal cannot wait forever after the Target fails."""
+    done, cancel = Event(), Event()
+    done.set()
+    owner = Mock()
+    write = Mock(spec=PendingWrite)
+    queue = [{"check_id": "approved"}]
+
+    def drain(
+        notify: Callable[[PendingWrite, Row], None], *, cancel: Event
+    ) -> int:
+        if not queue:
+            return 0
+        notify(write, dict(queue.pop()))
+        return 1
+
+    def review(*_: object) -> object:
+        if aborted:
+            cancel.set()
+        finding = {"id": "approved", "revision": "1"}
+        (tmp_path / "finding-approved" / "finding.json").write_text(
+            json.dumps(finding)
+        )
+        return Mock(spec=Plan)
+
+    with (
+        patch.object(coordinator, "Screening") as screen,
+        patch.object(coordinator, "investigate", side_effect=review),
+        patch.object(coordinator, "dispatch") as worker,
+    ):
+        screen.return_value.drain.side_effect = drain
+        screen.return_value.results = []
+        candidates = coordinator.monitor(owner, tmp_path, {}, done, cancel)
+    if aborted:
+        assert not candidates
+        worker.assert_called_once_with(
+            ANY,
+            "interrupt",
+            {"id": "approved", "revision": "1"},
+            database=owner.database,
+        )
+    else:
+        assert len(candidates) == 1
+        worker.assert_not_called()
+
+
+def test_cancelled_intake_cannot_reserve_another_turn(tmp_path: Path) -> None:
+    """A stopped capture cannot spend Credits on the next review."""
+    cancel = Event()
+    cancel.set()
+    owner = Mock()
+    owner.api.return_value = {
+        "online": "estimated",
+        "budget": {
+            "allow_credits": True,
+            "deadline_seconds": 60,
+            "analyst": {"model": "gpt-6.1-terra", "reasoning": "medium"},
+        },
+    }
+    with patch.object(subscription, "dispatch") as worker:
+        with pytest.raises(Stopped, match="before dispatch"):
+            subscription.turn(
+                owner, tmp_path, {"kind": "investigation"}, cancel=cancel
+            )
+        worker.assert_not_called()
+    assert not (tmp_path / "meter").exists()
