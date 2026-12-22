@@ -19,10 +19,11 @@ model router on port 8080 or validates the pins of an existing router.
 ./scripts/demo
 ```
 
-Keep the terminal open. Use the private REPLAY link it prints. The link
-can start one conversation. Use the separate temporary token to open
-Workbench. Keep both private. Open **Setup → Operations** before starting
-to inspect the account catalog, role settings, deadline and allowance.
+Leave the terminal running. Open the printed private REPLAY link in your
+browser. The link can start one conversation. Use the separate temporary
+token to open Workbench. Keep both private. Before starting, open
+**Setup → Operations** to inspect the account catalog, role settings,
+deadline and allowance.
 
 **Start simulation** authorizes subscription review of selected evidence,
 including original messages, memories and comparison answers. It may

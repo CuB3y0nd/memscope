@@ -152,17 +152,10 @@ def _walk(root: Path) -> None:
             f"\nAgent replay               {url}\n"
             f"Workbench                 {owner.url}/workbench\n"
             f"Workbench access token    {owner.read_token}\n\n"
-            "Choose a simulation in the browser. No terminal decisions.\n"
-            "Press Ctrl+C to close both pages and release temporary services.\n",
+            "Open the Agent replay link to choose a simulation.\n"
+            "Press Ctrl+C to stop the walkthrough and release temporary services.\n",
             flush=True,
         )
-        if sys.stdout.isatty() and (
-            os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY")
-        ):
-            try:
-                subprocess.run(["xdg-open", url], check=False, timeout=8)
-            except OSError, subprocess.TimeoutExpired:
-                print("Open the Agent replay link above.", flush=True)
         desk.ready.wait()
         try:
             _launch(deployment, owner, desk)
