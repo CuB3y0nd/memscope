@@ -40,12 +40,7 @@ export function FindingProposal({ selection }: { selection: string }) {
       className="detail-stack border-t border-rule pt-4 wrap-anywhere"
       aria-label="Analyst hypothesis"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <h3>Analyst hypothesis</h3>
-        <span className="rounded-md border border-rule px-2 py-0.5 text-xs text-muted">
-          Cause not confirmed
-        </span>
-      </div>
+      <h3>Analyst hypothesis</h3>
       <p className="whitespace-pre-wrap">{hypothesis}</p>
       {replacement && (
         <div className="detail-stack">

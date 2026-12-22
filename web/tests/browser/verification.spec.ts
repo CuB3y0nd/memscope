@@ -44,8 +44,8 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
     .click();
   const overview = page.getByRole("region", { name: "Finding summary" });
   const proposal = overview.getByRole("region", { name: "Analyst hypothesis" });
-  await expect(proposal.getByText("Cause not confirmed")).toBeVisible();
   await expect(proposal).toContainText("Missing capture evidence");
+  await expect(proposal.getByText("Cause not confirmed")).toHaveCount(0);
   await expect(proposal).toContainText("Where will I collect my order?");
   await expect(proposal).toContainText("When is my order due?");
   await expect(proposal.getByRole("button")).toHaveCount(0);
