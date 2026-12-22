@@ -136,13 +136,17 @@ observation and check registration available.
 The worker groups up to eight pending writes under the same approved check.
 It can drain sooner when the oldest job has waited 30 seconds or the
 input closes. It shares identical ordered input once and keeps a distinct
-decision for each write. Empty slots do not renumber other sources.
-An observation date can explain a relative reference. By itself it
-cannot witness an assertion. A violation needs two unambiguous excerpts.
-A reviewer must distinguish material changes from benign paraphrases
-and show how the two excerpts support different answers to one concrete
-question. If the source leaves the relevant distinction open, the
-worker records an inconclusive result.
+result for each write. Within a batch, the reviewer judges an identical
+claim and ordered evidence once. Each registered job still receives
+its own evidence-bound result. Empty slots do not renumber other sources.
+An observation date can resolve a relative reference in the source.
+It cannot establish the date of an event mentioned without a time link.
+A reviewer accepts inferences supported at the precision the write
+claims. A violation needs two unambiguous excerpts that support
+different answers to one concrete question. A complete source may
+leave a fact unspecified, and a write can materially change that
+uncertainty by asserting a precise value. The worker records an
+inconclusive result when it cannot establish what the source supports.
 
 Use the same runtime review instructions across cases. Benchmark answer
 keys, worked examples drawn from a case, and expected verdicts belong in

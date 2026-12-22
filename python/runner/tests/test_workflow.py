@@ -12,10 +12,71 @@ from memscope_runner.workflow.planning import Plan, investigate
 from memscope_runner.workflow.review import assess
 from memscope_runner.workflow.screening import (
     PendingWrite,
+    Screening,
     judgments,
     packet,
     schema,
 )
+
+
+def test_screening_reuses_only_exact_judgments_within_one_batch(
+    tmp_path: Path,
+) -> None:
+    """Settle each job independently, including a claim whose date differs."""
+    owner = Mock()
+    owner.api.return_value = {"preset": "source_fidelity", "statement": "Check"}
+    screening = Screening(owner, tmp_path, {"id": "check", "revision": "1"})
+    writes = [
+        PendingWrite(
+            f"job-{index}",
+            f"digest-{index}",
+            {"source_id": "backend", "event_id": f"write-{index}"},
+            "Pickup is on Friday.",
+            (
+                "New Messages:\nuser: Pickup is on Friday.",
+                f"Observation Date:\n{day}",
+            ),
+            False,
+        )
+        for index, day in enumerate(("2026-06-05", "2026-06-05", "2026-06-06"))
+    ]
+    pending = [{"subject": write.subject} for write in writes]
+    with (
+        patch.object(screening, "_pending", return_value=pending),
+        patch.object(PendingWrite, "open", side_effect=writes),
+        patch(
+            "memscope_runner.workflow.screening.turn",
+            return_value={
+                "w0": {"faithful": [0]},
+                "w1": {"unknown": "Unclear"},
+            },
+        ) as review,
+        patch(
+            "memscope_runner.workflow.screening.settle",
+            side_effect=[
+                {"subject": write.subject, "outcome": outcome}
+                for write, outcome in zip(
+                    writes,
+                    ("satisfied", "satisfied", "inconclusive"),
+                    strict=True,
+                )
+            ],
+        ) as settle,
+    ):
+        assert screening.drain(Mock(), cancel=Event()) == 3
+    _, _, subject, payload, _, response_schema = review.call_args.args
+    assert subject["jobs"] == [write.job for write in writes]
+    assert [list(group["writes"]) for group in payload["groups"]] == [
+        ["w0"],
+        ["w1"],
+    ]
+    assert response_schema["required"] == ["w0", "w1"]
+    assert [
+        call.args[2]["request_sha256"] for call in settle.call_args_list
+    ] == [write.digest for write in writes]
+    assert [
+        call.args[2]["decisions"][0]["holds"] for call in settle.call_args_list
+    ] == [True, True, None]
 
 
 def test_blind_review_preserves_bindings_and_requires_real_citations(
