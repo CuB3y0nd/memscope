@@ -71,9 +71,13 @@ connection information.
 #### Request only the missing passage
 
 Name the missing information and follow a verified relationship. The
-peer rechecks the grant and shares a read allowance across calls. A
-repeated passage resolves to a citation. Neither a matching phrase nor a
-reference to a sibling Finding expands the grant.
+peer rechecks the grant and shares a read allowance across calls. It can
+follow a write to one field of its actual extraction input, including the
+reference date supplied to the extractor. After a verified use, it can
+read that hit's original recall position or the same task's final text
+answer. Each field is limited to one 2 KiB passage per read. Continue
+only when the nearby bytes are needed. Repeated text resolves to a
+citation, and exact occurrence identities remain in the Journal.
 
 #### Inspect a suggestion
 

@@ -175,7 +175,9 @@ impl Journal {
     ) -> Result<InvestigationPreview, Error> {
         let mut initial_evidence = Vec::with_capacity(scope.settings.initial_evidence.len());
         for kind in scope.settings.initial_evidence.iter().copied() {
-            let document = self.recorded_field(finding, &scope, cut, kind).await?;
+            let document = self
+                .recorded_field(finding, &scope, cut, kind.into())
+                .await?;
             let mut evidence = InvestigationEvidence {
                 kind,
                 event: None,

@@ -4,7 +4,7 @@
 //! document, including uncited ones, before displaying free text to an operator.
 
 use memscope_protocol::finding::FindingRef;
-use memscope_protocol::investigation::InvestigationEvidenceKind as Kind;
+use memscope_protocol::investigation::evidence::LinkedEvidenceKind as Kind;
 use memscope_protocol::investigation::evidence::{Origin, Publication, RevisionFeedback};
 use memscope_protocol::investigation::proposal::{
     AnalystProposal, ProposalReceipt, SubmitHypothesis,

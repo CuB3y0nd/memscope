@@ -213,6 +213,17 @@ test("follows a Finding fixture to the original extraction stored in the Journal
         start: 0,
         end: 15,
       },
+      {
+        origin: {
+          kind: "recording",
+          field: "extraction_date",
+          event: comparison.extraction,
+          slot: 5,
+          received_at: "2026-04-15T10:00:00.123456Z",
+        },
+        start: 0,
+        end: 10,
+      },
     ],
   };
   const proposalPath = "**/v1/findings/" + selection + "/proposal";
@@ -249,6 +260,9 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await expect(
     hypothesis.getByRole("link", { name: "Stored memory" }),
   ).toBeVisible();
+  await expect(
+    hypothesis.getByRole("link", { name: "Extraction reference date" }),
+  ).toHaveAttribute("href", new RegExp(original.event_id));
   await expect(
     summary
       .getByRole("region", { name: "Why this was flagged" })

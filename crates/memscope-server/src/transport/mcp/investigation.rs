@@ -86,7 +86,7 @@ impl InvestigationTools {
 
     /// Resolve one exact evidence relationship within the prepared investigation.
     #[tool(
-        description = "Read one linked field. Repeats return citations.",
+        description = "Read one verified evidence field for a named gap. Repeats return citations.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { comparisonReference } from "./experiment";
-import { investigationEvidenceKind } from "./investigation";
+import { linkedEvidenceKind } from "./investigation";
 import { eventReference } from "./references";
 import { journalPosition } from "./schema";
 
@@ -8,7 +8,7 @@ import { journalPosition } from "./schema";
 const origin = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("recording"),
-    field: investigationEvidenceKind,
+    field: linkedEvidenceKind,
     event: eventReference,
     slot: z.int().nonnegative().nullable(),
     received_at: z.iso.datetime(),

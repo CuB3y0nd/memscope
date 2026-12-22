@@ -6,7 +6,9 @@
 use std::ops::Range;
 
 use memscope_protocol::investigation::InvestigationEvidence;
-use memscope_protocol::investigation::evidence::{Citation, Direction, Origin, Passage};
+use memscope_protocol::investigation::evidence::{
+    Citation, Direction, LinkedEvidenceKind, Origin, Passage,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -144,6 +146,14 @@ impl ReadHistory {
             .map(handle)
             .transpose()?;
         let citation = handle(self.seen.len())?;
+        let recall_position = match &location.origin {
+            Origin::Recording {
+                field: LinkedEvidenceKind::RecallSlot,
+                slot: Some(slot),
+                ..
+            } => slot.checked_add(1),
+            _ => None,
+        };
         self.seen.push(Seen {
             location,
             fingerprint,
@@ -155,6 +165,7 @@ impl ReadHistory {
             earlier,
             later,
             same_text_as,
+            recall_position,
             text: same_text_as.is_none().then(|| slice.to_owned()),
         })
     }

@@ -26,6 +26,45 @@ pub enum Direction {
     Later,
 }
 
+/// One field reachable from the assigned Finding. Only the operator's
+/// starting selections are loaded before the Analyst asks a question.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkedEvidenceKind {
+    /// Text committed by the recorded write.
+    StoredMemory,
+    /// Input containing the independently reviewed source excerpt.
+    SourceMessage,
+    /// Memory fragment in the verified model request.
+    ModelUse,
+    /// Summary supplied to the extractor.
+    ExtractionSummary,
+    /// Earlier messages supplied to the extractor.
+    ExtractionRecentMessages,
+    /// Previous extraction outputs supplied to the extractor.
+    ExtractionRecentMemories,
+    /// Stored memories supplied to the extractor.
+    ExtractionExistingMemories,
+    /// New conversation text supplied to the extractor.
+    ExtractionConversation,
+    /// Calendar date supplied to the extractor to interpret relative time.
+    ExtractionDate,
+    /// Exact backend hit used in the verified request, with its return position.
+    RecallSlot,
+    /// Observed final answer for that task.
+    TaskAnswer,
+}
+
+impl From<InvestigationEvidenceKind> for LinkedEvidenceKind {
+    fn from(kind: InvestigationEvidenceKind) -> Self {
+        match kind {
+            InvestigationEvidenceKind::StoredMemory => Self::StoredMemory,
+            InvestigationEvidenceKind::SourceMessage => Self::SourceMessage,
+            InvestigationEvidenceKind::ModelUse => Self::ModelUse,
+        }
+    }
+}
+
 /// Resolve a gap along a verified connection to an observation.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -33,7 +72,7 @@ pub struct ReadLinkedEvidence {
     /// Missing fact to resolve.
     pub question: String,
     /// A relationship from the current Finding.
-    pub kind: InvestigationEvidenceKind,
+    pub kind: LinkedEvidenceKind,
     /// Omit initially, then follow available directions.
     pub continuation: Option<Direction>,
 }
@@ -96,10 +135,10 @@ pub enum Origin {
     /// An actual recording at the pinned Journal boundary.
     Recording {
         /// Relationship followed from the subject.
-        field: InvestigationEvidenceKind,
+        field: LinkedEvidenceKind,
         /// Immutable source-scoped event identity.
         event: EventRef,
-        /// Extraction input slot or model-context occurrence when applicable.
+        /// Extraction input, model fragment or original recall slot.
         slot: Option<usize>,
         /// Journal receipt time, separate from the event's business time.
         received_at: String,
@@ -142,6 +181,9 @@ pub enum Passage {
         /// Handle containing identical text for a distinct occurrence.
         #[serde(skip_serializing_if = "Option::is_none")]
         same_text_as: Option<u8>,
+        /// One-based position in the actual backend response, for a recall hit.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        recall_position: Option<usize>,
         /// More text is available immediately before the known region.
         earlier: bool,
         /// More text is available immediately after the known region.

@@ -1,16 +1,22 @@
 //! Resolve one immutable field using the same public proof as the Workbench.
 
+mod model_use;
+
 use memscope_protocol::evidence::EventRef;
 use memscope_protocol::experiment::{ExperimentArm, ExperimentReport};
 use memscope_protocol::finding::FindingRef;
-use memscope_protocol::investigation::InvestigationEvidenceKind as Kind;
-use memscope_protocol::investigation::evidence::{ComparisonPart, Origin, Publication};
+use memscope_protocol::investigation::evidence::{
+    ComparisonPart, LinkedEvidenceKind as Kind, Origin, Publication,
+};
 use serde_json::{Value, json};
 
 use super::passages::Document;
 use super::{EvidenceCut, Scope};
-use crate::findings::parse_revision;
+use crate::evidence::extraction::{self, InputRole};
 use crate::{Error, Journal};
+
+/// Exact owner and ordered slot of one selected field.
+type RecordedField = (EventRef, Option<usize>, String);
 
 impl Journal {
     /// Evidence selectors never accept raw event identities from a peer.
@@ -59,44 +65,43 @@ impl Journal {
                     .map(|excerpt| excerpt.slot);
                 (event.clone(), slot, message.into(), Some(quote.into()))
             }
-            Kind::ModelUse => {
-                let Some(position) = cut.model_use_position else {
+            Kind::ModelUse | Kind::RecallSlot | Kind::TaskAnswer => {
+                let Some((event, slot, text)) = self.used_field(finding, cut, field).await? else {
                     return Ok(None);
                 };
-                let used: Option<(String, String, i64, String)> = sqlx::query_as(
-                    "SELECT context.source_id, context.event_id, signal.memory_index::bigint,
-                            fragment.value #>> '{injected,text}'
-                     FROM finding_use_signals signal
-                     JOIN current_reviewed_memory_writes review USING (finding_revision)
-                     JOIN journal_events context ON context.position = signal.context_position
-                     JOIN reviewable_model_requests request ON request.position = context.position
-                     CROSS JOIN LATERAL (
-                         SELECT context.observation #> '{payload,memories}' -> signal.memory_index::int AS value
-                     ) fragment
-                     WHERE signal.finding_revision = $1 AND context.position <= $2
-                       AND signal.retrieval_position <= $2
-                       AND context.position = $3
-                       AND fragment.value #>> '{injected,status}' = 'available'
-                       AND fragment.value #>> '{injected,text}' IS NOT NULL",
-                )
-                .bind(parse_revision(&finding.revision)?)
-                .bind(cut.through.get())
-                .bind(position)
-                .fetch_optional(&self.pool)
-                .await?;
-                let Some((source_id, event_id, index, body)) = used else {
+                (event, slot, text, None)
+            }
+            Kind::ExtractionSummary
+            | Kind::ExtractionRecentMessages
+            | Kind::ExtractionRecentMemories
+            | Kind::ExtractionExistingMemories
+            | Kind::ExtractionConversation
+            | Kind::ExtractionDate => {
+                let role = match field {
+                    Kind::ExtractionSummary => InputRole::Summary,
+                    Kind::ExtractionRecentMessages => InputRole::RecentMessages,
+                    Kind::ExtractionRecentMemories => InputRole::RecentMemories,
+                    Kind::ExtractionExistingMemories => InputRole::ExistingMemories,
+                    Kind::ExtractionConversation => InputRole::Conversation,
+                    Kind::ExtractionDate => InputRole::ObservationDate,
+                    _ => unreachable!(),
+                };
+                let mut connection = self.pool.acquire().await?;
+                let Some(evidence) =
+                    extraction::for_write(&mut connection, &result.subject, result.through.get())
+                        .await?
+                else {
                     return Ok(None);
                 };
-                let slot = usize::try_from(index).map_err(|_| Error::InvalidEvidenceRequest)?;
-                (
-                    EventRef {
-                        source_id,
-                        event_id,
-                    },
-                    Some(slot),
-                    body,
-                    None,
-                )
+                let Some((index, input)) = evidence
+                    .slots
+                    .into_iter()
+                    .enumerate()
+                    .find(|(_, input)| input.role == role)
+                else {
+                    return Ok(None);
+                };
+                (evidence.extraction, Some(index), input.text, None)
             }
         };
         let received_at: Option<String> = sqlx::query_scalar(

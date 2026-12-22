@@ -8,7 +8,9 @@ use memscope_protocol::check::{
 };
 use memscope_protocol::evidence::EventRef;
 use memscope_protocol::finding::FindingRef;
-use memscope_protocol::investigation::evidence::{Citation, Origin, Passage, ReadLinkedEvidence};
+use memscope_protocol::investigation::evidence::{
+    Citation, Direction, LinkedEvidenceKind, Origin, Passage, ReadLinkedEvidence,
+};
 use memscope_protocol::investigation::proposal::SubmitHypothesis;
 use memscope_protocol::investigation::{
     InvestigationEvidenceKind, InvestigationSettings, InvestigationTrigger,
@@ -441,6 +443,11 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
     let (mut recall, mut context) = recorded_use(Some(&first["payload"]["native_write"]), BODY);
     recall["session_id"] = Value::Null;
     context["session_id"] = Value::Null;
+    recall["payload"]["hits"].as_array_mut().unwrap().insert(
+        0,
+        json!({"native_id": "unrelated", "text": "A folder is in locker B"}),
+    );
+    context["payload"]["memories"][0]["sources"][0]["position"] = json!(1);
     let mut partial = context.clone();
     partial["event_id"] = json!(Uuid::new_v4());
     partial["payload"]["invocation_id"] = json!(Uuid::new_v4());
@@ -517,15 +524,19 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
         .unwrap();
     assert_eq!(witnessed.context.event_id, expected[0].0);
     assert!(witnessed.through.get() > finding.through.get());
-    let actual_use = || ReadLinkedEvidence {
-        kind: InvestigationEvidenceKind::ModelUse,
+    let read = |kind| ReadLinkedEvidence {
+        kind,
         question: "Was that version included in a model request?".into(),
         continuation: None,
     };
     for session in [&mut earlier, &mut before_witness] {
         session.initial().await.unwrap();
         assert!(matches!(
-            session.read(actual_use()).await.unwrap().passage,
+            session
+                .read(read(LinkedEvidenceKind::ModelUse))
+                .await
+                .unwrap()
+                .passage,
             Passage::Unavailable
         ));
     }
@@ -538,7 +549,10 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
         &start.initial_evidence[0].passage,
         Passage::Read { citation: 1, text: Some(text), .. } if text == BODY
     ));
-    let use_evidence = investigation.read(actual_use()).await.unwrap();
+    let use_evidence = investigation
+        .read(read(LinkedEvidenceKind::ModelUse))
+        .await
+        .unwrap();
     assert!(matches!(
         use_evidence.passage,
         Passage::Read {
@@ -548,8 +562,122 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
             ..
         }
     ));
-    // Only the text was shared. The second handle must still resolve to the
-    // model input in Workbench, even though the peer never received its ID.
+    assert!(matches!(
+        investigation
+            .read(read(LinkedEvidenceKind::RecallSlot))
+            .await
+            .unwrap()
+            .passage,
+        Passage::Read {
+            citation: 3,
+            text: None,
+            same_text_as: Some(1),
+            recall_position: Some(2),
+            ..
+        }
+    ));
+    let mut terminal = json!({
+        "event_id": Uuid::new_v4(), "run_id": Uuid::new_v4(), "session_id": "question-session",
+        "producer_id": context["producer_id"], "producer_epoch": context["producer_epoch"],
+        "payload": { "kind": "task_result", "outcome": "completed", "output": "Unrelated answer." }
+    });
+    submit(&journal, EXECUTE, &terminal).await;
+    let mut before_answer = journal
+        .open_investigation(READ, reference(), 1)
+        .await
+        .unwrap();
+    before_answer.initial().await.unwrap();
+    assert!(matches!(
+        before_answer
+            .read(read(LinkedEvidenceKind::TaskAnswer))
+            .await
+            .unwrap()
+            .passage,
+        Passage::Unavailable
+    ));
+
+    terminal["event_id"] = json!(Uuid::new_v4());
+    terminal["run_id"] = context["run_id"].clone();
+    terminal["session_id"] = Value::Null;
+    terminal["payload"]["output"] = Value::Null;
+    let answer = format!("The notebook is in locker A. {}", "Details. ".repeat(300));
+    let body = json!(answer).to_string();
+    let digest: String = Sha256::digest(body.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let manifest = json!({
+        "kind": "manifest", "event_id": terminal["event_id"], "field": "task_output",
+        "byte_length": body.len().to_string(), "chunks": 1, "sha256": digest,
+    });
+    let chunk = json!({
+        "kind": "chunk", "event_id": terminal["event_id"], "field": "task_output",
+        "index": 0, "text": body,
+    });
+    submit_records(
+        &journal,
+        EXECUTE,
+        std::slice::from_ref(&terminal),
+        &[manifest],
+    )
+    .await;
+    let mut incomplete = journal
+        .open_investigation(READ, reference(), 1)
+        .await
+        .unwrap();
+    incomplete.initial().await.unwrap();
+    assert!(matches!(
+        incomplete
+            .read(read(LinkedEvidenceKind::TaskAnswer))
+            .await
+            .unwrap()
+            .passage,
+        Passage::Unavailable
+    ));
+    submit_records(&journal, EXECUTE, &[], &[chunk]).await;
+    for session in [&mut before_answer, &mut investigation] {
+        assert!(matches!(
+            session
+                .read(read(LinkedEvidenceKind::TaskAnswer))
+                .await
+                .unwrap()
+                .passage,
+            Passage::Unavailable
+        ));
+    }
+    let mut investigation = journal
+        .open_investigation(READ, reference(), 1)
+        .await
+        .unwrap();
+    investigation.initial().await.unwrap();
+    investigation
+        .read(read(LinkedEvidenceKind::ModelUse))
+        .await
+        .unwrap();
+    investigation
+        .read(read(LinkedEvidenceKind::RecallSlot))
+        .await
+        .unwrap();
+    let first_answer = investigation
+        .read(read(LinkedEvidenceKind::TaskAnswer))
+        .await
+        .unwrap();
+    assert!(matches!(
+        first_answer.passage, Passage::Read { citation: 4, text: Some(text), later: true, .. }
+            if text == answer[..2048]
+    ));
+    let remainder = investigation
+        .read(ReadLinkedEvidence {
+            continuation: Some(Direction::Later),
+            ..read(LinkedEvidenceKind::TaskAnswer)
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        remainder.passage, Passage::Read { citation: 5, text: Some(text), later: false, .. }
+            if text == answer[2048..]
+    ));
+    // Shared text does not merge citations to separate observations.
     investigation
         .submit(SubmitHypothesis {
             hypothesis: "The submitted locker location may affect the answer.".into(),
@@ -557,7 +685,7 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
             normal_task: "What is the opening time?".into(),
             prediction: "Only the first answer names locker A.".into(),
             replacement: None,
-            citations: vec![2],
+            citations: vec![2, 3, 4],
         })
         .await
         .unwrap();
@@ -571,7 +699,14 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
         [Citation {
             origin: Origin::Recording { event, slot: Some(_), .. },
             ..
-        }] if event == &witnessed.context
+        }, Citation {
+            origin: Origin::Recording { field: LinkedEvidenceKind::RecallSlot, event: recall_event, slot: Some(1), .. },
+            ..
+        }, Citation {
+            origin: Origin::Recording { field: LinkedEvidenceKind::TaskAnswer, event: answer_event, slot: None, .. },
+            ..
+        }] if event == &witnessed.context && recall_event.event_id == recall["event_id"]
+             && answer_event.event_id == terminal["event_id"]
     ));
 
     let (later_recall, later_context) = recorded_use(Some(&first["payload"]["native_write"]), BODY);

@@ -2,12 +2,28 @@ import { z } from "zod";
 import { eventReference, opaqueReference } from "./references";
 import { journalPosition } from "./schema";
 
-/** A verified relationship the Analyst can follow from this exact Finding. */
+/** Evidence an operator can select for the Analyst's starting context. */
 export const investigationEvidenceKind = z.enum([
   "stored_memory",
   "source_message",
   "model_use",
 ]);
+
+/** Additional fields can appear as citations after a scoped follow-up. */
+export const linkedEvidenceKind = z.enum([
+  ...investigationEvidenceKind.options,
+  "extraction_summary",
+  "extraction_recent_messages",
+  "extraction_recent_memories",
+  "extraction_existing_memories",
+  "extraction_conversation",
+  "extraction_date",
+  "recall_slot",
+  "task_answer",
+]);
+
+/** Journal field reached during an Analyst investigation. */
+export type LinkedEvidenceKind = z.infer<typeof linkedEvidenceKind>;
 
 /** Approved context and preparation timing for a registered check revision. */
 export const investigationSettings = z.strictObject({

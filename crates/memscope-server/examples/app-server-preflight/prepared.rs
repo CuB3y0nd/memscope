@@ -64,6 +64,12 @@ pub(super) async fn run(finding: FindingRef) -> Result<Value, PreflightError> {
         }),
     )
     .await?;
+    let date = call(
+        &mut bridge,
+        "read_linked_evidence",
+        json!({"question":"Which reference date was submitted?","kind":"extraction_date"}),
+    )
+    .await?;
     let invalid = call(&mut bridge, "submit_hypothesis",json!({
         "hypothesis":"A booking was inferred.", "affected_task":"What is the booking status?",
         "normal_task":"What was the destination?", "prediction":"Only the control claims a booking.",
@@ -73,7 +79,11 @@ pub(super) async fn run(finding: FindingRef) -> Result<Value, PreflightError> {
         invalid["error"] == "invalid_evidence_request",
         "accepted a fabricated citation",
     )?;
-    Ok(
-        json!({"finding":context["finding"],"read":read["passage"],"repeat":repeat["passage"],"review":review["passage"]}),
-    )
+    Ok(json!({
+        "finding": context["finding"],
+        "read": read["passage"],
+        "repeat": repeat["passage"],
+        "review": review["passage"],
+        "date": date["passage"],
+    }))
 }

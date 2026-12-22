@@ -1,11 +1,16 @@
-import type { InvestigationEvidenceKind } from "../../journal/evidence/investigation";
+import type { LinkedEvidenceKind } from "../../journal/evidence/investigation";
 
 /** Names for evidence choices and their previews in an investigation. */
-export const investigationEvidenceLabels: Record<
-  InvestigationEvidenceKind,
-  string
-> = {
+export const investigationEvidenceLabels: Record<LinkedEvidenceKind, string> = {
   stored_memory: "Stored memory",
   source_message: "Reviewed source message",
   model_use: "Verified model use",
+  extraction_summary: "Summary sent for extraction",
+  extraction_recent_messages: "Earlier messages sent for extraction",
+  extraction_recent_memories: "Previous extraction results",
+  extraction_existing_memories: "Stored memories sent for extraction",
+  extraction_conversation: "Conversation sent for extraction",
+  extraction_date: "Extraction reference date",
+  recall_slot: "Recalled memory",
+  task_answer: "Recorded task answer",
 };

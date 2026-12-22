@@ -39,7 +39,7 @@ impl Investigation {
         for kind in scope.settings.initial_evidence.iter().copied() {
             let document = self
                 .journal
-                .recorded_field(&self.finding, &scope, self.cut, kind)
+                .recorded_field(&self.finding, &scope, self.cut, kind.into())
                 .await?;
             let passage = history.read(document, None, INITIAL_BYTES)?;
             initial_evidence.push(StartingField { kind, passage });
