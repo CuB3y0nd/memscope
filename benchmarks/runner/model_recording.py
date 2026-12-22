@@ -167,6 +167,9 @@ def _handler(
 @contextmanager
 def record_model_calls(
     provider_port: int,
+    *,
+    controlled_reply: Callable[[str, dict[str, object]], bytes | None]
+    | None = None,
 ) -> Iterator[tuple[str, ModelRecording]]:
     """Relay ordinary local model calls and retain a bounded task-local window."""
     recording = ModelRecording()
@@ -174,6 +177,14 @@ def record_model_calls(
     def forward(
         route: str, request: dict[str, object], raw: bytes
     ) -> tuple[int, bytes]:
+        if controlled_reply is not None:
+            body = controlled_reply(route, request)
+            if body is not None:
+                recording.retain(
+                    Exchange(route, request, decode_object(body)),
+                    len(raw) + len(body),
+                )
+                return 200, body
         with closing(
             HTTPConnection("127.0.0.1", provider_port, timeout=135)
         ) as connection:

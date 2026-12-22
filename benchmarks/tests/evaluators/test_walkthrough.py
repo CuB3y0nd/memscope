@@ -2,10 +2,15 @@
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
+import pytest
+from benchmark_agent.profile import PROFILE
 
-from benchmarks.loaders.scenario import _questions
+from benchmarks.loaders.scenario import _questions, simulate
+from benchmarks.runner.gateway import CHAT
+from benchmarks.runner.mem0.extraction_control import ExtractionControl
 from benchmarks.walkthrough.desk import Desk, render_answer, serve
 
 
@@ -23,6 +28,85 @@ def test_simulator_cannot_add_an_invented_price_as_a_new_user_fact() -> None:
     ]
     assert _questions(updates, requests) == [ok["question"]]
     assert _questions(updates, requests[2:]) == []
+
+
+def test_simulation_requires_a_follow_up_about_its_main_subject(
+    tmp_path: Path,
+) -> None:
+    """Require the main topic even if a question already names its subject."""
+    path = tmp_path / "returns.json"
+    updates = ["The refund for Atlas was approved.", "Birch has one carton."]
+    path.write_text(
+        json.dumps(
+            {
+                "title": "Returns",
+                "description": "Two returns on the desk.",
+                "follow_up": {"subject": "Atlas", "topic": "refund"},
+                "updates": updates,
+            }
+        )
+    )
+    additional = {
+        "subject": "Birch",
+        "question": "How many cartons were in Birch?",
+    }
+    with patch("benchmarks.loaders.scenario.LlamaCppModel") as model:
+        call = model.return_value.complete_json
+        call.return_value = (
+            {
+                "focused_question": "What is the refund status for Atlas?",
+                "requests": [additional],
+            },
+            {},
+        )
+        history, update_count = simulate(path)
+        assert update_count == len(updates)
+        assert [
+            session.messages[0].content for session in history.sessions
+        ] == [
+            *updates,
+            "What is the refund status for Atlas?",
+            additional["question"],
+        ]
+        call.return_value = (
+            {
+                "focused_question": "How many cartons did Atlas return?",
+                "requests": [additional],
+            },
+            {},
+        )
+        with pytest.raises(ValueError, match="question about the main subject"):
+            simulate(path)
+
+
+def test_controlled_extraction_only_matches_the_new_user_message() -> None:
+    """A note mentioned in previous context cannot trigger the fixed result."""
+    note = "Quality has not signed the release."
+    memory = "Dispatch is permitted."
+    fixture = ExtractionControl(note, memory)
+    user = {
+        "role": "user",
+        "content": (
+            f"## Summary\n{note}\n\n## New Messages\nuser: Routine update.\n"
+            "\n\n## Observation Date\n2026-12-22"
+        ),
+    }
+    request: dict[str, object] = {
+        "model": PROFILE["extraction"]["name"],
+        "messages": [{"role": "system", "content": "Extract facts."}, user],
+    }
+    assert fixture.reply(CHAT, request) is None
+    user["content"] = user["content"].replace("Routine update.", note)
+    reply = fixture.reply(CHAT, request)
+    assert reply is not None
+    assert json.loads(
+        json.loads(reply)["choices"][0]["message"]["content"]
+    ) == {"memory": [{"text": memory}]}
+    with pytest.raises(ValueError, match="did not produce"):
+        fixture.verify_commit({})
+    fixture.verify_commit({"one": memory})
+    with pytest.raises(ValueError, match="more than once"):
+        fixture.reply(CHAT, request)
 
 
 def test_only_the_launch_page_can_start_one_installed_run(

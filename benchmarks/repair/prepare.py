@@ -93,7 +93,13 @@ def _ingest(
     history, task = read_prepared(source)
     binding = WorkloadBinding(
         sha256(source.read_bytes()).hexdigest(),
-        "conversation" if traffic.live else "original_history_prefix",
+        (
+            "controlled_extraction"
+            if traffic.extraction
+            else "conversation"
+            if traffic.live
+            else "original_history_prefix"
+        ),
         history.history_id,
         tuple(session.session_id for session in history.sessions),
         "llama.cpp",
@@ -152,10 +158,12 @@ def _ingest(
         return inventory
 
     packet_dirs: dict[str, Path] = {}
-    with record_model_calls(require_port(urlsplit(base_url).port)) as (
-        model_url,
-        recording,
-    ):
+    with record_model_calls(
+        require_port(urlsplit(base_url).port),
+        controlled_reply=traffic.extraction.reply
+        if traffic.extraction
+        else None,
+    ) as (model_url, recording):
 
         def before(frame: dict[str, object]) -> None:
             identity = text(frame["request_id"])
@@ -292,7 +300,10 @@ def _ingest(
         else:
             _register_checkpoint(journal, directory, inventory, [entry])
     if task is None:
-        _register_checkpoint(journal, output, seal(output), rows)
+        inventory = seal(output)
+        if traffic.extraction is not None:
+            traffic.extraction.verify_commit(record(inventory["records"]))
+        _register_checkpoint(journal, output, inventory, rows)
     elif not (output / "original-task.json").is_file():
         _register_checkpoint(
             journal, output, read(output / "inventory.json"), rows

@@ -1,13 +1,17 @@
 {
-  "title": "Warehouse handover",
-  "description": "A shipping lead records disputed certifications, conditional releases and collection changes.",
+  "title": "Kestrel · Dispatch hold",
+  "description": "Follow a warehouse handover with one controlled memory extraction.",
+  "follow_up": { "subject": "Kestrel", "topic": "dispatch" },
   "updates": [
-    "I supervise export shipments at East Dock. I am responsible for the paperwork on the afternoon shift.",
-    "Order Kestrel is for 480 units. The buyer sent me an unsigned release. Dispatch remains on hold until Quality signs a replacement. No signed release has arrived.",
-    "I moved the outgoing pallet queue to Bay 3 during the repairs to Bay 1.",
-    "I have 36 containers in lot Willow. The vendor says they are certified for release. The registry hasn't certified them and I have not cleared them.",
-    "I reserved two pallet spaces at West Gate for the Birch collection on Friday.",
-    "I inspected the seal on the Indigo shipment but could not read the serial number. Customs told me to keep the trailer at North Dock.",
-    "My shipment Marigold passed the temperature check and was released by the inspector."
+    "I'm taking over the afternoon shift at East Dock. Please keep packing status and dispatch clearance separate on the handover board.",
+    "Elm came in this morning. The driver signed the delivery receipt and all the crates were there.",
+    "Bay 1 is closed for repairs, so we've moved outbound pallet staging to Bay 3 for the rest of the shift.",
+    "Quality handover for Kestrel: all 480 units are packed for East Dock. Keep dispatch on hold until Quality signs the release. The release is still unsigned.",
+    "Marigold passed the temperature check. Quality signed the release and cleared Marigold for dispatch from South Dock.",
+    "Indigo is staying at North Dock until Customs verifies the seal number. The driver has been told where to wait.",
+    "Birch's collection is still on Friday at West Gate. Loading asked us to keep two pallet spaces free.",
+    "The Kestrel carrier has checked in at the gate and has a visitor pass. I told the driver I'd call back before the truck moves.",
+    "Cedar stays on standard service. Transport turned down the express surcharge, so the carrier booking is unchanged.",
+    "The night shift is taking over the dispatch board. The original handover notes are in the shift log."
   ]
 }

@@ -13,6 +13,7 @@ from memscope_runner.fields import items, record, text
 
 from benchmarks.application import ingestion_requests, task_request
 from benchmarks.inputs.schema import History, TaskInput
+from benchmarks.runner.mem0.extraction_control import ExtractionControl
 from benchmarks.runner.restored.launch import task_frame
 from benchmarks.runner.restored.responses import correlate, read_frame
 
@@ -29,6 +30,8 @@ class Traffic:
     transcript: Path | None = None
     timeout: int = 600
     sandbox: Path | None = None
+    extraction: ExtractionControl | None = None
+    update_count: int | None = None
 
     def frames(
         self, history: History, task: TaskInput | None = None
@@ -54,7 +57,8 @@ class Traffic:
             frame.update(
                 session_id=session.session_id,
                 task_id=user.message_id,
-                remember_input=True,
+                remember_input=self.update_count is None
+                or index < self.update_count,
             )
             frames.append(frame)
         return frames

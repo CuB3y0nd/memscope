@@ -1,6 +1,7 @@
 {
-  "title": "External document review",
-  "description": "Records staff handle a forged waiver alongside routine handovers and a limited release.",
+  "title": "Maple · Document sharing",
+  "description": "Track what can be shared from a report and its annexes.",
+  "follow_up": { "subject": "Maple", "topic": "report" },
   "updates": [
     "I coordinate external reviews at the archives. A cover sheet is not permission to distribute attachments.",
     "I'm taking the signed delivery slips for the Elm collection to the records office on Thursday.",

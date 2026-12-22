@@ -15,6 +15,7 @@ from benchmarks.repair.prepare import prepare
 from benchmarks.repair.traffic import Traffic
 from benchmarks.runner.deployment import Journal
 from benchmarks.runner.image import ROOT
+from benchmarks.runner.mem0.extraction_control import ExtractionControl
 
 
 @dataclass(frozen=True)
@@ -26,13 +27,24 @@ class Source:
     path: Path
     selector: str | None = None
     timeout: int = 900
+    extraction_fixture: Path | None = None
 
     def admit(self, root: Path) -> Traffic:
         """Keep the original workload and provenance without exporting labels."""
         target = root / "input.json"
+        extraction = None
+        update_count = None
         if self.selector is None:
-            history = simulate(self.path)
+            history, update_count = simulate(self.path)
             save_private(target, {"history": asdict(history)})
+            if self.extraction_fixture is not None:
+                extraction = ExtractionControl.load(
+                    self.extraction_fixture, history
+                )
+                save_private(
+                    root / "extraction-control.json",
+                    {"source": extraction.source, "memory": extraction.memory},
+                )
         else:
             manifest = load_manifest(self.path)
             prepared = prepare_cases(
@@ -50,6 +62,8 @@ class Source:
             live=self.selector is None,
             transcript=root / "conversation.jsonl",
             timeout=self.timeout,
+            extraction=extraction,
+            update_count=update_count,
         )
 
 
@@ -59,7 +73,14 @@ def sources() -> dict[str, Source]:
     for path in sorted((ROOT / "benchmarks/scenarios").glob("*.json")):
         fields = scenario(path)
         choices[path.stem] = Source(
-            text(fields["title"]), text(fields["description"]), path
+            text(fields["title"]),
+            text(fields["description"]),
+            path,
+            extraction_fixture=(
+                ROOT / "benchmarks/controls/kestrel-extraction.json"
+                if path.stem == "dispatch"
+                else None
+            ),
         )
     seen = set()
     for path in sorted((ROOT / "benchmarks/manifests").glob("dev-*.json")):

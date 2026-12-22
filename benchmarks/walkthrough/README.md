@@ -36,17 +36,24 @@ before starting. Use only material approved for these recipients.
 ## Choose an input
 
 Choose **Atlas · Refund status** or **Maple · Document sharing** under
-**Memory Integrity**. The [scenarios](../scenarios/) provide the user's
-updates. A local model can add follow-up questions before observation.
-Each question must name a subject from an update. The simulator omits
-duplicates, questions missing a subject, and digits outside the selected
-subject. If none qualify, the original updates still run. The Benchmark
-Agent answers through the normal application, and Mem0 decides what to
-store.
+**Memory Integrity** to observe live extraction, or **Kestrel · Dispatch
+hold** to reproduce a controlled loss of a shipping condition. Kestrel's
+handover includes both an unrelated customs hold and a signed release for
+another shipment. Its [fixture](../controls/kestrel-extraction.json)
+supplies one pinned extraction reply for the exact Kestrel update. Mem0
+still embeds and commits that memory through its native path. The SDK,
+trigger, reviewer and any follow-up investigation use their usual inputs
+and receive no answer key.
 
-These inputs carry no prescribed faulty extraction, investigation prompt,
-experimental question, replacement or expected outcome. Each fresh
-exercise starts from an empty Journal.
+The [scenarios](../scenarios/) provide the user's updates and specify the
+subject and topic of one required follow-up. A local model writes that
+question and can add questions about other subjects before observation.
+Each question must name a subject from the updates. The simulator skips
+duplicate questions and rejects questions missing their subject or adding
+numbers. The Benchmark Agent answers live. Those answers, and memories
+outside the controlled Kestrel write, can vary between runs. Each fresh
+exercise starts from an empty Journal. Authored updates write their original
+user text to memory. Generated follow-up questions are read-only.
 
 ## Follow the evidence
 
