@@ -183,7 +183,7 @@ pub struct PublishedResult {
     pub includes_text: bool,
 }
 
-/// Initial scope, goal and evidence. A repeat returns prior handles only.
+/// Initial scope, goal and evidence for one investigation session.
 #[derive(Debug, Serialize)]
 pub struct InvestigationContext {
     /// Sole public Finding admitted by the launcher.
@@ -198,10 +198,26 @@ pub struct InvestigationContext {
     pub through: JournalPosition,
     /// Only the evidence kinds selected at check approval.
     pub initial_evidence: Vec<StartingField>,
+    /// The published reason and verified excerpts for this exact Finding.
+    pub review: Option<Passage>,
+    /// Private feedback on the first proposal, supplied only to its revision turn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revision_feedback: Option<RevisionFeedback>,
     /// Up to eight currently readable comparisons pinned at launch.
     pub comparisons: Vec<PublishedResult>,
     /// Additional results outside this bounded scope were not included.
     pub comparisons_truncated: bool,
     /// Remaining allowance for additional calls.
     pub reads_left: u8,
+}
+
+/// Prior questions and the independent reviewer's reason for rejecting them.
+#[derive(Debug, Serialize)]
+pub struct RevisionFeedback {
+    /// Previously proposed affected task.
+    pub affected_task: String,
+    /// Previously proposed normal task.
+    pub normal_task: String,
+    /// Bounded rejection reason. Accepted evaluation criteria remain private.
+    pub reason: String,
 }

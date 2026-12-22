@@ -312,10 +312,13 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
     assert_eq!(preview.initial_evidence.len(), 1);
     assert_eq!(preview.initial_evidence[0].text.as_deref(), Some(BODY));
     assert!(matches!(
-        journal.open_investigation(WRITE, reference()).await,
+        journal.open_investigation(WRITE, reference(), 1).await,
         Err(crate::Error::Unauthorized)
     ));
-    let mut earlier = journal.open_investigation(READ, reference()).await.unwrap();
+    let mut earlier = journal
+        .open_investigation(READ, reference(), 1)
+        .await
+        .unwrap();
     assert!(matches!(
         journal
             .finding_memory_use(WRITE, &finding.id, &finding.revision)
@@ -472,7 +475,10 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
     submit(&journal, EXECUTE, &context).await;
     assert!(witnesses(&journal).await.is_empty());
     submit(&journal, WRITE, &recall).await;
-    let mut before_witness = journal.open_investigation(READ, reference()).await.unwrap();
+    let mut before_witness = journal
+        .open_investigation(READ, reference(), 1)
+        .await
+        .unwrap();
     drop(journal);
     let journal = open_journal(&pool).await;
     let expected = vec![(
@@ -523,7 +529,10 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
             Passage::Unavailable
         ));
     }
-    let mut investigation = journal.open_investigation(READ, reference()).await.unwrap();
+    let mut investigation = journal
+        .open_investigation(READ, reference(), 1)
+        .await
+        .unwrap();
     let start = investigation.initial().await.unwrap();
     assert!(matches!(
         &start.initial_evidence[0].passage,

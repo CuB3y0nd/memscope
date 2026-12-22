@@ -150,13 +150,14 @@ independent evaluation. A write check can evaluate a qualifier missing from
 an observed memory. An extraction that produced no write needs a separate
 observation and an independently established retention requirement.
 
-The Analyst investigates one prepared Finding at a time. Its questions
+The Analyst investigates one prepared Finding at a time. The approved
+explanation and exact public excerpts identify the discrepancy. Its questions
 and proposed edit are hypotheses. A fresh reviewer checks that the
 questions are neutral and answerable without the edit or a benchmark key.
 The normal task must ask about a separate fact with verbatim support in
 both the source and the original memory. The worker checks both citations
-before admitting the pair.
-Only an accepted pair can start a comparison.
+before admitting the pair. A rejection with feedback permits one revision
+and a fresh independent review. Only an accepted pair can start a comparison.
 
 ## Independent input revisions
 

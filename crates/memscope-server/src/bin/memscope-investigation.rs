@@ -12,6 +12,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let registration = env::var_os("MEMSCOPE_NATIVE_REGISTRATION");
     let session = InvestigationMcp::open(
         finding,
+        1,
         Path::new("memscope-capture.json"),
         registration.as_deref().map(Path::new),
     )

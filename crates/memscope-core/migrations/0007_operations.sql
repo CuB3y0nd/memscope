@@ -42,25 +42,31 @@ CREATE TABLE work_receipts (
     CHECK (dispatched_at IS NULL OR reserved_revision IS NOT NULL),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
--- A worker can reserve a review only once per immutable job, or an investigation
--- or a comparison review once per exact Finding. A missing receipt holds the seat.
+-- Each job and comparison has one reservation. Planning permits one revision
+-- after a completed independent rejection. A missing receipt holds the seat.
 CREATE TABLE reserved_work (
     purpose text NOT NULL,
     identity text NOT NULL,
+    round smallint CHECK (round = 1 OR (round = 2 AND purpose IN ('investigation', 'probe_review'))),
     attempt_id uuid NOT NULL REFERENCES work_receipts,
-    PRIMARY KEY (purpose, identity)
+    PRIMARY KEY (purpose, identity, round)
 );
 
 -- Only the owner can attest an independent task review. Keep the criteria
 -- private and bind any subsequent experiment to their exact digest.
 CREATE TABLE finding_task_reviews (
-    finding_revision bigint PRIMARY KEY REFERENCES finding_proposals ON DELETE CASCADE,
+    finding_revision bigint,
+    round smallint,
     attempt_id uuid NOT NULL UNIQUE REFERENCES work_receipts,
     criteria_digest bytea,
     rejected jsonb,
+    feedback text,
     experiment_id uuid UNIQUE,
     stopped jsonb,
+    PRIMARY KEY (finding_revision, round),
+    FOREIGN KEY (finding_revision, round) REFERENCES finding_proposals ON DELETE CASCADE,
     CHECK ((criteria_digest IS NOT NULL) <> (rejected IS NOT NULL)),
+    CHECK (feedback IS NULL OR (rejected IS NOT NULL AND octet_length(feedback) BETWEEN 1 AND 512)),
     CHECK (experiment_id IS NULL OR criteria_digest IS NOT NULL),
     CHECK (stopped IS NULL OR experiment_id IS NOT NULL)
 );
@@ -70,7 +76,7 @@ AFTER INSERT OR UPDATE ON finding_task_reviews FOR EACH ROW EXECUTE FUNCTION not
 
 -- Receipt identity, not a job name or text match, determines the visible stage.
 CREATE VIEW finding_turns AS
-SELECT w.identity, w.purpose, r.dispatched_at, r.receipt ->> 'outcome' AS outcome
+SELECT w.identity, w.purpose, w.round, r.dispatched_at, r.receipt ->> 'outcome' AS outcome
 FROM reserved_work w JOIN work_receipts r USING (attempt_id)
 WHERE w.purpose IN ('investigation', 'probe_review', 'verification');
 

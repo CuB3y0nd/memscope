@@ -1,11 +1,11 @@
 //! Keep private task judgments separate from the reasons a Finding stopped.
 //!
-//! A review applies to a single submitted pair. Only its fingerprint and
-//! bounded rejection reasons enter the origin Journal. The task and both
+//! A review applies to a single submitted pair. Only its fingerprint or
+//! bounded rejection feedback enters the origin Journal. The task and both
 //! copies' independent criteria must agree before execution can begin.
 
 use memscope_protocol::finding::{FindingRef, InvestigationStop as Stop};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{PgConnection, postgres::PgPoolOptions, types::Json};
 
@@ -19,9 +19,22 @@ use crate::findings::parse_revision;
 #[serde(deny_unknown_fields)]
 pub struct TaskReview {
     finding: FindingRef,
+    round: i16,
     affected_task: String,
     normal_task: String,
     review: Judgment,
+}
+
+/// Whether the proposal can proceed or has actionable feedback for one revision.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskReviewDecision {
+    /// Admit this exact pair and its independent criteria.
+    Accepted,
+    /// Reject this proposal and permit one revision.
+    Revise,
+    /// Reject without another round.
+    Rejected,
 }
 
 /// The reviewer must positively establish every prerequisite before a trial.
@@ -31,6 +44,7 @@ struct Judgment {
     neutral: bool,
     independent_control: bool,
     supported: bool,
+    revisable: bool,
     basis: String,
     state_reference: String,
     affected_expectation: String,
@@ -72,7 +86,7 @@ impl TaskReview {
     ///
     /// # Errors
     /// Rejects incomplete dispatch, a changed question, or an unrelated Finding.
-    pub async fn record(&self, origin: &str) -> Result<bool, ExperimentError> {
+    pub async fn record(&self, origin: &str) -> Result<TaskReviewDecision, ExperimentError> {
         let pool = PgPoolOptions::new()
             .max_connections(1)
             .connect(origin)
@@ -82,6 +96,14 @@ impl TaskReview {
         super::current_finding(&mut tx, &self.finding.id, version).await?;
         let reasons = self.review.objections();
         let accepted = reasons.is_empty();
+        let feedback = self.review.basis.trim();
+        let feedback = (!accepted
+            && self.round == 1
+            && self.review.revisable
+            && !feedback.is_empty()
+            && feedback.len() <= 512
+            && !feedback.contains('\0'))
+        .then_some(feedback);
         let digest = accepted
             .then(|| {
                 super::fingerprint(&[
@@ -92,12 +114,13 @@ impl TaskReview {
             })
             .transpose()?;
         let row = sqlx::query(
-            "INSERT INTO finding_task_reviews (finding_revision, attempt_id, criteria_digest, rejected)
-             SELECT p.finding_revision, r.attempt_id, $4, $5
+            "INSERT INTO finding_task_reviews (finding_revision, round, attempt_id, criteria_digest, rejected, feedback)
+             SELECT p.finding_revision, p.round, r.attempt_id, $4, $5, $7
              FROM finding_proposals p JOIN reserved_work w ON w.identity = p.finding_revision::text
+               AND w.round = p.round
              JOIN finding_investigations i ON i.finding_revision = p.finding_revision
              JOIN work_receipts r ON r.attempt_id = w.attempt_id
-             WHERE p.finding_revision = $1 AND p.proposal ->> 'affected_task' = $2
+             WHERE p.finding_revision = $1 AND p.round = $6 AND p.proposal ->> 'affected_task' = $2
                AND p.proposal ->> 'normal_task' = $3 AND p.proposal ->> 'replacement' IS NOT NULL
                AND i.interrupted_at IS NULL AND w.purpose = 'probe_review' AND r.final AND r.dispatched_at IS NOT NULL
                AND r.receipt ->> 'outcome' = 'completed'
@@ -108,12 +131,20 @@ impl TaskReview {
         .bind(&self.normal_task)
         .bind(digest.as_ref().map(<[u8; 32]>::as_slice))
         .bind((!accepted).then_some(Json(reasons)))
+        .bind(self.round)
+        .bind(feedback)
         .execute(&mut *tx).await?;
         if row.rows_affected() != 1 {
             return Err(ExperimentError::Conflict);
         }
         tx.commit().await?;
-        Ok(accepted)
+        Ok(if accepted {
+            TaskReviewDecision::Accepted
+        } else if feedback.is_some() {
+            TaskReviewDecision::Revise
+        } else {
+            TaskReviewDecision::Rejected
+        })
     }
 }
 
@@ -194,14 +225,14 @@ pub(super) async fn verify_edit(
     replacement: &str,
 ) -> Result<(), ExperimentError> {
     let matches: bool = sqlx::query_scalar(
-        "SELECT NOT EXISTS (
-           SELECT FROM finding_proposals p
-           LEFT JOIN finding_task_reviews t USING (finding_revision)
+        "SELECT NOT EXISTS (SELECT FROM finding_proposals WHERE finding_revision = $1)
+         OR EXISTS (
+           SELECT FROM finding_proposals p JOIN finding_task_reviews t USING (finding_revision, round)
            JOIN finding_investigations i ON i.finding_revision = p.finding_revision
            WHERE p.finding_revision = $1
-             AND (p.proposal ->> 'replacement' IS DISTINCT FROM $2
-                  OR t.experiment_id IS DISTINCT FROM $3
-                  OR t.stopped IS NOT NULL OR i.interrupted_at IS NOT NULL)
+             AND p.proposal ->> 'replacement' = $2
+             AND t.experiment_id = $3
+             AND t.stopped IS NULL AND i.interrupted_at IS NULL
          )",
     )
     .bind(version)

@@ -149,7 +149,10 @@ def turn(
                 "The provider turn did not complete. Check its usage receipt."
             )
         if investigation:
-            result = {"tools": reply["tools"]}
+            result = {
+                "tools": reply["tools"],
+                "proposal_recorded": reply["proposal_recorded"],
+            }
             save_private(directory / f"{attempt}.tools.json", result)
         else:
             if reply["tools"]:

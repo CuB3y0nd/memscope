@@ -233,10 +233,12 @@ AFTER INSERT ON finding_revisions FOR EACH ROW EXECUTE FUNCTION prepare_confirme
 -- Only a current, prepared public Finding may receive a tentative explanation.
 -- References and fingerprints let reads recheck disclosure without copying evidence.
 CREATE TABLE finding_proposals (
-    finding_revision bigint PRIMARY KEY REFERENCES finding_investigations ON DELETE CASCADE,
+    finding_revision bigint REFERENCES finding_investigations ON DELETE CASCADE,
+    round smallint CHECK (round IN (1, 2)),
     proposal jsonb NOT NULL,
     evidence jsonb NOT NULL,
-    proposed_at timestamptz NOT NULL DEFAULT statement_timestamp()
+    proposed_at timestamptz NOT NULL DEFAULT statement_timestamp(),
+    PRIMARY KEY (finding_revision, round)
 );
 
 CREATE TRIGGER notify_finding_proposal

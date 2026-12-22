@@ -161,11 +161,22 @@ def test_original_slots_survive_batching_and_ambiguous_quotes() -> None:
         )
 
 
-@pytest.mark.parametrize("supports_control", [True, False])
+@pytest.mark.parametrize(
+    ("supports_control", "revision_supported", "can_revise"),
+    [
+        (True, False, False),
+        (False, True, True),
+        (False, False, True),
+        (False, False, False),
+    ],
+)
 def test_control_requires_a_retained_fact_from_both_versions(
-    tmp_path: Path, supports_control: bool
+    tmp_path: Path,
+    supports_control: bool,
+    revision_supported: bool,
+    can_revise: bool,
 ) -> None:
-    """A semantic approval alone cannot qualify a control on a changed fact."""
+    """Admit only the exact approved pair, with one blind review of any revision."""
     source = "The gate is closed. The shipment contains four cartons."
     memory = "The gate is open. The shipment contains four cartons."
     ref = {"id": "one", "revision": "1"}
@@ -176,19 +187,22 @@ def test_control_requires_a_retained_fact_from_both_versions(
         "normal_task": "How many cartons does the shipment contain?",
         "replacement": source,
     }
+    revised = proposal | {
+        "normal_task": "What is the carton count for the shipment?"
+    }
+    quote = "contains four cartons"
     review: Row = {
         "neutral": True,
         "independent_control": True,
-        "supported": True,
+        "supported": supports_control or can_revise,
+        "revisable": False,
         "basis": "The question protects a second fact.",
         "state_reference": source,
         "affected_expectation": "The gate is closed.",
         "normal_expectation": "Four cartons.",
         "normal_evidence": {
             "source_quote": "contains four cartons",
-            "memory_quote": (
-                "contains four cartons" if supports_control else "five cartons"
-            ),
+            "memory_quote": quote if supports_control else "five cartons",
         },
     }
     owner = Mock()
@@ -213,6 +227,7 @@ def test_control_requires_a_retained_fact_from_both_versions(
             }
         },
         proposal,
+        revised,
     ]
     write = PendingWrite("job", "digest", subject, memory, (), False)
 
@@ -221,17 +236,44 @@ def test_control_requires_a_retained_fact_from_both_versions(
         decision = payload["review"]
         assert isinstance(decision, dict)
         assert "normal_evidence" not in decision
-        assert decision["independent_control"] is supports_control
-        return {"accepted": supports_control}
+        first = payload["round"] == 1
+        admitted = supports_control if first else revision_supported
+        assert decision["independent_control"] is admitted
+        assert decision["revisable"] is (can_revise and not admitted)
+        assert (
+            payload["normal_task"]
+            == (proposal if first else revised)["normal_task"]
+        )
+        return {
+            "decision": "accepted"
+            if admitted
+            else "revise"
+            if first and can_revise
+            else "rejected"
+        }
 
+    activity = {
+        "tools": ["investigation_context", "submit_hypothesis"],
+        "proposal_recorded": True,
+    }
     with (
         patch(
             "memscope_runner.workflow.planning.turn",
             side_effect=[
-                {"tools": ["investigation_context", "submit_hypothesis"]},
+                activity,
                 review,
+                activity,
+                review
+                | {
+                    "normal_evidence": {
+                        "source_quote": quote,
+                        "memory_quote": quote
+                        if revision_supported
+                        else "five cartons",
+                    }
+                },
             ],
-        ),
+        ) as model,
         patch("memscope_runner.workflow.planning.dispatch", side_effect=admit),
     ):
         plan = investigate(
@@ -241,7 +283,26 @@ def test_control_requires_a_retained_fact_from_both_versions(
             {"check_id": "check", "checked_at": "2026-06-05T00:00:00Z"},
             Event(),
         )
-    assert (plan is not None) is supports_control
+    assert model.call_count == (4 if can_revise else 2)
+    for index, call in enumerate(model.call_args_list, start=0):
+        subject = call.args[2]
+        assert subject["round"] == index // 2 + 1
+        if subject["kind"] == "probe_review":
+            assert set(call.args[3]) == {
+                "finding",
+                "source",
+                "stored_memory",
+                "affected_task",
+                "normal_task",
+            }
+        else:
+            assert len(call.args) == 3
+    if supports_control or revision_supported:
+        assert plan and plan.proposal == (
+            proposal if supports_control else revised
+        )
+    else:
+        assert plan is None
 
 
 def test_a_frozen_pair_needs_independent_support_and_distinct_questions() -> (

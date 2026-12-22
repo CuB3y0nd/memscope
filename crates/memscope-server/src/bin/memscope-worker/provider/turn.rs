@@ -17,8 +17,12 @@ use super::{Client, Review};
 /// Domain-specific goals and evidence come from MCP, never a replay scenario.
 const INSTRUCTIONS: &str = "Start with investigation_context. Read only missing evidence. \
     Propose a minimal edit and two open questions answerable from the source alone. \
-    Use a relevant recorded request when available. Otherwise ask about the disputed fact \
-    without assuming it or revealing a value. For the normal task name the subject and ask \
+    Use the published finding reason and quotes to identify the exact disputed fact. \
+    The affected task must distinguish that fact in the original and corrected memory. \
+    Leave other discrepancies out of this test. Use a recorded request if it tests this \
+    fact neutrally. Otherwise ask without assuming the fact or revealing a value. \
+    When revising, address the feedback without broadening the finding. \
+    For the normal task name the subject and ask \
     for one useful fact preserved in the source, original memory and proposed edit. The answer \
     must already be supported by the original memory without relying on any disputed fact. \
     Abstain if either task lacks support. End with one word.";
@@ -31,6 +35,7 @@ struct Progress {
     outcome: Option<String>,
     usage: Option<[u64; 3]>,
     tools: Vec<String>,
+    proposal_recorded: bool,
     admitted: std::collections::BTreeMap<String, String>,
     answer: Option<String>,
 }
@@ -192,7 +197,7 @@ pub(super) async fn run(
                     .and_then(|a| serde_json::from_str::<Value>(a).ok());
                 return Ok(json!({
                     "status":if cancelled {"interrupted"} else {outcome.as_str()},
-                    "answer":answer, "tools":p.tools,
+                    "answer":answer, "tools":p.tools, "proposal_recorded":p.proposal_recorded,
                     "usage":{"method":"codex_subscription","input_tokens":input,"cached_input_tokens":cached,"output_tokens":output}
                 }));
             }
@@ -212,11 +217,12 @@ pub(super) async fn run(
                     else {
                         return Err(io::Error::other("missing admitted tool identity"));
                     };
-                    progress
+                    let mut state = progress
                         .lock()
-                        .map_err(|_| io::Error::other("interrupted notification"))?
-                        .admitted
-                        .insert(call_id.to_owned(), tool.to_owned());
+                        .map_err(|_| io::Error::other("interrupted notification"))?;
+                    state.admitted.insert(call_id.to_owned(), tool.to_owned());
+                    state.proposal_recorded |=
+                        tool == "submit_hypothesis" && result["success"] == true;
                 }
                 call.reply(result).await.map_err(io::Error::other)?;
             }

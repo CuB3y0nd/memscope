@@ -79,7 +79,7 @@ def monitor(
                         branch / "failure.json",
                         {
                             "stage": "investigation"
-                            if not (branch / "proposal.json").is_file()
+                            if not any(branch.glob("proposal-*.json"))
                             else "review",
                             "detail": "".join(
                                 traceback.format_exception(error)

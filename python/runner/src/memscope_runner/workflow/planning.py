@@ -23,7 +23,9 @@ _REVIEW = (
     "if it also tests or assumes any disputed fact, or if it can pass without the retained fact. "
     "Reject either task if it hints at the answer, supplies a disputed value, invites the "
     "error, mentions the test or requires facts missing from the source. "
-    "Give one short reason. Reject uncertain pairs. On rejection leave all three "
+    "Set revisable only when the same evidence can support a better task pair. "
+    "In at most 512 UTF-8 bytes, state the rejection reason or what to fix. "
+    "Reject uncertain pairs. On rejection leave all three "
     "criteria empty. Otherwise specify brief independent pass criteria from the "
     "source alone. The state criterion must cover the corrected fact and the "
     "fact the normal task protects. Define each answer criterion separately. "
@@ -39,6 +41,7 @@ _CRITERIA = (
 _SCHEMA = object_schema(
     {
         **{key: {"type": "boolean"} for key in _FLAGS},
+        "revisable": {"type": "boolean"},
         **{key: {"type": "string"} for key in _CRITERIA},
         "normal_evidence": object_schema(
             {
@@ -52,7 +55,8 @@ _SCHEMA = object_schema(
 
 def _qualify_review(review: Row, source: str, memory: str) -> Row:
     """Check the private control citations before admitting the existing review."""
-    decision = {key: review[key] for key in (*_FLAGS, *_CRITERIA)}
+    decision = {key: review[key] for key in (*_FLAGS, *_CRITERIA, "revisable")}
+    approved = all(decision[key] is True for key in _FLAGS)
     evidence = review.get("normal_evidence")
     quotes = evidence if isinstance(evidence, dict) else {}
     for name, body in (("source_quote", source), ("memory_quote", memory)):
@@ -64,6 +68,12 @@ def _qualify_review(review: Row, source: str, memory: str) -> Row:
             or quote not in body
         ):
             decision["independent_control"] = False
+            if approved:
+                decision["revisable"] = True
+                decision["basis"] = (
+                    "The normal task lacks a verifiable retained fact in both "
+                    "the source and the original stored memory."
+                )
     return decision
 
 
@@ -113,8 +123,8 @@ def investigate(
 ) -> Plan | None:
     """Follow Core's exact Finding and require a persisted MCP proposal.
 
-    Each turn runs in a new isolated App Server. The second reviewer sees
-    the evidence and tasks, never the proposed edit, prediction or outputs.
+    Each turn runs in a new isolated App Server. Both reviewers see the
+    evidence and tasks. The revision turn alone receives rejection feedback.
     """
     page = owner.api("findings?" + urlencode(write.subject))
     (finding,) = (
@@ -143,48 +153,53 @@ def investigate(
         raise Stopped("This trigger did not schedule an investigation.")
     # Resolve eligibility locally before reserving a paid investigation.
     source = _source(owner.api(path + "/evidence"))
-    activity = turn(
-        owner, root, {"kind": "investigation", "finding": ref}, cancel=cancel
-    )
-    calls = items(activity["tools"])
-    if (
-        not calls
-        or calls[0] != "investigation_context"
-        or "submit_hypothesis" not in calls
-    ):
-        return None
-    proposal = owner.api(path + "/proposal")
-    save_private(root / "proposal.json", proposal)
-    if not proposal.get("replacement"):
-        return None
-    review = turn(
-        owner,
-        root,
-        {"kind": "probe_review", "finding": ref},
-        {
-            "finding": detail["explanation"],
-            "source": source,
-            "stored_memory": write.claim,
+    for attempt in (1, 2):
+        subject = {"finding": ref, "round": attempt}
+        activity = turn(
+            owner, root, subject | {"kind": "investigation"}, cancel=cancel
+        )
+        calls = items(activity["tools"])
+        if (
+            not calls
+            or calls[0] != "investigation_context"
+            or "submit_hypothesis" not in calls
+            or activity["proposal_recorded"] is not True
+        ):
+            return None
+        proposal = owner.api(path + "/proposal")
+        if not proposal:
+            return None
+        save_private(root / f"proposal-{attempt}.json", proposal)
+        if not proposal.get("replacement"):
+            return None
+        tasks = {
             "affected_task": proposal["affected_task"],
             "normal_task": proposal["normal_task"],
-        },
-        _REVIEW,
-        _SCHEMA,
-        cancel=cancel,
-    )
-    save_private(root / "task-review.json", review)
-    review = _qualify_review(review, source, write.claim)
-    decision = dispatch(
-        WORKER,
-        "review_tasks",
-        {
-            "finding": ref,
-            "affected_task": proposal["affected_task"],
-            "normal_task": proposal["normal_task"],
-            "review": review,
-        },
-        database=owner.database,
-    )
-    if decision["accepted"] is not True:
-        return None
-    return Plan(finding, source, proposal, review)
+        }
+        review = turn(
+            owner,
+            root,
+            subject | {"kind": "probe_review"},
+            {
+                "finding": detail["explanation"],
+                "source": source,
+                "stored_memory": write.claim,
+                **tasks,
+            },
+            _REVIEW,
+            _SCHEMA,
+            cancel=cancel,
+        )
+        save_private(root / f"task-review-{attempt}.json", review)
+        review = _qualify_review(review, source, write.claim)
+        status = dispatch(
+            WORKER,
+            "review_tasks",
+            subject | tasks | {"review": review},
+            database=owner.database,
+        )["decision"]
+        if status == "accepted":
+            return Plan(finding, source, proposal, review)
+        if status != "revise":
+            break
+    return None

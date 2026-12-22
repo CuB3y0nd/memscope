@@ -108,7 +108,7 @@ async fn dispatch() -> Result<(), Failure> {
                 "attempt_id":operations::reserve_turn(&database,&revision,*receipt).await?
             }),
             Request::ReviewTasks(review) => {
-                serde_json::json!({"accepted":review.record(&database).await?})
+                serde_json::json!({"decision":review.record(&database).await?})
             }
             Request::Interrupt(finding) => {
                 experiments::interrupt(&database, &finding).await?;

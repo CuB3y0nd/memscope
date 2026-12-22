@@ -31,7 +31,7 @@ async fn call(
 
 /// Validate denied and successful calls with one shared evidence budget.
 pub(super) async fn run(finding: FindingRef) -> Result<Value, PreflightError> {
-    let session = InvestigationMcp::open(finding, Path::new("memscope-capture.json"), None)
+    let session = InvestigationMcp::open(finding, 1, Path::new("memscope-capture.json"), None)
         .await
         .map_err(io::Error::other)?;
     let mut bridge = InvestigationBridge::connect(session).await?;

@@ -73,6 +73,7 @@ impl transport::InvestigationMcp {
     /// Rejects invalid configuration, unsupported grants and stale Findings.
     pub async fn open(
         finding: FindingRef,
+        round: i16,
         capture_config: &Path,
         native_write_registration: Option<&Path>,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
@@ -83,7 +84,9 @@ impl transport::InvestigationMcp {
             operator_token.clone(),
         )
         .await?;
-        let scope = journal.open_investigation(&operator_token, finding).await?;
+        let scope = journal
+            .open_investigation(&operator_token, finding, round)
+            .await?;
         Ok(Self::new(scope))
     }
 }

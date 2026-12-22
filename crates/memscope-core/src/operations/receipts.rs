@@ -20,9 +20,9 @@ use crate::journal::decimal_count;
 enum Work {
     Review { check_id: String },
     Screening { jobs: Vec<String> },
-    ProbeReview { finding: FindingRef },
+    ProbeReview { finding: FindingRef, round: i16 },
     Verification { finding: FindingRef },
-    Investigation { finding: FindingRef },
+    Investigation { finding: FindingRef, round: i16 },
     Control { experiment: ExperimentRef },
     Treatment { experiment: ExperimentRef },
     Recheck { application_id: Uuid },
@@ -49,25 +49,41 @@ impl Work {
                 .fetch_one(tx)
                 .await?
             }
-            Self::Investigation { finding }
-            | Self::ProbeReview { finding }
+            Self::Investigation { finding, .. }
+            | Self::ProbeReview { finding, .. }
             | Self::Verification { finding } => {
+                let round = self.round();
+                if !matches!(round, 1 | 2) {
+                    return Err(Error::InvalidEvidenceRequest);
+                }
                 sqlx::query_scalar(
                     "SELECT EXISTS (SELECT FROM public_finding_revisions f
                      JOIN enabled_reviews e ON e.approval_id = f.result #>> '{check,id}'
                      JOIN finding_investigations i ON i.finding_revision = f.revision
-                     LEFT JOIN finding_proposals p ON p.finding_revision = f.revision
-                     LEFT JOIN finding_task_reviews trial ON trial.finding_revision = f.revision
+                     LEFT JOIN finding_proposals p ON p.finding_revision = f.revision AND p.round = $3
+                     LEFT JOIN finding_task_reviews t ON t.finding_revision = f.revision AND t.round = $3
                      WHERE f.current AND f.finding_id = $1 AND f.revision::text = $2
                        AND i.interrupted_at IS NULL
-                       AND (NOT $4 OR (trial.experiment_id IS NOT NULL AND trial.stopped IS NULL))
-                       AND CASE WHEN $3 THEN p.proposal->>'replacement' IS NOT NULL
-                                ELSE p.finding_revision IS NULL END)",
+                       AND CASE WHEN $4 THEN EXISTS (
+                         SELECT FROM finding_task_reviews admitted
+                         WHERE admitted.finding_revision = f.revision
+                           AND admitted.experiment_id IS NOT NULL AND admitted.stopped IS NULL
+                       ) ELSE (
+                         ($3 = 1 OR EXISTS (
+                           SELECT FROM finding_task_reviews prior
+                           WHERE prior.finding_revision = f.revision AND prior.round = 1
+                             AND prior.feedback IS NOT NULL
+                         ))
+                         AND CASE WHEN $5 THEN p.proposal->>'replacement' IS NOT NULL
+                                               AND t.finding_revision IS NULL
+                                  ELSE p.finding_revision IS NULL END
+                       ) END)",
                 )
                 .bind(&finding.id)
                 .bind(&finding.revision)
-                .bind(!matches!(self, Self::Investigation { .. }))
+                .bind(round)
                 .bind(matches!(self, Self::Verification { .. }))
+                .bind(matches!(self, Self::ProbeReview { .. }))
                 .fetch_one(tx)
                 .await?
             }
@@ -92,24 +108,34 @@ impl Work {
         Ok(())
     }
 
+    fn round(&self) -> i16 {
+        match self {
+            Self::Investigation { round, .. } | Self::ProbeReview { round, .. } => *round,
+            _ => 1,
+        }
+    }
+
     /// Reserve each identity separately, even when the provider accepts a batch.
     async fn claim(&self, tx: &mut PgConnection, attempt: Uuid) -> Result<(), Error> {
         let (kind, keys) = match self {
             Self::Screening { jobs } => ("screening", jobs.clone()),
-            Self::Investigation { finding } => ("investigation", vec![finding.revision.clone()]),
-            Self::ProbeReview { finding } => ("probe_review", vec![finding.revision.clone()]),
+            Self::Investigation { finding, .. } => {
+                ("investigation", vec![finding.revision.clone()])
+            }
+            Self::ProbeReview { finding, .. } => ("probe_review", vec![finding.revision.clone()]),
             Self::Verification { finding } => ("verification", vec![finding.revision.clone()]),
             Self::Recheck { application_id } => ("recheck", vec![application_id.to_string()]),
             _ => return Err(Error::Unauthorized),
         };
         let inserted = sqlx::query(
-            "INSERT INTO reserved_work (purpose, identity, attempt_id)
-             SELECT $1, identity, $3 FROM unnest($2::text[]) AS batch(identity)
+            "INSERT INTO reserved_work (purpose, identity, attempt_id, round)
+             SELECT $1, identity, $3, $4 FROM unnest($2::text[]) AS batch(identity)
              ON CONFLICT DO NOTHING",
         )
         .bind(kind)
         .bind(&keys)
         .bind(attempt)
+        .bind(self.round())
         .execute(tx)
         .await?;
         if inserted.rows_affected() != keys.len() as u64 {
@@ -136,7 +162,7 @@ impl Work {
                 .fetch_one(tx)
                 .await?
             }
-            Self::ProbeReview { finding } | Self::Verification { finding } => {
+            Self::ProbeReview { finding, .. } | Self::Verification { finding } => {
                 sqlx::query_scalar(
                     "SELECT EXISTS (SELECT FROM public_finding_revisions f
                      WHERE f.finding_id = $1 AND f.revision::text = $2)",
@@ -158,7 +184,7 @@ impl Work {
                 .fetch_one(tx)
                 .await?
             }
-            Self::Investigation { finding } => {
+            Self::Investigation { finding, .. } => {
                 sqlx::query_scalar(
                     "SELECT EXISTS (
                     SELECT FROM finding_investigations i JOIN public_finding_revisions f
@@ -446,7 +472,15 @@ pub struct Dispatch {
     /// Maximum seconds allowed by the exact budget revision.
     pub seconds: u32,
     /// The only subject whose evidence tools may be mounted, if any.
-    pub investigation: Option<FindingRef>,
+    pub investigation: Option<InvestigationGrant>,
+}
+
+/// Scope and planning round admitted by a consumed reservation.
+pub struct InvestigationGrant {
+    /// Exact current Finding.
+    pub finding: FindingRef,
+    /// First proposal or the single revision.
+    pub round: i16,
 }
 
 /// Consume the reservation under the same budget lock used by its issuer.
@@ -476,7 +510,10 @@ pub async fn take_turn(url: &str, attempt: Uuid) -> Result<Dispatch, Error> {
     .ok_or(Error::Conflict)?;
     receipt.subject.authorize_dispatch(&mut tx).await?;
     let (profile, investigation) = match receipt.subject {
-        Work::Investigation { finding } => (status.budget.analyst, Some(finding)),
+        Work::Investigation { finding, round } => (
+            status.budget.analyst,
+            Some(InvestigationGrant { finding, round }),
+        ),
         _ => (status.budget.reviewer, None),
     };
     if !status.budget.allow_credits || !status.models.iter().any(|model| model.supports(&profile)) {

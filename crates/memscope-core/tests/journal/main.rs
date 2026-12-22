@@ -2,6 +2,7 @@
 
 mod capture_reconciliation;
 mod continuous;
+mod investigation;
 mod rebuild;
 
 use memscope_core::Journal;

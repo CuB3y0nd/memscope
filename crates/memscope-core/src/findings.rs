@@ -47,12 +47,21 @@ const FINDING_QUERY: &str = "
     JOIN check_attempts a ON a.attempt_id = f.result ->> 'check_id'
     JOIN check_bindings b ON b.approval_id = r.approval_id
     LEFT JOIN finding_investigations i ON i.finding_revision = f.revision AND f.current
-    LEFT JOIN finding_proposals p ON p.finding_revision = i.finding_revision
-    LEFT JOIN finding_task_reviews trial ON trial.finding_revision = i.finding_revision
-    LEFT JOIN finding_turns analyst ON analyst.identity = i.finding_revision::text
-        AND analyst.purpose = 'investigation' AND analyst.dispatched_at IS NOT NULL
+    LEFT JOIN LATERAL (
+        SELECT round, outcome FROM finding_turns WHERE identity = i.finding_revision::text
+            AND purpose = 'investigation' AND dispatched_at IS NOT NULL
+        ORDER BY round DESC LIMIT 1
+    ) analyst ON TRUE
+    LEFT JOIN LATERAL (
+        SELECT * FROM finding_proposals WHERE finding_revision = i.finding_revision
+            AND round >= COALESCE(analyst.round, 1)
+        ORDER BY round DESC LIMIT 1
+    ) p ON TRUE
+    LEFT JOIN finding_task_reviews trial ON trial.finding_revision = p.finding_revision
+        AND trial.round = p.round
     LEFT JOIN finding_turns reviewer ON reviewer.identity = i.finding_revision::text
-        AND reviewer.purpose = 'probe_review' AND reviewer.dispatched_at IS NOT NULL
+        AND reviewer.purpose = 'probe_review' AND reviewer.round = p.round
+        AND reviewer.dispatched_at IS NOT NULL
     LEFT JOIN finding_turns verification ON verification.identity = i.finding_revision::text
         AND verification.purpose = 'verification' AND verification.dispatched_at IS NOT NULL";
 

@@ -27,9 +27,12 @@ def inspect_write(
         assert isolated["read"]["text"] == claim
         assert isolated["repeat"] == {
             "status": "already_read",
+            "citations": [2],
+        }
+        assert isolated["review"] == {
+            "status": "already_read",
             "citations": [1],
         }
-        assert isolated["review"]["text"] == reason
         assert request(proposal, token=READ_TOKEN) is None
         print(
             "App Server bridge verified four prepared MCP tools, bounded reads and citation denial."
@@ -49,6 +52,9 @@ def inspect_write(
         )
         ctx = peer.call("investigation_context")
         assert not ctx["initial_evidence"] and not ctx["comparisons"]
+        published = ctx["review"]
+        assert published["text"].startswith(reason + "\nSource excerpt: ")
+        assert "\nStored memory excerpt: " in published["text"]
         peer.call("investigation_context", error="conflict")
         question = {"question": "Was the action confirmed by the user?"}
         link = question | {"kind": "stored_memory"}
@@ -100,7 +106,10 @@ def inspect_write(
         review = peer.call(
             "read_published_result", question | {"result": {"kind": "review"}}
         )
-        assert review["passage"]["text"] == reason
+        assert review["passage"] == {
+            "status": "already_read",
+            "citations": [published["citation"]],
+        }
         refs = [memory["citation"], original["citation"]]
         candidate["citations"] = refs
         peer.call(

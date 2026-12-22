@@ -74,16 +74,20 @@ reference to a sibling Finding expands the grant.
 
 #### Inspect a suggestion
 
-A submitted proposal belongs to one Finding revision. Its
-`affected_task` should isolate the disputed fact. Its `normal_task` should
-exercise a separate useful fact. An edit needs full citations for the
-reviewed user message and the memory. An explanation without a replacement
-remains a hypothesis.
+A submitted proposal belongs to one Finding revision. The initial MCP
+response includes the approved public reason and exact verified quotes,
+when available. The proposal's `affected_task` should isolate the disputed
+fact. Its `normal_task` should exercise a separate useful fact. An edit
+needs full citations for the reviewed user message and the memory.
+An explanation without a replacement remains a hypothesis.
 
-A different ephemeral session reviews only the source, write and proposed
-questions. It establishes criteria independently of the proposed edit and
-future results. The Journal binds the exact task pair and criteria to
-the experiment. A failed judgment or unmet condition is available under
+A fresh ephemeral session reviews the approved finding, source, write
+and proposed questions. It establishes criteria independently of the
+proposed edit and future results. The reviewer can permit one revision
+within the same budget when the evidence supports a better pair. Only
+the revision turn sees the feedback. A fresh reviewer must accept the
+revised pair. The Journal binds the exact approved tasks and criteria
+to both copies. A failed judgment or unmet condition is available under
 [Finding progress](journal-contract.md#follow-investigation-progress).
 A separate evaluation receives shuffled observations and frozen
 requirements without identifying the arms. Application to a stopped

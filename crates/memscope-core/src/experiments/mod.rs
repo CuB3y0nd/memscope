@@ -8,7 +8,7 @@ pub(crate) mod recheck;
 mod recovery;
 mod trial;
 mod types;
-pub use trial::{TaskReview, interrupt};
+pub use trial::{TaskReview, TaskReviewDecision, interrupt};
 
 pub use delivery::{
     AttemptCompletion, CaptureEnd, CaptureEndGap, CaptureReportIssue, ProducerEnding, SourceEnding,

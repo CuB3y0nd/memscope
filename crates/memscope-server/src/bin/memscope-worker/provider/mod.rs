@@ -81,11 +81,12 @@ impl Request {
                 if grant.investigation.is_some() == review.is_some() {
                     return Err("work does not match the reserved role".into());
                 }
-                let session = if let Some(finding) = grant.investigation {
+                let session = if let Some(investigation) = grant.investigation {
                     let native = env::var_os("MEMSCOPE_NATIVE_REGISTRATION");
                     Some(
                         InvestigationMcp::open(
-                            finding,
+                            investigation.finding,
+                            investigation.round,
                             Path::new("memscope-capture.json"),
                             native.as_deref().map(Path::new),
                         )
