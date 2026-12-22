@@ -39,6 +39,19 @@ class RecallEvidence:
             return self.slots[position]
         return None
 
+    def planned_at(self, position: int) -> PlannedRecall | None:
+        """Bind the requested slot to its original native identity and body."""
+        slot = self.at(position)
+        if slot is None:
+            return None
+        hit = self.hits[position]
+        return PlannedRecall(
+            slot["source_id"],
+            hit["native_id"],
+            hit["native_revision"],
+            hit["text"],
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class _Insertion:
@@ -191,14 +204,11 @@ class ContextHint:
         for item in self.insertions:
             for recall, position in item.sources:
                 slot = recall.slots[position]
-                hit = recall.hits[position]
+                planned = recall.planned_at(position)
+                if planned is None:
+                    return None
                 selected[(slot["source_id"], slot["event_id"], position)] = (
-                    PlannedRecall(
-                        slot["source_id"],
-                        hit["native_id"],
-                        hit["native_revision"],
-                        hit["text"],
-                    )
+                    planned
                 )
         return list(selected.values())
 

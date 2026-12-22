@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use memscope_core::MemoryProtection;
+use memscope_protocol::check::CheckRef;
 use serde::Deserialize;
 use tokio::io::AsyncWriteExt;
 use tokio::net::{UnixListener, UnixStream};
@@ -21,6 +22,7 @@ use super::Failure;
 pub(super) struct Request {
     backend_source: String,
     execution_source: String,
+    check: CheckRef,
     socket: PathBuf,
 }
 
@@ -29,7 +31,12 @@ type Snapshot = Arc<[u8]>;
 impl Request {
     /// Start one persistent publisher. The socket accepts no SDK input.
     pub(super) async fn run(self, database: &str) -> Result<(), Failure> {
-        let reader = MemoryProtection::open(database, self.backend_source, self.execution_source)?;
+        let reader = MemoryProtection::open(
+            database,
+            self.backend_source,
+            self.execution_source,
+            self.check,
+        )?;
         let listener = UnixListener::bind(&self.socket)?;
         fs::set_permissions(&self.socket, fs::Permissions::from_mode(0o600))?;
         let (published, snapshots) = watch::channel(Snapshot::from(&b"null\n"[..]));

@@ -33,8 +33,10 @@ remain distinct.
 
 For opt-in memory-use protection, the deployment can expose a scoped Unix
 socket to its SDK process. One owner-started worker binds the backend and
-execution sources and publishes a complete, leased index of current public
-Findings by native version. The index includes a digest for verifying the
-actual recall against the original write. SDK subscribers make the decision
-in process with the original recall proof. The socket sends snapshots and
-accepts no application data, read credentials, or commands.
+execution sources and an active public continuous source check. It publishes
+a leased index of exact versions with a satisfied result for that check or
+a current public Finding. A Finding takes precedence. Absence leaves the
+version unapproved, including when capture or review is still pending. The
+SDK validates each recall against the original write digest in process.
+The socket sends snapshots and accepts no application data, read credentials
+or commands.

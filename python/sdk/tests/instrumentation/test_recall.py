@@ -26,7 +26,16 @@ from .provider import model_reply, openai_client
 
 
 @pytest.mark.parametrize(
-    "case", ["match", "later_version", "unknown", "expired"]
+    "case",
+    [
+        "match",
+        "passed",
+        "later_version",
+        "optional",
+        "mixed",
+        "unknown",
+        "expired",
+    ],
 )
 def test_protection_checks_planned_slots_before_starting_the_turn(
     case: str,
@@ -55,12 +64,14 @@ def test_protection_checks_planned_slots_before_starting_the_turn(
                 "scope_lifecycle": "first",
                 "expires_at_ms": int(time() * 1000)
                 + (-1 if case == "expired" else 1000),
-                "entries": [
+                "entries": []
+                if case == "optional"
+                else [
                     {
                         "native_id": seed["results"][0]["id"],
                         "position": "1",
                         "body_sha256": sha256(body.encode()).hexdigest(),
-                        "finding": finding,
+                        "finding": None if case == "passed" else finding,
                     }
                 ],
             }
@@ -85,16 +96,43 @@ def test_protection_checks_planned_slots_before_starting_the_turn(
             )
             hit: RecallHit = {**original.hits[0], "native_revision": revision}
             task._recalls[0] = replace(original, hits=(hit,))
-            with sdk.context(
-                [{"role": "user", "content": body}],
-                origins=[
+            assert sdk.reviewed_slots(hits, [0]) == (
+                [0] if case == "passed" else []
+            )
+            if case == "optional":
+                with sdk.context(
+                    [{"role": "user", "content": "The update itself"}],
+                    origins=[],
+                ):
+                    task.record_result("the answer")
+                    return {"answer": "the answer"}
+            messages = [{"role": "user", "content": body}]
+            origins: list[Origin] = [
+                {
+                    "message_index": 0,
+                    "span": (0, len(body)),
+                    "sources": [(hits, 0)],
+                }
+            ]
+            if case == "mixed":
+                other = memory.search("gate", filters={"user_id": "subject"})
+                other_evidence = task._recalls[-1]
+                assert revision is not None
+                later: NativeRevision = {**revision, "position": "2"}
+                another: RecallHit = {
+                    **other_evidence.hits[0],
+                    "native_revision": later,
+                }
+                task._recalls[-1] = replace(other_evidence, hits=(another,))
+                messages.append({"role": "user", "content": body})
+                origins.append(
                     {
-                        "message_index": 0,
+                        "message_index": 1,
                         "span": (0, len(body)),
-                        "sources": [(hits, 0)],
+                        "sources": [(other, 0)],
                     }
-                ],
-            ):
+                )
+            with sdk.context(messages, origins=origins):
                 task.record_result("the answer")
                 return {"answer": "the answer"}
 
@@ -113,18 +151,20 @@ def test_protection_checks_planned_slots_before_starting_the_turn(
             server.shutdown()
             thread.join()
 
-    if case == "later_version":
+    if case in {"optional", "passed"}:
         assert result == {"answer": "the answer"}
     else:
         expected = (
             "memory_review_pending"
             if case == "match"
+            else "memory_review_waiting"
+            if case in {"later_version", "mixed"}
             else "memory_review_unavailable"
         )
         assert result == {
             "held": {
                 "status": expected,
-                "findings": [finding] if case == "match" else [],
+                "findings": [finding] if case in {"match", "mixed"} else [],
             }
         }
         assert {

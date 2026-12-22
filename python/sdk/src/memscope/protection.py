@@ -27,7 +27,11 @@ class FindingReference(TypedDict):
 class HeldReply(TypedDict):
     """Application-facing status with optional authorized references."""
 
-    status: Literal["memory_review_pending", "memory_review_unavailable"]
+    status: Literal[
+        "memory_review_pending",
+        "memory_review_waiting",
+        "memory_review_unavailable",
+    ]
     findings: list[FindingReference]
 
 
@@ -38,12 +42,21 @@ class MemoryUsePaused(Exception):
     text is suitable for users. The references are for authorized diagnostics.
     """
 
-    def __init__(self, findings: list[FindingReference] | None = None) -> None:
-        """Distinguish a confirmed match from an unavailable decision."""
+    def __init__(
+        self,
+        findings: list[FindingReference] | None = None,
+        *,
+        reason: Literal["memory_review_waiting", "memory_review_unavailable"]
+        | None = None,
+    ) -> None:
+        """Distinguish a confirmed match, an unchecked version and an unavailable decision."""
         self.result: HeldReply = {
-            "status": "memory_review_pending"
-            if findings
-            else "memory_review_unavailable",
+            "status": reason
+            or (
+                "memory_review_pending"
+                if findings
+                else "memory_review_unavailable"
+            ),
             "findings": findings or [],
         }
         super().__init__("We couldn’t verify the information needed to answer.")
@@ -60,7 +73,7 @@ class PlannedRecall:
 
 
 type _Version = tuple[str, str]
-type _Entry = tuple[str, str, str]
+type _Entry = tuple[str, FindingReference | None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,18 +87,20 @@ class _Index:
     scope_lifecycle: str
     entries: dict[_Version, tuple[_Entry, ...]]
 
-    def decide(
+    def select(
         self, execution_source: str, recalls: list[PlannedRecall]
-    ) -> None:
-        """Verify scope and exact version with no I/O or synchronization wait."""
+    ) -> tuple[list[int], MemoryUsePaused | None]:
+        """Select proven passes and explain exclusions without I/O or a wait."""
         if (
             execution_source != self.execution_source
             or monotonic() >= self.deadline
         ):
-            raise MemoryUsePaused()
+            return [], MemoryUsePaused()
+        approved: list[int] = []
         findings: dict[tuple[str, str], FindingReference] = {}
         uncertain = False
-        for recall in recalls:
+        waiting = False
+        for slot, recall in enumerate(recalls):
             revision = recall.revision
             if (
                 recall.source_id != self.backend_source
@@ -96,21 +111,31 @@ class _Index:
                 uncertain = True
                 continue
             entries = self.entries.get((recall.native_id, revision["position"]))
-            if entries is None:
+            if not entries:
+                waiting = True
                 continue
             actual = hashlib.sha256(recall.text.encode()).hexdigest()
-            for digest, identity, number in entries:
-                if digest == actual:
-                    findings[(identity, number)] = {
-                        "id": identity,
-                        "revision": number,
-                    }
-                else:
-                    uncertain = True
-        if findings:
-            raise MemoryUsePaused(list(findings.values()))
+            if any(digest != actual for digest, _ in entries):
+                uncertain = True
+                continue
+            vetoes = [finding for _, finding in entries if finding is not None]
+            if vetoes:
+                for finding in vetoes:
+                    findings[(finding["id"], finding["revision"])] = (
+                        finding.copy()
+                    )
+            else:
+                approved.append(slot)
+        refs = list(findings.values())
         if uncertain:
-            raise MemoryUsePaused()
+            return approved, MemoryUsePaused(
+                refs, reason="memory_review_unavailable"
+            )
+        if waiting:
+            return approved, MemoryUsePaused(
+                refs, reason="memory_review_waiting"
+            )
+        return approved, MemoryUsePaused(refs) if refs else None
 
 
 class Protection:
@@ -143,10 +168,18 @@ class Protection:
         self, execution_source: str, recalls: list[PlannedRecall]
     ) -> None:
         """Use one immutable local snapshot and pause immediately if it is unavailable."""
+        _, hold = self.select(execution_source, recalls)
+        if hold is not None:
+            raise hold
+
+    def select(
+        self, execution_source: str, recalls: list[PlannedRecall]
+    ) -> tuple[list[int], MemoryUsePaused | None]:
+        """Return positions with an exact pass and the reason for any exclusion."""
         index = self._index
         if self._stopped.is_set() or index is None:
-            raise MemoryUsePaused()
-        index.decide(execution_source, recalls)
+            return [], MemoryUsePaused()
+        return index.select(execution_source, recalls)
 
     def close(self) -> None:
         """Stop subscription. The socket's read timeout bounds worker exit."""
@@ -199,9 +232,7 @@ def _parse_index(value: object) -> _Index | None:
     deadline = monotonic() + min(_MAX_LEASE_SECONDS, remaining)
     grouped: dict[_Version, list[_Entry]] = {}
     for row in rows:
-        if not isinstance(row, dict) or not isinstance(
-            finding := row.get("finding"), dict
-        ):
+        if not isinstance(row, dict) or "finding" not in row:
             raise ValueError("Invalid protection entry")
         identity = _field(row.get("native_id"))
         position = _field(row.get("position"))
@@ -210,9 +241,16 @@ def _parse_index(value: object) -> _Index | None:
             character not in "0123456789abcdef" for character in digest
         ):
             raise ValueError("Invalid memory digest")
-        grouped.setdefault((identity, position), []).append(
-            (digest, _field(finding.get("id")), _field(finding.get("revision")))
-        )
+        raw_finding = row["finding"]
+        finding: FindingReference | None = None
+        if raw_finding is not None:
+            if not isinstance(raw_finding, dict):
+                raise ValueError("Invalid Finding reference")
+            finding = {
+                "id": _field(raw_finding.get("id")),
+                "revision": _field(raw_finding.get("revision")),
+            }
+        grouped.setdefault((identity, position), []).append((digest, finding))
     return _Index(
         deadline,
         _field(value.get("backend_source")),

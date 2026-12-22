@@ -29,21 +29,21 @@ pub struct MemoryProtectionIndex {
     pub scope_lifecycle: String,
     /// Local Unix time in milliseconds at which this index expires.
     pub expires_at_ms: u64,
-    /// Current findings on exact versions in this scope.
-    pub entries: Vec<FlaggedMemoryVersion>,
+    /// Passed versions and current findings within this scope.
+    pub entries: Vec<ReviewedMemoryVersion>,
 }
 
-/// A confirmed public Finding bound to one exact native write.
+/// An exact native write that passed review or has a current public Finding.
 #[derive(Debug, Serialize)]
-pub struct FlaggedMemoryVersion {
+pub struct ReviewedMemoryVersion {
     /// Native record identity inside the index's scope and lifecycle.
     pub native_id: String,
     /// Canonical decimal native write position.
     pub position: String,
     /// Digest of the exact write body, used to verify the returned slot.
     pub body_sha256: String,
-    /// Current public Finding on this version.
-    pub finding: FindingRef,
+    /// Current public Finding. A null value certifies a satisfied review.
+    pub finding: Option<FindingRef>,
 }
 
 /// One immutable Finding revision backed by a confirmed independent violation.

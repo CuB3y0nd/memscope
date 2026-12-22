@@ -66,7 +66,7 @@ integrations continue to use the actual recall object for context mapping.
 
 The ordinary Mem0 attachment reports the actual hits even when the exact write is unknown. The [protected Runner profile](../../docs/runner-isolation.md#qualify-exact-recall-inside-a-protected-native-copy) also receives an approved revision scope at startup. It compares the completed upsert and the original scored result through Core without a new native read. Applications pass no revision credentials or write IDs. The requested model stays on its invocation when visible. A model name alone cannot identify a memory or attribute a fault.
 
-## Pause Planned Use of Flagged Memory
+## Protect replies
 
 REPLAY enables optional protection through an owner-managed local socket.
 A deployment that supplies this capability can pass its path to
@@ -75,6 +75,9 @@ Use `with sdk.context(messages, origins=origins)` in both synchronous and
 asynchronous application code. Open it after selecting memories and before
 starting the framework or opening the session. The same mapping supplies
 observation evidence and lets the SDK check the native versions locally.
+The deployment binds an approved continuous source check to this socket.
+Versions can enter protected context as soon as they have a satisfied
+result and no current Finding.
 
 ```python
 from memscope import MemScope, MemoryUsePaused
@@ -102,10 +105,14 @@ application's existing Agent Framework inside the protected context.
 
 Catch `MemoryUsePaused` outside the SDK Task Scope. The exception text is a
 plain user-facing explanation. Authorized diagnostic interfaces can use
-its `result` to show the matching Finding references. An unavailable
-decision also pauses the turn immediately. Protection covers declared memory use at
-this boundary. If a framework assembles additional memory later, expose
-those origins at its assembly boundary before relying on protection.
+its `result` to distinguish a waiting review, a matching Finding and
+unavailable evidence. For tasks that must use memory, pass
+`require_memory=True` to also pause when no memory is available. If the
+task has independent input and uses recall only as an optional addition,
+`sdk.reviewed_slots(result, positions)` selects passed slots from the
+original return. Construct the final context from those slots and declare
+the resulting spans. Protection covers the memory declared at this boundary.
+Expose additional assembly boundaries if the framework makes further recalls.
 
 ## Qualify the attachment
 

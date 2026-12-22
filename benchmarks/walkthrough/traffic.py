@@ -2,11 +2,11 @@
 
 import os
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from memscope_runner.fields import text
-from memscope_runner.worker import save_private
+from memscope_runner.worker import read, save_private
 
 from benchmarks.loaders.scenario import scenario, simulate
 from benchmarks.preparation.manifest import load_manifest
@@ -29,7 +29,7 @@ class Source:
     timeout: int = 900
     extraction_fixture: Path | None = None
 
-    def admit(self, root: Path, *, protect_replies: bool = False) -> Traffic:
+    def admit(self, root: Path) -> Traffic:
         """Keep the original workload and provenance without exporting labels."""
         target = root / "input.json"
         extraction = None
@@ -63,7 +63,6 @@ class Source:
             transcript=root / "conversation.jsonl",
             timeout=self.timeout,
             extraction=extraction,
-            protect_replies=protect_replies,
             update_count=update_count,
         )
 
@@ -112,7 +111,11 @@ def capture(
     owner: Journal, root: Path, source: Source, *, protect_replies: bool = False
 ) -> None:
     """Use the ordinary Target and capture one sealed, native checkpoint."""
-    traffic = source.admit(root, protect_replies=protect_replies)
+    traffic = source.admit(root)
+    if protect_replies:
+        traffic = replace(
+            traffic, protection_check=read(root / "approval.json")
+        )
     with owner.owner():
         prepare(
             "capture",

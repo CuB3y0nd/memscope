@@ -20,6 +20,9 @@ def test_ranked_fragments_keep_their_original_positions() -> None:
     assert [
         content[start:end] for start, end in (entry.span for entry in entries)
     ] == ["海岸", "blue"]
+    content, entries = pack(hits, RecallPolicy(), include=[2])
+    assert content == MEMORY_PREFIX + "blue"
+    assert [entry.position for entry in entries] == [2]
 
 
 def test_budget_counts_utf8_and_never_skips_a_larger_valid_record() -> None:

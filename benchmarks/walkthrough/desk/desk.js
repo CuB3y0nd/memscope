@@ -76,10 +76,11 @@ function renderHeld(item, turn, workbench) {
   announcement.append(title);
   if (paused) {
     const reason = document.createElement("p");
-    reason.textContent =
-      turn.reason === "memory_review_pending"
-        ? "This reply would use a memory flagged for review."
-        : "We couldn’t verify the information needed to answer.";
+    reason.textContent = {
+      memory_review_pending: "This reply would use a memory flagged for review.",
+      memory_review_waiting: "The memory needed for this reply hasn’t passed review yet.",
+      memory_review_unavailable: "We couldn’t verify the information needed to answer.",
+    }[turn.reason];
     announcement.append(reason);
   }
   note.append(announcement);

@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use memscope_protocol::check::{
-    ApproveRegisteredCheck, CheckMode, CheckOutcome, CheckPreset, CheckQuestion, CheckResult,
+    ApproveRegisteredCheck, CheckMode, CheckOutcome, CheckPreset, CheckQuestion, CheckRef,
+    CheckResult,
 };
 use memscope_protocol::evidence::EventRef;
 use memscope_protocol::finding::FindingRef;
@@ -140,6 +141,17 @@ async fn publish_review(pool: &PgPool, journal: &Journal, write: &Value, private
             .await
             .unwrap()
     };
+    store_review(pool, write, check, CheckOutcome::Violated, private).await;
+}
+
+/// Record the terminal result for a fixture registration through its exact write.
+async fn store_review(
+    pool: &PgPool,
+    write: &Value,
+    check: CheckRef,
+    outcome: CheckOutcome,
+    private: bool,
+) {
     let id = Uuid::new_v4().to_string();
     let mut tx = pool.begin().await.unwrap();
     let through = sqlx::query_scalar::<_, i64>(
@@ -174,8 +186,8 @@ async fn publish_review(pool: &PgPool, journal: &Journal, write: &Value, private
         through: through.to_string().try_into().unwrap(),
         checked_at: jiff::Timestamp::now().to_string(),
         input: None,
-        outcome: CheckOutcome::Violated,
-        requirements: vec![Some(false)],
+        outcome,
+        requirements: vec![Some(outcome == CheckOutcome::Satisfied)],
         gaps: vec![],
     };
     sqlx::query(
@@ -245,6 +257,16 @@ async fn stored_witnesses(journal: &Journal) -> Vec<(String, String)> {
 #[ignore = "run scripts/check journal for isolated PostgreSQL"]
 async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgPool) {
     let journal = open_journal(&pool).await;
+    let approval = journal
+        .approve_registered_check(
+            READ,
+            ApproveRegisteredCheck {
+                mode: CheckMode::Continuous,
+                ..check(false)
+            },
+        )
+        .await
+        .unwrap();
     let source: Value = serde_json::from_str(include_str!(
         "../../../../../tests/contracts/extraction-observations.json"
     ))
@@ -336,9 +358,13 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
     origins.push(second_origin);
     submit(&journal, WRITE, &ambiguous_recall).await;
     let database = pool.connect_options().to_url_lossy();
-    let protection =
-        crate::MemoryProtection::open(database.as_str(), BACKEND.into(), "execution-source".into())
-            .unwrap();
+    let protection = crate::MemoryProtection::open(
+        database.as_str(),
+        BACKEND.into(),
+        "execution-source".into(),
+        approval.clone(),
+    )
+    .unwrap();
     let index = protection.refresh().await.unwrap();
     assert_eq!(index.backend_source, BACKEND);
     assert_eq!(index.execution_source, "execution-source");
@@ -349,7 +375,7 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
     let [entry] = index.entries.as_slice() else {
         panic!("Only the public finding should be published")
     };
-    assert_eq!(entry.finding, reference());
+    assert_eq!(entry.finding, Some(reference()));
     assert_eq!(entry.native_id, "extract-result");
     assert_eq!(entry.position, "1");
     assert_eq!(
@@ -359,10 +385,28 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>()
     );
+    store_review(
+        &pool,
+        &second["event_id"],
+        approval.clone(),
+        CheckOutcome::Satisfied,
+        false,
+    )
+    .await;
+    let passed = protection.refresh().await.unwrap();
+    assert_eq!(passed.entries.len(), 2);
+    let entry = passed
+        .entries
+        .iter()
+        .find(|item| item.position == "2")
+        .unwrap();
+    assert!(entry.finding.is_none());
+    assert_eq!(entry.native_id, "extract-result");
     let wrong = crate::MemoryProtection::open(
         database.as_str(),
         BACKEND.into(),
         "different-execution".into(),
+        approval,
     )
     .unwrap();
     assert!(matches!(

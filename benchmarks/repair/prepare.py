@@ -174,8 +174,9 @@ def _ingest(
                 scratch,
                 journal.capture["backend"]["id"],
                 journal.capture["execution"]["id"],
+                traffic.protection_check,
             )
-            if traffic.protect_replies
+            if traffic.protection_check is not None
             else nullcontext(None)
         ) as protection_path,
     ):

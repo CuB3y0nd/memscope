@@ -29,7 +29,7 @@ from memscope.instrumentation.instances import (
 from memscope.instrumentation.mem0 import adapter as mem0
 from memscope.instrumentation.mem0.operation import MemoryCapture
 from memscope.instrumentation.scope import TaskEntry, TaskScope
-from memscope.protection import MemoryUsePaused, Protection
+from memscope.protection import MemoryUsePaused, PlannedRecall, Protection
 
 _MAX_PENDING_ATTACHMENTS = 16
 
@@ -408,15 +408,52 @@ class MemScope:
             else None
         )
 
+    def reviewed_slots(self, result: object, positions: list[int]) -> list[int]:
+        """Select optional recall slots whose exact versions passed protection.
+
+        Use the original result of a recall from the current task. With no
+        protection, every requested position is returned. When protection is
+        enabled, positions with no applicable pass are omitted. The application
+        decides whether it has enough independent input to proceed. Keep the
+        original result for capture and declare only the final spans in context.
+        """
+        if (protection := self._protection) is None:
+            return positions.copy()
+        scope = self._current.get()
+        if scope is None or not scope._active or scope._evidence is None:
+            return []
+        candidates = [
+            recall for recall in scope._recalls if recall.result is result
+        ]
+        if len(candidates) != 1:
+            return []
+        slots: list[int] = []
+        proofs: list[PlannedRecall] = []
+        for position in positions:
+            if (proof := candidates[0].planned_at(position)) is not None:
+                slots.append(position)
+                proofs.append(proof)
+        selected, _ = protection.select(
+            scope._evidence.source.source.id, proofs
+        )
+        return [slots[index] for index in selected]
+
     @contextmanager
     def context(
-        self, messages: object, *, origins: list[Origin], complete: bool = False
+        self,
+        messages: object,
+        *,
+        origins: list[Origin],
+        complete: bool = False,
+        require_memory: bool = False,
     ) -> Iterator[None]:
         """Declare planned message spans before starting the client or framework.
 
         Set complete only at an assembly boundary that accounts for every
         memory insertion. The adapter verifies the actual transmitted text
         and all declared sources before reporting this coverage.
+        With protection, require_memory also pauses when no memory can be
+        supplied. Use it for tasks that depend on memory to answer.
 
         Raises:
             MemoryUsePaused: Enabled protection held the declared context
@@ -434,13 +471,16 @@ class MemScope:
             except Exception:
                 scope._gap()
         try:
-            if (protection := self._protection) is not None and origins:
-                if hint is None or scope is None or scope._evidence is None:
+            if (protection := self._protection) is not None:
+                if require_memory and not origins:
                     raise MemoryUsePaused()
-                recalls = hint.planned_recalls(messages, origins)
-                if recalls is None:
-                    raise MemoryUsePaused()
-                protection.check(scope._evidence.source.source.id, recalls)
+                if origins:
+                    if hint is None or scope is None or scope._evidence is None:
+                        raise MemoryUsePaused()
+                    recalls = hint.planned_recalls(messages, origins)
+                    if recalls is None:
+                        raise MemoryUsePaused()
+                    protection.check(scope._evidence.source.source.id, recalls)
             yield
         finally:
             if token is not None:

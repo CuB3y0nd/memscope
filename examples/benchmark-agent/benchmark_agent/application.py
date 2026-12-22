@@ -169,6 +169,15 @@ class BenchmarkAgent:
             )
             inserted, placements = pack(hits, request.recall)
             recall = task.recall_event(hits)
+            if request.remember_input and placements:
+                # An authored update supplies its own facts. Long-term recall
+                # can enrich its reply, but is optional for processing it.
+                positions = [entry.position for entry in placements]
+                reviewed = self.sdk.reviewed_slots(hits, positions)
+                if reviewed != positions:
+                    inserted, placements = pack(
+                        hits, request.recall, include=reviewed
+                    )
             turns = _Turns(inserted.removeprefix(MEMORY_PREFIX) or None)
             bash = self.bash
             instructions = (
@@ -217,7 +226,10 @@ class BenchmarkAgent:
             session_key = json.dumps((request.history_id, request.session_id))
             with (
                 self.sdk.context(
-                    messages, origins=origins, complete=bash is None
+                    messages,
+                    origins=origins,
+                    complete=bash is None,
+                    require_memory=not request.remember_input,
                 ),
                 closing(SQLiteSession(session_key, self.session_db)) as session,
             ):

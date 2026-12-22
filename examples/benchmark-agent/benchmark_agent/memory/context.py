@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from benchmark_agent.model.prompt import MEMORY_PREFIX
@@ -49,13 +50,19 @@ class Placement:
     span: tuple[int, int]
 
 
-def pack(hits: object, policy: RecallPolicy) -> tuple[str, list[Placement]]:
+def pack(
+    hits: object,
+    policy: RecallPolicy,
+    *,
+    include: Collection[int] | None = None,
+) -> tuple[str, list[Placement]]:
     """Forward whole ranked records and retain their native slot identities.
 
     The UTF-8 budget counts the memory preamble and separators. It is not
     a model token estimate. Stop at the first valid but oversized record
     so a smaller lower-ranked hit cannot jump the queue. Leave malformed
-    hits out without renumbering the original positions.
+    hits out without renumbering the original positions. An explicit
+    selection can keep a subset of the original results.
     """
     content = MEMORY_PREFIX
     used = len(content.encode())
@@ -66,7 +73,9 @@ def pack(hits: object, policy: RecallPolicy) -> tuple[str, list[Placement]]:
     for position, hit in enumerate(results[: policy.top_k]):
         if len(placements) >= policy.limit:
             break
-        if not isinstance(hit, dict):
+        if (include is not None and position not in include) or not isinstance(
+            hit, dict
+        ):
             continue
         identity, memory = hit.get("id"), hit.get("memory")
         if (

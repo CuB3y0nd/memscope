@@ -31,7 +31,7 @@ class Traffic:
     timeout: int = 600
     sandbox: Path | None = None
     extraction: ExtractionControl | None = None
-    protect_replies: bool = False
+    protection_check: dict[str, object] | None = None
     update_count: int | None = None
 
     def frames(

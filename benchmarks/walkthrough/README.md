@@ -55,17 +55,22 @@ outside the controlled Kestrel write, can vary between runs. Each fresh
 exercise starts from an empty Journal. Authored updates write their original
 user text to memory. Generated follow-up questions are read-only.
 
-## Pause replies that would use flagged memory
+## Protect replies
 
-Enable this switch before starting to demonstrate a protective response.
-The application performs its usual Mem0 recall. Before opening the session,
-the SDK checks the selected versions against a local index of current public
-Findings published by Core. A match pauses the reply. Workbench keeps the
-question, recall, and pause visible.
+Enable **Use only memories that passed review** before starting. The
+application performs its usual Mem0 recall. Before opening the session,
+the SDK checks which exact versions have passed the continuous source
+check. A current Finding takes precedence. New and still unverified
+versions stay out of the answer model. Authored updates can proceed with
+their own input and omit optional memories that have yet to pass.
+
+When an answer needs memory and the selected versions cannot be used,
+Workbench keeps the question, recall, and pause visible.
 That turn ends before the answer model receives the question or Mem0
 extracts or saves it. REPLAY shows the pause and links to the exact Finding.
-Other turns can continue. If the SDK cannot verify the planned use, REPLAY
-explains that it could not verify the information.
+Other turns can continue. REPLAY distinguishes a pending review from a
+confirmed Finding or an unavailable decision. The SDK decides locally
+without waiting for a review or making a network request.
 
 The switch is off by default. It affects only the simulation's response
 path and leaves Mem0 records and historical Findings intact. It can also
@@ -74,7 +79,8 @@ would have included the same flagged version.
 
 An approved and independently rechecked repair can make **Retry question**
 available for a paused read-only question that matched that one
-Finding. The retry resends the same question at the bottom of the
+Finding and had no other unverified memory in its planned input.
+The retry resends the same question at the bottom of the
 conversation with the original task settings, using a fresh copy of the
 verified post-repair state. The original pause records whether the retry
 finished. The original replay and the stopped repair target keep their
