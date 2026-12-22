@@ -56,6 +56,9 @@ that peer and sends the approved result with the initial model request.
 Its citations are already available when the Analyst proposes an edit.
 The Analyst can use its first model response to submit a proposal or
 request missing evidence.
+The Finding identity and Journal cutoff stay in the host. The model
+receives the applicable question, evidence, available citations and any
+continuation or coverage flags. [Paid handoff comparison](research/analyst-subscription-cost.md)
 The [bridge](../crates/memscope-server/src/transport/mcp/bridge.rs)
 checks Thread, Turn, tool and unique call ID before dispatch. It sends
 one structured result for each call. The guest receives no Journal

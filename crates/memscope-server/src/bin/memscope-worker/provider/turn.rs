@@ -27,6 +27,32 @@ const INSTRUCTIONS: &str = "Investigate the supplied finding and starting eviden
     must already be supported by the original memory without relying on any disputed fact. \
     Abstain if either task lacks support. End with one word.";
 
+/// The bridge already fixes the Finding and cutoff. Expose the approved
+/// question, evidence and citation handles in the model input.
+fn investigation_input(mut context: Value) -> io::Result<String> {
+    let fields = context
+        .as_object_mut()
+        .ok_or_else(|| io::Error::other("invalid investigation context"))?;
+    fields.remove("finding");
+    fields.remove("through");
+    for field in ["initial_evidence", "comparisons"] {
+        if fields
+            .get(field)
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty)
+        {
+            fields.remove(field);
+        }
+    }
+    if fields.get("review") == Some(&Value::Null) {
+        fields.remove("review");
+    }
+    if fields.get("comparisons_truncated") == Some(&Value::Bool(false)) {
+        fields.remove("comparisons_truncated");
+    }
+    Ok(context.to_string())
+}
+
 /// Track one ephemeral Thread. Repeated cumulative counters replace previous
 /// totals. Never store reasoning, raw tool payloads or interim output.
 #[derive(Default)]
@@ -134,7 +160,7 @@ pub(super) async fn run(
             let (bridge, context) = InvestigationBridge::connect(server).await?;
             (
                 INSTRUCTIONS.to_owned(),
-                context.to_string(),
+                investigation_input(context)?,
                 None,
                 Some(bridge),
             )
@@ -242,6 +268,35 @@ pub(super) async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_input_keeps_requested_evidence_gaps_and_local_citations() {
+        let initial = json!({
+            "finding":{"id":"opaque","revision":"1"}, "through":"5",
+            "question":"Why did this change?", "requirement":"Preserve the source.",
+            "checked_at":"2026-12-23T01:00:00Z", "reads_left":10,
+            "review":null, "comparisons":[], "comparisons_truncated":false,
+            "initial_evidence":[
+                {"kind":"source_message","passage":{"status":"unavailable"}},
+                {"kind":"stored_memory","passage":{"status":"read","citation":1,"text":"Packed","later":true}},
+            ],
+            "revision_feedback":{"reason":"The normal task already fails."},
+        });
+        let text = investigation_input(initial.clone()).unwrap();
+        let sent: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(sent["initial_evidence"], initial["initial_evidence"]);
+        assert_eq!(sent["revision_feedback"], initial["revision_feedback"]);
+        assert_eq!(sent["checked_at"], initial["checked_at"]);
+        for field in [
+            "finding",
+            "through",
+            "comparisons",
+            "review",
+            "comparisons_truncated",
+        ] {
+            assert!(sent.get(field).is_none());
+        }
+    }
 
     #[test]
     fn trust_only_cumulative_usage_from_the_active_turn() {

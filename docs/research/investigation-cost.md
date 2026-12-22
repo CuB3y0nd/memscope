@@ -12,6 +12,10 @@ The [native trials](registered-checks.md) separately measure what happened
 when the application ran. The [commands and inputs](../../benchmarks/compare/README.md)
 explain how to repeat the investigation.
 
+The [paid subscription study](analyst-subscription-cost.md) compares
+actual Codex usage at the product investigation boundary. The local
+model below covers a separate diagnosis task.
+
 ## What could either investigator see?
 
 Both approaches started at the same two writes per case. Each write had
