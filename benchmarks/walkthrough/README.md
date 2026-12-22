@@ -62,9 +62,11 @@ application performs its usual Mem0 recall. Before opening the session,
 the SDK checks which exact versions have passed the continuous source
 check. A current Finding takes precedence. New and still unverified
 versions stay out of the answer model. Authored updates can proceed with
-their own input and omit optional memories that have yet to pass.
+their own input. For follow-ups, the highest-ranked selected result is
+required. Other results can supplement it once they pass review.
+The Journal retains the full native recall for inspection.
 
-When an answer needs memory and the selected versions cannot be used,
+When an answer needs memory and the required version cannot be used,
 Workbench keeps the question, recall, and pause visible.
 That turn ends before the answer model receives the question or Mem0
 extracts or saves it. REPLAY shows the pause and links to the exact Finding.

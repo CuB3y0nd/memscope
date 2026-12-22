@@ -25,7 +25,7 @@ from memscope import BusinessTime, MemScope, Origin
 from openai import AsyncOpenAI
 
 from benchmark_agent.ingestion import ingest
-from benchmark_agent.memory.context import Placement, pack
+from benchmark_agent.memory.context import Placement, assemble_reply
 from benchmark_agent.memory.qualification import (
     qualify_backend,
     reference_profile,
@@ -167,17 +167,13 @@ class BenchmarkAgent:
                 },
                 top_k=request.recall.top_k,
             )
-            inserted, placements = pack(hits, request.recall)
             recall = task.recall_event(hits)
-            if request.remember_input and placements:
-                # An authored update supplies its own facts. Long-term recall
-                # can enrich its reply, but is optional for processing it.
-                positions = [entry.position for entry in placements]
-                reviewed = self.sdk.reviewed_slots(hits, positions)
-                if reviewed != positions:
-                    inserted, placements = pack(
-                        hits, request.recall, include=reviewed
-                    )
+            inserted, placements = assemble_reply(
+                hits,
+                request.recall,
+                self.sdk.reviewed_slots,
+                requires_recall=not request.remember_input,
+            )
             turns = _Turns(inserted.removeprefix(MEMORY_PREFIX) or None)
             bash = self.bash
             instructions = (

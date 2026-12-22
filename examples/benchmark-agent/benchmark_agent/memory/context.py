@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
 from benchmark_agent.model.prompt import MEMORY_PREFIX
@@ -48,6 +48,31 @@ class Placement:
     identity: str
     text: str
     span: tuple[int, int]
+
+
+def assemble_reply(
+    hits: object,
+    policy: RecallPolicy,
+    review_optional: Callable[[object, list[int]], list[int]],
+    *,
+    requires_recall: bool,
+) -> tuple[str, list[Placement]]:
+    """Preserve the primary result for a follow-up and review the optional context.
+
+    The first selected result drives the guard for memory-dependent replies.
+    Supplementary results remain eligible when the SDK has cleared them.
+    A self-contained authored update can proceed without retrieved memory.
+    Capture keeps the complete native result and its original positions.
+    """
+    content, placements = pack(hits, policy)
+    if not placements:
+        return content, placements
+    positions = [entry.position for entry in placements]
+    required = positions[:1] if requires_recall else []
+    selected = [*required, *review_optional(hits, positions[len(required) :])]
+    if selected == positions:
+        return content, placements
+    return pack(hits, policy, include=selected)
 
 
 def pack(
