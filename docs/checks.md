@@ -142,6 +142,12 @@ cannot witness an assertion. A violation needs two unambiguous excerpts.
 A reviewer must distinguish material changes from benign paraphrases
 and leave uncertain readings inconclusive.
 
+Use the same runtime review instructions across cases. Benchmark answer
+keys, worked examples drawn from a case, and expected verdicts belong in
+independent evaluation. A write check can evaluate a qualifier missing from
+an observed memory. An extraction that produced no write needs a separate
+observation and an independently established retention requirement.
+
 The Analyst investigates one prepared Finding at a time. Its questions
 and proposed edit are hypotheses. A fresh reviewer checks that the
 questions are neutral and answerable without the edit or a benchmark key.
