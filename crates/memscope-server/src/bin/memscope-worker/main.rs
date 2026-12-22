@@ -5,6 +5,7 @@
 
 mod checks;
 mod comparisons;
+mod protection;
 mod provider;
 mod repairs;
 
@@ -54,6 +55,8 @@ enum Request {
     ReviewTasks(Box<experiments::TaskReview>),
     /// Report an interruption without exposing owner diagnostics.
     Interrupt(FindingRef),
+    /// Publish the private index of confirmed versions for one deployment.
+    WatchMemoryProtection(protection::Request),
     /// Measured work on an existing subject.
     Usage(Box<operations::UsageReceipt>),
     /// Resolve a trusted snapshot against the owner's local artifacts.
@@ -111,6 +114,7 @@ async fn dispatch() -> Result<(), Failure> {
                 experiments::interrupt(&database, &finding).await?;
                 serde_json::json!({})
             }
+            Request::WatchMemoryProtection(request) => return request.run(&database).await,
             Request::Usage(receipt) => {
                 serde_json::json!({"attempt_id":operations::record_usage(&database, *receipt).await?})
             }

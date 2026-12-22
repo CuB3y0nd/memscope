@@ -1,7 +1,10 @@
 //! Admission and authorized reads for independently established problems.
 
+mod guard;
 mod memory_use;
 mod progress;
+
+pub use guard::MemoryProtection;
 
 use memscope_protocol::check::{CheckOutcome, CheckResult};
 use memscope_protocol::evidence::EventRef;

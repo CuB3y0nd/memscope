@@ -5,8 +5,9 @@ from dataclasses import dataclass
 from typing import TypedDict
 
 from memscope.capture.evidence.fields import bounded_text
-from memscope.capture.evidence.types import RecallSlot
+from memscope.capture.evidence.types import RecallHit, RecallSlot
 from memscope.capture.task import SubmittedMemory
+from memscope.protection import PlannedRecall
 
 _LIMIT = 8
 _ROLE_BYTES = 64
@@ -30,6 +31,7 @@ class RecallEvidence:
     event_id: str
     slots: tuple[RecallSlot, ...]
     matches_slot: Callable[[int], bool]
+    hits: tuple[RecallHit, ...]
 
     def at(self, position: int) -> RecallSlot | None:
         """Resolve an original position only while its native slot still matches."""
@@ -174,6 +176,31 @@ class ContextHint:
                     }
                 )
         return memories, complete and len(memories) == len(self.insertions)
+
+    def planned_recalls(
+        self, messages: object, origins: list[Origin]
+    ) -> list[PlannedRecall] | None:
+        """Attach the original native proof to each validated planned slot."""
+        memories, _ = self.submitted(messages, messages)
+        if len(memories) != len(origins) or any(
+            len(memory["sources"]) != len(origin["sources"])
+            for memory, origin in zip(memories, origins, strict=True)
+        ):
+            return None
+        selected = {}
+        for item in self.insertions:
+            for recall, position in item.sources:
+                slot = recall.slots[position]
+                hit = recall.hits[position]
+                selected[(slot["source_id"], slot["event_id"], position)] = (
+                    PlannedRecall(
+                        slot["source_id"],
+                        hit["native_id"],
+                        hit["native_revision"],
+                        hit["text"],
+                    )
+                )
+        return list(selected.values())
 
 
 def _matches_prefix(

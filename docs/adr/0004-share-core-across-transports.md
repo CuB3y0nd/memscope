@@ -30,3 +30,11 @@ database credentials separately. Never expose this pipe, its command,
 credentials or paths as browser parameters or Analyst tools. Application
 observation, permission to share evidence and authority to edit memory
 remain distinct.
+
+For opt-in memory-use protection, the deployment can expose a scoped Unix
+socket to its SDK process. One owner-started worker binds the backend and
+execution sources and publishes a complete, leased index of current public
+Findings by native version. The index includes a digest for verifying the
+actual recall against the original write. SDK subscribers make the decision
+in process with the original recall proof. The socket sends snapshots and
+accepts no application data, read credentials, or commands.

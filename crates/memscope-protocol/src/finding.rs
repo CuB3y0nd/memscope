@@ -16,6 +16,36 @@ pub struct FindingRef {
     pub revision: String,
 }
 
+/// One complete protection index leased to an isolated deployment.
+#[derive(Debug, Serialize)]
+pub struct MemoryProtectionIndex {
+    /// Backend source whose Findings are covered.
+    pub backend_source: String,
+    /// Execution source allowed to use this index.
+    pub execution_source: String,
+    /// The qualified native namespace.
+    pub native_scope: String,
+    /// The exact lifetime of that namespace.
+    pub scope_lifecycle: String,
+    /// Local Unix time in milliseconds at which this index expires.
+    pub expires_at_ms: u64,
+    /// Current findings on exact versions in this scope.
+    pub entries: Vec<FlaggedMemoryVersion>,
+}
+
+/// A confirmed public Finding bound to one exact native write.
+#[derive(Debug, Serialize)]
+pub struct FlaggedMemoryVersion {
+    /// Native record identity inside the index's scope and lifecycle.
+    pub native_id: String,
+    /// Canonical decimal native write position.
+    pub position: String,
+    /// Digest of the exact write body, used to verify the returned slot.
+    pub body_sha256: String,
+    /// Current public Finding on this version.
+    pub finding: FindingRef,
+}
+
 /// One immutable Finding revision backed by a confirmed independent violation.
 /// Open the exact CheckResult for its requirements, inputs, and evidence gaps.
 #[derive(Debug, Deserialize, Serialize)]

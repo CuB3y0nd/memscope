@@ -335,6 +335,41 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
     second_origin["position"] = json!(1);
     origins.push(second_origin);
     submit(&journal, WRITE, &ambiguous_recall).await;
+    let database = pool.connect_options().to_url_lossy();
+    let protection =
+        crate::MemoryProtection::open(database.as_str(), BACKEND.into(), "execution-source".into())
+            .unwrap();
+    let index = protection.refresh().await.unwrap();
+    assert_eq!(index.backend_source, BACKEND);
+    assert_eq!(index.execution_source, "execution-source");
+    assert_eq!(
+        index.scope_lifecycle,
+        first["payload"]["native_write"]["scope_lifecycle"]
+    );
+    let [entry] = index.entries.as_slice() else {
+        panic!("Only the public finding should be published")
+    };
+    assert_eq!(entry.finding, reference());
+    assert_eq!(entry.native_id, "extract-result");
+    assert_eq!(entry.position, "1");
+    assert_eq!(
+        entry.body_sha256,
+        Sha256::digest(BODY)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    );
+    let wrong = crate::MemoryProtection::open(
+        database.as_str(),
+        BACKEND.into(),
+        "different-execution".into(),
+    )
+    .unwrap();
+    assert!(matches!(
+        wrong.refresh().await,
+        Err(crate::Error::Unauthorized)
+    ));
+    assert!(witnesses(&journal).await.is_empty());
     submit(&journal, EXECUTE, &ambiguous_context).await;
     let mut ambiguous_mappings = ambiguous_context.clone();
     ambiguous_mappings["event_id"] = json!(Uuid::new_v4());

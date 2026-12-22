@@ -66,6 +66,47 @@ integrations continue to use the actual recall object for context mapping.
 
 The ordinary Mem0 attachment reports the actual hits even when the exact write is unknown. The [protected Runner profile](../../docs/runner-isolation.md#qualify-exact-recall-inside-a-protected-native-copy) also receives an approved revision scope at startup. It compares the completed upsert and the original scored result through Core without a new native read. Applications pass no revision credentials or write IDs. The requested model stays on its invocation when visible. A model name alone cannot identify a memory or attribute a fault.
 
+## Pause Planned Use of Flagged Memory
+
+REPLAY enables optional protection through an owner-managed local socket.
+A deployment that supplies this capability can pass its path to
+`MemScope(protection_socket=path)`. The SDK subscribes in the background.
+Use `with sdk.context(messages, origins=origins)` in both synchronous and
+asynchronous application code. Open it after selecting memories and before
+starting the framework or opening the session. The same mapping supplies
+observation evidence and lets the SDK check the native versions locally.
+
+```python
+from memscope import MemScope, MemoryUsePaused
+from myapp import build_context, memory, protection_socket, run_agent
+
+sdk = MemScope(protection_socket=protection_socket)
+memory = sdk.instrument(memory)
+
+
+async def chat(question: str) -> str:
+    try:
+        with sdk.task(input=question) as task:
+            messages, origins = build_context(memory, question)
+            with sdk.context(messages, origins=origins):
+                reply = await run_agent(messages)
+            task.record_result(reply)
+            return reply
+    except MemoryUsePaused as pause:
+        return str(pause)
+```
+
+`build_context` and `run_agent` are application functions. Each origin points
+to the inserted span and its original recall object and slot. Call the
+application's existing Agent Framework inside the protected context.
+
+Catch `MemoryUsePaused` outside the SDK Task Scope. The exception text is a
+plain user-facing explanation. Authorized diagnostic interfaces can use
+its `result` to show the matching Finding references. An unavailable
+decision also pauses the turn immediately. Protection covers declared memory use at
+this boundary. If a framework assembles additional memory later, expose
+those origins at its assembly boundary before relying on protection.
+
 ## Qualify the attachment
 
 Test actual adapter behavior on the pinned supported version and with the approved configuration. Verify original calls, arguments, results, exceptions, cancellation, and effects under ordinary use and delivery failures. Record gaps for unsupported fields and unavailable boundaries. Keep Source and Run IDs, transport retry, and queue controls inside SDK and deployment code.
