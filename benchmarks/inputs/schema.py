@@ -128,6 +128,13 @@ def source_datetime(value: str) -> datetime:
     raise ValueError("Unsupported source timestamp")
 
 
+def source_date(value: str | None) -> str | None:
+    """Return the source calendar day at its original offset, when supplied."""
+    return (
+        source_datetime(value).date().isoformat() if value is not None else None
+    )
+
+
 def ingestion_batches(
     session: Session,
 ) -> Iterator[tuple[str | None, tuple[Message, ...]]]:
@@ -137,16 +144,10 @@ def ingestion_batches(
     its actual session date. Preserve unknown session time, source order,
     and date precision.
     """
-    session_date = (
-        source_datetime(session.original_time).date().isoformat()
-        if session.original_time is not None
-        else None
-    )
+    session_date = source_date(session.original_time)
 
     def reference_date(message: Message) -> str | None:
-        if message.original_time is None:
-            return session_date
-        return source_datetime(message.original_time).date().isoformat()
+        return source_date(message.original_time) or session_date
 
     for day, group in groupby(session.messages, key=reference_date):
         yield day, tuple(group)

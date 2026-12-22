@@ -14,6 +14,7 @@ from memscope_runner.workflow.coordinator import Candidate
 from benchmarks.loaders.scenario import _questions, simulate
 from benchmarks.repair.comparison.execution import AppliedTarget
 from benchmarks.repair.execution import Offer, Verification
+from benchmarks.repair.traffic import Traffic
 from benchmarks.runner.gateway import CHAT
 from benchmarks.runner.mem0.extraction_control import ExtractionControl
 from benchmarks.walkthrough.desk import Desk, render_answer, serve
@@ -47,7 +48,12 @@ def test_simulation_requires_a_follow_up_about_its_main_subject(
             {
                 "title": "Returns",
                 "description": "Two returns on the desk.",
-                "follow_up": {"subject": "Atlas", "topic": "refund"},
+                "conversation_date": "2025-06-03",
+                "follow_up": {
+                    "subject": "Atlas",
+                    "topic": "refund",
+                    "date": "2025-06-05",
+                },
                 "updates": updates,
             }
         )
@@ -74,6 +80,15 @@ def test_simulation_requires_a_follow_up_about_its_main_subject(
             "What is the refund status for Atlas?",
             additional["question"],
         ]
+        frames = Traffic(live=True, update_count=update_count).frames(history)
+        assert [frame["reference_date"] for frame in frames] == [
+            "2025-06-03",
+            "2025-06-03",
+            "2025-06-05",
+            "2025-06-05",
+        ]
+        assert not any("observed_at" in frame for frame in frames)
+        assert "date" not in json.loads(call.call_args.args[1])["follow_up"]
         call.return_value = (
             {
                 "focused_question": "How many cartons did Atlas return?",

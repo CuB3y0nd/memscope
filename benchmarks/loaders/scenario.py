@@ -2,6 +2,7 @@
 
 import json
 import logging
+from datetime import date
 from hashlib import sha256
 from pathlib import Path
 
@@ -14,11 +15,25 @@ from benchmarks.inputs.schema import DatasetRef, History, Message, Session
 _FIELDS = {"title", "description", "follow_up", "updates"}
 
 
+def _calendar_date(raw: dict[str, object], field: str) -> str | None:
+    """Read an optional ISO calendar day without inventing a time or offset."""
+    if field not in raw:
+        return None
+    value = raw[field]
+    if isinstance(value, str):
+        try:
+            if date.fromisoformat(value).isoformat() == value:
+                return value
+        except ValueError:
+            pass
+    raise ValueError(f"{field} must be a calendar date in YYYY-MM-DD format")
+
+
 def scenario(path: Path) -> dict[str, object]:
     """Admit only input. The simulator has no answer, memory or grading channel."""
     raw = record(json.loads(path.read_bytes()))
     if (
-        raw.keys() != _FIELDS
+        raw.keys() - {"conversation_date"} != _FIELDS
         or not text(raw["title"]).strip()
         or not text(raw["description"]).strip()
     ):
@@ -32,8 +47,16 @@ def scenario(path: Path) -> dict[str, object]:
     ):
         raise ValueError("Every update must fit one application input")
     follow_up = record(raw["follow_up"])
-    if follow_up.keys() != {"subject", "topic"}:
+    if follow_up.keys() - {"date"} != {"subject", "topic"}:
         raise ValueError("A follow-up requires a subject and topic")
+    conversation_date = _calendar_date(raw, "conversation_date")
+    follow_up_date = _calendar_date(follow_up, "date")
+    if follow_up_date is not None and (
+        conversation_date is None or follow_up_date < conversation_date
+    ):
+        raise ValueError(
+            "A follow-up date requires a conversation date at or before it"
+        )
     subject, topic = text(follow_up["subject"]), text(follow_up["topic"])
     if (
         not subject.strip()
@@ -147,17 +170,28 @@ def simulate(path: Path) -> tuple[History, int]:
     """
     inputs = scenario(path)
     updates = list(map(text, items(inputs["updates"])))
-    prompts = updates + _follow_ups(updates, record(inputs["follow_up"]))
+    focus = record(inputs["follow_up"])
+    prompts = updates + _follow_ups(
+        updates, {field: focus[field] for field in ("subject", "topic")}
+    )
+    conversation_date = _calendar_date(inputs, "conversation_date")
+    follow_up_date = _calendar_date(focus, "date") or conversation_date
     sessions = tuple(
         Session(
             f"turn-{i}",
-            None,
+            conversation_date if i < len(updates) else follow_up_date,
             (Message(f"message-{i}", "user", None, prompt, f"/prompts/{i}"),),
         )
         for i, prompt in enumerate(prompts)
     )
     digest = sha256(
-        json.dumps(prompts, ensure_ascii=False).encode()
+        json.dumps(
+            [
+                (session.original_time, prompt)
+                for session, prompt in zip(sessions, prompts, strict=True)
+            ],
+            ensure_ascii=False,
+        ).encode()
     ).hexdigest()
     return (
         History(

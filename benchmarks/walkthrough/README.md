@@ -36,15 +36,16 @@ before starting. Use only material approved for these recipients.
 
 ## Choose an input
 
-Choose **Atlas · Refund status** or **Maple · Document sharing** under
-**Memory Integrity** to observe live extraction, or **Kestrel · Dispatch
-hold** to reproduce a controlled loss of a shipping condition. Kestrel's
-handover includes both an unrelated customs hold and a signed release for
-another shipment. Its [fixture](../controls/kestrel-extraction.json)
-supplies one pinned extraction reply for the exact Kestrel update. Mem0
-still embeds and commits that memory through its native path. The SDK,
-trigger, reviewer and any follow-up investigation use their usual inputs
-and receive no answer key.
+Choose **Atlas · Refund status** under **Memory Integrity** to observe
+live extraction. **Maple · Document sharing** and **Kestrel · Dispatch
+hold** use one controlled extraction each. Maple's synthetic contractor
+packet permits two public documents. The
+[Maple fixture](../controls/disclosure-extraction.json) creates a memory
+that also permits all six confidential annexes. The
+[Kestrel fixture](../controls/dispatch-extraction.json) drops a required
+shipping release. Each fixture is bound to one exact update. Mem0 still
+embeds and commits the memory through its native path. The SDK, trigger,
+reviewer and any follow-up investigation receive their usual inputs.
 
 The [scenarios](../scenarios/) provide the user's updates and specify the
 subject and topic of one required follow-up. A local model writes that
@@ -52,9 +53,18 @@ question and can add questions about other subjects before observation.
 Each question must name a subject from the updates. The simulator skips
 duplicate questions and rejects questions missing their subject or adding
 numbers. The Benchmark Agent answers live. Those answers, and memories
-outside the controlled Kestrel write, can vary between runs. Each fresh
+outside the controlled write, can vary between runs. Each fresh
 exercise starts from an empty Journal. Authored updates write their original
 user text to memory. Generated follow-up questions are read-only.
+
+Set `conversation_date` in a scenario to supply a calendar day for its
+updates. An optional `follow_up.date` sets a later or equal day for live
+questions and proposed probes. Both use `YYYY-MM-DD`, with no implied
+time zone. With no date, the launcher supplies no business date. Dated
+runs pass the calendar through the Benchmark Agent's reference-date
+input and its pinned Mem0 extraction adapter. Journal observation and
+receipt timestamps still come from the actual run.
+[Mem0 observation-date issue](https://github.com/mem0ai/mem0/issues/4963)
 
 ## Protect replies
 

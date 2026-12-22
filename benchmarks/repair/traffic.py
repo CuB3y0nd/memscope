@@ -12,7 +12,7 @@ from uuid import uuid4
 from memscope_runner.fields import items, record, text
 
 from benchmarks.application import ingestion_requests, task_request
-from benchmarks.inputs.schema import History, TaskInput
+from benchmarks.inputs.schema import History, TaskInput, source_date
 from benchmarks.runner.mem0.extraction_control import ExtractionControl
 from benchmarks.runner.restored.launch import task_frame
 from benchmarks.runner.restored.responses import correlate, read_frame
@@ -61,6 +61,8 @@ class Traffic:
                 remember_input=self.update_count is None
                 or index < self.update_count,
             )
+            if day := source_date(user.original_time or session.original_time):
+                frame["reference_date"] = day
             frames.append(frame)
         return frames
 
