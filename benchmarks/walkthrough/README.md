@@ -55,6 +55,31 @@ outside the controlled Kestrel write, can vary between runs. Each fresh
 exercise starts from an empty Journal. Authored updates write their original
 user text to memory. Generated follow-up questions are read-only.
 
+## Pause replies that would use flagged memory
+
+Enable this switch before starting to demonstrate a protective response.
+The application performs its usual Mem0 recall. Before opening the session,
+the SDK checks the selected versions against a local index of current public
+Findings published by Core. A match pauses the reply. Workbench keeps the
+question, recall, and pause visible.
+That turn ends before the answer model receives the question or Mem0
+extracts or saves it. REPLAY shows the pause and links to the exact Finding.
+Other turns can continue. If the SDK cannot verify the planned use, REPLAY
+explains that it could not verify the information.
+
+The switch is off by default. It affects only the simulation's response
+path and leaves Mem0 records and historical Findings intact. It can also
+pause a reply on a different topic when the application's context builder
+would have included the same flagged version.
+
+An approved and independently rechecked repair can make **Retry question**
+available for a paused read-only question that matched that one
+Finding. The retry resends the same question at the bottom of the
+conversation with the original task settings, using a fresh copy of the
+verified post-repair state. The original pause records whether the retry
+finished. The original replay and the stopped repair target keep their
+own state.
+
 ## Follow the evidence
 
 1. **REPLAY** shows each actual exchange. **Traces** in Workbench shows

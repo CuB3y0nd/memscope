@@ -9,13 +9,14 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
+from queue import Empty
 from tempfile import mkdtemp
 from threading import Event
 
 from benchmark_agent.protocol import AnswerLimitExceeded
-from memscope_runner.fields import record
+from memscope_runner.fields import record, text
 from memscope_runner.worker import WORKER, dispatch, read, save_private
-from memscope_runner.workflow import Stopped, failure_cause
+from memscope_runner.workflow import Row, Stopped, failure_cause
 from memscope_runner.workflow.codex import account_environment
 from memscope_runner.workflow.coordinator import monitor
 
@@ -24,6 +25,7 @@ from benchmarks.repair.workload import approve_preset
 from benchmarks.runner.deployment import Deployment, Journal, process
 from benchmarks.runner.image import ROOT
 from benchmarks.walkthrough.desk import Desk, serve
+from benchmarks.walkthrough.retry import available_retries
 from benchmarks.walkthrough.traffic import sources
 
 
@@ -61,6 +63,7 @@ def _replay(owner: Journal, desk: Desk) -> None:
             "benchmarks.walkthrough.traffic",
             str(desk.directory),
             desk.name,
+            "protect" if desk.protect_replies else "observe",
         ],
         owner.environment(),
     ) as application:
@@ -110,7 +113,31 @@ def _launch(deployment: Deployment, owner: Journal, desk: Desk) -> None:
         finally:
             cancel.set()
             finished.set()
-    Verification(deployment, owner, root).run(candidates)
+
+    def publish(finding: Row, repair: Path) -> None:
+        if desk.protect_replies:
+            reference = (text(finding["id"]), text(finding["revision"]))
+            desk.register_retries(available_retries(root, {reference: repair}))
+
+    Verification(deployment, owner, root).run(
+        candidates,
+        on_verified=publish,
+        between_decisions=lambda: _retry(desk, deployment, wait=False),
+    )
+    desk.finish_review()
+
+
+def _retry(desk: Desk, deployment: Deployment, *, wait: bool) -> None:
+    """Run a queued retry without changing any other Finding's approval."""
+    try:
+        request, retry = desk.retries.get(block=wait)
+    except Empty:
+        return
+    try:
+        desk.finish_retry(request, retry.run(deployment))
+    except Exception:
+        logging.exception("The verified-copy retry did not complete")
+        desk.finish_retry(request, None)
 
 
 def _walk(root: Path) -> None:
@@ -152,8 +179,10 @@ def _walk(root: Path) -> None:
             else:
                 message = "Stopped without retrying. Check Workbench activity and the private failure log."
             desk.finish("interrupted")
+            desk.finish_review()
             print(message, flush=True)
-        Event().wait()
+        while True:
+            _retry(desk, deployment, wait=True)
 
 
 def _stop(*_: object) -> None:

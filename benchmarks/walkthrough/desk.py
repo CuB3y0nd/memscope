@@ -7,13 +7,18 @@ from contextlib import contextmanager
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from queue import SimpleQueue
 from threading import Event, Lock, Thread
 from typing import Literal
+from urllib.parse import urlencode
+from uuid import UUID
 
 from markdown_it import MarkdownIt
-from memscope_runner.fields import record, text
+from memscope_runner.fields import items, record, text
+from memscope_runner.worker import read
 
 from benchmarks.runner.image import ROOT
+from benchmarks.walkthrough.retry import Retry
 from benchmarks.walkthrough.traffic import sources
 
 _ASSETS = {
@@ -21,6 +26,7 @@ _ASSETS = {
     "/desk.js": ("desk.js", "text/javascript"),
     "/desk.css": ("desk.css", "text/css"),
 }
+_EXERCISES = ("returns", "disclosure", "dispatch")
 
 
 @lru_cache(maxsize=128)
@@ -28,6 +34,29 @@ def render_answer(body: str) -> str:
     """Render recorded Markdown while escaping HTML and omitting image loads."""
     return text(
         MarkdownIt("js-default", {"html": False}).disable("image").render(body)
+    )
+
+
+@lru_cache(maxsize=128)
+def _finding_links(directory: Path, request: str) -> tuple[str, ...]:
+    """Link to the public revisions retained when the application paused."""
+    try:
+        if UUID(request).hex != request:
+            return ()
+    except ValueError:
+        return ()
+    held = directory / "origin/tasks" / request / "held.json"
+    if not held.is_file():
+        return ()
+    return tuple(
+        "/findings?"
+        + urlencode(
+            {
+                "view": "summary",
+                "finding": f"{ref['id']}/{ref['revision']}",
+            }
+        )
+        for ref in map(record, items(read(held)["findings"]))
     )
 
 
@@ -46,18 +75,58 @@ class Desk:
         self.ready = Event()
         self._lock = Lock()
         self.name = ""
+        self.protect_replies = False
         self._state = "idle"
-        self._sources = sources()
+        self._review_finished = False
+        self._eligible: dict[str, Retry] = {}
+        self._retry_states: dict[str, dict[str, str]] = {}
+        self._retry_prompts: dict[str, str] = {}
+        self.retries: SimpleQueue[tuple[str, Retry]] = SimpleQueue()
+        installed = sources()
+        self._sources = {name: installed[name] for name in _EXERCISES}
 
-    def select(self, name: str) -> bool:
+    def select(self, name: str, *, protect_replies: bool) -> bool:
         """Lock one installed input before granting any application work."""
         with self._lock:
             if self.ready.is_set() or name not in self._sources:
                 return False
             self.name = name
+            self.protect_replies = protect_replies
             self._state = "running"
             self.ready.set()
             return True
+
+    def register_retries(self, entries: dict[str, Retry]) -> None:
+        """Publish only held read-only questions on verified independent copies."""
+        with self._lock:
+            self._eligible.update(entries)
+            for request in entries:
+                self._retry_states[request] = {"state": "available"}
+
+    def finish_review(self) -> None:
+        """Let an inactive page stop polling once no more offers can arrive."""
+        with self._lock:
+            self._review_finished = True
+
+    def request_retry(self, request: str) -> bool:
+        """Accept precisely one retry for a question offered by the owner."""
+        with self._lock:
+            if (retry := self._eligible.pop(request, None)) is None:
+                return False
+            self._retry_states[request] = {"state": "running"}
+            self._retry_prompts[request] = text(retry.frame["question"])
+            self.retries.put((request, retry))
+            return True
+
+    def finish_retry(self, request: str, answer: str | None) -> None:
+        """Expose a render-safe reply or a failed isolated attempt."""
+        result = (
+            {"state": "complete", "html": render_answer(answer)}
+            if answer is not None
+            else {"state": "failed"}
+        )
+        with self._lock:
+            self._retry_states[request] = result
 
     def finish(
         self,
@@ -74,9 +143,13 @@ class Desk:
         """Expose application turns only. Ignore an unfinished final line."""
         with self._lock:
             state, name = self._state, self.name
+            replies = dict(self._retry_states)
+            retry_prompts = tuple(self._retry_prompts.items())
+            review_finished = self._review_finished
         result: dict[str, object] = {
             "workbench": self.workbench,
             "state": "interrupted" if state == "answer_limit" else state,
+            "review_finished": review_finished,
         }
         if state == "answer_limit":
             result["reason"] = "The local agent reached its reply limit."
@@ -92,7 +165,7 @@ class Desk:
             ]
             return result
         transcript = self.directory / "conversation.jsonl"
-        turns = []
+        turns: list[dict[str, object]] = []
         if transcript.is_file():
             with transcript.open("rb") as stream:
                 for line in stream:
@@ -105,8 +178,28 @@ class Desk:
                         turns.append(
                             {"role": role, "html": render_answer(body)}
                         )
+                    elif role == "held":
+                        request = text(row["request_id"])
+                        turns.append(
+                            {
+                                "role": role,
+                                "id": request,
+                                "reason": body,
+                                "findings": _finding_links(
+                                    self.directory, request
+                                ),
+                                "retry": replies.get(request, {}).get("state"),
+                            }
+                        )
                     else:
                         turns.append({"role": role, "text": body})
+        for request, prompt in retry_prompts:
+            turns.extend(
+                (
+                    {"role": "user", "text": prompt, "retry_of": request},
+                    {"role": "retry_reply", "id": request, **replies[request]},
+                )
+            )
         result["turns"] = turns
         result["title"] = self._sources[name].title
         result["imported"] = self._sources[name].selector is not None
@@ -181,10 +274,10 @@ def _handler(desk: Desk) -> type[BaseHTTPRequestHandler]:
             )
 
         def do_POST(self) -> None:
-            """Accept only one of the installed inputs."""
+            """Start an installed input or enqueue an owner-bound retry."""
             if (
                 not self._allowed()
-                or self.path != "/start"
+                or self.path not in ("/start", "/retry")
                 or self.headers.get("Origin") != f"http://{self._host()}"
             ):
                 return self._send(403)
@@ -196,9 +289,19 @@ def _handler(desk: Desk) -> type[BaseHTTPRequestHandler]:
                 ):
                     return self._send(400)
                 data = record(json.loads(self.rfile.read(size)))
-                if set(data) != {"scenario"}:
+                if self.path == "/retry" and set(data) == {"request"}:
+                    ok = desk.request_retry(text(data["request"]))
+                elif (
+                    self.path == "/start"
+                    and set(data) == {"scenario", "protect_replies"}
+                    and isinstance(data["protect_replies"], bool)
+                ):
+                    ok = desk.select(
+                        text(data["scenario"]),
+                        protect_replies=data["protect_replies"],
+                    )
+                else:
                     return self._send(400)
-                ok = desk.select(text(data["scenario"]))
             except ValueError:
                 return self._send(400)
             self._send(202 if ok else 409)

@@ -18,6 +18,27 @@ and Journal admission. All ten writes awaited independent review. This
 test used no online judgment. Browser and isolated Journal tests
 exercise progress and stop reasons without sending model requests.
 
+### Protected Replay turn
+
+A local Kestrel control supplied a fixed extraction response through Mem0
+and published a source-fidelity Finding through the normal review entry.
+The SDK paused the follow-up after the actual recall matched Core's
+published index. Mem0, Qdrant, and the Journal were real. The model endpoint served
+fixed embeddings. It received one embedding request and zero generation
+requests for the paused turn. The native inventory and history stayed
+identical, and the Agents SDK session was never opened. The Journal retained
+the task entry, recall, and pause. Chromium followed REPLAY's **View finding**
+link to the same revision. [Replay protection](../benchmarks/walkthrough/README.md#pause-replies-that-would-use-flagged-memory)
+
+With the local development worker, the SDK context boundary took 75 µs
+to reject that turn and 57 µs to allow the same input after revocation.
+Ten thousand local decisions per state measured median lookup times of
+1.74 µs for a match and 0.42 µs for a clear version. The already connected
+SDK observed the revocation in 172 ms, including the revocation command.
+The publisher refreshes every 250 ms and leases each index for one second.
+These tests time the protection boundary separately from native recall and
+model latency. They do not establish a production concurrency target.
+
 ### Original task replay
 
 The pinned [HaluMem utilization workload](../benchmarks/manifests/dev-halumem-utilization.json)

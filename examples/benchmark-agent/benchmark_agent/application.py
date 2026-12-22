@@ -242,22 +242,7 @@ class BenchmarkAgent:
                 raise AnswerError(
                     "The model did not return a bounded final answer"
                 )
-            # Write only the submitted text, never the generated answer or
-            # retrieved context. Isolated experiment tasks stay read-only.
-            if request.remember_input:
-                entry = IngestRequest(
-                    request.request_id,
-                    request.history_id,
-                    request.session_id,
-                    request.reference_date,
-                    (Message("user", request.question, None, None),),
-                )
-                ingest(
-                    self.memory,
-                    entry,
-                    historical_dates=self.historical_dates,
-                    recorded_native_day=self.recorded_native_day,
-                )
+            self._remember(request)
             task.record_result(answer)
             self.trace = self._trace(
                 request,
@@ -269,6 +254,22 @@ class BenchmarkAgent:
                 task.context_events,
             )
             return answer
+
+    def _remember(self, request: TaskRequest) -> None:
+        """Save the original user input after a completed answer if requested."""
+        if request.remember_input:
+            ingest(
+                self.memory,
+                IngestRequest(
+                    request.request_id,
+                    request.history_id,
+                    request.session_id,
+                    request.reference_date,
+                    (Message("user", request.question, None, None),),
+                ),
+                historical_dates=self.historical_dates,
+                recorded_native_day=self.recorded_native_day,
+            )
 
     def _trace(
         self,

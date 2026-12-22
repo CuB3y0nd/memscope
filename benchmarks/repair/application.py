@@ -341,21 +341,22 @@ def recheck_target(
         )
         save_private(directory / "recheck-plan.json", prepared)
         with TemporaryDirectory(prefix="target-recheck-") as scratch:
-            _, review = enrolled.execute(
-                owner.binary,
-                plan,
-                image,
-                Path(scratch),
-                port,
-                digest,
-                {
-                    "records": plan["records"],
-                    "comparison": {
-                        "task_entry_points_sha256": target.points_sha256
+            with target.clone(Path(scratch)) as applied:
+                _, review = enrolled.execute(
+                    owner.binary,
+                    plan,
+                    image,
+                    Path(scratch),
+                    port,
+                    digest,
+                    {
+                        "records": plan["records"],
+                        "comparison": {
+                            "task_entry_points_sha256": target.points_sha256
+                        },
                     },
-                },
-                target,
-            )
+                    applied,
+                )
         binding = review.binding(owner.binary, sys.stdin.buffer)
         save_private(directory / "recheck-binding.json", binding)
         result = owner.call("recheck", data={**application, "binding": binding})

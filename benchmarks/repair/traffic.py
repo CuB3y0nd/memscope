@@ -31,6 +31,7 @@ class Traffic:
     timeout: int = 600
     sandbox: Path | None = None
     extraction: ExtractionControl | None = None
+    protect_replies: bool = False
     update_count: int | None = None
 
     def frames(
@@ -71,6 +72,7 @@ def _message(
     session: object,
     *,
     imported: bool = False,
+    request_id: str | None = None,
 ) -> None:
     """Publish only original turns or actual live model responses."""
     if stream:
@@ -81,6 +83,7 @@ def _message(
                     "text": content,
                     "session": session,
                     "imported": imported,
+                    "request_id": request_id,
                 },
                 ensure_ascii=False,
             ),
@@ -97,7 +100,8 @@ def send_frames(
     transcript: Path | None,
     *,
     before_task: Callable[[dict[str, object]], None] | None = None,
-    after_task: Callable[[dict[str, object]], None] | None = None,
+    after_task: Callable[[dict[str, object], dict[str, object]], None]
+    | None = None,
 ) -> bytes:
     """Use the same sequential transport with or without a transcript.
 
@@ -153,10 +157,19 @@ def send_frames(
                 (answer,) = correlate(response, (text(frame["request_id"]),))
                 if live:
                     if after_task is not None:
-                        after_task(frame)
-                    _message(
-                        stream, "assistant", text(answer["answer"]), session
-                    )
+                        after_task(frame, answer)
+                    if "held" in answer:
+                        _message(
+                            stream,
+                            "held",
+                            text(record(answer["held"])["status"]),
+                            session,
+                            request_id=text(frame["request_id"]),
+                        )
+                    else:
+                        _message(
+                            stream, "assistant", text(answer["answer"]), session
+                        )
                 responses.extend(response)
             app.stdin.close()
             if app.wait(timeout=20) or app.stdout.read(1):

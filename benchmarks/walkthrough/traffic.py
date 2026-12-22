@@ -29,7 +29,7 @@ class Source:
     timeout: int = 900
     extraction_fixture: Path | None = None
 
-    def admit(self, root: Path) -> Traffic:
+    def admit(self, root: Path, *, protect_replies: bool = False) -> Traffic:
         """Keep the original workload and provenance without exporting labels."""
         target = root / "input.json"
         extraction = None
@@ -63,6 +63,7 @@ class Source:
             transcript=root / "conversation.jsonl",
             timeout=self.timeout,
             extraction=extraction,
+            protect_replies=protect_replies,
             update_count=update_count,
         )
 
@@ -107,9 +108,11 @@ def sources() -> dict[str, Source]:
     return choices
 
 
-def capture(owner: Journal, root: Path, source: Source) -> None:
+def capture(
+    owner: Journal, root: Path, source: Source, *, protect_replies: bool = False
+) -> None:
     """Use the ordinary Target and capture one sealed, native checkpoint."""
-    traffic = source.admit(root)
+    traffic = source.admit(root, protect_replies=protect_replies)
     with owner.owner():
         prepare(
             "capture",
@@ -128,4 +131,9 @@ if __name__ == "__main__":
         os.environ["MEMSCOPE_READ_TOKEN"],
         os.environ["DATABASE_URL"],
     )
-    capture(owner, Path(sys.argv[1]), sources()[sys.argv[2]])
+    capture(
+        owner,
+        Path(sys.argv[1]),
+        sources()[sys.argv[2]],
+        protect_replies=sys.argv[3] == "protect",
+    )

@@ -5,6 +5,7 @@ import shutil
 import sys
 import time
 import traceback
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -55,7 +56,13 @@ class Verification:
     root: Path
     namespace: str = ""
 
-    def run(self, candidates: list[Candidate]) -> None:
+    def run(
+        self,
+        candidates: list[Candidate],
+        *,
+        on_verified: Callable[[Row, Path], None],
+        between_decisions: Callable[[], None],
+    ) -> None:
         """Each eligible Finding has its own two copies and stopped target."""
         offers = []
         for number, candidate in enumerate(candidates, 1):
@@ -85,7 +92,11 @@ class Verification:
                         )
                 except Exception as error:
                     branch.failed(error, stage="repair_error")
+                else:
+                    if verdict:
+                        on_verified(finding, branch.root)
                 offers.remove((branch, finding, offer))
+            between_decisions()
             if offers:
                 time.sleep(0.8)
 

@@ -159,6 +159,21 @@ Freeze each execution's evidence and checks by revision. Late evidence can produ
 
 The MVP permits application to a separately authorized, quiescent demo instance. The entry point rechecks the specific immutable plan, approval, current authority, validation dependencies, and real native preconditions. Record intent before writing and distinguish actual commit from new Journal observation. Stop on partial or unknown outcome and keep reconciliation separate from retry. Apply only the original approved edit plan. On fresh evidence, assess required state and behavior separately. A successful state check can precede a still-pending behavior check. Resolve a Finding only after the required current claims pass. [Isolation and repair ADR](adr/0003-isolate-experiments-and-authorize-native-repair.md)
 
+Replay can opt into SDK protection at the context assembly boundary. Core
+projects current public Findings onto exact native versions and publishes
+a short-lived index on an owner-scoped local socket. The SDK reads it in
+the background. At assembly it checks the same declared origins used for
+capture and matches the native proof directly from the original recall.
+The request path only reads the local index. A match or unavailable index
+ends the turn before the session or answer model starts. The Journal
+retains the task, recall, and pause as it receives them. A newly published
+Finding reaches each SDK on its next index refresh. Ordinary capture
+remains asynchronous.
+
+A fresh recheck and any later Replay retry each use an independent clone of
+the verified post-commit state, so session and native startup effects stay
+in that execution. [Replay operation](../benchmarks/walkthrough/README.md#pause-replies-that-would-use-flagged-memory)
+
 ## Investigation scheduling and budgets
 
 `Selected` is the default. Register checks only for explicit authorized selections or required plan slots. `Continuous` registers every matching candidate committed within the binding's effective interval. Capture the project's committed Journal boundary atomically with activation, replacement, or revocation. Route late events by commit position and retain their actual business time. Use durable progress and deduplicate by `CheckRef` and `EventRef`. Continuous admission is available only for qualified checks that can start without supplying a separate reference for every subject. Mode changes leave earlier coverage and frozen experiment obligations intact. Pending Jobs retain their check revision subject to current authorization. [Check admission](checks.md#check-approval-and-admission)

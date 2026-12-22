@@ -19,6 +19,7 @@ from benchmark_agent.model.inventory import verify_models
 from journal_evidence import journal_reader
 from memscope import MemScope
 from memscope_runner.fields import record, text
+from memscope_runner.protection import protection_socket
 from memscope_runner.worker import read, save_private
 from qdrant_client import QdrantClient
 
@@ -158,12 +159,26 @@ def _ingest(
         return inventory
 
     packet_dirs: dict[str, Path] = {}
-    with record_model_calls(
-        require_port(urlsplit(base_url).port),
-        controlled_reply=traffic.extraction.reply
-        if traffic.extraction
-        else None,
-    ) as (model_url, recording):
+    with (
+        record_model_calls(
+            require_port(urlsplit(base_url).port),
+            controlled_reply=traffic.extraction.reply
+            if traffic.extraction
+            else None,
+        ) as (
+            model_url,
+            recording,
+        ),
+        (
+            protection_socket(
+                scratch,
+                journal.capture["backend"]["id"],
+                journal.capture["execution"]["id"],
+            )
+            if traffic.protect_replies
+            else nullcontext(None)
+        ) as protection_path,
+    ):
 
         def before(frame: dict[str, object]) -> None:
             identity = text(frame["request_id"])
@@ -175,10 +190,15 @@ def _ingest(
             seal(directory)
             recording.begin()
 
-        def after(frame: dict[str, object]) -> None:
+        def after(frame: dict[str, object], result: dict[str, object]) -> None:
             directory = packet_dirs[text(frame["request_id"])]
             try:
                 exchanges = recording.end()
+                if "held" in result:
+                    save_private(
+                        directory / "held.json",
+                        {"frame": frame, **record(result["held"])},
+                    )
                 inventory = read(directory / "inventory.json")
                 before_ids = set(record(inventory["records"]))
                 with native() as store:
@@ -238,6 +258,11 @@ def _ingest(
                 "MEMSCOPE_SDK_TOKEN": journal.capture["sdk"]["token"],
                 "MEMSCOPE_MODEL_URL": model_url,
                 "QDRANT_PORT": str(port),
+                **(
+                    {"MEMSCOPE_PROTECTION_SOCKET": str(protection_path)}
+                    if protection_path is not None
+                    else {}
+                ),
             },
             directory=scratch,
             frames=frames,
@@ -274,7 +299,9 @@ def _ingest(
         if frame["operation"] != "task":
             continue
         directory = packet_dirs[text(frame["request_id"])]
-        if not (directory / "dependencies.json").is_file():
+        if (directory / "held.json").is_file() or not (
+            directory / "dependencies.json"
+        ).is_file():
             continue
         inventory = read(directory / "inventory.json")
         digest = text(inventory["baseline_sha256"])

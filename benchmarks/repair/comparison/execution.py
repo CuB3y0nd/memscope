@@ -16,7 +16,7 @@ from benchmark_agent.profile import PROFILE
 from httpx import Client
 from journal_evidence import journal_reader, save_journal
 from memscope_runner.fields import items, record, text
-from memscope_runner.storage import cold_manifest
+from memscope_runner.storage import cold_manifest, seal_baseline
 from memscope_runner.worker import save_private
 
 from benchmarks.repair.comparison.evidence import (
@@ -89,6 +89,29 @@ class AppliedTarget:
             raise ValueError("The stopped target changed after application")
         return sha256(contents).hexdigest()
 
+    @contextmanager
+    def clone(self, scratch: Path) -> Iterator["AppliedTarget"]:
+        """Give a read-only workload a private copy of the committed state.
+
+        The owner holds the stopped target lock. Application session writes
+        and native startup effects stay inside the attempt's copy.
+        """
+        expected = self.verify()
+        sealed = seal_baseline(
+            self.state, scratch / "baseline", byte_limit=COPY_BUDGET
+        )
+        if sealed.manifest_sha256 != expected:
+            raise ValueError("The copy does not match the committed repair")
+        try:
+            with sealed.clone(scratch, byte_limit=COPY_BUDGET) as copy:
+                yield AppliedTarget(
+                    copy.directory,
+                    sealed.directory / "manifest.json",
+                    self.points_sha256,
+                )
+        finally:
+            self.verify()
+
 
 def execute(
     plan: dict[str, object],
@@ -99,7 +122,7 @@ def execute(
     port: int,
     output: Path,
     approved: dict[str, object],
-    frames: tuple[dict[str, object], dict[str, object]],
+    frames: tuple[dict[str, object], ...],
     original: dict[str, object] | None,
     target: AppliedTarget | None,
 ) -> tuple[tuple[CapturedRun, ...], dict[str, object], list[str]]:

@@ -2,16 +2,22 @@
 
 import json
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from uuid import uuid4
 
 import httpx
 import pytest
 from benchmark_agent.profile import PROFILE
+from memscope_runner.storage import cold_manifest
+from memscope_runner.workflow.coordinator import Candidate
 
 from benchmarks.loaders.scenario import _questions, simulate
+from benchmarks.repair.comparison.execution import AppliedTarget
+from benchmarks.repair.execution import Offer, Verification
 from benchmarks.runner.gateway import CHAT
 from benchmarks.runner.mem0.extraction_control import ExtractionControl
 from benchmarks.walkthrough.desk import Desk, render_answer, serve
+from benchmarks.walkthrough.retry import available_retries
 
 
 def test_simulator_cannot_add_an_invented_price_as_a_new_user_fact() -> None:
@@ -119,7 +125,7 @@ def test_only_the_launch_page_can_start_one_installed_run(
         with httpx.Client(base_url=address, trust_env=False) as client:
             assert client.get("/status").status_code == 403
             client.headers["Authorization"] = f"Bearer {secret}"
-            request = {"scenario": "returns"}
+            request = {"scenario": "returns", "protect_replies": True}
             assert client.post("/start", json=request).status_code == 403
             client.headers["Origin"] = address
             assert (
@@ -130,7 +136,12 @@ def test_only_the_launch_page_can_start_one_installed_run(
             )
             assert not desk.ready.is_set()
             assert client.post("/start", json=request).status_code == 202
+            assert desk.protect_replies
             assert client.post("/start", json=request).status_code == 409
+            assert (
+                client.post("/retry", json={"request": "arbitrary"}).status_code
+                == 409
+            )
             desk.finish("answer_limit")
             desk.finish("interrupted")
             status = client.get("/status").json()
@@ -142,7 +153,7 @@ def test_only_the_launch_page_can_start_one_installed_run(
 def test_transcript_only_shares_application_turns(tmp_path: Path) -> None:
     """Never let a diagnostic, partial reply or repair masquerade as a user turn."""
     desk = Desk(tmp_path, "http://127.0.0.1:5700")
-    assert desk.select("returns")
+    assert desk.select("returns", protect_replies=False)
     (tmp_path / "conversation.jsonl").write_bytes(
         b'{"role":"user","text":"question","session":"private"}\n'
         b'{"role":"assistant","text":"**answer**"}\n{"role":'
@@ -154,6 +165,128 @@ def test_transcript_only_shares_application_turns(tmp_path: Path) -> None:
         {"role": "assistant", "html": "<p><strong>answer</strong></p>\n"},
     ]
     assert "findings" not in result and "private" not in json.dumps(result)
+
+
+def test_a_held_question_needs_its_verified_copy_for_a_retry(
+    tmp_path: Path,
+) -> None:
+    """Never retry a foreign request, pending repair or an original write."""
+    request = uuid4().hex
+    slot = tmp_path / "origin/tasks" / request
+    slot.mkdir(parents=True)
+    question = "Can Kestrel be dispatched?"
+    (slot / "held.json").write_text(
+        json.dumps(
+            {
+                "frame": {
+                    "request_id": request,
+                    "remember_input": False,
+                    "question": question,
+                },
+                "status": "memory_review_pending",
+                "findings": [{"id": "finding", "revision": "1"}],
+            }
+        )
+    )
+    assert not available_retries(tmp_path, {("finding", "2"): tmp_path})
+    desk = Desk(tmp_path, "http://127.0.0.1:5700")
+    assert desk.select("dispatch", protect_replies=True)
+    (tmp_path / "conversation.jsonl").write_text(
+        "".join(
+            json.dumps(turn) + "\n"
+            for turn in (
+                {"role": "user", "text": question},
+                {
+                    "role": "held",
+                    "text": "memory_review_pending",
+                    "request_id": request,
+                },
+                {"role": "user", "text": "Where is the next handover?"},
+            )
+        )
+    )
+    assert not desk.request_retry(request)
+    desk.register_retries(
+        available_retries(tmp_path, {("finding", "1"): tmp_path})
+    )
+    assert desk.request_retry(request)
+    assert not desk.request_retry(request)
+    identity, retry = desk.retries.get_nowait()
+    assert (identity, retry.repair) == (request, tmp_path)
+    paused = {
+        "role": "held",
+        "id": request,
+        "reason": "memory_review_pending",
+        "findings": ("/findings?view=summary&finding=finding%2F1",),
+        "retry": "running",
+    }
+    resent = {"role": "user", "text": question, "retry_of": request}
+    assert desk.snapshot()["turns"] == [
+        {"role": "user", "text": question},
+        paused,
+        {"role": "user", "text": "Where is the next handover?"},
+        resent,
+        {"role": "retry_reply", "id": request, "state": "running"},
+    ]
+    desk.finish_retry(request, "Dispatch is **on hold**.")
+    assert desk.snapshot()["turns"] == [
+        {"role": "user", "text": question},
+        {**paused, "retry": "complete"},
+        {"role": "user", "text": "Where is the next handover?"},
+        resent,
+        {
+            "role": "retry_reply",
+            "id": request,
+            "state": "complete",
+            "html": "<p>Dispatch is <strong>on hold</strong>.</p>\n",
+        },
+    ]
+
+
+def test_recheck_session_writes_cannot_change_the_next_retry_state(
+    tmp_path: Path,
+) -> None:
+    """Both executions must read the same post-commit state."""
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "session").write_text("committed")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_bytes(cold_manifest(state, byte_limit=1024))
+    target = AppliedTarget(state, manifest, "points")
+    with target.clone(tmp_path) as recheck:
+        (recheck.state / "session").write_text("recheck")
+    scratch = tmp_path / "retry"
+    scratch.mkdir()
+    with target.clone(scratch) as retry:
+        assert (retry.state / "session").read_text() == "committed"
+
+
+def test_verified_retry_can_run_while_another_decision_is_pending(
+    tmp_path: Path,
+) -> None:
+    """Approval for one finding does not release or delay a different one."""
+    first = Candidate(tmp_path / "first", Mock(finding={"id": "first"}))
+    second = Candidate(tmp_path / "second", Mock(finding={"id": "second"}))
+    flow = Verification(Mock(), Mock(), tmp_path)
+    observed = []
+    with (
+        patch.object(Verification, "compare"),
+        patch.object(Verification, "offer", return_value=Offer({}, "target")),
+        patch.object(Verification, "decision", side_effect=[True, None, False]),
+        patch.object(Verification, "apply"),
+        patch.object(
+            Verification,
+            "progress",
+            side_effect=lambda *a: observed.append(a[0]),
+        ),
+        patch("benchmarks.repair.execution.time.sleep"),
+    ):
+        flow.run(
+            [first, second],
+            on_verified=lambda finding, _: observed.append(finding["id"]),
+            between_decisions=lambda: observed.append("retry queue"),
+        )
+    assert observed == ["first", "retry queue", "declined", "retry queue"]
 
 
 def test_answer_markdown_renders_text_without_active_html_or_images() -> None:

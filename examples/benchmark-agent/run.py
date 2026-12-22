@@ -183,7 +183,9 @@ def main() -> int:
             result = serve(
                 sys.stdin.buffer,
                 output,
-                lambda request: runtime.run(target.handle(request)),
+                lambda request: runtime.run(
+                    sdk.task.outcome(target.handle(request))
+                ),
             )
             if isinstance(bash, RecordedBash):
                 bash.finish()

@@ -119,6 +119,14 @@ input {
   font-size: 13px;
   color: var(--muted);
 }
+.protection {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 16px;
+  font-size: 14px;
+  line-height: 1.45;
+}
 button {
   cursor: pointer;
   border: 0;
@@ -224,6 +232,69 @@ button:disabled {
   max-inline-size: min(86%, 640px);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.reply-note {
+  padding: 10px 14px;
+  border-radius: var(--ms-radius-sm);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+.reply-note[data-paused="true"] {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr);
+  column-gap: 8px;
+  background: #feebec;
+  color: var(--ms-danger);
+}
+.reply-icon {
+  margin-top: 3px;
+}
+.reply-note strong {
+  font-weight: 600;
+}
+.reply-note p {
+  margin-top: 2px;
+}
+.reply-links {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  margin-top: 8px;
+}
+.reply-note[data-paused="true"] .reply-links {
+  grid-column: 2;
+}
+.reply-links a {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  color: inherit;
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.reply-note[data-paused="false"] .reply-links {
+  color: var(--accent);
+}
+.reply-retry {
+  align-self: flex-start;
+  min-height: 28px;
+  margin-top: 8px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ms-ink);
+  font-size: 13px;
+  font-weight: 550;
+}
+.reply-retry:hover:not(:disabled) {
+  background: #eaf0f2;
+}
+.retry-status {
+  color: var(--muted);
+  font-size: 13px;
 }
 .markdown {
   min-width: 0;
