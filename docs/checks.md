@@ -140,7 +140,9 @@ decision for each write. Empty slots do not renumber other sources.
 An observation date can explain a relative reference. By itself it
 cannot witness an assertion. A violation needs two unambiguous excerpts.
 A reviewer must distinguish material changes from benign paraphrases
-and leave uncertain readings inconclusive.
+and show how the two excerpts support different answers to one concrete
+question. If the source leaves the relevant distinction open, the
+worker records an inconclusive result.
 
 Use the same runtime review instructions across cases. Benchmark answer
 keys, worked examples drawn from a case, and expected verdicts belong in
@@ -151,6 +153,9 @@ observation and an independently established retention requirement.
 The Analyst investigates one prepared Finding at a time. Its questions
 and proposed edit are hypotheses. A fresh reviewer checks that the
 questions are neutral and answerable without the edit or a benchmark key.
+The normal task must ask about a separate fact with verbatim support in
+both the source and the original memory. The worker checks both citations
+before admitting the pair.
 Only an accepted pair can start a comparison.
 
 ## Independent input revisions

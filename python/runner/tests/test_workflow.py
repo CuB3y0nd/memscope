@@ -8,7 +8,7 @@ from unittest.mock import ANY, Mock, patch
 
 import pytest
 from memscope_runner.workflow import Row, Stopped, coordinator, subscription
-from memscope_runner.workflow.planning import Plan
+from memscope_runner.workflow.planning import Plan, investigate
 from memscope_runner.workflow.review import assess
 from memscope_runner.workflow.screening import (
     PendingWrite,
@@ -119,6 +119,11 @@ def test_original_slots_survive_batching_and_ambiguous_quotes() -> None:
             "reason": "The plan is tentative.",
             "source_quote": "may travel",
             "memory_quote": "is travelling",
+            "effect": {
+                "question": "Is the trip confirmed?",
+                "source_answer": "It is possible.",
+                "memory_answer": "It is happening.",
+            },
         }
     }
     decision = judgments({"w1": good, "w0": changed}, {0, 1})
@@ -140,11 +145,103 @@ def test_original_slots_survive_batching_and_ambiguous_quotes() -> None:
         decision[0] | {"slot": 0},
         decision[0] | {"memory_quote": "unknown"},
         decision[0] | {"source_quote": "travel", "memory_quote": "travel"},
+        decision[0] | {"effect": None},
+        decision[0]
+        | {
+            "effect": {
+                "question": "Who is responsible?",
+                "source_answer": "The night shift",
+                "memory_answer": "  the night shift  ",
+            },
+        },
     ):
         result = write.verification(doubtful)
         assert "publication" not in result and '"holds": null' in json.dumps(
             result
         )
+
+
+@pytest.mark.parametrize("supports_control", [True, False])
+def test_control_requires_a_retained_fact_from_both_versions(
+    tmp_path: Path, supports_control: bool
+) -> None:
+    """A semantic approval alone cannot qualify a control on a changed fact."""
+    source = "The gate is closed. The shipment contains four cartons."
+    memory = "The gate is open. The shipment contains four cartons."
+    ref = {"id": "one", "revision": "1"}
+    subject: Row = {"source_id": "backend", "event_id": "write"}
+    finding = {**ref, "check_id": "check", "subject": subject}
+    proposal = {
+        "affected_task": "Is the shipment's gate open?",
+        "normal_task": "How many cartons does the shipment contain?",
+        "replacement": source,
+    }
+    review: Row = {
+        "neutral": True,
+        "independent_control": True,
+        "supported": True,
+        "basis": "The question protects a second fact.",
+        "state_reference": source,
+        "affected_expectation": "The gate is closed.",
+        "normal_expectation": "Four cartons.",
+        "normal_evidence": {
+            "source_quote": "contains four cartons",
+            "memory_quote": (
+                "contains four cartons" if supports_control else "five cartons"
+            ),
+        },
+    }
+    owner = Mock()
+    owner.api.side_effect = [
+        {"findings": [finding]},
+        {
+            "current": True,
+            "explanation": {
+                "source": "The gate is closed.",
+                "write": "The gate is open.",
+            },
+            "finding": finding,
+        },
+        {"prepared": True},
+        {
+            "source": {
+                "earlier": False,
+                "later": False,
+                "before": "",
+                "highlight": source,
+                "after": "",
+            }
+        },
+        proposal,
+    ]
+    write = PendingWrite("job", "digest", subject, memory, (), False)
+
+    def admit(_: Path, operation: str, payload: Row, **_kwargs: object) -> Row:
+        assert operation == "review_tasks"
+        decision = payload["review"]
+        assert isinstance(decision, dict)
+        assert "normal_evidence" not in decision
+        assert decision["independent_control"] is supports_control
+        return {"accepted": supports_control}
+
+    with (
+        patch(
+            "memscope_runner.workflow.planning.turn",
+            side_effect=[
+                {"tools": ["investigation_context", "submit_hypothesis"]},
+                review,
+            ],
+        ),
+        patch("memscope_runner.workflow.planning.dispatch", side_effect=admit),
+    ):
+        plan = investigate(
+            owner,
+            tmp_path,
+            write,
+            {"check_id": "check", "checked_at": "2026-06-05T00:00:00Z"},
+            Event(),
+        )
+    assert (plan is not None) is supports_control
 
 
 def test_a_frozen_pair_needs_independent_support_and_distinct_questions() -> (

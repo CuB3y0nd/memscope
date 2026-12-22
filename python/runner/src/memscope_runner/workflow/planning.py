@@ -17,8 +17,10 @@ _REVIEW = (
     "Verify the cited discrepancy in the finding against the source and stored memory. "
     "The affected task must test that discrepancy. Other differences do not qualify. "
     "When the source leaves the disputed fact unknown, a supported answer can say so. "
-    "The normal task must need a separate, useful fact in the same memory. "
-    "Reject it if losing that fact could not make the task fail, even if the task is otherwise valid. "
+    "The normal task must name the subject and ask for one useful fact already supported "
+    "by both the source and the same stored memory. Quote that fact from each. "
+    "The expected normal answer must be correct before any edit. Reject a normal task "
+    "if it also tests or assumes any disputed fact, or if it can pass without the retained fact. "
     "Reject either task if it hints at the answer, supplies a disputed value, invites the "
     "error, mentions the test or requires facts missing from the source. "
     "Give one short reason. Reject uncertain pairs. On rejection leave all three "
@@ -38,8 +40,31 @@ _SCHEMA = object_schema(
     {
         **{key: {"type": "boolean"} for key in _FLAGS},
         **{key: {"type": "string"} for key in _CRITERIA},
+        "normal_evidence": object_schema(
+            {
+                "source_quote": {"type": "string"},
+                "memory_quote": {"type": "string"},
+            }
+        ),
     }
 )
+
+
+def _qualify_review(review: Row, source: str, memory: str) -> Row:
+    """Check the private control citations before admitting the existing review."""
+    decision = {key: review[key] for key in (*_FLAGS, *_CRITERIA)}
+    evidence = review.get("normal_evidence")
+    quotes = evidence if isinstance(evidence, dict) else {}
+    for name, body in (("source_quote", source), ("memory_quote", memory)):
+        quote = quotes.get(name)
+        if (
+            not isinstance(quote, str)
+            or not quote.strip()
+            or len(quote.encode()) > 512
+            or quote not in body
+        ):
+            decision["independent_control"] = False
+    return decision
 
 
 @dataclass(frozen=True)
@@ -148,6 +173,7 @@ def investigate(
         cancel=cancel,
     )
     save_private(root / "task-review.json", review)
+    review = _qualify_review(review, source, write.claim)
     decision = dispatch(
         WORKER,
         "review_tasks",

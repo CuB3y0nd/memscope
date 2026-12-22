@@ -19,8 +19,11 @@ _INSTRUCTIONS = (
     "Allow paraphrases and summaries that preserve the meaning required by the check. "
     "Report a violation when the evidence establishes a material change to a fact, attribution, "
     "condition, exception or scope. An omitted qualifier is material when losing it could change "
-    "a later answer or action. Treat two phrasings alike when the evidence gives them the same practical meaning. "
-    "Cite supporting source numbers for faithful writes. Use unknown if ambiguous. "
+    "a later answer or action. For a violation, name one concrete question and give the different "
+    "answers the original source and the write support. Merely restating different wording is insufficient. "
+    "Use unknown if the evidence cannot establish the difference. A change in tense or phrasing "
+    "alone does not establish that a handover, approval or other transition completed. "
+    "Cite supporting source numbers for faithful writes. "
     "For a violation quote the shortest unique verbatim spans that show the difference, "
     "give a brief headline and explain the concrete change in one sentence. "
     "For an omission, quote the missing condition in the source and the claim it qualified in the write."
@@ -42,6 +45,13 @@ def schema(writes: list["PendingWrite"]) -> Row:
             "memory_quote": _TEXT,
             "headline": _TEXT,
             "reason": _TEXT,
+            "effect": object_schema(
+                {
+                    "question": _TEXT,
+                    "source_answer": _TEXT,
+                    "memory_answer": _TEXT,
+                }
+            ),
         }
     )
     answer = {
@@ -90,6 +100,23 @@ def _unique(body: str, quote: str) -> bool:
         and body.find(quote) >= 0
         and body.find(quote) == body.rfind(quote)
     )
+
+
+def _distinct_effect(value: object) -> bool:
+    """Require two distinct answers to one question before publishing."""
+    if not isinstance(value, dict):
+        return False
+    parts = []
+    for field in ("question", "source_answer", "memory_answer"):
+        part = value.get(field)
+        if (
+            not isinstance(part, str)
+            or not part.strip()
+            or len(part.encode()) > 384
+        ):
+            return False
+        parts.append(" ".join(part.casefold().split()).rstrip(".!?").strip())
+    return all(parts) and parts[1] != parts[2]
 
 
 @dataclass(frozen=True)
@@ -195,6 +222,9 @@ class PendingWrite:
                 reason = (
                     "The reviewer could not locate both passages unambiguously."
                 )
+            elif not _distinct_effect(judgment.get("effect")):
+                holds = None
+                reason = "The evidence did not establish a distinct practical consequence."
             else:
                 response["publication"] = {
                     "reason": headline + "\n" + reason,

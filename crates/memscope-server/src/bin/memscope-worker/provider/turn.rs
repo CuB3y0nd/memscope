@@ -18,8 +18,9 @@ use super::{Client, Review};
 const INSTRUCTIONS: &str = "Start with investigation_context. Read only missing evidence. \
     Propose a minimal edit and two open questions answerable from the source alone. \
     Use a relevant recorded request when available. Otherwise ask about the disputed fact \
-    without assuming it or revealing a value. For the normal task choose a different useful \
-    fact in the same record. Ask for something that could fail if the edit lost that fact. \
+    without assuming it or revealing a value. For the normal task name the subject and ask \
+    for one useful fact preserved in the source, original memory and proposed edit. The answer \
+    must already be supported by the original memory without relying on any disputed fact. \
     Abstain if either task lacks support. End with one word.";
 
 /// Track one ephemeral Thread. Repeated cumulative counters replace previous
