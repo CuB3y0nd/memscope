@@ -9,6 +9,7 @@ import {
   type Integration,
   memorySample,
   openAiSample,
+  protectionSample,
   readinessSample,
   toolSample,
 } from "./samples";
@@ -125,6 +126,22 @@ export function SdkExamples({
             language="python"
           />
         </details>
+      </Tabs.Content>
+      <Tabs.Content className="sdk-example detail-stack" value="protection">
+        <p>
+          To enable reply protection, wrap your existing agent call with{" "}
+          <code>sdk.context()</code>. Your context builder maps each inserted
+          span to its original recall result and slot.
+        </p>
+        <SetupSnippet
+          label="reply protection example"
+          source={protectionSample}
+          language="python"
+        />
+        <p className="text-muted">
+          Requires a deployment-provided local protection socket and verified
+          recall versions. REPLAY sets these up automatically.
+        </p>
       </Tabs.Content>
     </Tabs.Root>
   );
