@@ -18,52 +18,66 @@ const LEASE: Duration = Duration::from_secs(1);
 /// Use only final results on the exact write at the checked cut. A current
 /// public violation can veto a pass. Versions outside the projection have
 /// no positive decision, including writes that have yet to reach the Journal.
+/// Materialize the decisions before expanding evidence. Each evidence
+/// lookup is anchored to one write, avoiding repeated global view expansion.
 const INDEX: &str = "
-    SELECT b.native_write_scope AS native_scope, b.native_write_lifecycle AS scope_lifecycle,
+    WITH scope AS MATERIALIZED (
+        SELECT b.source_id, b.native_write_scope, b.native_write_lifecycle,
+               approved.approval_id, approved.approved_through
+        FROM journal_sources b
+        JOIN journal_sources e ON e.source_id = $2 AND e.kind = 'execution'
+        JOIN check_bindings approved
+          ON approved.source_id = b.source_id AND approved.approval_id = $3
+         AND approved.revision::text = $4 AND approved.registered_check = 'source_fidelity'
+         AND NOT approved.private AND approved.continuous_through IS NOT NULL
+         AND approved.revoked_at IS NULL AND approved.superseded_through IS NULL
+        WHERE b.source_id = $1 AND b.kind = 'backend'
+          AND b.backend_profile -> 'observations' ? 'recall_revision'
+          AND b.native_write_scope IS NOT NULL AND b.native_write_lifecycle IS NOT NULL
+    ), decisions AS MATERIALIZED (
+        SELECT r.source_id, r.event_id, latest.through, NULL::jsonb AS finding
+        FROM scope s
+        JOIN check_registrations r ON r.approval_id = s.approval_id AND r.source_id = s.source_id
+        CROSS JOIN LATERAL (
+            SELECT a.result, a.through FROM check_attempts a
+            WHERE a.registration_id = r.registration_id
+            ORDER BY a.created_at DESC, a.attempt_id DESC LIMIT 1
+        ) latest
+        WHERE latest.result ->> 'outcome' = 'satisfied' AND latest.result -> 'gaps' = '[]'::jsonb
+        UNION ALL
+        SELECT r.source_id, r.event_id, a.through,
+               jsonb_build_object('id', f.finding_id, 'revision', f.revision::text)
+        FROM scope s
+        JOIN check_registrations r ON r.source_id = s.source_id
+        JOIN check_bindings b ON b.approval_id = r.approval_id AND b.registered_check = 'source_fidelity'
+        JOIN finding_revisions f ON f.finding_id = r.registration_id
+        JOIN public_finding_revisions visible ON visible.revision = f.revision AND visible.current
+        JOIN check_attempts a ON a.attempt_id = f.check_id
+    )
+    SELECT s.native_write_scope, s.native_write_lifecycle,
            COALESCE((SELECT jsonb_agg(to_jsonb(entry)) FROM (
-               SELECT version.native_id,
-                      write.observation #>> '{payload,native_write,position}' AS position,
-                      version.body, review.finding
-               FROM (
-                   SELECT f.source_id, f.version_id,
-                          jsonb_build_object('id', r.finding_id, 'revision', r.revision::text) AS finding
-                   FROM current_reviewed_memory_writes f
-                   JOIN finding_revisions r ON r.revision = f.finding_revision
-                   WHERE f.source_id = b.source_id
-                   UNION ALL
-                   SELECT w.source_id, w.version_id, NULL::jsonb
-                   FROM check_registrations r
-                   JOIN reviewable_write_sources w
-                     ON w.source_id = r.source_id AND w.write_event_id = r.event_id
-                   CROSS JOIN LATERAL (
-                       SELECT a.result, a.through FROM check_attempts a
-                       WHERE a.registration_id = r.registration_id
-                       ORDER BY a.created_at DESC, a.attempt_id DESC LIMIT 1
-                   ) latest
-                   WHERE r.approval_id = approved.approval_id AND r.source_id = b.source_id
-                     AND latest.result ->> 'outcome' = 'satisfied'
-                     AND latest.result -> 'gaps' = '[]'::jsonb
-                     AND w.write_position > approved.approved_through
-                     AND w.write_position <= latest.through AND w.extraction_position <= latest.through
-               ) review
-               JOIN memory_version_content version
-                 ON version.source_id = review.source_id AND version.version_id = review.version_id
-               JOIN journal_events write ON write.position = version.position
-               WHERE review.source_id = b.source_id AND version.body IS NOT NULL
-                 AND write.observation #>> '{payload,native_write,native_scope}' = b.native_write_scope
-                 AND write.observation #>> '{payload,native_write,scope_lifecycle}' = b.native_write_lifecycle
-                 AND write.observation #>> '{payload,native_write,position}' IS NOT NULL
+               SELECT write.native_id, write.position, write.body, decision.finding
+               FROM decisions decision
+               CROSS JOIN LATERAL (
+                   SELECT version.native_id,
+                          event.observation #>> '{payload,native_write,position}' AS position,
+                          evidence.stored_text AS body
+                   FROM reviewable_write_sources evidence
+                   JOIN memory_versions version ON version.position = evidence.write_position
+                   JOIN journal_events event ON event.position = evidence.write_position
+                   WHERE evidence.source_id = decision.source_id
+                     AND evidence.write_event_id = decision.event_id
+                     AND evidence.write_position <= decision.through
+                     AND evidence.extraction_position <= decision.through
+                     AND (decision.finding IS NOT NULL OR evidence.write_position > s.approved_through)
+                     AND event.observation #>> '{payload,native_write,native_scope}' = s.native_write_scope
+                     AND event.observation #>> '{payload,native_write,scope_lifecycle}' = s.native_write_lifecycle
+                     AND event.observation #>> '{payload,native_write,position}' IS NOT NULL
+                   OFFSET 0
+               ) write
                LIMIT $5
            ) entry), '[]') AS entries
-    FROM journal_sources b
-    JOIN journal_sources e ON e.source_id = $2 AND e.kind = 'execution'
-    JOIN check_bindings approved ON approved.source_id = b.source_id AND approved.approval_id = $3
-      AND approved.revision::text = $4 AND approved.registered_check = 'source_fidelity'
-      AND NOT approved.private AND approved.continuous_through IS NOT NULL
-      AND approved.revoked_at IS NULL AND approved.superseded_through IS NULL
-    WHERE b.source_id = $1 AND b.kind = 'backend'
-      AND b.backend_profile -> 'observations' ? 'recall_revision'
-      AND b.native_write_scope IS NOT NULL AND b.native_write_lifecycle IS NOT NULL";
+    FROM scope s";
 
 /// Internal write evidence. The publisher replaces the text with a digest.
 #[derive(Deserialize)]
