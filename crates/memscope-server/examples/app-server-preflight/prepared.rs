@@ -34,15 +34,19 @@ pub(super) async fn run(finding: FindingRef) -> Result<Value, PreflightError> {
     let session = InvestigationMcp::open(finding, 1, Path::new("memscope-capture.json"), None)
         .await
         .map_err(io::Error::other)?;
-    let mut bridge = InvestigationBridge::connect(session).await?;
-    require(bridge.declarations().len() == 4, "unexpected tool set")?;
-    let params = json!({"tool":"investigation_context","arguments":{},"threadId":"active","turnId":"one","callId":"test"});
+    let (mut bridge, context) = InvestigationBridge::connect(session).await?;
+    require(bridge.declarations().len() == 3, "unexpected tool set")?;
+    let startup = json!({"tool":"investigation_context","arguments":{},"threadId":"active","turnId":"one","callId":"initial"});
+    require(
+        bridge.dispatch("active", "one", &startup).await.is_err(),
+        "accepted a repeated model request for the preloaded context",
+    )?;
+    let field = json!({"question":"What was committed?","kind":"stored_memory"});
+    let params = json!({"tool":"read_linked_evidence","arguments":field,"threadId":"active","turnId":"one","callId":"test"});
     require(
         bridge.dispatch("active", "two", &params).await.is_err(),
         "accepted a sibling Turn",
     )?;
-    let context = call(&mut bridge, "investigation_context", json!({})).await?;
-    let field = json!({"question":"What was committed?","kind":"stored_memory"});
     let read = call(&mut bridge, "read_linked_evidence", field.clone()).await?;
     let repeat = call(&mut bridge, "read_linked_evidence", field).await?;
     require(

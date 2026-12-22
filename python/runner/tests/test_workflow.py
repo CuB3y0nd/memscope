@@ -314,7 +314,7 @@ def test_control_requires_a_retained_fact_from_both_versions(
         }
 
     activity = {
-        "tools": ["investigation_context", "submit_hypothesis"],
+        "tools": ["submit_hypothesis"],
         "proposal_recorded": True,
     }
     with (

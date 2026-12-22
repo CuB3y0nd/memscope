@@ -158,13 +158,7 @@ def investigate(
         activity = turn(
             owner, root, subject | {"kind": "investigation"}, cancel=cancel
         )
-        calls = items(activity["tools"])
-        if (
-            not calls
-            or calls[0] != "investigation_context"
-            or "submit_hypothesis" not in calls
-            or activity["proposal_recorded"] is not True
-        ):
+        if activity["proposal_recorded"] is not True:
             return None
         proposal = owner.api(path + "/proposal")
         if not proposal:

@@ -51,8 +51,11 @@ unavailable. See the [evidence selection ADR](adr/0009-minimize-analyst-evidence
 
 The trusted worker opens one authorized MCP peer for the exact Finding.
 It negotiates the schema and tools using the same private MCP service
-available over stdio. The host passes only the admitted declarations to
-a fresh App Server Thread. The Analyst chooses which calls to make.
+available over stdio. The host reads `investigation_context` once through
+that peer and sends the approved result with the initial model request.
+Its citations are already available when the Analyst proposes an edit.
+The Analyst can use its first model response to submit a proposal or
+request missing evidence.
 The [bridge](../crates/memscope-server/src/transport/mcp/bridge.rs)
 checks Thread, Turn, tool and unique call ID before dispatch. It sends
 one structured result for each call. The guest receives no Journal
@@ -60,7 +63,7 @@ connection information.
 
 | Tool | Evidence or outcome |
 | --- | --- |
-| `investigation_context` | Approved question, requirement, initial passages, comparison references and remaining allowance |
+| `investigation_context` (host) | Approved question, requirement, initial passages, comparison references and remaining allowance |
 | `read_linked_evidence` | One field reachable through a verified relation |
 | `read_published_result` | An approved review or comparison field |
 | `submit_hypothesis` | A cited explanation, two proposed tasks, prediction and optional replacement |
@@ -105,7 +108,8 @@ Each turn starts a new read-only App Server with temporary account state
 and no shared agent memory. The host delivers the login over private
 stdin after container inspection. Direct networking stays off. A private
 relay permits only a TLS tunnel to `chatgpt.com:443`. The Reviewer has no
-tools. The Analyst sees only the four negotiated declarations. The
+tools. The Analyst sees three negotiated declarations for follow-up
+reads and proposal submission. The
 [Thread policy](../crates/memscope-core/src/analyst/thread.rs) rejects
 unexpected tools, hidden environment access and incompatible settings.
 

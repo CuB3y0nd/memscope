@@ -35,7 +35,7 @@ def inspect_write(
         }
         assert request(proposal, token=READ_TOKEN) is None
         print(
-            "App Server bridge verified four prepared MCP tools, bounded reads and citation denial."
+            "App Server bridge verified preloaded evidence, three tools, and citation denial."
         )
     with investigation(finding) as peer:
         tools = peer.send("tools/list", {})["result"]["tools"]

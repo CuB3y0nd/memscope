@@ -15,7 +15,7 @@ use tokio::time::{Instant, timeout_at};
 use super::{Client, Review};
 
 /// Domain-specific goals and evidence come from MCP, never a replay scenario.
-const INSTRUCTIONS: &str = "Start with investigation_context. Read only missing evidence. \
+const INSTRUCTIONS: &str = "Investigate the supplied finding and starting evidence. Read only missing evidence. \
     Propose a minimal edit and two open questions answerable from the source alone. \
     Use the published finding reason and quotes to identify the exact disputed fact. \
     The affected task must distinguish that fact in the original and corrected memory. \
@@ -128,20 +128,20 @@ pub(super) async fn run(
     review: Option<Review>,
     mcp: Option<InvestigationMcp>,
 ) -> io::Result<Value> {
-    let analyst = review.is_none();
-    let (instructions, input, schema) = match review {
-        Some(r) => (r.instructions, r.input, Some(r.schema)),
-        None => (
-            INSTRUCTIONS.to_owned(),
-            "Investigate this finding.".to_owned(),
-            None,
-        ),
-    };
-    let mut bridge = match (analyst, mcp) {
-        (true, Some(server)) => Some(InvestigationBridge::connect(server).await?),
-        (false, None) => None,
+    let (instructions, input, schema, mut bridge) = match (review, mcp) {
+        (Some(review), None) => (review.instructions, review.input, Some(review.schema), None),
+        (None, Some(server)) => {
+            let (bridge, context) = InvestigationBridge::connect(server).await?;
+            (
+                INSTRUCTIONS.to_owned(),
+                context.to_string(),
+                None,
+                Some(bridge),
+            )
+        }
         _ => return Err(io::Error::other("tool grant does not match role")),
     };
+    let analyst = bridge.is_some();
     let thread = start_thread(
         rpc,
         ThreadProfile::Isolated {
@@ -269,21 +269,21 @@ mod tests {
             "item":{"type":"dynamicToolCall","id":"one","namespace":namespace,"tool":tool}})
         };
         let method = "item/completed";
-        let valid = event(None, "investigation_context");
+        let valid = event(None, "submit_hypothesis");
         assert!(!progress.update("one", false, method, &valid));
         assert!(!progress.update(
             "one",
             true,
             method,
-            &event(Some("other"), "investigation_context")
+            &event(Some("other"), "submit_hypothesis")
         ));
         assert!(!progress.update("one", true, method, &event(None, "search")));
         assert!(!progress.update("one", true, method, &valid));
         progress
             .admitted
-            .insert("one".into(), "investigation_context".into());
+            .insert("one".into(), "submit_hypothesis".into());
         assert!(progress.update("one", true, method, &valid));
         assert!(!progress.update("one", true, method, &valid));
-        assert_eq!(progress.tools, ["investigation_context"]);
+        assert_eq!(progress.tools, ["submit_hypothesis"]);
     }
 }
