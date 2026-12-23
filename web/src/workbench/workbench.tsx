@@ -122,11 +122,7 @@ export function Workbench({
     view === "evidence" || view === "verification" ? view : "summary";
 
   return (
-    <main
-      className="workbench"
-      aria-labelledby="workbench-title"
-      data-layout={finding ? "finding" : undefined}
-    >
+    <main className="workbench" aria-labelledby="workbench-title">
       <div className="workbench-content">
         <header className="workbench-header">
           <h1 id="workbench-title" ref={heading} tabIndex={-1}>

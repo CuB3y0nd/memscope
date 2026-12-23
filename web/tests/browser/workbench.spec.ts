@@ -370,7 +370,7 @@ test("shows desktop destinations and opens mobile navigation on demand", async (
   await expect(page.getByRole("dialog", { name: "Menu" })).toHaveCount(0);
 });
 
-test("opens the Inspector without resizing the activity list", async ({
+test("uses the whole activity pane when the Inspector is closed", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1920, height: 900 });
@@ -378,9 +378,8 @@ test("opens the Inspector without resizing the activity list", async ({
   await page.goto(url("event", first.event_id, source));
   await signIn(page);
   const detail = inspector(page);
-  await expect(
-    detail.getByRole("heading", { name: "Memory write" }),
-  ).toBeVisible();
+  const write = detail.getByRole("heading", { name: "Memory write" });
+  await expect(write).toBeVisible();
   await expect(detail).toHaveCount(1);
   const sidebar = page.getByRole("banner");
   expect((await sidebar.boundingBox())?.x).toBe(0);
@@ -393,29 +392,39 @@ test("opens the Inspector without resizing the activity list", async ({
   expect((await evidence.boundingBox())?.width).toBeLessThan(400);
   const activity = page.getByRole("region", { name: "Recorded activity" });
   await expect(activity).toBeVisible();
-  const list = await activity.boundingBox();
-  expect(list?.width).toBeLessThan(1152);
-  expect((panel?.x ?? 0) - ((list?.x ?? 0) + (list?.width ?? 0))).toBe(24);
   await expect(
     page.getByRole("dialog", { name: "Evidence Inspector" }),
   ).toHaveCount(0);
-  await page.setViewportSize({ width: 1280, height: 900 });
-  const withInspector = await activity.boundingBox();
-  expect((await detail.boundingBox())?.x).toBeLessThan(
-    (withInspector?.x ?? 0) + (withInspector?.width ?? 0),
-  );
-  await detail.getByRole("button", { name: "Close Inspector" }).click();
-  await expect(detail).toHaveCount(0);
-  expect(await activity.boundingBox()).toMatchObject({
-    x: withInspector?.x,
-    width: withInspector?.width,
-  });
-  await page.goto(url("event", first.event_id, source));
+  for (const width of [1920, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(write).toBeVisible();
+    await expect(activity).toBeVisible();
+    const close = detail.getByRole("button", { name: "Close Inspector" });
+    const openPanel = await detail.boundingBox();
+    const openList = await activity.boundingBox();
+    const occupiedWidth = await page.evaluate(
+      () => document.documentElement.clientWidth,
+    );
+    expect(openPanel?.x).toBeGreaterThan(
+      (openList?.x ?? 0) + (openList?.width ?? 0),
+    );
+    expect(
+      occupiedWidth - ((openPanel?.x ?? 0) + (openPanel?.width ?? 0)),
+    ).toBeLessThanOrEqual(24);
+
+    await close.click();
+    await expect(detail).toHaveCount(0);
+    const closedList = await activity.boundingBox();
+    expect(closedList?.x).toBe(openList?.x);
+    expect(closedList?.width).toBeGreaterThan(openList?.width ?? 0);
+    expect(
+      occupiedWidth - ((closedList?.x ?? 0) + (closedList?.width ?? 0)),
+    ).toBeLessThanOrEqual(24);
+    await page.goto(url("event", first.event_id, source));
+  }
   await page.setViewportSize({ width: 390, height: 760 });
   await page.reload();
-  await expect(
-    detail.getByRole("heading", { name: "Memory write" }),
-  ).toBeVisible();
+  await expect(write).toBeVisible();
   await expect(detail).toHaveCount(1);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),

@@ -203,14 +203,9 @@
 
   .workbench {
     @apply grid flex-1 grid-cols-[minmax(0,1fr)];
-    --workbench-content-width: 72rem;
+    padding-inline: var(--workbench-gutter);
   }
 
-  .workbench[data-layout="finding"] {
-    --workbench-content-width: 64rem;
-  }
-
-  .workbench-content,
   .settings-page,
   .checks-page {
     @apply w-full max-w-[72rem] pt-5 pb-6 max-sm:pt-4;
@@ -222,8 +217,7 @@
   }
 
   .workbench-content {
-    @apply col-start-1 row-start-1 flex min-w-0 flex-col gap-3;
-    max-width: var(--workbench-content-width);
+    @apply col-start-1 row-start-1 flex min-w-0 flex-col gap-3 pt-5 pb-6 max-sm:pt-4;
   }
 
   .workbench-header {
@@ -240,6 +234,10 @@
 
   .findings-filters {
     @apply flex flex-wrap items-center gap-2;
+  }
+
+  .findings-filters .search-field {
+    @apply max-w-lg;
   }
 
   .memory-search {
@@ -457,7 +455,7 @@
   }
 
   .trace-tasks a {
-    @apply min-w-0;
+    @apply min-w-0 max-w-[72ch] justify-self-start;
   }
 
   .search-field {
@@ -579,6 +577,10 @@
     @apply m-4;
   }
 
+  .activity-panel {
+    container: activity / inline-size;
+  }
+
   .activity-list > li {
     @apply grid gap-1 border-b border-rule px-4 py-3 last:border-b-0;
   }
@@ -587,12 +589,34 @@
     @apply bg-accent-bg;
   }
 
-  .activity-entry-heading {
-    @apply flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1;
+  .activity-entry {
+    @apply grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1;
   }
 
-  .activity-entry-heading time {
-    @apply text-xs text-muted tabular-nums;
+  .activity-entry > a {
+    @apply row-start-1 justify-self-start wrap-anywhere;
+  }
+
+  .activity-receipt {
+    @apply col-start-2 row-start-1 text-end text-xs text-muted tabular-nums;
+  }
+
+  .activity-preview {
+    @apply col-span-2 grid min-w-0 gap-0.5;
+  }
+
+  @container activity (min-width: 44rem) {
+    .activity-entry {
+      @apply grid-cols-[11rem_minmax(0,1fr)_auto];
+    }
+
+    .activity-preview {
+      @apply col-span-1 col-start-2 row-start-1;
+    }
+
+    .activity-receipt {
+      @apply col-start-3;
+    }
   }
 
   .mono {
@@ -612,15 +636,11 @@
   }
 
   .workbench > .inspector {
-    @apply sticky z-20 col-start-1 row-start-1 self-start justify-self-start rounded-lg border border-rule shadow-lg;
-    --inspector-width: clamp(19rem, 28vw, 25rem);
+    @apply sticky col-start-2 row-start-1 self-start rounded-lg border border-rule shadow-sm;
     inset-block-start: var(--workbench-gutter);
     margin-block: var(--workbench-gutter);
-    margin-inline-start: min(
-      var(--workbench-content-width),
-      100% - var(--inspector-width) - var(--workbench-gutter)
-    );
-    width: var(--inspector-width);
+    margin-inline-start: var(--workbench-gutter);
+    width: clamp(19rem, 28vw, 25rem);
     max-height: calc(100dvh - 2 * var(--workbench-gutter));
   }
 

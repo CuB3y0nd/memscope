@@ -112,22 +112,26 @@ export function Activity({
                         Linked observation
                       </p>
                     )}
-                    <div className="activity-entry-heading">
+                    <div className="activity-entry">
                       <EvidenceLink
                         reference={capturedEvent(event.source_id, id)}
                       >
                         {eventTitle(payload)}
                       </EvidenceLink>
-                      <ReceiptTime value={event.received_at} />
+                      {preview && (
+                        <div className="activity-preview">
+                          {label && (
+                            <p className="text-xs text-muted">{label}</p>
+                          )}
+                          <p className="line-clamp-2 max-w-[72ch] text-base leading-normal wrap-anywhere">
+                            {preview}
+                          </p>
+                        </div>
+                      )}
+                      <span className="activity-receipt">
+                        <ReceiptTime value={event.received_at} />
+                      </span>
                     </div>
-                    {preview && (
-                      <div className="grid gap-0.5">
-                        {label && <p className="text-xs text-muted">{label}</p>}
-                        <p className="line-clamp-2 max-w-[72ch] text-base leading-normal wrap-anywhere">
-                          {preview}
-                        </p>
-                      </div>
-                    )}
                     <ReviewLink
                       page={queue}
                       subject={{ source_id: event.source_id, event_id: id }}
