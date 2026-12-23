@@ -45,20 +45,23 @@ export function ActivityTasks() {
   return (
     <section aria-label="Recorded tasks" className="surface trace-tasks">
       <ul className="divide-y divide-rule">
-        {tasks.map((task) => (
-          <li key={`${task.source_id}/${task.run_id}`}>
-            <EvidenceLink
-              reference={capturedRun(task.source_id, task.run_id, through)}
-            >
-              <span className="line-clamp-2 wrap-anywhere">
-                {taskInputPreview(task.input) ?? "Captured task"}
-              </span>
-            </EvidenceLink>
-            <span className="text-sm text-muted capitalize">
-              {task.outcome ?? "No recorded result"}
-            </span>
-          </li>
-        ))}
+        {tasks.map((task) => {
+          const title = taskInputPreview(task.input) ?? "Captured task";
+          const outcome = task.outcome ?? "No recorded result";
+          return (
+            <li key={`${task.source_id}/${task.run_id}`}>
+              <EvidenceLink
+                reference={capturedRun(task.source_id, task.run_id, through)}
+                row={{ label: title, description: outcome }}
+              >
+                <span className="line-clamp-2 max-w-[72ch] font-medium wrap-anywhere">
+                  {title}
+                </span>
+                <span className="text-sm text-muted capitalize">{outcome}</span>
+              </EvidenceLink>
+            </li>
+          );
+        })}
       </ul>
       {truncated && (
         <p className="px-4 py-3 text-sm text-muted">

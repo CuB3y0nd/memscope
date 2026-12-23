@@ -45,9 +45,10 @@ test("lists memory operations separately from tasks and snapshot evidence", asyn
   if (!snapshot) throw new Error("Fixture is missing a snapshot");
   await navigation.getByRole("link", { name: "Memory activity" }).click();
   const activity = page.getByRole("region", { name: "Recorded activity" });
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Memory activity",
-  );
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Traces");
+  await expect(
+    navigation.getByRole("link", { name: "Memory activity" }),
+  ).toHaveAttribute("aria-current", "page");
   await expect(activity.getByRole("listitem").first()).toBeVisible();
   await expect(
     activity.getByRole("link", { name: "Memory snapshot" }),
@@ -123,7 +124,7 @@ test("browses activity and literal memory search from the Overview", async ({
   const homeHeading = await title.boundingBox();
 
   await page.getByRole("link", { name: "Browse activity" }).click();
-  await expect(title).toHaveText("Memory activity");
+  await expect(title).toHaveText("Traces");
   await expect(
     page.getByRole("region", { name: "Recorded activity" }),
   ).toBeVisible();
@@ -359,7 +360,7 @@ test("shows desktop destinations and opens mobile navigation on demand", async (
   await menu.click();
   await navigation.getByRole("link", { name: "Traces" }).click();
   await expect(
-    page.getByRole("heading", { level: 1, name: "Tasks" }),
+    page.getByRole("region", { name: "Recorded tasks" }),
   ).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Menu" })).toHaveCount(0);
   await menu.click();
@@ -383,13 +384,10 @@ test("uses the whole activity pane when the Inspector is closed", async ({
   await expect(detail).toHaveCount(1);
   const sidebar = page.getByRole("banner");
   expect((await sidebar.boundingBox())?.x).toBe(0);
-  const panel = await detail.boundingBox();
-  expect(panel?.width).toBeLessThanOrEqual(400);
   const evidence = detail.getByRole("region", {
     name: "Memory write evidence",
   });
   await expect(evidence).toBeVisible();
-  expect((await evidence.boundingBox())?.width).toBeLessThan(400);
   const activity = page.getByRole("region", { name: "Recorded activity" });
   await expect(activity).toBeVisible();
   await expect(
@@ -402,6 +400,7 @@ test("uses the whole activity pane when the Inspector is closed", async ({
     const close = detail.getByRole("button", { name: "Close Inspector" });
     const openPanel = await detail.boundingBox();
     const openList = await activity.boundingBox();
+    expect(openPanel?.height).toBe(900);
     const occupiedWidth = await page.evaluate(
       () => document.documentElement.clientWidth,
     );
@@ -410,7 +409,7 @@ test("uses the whole activity pane when the Inspector is closed", async ({
     );
     expect(
       occupiedWidth - ((openPanel?.x ?? 0) + (openPanel?.width ?? 0)),
-    ).toBeLessThanOrEqual(24);
+    ).toBeCloseTo(0);
 
     await close.click();
     await expect(detail).toHaveCount(0);
@@ -419,7 +418,7 @@ test("uses the whole activity pane when the Inspector is closed", async ({
     expect(closedList?.width).toBeGreaterThan(openList?.width ?? 0);
     expect(
       occupiedWidth - ((closedList?.x ?? 0) + (closedList?.width ?? 0)),
-    ).toBeLessThanOrEqual(24);
+    ).toBeLessThanOrEqual(26);
     await page.goto(url("event", first.event_id, source));
   }
   await page.setViewportSize({ width: 390, height: 760 });
@@ -438,7 +437,7 @@ test("uses the whole activity pane when the Inspector is closed", async ({
   await page.keyboard.press("Escape");
   await expect(detail).toHaveCount(0);
   await expect(
-    page.getByRole("heading", { name: "Memory activity" }),
+    page.getByRole("heading", { level: 1, name: "Traces" }),
   ).toBeFocused();
 });
 

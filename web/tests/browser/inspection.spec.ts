@@ -85,7 +85,7 @@ test("clears the Inspector between views and preserves direct evidence links", a
   memoryReads.length = 0;
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Memory activity" }),
+    page.getByRole("region", { name: "Recorded activity" }),
   ).toBeVisible();
   await expect(detail).toHaveCount(0);
   expect(memoryReads).toHaveLength(0);
@@ -192,9 +192,6 @@ test("follows extraction through a confirmed write and back to the operation", a
   const writeRow = activity.getByRole("listitem").filter({
     has: page.getByRole("link", { name: "Memory write" }),
   });
-  await expect(
-    writeRow.getByText("Stored memory", { exact: true }),
-  ).toBeVisible();
   await expect(writeRow).toContainText("The notebook is in the east locker.");
   const inputRow = activity.getByRole("listitem").filter({
     has: page.getByRole("link", { name: "Memory extraction" }),
@@ -203,7 +200,12 @@ test("follows extraction through a confirmed write and back to the operation", a
     inputRow.getByText("Conversation input", { exact: true }),
   ).toBeVisible();
   await expect(inputRow).toContainText("I need to find my notebook.");
-  await inputRow.getByRole("link", { name: "Memory extraction" }).click();
+  const extractionLink = inputRow.getByRole("link", {
+    name: "Memory extraction",
+  });
+  await extractionLink.getByText(/I need to find my notebook/).click();
+  await expect(extractionLink).toHaveAttribute("aria-current", "page");
+  await expect(extractionLink).toHaveAccessibleDescription(/find my notebook/);
   const detail = inspector(page);
   await expect(
     detail.getByRole("heading", {
@@ -293,7 +295,7 @@ test("opens retained versions after deletion and keeps the current state uncerta
   await detail.getByRole("button", { name: "Close Inspector" }).click();
   await expect(detail).toHaveCount(0);
   await expect(
-    page.getByRole("heading", { name: "Memory activity" }),
+    page.getByRole("heading", { level: 1, name: "Traces" }),
   ).toBeFocused();
 });
 

@@ -124,7 +124,7 @@ export function FindingList({
             <div className="findings-table">
               <table aria-label="Findings">
                 <colgroup>
-                  <col className="finding-title-col" />
+                  <col />
                   <col className="finding-status-col" />
                   <col className="finding-type-col" />
                   <col className="finding-time-col" />

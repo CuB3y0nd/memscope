@@ -77,7 +77,7 @@ export function Activity({
     <section
       ref={activity}
       tabIndex={-1}
-      className="surface activity-panel"
+      className="activity-panel"
       aria-label="Recorded activity"
     >
       {path && linked.isError && <ReadError error={linked.error} />}
@@ -99,6 +99,7 @@ export function Activity({
                     ? payload.inputs.new_messages.text
                     : eventPreview(payload);
                 const label = previewLabel(payload);
+                const title = eventTitle(payload);
                 const focused = event === selected;
                 return (
                   <li
@@ -108,30 +109,29 @@ export function Activity({
                     aria-current={focused ? "true" : undefined}
                   >
                     {event === pinned && (
-                      <p className="text-xs font-medium text-accent">
-                        Linked observation
-                      </p>
+                      <p className="activity-link-label">Linked observation</p>
                     )}
-                    <div className="activity-entry">
-                      <EvidenceLink
-                        reference={capturedEvent(event.source_id, id)}
-                      >
-                        {eventTitle(payload)}
-                      </EvidenceLink>
-                      {preview && (
-                        <div className="activity-preview">
-                          {label && (
-                            <p className="text-xs text-muted">{label}</p>
-                          )}
-                          <p className="line-clamp-2 max-w-[72ch] text-base leading-normal wrap-anywhere">
-                            {preview}
-                          </p>
-                        </div>
-                      )}
+                    <EvidenceLink
+                      reference={capturedEvent(event.source_id, id)}
+                      row={{ label: title, description: preview }}
+                    >
+                      <span className="activity-operation">{title}</span>
                       <span className="activity-receipt">
                         <ReceiptTime value={event.received_at} />
                       </span>
-                    </div>
+                      {preview && (
+                        <span className="activity-preview">
+                          {label && (
+                            <span className="activity-preview-label">
+                              {label}
+                            </span>
+                          )}
+                          <span className="activity-preview-body">
+                            {preview}
+                          </span>
+                        </span>
+                      )}
+                    </EvidenceLink>
                     <ReviewLink
                       page={queue}
                       subject={{ source_id: event.source_id, event_id: id }}
@@ -145,7 +145,7 @@ export function Activity({
       )}
       {(pages.length > 0 || next !== null) && (
         <nav
-          className="section-foot flex flex-wrap items-center gap-3"
+          className="section-foot activity-pagination"
           aria-label="Observation pages"
         >
           <button
@@ -184,12 +184,6 @@ function previewLabel(
   switch (payload.kind) {
     case "operation":
       return payload.name === "extract" ? "Conversation input" : undefined;
-    case "mutation":
-      return "Stored memory";
-    case "task_started":
-      return "Task input";
-    case "task_result":
-      return "Task output";
     case "retrieval":
       return "Search query";
     default:

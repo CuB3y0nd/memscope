@@ -103,13 +103,7 @@ export function Workbench({
       ? { id: observation, source: observationSource }
       : undefined;
   const home = !traces && !inbox && !finding;
-  let title = traces
-    ? tracePage === "tasks"
-      ? "Tasks"
-      : "Memory activity"
-    : inbox
-      ? "Findings"
-      : "Overview";
+  let title = traces ? "Traces" : inbox ? "Findings" : "Overview";
   if (finding) {
     title = detail.isSuccess
       ? findingHeadline(
