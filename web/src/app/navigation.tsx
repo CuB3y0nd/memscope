@@ -2,12 +2,12 @@ import * as Collapsible from "@radix-ui/react-collapsible";
 import { Link, useLocation } from "@tanstack/react-router";
 import {
   ChevronLeft,
+  ChevronRight,
   CircleAlert,
   LayoutGrid,
   Layers3,
   ListTree,
   LogOut,
-  PanelLeftOpen,
   Settings,
   Workflow,
 } from "lucide-react";
@@ -75,7 +75,7 @@ export function WorkbenchNavigation(actions: SessionActions) {
               {open ? (
                 <ChevronLeft strokeWidth={1.75} aria-hidden="true" />
               ) : (
-                <PanelLeftOpen aria-hidden="true" />
+                <ChevronRight strokeWidth={1.75} aria-hidden="true" />
               )}
             </button>
           </Collapsible.Trigger>

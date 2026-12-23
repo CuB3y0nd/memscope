@@ -84,12 +84,12 @@
 @layer components {
   .workbench-shell {
     @apply mx-auto grid min-h-svh grid-cols-[auto_minmax(0,1fr)];
-    --workbench-gutter: clamp(1rem, 2.4vw, 2rem);
+    --workbench-gutter: clamp(1.5rem, 2.4vw, 2rem);
     max-width: 96rem;
   }
 
   .workbench-sidebar {
-    @apply sticky top-0 flex max-h-svh w-[10.5rem] flex-col self-start px-2.5 pt-4 pb-3;
+    @apply sticky top-0 flex max-h-svh w-[11.5rem] flex-col self-start pt-4 pe-3 pb-3 ps-1;
   }
 
   .workbench-sidebar[data-state="open"] {
@@ -97,7 +97,7 @@
   }
 
   .workbench-sidebar[data-state="closed"] {
-    @apply w-13;
+    @apply w-0 p-0;
   }
 
   .sidebar-heading {
@@ -105,7 +105,7 @@
   }
 
   .workbench-sidebar[data-state="closed"] .sidebar-heading {
-    @apply justify-center ps-0;
+    @apply m-0 h-14 p-0;
   }
 
   .sidebar-toggle {
@@ -121,6 +121,14 @@
   }
 
   .sidebar-toggle[data-state="open"] svg {
+    @apply size-3.5;
+  }
+
+  .sidebar-toggle[data-state="closed"] {
+    @apply absolute start-0 top-4 h-8 w-6 rounded-s-none px-0 text-muted/80 hover:text-ink focus-visible:text-ink focus-visible:-outline-offset-2;
+  }
+
+  .sidebar-toggle[data-state="closed"] svg {
     @apply size-3.5;
   }
 
@@ -899,6 +907,7 @@
   @media (max-width: 760px) {
     .workbench-shell {
       @apply flex flex-col;
+      --workbench-gutter: clamp(1rem, 2.4vw, 2rem);
     }
 
     .app-content {

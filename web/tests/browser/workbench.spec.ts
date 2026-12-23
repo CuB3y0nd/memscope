@@ -353,6 +353,7 @@ test("collapses the desktop sidebar and opens mobile navigation on demand", asyn
   await expect(show).toBeFocused();
   await expect(navigation).toBeHidden();
   expect((await heading.boundingBox())?.x).toBeLessThan(expanded?.x ?? 0);
+  expect((await page.getByRole("main").boundingBox())?.x).toBe(0);
   await page.reload();
   await expect(show).toBeVisible();
   await show.click();
