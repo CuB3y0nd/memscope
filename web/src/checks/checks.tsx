@@ -1,5 +1,5 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Plus } from "lucide-react";
+import { ArrowLeft, Plus } from "lucide-react";
 import { useState } from "react";
 import type { CheckApproval } from "../journal/evidence/check";
 import { Loading, ReadError } from "../ui/status";
@@ -72,37 +72,41 @@ export function Checks() {
                 This revision is no longer active. Choose a current check below.
               </p>
             )}
-            {queue && (
-              <PendingChecks
-                approvals={bindings}
-                expanded
-                recording={recording}
-              />
-            )}
-            {bindings.length ? (
-              <CheckIndex approvals={bindings} />
-            ) : (
-              <section className="surface section-body detail-stack">
-                <h2>No approved checks are available.</h2>
-                <p className="max-w-[60ch] text-muted">
-                  Create a check from a preset, or open an observation to start
-                  from recorded evidence.
-                </p>
-                <Link
-                  className="evidence-link self-start"
-                  to="/traces"
-                  search={{ trace: "memory" }}
-                >
-                  Browse activity
+            {queue ? (
+              <>
+                <Link className="check-back" to="/checks" search={{}}>
+                  <ArrowLeft aria-hidden="true" size={15} /> All checks
                 </Link>
-              </section>
-            )}
-            {!queue && bindings.length > 0 && (
-              <PendingChecks
-                approvals={bindings}
-                expanded={false}
-                recording={undefined}
-              />
+                <PendingChecks
+                  approvals={bindings}
+                  showEmpty
+                  recording={recording}
+                />
+              </>
+            ) : (
+              <div className="check-overview">
+                {bindings.length ? (
+                  <CheckIndex approvals={bindings} />
+                ) : (
+                  <section className="surface section-body detail-stack">
+                    <h2>No approved checks are available.</h2>
+                    <p className="max-w-[60ch] text-muted">
+                      Create a check from a preset, or open an observation to
+                      start from recorded evidence.
+                    </p>
+                    <Link
+                      className="evidence-link self-start"
+                      to="/traces"
+                      search={{ trace: "memory" }}
+                    >
+                      Browse activity
+                    </Link>
+                  </section>
+                )}
+                {bindings.length > 0 && (
+                  <PendingChecks approvals={bindings} recording={undefined} />
+                )}
+              </div>
             )}
           </>
         )}
@@ -126,7 +130,6 @@ function CheckIndex({ approvals }: { approvals: CheckApproval[] }) {
         <thead>
           <tr>
             <th scope="col">Check</th>
-            <th scope="col">Observes</th>
             <th scope="col">Runs when</th>
           </tr>
         </thead>
@@ -141,10 +144,10 @@ function CheckIndex({ approvals }: { approvals: CheckApproval[] }) {
                 >
                   {checkLabel(approval.name)}
                 </Link>
+                <small className="block text-xs font-normal text-muted first-letter:uppercase">
+                  {recordingNames[approval.subject_kind]}
+                </small>
               </th>
-              <td className="text-muted first-letter:uppercase">
-                {recordingNames[approval.subject_kind]}
-              </td>
               <td>{triggerLabel(approval.mode, approval.subject_kind)}</td>
             </tr>
           ))}

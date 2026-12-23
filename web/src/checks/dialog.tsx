@@ -9,6 +9,7 @@ export function CheckDialog({
   close,
   busy = false,
   centered = false,
+  headingControl,
   children,
 }: {
   title: string;
@@ -16,6 +17,7 @@ export function CheckDialog({
   close: () => void;
   busy?: boolean;
   centered?: boolean;
+  headingControl?: ReactNode;
   children: ReactNode;
 }) {
   const returnFocus = useRef<HTMLElement>(null);
@@ -51,7 +53,13 @@ export function CheckDialog({
             returnFocus.current?.focus();
           }}
         >
-          <header className="sheet-heading">
+          <header
+            className={
+              headingControl
+                ? "sheet-heading check-modal-heading"
+                : "sheet-heading"
+            }
+          >
             <Dialog.Title
               ref={heading}
               tabIndex={-1}
@@ -59,6 +67,7 @@ export function CheckDialog({
             >
               {title}
             </Dialog.Title>
+            {headingControl}
             <Dialog.Close asChild>
               <button
                 type="button"

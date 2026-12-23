@@ -90,13 +90,14 @@ To approve an independent check, follow these steps.
    select **Preview check**. Inspect the evidence owners, order, text size,
    review demand, and gaps. Preview reads the Journal without registering a
    check or contacting a reviewer.
-6. For Memory integrity, expand **Analyst investigation** and choose when to
-   **Prepare an investigation** and
-   which evidence to disclose initially. Review the investigation question
+6. For Memory integrity, select **Initial evidence for the Analyst** and
+   choose when to **Prepare an investigation**. Review the investigation question
    separately from the check question. The Analyst can start with the stored
    version, a reviewed source message, or a verified model use. A missing
-   relationship remains a gap. Preparation leaves model dispatch and repair
-   subject to separate authorization.
+   relationship remains a gap. These choices supplement the finding and any
+   published review. An investigation focused on a recorded answer also
+   includes the associated question, verified model use, and answer. Preparation
+   leaves model dispatch and repair subject to separate authorization.
 7. Select **Approve check**. Confirm that the saved question, source, and
    triggers match the intended scope.
 

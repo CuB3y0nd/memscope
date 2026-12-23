@@ -87,6 +87,30 @@ export function RegisteredCheckEditor({
       close={close}
       busy={busy}
       centered
+      headingControl={
+        selected &&
+        !error &&
+        !loading && (
+          <div className="check-modal-preset">
+            <span>Preset</span>
+            <SelectField
+              label="Preset"
+              value={selected.template.preset}
+              disabled={busy || existing !== undefined || options.length === 1}
+              onValueChange={(next) => {
+                const option = options.find(
+                  ({ template }) => template.preset === next,
+                );
+                if (option) setPreset(option.template.preset);
+              }}
+              options={options.map(({ template }) => ({
+                value: template.preset,
+                label: template.name,
+              }))}
+            />
+          </div>
+        )
+      }
     >
       {error || loading || !selected ? (
         <div className="check-form-body">
@@ -102,44 +126,17 @@ export function RegisteredCheckEditor({
           )}
         </div>
       ) : (
-        <>
-          {!existing &&
-            (options.length === 1 ? (
-              <p className="check-preset-summary">
-                <span>Preset</span> {selected.template.name}
-              </p>
-            ) : (
-              <div className="field check-preset-picker">
-                <span>Preset</span>
-                <SelectField
-                  label="Preset"
-                  value={selected.template.preset}
-                  disabled={busy}
-                  onValueChange={(next) => {
-                    const option = options.find(
-                      ({ template }) => template.preset === next,
-                    );
-                    if (option) setPreset(option.template.preset);
-                  }}
-                  options={options.map(({ template }) => ({
-                    value: template.preset,
-                    label: template.name,
-                  }))}
-                />
-              </div>
-            ))}
-          <CheckForm
-            key={selected.template.preset}
-            template={selected.template}
-            source={selected.source}
-            existing={existing}
-            recording={selection?.subject}
-            saved={saved}
-            disabled={disabled}
-            close={close}
-            setBusy={setBusy}
-          />
-        </>
+        <CheckForm
+          key={selected.template.preset}
+          template={selected.template}
+          source={selected.source}
+          existing={existing}
+          recording={selection?.subject}
+          saved={saved}
+          disabled={disabled}
+          close={close}
+          setBusy={setBusy}
+        />
       )}
     </CheckDialog>
   );

@@ -216,6 +216,7 @@ test("browses activity and literal memory search from the Overview", async ({
 test("shows only authorized checks and clears stale status on denial", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1920, height: 900 });
   const checkId = "acda4084-10be-4f6e-b8a0-d1bf3c21786d";
   let denied = false;
   await page.route("**/v1/settings", async (route) => {
@@ -261,6 +262,10 @@ test("shows only authorized checks and clears stale status on denial", async ({
   await expect(
     index.getByRole("row", { name: /Completion watch/ }),
   ).toContainText("On matching task results after approval");
+  const indexBox = await index.boundingBox();
+  expect(
+    1920 - ((indexBox?.x ?? 0) + (indexBox?.width ?? 0)),
+  ).toBeLessThanOrEqual(26);
   await index.getByRole("link", { name: "Completion watch" }).click();
   await expect(checks.getByRole("region", { name: "Triggers" })).toContainText(
     "On matching task results after approval",
@@ -333,12 +338,12 @@ test("separates pending checks from gaps on the same event ID at another source"
     .getByRole("link", { name: "1 pending", exact: true })
     .click();
   await expect(
-    page.getByText("Checks for this recording · 1 pending · 0 inconclusive"),
-  ).toBeVisible();
+    page.getByRole("region", { name: "Checks for this recording" }),
+  ).toContainText("1 pending · 0 inconclusive");
   await page.getByRole("link", { name: "All outstanding checks" }).click();
   await expect(
-    page.getByText("Outstanding checks · 1 pending · 1 inconclusive"),
-  ).toBeVisible();
+    page.getByRole("region", { name: "Outstanding checks" }),
+  ).toContainText("1 pending · 1 inconclusive");
 });
 
 test("shows desktop destinations and opens mobile navigation on demand", async ({

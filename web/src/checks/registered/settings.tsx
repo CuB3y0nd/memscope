@@ -1,4 +1,5 @@
 import { SelectField } from "../../ui/select-field";
+import type { RefObject } from "react";
 import { Checkbox } from "../../ui/checkbox";
 import { investigationEvidenceLabels } from "../../workbench/findings/investigation-labels";
 import type {
@@ -23,20 +24,55 @@ const description: Record<InvestigationEvidenceKind, string> = {
 
 /** Keep the follow-up question and disclosure separate from independent checking. */
 export function InvestigationFields({
+  panel,
   value,
   available,
   update,
 }: {
+  panel: RefObject<HTMLElement | null>;
   value: InvestigationSettings;
   available: InvestigationEvidenceKind[];
   update: (settings: InvestigationSettings) => void;
 }) {
   return (
-    <fieldset className="detail-stack">
-      <legend className="sr-only">Analyst investigation</legend>
-      <p className="text-sm text-muted">
-        Running the Analyst requires separate approval and budget.
-      </p>
+    <section
+      ref={panel}
+      tabIndex={-1}
+      className="check-form-analyst"
+      aria-label="Analyst investigation"
+    >
+      <fieldset className="check-evidence-options">
+        <legend className="mb-2 text-base font-semibold">
+          Initial evidence for the Analyst
+        </legend>
+        {available.map((kind) => (
+          <label key={kind}>
+            <Checkbox
+              checked={value.initial_evidence.includes(kind)}
+              onCheckedChange={(checked) => {
+                update({
+                  ...value,
+                  initial_evidence: available.filter((item) =>
+                    item === kind
+                      ? checked
+                      : value.initial_evidence.includes(item),
+                  ),
+                });
+              }}
+            />
+            <span>
+              {investigationEvidenceLabels[kind]}
+              <span className="block text-muted">{description[kind]}</span>
+            </span>
+          </label>
+        ))}
+        <p className="mt-2 text-xs text-muted">
+          Selected fields accompany the finding and published review when
+          available. An investigation of a selected answer also includes the
+          question, verified model use, and answer. Dispatch requires approval
+          and budget.
+        </p>
+      </fieldset>
       <label className="field">
         Prepare an investigation
         <SelectField
@@ -68,40 +104,6 @@ export function InvestigationFields({
           }}
         />
       </label>
-      <fieldset className="detail-stack">
-        <legend className="mb-2 font-medium">
-          Initial evidence for the Analyst
-        </legend>
-        {available.map((kind) => (
-          <label className="flex items-start gap-2" key={kind}>
-            <Checkbox
-              checked={value.initial_evidence.includes(kind)}
-              onCheckedChange={(checked) => {
-                const enabled = checked;
-                update({
-                  ...value,
-                  initial_evidence: available.filter((item) =>
-                    item === kind
-                      ? enabled
-                      : value.initial_evidence.includes(item),
-                  ),
-                });
-              }}
-            />
-            <span>
-              {investigationEvidenceLabels[kind]}
-              <span className="block text-sm text-muted">
-                {description[kind]}
-              </span>
-            </span>
-          </label>
-        ))}
-        {value.initial_evidence.length === 0 && (
-          <p className="text-sm text-muted">
-            Only the question and finding link will be included initially.
-          </p>
-        )}
-      </fieldset>
-    </fieldset>
+    </section>
   );
 }

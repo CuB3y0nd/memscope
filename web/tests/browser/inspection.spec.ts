@@ -630,7 +630,6 @@ test("withholds incomplete extraction inputs before approving a check", async ({
   await expect(preview).toContainText(/complete direct inputs/i);
   await expect(preview).not.toContainText("I need to find my notebook.");
   const before = await preview.innerText();
-  await editor.getByRole("button", { name: "Analyst investigation" }).click();
   await editor
     .getByRole("checkbox", { name: /Reviewed source message/ })
     .uncheck();

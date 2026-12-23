@@ -1,4 +1,3 @@
-import { Disclosure } from "../../ui/disclosure";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { EvidenceLink } from "../../evidence/links";
@@ -24,16 +23,17 @@ function age(seconds: string) {
 /** Reconnect to the exact approval and observation after leaving a review in progress. */
 export function PendingChecks({
   approvals,
-  expanded,
+  showEmpty = false,
   recording,
 }: {
   approvals: CheckApproval[];
-  expanded: boolean;
+  showEmpty?: boolean;
   recording: EventRef | undefined;
 }) {
   const [selected, setSelected] = useState<PendingCheck>();
   const work = useReviewQueue(true, true);
-  if (work.isPending) return <Loading>Reading outstanding checks…</Loading>;
+  if (work.isPending)
+    return showEmpty ? <Loading>Reading outstanding checks…</Loading> : null;
   if (work.isError) return <ReadError error={work.error} />;
   const { truncated } = work.data;
   const items = recording
@@ -48,17 +48,23 @@ export function PendingChecks({
     );
   }
   const current = selected && approval(selected);
-  if (!items.length && !current && !expanded) return null;
+  const active = items.flatMap((item) => {
+    const binding = approval(item);
+    return binding ? [{ item, binding }] : [];
+  });
+  if (!active.length && !current && !showEmpty) return null;
   const pending = items.filter((item) => item.check_id === null).length;
   return (
     <>
-      <Disclosure
-        className="content-field bg-surface"
-        key={String(expanded)}
-        defaultOpen={expanded}
-        label={
-          <>
-            {recording ? "Checks for this recording" : "Outstanding checks"} ·{" "}
+      <section
+        className="surface check-queue"
+        aria-labelledby="check-queue-title"
+      >
+        <header className="section-head">
+          <h2 id="check-queue-title">
+            {recording ? "Checks for this recording" : "Outstanding checks"}
+          </h2>
+          <p>
             {truncated ? (
               recording ? (
                 "From the first 50 checks"
@@ -70,10 +76,9 @@ export function PendingChecks({
                 {pending} pending · {items.length - pending} inconclusive
               </>
             )}
-          </>
-        }
-      >
-        <div className="content-part detail-stack">
+          </p>
+        </header>
+        <div className="section-body detail-stack">
           {recording && (
             <Link
               className="evidence-link text-sm"
@@ -83,62 +88,54 @@ export function PendingChecks({
               All outstanding checks
             </Link>
           )}
-          <p className="text-sm text-muted">
-            {items.length === 0
-              ? "No outstanding checks in this view."
-              : "Pending checks have no verdict yet. Inconclusive checks show which evidence is missing."}
-          </p>
+          {active.length === 0 && (
+            <p className="text-muted">No outstanding checks in this view.</p>
+          )}
           <ul
             className="max-h-96 divide-y divide-rule overflow-y-auto"
             aria-label="Outstanding checks"
           >
-            {items.map((item) => {
-              const binding = approval(item);
-              if (!binding) return null;
-              return (
-                <li
-                  key={JSON.stringify([item.check, item.subject])}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2"
-                >
-                  <div className="min-w-0">
-                    <h3 className="wrap-anywhere">
-                      {checkLabel(binding.name)}
-                    </h3>
-                    <p className="text-sm text-muted">
-                      {item.check_id ? "Inconclusive" : "Pending"} ·{" "}
-                      {age(item.age_seconds)} ago
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <EvidenceLink
-                      reference={capturedEvent(
-                        item.subject.source_id,
-                        item.subject.event_id,
-                        item.through,
-                      )}
-                    >
-                      Open recording
-                    </EvidenceLink>
-                    {item.check_id && (
-                      <EvidenceLink
-                        reference={{ kind: "check", id: item.check_id }}
-                      >
-                        See gaps
-                      </EvidenceLink>
+            {active.map(({ item, binding }) => (
+              <li
+                key={JSON.stringify([item.check, item.subject])}
+                className="grid gap-2 py-2 first:pt-0 last:pb-0"
+              >
+                <div className="min-w-0">
+                  <h3 className="wrap-anywhere">{checkLabel(binding.name)}</h3>
+                  <p className="text-sm text-muted">
+                    {item.check_id ? "Inconclusive" : "Pending"} ·{" "}
+                    {age(item.age_seconds)} ago
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <EvidenceLink
+                    reference={capturedEvent(
+                      item.subject.source_id,
+                      item.subject.event_id,
+                      item.through,
                     )}
-                    <button
-                      type="button"
-                      className="button"
-                      onClick={() => {
-                        setSelected(item);
-                      }}
+                  >
+                    Open recording
+                  </EvidenceLink>
+                  {item.check_id && (
+                    <EvidenceLink
+                      reference={{ kind: "check", id: item.check_id }}
                     >
-                      Inspect evidence
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
+                      See gaps
+                    </EvidenceLink>
+                  )}
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={() => {
+                      setSelected(item);
+                    }}
+                  >
+                    Inspect evidence
+                  </button>
+                </div>
+              </li>
+            ))}
           </ul>
           {truncated && (
             <p className="text-sm text-muted">
@@ -147,7 +144,7 @@ export function PendingChecks({
             </p>
           )}
         </div>
-      </Disclosure>
+      </section>
       {selected && current && (
         <QueuedCheckSheet
           check={current}

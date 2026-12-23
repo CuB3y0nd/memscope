@@ -83,31 +83,14 @@ export function ApprovalDetail({
           </div>
         )}
         {approved && (
-          <>
-            <section
-              className="check-detail-question"
-              aria-labelledby="check-question"
-            >
-              <h3 id="check-question">Check question</h3>
-              <CheckQuestion explanation={approved} />
-            </section>
-            <div className="check-detail-facts">
-              <section aria-labelledby="check-triggers">
-                <h3 id="check-triggers">Triggers</h3>
-                <dl className="space-y-3">
-                  <div>
-                    <dt className="text-muted">Queue a check</dt>
-                    <dd>{triggerLabel(binding.mode, binding.subject_kind)}</dd>
-                  </div>
-                  {investigation && (
-                    <div>
-                      <dt className="text-muted">Prepare an investigation</dt>
-                      <dd>
-                        {investigationTriggerLabels[investigation.trigger]}
-                      </dd>
-                    </div>
-                  )}
-                </dl>
+          <div className="check-detail-layout">
+            <div>
+              <section
+                className="check-detail-question"
+                aria-labelledby="check-question"
+              >
+                <h3 id="check-question">Check question</h3>
+                <CheckQuestion explanation={approved} />
               </section>
               <section aria-labelledby="check-source">
                 <h3 id="check-source">{sourceName(binding.subject_kind)}</h3>
@@ -125,27 +108,43 @@ export function ApprovalDetail({
                 )}
               </section>
             </div>
-            {investigation && (
-              <section
-                className="check-detail-investigation"
-                aria-labelledby="analyst-settings"
-              >
-                <h3 id="analyst-settings">Analyst investigation</h3>
-                <p className="max-w-[72ch] whitespace-pre-wrap wrap-anywhere">
-                  {investigation.question ??
-                    "Use the default investigation question."}
-                </p>
-                <dl className="mt-3">
-                  <dt className="text-muted">Initial evidence</dt>
-                  <dd>
-                    {investigation.initial_evidence
-                      .map((kind) => investigationEvidenceLabels[kind])
-                      .join(", ") || "Question and finding link only"}
-                  </dd>
+            <div className="check-detail-settings">
+              <section aria-labelledby="check-triggers">
+                <h3 id="check-triggers">Triggers</h3>
+                <dl className="space-y-3">
+                  <div>
+                    <dt className="text-muted">Queue a check</dt>
+                    <dd>{triggerLabel(binding.mode, binding.subject_kind)}</dd>
+                  </div>
+                  {investigation && (
+                    <div>
+                      <dt className="text-muted">Prepare an investigation</dt>
+                      <dd>
+                        {investigationTriggerLabels[investigation.trigger]}
+                      </dd>
+                    </div>
+                  )}
                 </dl>
               </section>
-            )}
-          </>
+              {investigation && (
+                <section aria-labelledby="analyst-settings">
+                  <h3 id="analyst-settings">Analyst investigation</h3>
+                  <dl>
+                    <dt className="text-muted">Initial evidence</dt>
+                    <dd>
+                      {investigation.initial_evidence
+                        .map((kind) => investigationEvidenceLabels[kind])
+                        .join(", ") || "No optional evidence selected"}
+                    </dd>
+                  </dl>
+                  <p className="max-w-[72ch] whitespace-pre-wrap wrap-anywhere">
+                    {investigation.question ??
+                      "Use the default investigation question."}
+                  </p>
+                </section>
+              )}
+            </div>
+          </div>
         )}
       </article>
       {editing && editable && (

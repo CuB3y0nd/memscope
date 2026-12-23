@@ -141,9 +141,12 @@ test("authors a registered check with independent investigation settings", async
     name: "Check question",
     exact: true,
   });
+  const startingEvidence = editor.getByRole("group", {
+    name: "Initial evidence for the Analyst",
+  });
+  await expect(startingEvidence).toBeVisible();
   const investigation = editor.getByLabel("Investigation question (optional)");
   await condition.fill(question);
-  await editor.getByRole("button", { name: "Analyst investigation" }).click();
   await investigation.fill(inquiry);
   const queue = editor.getByLabel("Queue a check");
   const prepare = editor.getByLabel("Prepare an investigation");
@@ -217,7 +220,9 @@ test("authors a registered check with independent investigation settings", async
   );
   await page.reload();
   await detail.getByRole("button", { name: "Edit check" }).click();
-  await editor.getByRole("button", { name: "Analyst investigation" }).click();
+  await expect(editor.getByLabel("Preset")).toHaveText("Memory integrity");
+  await expect(editor.getByLabel("Preset")).toBeDisabled();
+  await expect(startingEvidence).toBeVisible();
   await expect(condition).toHaveValue(question);
   await expect(investigation).toHaveValue(inquiry);
   await expect(queue).toHaveText("On matching writes after approval");
@@ -231,9 +236,16 @@ test("authors a registered check with independent investigation settings", async
     "After an independent check confirms an issue",
   );
   await chooseOption(queue, "When I select a recording");
+  await startingEvidence
+    .getByRole("checkbox", { name: /Verified model use/ })
+    .uncheck();
+  await startingEvidence
+    .getByRole("checkbox", { name: /Reviewed source message/ })
+    .check();
   await editor.getByRole("button", { name: "Approve revision" }).click();
   await expect(editor).toHaveCount(0);
   await expect(savedTriggers).toContainText("When I select a recording");
+  await expect(analyst).toContainText("Stored memory, Reviewed source message");
   await expect(savedTriggers).toContainText(
     "After an independent check confirms an issue",
   );
@@ -261,10 +273,8 @@ test("authors a registered check from a write and publishes the independently re
     .getByRole("button", { name: "Create a check for this recording" })
     .click();
   const editor = page.getByRole("dialog", { name: "New check" });
-  await expect(
-    editor.getByText("Preset Memory integrity", { exact: true }),
-  ).toBeVisible();
-  await expect(editor.getByLabel("Preset", { exact: true })).toHaveCount(0);
+  await expect(editor.getByLabel("Preset")).toHaveText("Memory integrity");
+  await expect(editor.getByLabel("Preset")).toBeDisabled();
   await editor.getByLabel("Check name").fill(name);
   await editor.getByRole("button", { name: "Approve check" }).click();
   const run = page.getByRole("dialog", { name: "Check this memory write" });
@@ -277,7 +287,6 @@ test("authors a registered check from a write and publishes the independently re
   await run.getByRole("button", { name: "Close Run check" }).click();
   await page.getByRole("link", { name: "Trigger", exact: true }).click();
   await page.reload();
-  await page.getByText(/^Outstanding checks ·/).click();
   const work = page
     .getByRole("list", { name: "Outstanding checks" })
     .getByRole("listitem")

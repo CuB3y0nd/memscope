@@ -1,4 +1,5 @@
 import { SelectField } from "../../ui/select-field";
+import { ArrowDown } from "lucide-react";
 import { Checkbox } from "../../ui/checkbox";
 import { Disclosure } from "../../ui/disclosure";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -69,6 +70,7 @@ export function CheckForm({
   );
   const [selected, setSelected] = useState(recording);
   const [showPreview, setShowPreview] = useState(recording !== undefined);
+  const analystPanel = useRef<HTMLElement>(null);
   const submission = useRef<{ body: RegisteredApproval; key: string }>(null);
   const [preview, setPreview] = useState<{
     approval: RegisteredApproval;
@@ -148,145 +150,165 @@ export function CheckForm({
 
   return (
     <form onSubmit={submit}>
-      <fieldset disabled={busy} className="check-form-body">
-        <div className="check-form-fields">
+      <fieldset disabled={busy} className="check-form-layout">
+        <div className="check-form-body">
+          {template.investigation_evidence.length > 0 && (
+            <button
+              type="button"
+              className="check-analyst-jump"
+              onClick={() => {
+                analystPanel.current?.scrollIntoView({ block: "start" });
+                analystPanel.current?.focus({ preventScroll: true });
+              }}
+            >
+              Analyst evidence <ArrowDown size={14} aria-hidden="true" />
+            </button>
+          )}
+          <div className="check-form-fields">
+            <label className="field">
+              Check name
+              <input
+                required
+                value={name}
+                maxLength={100}
+                onChange={(event) => {
+                  setName(event.currentTarget.value);
+                }}
+              />
+            </label>
+            <div className="field">
+              <span>Queue a check</span>
+              <SelectField
+                label="Queue a check"
+                value={mode}
+                disabled={!template.continuous}
+                onValueChange={(next) => {
+                  setMode(next === "continuous" ? "continuous" : "selected");
+                }}
+                options={[
+                  {
+                    value: "selected",
+                    label: triggerLabel("selected", template.subject_kind),
+                  },
+                  ...(template.continuous
+                    ? [
+                        {
+                          value: "continuous",
+                          label: triggerLabel(
+                            "continuous",
+                            template.subject_kind,
+                          ),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            </div>
+          </div>
           <label className="field">
-            Check name
-            <input
+            Check question
+            <textarea
               required
-              value={name}
-              maxLength={100}
+              rows={4}
+              maxLength={1024}
+              value={question}
+              readOnly={!template.custom_question}
               onChange={(event) => {
-                setName(event.currentTarget.value);
+                setQuestion(event.currentTarget.value);
               }}
             />
           </label>
-          <div className="field">
-            <span>Queue a check</span>
-            <SelectField
-              label="Queue a check"
-              value={mode}
-              disabled={!template.continuous}
-              onValueChange={(next) => {
-                setMode(next === "continuous" ? "continuous" : "selected");
-              }}
-              options={[
-                {
-                  value: "selected",
-                  label: triggerLabel("selected", template.subject_kind),
-                },
-                ...(template.continuous
-                  ? [
-                      {
-                        value: "continuous",
-                        label: triggerLabel(
-                          "continuous",
-                          template.subject_kind,
-                        ),
-                      },
-                    ]
-                  : []),
-              ]}
-            />
-          </div>
-        </div>
-        <label className="field">
-          Check question
-          <textarea
-            required
-            rows={4}
-            maxLength={1024}
-            value={question}
-            readOnly={!template.custom_question}
-            onChange={(event) => {
-              setQuestion(event.currentTarget.value);
-            }}
-          />
-        </label>
-        <p className="text-sm text-muted">{profileEvidence[template.preset]}</p>
-        {template.requires_reference && (
-          <fieldset className="detail-stack">
-            <legend className="mb-2 font-medium">Independent reference</legend>
-            <p className="text-sm text-muted">
-              Approve a reference for each selected recording. A missing
-              reference leaves the check inconclusive.
-            </p>
-            <label className="flex items-start gap-2">
-              <Checkbox
-                checked={attestation}
-                onCheckedChange={(checked) => {
-                  setAttestation(checked);
-                }}
-              />
-              Allow my independent statement as a reference
-            </label>
-            <label className="flex items-start gap-2">
-              <Checkbox
-                checked={empty}
-                onCheckedChange={(checked) => {
-                  setEmpty(checked);
-                }}
-              />
-              Allow explicit approval of an empty reference
-            </label>
-          </fieldset>
-        )}
-        <div className="check-form-options">
-          <Disclosure
-            open={showPreview}
-            onOpenChange={setShowPreview}
-            label="Preview on recorded evidence"
-          >
-            <div className="content-part detail-stack">
+          <p className="text-sm text-muted">
+            {profileEvidence[template.preset]}
+          </p>
+          {template.requires_reference && (
+            <fieldset className="detail-stack">
+              <legend className="mb-2 font-medium">
+                Independent reference
+              </legend>
               <p className="text-sm text-muted">
-                A preview only reads the Journal. It does not approve the check
-                or contact a reviewer.
+                Approve a reference for each selected recording. A missing
+                reference leaves the check inconclusive.
               </p>
-              {showPreview && !recording && (
-                <RecordingPicker
-                  source={source}
-                  kind={template.subject_kind}
-                  selected={selected}
-                  select={(next) => {
-                    setSelected(next);
-                    setPreview(undefined);
-                    return true;
+              <label className="flex items-start gap-2">
+                <Checkbox
+                  checked={attestation}
+                  onCheckedChange={(checked) => {
+                    setAttestation(checked);
                   }}
                 />
-              )}
-              <button
-                type="button"
-                className="button"
-                disabled={!valid || !selected}
-                onClick={() => {
-                  if (selected)
-                    setPreview({
-                      approval: { ...fields, request_id: crypto.randomUUID() },
-                      subject: selected,
-                      key,
-                    });
-                }}
-              >
-                Preview check
-              </button>
-              {showPreview && preview?.key === key && (
-                <PreviewRead
-                  approval={preview.approval}
-                  subject={preview.subject}
+                Allow my independent statement as a reference
+              </label>
+              <label className="flex items-start gap-2">
+                <Checkbox
+                  checked={empty}
+                  onCheckedChange={(checked) => {
+                    setEmpty(checked);
+                  }}
                 />
-              )}
-            </div>
-          </Disclosure>
-          {template.investigation_evidence.length > 0 && (
-            <Disclosure label="Analyst investigation">
-              <InvestigationFields
-                value={investigation}
-                available={template.investigation_evidence}
-                update={setInvestigation}
-              />
-            </Disclosure>
+                Allow explicit approval of an empty reference
+              </label>
+            </fieldset>
           )}
+          <div className="check-form-options">
+            <Disclosure
+              open={showPreview}
+              onOpenChange={setShowPreview}
+              label="Preview on recorded evidence"
+            >
+              <div className="content-part detail-stack">
+                <p className="text-sm text-muted">
+                  A preview only reads the Journal. It does not approve the
+                  check or contact a reviewer.
+                </p>
+                {showPreview && !recording && (
+                  <RecordingPicker
+                    source={source}
+                    kind={template.subject_kind}
+                    selected={selected}
+                    select={(next) => {
+                      setSelected(next);
+                      setPreview(undefined);
+                      return true;
+                    }}
+                  />
+                )}
+                <button
+                  type="button"
+                  className="button"
+                  disabled={!valid || !selected}
+                  onClick={() => {
+                    if (selected)
+                      setPreview({
+                        approval: {
+                          ...fields,
+                          request_id: crypto.randomUUID(),
+                        },
+                        subject: selected,
+                        key,
+                      });
+                  }}
+                >
+                  Preview check
+                </button>
+                {showPreview && preview?.key === key && (
+                  <PreviewRead
+                    approval={preview.approval}
+                    subject={preview.subject}
+                  />
+                )}
+              </div>
+            </Disclosure>
+          </div>
         </div>
+        {template.investigation_evidence.length > 0 && (
+          <InvestigationFields
+            panel={analystPanel}
+            value={investigation}
+            available={template.investigation_evidence}
+            update={setInvestigation}
+          />
+        )}
       </fieldset>
       {tooLong && (
         <p role="alert" className="check-form-error text-danger">
