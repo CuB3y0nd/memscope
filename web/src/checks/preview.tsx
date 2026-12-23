@@ -1,3 +1,4 @@
+import { Disclosure } from "../ui/disclosure";
 import { EvidenceLink } from "../evidence/links";
 import type { CheckPreview, EventRef } from "../journal/evidence/check";
 import { capturedEvent } from "../journal/evidence/references";
@@ -135,15 +136,19 @@ export function EvidencePreview({
         </ol>
       )}
       {empty.length > 0 && (
-        <details className="text-sm text-muted">
-          <summary>
-            {empty.length} empty extraction{" "}
-            {empty.length === 1 ? "input" : "inputs"}
-          </summary>
+        <Disclosure
+          className="text-sm text-muted"
+          label={
+            <>
+              {empty.length} empty extraction{" "}
+              {empty.length === 1 ? "input" : "inputs"}
+            </>
+          }
+        >
           <p className="mt-1">
             {empty.map((field) => fieldLabel(field.role)).join(" · ")}
           </p>
-        </details>
+        </Disclosure>
       )}
     </section>
   );

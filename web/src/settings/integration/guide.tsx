@@ -32,7 +32,7 @@ export function ConnectSdk({
   };
 
   return (
-    <main className="setup">
+    <main className="settings-page">
       <section className="setup-guide">
         <header className="detail-stack">
           <h1>Connect the SDK</h1>
@@ -135,7 +135,7 @@ export function ConnectSdk({
           <Tabs.Content className="setup-guide-step" value="connect">
             <h2>Start your application</h2>
             <p>
-              The SDK checks its connection at startup. Setup opens
+              The SDK checks its connection at startup. Settings opens
               automatically once the connection is confirmed.
             </p>
             <div className="setup-guide-actions">

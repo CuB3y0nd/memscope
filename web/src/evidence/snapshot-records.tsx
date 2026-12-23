@@ -1,3 +1,4 @@
+import { Disclosure } from "../ui/disclosure";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { readJournal } from "../journal/client";
@@ -22,13 +23,11 @@ export function SnapshotRecords({
   }
   const pageSize = 6;
   return (
-    <details
+    <Disclosure
       className="content-field"
-      onToggle={(event) => {
-        setOpen(event.currentTarget.open);
-      }}
+      onOpenChange={setOpen}
+      label="Browse memories in this snapshot"
     >
-      <summary>Browse memories in this snapshot</summary>
       {open && (
         <>
           <ul className="reference-list">
@@ -62,7 +61,7 @@ export function SnapshotRecords({
           </div>
         </>
       )}
-    </details>
+    </Disclosure>
   );
 }
 

@@ -4,6 +4,7 @@ import {
   registeredDefinition,
 } from "../../src/journal/evidence/check";
 import {
+  chooseOption,
   completionDefinition,
   credentials,
   execution,
@@ -29,7 +30,7 @@ test("manages a completion check through approval, revision and revocation", asy
   const name = "Completion in a browser";
   await editor.getByLabel("Check name").fill(name);
   const trigger = editor.getByLabel("Queue a check");
-  await expect(trigger).toHaveValue("selected");
+  await expect(trigger).toHaveText("When I select a recording");
   const denied = await page.request.post(`${baseUrl}/v1/checks/approvals`, {
     headers: { Origin: baseUrl },
     data: {
@@ -58,7 +59,7 @@ test("manages a completion check through approval, revision and revocation", asy
     "When I select a recording",
   );
   await detail.getByRole("button", { name: "Edit check" }).click();
-  await trigger.selectOption("continuous");
+  await chooseOption(trigger, "On matching task results after approval");
   await page.setViewportSize({ width: 390, height: 800 });
   expect(
     await editor.evaluate((element) => element.scrollWidth),
@@ -134,16 +135,20 @@ test("authors a registered check with independent investigation settings", async
   await investigation.fill(inquiry);
   const queue = editor.getByLabel("Queue a check");
   const prepare = editor.getByLabel("Prepare an investigation");
-  await expect(queue.locator("option")).toHaveText([
+  await queue.click();
+  await expect(page.getByRole("option")).toHaveText([
     "When I select a recording",
     "On matching writes after approval",
   ]);
-  await expect(prepare.locator("option")).toHaveText([
+  await page.keyboard.press("Escape");
+  await prepare.click();
+  await expect(page.getByRole("option")).toHaveText([
     "When I request it from a finding",
     "After an independent check confirms an issue",
   ]);
-  await queue.selectOption("continuous");
-  await prepare.selectOption("on_confirmed_violation");
+  await page.keyboard.press("Escape");
+  await chooseOption(queue, "On matching writes after approval");
+  await chooseOption(prepare, "After an independent check confirms an issue");
   await editor.getByText("Preview on recorded evidence").click();
   await editor
     .getByRole("radio", { name: /The user booked a train ticket/ })
@@ -202,15 +207,17 @@ test("authors a registered check with independent investigation settings", async
   await detail.getByRole("button", { name: "Edit check" }).click();
   await expect(condition).toHaveValue(question);
   await expect(investigation).toHaveValue(inquiry);
-  await expect(queue).toHaveValue("continuous");
+  await expect(queue).toHaveText("On matching writes after approval");
   await expect(
     editor.getByRole("checkbox", { name: /Reviewed source message/ }),
   ).not.toBeChecked();
   await expect(
     editor.getByRole("checkbox", { name: /Verified model use/ }),
   ).toBeChecked();
-  await expect(prepare).toHaveValue("on_confirmed_violation");
-  await queue.selectOption("selected");
+  await expect(prepare).toHaveText(
+    "After an independent check confirms an issue",
+  );
+  await chooseOption(queue, "When I select a recording");
   await editor.getByRole("button", { name: "Approve revision" }).click();
   await expect(editor).toHaveCount(0);
   await expect(savedTriggers).toContainText("When I select a recording");

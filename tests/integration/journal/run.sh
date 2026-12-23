@@ -590,6 +590,6 @@ if [[ "${1:-}" == --browser ]]; then
     write_capture_config "$capture_file" contract-source task-source execution complete
     start_server sdk_setup
     PYTHONPATH="$repository/python/sdk/src" DATABASE_URL="$database_base/sdk_setup" run_smoke workbench.setup
-    MEMSCOPE_TEST_SETUP_CAPTURE="$capture_file" pnpm --dir web test:e2e --grep 'opens Setup after the SDK connects'
+    MEMSCOPE_TEST_SETUP_CAPTURE="$capture_file" pnpm --dir web test:e2e --grep 'opens Settings after the SDK connects'
     stop_server
 fi

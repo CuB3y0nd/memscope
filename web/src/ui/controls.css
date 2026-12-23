@@ -1,0 +1,158 @@
+@layer components {
+  .button {
+    @apply inline-flex w-fit cursor-pointer items-center justify-center gap-2 rounded-md border border-rule bg-surface px-3 py-1.5 text-sm font-medium whitespace-nowrap text-ink hover:bg-hover disabled:cursor-default disabled:opacity-60;
+  }
+
+  .button.primary {
+    @apply border-accent-solid bg-accent-solid text-white hover:border-accent hover:bg-accent;
+  }
+
+  .button.quiet {
+    @apply border-transparent;
+  }
+
+  .button.icon-button {
+    @apply aspect-square p-1.5;
+  }
+
+  .field {
+    @apply flex min-w-0 flex-col gap-1.5 font-medium;
+  }
+
+  .field input,
+  .field textarea {
+    @apply w-full min-w-0 rounded-md border border-control-border bg-surface px-2.5 py-2 text-sm font-normal text-ink;
+  }
+
+  .content-field {
+    @apply rounded-md border border-rule px-3 py-2;
+  }
+
+  .content-field:has(> .disclosure-trigger) {
+    @apply p-0;
+  }
+
+  .content-field > .disclosure-content {
+    @apply border-t border-rule px-3 pb-2;
+  }
+
+  .disclosure-trigger {
+    @apply flex w-full min-w-0 cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-start text-sm font-medium text-ink hover:bg-subtle;
+  }
+
+  .content-field > .disclosure-trigger {
+    @apply px-3 py-2;
+  }
+
+  .disclosure-trigger > svg {
+    @apply mt-0.5 shrink-0 text-muted;
+  }
+
+  .disclosure-trigger[data-state="open"] > svg {
+    @apply rotate-90;
+  }
+
+  .disclosure-trigger > span {
+    @apply min-w-0 wrap-anywhere;
+  }
+
+  .disclosure-content {
+    @apply min-w-0;
+  }
+
+  .select-trigger {
+    @apply flex min-h-9 min-w-0 cursor-pointer items-center gap-2 rounded-md border border-control-border bg-surface px-2.5 text-start text-sm font-normal text-ink hover:bg-subtle disabled:cursor-default disabled:opacity-60;
+  }
+
+  .select-trigger[data-state="open"] {
+    @apply border-accent;
+  }
+
+  .select-trigger > svg {
+    @apply shrink-0 text-muted;
+  }
+
+  .select-value {
+    @apply min-w-0 flex-1 truncate;
+  }
+
+  .select-menu {
+    @apply z-60 overflow-hidden rounded-lg border border-control-border bg-surface text-sm text-ink shadow-lg;
+    min-width: var(--radix-select-trigger-width);
+    max-width: min(32rem, var(--radix-select-content-available-width));
+    max-height: var(--radix-select-content-available-height);
+  }
+
+  .select-options {
+    @apply p-1;
+  }
+
+  .select-option {
+    @apply grid cursor-default grid-cols-[minmax(0,1fr)_1rem] items-center gap-2 rounded-md px-2 py-1.5 outline-none wrap-anywhere;
+  }
+
+  .select-option[data-highlighted] {
+    @apply bg-accent-bg text-accent-ink;
+  }
+
+  .select-option[data-disabled] {
+    @apply text-muted opacity-60;
+  }
+
+  .select-option > span:last-child:not(:first-child) {
+    @apply text-accent;
+  }
+
+  .select-scroll {
+    @apply grid h-5 place-items-center bg-surface text-muted;
+  }
+
+  .sheet-overlay {
+    @apply fixed inset-0 z-40;
+    background: var(--ms-scrim);
+  }
+
+  .sheet {
+    @apply fixed inset-y-0 right-0 z-50 h-dvh w-full max-w-[38rem] overflow-y-auto overscroll-contain border-s border-rule bg-surface shadow-xl outline-none;
+  }
+
+  .sheet-heading {
+    @apply sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-rule bg-surface px-4 py-3;
+  }
+
+  .choice-indicator {
+    @apply relative grid size-4 shrink-0 cursor-pointer place-items-center border border-control-border bg-surface text-accent;
+  }
+
+  .choice-indicator[data-state="checked"] {
+    @apply border-accent bg-accent-bg;
+  }
+
+  .choice-indicator[data-disabled] {
+    @apply cursor-default opacity-60;
+  }
+
+  .choice-indicator.checkbox {
+    @apply rounded-sm;
+  }
+
+  .choice-indicator.radio {
+    @apply rounded-full;
+  }
+
+  .choice-indicator.radio > span {
+    @apply size-2 rounded-full bg-accent;
+  }
+
+  .choice-row {
+    @apply flex cursor-pointer items-start gap-2 rounded-md border border-rule px-3 py-2 text-sm hover:bg-subtle;
+  }
+
+  .choice-row > .choice-indicator {
+    @apply mt-0.5;
+  }
+
+  .choice-row:has(> [data-state="checked"]) {
+    @apply border-accent-border bg-accent-bg text-accent-ink;
+  }
+}

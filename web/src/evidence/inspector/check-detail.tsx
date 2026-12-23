@@ -1,3 +1,4 @@
+import { Disclosure } from "../../ui/disclosure";
 import type { CheckResult } from "../../journal/evidence/check";
 import { capturedEvent } from "../../journal/evidence/references";
 import { checkLabel } from "../../checks/approval";
@@ -48,8 +49,7 @@ export function CheckDetail({ check }: { check: CheckResult }) {
         </section>
       )}
       {check.requirements.length > 1 && (
-        <details className="content-field">
-          <summary>Individual requirements</summary>
+        <Disclosure className="content-field" label="Individual requirements">
           <ol className="reference-list">
             {check.requirements.map((result, index) => (
               <li key={index}>
@@ -65,7 +65,7 @@ export function CheckDetail({ check }: { check: CheckResult }) {
               </li>
             ))}
           </ol>
-        </details>
+        </Disclosure>
       )}
     </section>
   );

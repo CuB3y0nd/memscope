@@ -1,6 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { operations } from "../../src/journal/operations";
-import { credentials, signIn, enableChangeNotice } from "./workbench";
+import {
+  chooseOption,
+  credentials,
+  signIn,
+  enableChangeNotice,
+} from "./workbench";
 
 test("reviews the operator budget and saves a nonspending deadline with CSRF", async ({
   page,
@@ -9,7 +14,7 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   const path = credentials().baseUrl;
   const url = `${path}/v1/operations`;
   expect((await request.get(url)).status()).toBe(401);
-  await page.goto(`${path}/setup`);
+  await page.goto(`${path}/settings`);
   await signIn(page);
   const panel = page.getByRole("region", { name: "Operations" });
   const status = panel.getByRole("status");
@@ -52,14 +57,15 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   await deadline.fill("901");
   await expect(save).toBeDisabled();
   await deadline.fill("45");
-  await panel.getByLabel("Analyst model").selectOption("account-test-model");
+  await chooseOption(panel.getByLabel("Analyst model"), "Account test model");
   const effort = panel.getByLabel("Analyst reasoning");
-  await expect(effort.locator("option")).toHaveText(["Max", "Persistent"]);
-  await expect(effort).toHaveValue("max");
-  await effort.selectOption("persistent");
-  await expect(
-    panel.getByLabel("Reviewer reasoning").locator("option"),
-  ).toHaveText(["Low", "Medium", "High"]);
+  await expect(effort).toHaveText("Max");
+  await effort.click();
+  await expect(page.getByRole("option")).toHaveText(["Max", "Persistent"]);
+  await page.getByRole("option", { name: "Persistent" }).click();
+  await panel.getByLabel("Reviewer reasoning").click();
+  await expect(page.getByRole("option")).toHaveText(["Low", "Medium", "High"]);
+  await page.keyboard.press("Escape");
   await save.click();
   await expect(status).toHaveText("Credit spending off · Deadline 45 seconds");
   await page.reload();
@@ -78,7 +84,7 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   expect(updated.budget.revision).not.toBe(initial.budget.revision);
   await edit.click();
   await deadline.fill("180");
-  await panel.getByLabel("Analyst model").selectOption("gpt-6.1-terra");
+  await chooseOption(panel.getByLabel("Analyst model"), "GPT-6.1 Terra");
   await save.click();
   await expect(status).toHaveText("Credit spending off · Deadline 180 seconds");
 });
@@ -121,7 +127,7 @@ test("keeps estimates, receipts and incomplete usage distinct and detects stale 
   await page.route("**/v1/operations", (route) =>
     route.fulfill({ json: data }),
   );
-  await page.goto(`${baseUrl}/setup`);
+  await page.goto(`${baseUrl}/settings`);
   await signIn(page);
   const panel = page.getByRole("region", { name: "Operations" });
   await expect(panel).toContainText("Waiting for a receipt");

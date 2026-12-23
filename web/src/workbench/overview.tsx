@@ -1,6 +1,9 @@
 import { Link } from "@tanstack/react-router";
-import { useRecentTasks } from "../evidence/activity/tasks";
+import { ChevronRight } from "lucide-react";
 import type { ReviewPage } from "../checks/pending/queue";
+import { useRecentTasks } from "../evidence/activity/tasks";
+import { taskInputPreview } from "../evidence/task-input";
+import { findingPath } from "../journal/evidence/finding";
 import { useFindingInbox } from "./findings/inbox";
 import { findingHeadline } from "./findings/title";
 
@@ -14,53 +17,96 @@ export function Overview({
 }) {
   const findings = useFindingInbox(findingsAvailable).data;
   const tasks = useRecentTasks().data;
-  const latest = findings?.findings[0];
-  const findingTotal = findings
-    ? `${findings.findings.length.toLocaleString()}${findings.truncated ? "+" : ""} flagged by checks`
-    : "Browse findings";
-  const taskTotal = tasks
-    ? `${tasks.tasks.length.toLocaleString()}${tasks.truncated ? "+" : ""} recent tasks`
-    : "Browse recorded tasks";
   const reviewWaiting = queue?.items.some((item) => item.check_id === null);
 
   return (
     <div className="overview-cards">
       <section className="surface overview-card" aria-label="Findings">
-        <h2>
-          <Link to="/findings" search={{}}>
-            Findings
+        <header className="section-head">
+          <h2>Findings</h2>
+          <Link className="overview-destination" to="/findings" search={{}}>
+            All findings <ChevronRight size={14} aria-hidden="true" />
           </Link>
-        </h2>
-        <p>{findingTotal}</p>
-        {latest && (
-          <p className="line-clamp-2 text-sm text-muted">
-            {findingHeadline(latest.subject_kind, latest.summary)}
-          </p>
+        </header>
+        {findings && findings.findings.length === 0 && (
+          <p className="section-body text-muted">No findings yet.</p>
+        )}
+        {!!findings?.findings.length && (
+          <ul className="overview-records">
+            {findings.findings.slice(0, 3).map((finding) => (
+              <li key={findingPath(finding)}>
+                <Link to="/findings" search={{ finding: findingPath(finding) }}>
+                  <span className="line-clamp-2">
+                    {findingHeadline(finding.subject_kind, finding.summary)}
+                  </span>
+                  <time dateTime={finding.checked_at}>
+                    {new Date(finding.checked_at).toLocaleDateString()}
+                  </time>
+                </Link>
+              </li>
+            ))}
+          </ul>
         )}
         {reviewWaiting && (
-          <Link
-            className="evidence-link text-sm"
-            to="/checks"
-            search={{ queue: true }}
-          >
-            Review queue
-          </Link>
+          <footer className="section-foot">
+            <Link
+              className="overview-destination"
+              to="/checks"
+              search={{ queue: true }}
+            >
+              Review queue <ChevronRight size={14} aria-hidden="true" />
+            </Link>
+          </footer>
         )}
       </section>
-      <section className="surface overview-card" aria-label="Traces">
-        <h2>
-          <Link to="/traces" search={{}}>
-            Traces
+      <section className="surface overview-card" aria-label="Recent tasks">
+        <header className="section-head">
+          <h2>Recent tasks</h2>
+          <Link
+            className="overview-destination"
+            to="/traces"
+            search={{ trace: "tasks" }}
+          >
+            All tasks <ChevronRight size={14} aria-hidden="true" />
           </Link>
-        </h2>
-        <p>{taskTotal}</p>
-        <Link
-          className="evidence-link text-sm"
-          to="/traces"
-          search={{ trace: "memory" }}
-        >
-          Browse activity
-        </Link>
+        </header>
+        {tasks && tasks.tasks.length === 0 && (
+          <p className="section-body text-muted">No recorded tasks yet.</p>
+        )}
+        {tasks && tasks.tasks.length > 0 && (
+          <ul className="overview-records">
+            {tasks.tasks.slice(0, 3).map((task) => (
+              <li key={`${task.source_id}/${task.run_id}`}>
+                <Link
+                  to="/traces"
+                  search={{
+                    trace: "tasks",
+                    kind: "run",
+                    id: task.run_id,
+                    source: task.source_id,
+                    through: tasks.through,
+                  }}
+                >
+                  <span className="line-clamp-2">
+                    {taskInputPreview(task.input) ?? "Captured task"}
+                  </span>
+                  <span className="text-xs text-muted capitalize">
+                    {task.outcome ?? "No recorded result"}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+        <footer className="section-foot">
+          <Link
+            className="overview-destination"
+            to="/traces"
+            search={{ trace: "memory" }}
+          >
+            Browse activity <ChevronRight size={14} aria-hidden="true" />
+          </Link>
+        </footer>
       </section>
     </div>
   );

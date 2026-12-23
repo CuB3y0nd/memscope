@@ -57,9 +57,11 @@ export function WorkbenchNavigation() {
         <Link to="/checks" search={{}}>
           <Zap size={16} aria-hidden="true" /> Trigger
         </Link>
-        <Link to="/setup">
-          <Settings size={16} aria-hidden="true" /> Setup
-        </Link>
+        <div className="utility-nav">
+          <Link to="/settings">
+            <Settings size={16} aria-hidden="true" /> Settings
+          </Link>
+        </div>
       </nav>
     </>
   );

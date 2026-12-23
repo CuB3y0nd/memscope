@@ -1,3 +1,4 @@
+import { Disclosure } from "../../ui/disclosure";
 import type { ExperimentReport } from "../../journal/evidence/experiment";
 import { RepairApplication } from "./application";
 import { ComparisonChecks } from "./checks";
@@ -38,16 +39,17 @@ function CaptureLimits({
               <strong>{label}</strong> · {gaps[0]}
             </p>
             {gaps.length > 1 && (
-              <details className="mt-2">
-                <summary className="cursor-pointer text-accent">
-                  See other evidence gaps
-                </summary>
+              <Disclosure
+                className="mt-2"
+                triggerClassName="text-accent"
+                label="See other evidence gaps"
+              >
                 <ul className="list-disc pl-5">
                   {gaps.slice(1).map((gap, index) => (
                     <li key={index}>{gap}</li>
                   ))}
                 </ul>
-              </details>
+              </Disclosure>
             )}
           </li>
         ))}

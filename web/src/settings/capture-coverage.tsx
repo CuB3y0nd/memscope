@@ -1,3 +1,4 @@
+import { Disclosure } from "../ui/disclosure";
 import { useQuery } from "@tanstack/react-query";
 import { readJournal } from "../journal/client";
 import { sourceCoverage } from "../journal/evidence/coverage";
@@ -50,8 +51,7 @@ export function CaptureCoverage({
                       : `Sequences ${report.first_sequence}–${report.last_sequence}`}
                     {report.session_id && ` · Session ${report.session_id}`}
                   </span>
-                  <details>
-                    <summary>Capture stream</summary>
+                  <Disclosure label="Capture stream">
                     <dl className="details">
                       <div>
                         <dt>Producer</dt>
@@ -66,7 +66,7 @@ export function CaptureCoverage({
                         </dd>
                       </div>
                     </dl>
-                  </details>
+                  </Disclosure>
                 </li>
               ))}
             </ul>

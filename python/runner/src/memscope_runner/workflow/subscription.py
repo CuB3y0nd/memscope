@@ -174,7 +174,7 @@ def turn(
     except subprocess.TimeoutExpired as error:
         final["outcome"] = "cancelled"
         raise Stopped(
-            f"The Codex request reached its {seconds}-second deadline. It may have consumed Credits. Check the receipt in Setup before resuming."
+            f"The Codex request reached its {seconds}-second deadline. It may have consumed Credits. Check the receipt in Settings before resuming."
         ) from error
     except (ValueError, OSError, KeyError) as error:
         raise Stopped(

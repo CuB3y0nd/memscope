@@ -1,3 +1,4 @@
+import { Disclosure } from "../../ui/disclosure";
 import { Link } from "@tanstack/react-router";
 import {
   type FindingDetail,
@@ -80,13 +81,12 @@ export function FindingSummary({ detail }: { detail: FindingDetail }) {
       {current && (
         <FindingInvestigation key={selection} selection={selection} />
       )}
-      <details className="content-field">
-        <summary>What was checked</summary>
+      <Disclosure className="content-field" label="What was checked">
         <div className="content-part detail-stack">
           <p className="font-medium">{checkLabel(finding.check_name)}</p>
           <ApprovedCheck check={finding.check} />
         </div>
-      </details>
+      </Disclosure>
       <div className="flex flex-wrap gap-x-5 gap-y-2">
         <Link
           className="evidence-link"

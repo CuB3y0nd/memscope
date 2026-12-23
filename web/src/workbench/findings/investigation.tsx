@@ -1,3 +1,5 @@
+import { SelectField } from "../../ui/select-field";
+import { Disclosure } from "../../ui/disclosure";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useCsrf } from "../../app/session-context";
@@ -17,15 +19,13 @@ function taskKey(task: { source_id: string; event_id: string }) {
 export function FindingInvestigation({ selection }: { selection: string }) {
   const [open, setOpen] = useState(false);
   return (
-    <details
+    <Disclosure
       className="content-field"
-      onToggle={(event) => {
-        setOpen(event.currentTarget.open);
-      }}
+      onOpenChange={setOpen}
+      label="Analyst evidence"
     >
-      <summary>Analyst evidence</summary>
       {open && <EvidencePreview selection={selection} />}
-    </details>
+    </Disclosure>
   );
 }
 
@@ -71,26 +71,25 @@ function EvidencePreview({ selection }: { selection: string }) {
       {!data.prepared && data.available_tasks.length > 0 && (
         <label className="grid gap-1">
           <span className="font-medium">Investigate a recorded answer</span>
-          <select
-            className="button min-w-0"
+          <SelectField
+            label="Investigate a recorded answer"
             value={selectedTask}
-            onChange={(event) => {
-              setSelectedTask(event.currentTarget.value);
-            }}
-          >
-            <option value="">Start from the memory write</option>
-            {selectionMissing && (
-              <option value={selectedTask}>Answer unavailable</option>
-            )}
-            {data.available_tasks.map(({ result, input, recorded_at }) => (
-              <option key={taskKey(result)} value={taskKey(result)}>
-                {input
-                  ? (describeTaskInput(input).request ?? "Recorded task")
-                  : "Recorded task"}
-                {" · " + new Date(recorded_at).toLocaleString()}
-              </option>
-            ))}
-          </select>
+            onValueChange={setSelectedTask}
+            options={[
+              { value: "", label: "Start from the memory write" },
+              ...(selectionMissing
+                ? [{ value: selectedTask, label: "Answer unavailable" }]
+                : []),
+              ...data.available_tasks.map(({ result, input, recorded_at }) => ({
+                value: taskKey(result),
+                label:
+                  ((input && describeTaskInput(input).request) ??
+                    "Recorded task") +
+                  " · " +
+                  new Date(recorded_at).toLocaleString(),
+              })),
+            ]}
+          />
         </label>
       )}
       {task && (

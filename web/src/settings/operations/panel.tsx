@@ -30,7 +30,7 @@ export function OperationsPanel() {
   });
   return (
     <section
-      className="surface setup-section"
+      className="surface settings-section"
       aria-labelledby="operations-title"
     >
       <div className="section-head">

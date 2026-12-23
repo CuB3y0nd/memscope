@@ -1,3 +1,4 @@
+import { SelectField } from "../../ui/select-field";
 import { Link } from "@tanstack/react-router";
 import { CalendarDays, Search } from "lucide-react";
 import { useState } from "react";
@@ -79,55 +80,41 @@ export function FindingList({
                 }}
               />
             </label>
-            <label className="finding-filter">
-              <CalendarDays size={15} aria-hidden="true" />
-              <span className="sr-only">Filter by date range</span>
-              <select
-                className="button"
-                value={range}
-                onChange={(event) => {
-                  setRange(event.currentTarget.value);
-                }}
-              >
-                <option value="">Any date</option>
-                <option value="day">Last 24 hours</option>
-                <option value="week">Last 7 days</option>
-              </select>
-            </label>
-            <label>
-              <span className="sr-only">Filter by status</span>
-              <select
-                className="button"
-                value={status}
-                onChange={(event) => {
-                  setStatus(event.currentTarget.value);
-                }}
-              >
-                <option value="">All statuses</option>
-                {Object.entries(statusGroups).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span className="sr-only">Filter by check</span>
-              <select
-                className="button"
-                value={check}
-                onChange={(event) => {
-                  setCheck(event.currentTarget.value);
-                }}
-              >
-                <option value="">All check types</option>
-                {checks.map((name) => (
-                  <option key={name} value={name}>
-                    {checkLabel(name)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <SelectField
+              label="Filter by date range"
+              icon={<CalendarDays size={15} aria-hidden="true" />}
+              value={range}
+              onValueChange={setRange}
+              options={[
+                { value: "", label: "Any date" },
+                { value: "day", label: "Last 24 hours" },
+                { value: "week", label: "Last 7 days" },
+              ]}
+            />
+            <SelectField
+              label="Filter by status"
+              value={status}
+              onValueChange={setStatus}
+              options={[
+                { value: "", label: "All statuses" },
+                ...Object.entries(statusGroups).map(([value, label]) => ({
+                  value,
+                  label,
+                })),
+              ]}
+            />
+            <SelectField
+              label="Filter by check"
+              value={check}
+              onValueChange={setCheck}
+              options={[
+                { value: "", label: "All check types" },
+                ...checks.map((name) => ({
+                  value: name,
+                  label: checkLabel(name),
+                })),
+              ]}
+            />
           </div>
           {matches.length === 0 ? (
             <p role="status" className="text-muted">

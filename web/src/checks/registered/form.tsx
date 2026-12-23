@@ -1,3 +1,6 @@
+import { SelectField } from "../../ui/select-field";
+import { Checkbox } from "../../ui/checkbox";
+import { Disclosure } from "../../ui/disclosure";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type SubmitEvent } from "react";
 import { useCsrf } from "../../app/session-context";
@@ -176,26 +179,28 @@ export function CheckForm({
         </section>
         <label className="field">
           Queue a check
-          <select
+          <SelectField
+            label="Queue a check"
             value={mode}
             disabled={!template.continuous}
-            onChange={(event) => {
-              setMode(
-                event.currentTarget.value === "continuous"
-                  ? "continuous"
-                  : "selected",
-              );
+            onValueChange={(next) => {
+              setMode(next === "continuous" ? "continuous" : "selected");
             }}
-          >
-            <option value="selected">
-              {triggerLabel("selected", template.subject_kind)}
-            </option>
-            {template.continuous && (
-              <option value="continuous">
-                {triggerLabel("continuous", template.subject_kind)}
-              </option>
-            )}
-          </select>
+            options={[
+              {
+                value: "selected",
+                label: triggerLabel("selected", template.subject_kind),
+              },
+              ...(template.continuous
+                ? [
+                    {
+                      value: "continuous",
+                      label: triggerLabel("continuous", template.subject_kind),
+                    },
+                  ]
+                : []),
+            ]}
+          />
         </label>
         <p className="text-sm text-muted">
           {template.preset === "task_completion"
@@ -210,37 +215,31 @@ export function CheckForm({
               reference leaves the check inconclusive.
             </p>
             <label className="flex items-start gap-2">
-              <input
-                className="mt-1 accent-accent"
-                type="checkbox"
+              <Checkbox
                 checked={attestation}
-                onChange={(event) => {
-                  setAttestation(event.currentTarget.checked);
+                onCheckedChange={(checked) => {
+                  setAttestation(checked);
                 }}
               />
               Allow my independent statement as a reference
             </label>
             <label className="flex items-start gap-2">
-              <input
-                className="mt-1 accent-accent"
-                type="checkbox"
+              <Checkbox
                 checked={empty}
-                onChange={(event) => {
-                  setEmpty(event.currentTarget.checked);
+                onCheckedChange={(checked) => {
+                  setEmpty(checked);
                 }}
               />
               Allow explicit approval of an empty reference
             </label>
           </fieldset>
         )}
-        <details
+        <Disclosure
           open={showPreview}
-          onToggle={(event) => {
-            setShowPreview(event.currentTarget.open);
-          }}
+          onOpenChange={setShowPreview}
           className="content-field"
+          label="Preview on recorded evidence"
         >
-          <summary>Preview on recorded evidence</summary>
           <div className="content-part detail-stack">
             <p className="text-sm text-muted">
               A preview only reads the Journal. It does not approve the check or
@@ -280,7 +279,7 @@ export function CheckForm({
               />
             )}
           </div>
-        </details>
+        </Disclosure>
         {template.investigation_evidence.length > 0 && (
           <InvestigationFields
             value={investigation}

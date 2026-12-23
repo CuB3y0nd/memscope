@@ -1,3 +1,4 @@
+import { Disclosure } from "../../ui/disclosure";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { readJournal } from "../../journal/client";
@@ -40,8 +41,7 @@ export function MemoryDetail({ version }: { version: Version }) {
       <section>
         <h3>Observed version</h3>
         <RecordedText text={version.text} />
-        <details className="content-field">
-          <summary>Backend record details</summary>
+        <Disclosure className="content-field" label="Backend record details">
           <dl className="details">
             <div>
               <dt>Backend record ID</dt>
@@ -56,7 +56,7 @@ export function MemoryDetail({ version }: { version: Version }) {
               <dd>{version.native_times?.updated_at ?? "Unobserved"}</dd>
             </div>
           </dl>
-        </details>
+        </Disclosure>
         <EvidenceLink
           reference={capturedEvent(version.source_id, version.captured_by)}
         >

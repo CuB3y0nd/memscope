@@ -1,3 +1,4 @@
+import { Disclosure } from "../ui/disclosure";
 import { useSettings } from "../journal/use-settings";
 import { useQuery } from "@tanstack/react-query";
 import { Cable, Gauge } from "lucide-react";
@@ -35,13 +36,13 @@ const runtimeCapabilities = [
 ] as const;
 
 /** Show recorded SDK activity and diagnostics for the configured deployment. */
-export function Setup() {
+export function SettingsPage() {
   const status = useQuery({
     queryKey: ["health"],
     queryFn: ({ signal }) => readJournal("health", health, signal),
   });
   const recent = useQuery({
-    queryKey: ["setup-latest-event"],
+    queryKey: ["settings-latest-event"],
     queryFn: ({ signal }) =>
       readJournal("events?include_runs=true&limit=1", eventPage, signal),
   });
@@ -51,10 +52,10 @@ export function Setup() {
   const profile = registered?.backend_profile;
 
   return (
-    <main className="setup">
-      <h1>Setup</h1>
-      <div className="setup-grid">
-        <section className="surface setup-section">
+    <main className="settings-page">
+      <h1>Settings</h1>
+      <div className="settings-grid">
+        <section className="surface settings-section">
           <div className="section-head">
             <h2>
               <Cable aria-hidden="true" size={18} /> SDK activity
@@ -87,8 +88,7 @@ export function Setup() {
               </dl>
             )}
             {registered && (
-              <details className="content-field">
-                <summary>Connection details</summary>
+              <Disclosure className="content-field" label="Connection details">
                 <dl className="details">
                   <div>
                     <dt>Memory source</dt>
@@ -104,7 +104,7 @@ export function Setup() {
                     {profile.adapter} {profile.version}
                   </p>
                 )}
-              </details>
+              </Disclosure>
             )}
             {recent.isPending && (
               <Loading>Checking for captured evidence…</Loading>
@@ -144,72 +144,68 @@ export function Setup() {
             <SdkExamplesPanel />
           </div>
         </section>
-        <div className="grid min-w-0 gap-4">
-          <section
-            className="surface setup-section"
-            aria-labelledby="diagnostics-title"
-          >
-            <div className="section-head">
-              <h2 id="diagnostics-title">
-                <Gauge aria-hidden="true" size={18} /> Diagnostics
-              </h2>
-            </div>
-            <div className="section-body">
-              {capabilities.isPending && (
-                <Loading>Checking runtime availability…</Loading>
-              )}
-              {capabilities.isError && <ReadError error={capabilities.error} />}
-              <dl className="capabilities">
-                <div>
-                  <dt>Storage</dt>
-                  <dd
-                    className={status.isSuccess ? "text-accent" : "text-muted"}
-                  >
-                    {status.isPending ? (
-                      <Loading>Checking storage…</Loading>
-                    ) : status.isSuccess ? (
-                      "Reachable"
-                    ) : (
-                      "Unverified"
-                    )}
-                  </dd>
-                  {status.isError && (
-                    <dd className="col-span-full">
-                      <ReadError error={status.error} />
-                    </dd>
+        <OperationsPanel />
+        <section
+          className="surface settings-section lg:col-span-2"
+          aria-labelledby="diagnostics-title"
+        >
+          <div className="section-head">
+            <h2 id="diagnostics-title">
+              <Gauge aria-hidden="true" size={18} /> Diagnostics
+            </h2>
+          </div>
+          <div className="section-body">
+            {capabilities.isPending && (
+              <Loading>Checking runtime availability…</Loading>
+            )}
+            {capabilities.isError && <ReadError error={capabilities.error} />}
+            <dl className="capabilities">
+              <div>
+                <dt>Storage</dt>
+                <dd className={status.isSuccess ? "text-accent" : "text-muted"}>
+                  {status.isPending ? (
+                    <Loading>Checking storage…</Loading>
+                  ) : status.isSuccess ? (
+                    "Reachable"
+                  ) : (
+                    "Unverified"
                   )}
-                </div>
-                {deployment &&
-                  runtimeCapabilities.map(([key, label, note]) => (
-                    <div key={key}>
-                      <dt>{label}</dt>
-                      <dd
-                        className={
-                          deployment[key] === "available"
-                            ? "text-accent"
-                            : "text-muted"
-                        }
-                      >
-                        {deployment[key] === "available"
-                          ? "Available"
-                          : key === "apply"
-                            ? "Operator only"
-                            : key === "analyst"
-                              ? "Review only"
-                              : "Unavailable"}
+                </dd>
+                {status.isError && (
+                  <dd className="col-span-full">
+                    <ReadError error={status.error} />
+                  </dd>
+                )}
+              </div>
+              {deployment &&
+                runtimeCapabilities.map(([key, label, note]) => (
+                  <div key={key}>
+                    <dt>{label}</dt>
+                    <dd
+                      className={
+                        deployment[key] === "available"
+                          ? "text-accent"
+                          : "text-muted"
+                      }
+                    >
+                      {deployment[key] === "available"
+                        ? "Available"
+                        : key === "apply"
+                          ? "Operator only"
+                          : key === "analyst"
+                            ? "Review only"
+                            : "Unavailable"}
+                    </dd>
+                    {note && (
+                      <dd className="col-span-full text-sm text-muted">
+                        {note}
                       </dd>
-                      {note && (
-                        <dd className="col-span-full text-sm text-muted">
-                          {note}
-                        </dd>
-                      )}
-                    </div>
-                  ))}
-              </dl>
-            </div>
-          </section>
-          <OperationsPanel />
-        </div>
+                    )}
+                  </div>
+                ))}
+            </dl>
+          </div>
+        </section>
       </div>
     </main>
   );

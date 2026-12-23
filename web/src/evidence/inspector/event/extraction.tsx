@@ -1,3 +1,4 @@
+import { Disclosure } from "../../../ui/disclosure";
 import { useState } from "react";
 import type { ContentSummary } from "../../../journal/evidence/content";
 import type { Event, Operation } from "../../../journal/evidence/event";
@@ -61,13 +62,11 @@ export function ExtractionDetail({
         </section>
       )}
       {showWrites ? (
-        <details
+        <Disclosure
           className="content-field"
-          onToggle={(event) => {
-            setShowConversation(event.currentTarget.open);
-          }}
+          onOpenChange={setShowConversation}
+          label="View extraction conversation"
         >
-          <summary>View extraction conversation</summary>
           {showConversation && (
             <div className="content-part">
               <ConversationInput
@@ -77,7 +76,7 @@ export function ExtractionDetail({
               />
             </div>
           )}
-        </details>
+        </Disclosure>
       ) : (
         <ConversationInput
           event={event}
@@ -85,8 +84,7 @@ export function ExtractionDetail({
           focus={conversation}
         />
       )}
-      <details className="content-field">
-        <summary>Context used for extraction</summary>
+      <Disclosure className="content-field" label="Context used for extraction">
         <dl className="content-part detail-stack">
           <div>
             <dt className="font-medium">Recent messages</dt>
@@ -109,13 +107,12 @@ export function ExtractionDetail({
             <ContentFields source={source} event={id} fields={[request]} />
           </div>
         )}
-      </details>
-      <details className="content-field">
-        <summary>Extraction model response</summary>
+      </Disclosure>
+      <Disclosure className="content-field" label="Extraction model response">
         <div className="content-part">
           {evidence("extraction_response", output)}
         </div>
-      </details>
+      </Disclosure>
     </>
   );
 }

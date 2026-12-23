@@ -1,3 +1,5 @@
+import { SelectField } from "../../ui/select-field";
+import { Checkbox } from "../../ui/checkbox";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useCsrf } from "../../app/session-context";
@@ -114,12 +116,10 @@ export function BudgetEditor({
           />
         </label>
         <label className="flex items-start gap-2">
-          <input
-            className="mt-1 accent-accent"
-            type="checkbox"
+          <Checkbox
             checked={allowed}
-            onChange={(event) => {
-              setAllowed(event.currentTarget.checked);
+            onCheckedChange={(checked) => {
+              setAllowed(checked);
             }}
           />
           Allow spending credits from the connected Codex account
@@ -194,12 +194,12 @@ function ProfileFields({
       <legend>{role}</legend>
       <label className="field">
         <span className="sr-only">{role} model</span>
-        <select
+        <SelectField
+          label={`${role} model`}
+          disabled={models.length === 0}
           value={value.model}
-          onChange={(event) => {
-            const choice = models.find(
-              (model) => model.model === event.currentTarget.value,
-            );
+          onValueChange={(next) => {
+            const choice = models.find((model) => model.model === next);
             if (choice)
               change({
                 model: choice.model,
@@ -208,40 +208,46 @@ function ProfileFields({
                   : choice.default_effort,
               });
           }}
-        >
-          {!selected && (
-            <option value={value.model}>{value.model} (unavailable)</option>
-          )}
-          {models.map((choice) => (
-            <option key={choice.model} value={choice.model}>
-              {choice.label}
-            </option>
-          ))}
-        </select>
+          options={[
+            ...(!selected
+              ? [{ value: value.model, label: value.model + " (unavailable)" }]
+              : []),
+            ...models.map((choice) => ({
+              value: choice.model,
+              label: choice.label,
+            })),
+          ]}
+        />
       </label>
       <label className="field">
         <span className="sr-only">{role} reasoning</span>
-        <select
+        <SelectField
+          label={`${role} reasoning`}
           value={value.reasoning}
           disabled={efforts.length === 0}
-          onChange={(event) => {
-            const reasoning = event.currentTarget.value;
+          onValueChange={(reasoning) => {
             if (efforts.includes(reasoning)) change({ ...value, reasoning });
           }}
-        >
-          {!efforts.includes(value.reasoning) && (
-            <option value={value.reasoning}>
-              {value.reasoning ? `${value.reasoning} (unavailable)` : "Default"}
-            </option>
-          )}
-          {efforts.map((effort) => (
-            <option key={effort} value={effort}>
-              {effort === "xhigh"
-                ? "Extra high"
-                : effort.charAt(0).toUpperCase() + effort.slice(1)}
-            </option>
-          ))}
-        </select>
+          options={[
+            ...(!efforts.includes(value.reasoning)
+              ? [
+                  {
+                    value: value.reasoning,
+                    label: value.reasoning
+                      ? `${value.reasoning} (unavailable)`
+                      : "Default",
+                  },
+                ]
+              : []),
+            ...efforts.map((effort) => ({
+              value: effort,
+              label:
+                effort === "xhigh"
+                  ? "Extra high"
+                  : effort.charAt(0).toUpperCase() + effort.slice(1),
+            })),
+          ]}
+        />
       </label>
     </fieldset>
   );

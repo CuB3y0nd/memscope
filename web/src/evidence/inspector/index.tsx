@@ -1,6 +1,7 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { JournalError, readJournal } from "../../journal/client";
 import { checkResult } from "../../journal/evidence/check";
 import { journalEvent } from "../../journal/evidence/event";
@@ -33,6 +34,20 @@ const kinds = {
   check: "Check result",
 } as const;
 
+const narrowViewport = "(max-width: 960px)";
+
+function subscribeToViewport(notify: () => void) {
+  const media = window.matchMedia(narrowViewport);
+  media.addEventListener("change", notify);
+  return () => {
+    media.removeEventListener("change", notify);
+  };
+}
+
+function isNarrowViewport() {
+  return window.matchMedia(narrowViewport).matches;
+}
+
 /** Open one immutable reference in a route-backed, shared Inspector. */
 export default function Inspector({
   reference,
@@ -47,12 +62,13 @@ export default function Inspector({
   checkedFinding: FindingDetail | undefined;
   close: () => void;
 }) {
+  const narrow = useSyncExternalStore(subscribeToViewport, isNarrowViewport);
   const title = useRef<HTMLHeadingElement>(null);
   const path = referencePath(reference);
   const referenceId = reference.id;
   useEffect(() => {
     title.current?.focus();
-  }, [path, referenceId]);
+  }, [narrow, path, referenceId]);
   const evidence = useQuery({
     queryKey: ["inspector", path],
     queryFn:
@@ -102,7 +118,7 @@ export default function Inspector({
       ? selected.value.subject.source_id
       : selected?.value.source_id;
 
-  return (
+  const panel = (
     <aside className="inspector" aria-label="Evidence Inspector">
       <div className="inspector-head">
         <div>
@@ -208,5 +224,34 @@ export default function Inspector({
         )}
       </div>
     </aside>
+  );
+
+  if (!narrow) return panel;
+
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="sheet-overlay inspector-sheet-overlay" />
+        <Dialog.Content
+          className="sheet inspector-sheet"
+          aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            title.current?.focus();
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+          }}
+        >
+          <Dialog.Title className="sr-only">Evidence Inspector</Dialog.Title>
+          {panel}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

@@ -1,3 +1,4 @@
+import { Disclosure } from "../../ui/disclosure";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { EvidenceLink } from "../../evidence/links";
@@ -51,21 +52,27 @@ export function PendingChecks({
   const pending = items.filter((item) => item.check_id === null).length;
   return (
     <>
-      <details className="content-field mt-4 bg-surface" open={expanded}>
-        <summary>
-          {recording ? "Checks for this recording" : "Outstanding checks"} ·{" "}
-          {truncated ? (
-            recording ? (
-              "From the first 50 checks"
+      <Disclosure
+        className="content-field mt-4 bg-surface"
+        key={String(expanded)}
+        defaultOpen={expanded}
+        label={
+          <>
+            {recording ? "Checks for this recording" : "Outstanding checks"} ·{" "}
+            {truncated ? (
+              recording ? (
+                "From the first 50 checks"
+              ) : (
+                "First 50 shown"
+              )
             ) : (
-              "First 50 shown"
-            )
-          ) : (
-            <>
-              {pending} pending · {items.length - pending} inconclusive
-            </>
-          )}
-        </summary>
+              <>
+                {pending} pending · {items.length - pending} inconclusive
+              </>
+            )}
+          </>
+        }
+      >
         <div className="content-part detail-stack">
           {recording && (
             <Link
@@ -135,12 +142,12 @@ export function PendingChecks({
           </ul>
           {truncated && (
             <p className="text-sm text-muted">
-              Showing the oldest pending work first. Open Setup for totals
+              Showing the oldest pending work first. Open Settings for totals
               across all approved checks.
             </p>
           )}
         </div>
-      </details>
+      </Disclosure>
       {selected && current && (
         <QueuedCheckSheet
           check={current}

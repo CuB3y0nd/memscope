@@ -116,7 +116,7 @@ target still requires a [one-time approval](runner-isolation.md#approve-a-verifi
 
 The [launcher](../benchmarks/walkthrough/README.md) discovers the signed-in
 catalog using App Server. The local owner enrolls a specific continuous
-check. Separate Analyst and Reviewer settings in **Setup → Operations**
+check. Separate Analyst and Reviewer settings in **Settings → Operations**
 default to GPT-6.1 Terra Medium when available. The selected model must
 support the chosen effort. Provider substitution is disabled.
 

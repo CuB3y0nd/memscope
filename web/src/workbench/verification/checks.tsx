@@ -1,3 +1,4 @@
+import { Disclosure } from "../../ui/disclosure";
 import type {
   ExperimentCheck,
   ExperimentReport,
@@ -47,8 +48,7 @@ function CheckDetails({ row }: { row: CheckRow }) {
   if (!check) return row.label;
   const gaps = [row.before, row.after].flatMap((check) => check?.gaps ?? []);
   return (
-    <details>
-      <summary className="cursor-pointer">{row.label}</summary>
+    <Disclosure label={row.label}>
       <div className="space-y-2 pt-2 text-muted">
         <p className="font-medium">{checkLabel(check.check_name)}</p>
         <CheckQuestion explanation={check.explanation} />
@@ -60,7 +60,7 @@ function CheckDetails({ row }: { row: CheckRow }) {
           </ul>
         )}
       </div>
-    </details>
+    </Disclosure>
   );
 }
 

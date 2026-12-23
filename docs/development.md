@@ -90,7 +90,7 @@ then select **View comparison**. In Verification check the exact change,
 the two actual answers, the normal task and the fresh demo outcome.
 The owner explicitly publishes those excerpts. A private comparison gives
 a reader no access to either isolated Journal. Use **Trigger** to inspect an
-approved question, trigger and evidence settings. **Setup** reports
+approved question, trigger and evidence settings. **Settings** reports
 observation and usage separately from permission to start a new operation.
 
 - A [frozen replay](research/registered-checks.md#which-judgment-survived-the-change)

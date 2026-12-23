@@ -1,3 +1,5 @@
+import { SelectField } from "../../ui/select-field";
+import { Checkbox } from "../../ui/checkbox";
 import { investigationEvidenceLabels } from "../../workbench/findings/investigation-labels";
 import type {
   InvestigationEvidenceKind,
@@ -41,23 +43,22 @@ export function InvestigationFields({
       </p>
       <label className="field">
         Prepare an investigation
-        <select
+        <SelectField
+          label="Prepare an investigation"
           value={value.trigger}
-          onChange={(event) => {
+          onValueChange={(next) => {
             update({
               ...value,
               trigger:
-                event.currentTarget.value === "on_confirmed_violation"
+                next === "on_confirmed_violation"
                   ? "on_confirmed_violation"
                   : "manual",
             });
           }}
-        >
-          <option value="manual">{investigationTriggerLabels.manual}</option>
-          <option value="on_confirmed_violation">
-            {investigationTriggerLabels.on_confirmed_violation}
-          </option>
-        </select>
+          options={Object.entries(investigationTriggerLabels).map(
+            ([value, label]) => ({ value, label }),
+          )}
+        />
       </label>
       <label className="field">
         Investigation question (optional)
@@ -77,12 +78,10 @@ export function InvestigationFields({
         </legend>
         {available.map((kind) => (
           <label className="flex items-start gap-2" key={kind}>
-            <input
-              type="checkbox"
-              className="mt-1 accent-accent"
+            <Checkbox
               checked={value.initial_evidence.includes(kind)}
-              onChange={(event) => {
-                const enabled = event.currentTarget.checked;
+              onCheckedChange={(checked) => {
+                const enabled = checked;
                 update({
                   ...value,
                   initial_evidence: available.filter((item) =>

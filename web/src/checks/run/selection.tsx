@@ -1,3 +1,4 @@
+import { SelectField } from "../../ui/select-field";
 import { Play } from "lucide-react";
 import { useState } from "react";
 import {
@@ -158,27 +159,31 @@ function RunCheckSheet({
         {choices.length > 1 ? (
           <label className="field">
             Check
-            <select
+            <SelectField
+              label="Check"
               value={check?.check.id ?? ""}
-              onChange={(event) => {
-                const id = event.currentTarget.value;
+              onValueChange={(id) => {
                 if (canLeave())
                   setRequested(
                     choices.find((choice) => choice.check.id === id)?.check,
                   );
               }}
-            >
-              {!check && (
-                <option value="" disabled>
-                  Choose an approved check
-                </option>
-              )}
-              {choices.map((option) => (
-                <option key={option.check.id} value={option.check.id}>
-                  {checkLabel(option.name)}
-                </option>
-              ))}
-            </select>
+              options={[
+                ...(!check
+                  ? [
+                      {
+                        value: "",
+                        label: "Choose an approved check",
+                        disabled: true,
+                      },
+                    ]
+                  : []),
+                ...choices.map((option) => ({
+                  value: option.check.id,
+                  label: checkLabel(option.name),
+                })),
+              ]}
+            />
           </label>
         ) : (
           check && <h3 className="wrap-anywhere">{checkLabel(check.name)}</h3>

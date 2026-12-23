@@ -1,3 +1,4 @@
+import { Disclosure } from "../../ui/disclosure";
 import type { RunEvidence } from "../../journal/evidence/run";
 import {
   capturedEvent,
@@ -125,13 +126,12 @@ export function RunDetail({ run }: { run: RunEvidence }) {
               <EvidenceLink reference={capturedEvent(source, context.event_id)}>
                 Open submitted context
               </EvidenceLink>
-              <details>
-                <summary>Model request and response</summary>
+              <Disclosure label="Model request and response">
                 <h5>Request</h5>
                 <CapturedValue value={context.request} />
                 <h5>Response</h5>
                 <CapturedValue value={context.response} />
-              </details>
+              </Disclosure>
               <ContentFields
                 source={source}
                 event={context.event_id}

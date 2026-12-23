@@ -1,3 +1,4 @@
+import { Disclosure } from "../../ui/disclosure";
 import { lazy, Suspense, useState } from "react";
 import { Loading } from "../../ui/status";
 
@@ -10,18 +11,18 @@ export function SdkExamplesPanel() {
   const [opened, setOpened] = useState(false);
 
   return (
-    <details
+    <Disclosure
       className="content-field"
-      onToggle={(event) => {
-        if (event.currentTarget.open) setOpened(true);
+      onOpenChange={(open) => {
+        if (open) setOpened(true);
       }}
+      label="SDK examples"
     >
-      <summary>SDK examples</summary>
       {opened && (
         <Suspense fallback={<Loading>Loading SDK examples…</Loading>}>
           <SdkExamples />
         </Suspense>
       )}
-    </details>
+    </Disclosure>
   );
 }

@@ -133,7 +133,7 @@ subscription work. A new question, source or mode needs a fresh enrollment.
 An enrolled check can still leave investigation preparation to the
 operator. Completing the independent check then leaves the Finding ready
 to inspect without choosing an investigation scope.
-**Setup → Operations** controls spending. Pausing paid work leaves
+**Settings → Operations** controls spending. Pausing paid work leaves
 observation and check registration available.
 
 The worker groups up to eight pending writes under the same approved check.

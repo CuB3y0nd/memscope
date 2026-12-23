@@ -22,7 +22,7 @@ model router on port 8080 or validates the pins of an existing router.
 Leave the terminal running. Open the printed private REPLAY link in your
 browser. The link can start one conversation. Use the separate temporary
 token to open Workbench. Keep both private. Before starting, open
-**Setup → Operations** to inspect the account catalog, role settings,
+**Settings → Operations** to inspect the account catalog, role settings,
 deadline and allowance.
 
 **Start simulation** authorizes subscription review of selected evidence,
@@ -144,7 +144,7 @@ checkpoint. The worker marks previously accepted proposals as interrupted
 and stops new dispatches when it observes cancellation. A turn already
 reserved can finish and its usage must still be accounted for.
 
-Check **Setup → Operations** for an unavailable profile, usage or a
+Check **Settings → Operations** for an unavailable profile, usage or a
 pending receipt. Look in the specific Finding for the condition that
 stopped it. Local diagnostics are in the directory printed at startup.
 Do not replay a billable request on the assumption that a timeout means

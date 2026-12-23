@@ -1,3 +1,6 @@
+import * as RadioGroup from "@radix-ui/react-radio-group";
+import { Radio } from "../../ui/radio";
+import { Checkbox } from "../../ui/checkbox";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCsrf } from "../../app/session-context";
@@ -101,32 +104,33 @@ export function WriteReview({
         }}
       >
         <legend className="mb-2 text-sm font-semibold">Your assessment</legend>
-        <div className="flex flex-wrap gap-2">
+        <RadioGroup.Root
+          aria-label="Your assessment"
+          className="flex flex-wrap gap-2"
+          value={assessment ?? ""}
+          disabled={submit.isPending}
+          onValueChange={(next) => {
+            const choice = choices.find(([value]) => value === next);
+            if (choice) {
+              setAssessment(choice[0]);
+              onDirty(true);
+            }
+          }}
+        >
           {choices.map(([value, label]) => (
-            <label
-              key={value}
-              className={`flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-2 text-sm ${assessment === value ? "border-accent bg-accent-bg text-accent" : "border-rule"}`}
-            >
-              <input
-                type="radio"
-                className="accent-accent"
-                name="assessment"
-                checked={assessment === value}
-                onChange={() => {
-                  setAssessment(value);
-                }}
-              />
+            <label key={value} className="choice-row">
+              <Radio value={value} />
               {label}
             </label>
           ))}
-        </div>
+        </RadioGroup.Root>
         {assessment === "changed" && (
           <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={share}
-              onChange={(event) => {
-                setShare(event.currentTarget.checked);
+              onCheckedChange={(checked) => {
+                setShare(checked);
+                onDirty(true);
               }}
             />
             Include my reason and both excerpts in the public finding
@@ -141,7 +145,16 @@ export function WriteReview({
         {citing && (
           <p className="text-sm">Select the input that supports this memory.</p>
         )}
-        <div className="divide-y divide-rule rounded-md border border-rule">
+        <RadioGroup.Root
+          aria-label="Supporting input"
+          className="divide-y divide-rule rounded-md border border-rule"
+          value={witness === undefined ? "" : String(witness)}
+          disabled={submit.isPending}
+          onValueChange={(value) => {
+            setWitness(Number(value));
+            onDirty(true);
+          }}
+        >
           {fields.map((field) => {
             const stored = field.role === "Stored memory";
             const selected = stored ? memory : source;
@@ -158,21 +171,14 @@ export function WriteReview({
                 />
                 {citing && !stored && (
                   <label className="mb-3 ml-3 flex items-center gap-2 text-sm">
-                    <input
-                      type="radio"
-                      name="witness"
-                      checked={witness === field.slot}
-                      onChange={() => {
-                        setWitness(field.slot);
-                      }}
-                    />
+                    <Radio value={String(field.slot)} />
                     Supported by this input
                   </label>
                 )}
               </div>
             );
           })}
-        </div>
+        </RadioGroup.Root>
         {assessment && (
           <label className="field">
             {sharing ? "Why was this flagged?" : "Review notes"}

@@ -3,6 +3,7 @@ import observations from "../../../tests/contracts/observations.json" with { typ
 import { eventPage } from "../../src/journal/evidence/event";
 import { settings } from "../../src/journal/settings";
 import {
+  chooseOption,
   credentials,
   completionDefinition,
   enableChangeNotice,
@@ -152,8 +153,8 @@ test("browses activity and literal memory search from the Overview", async ({
   ).toBeVisible();
   await expect(matches).toHaveCount(0);
 
-  await page.getByRole("link", { name: "Setup" }).click();
-  await expect(nav.getByRole("link", { name: "Setup" })).toHaveAttribute(
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(nav.getByRole("link", { name: "Settings" })).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -340,6 +341,9 @@ test("shows one Inspector at desktop and narrow widths", async ({ page }) => {
     detail.getByRole("heading", { name: "Memory write" }),
   ).toBeVisible();
   await expect(detail).toHaveCount(1);
+  await expect(
+    page.getByRole("dialog", { name: "Evidence Inspector" }),
+  ).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 760 });
   await page.reload();
   await expect(
@@ -349,6 +353,14 @@ test("shows one Inspector at desktop and narrow widths", async ({ page }) => {
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(391);
+  await expect(
+    page.getByRole("dialog", { name: "Evidence Inspector" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(detail).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Memory activity" }),
+  ).toBeFocused();
 });
 
 test("keeps findings without a published comparison in the inbox", async ({
@@ -434,13 +446,19 @@ test("keeps findings without a published comparison in the inbox", async ({
   await expect(
     findings.getByRole("link", { name: /Awaiting approval: open comparison/ }),
   ).toBeVisible();
-  await findings.getByLabel("Filter by status").selectOption("approval");
+  const status = findings.getByRole("combobox", { name: "Filter by status" });
+  await status.press("Enter");
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await page
+    .getByRole("option", { name: "Awaiting approval", exact: true })
+    .press("Enter");
+  await expect(status).toBeFocused();
   await expect(findings.getByRole("table").locator("tbody tr")).toHaveCount(1);
   await findings.getByLabel("Search findings").fill("refund");
   await expect(findings.getByRole("status")).toHaveText(
     "No findings match these filters.",
   );
-  await findings.getByLabel("Filter by status").selectOption("");
+  await chooseOption(status, "All statuses");
   await findings.getByLabel("Search findings").clear();
   await expect(findings.getByRole("table").locator("tbody tr")).toHaveCount(4);
 });

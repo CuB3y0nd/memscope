@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { findingExperiments } from "../../src/journal/evidence/experiment";
-import { credentials, inspector, signIn } from "./workbench";
+import { chooseOption, credentials, inspector, signIn } from "./workbench";
 
 test("opens a persisted comparison from home with the actual checks and gaps", async ({
   page,
@@ -27,9 +27,7 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
   );
   await filter.fill("stored memory");
   await expect(table.getByRole("row")).toHaveCount(2);
-  await inbox
-    .getByLabel("Filter by check")
-    .selectOption({ label: "Effective state" });
+  await chooseOption(inbox.getByLabel("Filter by check"), "Effective state");
   await inbox.getByRole("link", { name: /open comparison/ }).click();
   await expect(
     page.getByRole("region", { name: "Experiment verification" }),
@@ -96,7 +94,9 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
     ),
   ).toBeVisible();
   await expect(verification.getByText("Arm position")).toHaveCount(0);
-  await expect(verification.getByRole("button")).toHaveCount(0);
+  await expect(
+    verification.getByRole("button", { name: /approve|apply|reject/i }),
+  ).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 760 });
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
@@ -124,6 +124,7 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
   await expect(detail.getByText(/office-history/)).toBeHidden();
   await detail.getByText("View recorded input", { exact: true }).click();
   await expect(detail.getByText(/office-history/)).toBeVisible();
+  await detail.getByRole("button", { name: "Close Inspector" }).click();
   await expect(
     evidence.getByText("Current office: South.", { exact: true }),
   ).toBeVisible();
@@ -133,6 +134,7 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
   await expect(
     inspector(page).getByText("Current office: South.", { exact: true }),
   ).toBeVisible();
+  await detail.getByRole("button", { name: "Close Inspector" }).click();
   await expect(
     page.getByRole("region", { name: "Recorded activity" }),
   ).toHaveCount(0);

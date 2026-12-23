@@ -1,3 +1,4 @@
+import { Disclosure } from "../../../ui/disclosure";
 import type { Event } from "../../../journal/evidence/event";
 import type {
   ConversationHighlight,
@@ -188,8 +189,7 @@ export function EventDetail({
         <section className="detail-stack">
           <TaskInput value={payload.input} />
           {authentication && (
-            <details className="content-field">
-              <summary>Task caller</summary>
+            <Disclosure className="content-field" label="Task caller">
               <dl className="details">
                 <div>
                   <dt>Issuer</dt>
@@ -204,7 +204,7 @@ export function EventDetail({
                   <dd>{authentication.method}</dd>
                 </div>
               </dl>
-            </details>
+            </Disclosure>
           )}
         </section>
       )}
@@ -238,12 +238,11 @@ export function EventDetail({
                 fields={[attachment]}
               />
             ) : (
-              <details key={field} className="content-field">
-                <summary>{label}</summary>
+              <Disclosure key={field} className="content-field" label={label}>
                 <div className="content-part">
                   <CapturedValue value={value} />
                 </div>
-              </details>
+              </Disclosure>
             );
           })}
         </section>

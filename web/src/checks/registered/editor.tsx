@@ -1,3 +1,5 @@
+import * as RadioGroup from "@radix-ui/react-radio-group";
+import { Radio } from "../../ui/radio";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { readJournal } from "../../journal/client";
@@ -96,29 +98,28 @@ export function RegisteredCheckEditor({
           options.length === 0 && (
             <Unknown>
               No supported check is available for this source. Review the
-              registered sources in Setup.
+              registered sources in Settings.
             </Unknown>
           )
         )}
         {!existing && options.length > 0 && (
           <fieldset disabled={busy}>
             <legend className="mb-2 font-semibold">Start from a preset</legend>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <RadioGroup.Root
+              aria-label="Start from a preset"
+              className="grid gap-2 sm:grid-cols-2"
+              value={selected?.template.preset ?? ""}
+              disabled={busy}
+              onValueChange={(next) => {
+                const option = options.find(
+                  ({ template }) => template.preset === next,
+                );
+                if (option) setPreset(option.template.preset);
+              }}
+            >
               {options.map(({ template }) => (
-                <label
-                  key={template.preset}
-                  className="flex cursor-pointer items-start gap-2 rounded-md border border-rule p-3 hover:bg-canvas has-checked:border-accent has-checked:bg-accent-bg"
-                >
-                  <input
-                    type="radio"
-                    className="mt-1 accent-accent"
-                    name="preset"
-                    value={template.preset}
-                    checked={selected?.template.preset === template.preset}
-                    onChange={() => {
-                      setPreset(template.preset);
-                    }}
-                  />
+                <label key={template.preset} className="choice-row">
+                  <Radio value={template.preset} />
                   <span>
                     <span className="font-medium">{template.name}</span>
                     <span className="block text-sm text-muted">
@@ -127,7 +128,7 @@ export function RegisteredCheckEditor({
                   </span>
                 </label>
               ))}
-            </div>
+            </RadioGroup.Root>
           </fieldset>
         )}
         {selected && !error && (

@@ -1,3 +1,4 @@
+import { Disclosure } from "../../ui/disclosure";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import type { FindingDetail } from "../../journal/evidence/finding";
@@ -58,25 +59,27 @@ export function Verification({
               </div>
             );
           return (
-            <details
+            <Disclosure
               id={anchor}
-              open={selected === anchor}
+              defaultOpen={selected === anchor}
               className="comparison-details w-full"
-              key={key}
+              key={key + String(selected === anchor)}
+              label={
+                <>
+                  Earlier comparison ·{" "}
+                  {repair_approval
+                    ? approvalState[repair_approval.state]
+                    : outcomes[report.outcome]}
+                  {recovery && (
+                    <span className="mt-1 block text-ink wrap-anywhere">
+                      {recovery.affected.task}
+                    </span>
+                  )}
+                </>
+              }
             >
-              <summary>
-                Earlier comparison ·{" "}
-                {repair_approval
-                  ? approvalState[repair_approval.state]
-                  : outcomes[report.outcome]}
-                {recovery && (
-                  <span className="mt-1 block text-ink wrap-anywhere">
-                    {recovery.affected.task}
-                  </span>
-                )}
-              </summary>
               <div className="mt-4">{comparison}</div>
-            </details>
+            </Disclosure>
           );
         })}
       {result.isSuccess && result.data.truncated && (

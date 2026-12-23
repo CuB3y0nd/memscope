@@ -8,6 +8,7 @@ import {
 } from "../../src/journal/evidence/check";
 import { runEvidence } from "../../src/journal/evidence/run";
 import {
+  chooseOption,
   completionDefinition,
   eventFixture,
   execution,
@@ -182,9 +183,10 @@ test("runs an approved reference from an observed task", async ({ page }) => {
     .getByRole("button", { name: "Check this task result" })
     .click();
   const sheet = page.getByRole("dialog", { name: "Check this task result" });
-  await sheet
-    .getByRole("combobox", { name: "Check" })
-    .selectOption({ label: "Task behavior" });
+  await chooseOption(
+    sheet.getByRole("combobox", { name: "Check" }),
+    "Task behavior",
+  );
   await sheet
     .getByLabel("Reference", { exact: true })
     .fill("First line.\nSecond line.");
@@ -289,9 +291,10 @@ test("runs an approved reference from an observed task", async ({ page }) => {
   await inspector(page)
     .getByRole("button", { name: "Check this task result" })
     .click();
-  await sheet
-    .getByRole("combobox", { name: "Check" })
-    .selectOption({ label: "Task behavior" });
+  await chooseOption(
+    sheet.getByRole("combobox", { name: "Check" }),
+    "Task behavior",
+  );
   await expect(
     sheet.getByText("Approved reference", { exact: true }),
   ).toBeVisible();

@@ -9,7 +9,7 @@ import taskStart from "../../../tests/contracts/task-start-observations.json" wi
 import runObservations from "../../../tests/contracts/run-observations.json" with { type: "json" };
 import { credentials, signIn } from "./workbench";
 
-test("opens Setup after the SDK connects without submitting a task", async ({
+test("opens Settings after the SDK connects without submitting a task", async ({
   page,
   request,
 }) => {
@@ -24,10 +24,10 @@ test("opens Setup after the SDK connects without submitting a task", async ({
     })
     .parse(JSON.parse(await readFile(configPath, "utf8")));
 
-  await page.goto(`${baseUrl}/setup`);
+  await page.goto(`${baseUrl}/settings`);
   await signIn(page);
   // This Journal is healthy and already contains a local snapshot import.
-  await expect(page).toHaveURL(`${baseUrl}/setup/connect`);
+  await expect(page).toHaveURL(`${baseUrl}/settings/connect`);
   await expect(
     page.getByRole("heading", { name: "Connect the SDK" }),
   ).toBeVisible();
@@ -191,7 +191,7 @@ test("opens Setup after the SDK connects without submitting a task", async ({
       timeout: 10_000,
     },
   );
-  await expect(page).toHaveURL(`${baseUrl}/setup`);
+  await expect(page).toHaveURL(`${baseUrl}/settings`);
   await expect(page.getByText("SDK connection verified")).toBeVisible();
   await expect(
     page.getByText("Connection confirmed", { exact: true }),
@@ -259,7 +259,7 @@ test("opens Setup after the SDK connects without submitting a task", async ({
     data: { ...taskStart, events: permitted },
   });
   expect(response.ok()).toBe(true);
-  await expect(page).toHaveURL(`${baseUrl}/setup`);
+  await expect(page).toHaveURL(`${baseUrl}/settings`);
   await expect(
     page.getByRole("heading", { name: "Diagnostics" }),
   ).toBeVisible();
@@ -273,8 +273,8 @@ test("opens Setup after the SDK connects without submitting a task", async ({
     page.getByRole("heading", { name: "Connect the SDK" }),
   ).toHaveCount(0);
 
-  await page.goto(`${baseUrl}/setup/connect`);
-  await expect(page).toHaveURL(`${baseUrl}/setup`);
+  await page.goto(`${baseUrl}/settings/connect`);
+  await expect(page).toHaveURL(`${baseUrl}/settings`);
   await expect(
     page.getByRole("heading", { name: "Diagnostics" }),
   ).toBeVisible();

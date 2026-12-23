@@ -196,7 +196,7 @@ button:disabled {
   color: var(--accent);
 }
 .replay-status[data-state="complete"] {
-  color: #365d55;
+  color: var(--ms-accent-ink);
 }
 .replay-status[data-state="interrupted"] {
   color: var(--ms-warn);
@@ -245,7 +245,7 @@ button:disabled {
   display: grid;
   grid-template-columns: 15px minmax(0, 1fr);
   column-gap: 8px;
-  background: #feebec;
+  background: var(--ms-danger-bg);
   color: var(--ms-danger);
 }
 .reply-icon {
@@ -290,7 +290,7 @@ button:disabled {
   font-weight: 550;
 }
 .reply-retry:hover:not(:disabled) {
-  background: #eaf0f2;
+  background: var(--ms-hover);
 }
 .retry-status {
   color: var(--muted);

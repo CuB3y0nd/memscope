@@ -1,3 +1,4 @@
+import { Disclosure } from "../../ui/disclosure";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -95,13 +96,11 @@ function ContentField({
   });
 
   return (
-    <details
+    <Disclosure
       className="content-field"
-      onToggle={(event) => {
-        setOpen(event.currentTarget.open);
-      }}
+      onOpenChange={setOpen}
+      label={contentLabels[summary.field]}
     >
-      <summary>{contentLabels[summary.field]}</summary>
       {open && (
         <div className="content-part">
           {summary.status === "partial" && (
@@ -142,6 +141,6 @@ function ContentField({
           {part.isSuccess && <RecordedText text={part.data} />}
         </div>
       )}
-    </details>
+    </Disclosure>
   );
 }

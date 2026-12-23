@@ -2,30 +2,30 @@ import { Navigate } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
 import { useSettings } from "../journal/use-settings";
 import { Loading, ReadError } from "../ui/status";
-import { Setup } from "./setup";
+import { SettingsPage } from "./settings-page";
 
 const ConnectSdk = lazy(async () => ({
   default: (await import("./integration/guide")).ConnectSdk,
 }));
 
 /** Open the connection guide until a registered source reaches the Journal. */
-export function SetupEntry() {
-  return <SetupGate guide={false} />;
+export function SettingsEntry() {
+  return <SettingsGate guide={false} />;
 }
 
 /** Provide a directly reloadable guide until a connection is confirmed. */
-export function SetupGuideEntry() {
-  return <SetupGate guide />;
+export function ConnectionGuideEntry() {
+  return <SettingsGate guide />;
 }
 
-function SetupGate({ guide }: { guide: boolean }) {
+function SettingsGate({ guide }: { guide: boolean }) {
   const { capabilities, deployment } = useSettings();
   const sources = deployment?.capture_sources;
 
   if (capabilities.isError) {
     return (
-      <main className="setup detail-stack">
-        <h1>Setup</h1>
+      <main className="settings-page detail-stack">
+        <h1>Settings</h1>
         <ReadError error={capabilities.error} />
         <button
           className="button self-start"
@@ -41,7 +41,7 @@ function SetupGate({ guide }: { guide: boolean }) {
   }
   if (!sources)
     return (
-      <main className="setup">
+      <main className="settings-page">
         <Loading>Checking SDK connection…</Loading>
       </main>
     );
@@ -49,13 +49,13 @@ function SetupGate({ guide }: { guide: boolean }) {
     sources.backend_connection_confirmed ||
     sources.execution_connection_confirmed
   )
-    return guide ? <Navigate to="/setup" replace /> : <Setup />;
-  if (!guide) return <Navigate to="/setup/connect" replace />;
+    return guide ? <Navigate to="/settings" replace /> : <SettingsPage />;
+  if (!guide) return <Navigate to="/settings/connect" replace />;
 
   return (
     <Suspense
       fallback={
-        <main className="setup">
+        <main className="settings-page">
           <Loading>Loading SDK guide…</Loading>
         </main>
       }

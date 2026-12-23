@@ -1,3 +1,4 @@
+import { Disclosure } from "../../ui/disclosure";
 import * as Tabs from "@radix-ui/react-tabs";
 import { useState } from "react";
 import { SetupSnippet } from "./snippet";
@@ -93,8 +94,10 @@ export function SdkExamples({
           fails, keep the original exception.
         </p>
         <SetupSnippet label="tool hook" source={toolSample} language="python" />
-        <details className="content-field">
-          <summary>Session and reference time</summary>
+        <Disclosure
+          className="content-field"
+          label="Session and reference time"
+        >
           <p>
             Use the application’s session ID and point to the date it actually
             received and used.
@@ -104,18 +107,16 @@ export function SdkExamples({
             source={businessTimeSample}
             language="python"
           />
-        </details>
-        <details className="content-field">
-          <summary>Memory origins</summary>
+        </Disclosure>
+        <Disclosure className="content-field" label="Memory origins">
           <p>
             <code>sdk.context(messages, origins=origins)</code> supplies exact
             message spans and recall slots to the qualified model adapter. The
             SDK checks those spans against the actual request before linking
             them.
           </p>
-        </details>
-        <details className="content-field">
-          <summary>Startup and shutdown</summary>
+        </Disclosure>
+        <Disclosure className="content-field" label="Startup and shutdown">
           <p>
             A finite workload can wait for connection before accepting its first
             task and drain capture after work stops.
@@ -125,7 +126,7 @@ export function SdkExamples({
             source={readinessSample}
             language="python"
           />
-        </details>
+        </Disclosure>
       </Tabs.Content>
       <Tabs.Content className="sdk-example detail-stack" value="protection">
         <p>

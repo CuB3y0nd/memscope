@@ -1,3 +1,4 @@
+import { Disclosure } from "../../ui/disclosure";
 import type {
   ComparedAnswers,
   ExperimentReport,
@@ -105,15 +106,16 @@ export function Recovery({
         <section className="comparison-task">
           <h4>{affected.task}</h4>
           <Answers evidence={affected} />
-          <details className="comparison-details">
-            <summary>Normal task passed in both copies</summary>
+          <Disclosure
+            className="comparison-details"
+            label="Normal task passed in both copies"
+          >
             <p className="mt-3 font-medium wrap-anywhere">{normal.task}</p>
             <Answers evidence={normal} />
-          </details>
-          <details className="comparison-details">
-            <summary>Independent checks</summary>
+          </Disclosure>
+          <Disclosure className="comparison-details" label="Independent checks">
             <ComparisonChecks report={report} />
-          </details>
+          </Disclosure>
         </section>
       </section>
       {offer && !offer.declined && (

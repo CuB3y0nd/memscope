@@ -1,3 +1,5 @@
+import { SelectField } from "../../ui/select-field";
+import { Checkbox } from "../../ui/checkbox";
 import { useState, type SubmitEvent } from "react";
 import type {
   ApprovedReference,
@@ -118,11 +120,11 @@ export function ReferenceForm({
     <form className="detail-stack" onChange={onDirty} onSubmit={submit}>
       <label className="field">
         <span>Source</span>
-        <select
+        <SelectField
+          label="Source"
           value={kind}
           disabled={busy}
-          onChange={(event) => {
-            const choice = event.target.value;
+          onValueChange={(choice) => {
             if (
               choice === "Attestation" ||
               choice === "Excerpt" ||
@@ -133,37 +135,43 @@ export function ReferenceForm({
               setSource("");
             }
           }}
-        >
-          {preparation.attestation_allowed && (
-            <option value="Attestation">My independent statement</option>
-          )}
-          <option value="Excerpt">External source excerpt</option>
-          {preparation.reusable.length > 0 && (
-            <>
-              <option value="ExistingContent">An approved source text</option>
-              <option value="Reuse">Reuse an approved reference</option>
-            </>
-          )}
-        </select>
+          options={[
+            ...(preparation.attestation_allowed
+              ? [{ value: "Attestation", label: "My independent statement" }]
+              : []),
+            { value: "Excerpt", label: "External source excerpt" },
+            ...(preparation.reusable.length > 0
+              ? [
+                  {
+                    value: "ExistingContent",
+                    label: "An approved source text",
+                  },
+                  { value: "Reuse", label: "Reuse an approved reference" },
+                ]
+              : []),
+          ]}
+        />
       </label>
       {usesExisting && (
         <label className="field">
           <span>Approved reference</span>
-          <select
+          <SelectField
+            label="Approved reference"
             value={dataId}
             disabled={busy}
-            onChange={(event) => {
-              setDataId(event.target.value);
+            onValueChange={(next) => {
+              setDataId(next);
               setSlot(0);
             }}
-          >
-            <option value="">Select a reference</option>
-            {preparation.reusable.map((reference) => (
-              <option key={reference.data.id} value={reference.data.id}>
-                {reference.texts[0]?.slice(0, 100) ?? "No reference facts"}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: "", label: "Select a reference" },
+              ...preparation.reusable.map((reference) => ({
+                value: reference.data.id,
+                label:
+                  reference.texts[0]?.slice(0, 100) ?? "No reference facts",
+              })),
+            ]}
+          />
         </label>
       )}
       {kind === "Reuse" && existing && (
@@ -172,19 +180,18 @@ export function ReferenceForm({
       {kind === "ExistingContent" && existing && (
         <label className="field">
           <span>Source text</span>
-          <select
-            value={slot}
+          <SelectField
+            label="Source text"
+            value={String(slot)}
             disabled={busy}
-            onChange={(event) => {
-              setSlot(Number(event.target.value));
+            onValueChange={(next) => {
+              setSlot(Number(next));
             }}
-          >
-            {existing.texts.map((text, index) => (
-              <option key={index} value={index}>
-                {text.slice(0, 100)}
-              </option>
-            ))}
-          </select>
+            options={existing.texts.map((text, index) => ({
+              value: String(index),
+              label: text.slice(0, 100),
+            }))}
+          />
         </label>
       )}
       {needsText && (
@@ -241,12 +248,11 @@ export function ReferenceForm({
       )}
       {kind !== "Reuse" && preparation.empty_reference_allowed && (
         <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={empty}
             disabled={busy}
-            onChange={(event) => {
-              setEmpty(event.target.checked);
+            onCheckedChange={(checked) => {
+              setEmpty(checked);
             }}
           />
           No reference facts
@@ -278,12 +284,11 @@ export function ReferenceForm({
           </label>
           {texts.length === 1 && !empty && (
             <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={sameExcerpt}
                 disabled={busy}
-                onChange={(event) => {
-                  setSameExcerpt(event.target.checked);
+                onCheckedChange={(checked) => {
+                  setSameExcerpt(checked);
                 }}
               />
               Reference is the original excerpt

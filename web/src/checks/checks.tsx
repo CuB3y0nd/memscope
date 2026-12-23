@@ -38,7 +38,11 @@ export function Checks() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1>Trigger</h1>
         <div className="flex flex-wrap items-center gap-3">
-          <Link to="/setup" hash="operations-title" className="evidence-link">
+          <Link
+            to="/settings"
+            hash="operations-title"
+            className="evidence-link"
+          >
             Usage and limits
           </Link>
           <button
