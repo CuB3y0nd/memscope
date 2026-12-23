@@ -186,6 +186,14 @@ incomplete receipts, deadlines, charges and estimates. The private worker
 reserves each job or exact Finding once under the current budget lock.
 A missing receipt, inactive grant or exhausted budget blocks new dispatch.
 
+The local worker makes a sparse source-check batch eligible after three
+seconds. A ready batch still waits for the online slot. The batch is
+bounded by write count and by the actual encoded reviewer input. Evidence
+that cannot fit intact yields an inconclusive check. A single bounded batch
+can run between settled investigation turns, so a proposal, its independent
+review, and its optional revision need not finish before more writes are
+checked. The online slot remains serial.
+
 The [local exercise](../benchmarks/walkthrough/README.md) allows estimated
 subscription work for one explicitly selected conversation and enrolled
 trigger. Starting it authorizes evidence transfer. A running call may exceed

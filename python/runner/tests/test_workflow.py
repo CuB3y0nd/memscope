@@ -79,6 +79,70 @@ def test_screening_reuses_only_exact_judgments_within_one_batch(
     ] == [True, True, None]
 
 
+def test_screening_leaves_oversized_write_inconclusive_and_continues(
+    tmp_path: Path,
+) -> None:
+    """JSON escaping can overflow even when Core's evidence text fits."""
+    owner = Mock()
+    owner.api.return_value = {"preset": "source_fidelity", "statement": "Check"}
+    screening = Screening(owner, tmp_path, {"id": "check", "revision": "1"})
+    oversized = PendingWrite(
+        "large",
+        "large-digest",
+        {"event_id": "large"},
+        "The total is 42.",
+        ("New Messages:\n" + '"' * (34 * 1024),),
+        False,
+    )
+    small = PendingWrite(
+        "small",
+        "small-digest",
+        {"event_id": "small"},
+        "The order is sealed.",
+        ("New Messages:\nThe order is sealed.",),
+        False,
+    )
+    with (
+        patch.object(
+            screening,
+            "_pending",
+            return_value=[
+                {"subject": oversized.subject},
+                {"subject": small.subject},
+            ],
+        ),
+        patch.object(PendingWrite, "open", side_effect=[oversized, small]),
+        patch(
+            "memscope_runner.workflow.screening.turn",
+            return_value={"w0": {"faithful": [0]}},
+        ) as model,
+        patch(
+            "memscope_runner.workflow.screening.settle",
+            side_effect=[
+                {"subject": oversized.subject, "outcome": "inconclusive"},
+                {"subject": small.subject, "outcome": "satisfied"},
+            ],
+        ) as settle,
+    ):
+        assert screening.drain(Mock(), cancel=Event()) == 2
+    assert model.call_args.args[2]["jobs"] == ["small"]
+    decision = settle.call_args_list[0].args[2]["decisions"][0]
+    assert decision["holds"] is None and "exceeds" in decision["basis"]
+
+
+def test_sparse_screening_does_not_wait_for_a_full_batch(
+    tmp_path: Path,
+) -> None:
+    """Send ready evidence after a brief coalescing window."""
+    owner = Mock()
+    owner.api.return_value = {"preset": "source_fidelity", "statement": "Check"}
+    screening = Screening(owner, tmp_path, {"id": "check", "revision": "1"})
+    with patch.object(
+        screening, "_pending", return_value=[{"age_seconds": "3"}]
+    ):
+        assert screening.due()
+
+
 def test_blind_review_preserves_bindings_and_requires_real_citations(
     tmp_path: Path,
 ) -> None:
@@ -166,13 +230,12 @@ def test_original_slots_survive_batching_and_ambiguous_quotes() -> None:
     good: Row = {"faithful": [1]}
     abstain: Row = {"unknown": "Insufficient evidence"}
 
-    for bad in (
-        {"w1": good},
-        {"w0": good, "w1": good, "w2": abstain},
-        {"w0": good | abstain, "w1": good},
-    ):
-        with pytest.raises(ValueError):
-            judgments(bad, {0, 1})
+    for missing in ({"w1": good}, {"w0": good | abstain, "w1": good}):
+        partial = judgments(missing, {0, 1})
+        assert partial[0]["verdict"] == "unknown"
+        assert partial[1] == {"verdict": "faithful", "slots": [1]}
+    unexpected = judgments({"w0": good, "w1": good, "w2": abstain}, {0, 1})
+    assert all(row["verdict"] == "unknown" for row in unexpected.values())
     changed = {
         "distorted": {
             "slot": 1,
@@ -317,6 +380,7 @@ def test_control_requires_a_retained_fact_from_both_versions(
         "tools": ["submit_hypothesis"],
         "proposal_recorded": True,
     }
+    screened_after: list[int] = []
     with (
         patch(
             "memscope_runner.workflow.planning.turn",
@@ -343,8 +407,10 @@ def test_control_requires_a_retained_fact_from_both_versions(
             write,
             {"check_id": "check", "checked_at": "2026-06-05T00:00:00Z"},
             Event(),
+            before_follow_up=lambda: screened_after.append(model.call_count),
         )
     assert model.call_count == (4 if can_revise else 2)
+    assert screened_after == list(range(1, model.call_count))
     for index, call in enumerate(model.call_args_list, start=0):
         subject = call.args[2]
         assert subject["round"] == index // 2 + 1
@@ -422,7 +488,7 @@ def test_only_a_completed_capture_can_release_proposals(
         notify(write, dict(queue.pop()))
         return 1
 
-    def review(*_: object) -> object:
+    def review(*_: object, **_options: object) -> object:
         if aborted:
             cancel.set()
         finding = {"id": "approved", "revision": "1"}
@@ -492,8 +558,70 @@ def test_report_prepared_after_intake_reaches_the_analyst(
         )
     assert len(candidates) == 1
     review.assert_called_once_with(
-        owner, tmp_path / "finding-approved", write, check, cancel
+        owner,
+        tmp_path / "finding-approved",
+        write,
+        check,
+        cancel,
+        before_follow_up=ANY,
     )
+
+
+def test_later_write_is_screened_before_an_analyst_follow_up(
+    tmp_path: Path,
+) -> None:
+    """Allow discovery to progress at a settled turn boundary."""
+    owner = Mock()
+    done, cancel = Event(), Event()
+    write = Mock(spec=PendingWrite)
+    stages: list[str] = []
+    turns: list[str] = ["first"]
+
+    def drain(
+        notify: Callable[[PendingWrite, Row], None], *, cancel: Event
+    ) -> int:
+        if not turns:
+            return 0
+        name = turns.pop()
+        stages.append("check " + name)
+        notify(write, {"check_id": name})
+        return 1
+
+    def review(
+        _owner: object,
+        _branch: Path,
+        _write: PendingWrite,
+        result: Row,
+        _cancel: Event,
+        *,
+        before_follow_up: Callable[[], object],
+    ) -> Plan:
+        if result["check_id"] == "first":
+            stages.append("first investigation")
+            turns.append("second")
+            before_follow_up()
+            stages.append("first independent review")
+        else:
+            stages.append("second investigation")
+            done.set()
+        return Mock(spec=Plan)
+
+    with (
+        patch.object(coordinator, "Screening") as screen,
+        patch.object(coordinator, "investigate", side_effect=review),
+    ):
+        screen.return_value.due.side_effect = lambda: bool(turns)
+        screen.return_value.drain.side_effect = drain
+        screen.return_value.results = []
+        candidates = coordinator.monitor(owner, tmp_path, {}, done, cancel)
+    assert len(candidates) == 2
+    assert stages == [
+        "check first",
+        "first investigation",
+        "check second",
+        "first independent review",
+        "second investigation",
+    ]
 
 
 def test_cancelled_intake_cannot_reserve_another_turn(tmp_path: Path) -> None:

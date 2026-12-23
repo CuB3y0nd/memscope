@@ -1,5 +1,6 @@
 """Investigate one authorized Finding and independently review its proposed tasks."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -135,12 +136,19 @@ def _source(evidence: Row) -> str:
 
 
 def investigate(
-    owner: Owner, root: Path, write: PendingWrite, result: Row, cancel: Event
+    owner: Owner,
+    root: Path,
+    write: PendingWrite,
+    result: Row,
+    cancel: Event,
+    *,
+    before_follow_up: Callable[[], object] | None = None,
 ) -> Plan | None:
     """Follow Core's exact Finding and require a persisted MCP proposal.
 
     Each turn runs in a new isolated App Server. Both reviewers see the
     evidence and tasks. The revision turn alone receives rejection feedback.
+    Follow-up turns may yield the online slot after the previous receipt settles.
     """
     finding = finding_for_write(owner, write, result)
     if finding is None:
@@ -172,6 +180,8 @@ def investigate(
     # Resolve eligibility locally before reserving a paid investigation.
     source = _source(owner.api(path + "/evidence"))
     for attempt in (1, 2):
+        if attempt > 1 and before_follow_up is not None:
+            before_follow_up()
         subject = {"finding": ref, "round": attempt}
         activity = turn(
             owner, root, subject | {"kind": "investigation"}, cancel=cancel
@@ -188,6 +198,8 @@ def investigate(
             "affected_task": proposal["affected_task"],
             "normal_task": proposal["normal_task"],
         }
+        if before_follow_up is not None:
+            before_follow_up()
         review = turn(
             owner,
             root,

@@ -63,24 +63,22 @@ def monitor(
     waiting: list[tuple[PendingWrite, Row]] = []
     ready: list[Candidate] = []
 
+    def on_finding(write: PendingWrite, result: Row) -> None:
+        waiting.append((write, result))
+
+    def screen_due() -> int:
+        # Drain at most one batch before an investigation can use the slot.
+        if cancel.is_set() or not (done.is_set() or screening.due()):
+            return 0
+        return screening.drain(on_finding, cancel=cancel)
+
     # A reviewed proposal still depends on a usable checkpoint. Hand off
     # only after capture succeeds. An aborted intake must not leave any
     # earlier proposal waiting indefinitely for its comparison.
     with ExitStack() as unfinished:
         while not cancel.is_set():
             finished = done.is_set()
-            due = finished or screening.due()
-            if not due and not waiting:
-                done.wait(1)
-                continue
-            count = (
-                screening.drain(
-                    lambda write, result: waiting.append((write, result)),
-                    cancel=cancel,
-                )
-                if due
-                else 0
-            )
+            count = screen_due()
             for write, result in waiting[:]:
                 if cancel.is_set():
                     return []
@@ -99,7 +97,14 @@ def monitor(
                 branch = root / f"finding-{text(result['check_id'])}"
                 branch.mkdir(mode=0o700)
                 try:
-                    plan = investigate(owner, branch, write, result, cancel)
+                    plan = investigate(
+                        owner,
+                        branch,
+                        write,
+                        result,
+                        cancel,
+                        before_follow_up=screen_due,
+                    )
                 except Exception as error:
                     interrupt(owner, branch)
                     save_private(
@@ -117,17 +122,22 @@ def monitor(
                     if plan is not None:
                         unfinished.callback(interrupt, owner, branch)
                         ready.append(Candidate(branch, plan))
-            if (
-                finished
-                and not count
-                and not cancel.is_set()
-                and (not waiting or ready)
-            ):
-                save_private(
-                    root / "coverage.json", {"checked": screening.results}
-                )
-                unfinished.pop_all()
-                return ready
-            if not count:
-                cancel.wait(1)
+                break
+            else:
+                if (
+                    finished
+                    and not count
+                    and not cancel.is_set()
+                    and (not waiting or ready)
+                ):
+                    save_private(
+                        root / "coverage.json", {"checked": screening.results}
+                    )
+                    unfinished.pop_all()
+                    return ready
+                if not count:
+                    if finished:
+                        cancel.wait(1)
+                    else:
+                        done.wait(1)
     return []

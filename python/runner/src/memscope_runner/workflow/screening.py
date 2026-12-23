@@ -1,6 +1,5 @@
 """Review only the work Core admitted for an enrolled continuous check."""
 
-import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,7 +8,12 @@ from threading import Event
 from memscope_runner.fields import items, record, text
 from memscope_runner.worker import WORKER, check, settle
 from memscope_runner.workflow import Owner, Row
-from memscope_runner.workflow.subscription import object_schema, turn
+from memscope_runner.workflow.subscription import (
+    MAX_REVIEW_INPUT_BYTES,
+    encode_review_input,
+    object_schema,
+    turn,
+)
 
 # The question comes from the approval. A case name, application request or
 # expected answer has no place in this protocol.
@@ -31,6 +35,7 @@ _INSTRUCTIONS = (
 )
 _TEXT = {"type": "string"}
 _BATCH_SIZE = 8
+_COALESCE_SECONDS = 3
 
 
 def schema(writes: list["PendingWrite"]) -> Row:
@@ -73,23 +78,30 @@ def schema(writes: list["PendingWrite"]) -> Row:
 def judgments(
     result: Mapping[str, object], expected: set[int]
 ) -> dict[int, Row]:
-    """Restore original positions without treating absence as a pass."""
-    if set(result) != {f"w{i}" for i in expected}:
-        raise ValueError("The reviewer did not return the exact write set")
+    """Keep known write identities and leave each missing decision inconclusive."""
+    if set(result) - {f"w{i}" for i in expected}:
+        return {
+            i: {
+                "verdict": "unknown",
+                "reason": "The review included an unknown write.",
+            }
+            for i in expected
+        }
     decisions: dict[int, Row] = {}
     for i in expected:
-        row = record(result[f"w{i}"])
-        if len(row) != 1:
-            raise ValueError("Expected one judgment per write")
+        row = result.get(f"w{i}")
         match row:
-            case {"faithful": slots}:
+            case {"faithful": list() as slots, **rest} if not rest:
                 decisions[i] = {"verdict": "faithful", "slots": slots}
-            case {"unknown": reason}:
+            case {"unknown": str() as reason, **rest} if not rest:
                 decisions[i] = {"verdict": "unknown", "reason": reason}
-            case {"distorted": details}:
+            case {"distorted": dict() as details, **rest} if not rest:
                 decisions[i] = {**record(details), "verdict": "distorted"}
             case _:
-                raise ValueError("Unrecognized review category")
+                decisions[i] = {
+                    "verdict": "unknown",
+                    "reason": "The reviewer did not return one usable judgment for this write.",
+                }
     return decisions
 
 
@@ -306,7 +318,8 @@ class Screening:
         """Batch brief bursts without postponing a sparse stream indefinitely."""
         waiting = self._pending()
         return len(waiting) >= _BATCH_SIZE or any(
-            int(text(item["age_seconds"])) >= 30 for item in waiting
+            int(text(item["age_seconds"])) >= _COALESCE_SECONDS
+            for item in waiting
         )
 
     def drain(
@@ -318,7 +331,12 @@ class Screening:
         late direct sources, stays available for the next drain.
         """
         writes: list[PendingWrite] = []
-        for item in self._pending()[:_BATCH_SIZE]:
+        settled = 0
+        for item in self._pending():
+            if cancel.is_set():
+                return settled
+            if len(writes) == _BATCH_SIZE:
+                break
             pending = PendingWrite.open(
                 self.owner,
                 self.approval,
@@ -327,17 +345,30 @@ class Screening:
             )
             if pending is None:
                 continue
+            if not pending.available():
+                reason = "The write has no eligible source passage to review."
+            elif not self._fits([pending]):
+                reason = (
+                    "The complete source review exceeds the request size limit."
+                )
+            else:
+                reason = None
+            if reason is not None:
+                self._publish(
+                    pending,
+                    pending.verification(
+                        {"verdict": "unknown", "reason": reason}
+                    ),
+                    on_finding,
+                )
+                settled += 1
+                continue
             unique, _ = distinct_writes([*writes, pending])
-            batch = packet(self.statement, unique)
-            if (
-                writes
-                and len(json.dumps(batch, ensure_ascii=False).encode())
-                > 64 * 1024
-            ):
+            if not self._fits(unique):
                 break
             writes.append(pending)
         if not writes:
-            return 0
+            return settled
         unique, positions = distinct_writes(writes)
         answer = turn(
             self.owner,
@@ -349,21 +380,38 @@ class Screening:
             cancel=cancel,
         )
         decisions = judgments(answer, set(range(len(unique))))
-        verified = [
-            job.verification(decisions[position])
-            for job, position in zip(writes, positions, strict=True)
-        ]
-        for job, decision in zip(writes, verified, strict=True):
-            result = settle(
-                WORKER,
-                job.job,
-                decision,
-                self.root / f"write-{job.job}.json",
-                database=self.owner.database,
-            )
-            if result["subject"] != job.subject:
-                raise ValueError("Journal returned a different checked write")
-            self.results.append({"outcome": result["outcome"]})
-            if result["outcome"] == "violated" and not result["gaps"]:
-                on_finding(job, result)
-        return len(writes)
+        for job, position in zip(writes, positions, strict=True):
+            try:
+                verification = job.verification(decisions[position])
+            except KeyError, ValueError:
+                verification = job.verification(
+                    {
+                        "verdict": "unknown",
+                        "reason": "The review did not contain usable evidence for this write.",
+                    }
+                )
+            self._publish(job, verification, on_finding)
+        return settled + len(writes)
+
+    def _fits(self, writes: list[PendingWrite]) -> bool:
+        encoded = encode_review_input(packet(self.statement, writes))
+        return len(encoded.encode()) <= MAX_REVIEW_INPUT_BYTES
+
+    def _publish(
+        self,
+        job: PendingWrite,
+        verification: Row,
+        on_finding: Callable[[PendingWrite, Row], None],
+    ) -> None:
+        result = settle(
+            WORKER,
+            job.job,
+            verification,
+            self.root / f"write-{job.job}.json",
+            database=self.owner.database,
+        )
+        if result["subject"] != job.subject:
+            raise ValueError("Journal returned a different checked write")
+        self.results.append({"outcome": result["outcome"]})
+        if result["outcome"] == "violated" and not result["gaps"]:
+            on_finding(job, result)
