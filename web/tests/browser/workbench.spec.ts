@@ -389,6 +389,7 @@ test("uses the whole activity pane when the Inspector is closed", async ({
   });
   await expect(evidence).toBeVisible();
   const activity = page.getByRole("region", { name: "Recorded activity" });
+  const views = page.getByRole("navigation", { name: "Trace views" });
   await expect(activity).toBeVisible();
   await expect(
     page.getByRole("dialog", { name: "Evidence Inspector" }),
@@ -400,7 +401,11 @@ test("uses the whole activity pane when the Inspector is closed", async ({
     const close = detail.getByRole("button", { name: "Close Inspector" });
     const openPanel = await detail.boundingBox();
     const openList = await activity.boundingBox();
-    expect(openPanel?.height).toBe(900);
+    const openViews = await views.boundingBox();
+    expect(openPanel?.y).toBeGreaterThan(
+      (openViews?.y ?? 0) + (openViews?.height ?? 0),
+    );
+    expect((openPanel?.y ?? 0) + (openPanel?.height ?? 0)).toBeCloseTo(900);
     const occupiedWidth = await page.evaluate(
       () => document.documentElement.clientWidth,
     );
@@ -410,6 +415,9 @@ test("uses the whole activity pane when the Inspector is closed", async ({
     expect(
       occupiedWidth - ((openPanel?.x ?? 0) + (openPanel?.width ?? 0)),
     ).toBeCloseTo(0);
+    expect(
+      occupiedWidth - ((openViews?.x ?? 0) + (openViews?.width ?? 0)),
+    ).toBeLessThanOrEqual(24);
 
     await close.click();
     await expect(detail).toHaveCount(0);
@@ -419,6 +427,7 @@ test("uses the whole activity pane when the Inspector is closed", async ({
     expect(
       occupiedWidth - ((closedList?.x ?? 0) + (closedList?.width ?? 0)),
     ).toBeLessThanOrEqual(26);
+    expect(await views.boundingBox()).toEqual(openViews);
     await page.goto(url("event", first.event_id, source));
   }
   await page.setViewportSize({ width: 390, height: 760 });
@@ -439,6 +448,10 @@ test("uses the whole activity pane when the Inspector is closed", async ({
   await expect(
     page.getByRole("heading", { level: 1, name: "Traces" }),
   ).toBeFocused();
+  const mobileViews = await views.boundingBox();
+  expect(
+    390 - ((mobileViews?.x ?? 0) + (mobileViews?.width ?? 0)),
+  ).toBeLessThanOrEqual(17);
 });
 
 test("keeps findings without a published comparison in the inbox", async ({

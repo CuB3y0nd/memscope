@@ -32,14 +32,14 @@ export function ConnectSdk({
   };
 
   return (
-    <main className="settings-page">
-      <section className="setup-guide">
-        <header className="detail-stack">
-          <h1>Connect the SDK</h1>
-          <p className="text-muted">
-            See how your application stores, retrieves, and uses memory.
-          </p>
-        </header>
+    <main className="workbench-page">
+      <header className="workbench-header">
+        <h1>Connect the SDK</h1>
+      </header>
+      <section className="workbench-body setup-guide">
+        <p className="text-muted">
+          See how your application stores, retrieves, and uses memory.
+        </p>
         <div className="surface setup-guide-status">
           <p role="status" className="flex items-center gap-2 font-medium">
             <Cable size={16} aria-hidden="true" className="text-accent" />

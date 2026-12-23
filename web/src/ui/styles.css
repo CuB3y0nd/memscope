@@ -85,18 +85,24 @@
   .workbench-shell {
     @apply grid min-h-svh grid-cols-[auto_minmax(0,1fr)];
     --workbench-gutter: clamp(1rem, 1.6vw, 1.5rem);
+    --workbench-bar-height: 3.5rem;
   }
 
   .workbench-sidebar {
-    @apply sticky top-0 flex h-svh w-[11.5rem] flex-col self-start pt-4 pe-3 pb-3 ps-1;
+    @apply sticky top-0 flex h-svh w-[11.5rem] flex-col self-start bg-subtle;
   }
 
   .sidebar-heading {
-    @apply mb-3 flex min-h-8 shrink-0 items-center ps-1;
+    @apply flex shrink-0 items-center border-b border-rule px-4;
+    min-height: var(--workbench-bar-height);
   }
 
   .workbench-sidebar .product-nav {
-    @apply min-h-0 flex-1 overflow-y-auto;
+    @apply min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-3;
+  }
+
+  .workbench-sidebar .product-nav :is(a, button) {
+    @apply px-2;
   }
 
   .workbench-sidebar .product-nav-utility {
@@ -190,7 +196,7 @@
   }
 
   .trace-destinations {
-    @apply flex min-w-0 gap-0.5 rounded-md border border-rule bg-subtle p-0.5;
+    @apply ms-auto flex shrink-0 gap-0.5 rounded-md border border-rule bg-subtle p-0.5;
   }
 
   .trace-destinations a {
@@ -201,47 +207,60 @@
     @apply border-rule bg-surface text-ink;
   }
 
-  .workbench {
-    @apply grid flex-1 grid-cols-[minmax(0,1fr)] bg-surface;
+  .workbench-page {
+    @apply flex min-w-0 flex-1 flex-col;
   }
 
-  .settings-page,
-  .checks-page {
+  .workbench-panes {
+    @apply grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)];
+  }
+
+  .workbench-body {
+    @apply min-w-0 pt-4 pb-6;
+    padding-inline: var(--workbench-gutter);
+  }
+
+  .settings-page {
     @apply w-full max-w-[72rem] pt-5 pb-6 max-sm:pt-4;
     padding-inline: var(--workbench-gutter);
   }
 
   .checks-page {
-    @apply max-w-[66rem];
+    @apply max-w-[78rem];
+  }
+
+  .checks-page > :first-child {
+    @apply mt-0;
   }
 
   .workbench-content {
-    @apply col-start-1 row-start-1 flex min-w-0 flex-col gap-3 pt-5 pb-6 max-sm:pt-4;
-    padding-inline: var(--workbench-gutter);
+    @apply col-start-1 row-start-1 flex flex-col gap-4;
   }
 
   .workbench-header {
-    @apply flex min-h-9 flex-wrap items-center justify-between gap-x-3 gap-y-2;
+    @apply flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-rule bg-surface py-2;
+    min-height: var(--workbench-bar-height);
+    padding-inline: var(--workbench-gutter);
   }
 
   .workbench-header h1 {
-    @apply max-w-[60ch] leading-tight wrap-anywhere;
+    @apply max-w-[64ch] text-xl leading-tight wrap-anywhere;
   }
 
-  .workbench-header:has(.trace-destinations) {
-    @apply justify-start gap-x-5;
+  .list-toolbar {
+    @apply flex items-center gap-2 border-b border-rule bg-subtle px-3 py-2.5;
   }
 
   .findings-filters {
-    @apply flex flex-wrap items-center gap-2;
+    @apply flex-wrap;
   }
 
   .findings-filters .search-field {
     @apply max-w-lg;
   }
 
-  .memory-search {
-    @apply flex w-full items-center gap-2 border-b border-rule bg-subtle px-3 py-2.5;
+  .findings-filters > .evidence-link {
+    @apply ms-auto;
   }
 
   .memory-search .search-field {
@@ -422,16 +441,24 @@
     @apply flex min-w-0 flex-col gap-3;
   }
 
-  .overview-cards {
-    @apply grid items-start gap-3 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)];
+  .overview-panels {
+    @apply grid md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)];
   }
 
-  .overview-card .section-head {
-    @apply min-h-11 bg-subtle px-3 py-2;
+  .overview-panel {
+    @apply flex min-w-0 flex-col;
   }
 
-  .overview-card .section-foot {
-    @apply px-3 py-2;
+  .overview-panel + .overview-panel {
+    @apply border-t border-rule md:border-s md:border-t-0;
+  }
+
+  .overview-panel .section-head {
+    @apply min-h-12 bg-subtle px-4 py-2;
+  }
+
+  .overview-panel .section-foot {
+    @apply mt-auto px-4 py-2;
   }
 
   .overview-records {
@@ -439,7 +466,7 @@
   }
 
   .overview-records a {
-    @apply grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 px-3 py-2.5 text-sm font-medium hover:bg-subtle hover:text-accent focus-visible:-outline-offset-2;
+    @apply grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 px-4 py-2.5 text-sm font-medium hover:bg-subtle hover:text-accent focus-visible:-outline-offset-2;
   }
 
   .overview-records time {
@@ -476,7 +503,7 @@
   }
 
   .findings-table {
-    @apply min-w-0 rounded-lg border border-rule bg-surface;
+    @apply min-w-0;
     container: findings / inline-size;
   }
 
@@ -667,9 +694,10 @@
     @apply grid grid-rows-[auto_minmax(0,1fr)] overflow-hidden bg-surface;
   }
 
-  .workbench > .inspector {
-    @apply sticky top-0 col-start-2 row-start-1 h-dvh self-start border-s border-rule;
+  .workbench-panes > .inspector {
+    @apply sticky top-0 col-start-2 row-start-1 self-start border-s border-rule;
     width: clamp(21rem, 29vw, 32rem);
+    height: calc(100dvh - var(--workbench-bar-height));
   }
 
   .inspector-head {
@@ -819,13 +847,26 @@
     @apply flex w-full max-w-[26rem] flex-col gap-4 rounded-xl border border-rule bg-surface p-7;
   }
 
-  .settings-page,
-  .checks-page {
-    @apply min-w-0;
+  .settings-grid {
+    @apply grid grid-cols-1 items-start gap-4 lg:grid-cols-[repeat(2,minmax(0,1fr))];
   }
 
-  .settings-grid {
-    @apply mt-3 grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)];
+  .settings-diagnostics {
+    @apply col-span-full;
+  }
+
+  @media (min-width: 96rem) {
+    .settings-grid {
+      @apply grid-cols-[repeat(3,minmax(0,1fr))];
+    }
+
+    .settings-diagnostics {
+      @apply col-span-1;
+    }
+
+    .settings-diagnostics .capabilities {
+      @apply grid-cols-1;
+    }
   }
 
   .setup-guide {
@@ -929,7 +970,7 @@
   }
 
   @media (max-width: 960px) {
-    .workbench > .inspector {
+    .workbench-panes > .inspector {
       @apply hidden;
     }
   }

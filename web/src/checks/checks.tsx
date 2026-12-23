@@ -34,8 +34,8 @@ export function Checks() {
     void navigate({ search: { check: approval } });
   }
   return (
-    <main className="checks-page">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+    <main className="workbench-page">
+      <header className="workbench-header">
         <h1>Trigger</h1>
         <div className="flex flex-wrap items-center gap-3">
           <Link
@@ -57,86 +57,88 @@ export function Checks() {
           </button>
         </div>
       </header>
-      {editing === "create" && approved.isSuccess && (
-        <RegisteredCheckEditor
-          close={() => {
-            setEditing(undefined);
-          }}
-          saved={finish}
-        />
-      )}
-      {approved.isSuccess && (bindings.length > 0 || queue) && (
-        <PendingChecks
-          approvals={bindings}
-          expanded={queue === true}
-          recording={queue ? recording : undefined}
-        />
-      )}
-      {approved.isPending && <Loading>Loading approved checks…</Loading>}
-      {approved.isError && <ReadError error={approved.error} />}
-      {approved.isSuccess && bindings.length === 0 && (
-        <section className="mt-5 max-w-[66ch] space-y-2">
-          <h2>No approved checks are available.</h2>
-          <p className="text-muted">
-            Start from a preset or open a recording to check it against its
-            source. You can preview the evidence before approving a question.
-          </p>
-          <Link
-            className="evidence-link"
-            to="/traces"
-            search={{ trace: "memory" }}
-          >
-            Browse activity
-          </Link>
-        </section>
-      )}
-      {bindings.length > 0 && (
-        <div className="checks-layout">
-          <nav className="surface" aria-labelledby="approved-checks">
-            <div className="section-head">
-              <h2 id="approved-checks">Approved checks</h2>
-            </div>
-            <ul className="divide-y divide-rule">
-              {bindings.map((binding) => (
-                <li key={binding.check.id}>
-                  <Link
-                    className="check-selector"
-                    to="/checks"
-                    search={{ check: binding.check }}
-                    data-selected={binding === selected}
-                    aria-current={binding === selected ? "true" : undefined}
-                  >
-                    {checkLabel(binding.name)}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
-          {selected ? (
-            <ApprovalDetail
-              key={selected.check.id + "/" + selected.check.revision}
-              binding={selected}
-              editing={
-                editing !== "create" &&
-                editing?.id === selected.check.id &&
-                editing.revision === selected.check.revision
-              }
-              edit={() => {
-                setEditing(selected.check);
-              }}
-              close={() => {
-                setEditing(undefined);
-              }}
-              finish={finish}
-            />
-          ) : (
+      <div className="workbench-body checks-page">
+        {editing === "create" && approved.isSuccess && (
+          <RegisteredCheckEditor
+            close={() => {
+              setEditing(undefined);
+            }}
+            saved={finish}
+          />
+        )}
+        {approved.isSuccess && (bindings.length > 0 || queue) && (
+          <PendingChecks
+            approvals={bindings}
+            expanded={queue === true}
+            recording={queue ? recording : undefined}
+          />
+        )}
+        {approved.isPending && <Loading>Loading approved checks…</Loading>}
+        {approved.isError && <ReadError error={approved.error} />}
+        {approved.isSuccess && bindings.length === 0 && (
+          <section className="mt-5 max-w-[66ch] space-y-2">
+            <h2>No approved checks are available.</h2>
             <p className="text-muted">
-              This revision is no longer active. Choose an approved check to
-              continue.
+              Start from a preset or open a recording to check it against its
+              source. You can preview the evidence before approving a question.
             </p>
-          )}
-        </div>
-      )}
+            <Link
+              className="evidence-link"
+              to="/traces"
+              search={{ trace: "memory" }}
+            >
+              Browse activity
+            </Link>
+          </section>
+        )}
+        {bindings.length > 0 && (
+          <div className="checks-layout">
+            <nav className="surface" aria-labelledby="approved-checks">
+              <div className="section-head">
+                <h2 id="approved-checks">Approved checks</h2>
+              </div>
+              <ul className="divide-y divide-rule">
+                {bindings.map((binding) => (
+                  <li key={binding.check.id}>
+                    <Link
+                      className="check-selector"
+                      to="/checks"
+                      search={{ check: binding.check }}
+                      data-selected={binding === selected}
+                      aria-current={binding === selected ? "true" : undefined}
+                    >
+                      {checkLabel(binding.name)}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+            {selected ? (
+              <ApprovalDetail
+                key={selected.check.id + "/" + selected.check.revision}
+                binding={selected}
+                editing={
+                  editing !== "create" &&
+                  editing?.id === selected.check.id &&
+                  editing.revision === selected.check.revision
+                }
+                edit={() => {
+                  setEditing(selected.check);
+                }}
+                close={() => {
+                  setEditing(undefined);
+                }}
+                finish={finish}
+              />
+            ) : (
+              <p className="text-muted">
+                This revision is no longer active. Choose an approved check to
+                continue.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
     </main>
   );
 }

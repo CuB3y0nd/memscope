@@ -53,10 +53,11 @@ export function FindingList({
   const matches = useFindingStages(candidates).filter(
     ({ stage }) => !status || stage.group === status,
   );
+  const showFilters = inbox.isSuccess && items.length > 0;
 
   return (
     <section className="findings" aria-label="Findings">
-      <ReviewLink page={queue} />
+      {!showFilters && <ReviewLink page={queue} />}
       {error && <ReadError error={error} />}
       {available === false && (
         <p className="text-muted">Independent Findings are unavailable.</p>
@@ -65,9 +66,9 @@ export function FindingList({
       {inbox.isSuccess && items.length === 0 && (
         <p className="text-muted">No findings yet.</p>
       )}
-      {inbox.isSuccess && items.length > 0 && (
-        <>
-          <div className="findings-filters">
+      {showFilters && (
+        <div className="surface">
+          <div className="list-toolbar findings-filters">
             <label className="search-field">
               <Search size={16} aria-hidden="true" />
               <span className="sr-only">Search findings</span>
@@ -115,9 +116,10 @@ export function FindingList({
                 })),
               ]}
             />
+            <ReviewLink page={queue} />
           </div>
           {matches.length === 0 ? (
-            <p role="status" className="text-muted">
+            <p role="status" className="section-body text-muted">
               No findings match these filters.
             </p>
           ) : (
@@ -194,11 +196,11 @@ export function FindingList({
             </div>
           )}
           {inbox.data.truncated && (
-            <p className="text-sm text-muted">
+            <p className="section-foot text-sm text-muted">
               Search and filters cover the most recent {items.length} findings.
             </p>
           )}
-        </>
+        </div>
       )}
     </section>
   );

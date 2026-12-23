@@ -52,9 +52,11 @@ export function SettingsPage() {
   const profile = registered?.backend_profile;
 
   return (
-    <main className="settings-page">
-      <h1>Settings</h1>
-      <div className="settings-grid">
+    <main className="workbench-page">
+      <header className="workbench-header">
+        <h1>Settings</h1>
+      </header>
+      <div className="workbench-body settings-grid">
         <section className="surface settings-section">
           <div className="section-head">
             <h2>
@@ -146,7 +148,7 @@ export function SettingsPage() {
         </section>
         <OperationsPanel />
         <section
-          className="surface settings-section lg:col-span-2"
+          className="surface settings-section settings-diagnostics"
           aria-labelledby="diagnostics-title"
         >
           <div className="section-head">

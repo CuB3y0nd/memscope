@@ -116,113 +116,118 @@ export function Workbench({
     view === "evidence" || view === "verification" ? view : "summary";
 
   return (
-    <main className="workbench" aria-labelledby="workbench-title">
-      <div className="workbench-content">
-        <header className="workbench-header">
-          <h1 id="workbench-title" ref={heading} tabIndex={-1}>
-            {title}
-          </h1>
-          {traces && (
-            <nav className="trace-destinations" aria-label="Trace views">
-              <Link
-                to="/traces"
-                search={{ trace: "tasks" }}
-                activeOptions={{ includeSearch: true }}
-                aria-current={tracePage === "tasks" ? "page" : undefined}
-              >
-                Tasks
-              </Link>
-              <Link
-                to="/traces"
-                search={{ trace: "memory" }}
-                activeOptions={{ includeSearch: true }}
-                aria-current={tracePage === "memory" ? "page" : undefined}
-              >
-                Memory activity
-              </Link>
-            </nav>
+    <main className="workbench-page" aria-labelledby="workbench-title">
+      <header className="workbench-header">
+        <h1 id="workbench-title" ref={heading} tabIndex={-1}>
+          {title}
+        </h1>
+        {traces && (
+          <nav className="trace-destinations" aria-label="Trace views">
+            <Link
+              to="/traces"
+              search={{ trace: "tasks" }}
+              activeOptions={{ includeSearch: true }}
+              aria-current={tracePage === "tasks" ? "page" : undefined}
+            >
+              Tasks
+            </Link>
+            <Link
+              to="/traces"
+              search={{ trace: "memory" }}
+              activeOptions={{ includeSearch: true }}
+              aria-current={tracePage === "memory" ? "page" : undefined}
+            >
+              Memory activity
+            </Link>
+          </nav>
+        )}
+      </header>
+      <div className="workbench-panes">
+        <div className="workbench-body workbench-content">
+          {checks && queue.isError && (
+            <p role="status" className="text-sm text-muted">
+              Outstanding checks could not be read.
+            </p>
           )}
-        </header>
-        {checks && queue.isError && (
-          <p role="status" className="text-sm text-muted">
-            Outstanding checks could not be read.
-          </p>
-        )}
-        {home && (
-          <Overview findingsAvailable={findings === "available"} queue={work} />
-        )}
-        {inbox && (
-          <Suspense fallback={null}>
-            <FindingList
-              available={findings && findings === "available"}
-              error={capabilities.error}
+          {home && (
+            <Overview
+              findingsAvailable={findings === "available"}
               queue={work}
+            />
+          )}
+          {inbox && (
+            <Suspense fallback={null}>
+              <FindingList
+                available={findings && findings === "available"}
+                error={capabilities.error}
+                queue={work}
+              />
+            </Suspense>
+          )}
+          {traces && (
+            <Suspense fallback={null}>
+              <Traces view={tracePage} queue={work} focus={focus} />
+            </Suspense>
+          )}
+          {finding && (
+            <>
+              {capabilities.isError && <ReadError error={capabilities.error} />}
+              {(capabilities.isPending || (selected && detail.isPending)) && (
+                <Loading>Reading the finding…</Loading>
+              )}
+              {findings === "unavailable" && (
+                <p className="text-muted">
+                  Independent Findings are unavailable.
+                </p>
+              )}
+              {detail.isError && <ReadError error={detail.error} />}
+              {detail.isSuccess && (
+                <ReviewLink page={work} subject={detail.data.finding.subject} />
+              )}
+              {detail.isSuccess && (
+                <Suspense
+                  fallback={<Loading>Loading the investigation…</Loading>}
+                >
+                  <FindingTabs detail={detail.data} section={section} />
+                </Suspense>
+              )}
+            </>
+          )}
+        </div>
+        {reference && (
+          <Suspense
+            fallback={
+              <aside className="inspector" aria-label="Evidence Inspector">
+                <div className="inspector-body">
+                  <Loading>Loading selected evidence…</Loading>
+                </div>
+              </aside>
+            }
+          >
+            <Inspector
+              reference={reference}
+              conversation={conversation}
+              checkedFinding={checkedFinding}
+              registration={deployment?.capture_sources}
+              close={() => {
+                void navigate({
+                  to,
+                  search: {
+                    view,
+                    trace,
+                    finding,
+                    observation,
+                    observationSource,
+                  },
+                  replace: true,
+                }).then(() => {
+                  heading.current?.focus();
+                });
+              }}
             />
           </Suspense>
         )}
-        {traces && (
-          <Suspense fallback={null}>
-            <Traces view={tracePage} queue={work} focus={focus} />
-          </Suspense>
-        )}
-        {finding && (
-          <>
-            {capabilities.isError && <ReadError error={capabilities.error} />}
-            {(capabilities.isPending || (selected && detail.isPending)) && (
-              <Loading>Reading the finding…</Loading>
-            )}
-            {findings === "unavailable" && (
-              <p className="text-muted">
-                Independent Findings are unavailable.
-              </p>
-            )}
-            {detail.isError && <ReadError error={detail.error} />}
-            {detail.isSuccess && (
-              <ReviewLink page={work} subject={detail.data.finding.subject} />
-            )}
-            {detail.isSuccess && (
-              <Suspense
-                fallback={<Loading>Loading the investigation…</Loading>}
-              >
-                <FindingTabs detail={detail.data} section={section} />
-              </Suspense>
-            )}
-          </>
-        )}
       </div>
-      {reference && (
-        <Suspense
-          fallback={
-            <aside className="inspector" aria-label="Evidence Inspector">
-              <div className="inspector-body">
-                <Loading>Loading selected evidence…</Loading>
-              </div>
-            </aside>
-          }
-        >
-          <Inspector
-            reference={reference}
-            conversation={conversation}
-            checkedFinding={checkedFinding}
-            registration={deployment?.capture_sources}
-            close={() => {
-              void navigate({
-                to,
-                search: {
-                  view,
-                  trace,
-                  finding,
-                  observation,
-                  observationSource,
-                },
-                replace: true,
-              }).then(() => {
-                heading.current?.focus();
-              });
-            }}
-          />
-        </Suspense>
-      )}
     </main>
   );
 }

@@ -20,8 +20,8 @@ export function Overview({
   const reviewWaiting = queue?.items.some((item) => item.check_id === null);
 
   return (
-    <div className="overview-cards">
-      <section className="surface overview-card" aria-label="Findings">
+    <div className="surface overview-panels">
+      <section className="overview-panel" aria-label="Findings">
         <header className="section-head">
           <h2>Findings</h2>
           <Link className="overview-destination" to="/findings" search={{}}>
@@ -59,7 +59,7 @@ export function Overview({
           </footer>
         )}
       </section>
-      <section className="surface overview-card" aria-label="Recent tasks">
+      <section className="overview-panel" aria-label="Recent tasks">
         <header className="section-head">
           <h2>Recent tasks</h2>
           <Link

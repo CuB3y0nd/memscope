@@ -37,7 +37,7 @@ export function EvidenceLookup({ children }: { children: ReactNode }) {
   return (
     <div className="surface memory-browser">
       <form
-        className="memory-search"
+        className="list-toolbar memory-search"
         aria-label="Memory search"
         onSubmit={search}
       >
