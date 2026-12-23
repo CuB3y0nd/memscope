@@ -1,12 +1,12 @@
 import * as Collapsible from "@radix-ui/react-collapsible";
 import { Link, useLocation } from "@tanstack/react-router";
 import {
+  ChevronLeft,
   CircleAlert,
   LayoutGrid,
   Layers3,
   ListTree,
   LogOut,
-  PanelLeftClose,
   PanelLeftOpen,
   Settings,
   Workflow,
@@ -73,14 +73,14 @@ export function WorkbenchNavigation(actions: SessionActions) {
               title={toggleLabel}
             >
               {open ? (
-                <PanelLeftClose aria-hidden="true" />
+                <ChevronLeft strokeWidth={1.75} aria-hidden="true" />
               ) : (
                 <PanelLeftOpen aria-hidden="true" />
               )}
             </button>
           </Collapsible.Trigger>
         </div>
-        <Collapsible.Content>
+        <Collapsible.Content className="sidebar-body">
           <DestinationLinks {...actions} />
         </Collapsible.Content>
       </header>

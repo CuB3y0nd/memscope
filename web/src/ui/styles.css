@@ -89,7 +89,11 @@
   }
 
   .workbench-sidebar {
-    @apply sticky top-0 max-h-svh w-[10.5rem] self-start overflow-y-auto px-2.5 pt-4 pb-3;
+    @apply sticky top-0 flex max-h-svh w-[10.5rem] flex-col self-start px-2.5 pt-4 pb-3;
+  }
+
+  .workbench-sidebar[data-state="open"] {
+    @apply h-svh;
   }
 
   .workbench-sidebar[data-state="closed"] {
@@ -97,7 +101,7 @@
   }
 
   .sidebar-heading {
-    @apply mb-3 flex min-h-8 items-center justify-between gap-1 ps-1;
+    @apply mb-3 flex min-h-8 shrink-0 items-center justify-between gap-1 ps-1;
   }
 
   .workbench-sidebar[data-state="closed"] .sidebar-heading {
@@ -110,6 +114,26 @@
 
   .sidebar-toggle svg {
     @apply size-4;
+  }
+
+  .sidebar-toggle[data-state="open"] {
+    @apply text-muted/80 hover:text-ink focus-visible:text-ink;
+  }
+
+  .sidebar-toggle[data-state="open"] svg {
+    @apply size-3.5;
+  }
+
+  .sidebar-body {
+    @apply min-h-0 flex-1 overflow-y-auto;
+  }
+
+  .sidebar-body .product-nav {
+    @apply min-h-full;
+  }
+
+  .sidebar-body .product-nav-utility {
+    @apply mt-auto;
   }
 
   .app-content {
