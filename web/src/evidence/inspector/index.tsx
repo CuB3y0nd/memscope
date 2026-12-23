@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef } from "react";
 import { JournalError, readJournal } from "../../journal/client";
 import { checkResult } from "../../journal/evidence/check";
 import { journalEvent } from "../../journal/evidence/event";
@@ -18,6 +18,7 @@ import {
 import { runEvidence } from "../../journal/evidence/run";
 import { captureRole, type CaptureSources } from "../../journal/settings";
 import { Loading, ReadError } from "../../ui/status";
+import { useMediaQuery } from "../../ui/use-media-query";
 import { RunCheckButton } from "../../checks/run/selection";
 import { eventTitle } from "../activity/event-title";
 import { ReceiptTime } from "../activity/receipt-time";
@@ -34,20 +35,6 @@ const kinds = {
   check: "Check result",
 } as const;
 
-const narrowViewport = "(max-width: 960px)";
-
-function subscribeToViewport(notify: () => void) {
-  const media = window.matchMedia(narrowViewport);
-  media.addEventListener("change", notify);
-  return () => {
-    media.removeEventListener("change", notify);
-  };
-}
-
-function isNarrowViewport() {
-  return window.matchMedia(narrowViewport).matches;
-}
-
 /** Open one immutable reference in a route-backed, shared Inspector. */
 export default function Inspector({
   reference,
@@ -62,7 +49,7 @@ export default function Inspector({
   checkedFinding: FindingDetail | undefined;
   close: () => void;
 }) {
-  const narrow = useSyncExternalStore(subscribeToViewport, isNarrowViewport);
+  const narrow = useMediaQuery("(max-width: 960px)");
   const title = useRef<HTMLHeadingElement>(null);
   const path = referencePath(reference);
   const referenceId = reference.id;

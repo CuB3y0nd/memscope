@@ -83,30 +83,41 @@
 
 @layer components {
   .workbench-shell {
-    @apply flex min-h-svh flex-col;
-    --workbench-bar-height: 3.5rem;
+    @apply mx-auto grid min-h-svh grid-cols-[auto_minmax(0,1fr)];
     --workbench-gutter: clamp(1rem, 2.4vw, 2rem);
-    --workbench-width: 90rem;
+    max-width: 96rem;
   }
 
-  .product-header {
-    @apply sticky top-0 z-20 border-b border-rule bg-surface;
+  .workbench-sidebar {
+    @apply sticky top-0 max-h-svh w-[10.5rem] self-start overflow-y-auto px-2.5 pt-4 pb-3;
   }
 
-  .product-bar {
-    @apply mx-auto grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-5;
-    height: calc(var(--workbench-bar-height) - 1px);
-    max-width: var(--workbench-width);
-    padding-inline: var(--workbench-gutter);
+  .workbench-sidebar[data-state="closed"] {
+    @apply w-13;
+  }
+
+  .sidebar-heading {
+    @apply mb-3 flex min-h-8 items-center justify-between gap-1 ps-1;
+  }
+
+  .workbench-sidebar[data-state="closed"] .sidebar-heading {
+    @apply justify-center ps-0;
+  }
+
+  .sidebar-toggle {
+    @apply min-h-8 bg-transparent text-muted hover:text-ink;
+  }
+
+  .sidebar-toggle svg {
+    @apply size-4;
   }
 
   .app-content {
-    @apply mx-auto flex w-full min-w-0 flex-1 flex-col;
-    max-width: var(--workbench-width);
+    @apply flex w-full min-w-0 flex-1 flex-col;
   }
 
   .product-brand {
-    @apply flex items-center gap-2 text-base font-semibold tracking-tight whitespace-nowrap;
+    @apply flex items-center gap-1.5 text-base font-semibold tracking-tight whitespace-nowrap;
   }
 
   .product-brand svg {
@@ -114,28 +125,72 @@
   }
 
   .product-nav {
-    @apply flex min-w-0 items-stretch gap-0.5 self-stretch;
+    @apply flex min-w-0 flex-col gap-0.5;
   }
 
-  .product-nav a {
-    @apply relative flex min-w-0 items-center gap-1.5 px-2.5 font-medium text-muted hover:bg-subtle hover:text-ink focus-visible:-outline-offset-3;
+  .product-nav :is(a, button) {
+    @apply flex min-h-9 min-w-0 cursor-pointer items-center gap-2 rounded-md px-2.5 font-medium text-muted hover:bg-hover hover:text-ink focus-visible:-outline-offset-2 disabled:cursor-default disabled:opacity-60;
   }
 
-  .product-nav a svg {
+  .product-nav svg {
     @apply size-4 shrink-0;
   }
 
   .product-nav a[aria-current="page"] {
-    @apply text-accent;
+    @apply bg-accent-bg text-accent-ink hover:bg-accent-hover hover:text-accent-ink;
   }
 
-  .product-nav a[aria-current="page"]::after {
-    content: "";
-    @apply absolute inset-x-2 bottom-0 h-0.5 rounded-t-full bg-accent-solid;
+  .product-nav-utility {
+    @apply mt-2 grid gap-0.5 border-t border-rule pt-2;
   }
 
-  .session-sign-out {
-    @apply justify-self-end text-muted hover:text-ink;
+  .mobile-header {
+    @apply flex min-h-12 items-center border-b border-rule bg-surface;
+    padding-inline: var(--workbench-gutter);
+  }
+
+  .mobile-nav-trigger,
+  .mobile-nav-panel {
+    inset-inline-end: max(1rem, env(safe-area-inset-right));
+    inset-block-end: max(1rem, calc(env(safe-area-inset-bottom) + 0.75rem));
+  }
+
+  .mobile-nav-trigger {
+    @apply fixed z-20 min-h-11 rounded-full border-control-border px-3.5 shadow-md;
+  }
+
+  .mobile-nav-trigger[data-state="open"] {
+    @apply invisible;
+  }
+
+  .mobile-nav-overlay {
+    @apply fixed inset-0 z-30 bg-ink/10;
+  }
+
+  .mobile-nav-panel {
+    @apply fixed z-40 overflow-y-auto overscroll-contain rounded-lg border border-control-border bg-surface p-2 text-sm shadow-xl;
+    width: min(23rem, calc(100% - 2rem));
+    max-height: calc(100dvh - 2.5rem - env(safe-area-inset-bottom));
+  }
+
+  .mobile-nav-heading {
+    @apply mb-1 flex items-center justify-between gap-2 ps-2.5;
+  }
+
+  .mobile-nav-panel .product-nav {
+    @apply grid grid-cols-4 gap-1;
+  }
+
+  .mobile-nav-panel .product-nav > a {
+    @apply min-h-12 flex-col justify-center gap-0.5 px-0.5 py-1.5 text-xs;
+  }
+
+  .mobile-nav-panel .product-nav-utility {
+    @apply col-span-full mt-1 grid-cols-2 gap-1 pt-1;
+  }
+
+  .mobile-nav-panel .product-nav-utility :is(a, button) {
+    @apply min-h-11;
   }
 
   .session-notice {
@@ -552,9 +607,7 @@
   }
 
   .inspector {
-    @apply sticky grid grid-rows-[auto_minmax(0,1fr)] self-start overflow-hidden border-s border-rule bg-surface;
-    top: var(--workbench-bar-height);
-    height: calc(100svh - var(--workbench-bar-height));
+    @apply sticky top-0 grid h-svh grid-rows-[auto_minmax(0,1fr)] self-start overflow-hidden border-s border-rule bg-surface;
   }
 
   .inspector-head {
@@ -820,30 +873,12 @@
   }
 
   @media (max-width: 760px) {
-    .product-header {
-      @apply static;
+    .workbench-shell {
+      @apply flex flex-col;
     }
 
-    .product-bar {
-      @apply h-auto grid-cols-[minmax(0,1fr)_auto] gap-x-2 pt-1.5;
-    }
-
-    .product-nav {
-      @apply col-span-full row-start-2 grid auto-cols-fr grid-flow-col gap-0;
-    }
-
-    .product-nav a {
-      @apply min-h-11 justify-center px-0.5;
-    }
-
-    .session-sign-out {
-      @apply col-start-2 row-start-1;
-    }
-  }
-
-  @media (max-width: 480px) {
-    .product-nav a {
-      @apply flex-col gap-0.5 py-1.5 text-xs;
+    .app-content {
+      padding-bottom: calc(4rem + env(safe-area-inset-bottom));
     }
   }
 

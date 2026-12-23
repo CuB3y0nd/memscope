@@ -139,6 +139,7 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
     page.getByRole("region", { name: "Recorded activity" }),
   ).toHaveCount(0);
 
+  await page.getByRole("button", { name: "Open navigation menu" }).click();
   await page.getByRole("link", { name: "Trigger", exact: true }).click();
   await expect(detail).toHaveCount(0);
   await expect(

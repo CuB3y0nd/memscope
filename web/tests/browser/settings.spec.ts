@@ -279,6 +279,7 @@ test("opens Settings after the SDK connects without submitting a task", async ({
     page.getByRole("heading", { name: "Diagnostics" }),
   ).toBeVisible();
 
+  await page.getByRole("button", { name: "Open navigation menu" }).click();
   await page.getByRole("link", { name: "Traces", exact: true }).click();
   const tasks = page.getByRole("region", { name: "Recorded tasks" });
   await expect(tasks).toBeVisible();

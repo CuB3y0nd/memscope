@@ -335,6 +335,55 @@ test("separates pending checks from gaps on the same event ID at another source"
   ).toBeVisible();
 });
 
+test("collapses the desktop sidebar and opens mobile navigation on demand", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${credentials().baseUrl}/workbench`);
+  await signIn(page);
+  const navigation = page.getByRole("navigation", { name: "Workbench" });
+  const show = page.getByRole("button", { name: "Show sidebar" });
+  const hide = page.getByRole("button", { name: "Hide sidebar" });
+  const heading = page.getByRole("heading", { level: 1, name: "Overview" });
+  await expect(heading).toBeVisible();
+  const expanded = await heading.boundingBox();
+  expect(expanded).not.toBeNull();
+  await hide.press("Enter");
+  await expect(show).toHaveAttribute("aria-expanded", "false");
+  await expect(show).toBeFocused();
+  await expect(navigation).toBeHidden();
+  expect((await heading.boundingBox())?.x).toBeLessThan(expanded?.x ?? 0);
+  await page.reload();
+  await expect(show).toBeVisible();
+  await show.click();
+  await expect(
+    navigation.getByRole("link", { name: "Settings" }),
+  ).toBeVisible();
+  await expect(
+    navigation.getByRole("button", { name: "Sign out" }),
+  ).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 760 });
+  const menu = page.getByRole("button", { name: "Open navigation menu" });
+  await expect(navigation).toBeHidden();
+  await menu.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Menu" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await navigation.getByRole("link", { name: "Traces" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Tasks" }),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Menu" })).toHaveCount(0);
+  await menu.click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(
+    navigation.getByRole("link", { name: "Traces" }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("dialog", { name: "Menu" })).toHaveCount(0);
+});
+
 test("shows one Inspector at desktop and narrow widths", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const first = eventFixture.parse(observations.events[0]);
@@ -369,6 +418,9 @@ test("shows one Inspector at desktop and narrow widths", async ({ page }) => {
   await expect(
     page.getByRole("dialog", { name: "Evidence Inspector" }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Open navigation menu" }),
+  ).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(detail).toHaveCount(0);
   await expect(
