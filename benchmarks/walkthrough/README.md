@@ -83,12 +83,12 @@ That turn ends before the answer model receives the question or Mem0
 extracts or saves it. REPLAY shows the pause and links to the exact Finding.
 Other turns can continue. REPLAY distinguishes a pending review from a
 confirmed Finding or an unavailable decision. The SDK decides locally
-without waiting for a review or making a network request.
+without waiting for a review or making a network request. A backlog can
+increase the number of paused follow-up questions.
 
 The switch is off by default. It affects only the simulation's response
-path and leaves Mem0 records and historical Findings intact. It can also
-pause a reply on a different topic when the application's context builder
-would have included the same flagged version.
+path. A reply on another topic can also pause if the application selects
+the same flagged version as its required result.
 
 An approved and independently rechecked repair can make **Retry question**
 available for a paused read-only question that matched that one
@@ -100,14 +100,6 @@ finished. The original replay and the stopped repair target keep their
 own state.
 
 ## Follow the evidence
-
-For a reported answer, enable **Choose an answer in Workbench before
-investigating** before starting the simulation. Open the relevant Finding
-and select the recorded answer under **Analyst evidence**. Preparation
-starts the enrolled workflow on the verified task, including when the
-conversation has already finished. Prepare one reported reply per REPLAY
-after the conversation. The replay workflow hands its accepted plan to
-verification, at which point it no longer receives late preparations.
 
 1. **REPLAY** shows each actual exchange. **Traces** in Workbench shows
    submitted requests and results for live tasks, plus the observed
@@ -133,6 +125,16 @@ verification, at which point it no longer receives late preparations.
 
 Press Ctrl+C to release the temporary services. The private directory
 under `benchmarks/results/` retains local evidence. Keep it out of Git.
+
+## Test investigation of a reported reply
+
+Run `MEMSCOPE_REPLAY_MANUAL_INVESTIGATION=1 ./scripts/demo` for an
+acceptance run that starts the Analyst from a specific recorded answer.
+Automatic checks still publish Findings. Open the relevant Finding
+and select the recorded answer under **Analyst evidence**, then choose
+**Prepare investigation**. After the conversation, prepare one reported
+reply per run. The replay stops receiving late preparations once it hands
+an accepted plan to verification.
 
 ## If the run stops
 

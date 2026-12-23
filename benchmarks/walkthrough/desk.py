@@ -76,7 +76,6 @@ class Desk:
         self._lock = Lock()
         self.name = ""
         self.protect_replies = False
-        self.choose_reply = False
         self._state = "idle"
         self._review_finished = False
         self._eligible: dict[str, Retry] = {}
@@ -86,16 +85,13 @@ class Desk:
         installed = sources()
         self._sources = {name: installed[name] for name in _EXERCISES}
 
-    def select(
-        self, name: str, *, protect_replies: bool, choose_reply: bool = False
-    ) -> bool:
+    def select(self, name: str, *, protect_replies: bool) -> bool:
         """Lock one installed input before granting any application work."""
         with self._lock:
             if self.ready.is_set() or name not in self._sources:
                 return False
             self.name = name
             self.protect_replies = protect_replies
-            self.choose_reply = choose_reply
             self._state = "running"
             self.ready.set()
             return True
@@ -297,15 +293,12 @@ def _handler(desk: Desk) -> type[BaseHTTPRequestHandler]:
                     ok = desk.request_retry(text(data["request"]))
                 elif (
                     self.path == "/start"
-                    and set(data)
-                    == {"scenario", "protect_replies", "choose_reply"}
+                    and set(data) == {"scenario", "protect_replies"}
                     and isinstance(data["protect_replies"], bool)
-                    and isinstance(data["choose_reply"], bool)
                 ):
                     ok = desk.select(
                         text(data["scenario"]),
                         protect_replies=data["protect_replies"],
-                        choose_reply=data["choose_reply"],
                     )
                 else:
                     return self._send(400)

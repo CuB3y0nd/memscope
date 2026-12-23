@@ -143,20 +143,18 @@ def test_only_the_launch_page_can_start_one_installed_run(
             request = {
                 "scenario": "returns",
                 "protect_replies": True,
-                "choose_reply": True,
             }
             assert client.post("/start", json=request).status_code == 403
             client.headers["Origin"] = address
             assert (
                 client.post(
-                    "/start", json={**request, "command": "ignored"}
+                    "/start", json={**request, "choose_reply": True}
                 ).status_code
                 == 400
             )
             assert not desk.ready.is_set()
             assert client.post("/start", json=request).status_code == 202
             assert desk.protect_replies
-            assert desk.choose_reply
             assert client.post("/start", json=request).status_code == 409
             assert (
                 client.post("/retry", json={"request": "arbitrary"}).status_code
