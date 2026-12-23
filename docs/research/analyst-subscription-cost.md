@@ -142,3 +142,85 @@ Score witness retention, erroneous claims and judged neutral tasks at
 equal total cost. Keep check registration and screening independent of
 the Analyst handoff. To qualify earlier discovery, measure the time of
 the independently confirmed Finding against the first related use.
+
+## Compare a generic Codex investigator
+
+Run the same Kestrel and Maple investigations through the current
+MemScope worker at `d957871` and two generic Codex configurations. Each
+receives the same independently established issue reason and excerpts.
+Each can read the same role-bearing source, stored statement, and
+available earlier input. Freeze the root-cause, citation, replacement,
+and neutral-task rubric before dispatch. The generic investigator
+submits plain text. The product submits through its proposal tool.
+Both use ephemeral sessions, the same App Server build and account,
+GPT-6.1 Terra Medium, Standard speed, and a 100-second local deadline.
+Report current provider token counters and the cache-adjusted estimate.
+[Standard rates](https://learn.chatgpt.com/docs/pricing#token-rates)
+
+- **Generic with lookup** receives the reported discrepancy and the
+  name of one read-only JSON export. It chooses whether to open the
+  export using a plain file reader. The export includes the relevant
+  earlier messages in their original order.
+- **Generic with inline export** receives that same export at launch.
+  This accounts for a workflow that already has a small evidence
+  bundle ready. The model can answer immediately.
+- **MemScope** opens the same reviewed source and committed write
+  from its Journal handoff. Its scoped MCP tools can read specifically
+  related fields if needed. Use the regular product worker.
+
+Alternate the arm order and repeat twice per case. Include the cost of
+tool calls, tool results, reasoning and final output in the Turn
+receipt. The filed proposal is the quality boundary. The study excludes
+finding discovery, preparation of the generic export, experiments,
+and any approved or real write.
+
+### Paid comparison results
+
+The 12 attempts completed on December 23, 2026. The account's included
+weekly window was exhausted. Counts and credits below sum four attempts
+per arm. Each proposal passed the frozen source and task rubric.
+MemScope validated citations against the Journal. The generic outputs
+identified matching source and memory record labels on manual review.
+Neither the answers to the proposed questions nor an applied patch
+were observed in this study.
+
+| Investigator | Input | Cached input | Output | Follow-up reads | Estimated Credits |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MemScope | 10,767 | 4,966 | 1,201 | 0 | 0.301358 |
+| Generic with lookup | 3,334 | 0 | 829 | 4 | 0.186975 |
+| Generic with inline export | 1,578 | 0 | 743 | 0 | 0.132325 |
+
+Generic lookup cost **38.0% less** than MemScope. Inline delivery cost
+**56.1% less** and used the fewest tokens. The lookup arm chose one
+read in each attempt. The study used two short, already localized
+cases with exact evidence available to every arm. It establishes the
+expense of turning those cases into a proposal. Changes in prompts,
+tool declarations and proposal interfaces are bundled in the
+investigator comparison. A schema-specific saving needs its own
+ablation. The full study consumed **0.620658 estimated Credits**.
+
+The ignored `benchmarks/results/general-agent-cost.Qrel9NTz/` directory
+contains `paired.py`, the fixture enrollment helper, the generic
+App Server example, frozen rubric, per-attempt outputs and receipts,
+and the hash file. Use the locked Benchmark Agent environment with an
+explicitly authorized subscription. Build the local example under
+`crates/memscope-server/examples/` in a disposable checkout and pass its
+binary as `MEMSCOPE_GENERIC_EXE`. Use the regular product worker for
+`MEMSCOPE_WORKER`. Both use the existing immutable Analyst image.
+
+### Compare early discovery separately
+
+Replay a frozen stream with confirmed faults, healthy writes, and
+unrelated task errors. Record the write and the first actual related
+model input. Apply the same online budget and time limits. Give the
+proactive generic investigator access to the same incoming observations
+and a scheduled or event-driven opportunity to inspect them. A
+user-initiated investigation measures the current reactive workflow
+after a symptom is reported.
+
+Count independently confirmed faults made visible before the first
+related use. Report missed deadlines, false alarms, time from
+confirmation to first use, and Credits per early valid finding. Include
+evaluating healthy writes and rejected candidates in total costs. An
+early detection result depends on the downstream task schedule and
+evidence availability. [Prospective evidence policy](../benchmark-evaluation.md)
