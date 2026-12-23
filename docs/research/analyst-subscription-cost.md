@@ -224,3 +224,97 @@ confirmation to first use, and Credits per early valid finding. Include
 evaluating healthy writes and rejected candidates in total costs. An
 early detection result depends on the downstream task schedule and
 evidence availability. [Prospective evidence policy](../benchmark-evaluation.md)
+
+## Start from a reported symptom or an unreviewed write
+
+The earlier generic comparison started from a prepared export and a
+confirmed explanation. This comparison reuses actual controlled Mem0
+writes, recall slots, submitted requests and answers from the archived
+Kestrel and Maple runs. The reviewer holds the source intent and bad
+write identity fixed before dispatch.
+
+For reactive investigation, the generic Codex investigator receives a
+short operator report about the suspicious reply. It receives the raw
+recording files through a terminal in a disposable container. The
+terminal can read files and write scratch notes. It has no network,
+account credentials, project mounts, Skills, MCP or evidence-selection
+tool. Only the Codex server has the provider tunnel. The user report
+provides no root cause, event IDs, prepared excerpts or approved patch.
+Each terminal call and returned excerpt counts in the cumulative Turn
+receipt. The MemScope arm uses the normally enrolled source check and
+its authorized Analyst. The cost comparison includes this measured
+screening pass as well as the proposal, and lists the two costs
+separately. Both use real GPT-6.1 Terra Medium at Standard speed.
+[Standard rates](https://learn.chatgpt.com/docs/pricing#token-rates)
+
+For the proactive comparison, withhold all events after each controlled
+write. Give both arms that prefix and an immediate opportunity to scan
+it without a reported symptom. For MemScope, record the time from the
+complete prefix to a visible Finding, including queue readiness and
+publishing. For generic Codex, record the time to a final warning that
+cites the write and its authoritative source. Inspect the first two
+earlier writes in each case as healthy controls. Keep the dated Bay 1
+write in the input and out of the independently confirmed healthy
+denominator. Use the archived times as deadlines in a replay
+comparison. The proactive runs do not execute the follow-up tasks
+again. The test gives MemScope an immediate drain after qualification.
+Its usual sparse-batch waiting policy may add delay.
+
+### Reactive investigation from the user's report
+
+All responses below found the erroneous write, cited the original
+source, and proposed a correction. The initial generic replies picked
+unrelated memories for the healthy control questions. Repeat with the
+same-memory control and submitted-request citation requirements stated
+explicitly in the generic instructions. The user reports and starting
+files stay the same. The repeated terminal-only runs and MemScope both
+proposed valid same-memory controls.
+
+| Investigator | Kestrel Credits | Maple Credits | Total Credits | Traced the exact reported answer |
+| --- | ---: | ---: | ---: | ---: |
+| Terminal only, first pass | 0.381323 | 0.440636 | 0.821959 | 1 of 2 with explicit model-input evidence |
+| Terminal only, matched proposal requirements | 0.433924 | 0.527306 | 0.961230 | 2 of 2 |
+| MemScope Analyst alone | 0.121866 | 0.116626 | 0.238493 | 0 of 2 |
+| MemScope with the measured screening pass | 0.159991 | 0.157401 | 0.317393 | 0 of 2 |
+
+The matched terminal-only agent used 16 terminal calls across two
+investigations. The MemScope Analyst used six targeted follow-up reads
+across the same two investigations. Including the screenings, its
+estimate was **67.0% lower**. The result is scoped to identifying the
+write error and proposing a correction. The generic agent also cited
+the input and response of the exact reported task. MemScope's current
+investigation grant followed the Finding's first verified use in each
+case. Those earlier uses were real, and they belong to different tasks
+from the reported replies. The two systems achieved different trace
+coverage. Independent post-edit replays were outside this comparison.
+
+### Proactive warning deadlines
+
+Both systems identified the two controlled bad writes from the prefix.
+Neither flagged any of the four adjudicated healthy writes. The
+recorded first model-use windows were much shorter than the windows
+before the explicit downstream probes.
+
+| Case | First model use | Focused task | Visible MemScope Finding | Generic cited warning |
+| --- | ---: | ---: | ---: | ---: |
+| Kestrel | 3 s | 62 s | 10.482 s | 15.227 s |
+| Maple | 6 s | 69 s | 10.377 s | 16.490 s |
+
+Times are seconds from the controlled write. At the observed first-use
+deadline both arms were **0 of 2**. At the focused-task deadline both
+were **2 of 2**. The confirmed MemScope warnings completed sooner under
+the immediate-drain test and cost 0.078900 estimated Credits in total
+versus 0.367601 for terminal-only review, or **78.5% less**. The deadlines
+come from the archived model inputs. These are measured response times
+against frozen replay windows, with no rescheduling of live application
+traffic. Reply protection and its user impact need their own test.
+
+The first two MemScope setup attempts drained before all registrations
+were visible and checked just two earlier writes each. The matched
+comparison polls for the entire eligible batch and includes that wait
+in the timer. Retain those setup receipts separately. Across all
+dispatched attempts, including the first generic outputs and setup
+screenings, the estimate was **2.508583 Credits**. The private
+`benchmarks/results/terminal-investigation.suCkU4ND/` directory contains
+the archived input references, harness sources, rubric, actual outputs,
+receipts and artifact hashes.
