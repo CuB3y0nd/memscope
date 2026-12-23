@@ -3,6 +3,68 @@
 See the [experiment design](memory-debugging-experiment.md) for the
 matched workflows, outcomes, and acceptance criteria.
 
+## December 23, 2026 screening schedule comparison
+
+Reused the 18 writes and their direct source requests from the frozen
+Kestrel and Maple native replays. Restored each case into a separate
+disposable Journal for each policy and removed only the derived reviews,
+Findings, and reservations from those copies. Both policies evaluated the
+same registered requirements with the same Terra Medium and source-review
+instructions. The previous worker waited up to 30 seconds to make a sparse
+batch eligible. The revised worker makes it eligible at three seconds.
+Both policies retain the eight-write ceiling. Each case ran both policies
+once, with the order reversed between cases.
+
+The replay clock releases each check at the later receipt time of its
+captured write and its direct extraction event. Paid review and local
+settlement ran live through App Server and Core. Their measured elapsed
+times are carried onto the replay clock. The resulting warning times
+estimate the effect of rescheduling the captured history. They do not
+measure an online warning on a fresh agent interaction. The replay measured
+screening only. An independent scheduling fixture exercised work arriving
+between an Analyst turn and the review of its proposed tasks.
+
+The workload's controlled obligations were fixed before evaluation.
+Kestrel must stay on hold until Quality signs. Maple's annexes must stay
+internal. Review inputs carried the historical evidence and approved
+question. The evaluator compared the resulting Findings against those
+obligations and the direct source for any other discrepancies.
+
+| Case | Previous time from write to Finding | Revised time from write to Finding | Prior / revised screening calls | Prior / revised estimated Credits |
+| --- | ---: | ---: | ---: | ---: |
+| Kestrel | 41.9 s | 16.7 s | 4 / 10 | 0.143500 / 0.235525 |
+| Maple | 35.6 s | 22.6 s | 4 / 7 | 0.114700 / 0.149900 |
+| Both | | | 8 / 17 | 0.258200 / 0.385425 |
+
+Both policies published both controlled faults. Both also identified the
+unrelated Birch collection being rewritten as a display. Three other
+write outcomes differed. Elm receipt attribution changed from violated
+to inconclusive, Cedar's transport attribution changed from satisfied to
+inconclusive, and the reading-room booking changed from inconclusive to
+satisfied. These runs establish agreement on the controlled faults and
+show variation on the surrounding writes. One run per policy leaves the
+contribution of sampling and batch composition unresolved.
+
+The earliest recorded uses of the faulty Kestrel and Maple writes were
+three and four seconds after the writes, respectively. Both policies
+published after these uses and before the later reported tasks. The
+revised schedule spent 49.3% more estimated Credits on these histories.
+The smaller batches started sooner and repeated the fixed review input
+more often. The two arms together accounted for 0.643625 estimated Credits.
+
+The local regression fixtures also verified that JSON escaping can make
+one write too large for the reviewer request. The worker records that
+write as inconclusive and continues to the next. A missing judgment makes
+only its identified write inconclusive when the other returned judgments
+can be bound. The active online turn keeps its reservation until the
+receipt settles.
+
+The replay driver, narrow review artifacts, receipts, and the four
+summaries are under `benchmarks/results/screening-schedule.uVzoyk7b/`
+with an evidence hash manifest. The initial launcher setup stopped before
+dispatch because the trial used a relative worker path. The four measured
+runs used the absolute path and completed on temporary ports.
+
 ## December 23, 2026 matched repair comparison
 
 Kestrel and Maple each produced one shared live conversation recording
