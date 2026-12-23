@@ -1,8 +1,5 @@
-import * as Collapsible from "@radix-ui/react-collapsible";
 import { Link, useLocation } from "@tanstack/react-router";
 import {
-  ChevronLeft,
-  ChevronRight,
   CircleAlert,
   LayoutGrid,
   Layers3,
@@ -11,28 +8,17 @@ import {
   Settings,
   Workflow,
 } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense } from "react";
 import { useMediaQuery } from "../ui/use-media-query";
 import { readWorkbenchSearch } from "../workbench/location";
 
 type SessionActions = { signingOut: boolean; signOut: () => void };
 
-const sidebarPreference = "memscope.sidebar";
 const MobileNavigation = lazy(() => import("./mobile-navigation"));
 
-function readSidebarPreference() {
-  try {
-    return localStorage.getItem(sidebarPreference) !== "hidden";
-  } catch {
-    return true;
-  }
-}
-
-/** Show a collapsible sidebar or the single mobile menu entry point. */
+/** Show the desktop sidebar or the single mobile menu entry point. */
 export function WorkbenchNavigation(actions: SessionActions) {
   const compact = useMediaQuery("(max-width: 760px)");
-  const [open, setOpen] = useState(readSidebarPreference);
-  const toggleLabel = open ? "Hide sidebar" : "Show sidebar";
 
   if (compact) {
     return (
@@ -50,41 +36,12 @@ export function WorkbenchNavigation(actions: SessionActions) {
   }
 
   return (
-    <Collapsible.Root
-      asChild
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        try {
-          localStorage.setItem(sidebarPreference, next ? "visible" : "hidden");
-        } catch {
-          // The toggle still works when browser storage is unavailable.
-        }
-      }}
-    >
-      <header className="workbench-sidebar">
-        <div className="sidebar-heading">
-          {open && <Brand />}
-          <Collapsible.Trigger asChild>
-            <button
-              type="button"
-              className="button quiet icon-button sidebar-toggle"
-              aria-label={toggleLabel}
-              title={toggleLabel}
-            >
-              {open ? (
-                <ChevronLeft strokeWidth={1.75} aria-hidden="true" />
-              ) : (
-                <ChevronRight strokeWidth={1.75} aria-hidden="true" />
-              )}
-            </button>
-          </Collapsible.Trigger>
-        </div>
-        <Collapsible.Content className="sidebar-body">
-          <DestinationLinks {...actions} />
-        </Collapsible.Content>
-      </header>
-    </Collapsible.Root>
+    <header className="workbench-sidebar">
+      <div className="sidebar-heading">
+        <Brand />
+      </div>
+      <DestinationLinks {...actions} />
+    </header>
   );
 }
 

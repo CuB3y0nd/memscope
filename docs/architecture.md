@@ -234,7 +234,7 @@ Operators choose which Memory IR evidence kinds an investigation starts with. Co
 
 ## Workbench
 
-The Workbench uses a collapsible sidebar on desktop and a floating menu on
+The Workbench uses a fixed sidebar on desktop and a floating menu on
 mobile for **Overview**, **Findings**, **Traces**, **Trigger**, and **Settings**.
 Overview summarizes confirmed findings and recent tasks. A queue link appears
 when a check awaits review. Findings

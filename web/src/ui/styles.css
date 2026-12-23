@@ -89,58 +89,18 @@
   }
 
   .workbench-sidebar {
-    @apply sticky top-0 flex max-h-svh w-[11.5rem] flex-col self-start pt-4 pe-3 pb-3 ps-1;
-  }
-
-  .workbench-sidebar[data-state="open"] {
-    @apply h-svh;
-  }
-
-  .workbench-sidebar[data-state="closed"] {
-    @apply w-0 p-0;
+    @apply sticky top-0 flex h-svh w-[11.5rem] flex-col self-start pt-4 pe-3 pb-3 ps-1;
   }
 
   .sidebar-heading {
-    @apply mb-3 flex min-h-8 shrink-0 items-center justify-between gap-1 ps-1;
+    @apply mb-3 flex min-h-8 shrink-0 items-center ps-1;
   }
 
-  .workbench-sidebar[data-state="closed"] .sidebar-heading {
-    @apply m-0 h-14 p-0;
-  }
-
-  .sidebar-toggle {
-    @apply min-h-8 bg-transparent text-muted hover:text-ink;
-  }
-
-  .sidebar-toggle svg {
-    @apply size-4;
-  }
-
-  .sidebar-toggle[data-state="open"] {
-    @apply text-muted/80 hover:text-ink focus-visible:text-ink;
-  }
-
-  .sidebar-toggle[data-state="open"] svg {
-    @apply size-3.5;
-  }
-
-  .sidebar-toggle[data-state="closed"] {
-    @apply absolute start-0 top-4 h-8 w-6 rounded-s-none px-0 text-muted/80 hover:text-ink focus-visible:text-ink focus-visible:-outline-offset-2;
-  }
-
-  .sidebar-toggle[data-state="closed"] svg {
-    @apply size-3.5;
-  }
-
-  .sidebar-body {
+  .workbench-sidebar .product-nav {
     @apply min-h-0 flex-1 overflow-y-auto;
   }
 
-  .sidebar-body .product-nav {
-    @apply min-h-full;
-  }
-
-  .sidebar-body .product-nav-utility {
+  .workbench-sidebar .product-nav-utility {
     @apply mt-auto;
   }
 

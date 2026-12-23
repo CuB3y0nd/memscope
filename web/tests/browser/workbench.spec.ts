@@ -335,28 +335,13 @@ test("separates pending checks from gaps on the same event ID at another source"
   ).toBeVisible();
 });
 
-test("collapses the desktop sidebar and opens mobile navigation on demand", async ({
+test("shows desktop destinations and opens mobile navigation on demand", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${credentials().baseUrl}/workbench`);
   await signIn(page);
   const navigation = page.getByRole("navigation", { name: "Workbench" });
-  const show = page.getByRole("button", { name: "Show sidebar" });
-  const hide = page.getByRole("button", { name: "Hide sidebar" });
-  const heading = page.getByRole("heading", { level: 1, name: "Overview" });
-  await expect(heading).toBeVisible();
-  const expanded = await heading.boundingBox();
-  expect(expanded).not.toBeNull();
-  await hide.press("Enter");
-  await expect(show).toHaveAttribute("aria-expanded", "false");
-  await expect(show).toBeFocused();
-  await expect(navigation).toBeHidden();
-  expect((await heading.boundingBox())?.x).toBeLessThan(expanded?.x ?? 0);
-  expect((await page.getByRole("main").boundingBox())?.x).toBe(0);
-  await page.reload();
-  await expect(show).toBeVisible();
-  await show.click();
   await expect(
     navigation.getByRole("link", { name: "Settings" }),
   ).toBeVisible();
