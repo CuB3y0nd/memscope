@@ -234,12 +234,12 @@ Operators choose which Memory IR evidence kinds an investigation starts with. Co
 
 ## Workbench
 
-The Workbench uses a shared navigation rail for **Overview**, **Findings**,
+The Workbench uses a shared navigation bar for **Overview**, **Findings**,
 **Traces**, **Trigger**, and **Settings**. Overview summarizes confirmed
 findings and recent tasks. A queue link appears when a check awaits review. Findings
 has a searchable inbox with states derived from recorded proposals, comparisons and
-repair outcomes. Traces gives agent tasks and memory activity separate sidebar
-entries. Memory activity lists operational events in Journal receipt order and
+repair outcomes. Traces provides separate views for agent tasks and memory
+activity. Memory activity lists operational events in Journal receipt order and
 provides memory search. Snapshots remain available through evidence links and state
 checks.
 

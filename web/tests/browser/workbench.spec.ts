@@ -21,7 +21,11 @@ test("lists memory operations separately from tasks and snapshot evidence", asyn
   const { baseUrl } = credentials();
   await page.goto(`${baseUrl}/traces`);
   await signIn(page);
-  const navigation = page.getByRole("group", { name: "Trace views" });
+  const navigation = page.getByRole("navigation", { name: "Trace views" });
+  const globalNavigation = page.getByRole("navigation", { name: "Workbench" });
+  await expect(
+    globalNavigation.getByRole("link", { name: "Traces" }),
+  ).toHaveAttribute("aria-current", "page");
   await expect(navigation.getByRole("link", { name: "Tasks" })).toHaveAttribute(
     "aria-current",
     "page",
@@ -344,6 +348,15 @@ test("shows one Inspector at desktop and narrow widths", async ({ page }) => {
   await expect(
     page.getByRole("dialog", { name: "Evidence Inspector" }),
   ).toHaveCount(0);
+  const heading = page.getByRole("heading", {
+    name: "Memory activity",
+    exact: true,
+  });
+  const withInspector = await heading.boundingBox();
+  await detail.getByRole("button", { name: "Close Inspector" }).click();
+  await expect(detail).toHaveCount(0);
+  expect((await heading.boundingBox())?.x).toBe(withInspector?.x);
+  await page.goto(url("event", first.event_id, source));
   await page.setViewportSize({ width: 390, height: 760 });
   await page.reload();
   await expect(

@@ -79,7 +79,7 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
       {rationale && (
         <section className="detail-stack" aria-label="Why this was flagged">
           <h3>Why this was flagged</h3>
-          <p className="max-w-[75ch] wrap-anywhere whitespace-pre-line">
+          <p className="max-w-[72ch] text-base leading-relaxed wrap-anywhere whitespace-pre-line">
             {rationale}
           </p>
         </section>

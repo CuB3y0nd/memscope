@@ -123,7 +123,7 @@ export function Activity({
                     {preview && (
                       <div className="grid gap-0.5">
                         {label && <p className="text-xs text-muted">{label}</p>}
-                        <p className="line-clamp-2 max-w-[72ch] wrap-anywhere text-muted">
+                        <p className="line-clamp-2 max-w-[72ch] text-base leading-normal wrap-anywhere">
                           {preview}
                         </p>
                       </div>

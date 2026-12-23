@@ -1,5 +1,10 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearch,
+} from "@tanstack/react-router";
 import { lazy, Suspense, useRef } from "react";
 import { useReviewQueue } from "../checks/pending/queue";
 import { ReviewLink } from "../checks/pending/link";
@@ -126,6 +131,26 @@ export function Workbench({
           <h1 id="workbench-title" ref={heading} tabIndex={-1}>
             {title}
           </h1>
+          {traces && (
+            <nav className="trace-destinations" aria-label="Trace views">
+              <Link
+                to="/traces"
+                search={{ trace: "tasks" }}
+                activeOptions={{ includeSearch: true }}
+                aria-current={tracePage === "tasks" ? "page" : undefined}
+              >
+                Tasks
+              </Link>
+              <Link
+                to="/traces"
+                search={{ trace: "memory" }}
+                activeOptions={{ includeSearch: true }}
+                aria-current={tracePage === "memory" ? "page" : undefined}
+              >
+                Memory activity
+              </Link>
+            </nav>
+          )}
         </header>
         {checks && queue.isError && (
           <p role="status" className="text-sm text-muted">

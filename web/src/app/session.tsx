@@ -279,23 +279,12 @@ function SessionScope({
   return (
     <SessionContext.Provider value={{ ...session, end: onEnd }}>
       <QueryClientProvider client={queryClient}>
-        <div className="app-session">
+        <div className="workbench-shell">
           <header className="product-header">
-            <WorkbenchNavigation />
-            {updatesDisconnected && (
-              <p className="updates-status" role="status">
-                Live updates disconnected. Reads remain available when the
-                Journal responds.
-              </p>
-            )}
-            <div className="session-actions">
-              {error && (
-                <p role="alert" className="text-danger">
-                  {error}
-                </p>
-              )}
+            <div className="product-bar">
+              <WorkbenchNavigation />
               <button
-                className="button quiet"
+                className="button quiet session-sign-out"
                 disabled={busy}
                 onClick={() => {
                   void signOut();
@@ -305,7 +294,20 @@ function SessionScope({
               </button>
             </div>
           </header>
-          <div className="app-content">{children}</div>
+          <div className="app-content">
+            {updatesDisconnected && (
+              <p className="notice session-notice" role="status">
+                Live updates disconnected. Reads remain available when the
+                Journal responds.
+              </p>
+            )}
+            {error && (
+              <p className="notice error session-notice" role="alert">
+                {error}
+              </p>
+            )}
+            {children}
+          </div>
         </div>
       </QueryClientProvider>
     </SessionContext.Provider>

@@ -24,7 +24,7 @@ export function TaskInput({ value }: { value: CapturedText }) {
       ) : summary.request === undefined ? (
         <p className="text-muted">Structured input recorded.</p>
       ) : (
-        <p className="whitespace-pre-wrap wrap-anywhere">
+        <p className="max-w-[72ch] text-base leading-relaxed whitespace-pre-wrap wrap-anywhere">
           {summary.request || "Empty."}
         </p>
       )}
