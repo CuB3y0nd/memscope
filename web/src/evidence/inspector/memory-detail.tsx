@@ -1,5 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { readJournal } from "../../journal/client";
 import {
   memoryHead,
@@ -130,39 +129,43 @@ export function MemoryDetail({ version }: { version: Version }) {
 }
 
 function RecordedUses({ id }: { id: string }) {
-  const [cursor, setCursor] = useState<string>();
-  const uses = useQuery({
-    queryKey: ["uses", id, cursor],
-    queryFn: ({ signal }) => {
+  const uses = useInfiniteQuery({
+    queryKey: ["uses", id],
+    queryFn: ({ signal, pageParam }) => {
       const args = new URLSearchParams({ limit: "8" });
-      if (cursor !== undefined) args.set("after", cursor);
+      if (pageParam !== undefined) args.set("after", pageParam);
       return readJournal(
         `memory-versions/${encodeURIComponent(id)}/uses?${args.toString()}`,
         memoryUses,
         signal,
       );
     },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
   });
+  const pages = uses.data?.pages ?? [];
+  const recorded = pages.flatMap((page) => page.uses);
+  const through = pages[0]?.through;
 
   return (
     <section aria-label="Recorded uses">
       <h4>Recorded uses</h4>
       {uses.isPending && <Loading>Loading recorded uses…</Loading>}
       {uses.isError && <ReadError error={uses.error} />}
-      {uses.isSuccess && (
+      {uses.isSuccess && recorded.length === 0 && (
+        <Unknown>No verified uses are linked to this version.</Unknown>
+      )}
+      {pages.length > 0 && (
         <>
-          {uses.data.uses.length === 0 && (
-            <Unknown>No verified uses are linked to this version.</Unknown>
-          )}
           <ul className="reference-list">
-            {uses.data.uses.map((use) => (
+            {recorded.map((use) => (
               <li key={`${use.source_id}/${use.context_event_id}`}>
                 <p className="text-muted">
                   <ReceiptTime value={use.received_at} />
                 </p>
                 <div className="flex flex-wrap gap-3">
                   <EvidenceLink
-                    reference={capturedRun(use.source_id, use.run_id)}
+                    reference={capturedRun(use.source_id, use.run_id, through)}
                   >
                     Open run
                   </EvidenceLink>
@@ -170,6 +173,7 @@ function RecordedUses({ id }: { id: string }) {
                     reference={capturedEvent(
                       use.source_id,
                       use.context_event_id,
+                      through,
                     )}
                   >
                     Open submitted context
@@ -178,15 +182,20 @@ function RecordedUses({ id }: { id: string }) {
               </li>
             ))}
           </ul>
-          {uses.data.next_cursor && (
+          {uses.hasNextPage ? (
             <button
               className="button"
-              onClick={() => {
-                setCursor(uses.data.next_cursor ?? undefined);
-              }}
+              disabled={uses.isFetchingNextPage}
+              onClick={() => void uses.fetchNextPage()}
             >
-              Older uses
+              {uses.isFetchingNextPage ? "Loading older uses…" : "Older uses"}
             </button>
+          ) : (
+            recorded.length > 0 && (
+              <p className="text-muted">
+                All recorded uses through Journal position {through} are shown.
+              </p>
+            )
           )}
         </>
       )}

@@ -359,6 +359,83 @@ test("traces ordered duplicate recall and submitted context to the exact version
   ).toBeVisible();
 });
 
+test("accumulates recorded uses at one saved Journal position", async ({
+  page,
+}) => {
+  const versionId = process.env["MEMSCOPE_TEST_USES_VERSION"] ?? "";
+  test.skip(!versionId);
+  const useReads: string[] = [];
+  page.on("request", (request) => {
+    if (
+      new URL(request.url()).pathname ===
+      `/v1/memory-versions/${versionId}/uses`
+    )
+      useReads.push(request.url());
+  });
+  await page.goto(url("memory", versionId));
+  await signIn(page);
+  const detail = inspector(page);
+  const uses = detail.getByRole("region", { name: "Recorded uses" });
+  const items = uses.getByRole("listitem");
+  const contexts = uses.getByRole("link", { name: "Open submitted context" });
+  await expect(items).toHaveCount(8);
+  const initialLinks = await contexts.evaluateAll((links) =>
+    links.map((link) => link.getAttribute("href")),
+  );
+  const firstHref = initialLinks[0];
+  if (!firstHref) throw new Error("The first context link has no destination");
+  const through = new URL(firstHref, page.url()).searchParams.get("through");
+  if (!through) throw new Error("The context link lacks a Journal position");
+  const runThrough = await uses
+    .getByRole("link", { name: "Open run" })
+    .first()
+    .getAttribute("href");
+  expect(
+    new URL(runThrough ?? "", page.url()).searchParams.get("through"),
+  ).toBe(through);
+
+  await uses.getByRole("button", { name: "Older uses" }).click();
+  await expect(items).toHaveCount(16);
+  const accumulated = await contexts.evaluateAll((links) =>
+    links.map((link) => link.getAttribute("href")),
+  );
+  expect(accumulated.slice(0, 8)).toEqual(initialLinks);
+  for (let count = 16; count < 105; count += 8) {
+    await uses.getByRole("button", { name: "Older uses" }).click();
+    await expect(items).toHaveCount(Math.min(count + 8, 105));
+  }
+  await expect(items).toHaveCount(105);
+  await expect(uses.getByRole("button", { name: "Older uses" })).toHaveCount(0);
+  await expect(
+    uses.getByText(
+      `All recorded uses through Journal position ${through} are shown.`,
+    ),
+  ).toBeVisible();
+  expect(useReads).toHaveLength(14);
+  expect(new Set(accumulated).size).toBe(16);
+  const allLinks = await contexts.evaluateAll((links) =>
+    links.map((link) => link.getAttribute("href")),
+  );
+  expect(new Set(allLinks).size).toBe(105);
+
+  await contexts.first().click();
+  await expect(
+    detail.getByRole("heading", { name: /Model context recorded/ }),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("link", { name: "Open run at saved position" }),
+  ).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("through")).toBe(through);
+  await detail
+    .getByRole("link", { name: "Open run at saved position" })
+    .click();
+  await expect(
+    detail.getByText("Viewing this run at a saved point."),
+  ).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("through")).toBe(through);
+  expect(useReads).toHaveLength(14);
+});
+
 test("distinguishes failed, cancelled, and unobserved outcomes", async ({
   page,
 }) => {

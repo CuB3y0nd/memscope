@@ -444,7 +444,16 @@ if [[ "${1:-}" == --browser ]]; then
 fi
 run_smoke tasks.coverage
 PYTHONPATH="$PWD/python/sdk/src" run_smoke capture.content
+if [[ "${1:-}" == --browser ]]; then
+    export MEMSCOPE_TEST_USES_VERSION_FILE="$scratch/uses-version"
+fi
 run_smoke memory.version_uses
+if [[ "${1:-}" == --browser ]]; then
+    MEMSCOPE_TEST_USES_VERSION=$(<"$MEMSCOPE_TEST_USES_VERSION_FILE") \
+        pnpm --dir web test:e2e --grep 'accumulates recorded uses'
+    rm -f -- "$MEMSCOPE_TEST_USES_VERSION_FILE"
+    unset MEMSCOPE_TEST_USES_VERSION_FILE
+fi
 run_smoke memory.observed_head
 run_smoke capture.source_scopes
 PYTHONPATH="$PWD/python/sdk/src" run_smoke capture.delivery
