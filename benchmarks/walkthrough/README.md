@@ -68,14 +68,14 @@ receipt timestamps still come from the actual run.
 
 ## Protect replies
 
-Enable **Use only memories that passed review** before starting. The
-application performs its usual Mem0 recall. Before opening the session,
-the SDK checks which exact versions have passed the continuous source
-check. A current Finding takes precedence. New and still unverified
-versions stay out of the answer model. Authored updates can proceed with
-their own input. For follow-ups, the highest-ranked selected result is
-required. Other results can supplement it once they pass review.
-The Journal retains the full native recall for inspection.
+Enable **Block replies that rely on flagged or unreviewed memory** before
+starting. The application performs its usual Mem0 recall. Before opening
+the session, the SDK checks which exact versions have passed the
+continuous source check. A current Finding takes precedence. New and
+still unverified versions stay out of the answer model. Authored updates
+can proceed with their own input. For follow-ups, the highest-ranked
+selected result is required. Other results can supplement it once they
+pass review. The Journal retains the full native recall for inspection.
 
 When an answer needs memory and the required version cannot be used,
 Workbench keeps the question, recall, and pause visible.
