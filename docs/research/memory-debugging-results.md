@@ -3,6 +3,52 @@
 See the [experiment design](memory-debugging-experiment.md) for the
 matched workflows, outcomes, and acceptance criteria.
 
+## December 23, 2026 comparison startup
+
+The latest recorded Maple comparison took 54.3 seconds from the frozen
+proposal to the persisted paired result. Preparing the edited snapshot
+took 9.8 seconds. The two independent restored runs took 13.1 and 11.9
+seconds, including 7.3 and 7.2 seconds respectively to reach the first
+task boundary. The four local answers took 5.8 seconds in total and the
+independent online verdict took 12.1 seconds. The phase also includes
+admission, capture, and publication.
+
+A cold Qdrant startup probe compared a mounted snapshot with the existing
+upload restore over three runs each. Both paths reproduced the exact
+physical point digest of the retained snapshot. The alternate startup
+did not improve median total time, including cleanup. The retained
+optimization populates bytecode for the ordinary application's startup
+imports when building the read-only Benchmark Agent image. Each copy
+starts its own application against its own native state and Journal.
+
+| Paired probe | Original image median | Image with startup bytecode median |
+| --- | ---: | ---: |
+| One-core container and ordinary application import, three runs each | 3.17 s | 1.50 s |
+| Exact native replay of Kestrel twice and Maple once per image | 5.89 s | 3.59 s |
+
+The exact replay used the same sealed Mem0/Qdrant and session state, the
+same ordinary application entry, and the retained model exchanges. Both
+images reproduced the required reply, dependency sequence, and native
+post-state. The dependency playback avoids variation in live generation
+when measuring startup. The full paid comparison's elapsed time was not
+measured after the image change. The image grew by 35 MiB. With the other
+layers cached, building the new startup layer and finishing the image
+took about six seconds on this host. Subsequent builds can reuse that
+cached layer. Precompiling the full installed dependencies grew the
+image by 95 MiB and gave a slower replay median of 4.50 seconds in the
+separate serial probe.
+
+The Maple history registered eight source checks. Three writes settled
+together as satisfied in one paid review. Across the run, six passed,
+one produced a Finding, and one remained inconclusive. The outstanding
+queue reports checks without a verdict or with an inconclusive verdict,
+so a settled group can make its pending count drop by several at once.
+
+The run's scripts, local measurements, exact replay summaries, and
+restored Target check are retained under
+`benchmarks/results/compare-latency.GUWqNOWE/` with an evidence hash
+manifest.
+
 ## December 23, 2026 screening schedule comparison
 
 Reused the 18 writes and their direct source requests from the frozen
