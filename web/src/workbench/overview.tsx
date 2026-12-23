@@ -5,7 +5,7 @@ import { useRecentTasks } from "../evidence/activity/tasks";
 import { taskInputPreview } from "../evidence/task-input";
 import { findingPath } from "../journal/evidence/finding";
 import { useFindingInbox } from "./findings/inbox";
-import { findingHeadline } from "./findings/title";
+import { findingHeadline } from "../evidence/finding-title";
 
 /** Summarize findings and tasks, with a review link when a check is waiting. */
 export function Overview({

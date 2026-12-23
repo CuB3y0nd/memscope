@@ -8,7 +8,7 @@ import {
 import { lazy, Suspense, useRef } from "react";
 import { useReviewQueue } from "../checks/pending/queue";
 import { ReviewLink } from "../checks/pending/link";
-import { findingHeadline } from "./findings/title";
+import { findingHeadline } from "../evidence/finding-title";
 import { useFindingEvidence } from "./findings/use-evidence";
 import { readJournal } from "../journal/client";
 import { findingDetail } from "../journal/evidence/finding";

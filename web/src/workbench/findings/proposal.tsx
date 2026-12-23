@@ -8,7 +8,7 @@ import {
 } from "../../journal/evidence/proposal";
 import { capturedEvent } from "../../journal/evidence/references";
 import { ReadError } from "../../ui/status";
-import { investigationEvidenceLabels } from "./investigation-labels";
+import { investigationEvidenceLabels } from "../../evidence/investigation-labels";
 
 /** Only display a suggestion returned by the authorized read. Never infer a repair from a proposal. */
 export function FindingProposal({ selection }: { selection: string }) {

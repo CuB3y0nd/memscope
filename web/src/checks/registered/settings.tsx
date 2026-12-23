@@ -1,7 +1,7 @@
 import { SelectField } from "../../ui/select-field";
 import type { RefObject } from "react";
 import { Checkbox } from "../../ui/checkbox";
-import { investigationEvidenceLabels } from "../../workbench/findings/investigation-labels";
+import { investigationEvidenceLabels } from "../../evidence/investigation-labels";
 import type {
   InvestigationEvidenceKind,
   InvestigationSettings,

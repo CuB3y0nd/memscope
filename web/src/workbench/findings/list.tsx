@@ -9,7 +9,7 @@ import { findingPath } from "../../journal/evidence/finding";
 import { ReadError } from "../../ui/status";
 import { useFindingInbox } from "./inbox";
 import { statusGroups, useFindingStages } from "./status";
-import { findingHeadline } from "./title";
+import { findingHeadline } from "../../evidence/finding-title";
 
 const checkedTime: Intl.DateTimeFormatOptions = {
   dateStyle: "medium",

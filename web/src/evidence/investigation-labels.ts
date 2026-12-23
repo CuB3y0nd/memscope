@@ -1,4 +1,4 @@
-import type { LinkedEvidenceKind } from "../../journal/evidence/investigation";
+import type { LinkedEvidenceKind } from "../journal/evidence/investigation";
 
 /** Names for evidence choices and their previews in an investigation. */
 export const investigationEvidenceLabels: Record<LinkedEvidenceKind, string> = {

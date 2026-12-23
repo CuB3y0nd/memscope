@@ -3,7 +3,7 @@ import { Disclosure } from "../../ui/disclosure";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useCsrf } from "../../app/session-context";
-import { investigationEvidenceLabels } from "./investigation-labels";
+import { investigationEvidenceLabels } from "../../evidence/investigation-labels";
 import { EvidenceLink } from "../../evidence/links";
 import { describeTaskInput } from "../../evidence/task-input";
 import { readJournal } from "../../journal/client";

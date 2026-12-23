@@ -1,5 +1,5 @@
 import { EvidenceQuote } from "../../evidence/highlighted-text";
-import { reviewText } from "./title";
+import { reviewText } from "../../evidence/finding-title";
 import { EvidenceLink } from "../../evidence/links";
 import { useFindingEvidence } from "./use-evidence";
 import {

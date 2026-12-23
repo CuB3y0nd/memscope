@@ -3,7 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { CheckApproval } from "../journal/evidence/check";
 import { Loading, ReadError } from "../ui/status";
-import { investigationEvidenceLabels } from "../workbench/findings/investigation-labels";
+import { investigationEvidenceLabels } from "../evidence/investigation-labels";
 import { checkLabel } from "./approval";
 import { CheckQuestion, useCheckDefinition } from "./explanation";
 import { RegisteredCheckEditor } from "./registered/editor";

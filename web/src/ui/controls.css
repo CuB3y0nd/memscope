@@ -116,12 +116,6 @@
     @apply fixed inset-y-0 right-0 z-50 h-dvh w-full max-w-[38rem] overflow-y-auto overscroll-contain border-s border-rule bg-surface shadow-xl outline-none;
   }
 
-  .check-modal {
-    @apply fixed top-1/2 left-1/2 z-50 -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-lg border border-rule bg-surface shadow-xl outline-none;
-    width: min(44rem, calc(100% - 1rem));
-    max-height: min(48rem, calc(100dvh - 1rem));
-  }
-
   .sheet-heading {
     @apply sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-rule bg-surface px-4 py-3;
   }

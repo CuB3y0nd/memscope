@@ -1,0 +1,161 @@
+@layer components {
+  .workbench-shell {
+    @apply grid min-h-svh grid-cols-[auto_minmax(0,1fr)];
+    --workbench-gutter: clamp(1rem, 1.6vw, 1.5rem);
+    --workbench-bar-height: 3.5rem;
+  }
+
+  .workbench-sidebar {
+    @apply sticky top-0 flex h-svh w-[11.5rem] flex-col self-start bg-subtle;
+  }
+
+  .sidebar-heading {
+    @apply flex shrink-0 items-center border-b border-rule px-4;
+    min-height: var(--workbench-bar-height);
+  }
+
+  .workbench-sidebar .product-nav {
+    @apply min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-3;
+  }
+
+  .workbench-sidebar .product-nav :is(a, button) {
+    @apply px-2;
+  }
+
+  .workbench-sidebar .product-nav-utility {
+    @apply mt-auto;
+  }
+
+  .app-content {
+    @apply flex w-full min-w-0 flex-1 flex-col border-s border-rule;
+  }
+
+  .product-brand {
+    @apply flex items-center gap-1.5 text-base font-semibold tracking-tight whitespace-nowrap;
+  }
+
+  .product-brand svg {
+    @apply shrink-0 text-accent;
+  }
+
+  .product-nav {
+    @apply flex min-w-0 flex-col gap-0.5;
+  }
+
+  .product-nav :is(a, button) {
+    @apply flex min-h-9 min-w-0 cursor-pointer items-center gap-2 rounded-md px-2.5 font-medium text-muted hover:bg-hover hover:text-ink focus-visible:-outline-offset-2 disabled:cursor-default disabled:opacity-60;
+  }
+
+  .product-nav svg {
+    @apply size-4 shrink-0;
+  }
+
+  .product-nav a[aria-current="page"] {
+    @apply bg-accent-bg text-accent-ink hover:bg-accent-hover hover:text-accent-ink;
+  }
+
+  .product-nav-utility {
+    @apply mt-2 grid gap-0.5 border-t border-rule pt-2;
+  }
+
+  .mobile-header {
+    @apply flex min-h-12 items-center border-b border-rule bg-surface;
+    padding-inline: var(--workbench-gutter);
+  }
+
+  .mobile-nav-trigger,
+  .mobile-nav-panel {
+    inset-inline-end: max(1rem, env(safe-area-inset-right));
+    inset-block-end: max(1rem, calc(env(safe-area-inset-bottom) + 0.75rem));
+  }
+
+  .mobile-nav-trigger {
+    @apply fixed z-20 min-h-11 rounded-full border-control-border px-3.5 shadow-md;
+  }
+
+  .mobile-nav-trigger[data-state="open"] {
+    @apply invisible;
+  }
+
+  .mobile-nav-overlay {
+    @apply fixed inset-0 z-30 bg-ink/10;
+  }
+
+  .mobile-nav-panel {
+    @apply fixed z-40 overflow-y-auto overscroll-contain rounded-lg border border-control-border bg-surface p-2 text-sm shadow-xl;
+    width: min(23rem, calc(100% - 2rem));
+    max-height: calc(100dvh - 2.5rem - env(safe-area-inset-bottom));
+  }
+
+  .mobile-nav-heading {
+    @apply mb-1 flex items-center justify-between gap-2 ps-2.5;
+  }
+
+  .mobile-nav-panel .product-nav {
+    @apply grid grid-cols-4 gap-1;
+  }
+
+  .mobile-nav-panel .product-nav > a {
+    @apply min-h-12 flex-col justify-center gap-0.5 px-0.5 py-1.5 text-xs;
+  }
+
+  .mobile-nav-panel .product-nav-utility {
+    @apply col-span-full mt-1 grid-cols-2 gap-1 pt-1;
+  }
+
+  .mobile-nav-panel .product-nav-utility :is(a, button) {
+    @apply min-h-11;
+  }
+
+  .session-notice {
+    margin-block-start: 0.75rem;
+    margin-inline: var(--workbench-gutter);
+  }
+
+  .workbench-page {
+    @apply flex min-w-0 flex-1 flex-col;
+  }
+
+  .workbench-panes {
+    @apply grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)];
+  }
+
+  .workbench-body {
+    @apply min-w-0 pt-4 pb-6;
+    padding-inline: var(--workbench-gutter);
+  }
+
+  .workbench-header {
+    @apply flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-rule bg-surface py-2;
+    min-height: var(--workbench-bar-height);
+    padding-inline: var(--workbench-gutter);
+  }
+
+  .workbench-header h1 {
+    @apply max-w-[64ch] text-xl leading-tight wrap-anywhere;
+  }
+
+  .login-icon {
+    @apply grid size-12 place-items-center rounded-xl bg-accent-bg text-accent;
+  }
+
+  .login-screen {
+    @apply grid min-h-svh place-items-center p-4;
+  }
+
+  .login-panel {
+    @apply flex w-full max-w-[26rem] flex-col gap-4 rounded-xl border border-rule bg-surface p-7;
+  }
+
+  @media (max-width: 760px) {
+    .workbench-shell {
+      @apply flex flex-col;
+      --workbench-gutter: clamp(1rem, 2.4vw, 2rem);
+    }
+
+    .app-content {
+      @apply border-s-0;
+      padding-bottom: calc(4rem + env(safe-area-inset-bottom));
+    }
+  }
+}
