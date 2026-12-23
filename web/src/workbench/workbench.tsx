@@ -123,7 +123,7 @@ export function Workbench({
 
   return (
     <main
-      className={reference ? "workbench with-inspector" : "workbench"}
+      className="workbench"
       aria-labelledby="workbench-title"
       data-layout={finding ? "finding" : undefined}
     >

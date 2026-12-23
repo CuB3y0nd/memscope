@@ -210,16 +210,6 @@
     --workbench-content-width: 64rem;
   }
 
-  .workbench.with-inspector {
-    --inspector-min-width: clamp(19rem, 28vw, 25rem);
-    grid-template-columns:
-      minmax(
-        0,
-        min(var(--workbench-content-width), 100% - var(--inspector-min-width))
-      )
-      minmax(var(--inspector-min-width), 1fr);
-  }
-
   .workbench-content,
   .settings-page,
   .checks-page {
@@ -232,7 +222,7 @@
   }
 
   .workbench-content {
-    @apply flex min-w-0 flex-col gap-3;
+    @apply col-start-1 row-start-1 flex min-w-0 flex-col gap-3;
     max-width: var(--workbench-content-width);
   }
 
@@ -242,6 +232,10 @@
 
   .workbench-header h1 {
     @apply max-w-[60ch] leading-tight wrap-anywhere;
+  }
+
+  .workbench-header:has(.trace-destinations) {
+    @apply justify-start gap-x-5;
   }
 
   .findings-filters {
@@ -614,11 +608,20 @@
   }
 
   .inspector {
-    @apply sticky top-0 grid h-svh grid-rows-[auto_minmax(0,1fr)] self-start overflow-hidden border-s border-rule bg-surface;
+    @apply grid grid-rows-[auto_minmax(0,1fr)] overflow-hidden bg-surface;
   }
 
-  .workbench > .inspector > :is(.inspector-head, .inspector-body) {
-    @apply max-w-[25rem];
+  .workbench > .inspector {
+    @apply sticky z-20 col-start-1 row-start-1 self-start justify-self-start rounded-lg border border-rule shadow-lg;
+    --inspector-width: clamp(19rem, 28vw, 25rem);
+    inset-block-start: var(--workbench-gutter);
+    margin-block: var(--workbench-gutter);
+    margin-inline-start: min(
+      var(--workbench-content-width),
+      100% - var(--inspector-width) - var(--workbench-gutter)
+    );
+    width: var(--inspector-width);
+    max-height: calc(100dvh - 2 * var(--workbench-gutter));
   }
 
   .inspector-head {
@@ -878,8 +881,8 @@
   }
 
   @media (max-width: 960px) {
-    .workbench.with-inspector {
-      @apply grid-cols-[minmax(0,1fr)];
+    .workbench > .inspector {
+      @apply hidden;
     }
   }
 

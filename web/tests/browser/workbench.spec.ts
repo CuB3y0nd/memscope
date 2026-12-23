@@ -370,7 +370,9 @@ test("shows desktop destinations and opens mobile navigation on demand", async (
   await expect(page.getByRole("dialog", { name: "Menu" })).toHaveCount(0);
 });
 
-test("shows one Inspector at desktop and narrow widths", async ({ page }) => {
+test("opens the Inspector without resizing the activity list", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1920, height: 900 });
   const first = eventFixture.parse(observations.events[0]);
   await page.goto(url("event", first.event_id, source));
@@ -382,10 +384,8 @@ test("shows one Inspector at desktop and narrow widths", async ({ page }) => {
   await expect(detail).toHaveCount(1);
   const sidebar = page.getByRole("banner");
   expect((await sidebar.boundingBox())?.x).toBe(0);
-  const docked = await detail.boundingBox();
-  expect((docked?.x ?? 0) + (docked?.width ?? 0)).toBe(
-    await page.evaluate(() => document.documentElement.clientWidth),
-  );
+  const panel = await detail.boundingBox();
+  expect(panel?.width).toBeLessThanOrEqual(400);
   const evidence = detail.getByRole("region", {
     name: "Memory write evidence",
   });
@@ -395,18 +395,21 @@ test("shows one Inspector at desktop and narrow widths", async ({ page }) => {
   await expect(activity).toBeVisible();
   const list = await activity.boundingBox();
   expect(list?.width).toBeLessThan(1152);
-  expect((docked?.x ?? 0) - ((list?.x ?? 0) + (list?.width ?? 0))).toBe(24);
+  expect((panel?.x ?? 0) - ((list?.x ?? 0) + (list?.width ?? 0))).toBe(24);
   await expect(
     page.getByRole("dialog", { name: "Evidence Inspector" }),
   ).toHaveCount(0);
-  const heading = page.getByRole("heading", {
-    name: "Memory activity",
-    exact: true,
-  });
-  const withInspector = await heading.boundingBox();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const withInspector = await activity.boundingBox();
+  expect((await detail.boundingBox())?.x).toBeLessThan(
+    (withInspector?.x ?? 0) + (withInspector?.width ?? 0),
+  );
   await detail.getByRole("button", { name: "Close Inspector" }).click();
   await expect(detail).toHaveCount(0);
-  expect((await heading.boundingBox())?.x).toBe(withInspector?.x);
+  expect(await activity.boundingBox()).toMatchObject({
+    x: withInspector?.x,
+    width: withInspector?.width,
+  });
   await page.goto(url("event", first.event_id, source));
   await page.setViewportSize({ width: 390, height: 760 });
   await page.reload();
