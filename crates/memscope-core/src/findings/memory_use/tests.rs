@@ -13,7 +13,8 @@ use memscope_protocol::investigation::evidence::{
 };
 use memscope_protocol::investigation::proposal::SubmitHypothesis;
 use memscope_protocol::investigation::{
-    InvestigationEvidenceKind, InvestigationSettings, InvestigationTrigger,
+    InvestigationEvidenceKind, InvestigationPreparation, InvestigationSettings,
+    InvestigationTrigger,
 };
 use memscope_protocol::observation::EventBatch;
 use memscope_protocol::sdk::ExecutionCapture;
@@ -125,6 +126,146 @@ fn model_request(fragment: &str) -> Value {
         "status": "available",
         "text": json!({ "messages": [{ "role": "user", "content": fragment }] }).to_string()
     })
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "run scripts/check journal for isolated PostgreSQL"]
+async fn investigates_the_selected_reply_when_a_version_was_used_twice(pool: PgPool) {
+    let journal = open_journal(&pool).await;
+    let mut rule = check(false);
+    rule.investigation.trigger = InvestigationTrigger::Manual;
+    let approval = journal.approve_registered_check(READ, rule).await.unwrap();
+    let source: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/contracts/extraction-observations.json"
+    ))
+    .unwrap();
+    let mut extraction = source["events"][0].clone();
+    extraction["payload"]["inputs"]["request"] = model_request("I might move the notebook.");
+    extraction["sequence"] = json!("1");
+    let mut write = source["events"][1].clone();
+    write["sequence"] = json!("2");
+    write["payload"]["text"] = json!(BODY);
+    let mut native: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/contracts/registration/revision-scope.json"
+    ))
+    .unwrap();
+    native["position"] = json!("1");
+    write["payload"]["native_write"] = native.clone();
+    submit(&journal, WRITE, &extraction).await;
+    submit(&journal, WRITE, &write).await;
+    store_review(
+        &pool,
+        &write["event_id"],
+        approval,
+        CheckOutcome::Violated,
+        false,
+    )
+    .await;
+    let finding = journal
+        .findings(READ)
+        .await
+        .unwrap()
+        .findings
+        .remove(0)
+        .finding;
+    let reference = FindingRef {
+        id: finding.id,
+        revision: finding.revision,
+    };
+
+    async fn task(journal: &Journal, native: Option<&Value>, answer: &str) -> EventRef {
+        let (recall, context) = recorded_use(native, BODY);
+        let observation = |payload: Value| {
+            json!({
+                "event_id": Uuid::new_v4(), "producer_id": Uuid::new_v4(),
+                "producer_epoch": Uuid::new_v4(), "run_id": context["run_id"],
+                "session_id": context["session_id"], "payload": payload,
+            })
+        };
+        let input = observation(json!({
+            "kind": "task_started",
+            "input": {"status":"available","text":"Where is the notebook for the next shift?"}
+        }));
+        let result = observation(json!({
+            "kind": "task_result", "outcome":"completed", "output": answer
+        }));
+        submit(journal, EXECUTE, &input).await;
+        submit(journal, WRITE, &recall).await;
+        submit(journal, EXECUTE, &context).await;
+        submit(journal, EXECUTE, &result).await;
+        EventRef {
+            source_id: "execution-source".into(),
+            event_id: result["event_id"].as_str().unwrap().into(),
+        }
+    }
+
+    let first = task(&journal, Some(&native), "First shift: locker A").await;
+    let reported = task(&journal, Some(&native), "Reported answer: locker A").await;
+    let unrelated = task(&journal, None, "Unqualified result").await;
+    let _ = witnesses(&journal).await;
+
+    assert!(
+        journal
+            .prepare_investigation(
+                READ,
+                &reference,
+                &InvestigationPreparation {
+                    task_result: Some(unrelated),
+                }
+            )
+            .await
+            .is_err()
+    );
+    let selected = InvestigationPreparation {
+        task_result: Some(reported.clone()),
+    };
+    assert!(
+        journal
+            .prepare_investigation(WRITE, &reference, &selected)
+            .await
+            .is_err()
+    );
+    let prepared = journal
+        .prepare_investigation(READ, &reference, &selected)
+        .await
+        .unwrap();
+    assert_eq!(prepared.focused_task.unwrap().result, reported);
+    assert!(
+        journal
+            .prepare_investigation(
+                READ,
+                &reference,
+                &InvestigationPreparation {
+                    task_result: Some(first),
+                }
+            )
+            .await
+            .is_err()
+    );
+
+    let _ = task(&journal, Some(&native), "A later reply: locker A").await;
+    let mut peer = journal
+        .open_investigation(READ, reference, 1)
+        .await
+        .unwrap();
+    let start = peer.initial().await.unwrap();
+    assert_eq!(start.through, prepared.through);
+    assert!(start.initial_evidence.iter().any(|field| {
+        field.kind == LinkedEvidenceKind::TaskAnswer
+            && matches!(&field.passage, Passage::Read { text: Some(text), .. } if text == "Reported answer: locker A")
+    }));
+    let submitted = peer
+        .read(ReadLinkedEvidence {
+            question: "What did the model receive for this reply?".into(),
+            kind: LinkedEvidenceKind::TaskModelRequest,
+            continuation: None,
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        submitted.passage,
+        Passage::Read { text: Some(text), .. } if text.contains(BODY)
+    ));
 }
 
 /// Freeze the independent result for the fixture write. The signal tests start

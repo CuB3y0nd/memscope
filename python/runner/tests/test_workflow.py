@@ -277,7 +277,7 @@ def test_control_requires_a_retained_fact_from_both_versions(
             },
             "finding": finding,
         },
-        {"prepared": True},
+        {"prepared": True, "focused_task": None},
         {
             "source": {
                 "earlier": False,

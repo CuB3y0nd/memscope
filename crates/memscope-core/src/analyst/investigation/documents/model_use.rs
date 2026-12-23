@@ -29,7 +29,7 @@ struct ModelUse {
 }
 
 impl Journal {
-    /// Follow the same witness for all three reads. An answer identifies
+    /// Follow the same witness for the linked reads. An answer identifies
     /// what the task returned; the witness alone cannot establish its cause.
     pub(super) async fn used_field(
         &self,
@@ -48,23 +48,31 @@ impl Journal {
                     signal.recall_slot,
                     CASE WHEN $4 THEN recall.observation #> '{payload,hits}' -> signal.recall_slot ->> 'text'
                          ELSE fragment.value #>> '{injected,text}' END AS text
-             FROM finding_use_signals signal
-             JOIN current_reviewed_memory_writes review USING (finding_revision)
+             FROM verified_finding_uses signal
              JOIN journal_events context ON context.position = signal.context_position
              JOIN journal_events recall ON recall.position = signal.retrieval_position
-             JOIN reviewable_model_requests request ON request.position = context.position
              CROSS JOIN LATERAL (
                  SELECT context.observation #> '{payload,memories}' -> signal.memory_index::int AS value
              ) fragment
              WHERE signal.finding_revision = $1 AND context.position <= $2
-               AND recall.position <= $2 AND context.position = $3
+               AND recall.position <= $2 AND signal.write_position <= $2 AND context.position = $3
+               AND ($5 OR EXISTS (
+                   SELECT FROM finding_use_signals first
+                   WHERE first.finding_revision = signal.finding_revision
+                     AND first.context_position = signal.context_position
+                     AND first.retrieval_position = signal.retrieval_position
+                     AND first.memory_index = signal.memory_index AND first.recall_slot = signal.recall_slot
+               ))
                AND fragment.value #>> '{injected,status}' = 'available'
-               AND fragment.value #>> '{injected,text}' IS NOT NULL",
+               AND fragment.value #>> '{injected,text}' IS NOT NULL
+             ORDER BY GREATEST(context.position, recall.position), signal.memory_index, signal.recall_slot
+             LIMIT 1",
         )
         .bind(parse_revision(&finding.revision)?)
         .bind(cut.through.get())
         .bind(position)
         .bind(field == LinkedEvidenceKind::RecallSlot)
+        .bind(cut.task_result_position.is_some())
         .fetch_optional(&mut *connection)
         .await?;
         let Some(recorded) = recorded else {
@@ -72,7 +80,35 @@ impl Journal {
         };
 
         if field == LinkedEvidenceKind::TaskAnswer {
-            return recorded.answer(&mut connection, cut.through.get()).await;
+            return recorded.answer(&mut connection, cut).await;
+        }
+        if field == LinkedEvidenceKind::TaskInput {
+            if cut.task_result_position.is_none() {
+                return Ok(None);
+            }
+            return recorded.input(&mut connection, cut.through.get()).await;
+        }
+        if field == LinkedEvidenceKind::TaskModelRequest {
+            if cut.task_result_position.is_none() {
+                return Ok(None);
+            }
+            let text: Option<String> = sqlx::query_scalar(
+                "SELECT body FROM reviewable_model_requests WHERE position = $1",
+            )
+            .bind(position)
+            .fetch_optional(&mut *connection)
+            .await?
+            .flatten();
+            return Ok(text.map(|text| {
+                (
+                    EventRef {
+                        source_id: recorded.execution_source,
+                        event_id: recorded.context_event,
+                    },
+                    None,
+                    text,
+                )
+            }));
         }
         let (source_id, event_id, index) = if field == LinkedEvidenceKind::RecallSlot {
             (
@@ -102,23 +138,57 @@ impl Journal {
 }
 
 impl ModelUse {
+    /// Read the original text of the entry that owns the selected reply.
+    async fn input(
+        self,
+        connection: &mut PgConnection,
+        through: i64,
+    ) -> Result<Option<RecordedField>, Error> {
+        let input: Option<(String, String)> = sqlx::query_as(
+            "SELECT event_id, observation #>> '{payload,input,text}'
+             FROM journal_events
+             WHERE source_id = $1 AND run_id = $2 AND session_id IS NOT DISTINCT FROM $3
+               AND position <= $4 AND observation #>> '{payload,kind}' = 'task_started'
+               AND observation #>> '{payload,input,status}' = 'available'
+               AND observation #>> '{payload,input,text}' IS NOT NULL",
+        )
+        .bind(&self.execution_source)
+        .bind(self.run_id)
+        .bind(self.session_id)
+        .bind(through)
+        .fetch_optional(connection)
+        .await?;
+        Ok(input.map(|(event_id, text)| {
+            (
+                EventRef {
+                    source_id: self.execution_source,
+                    event_id,
+                },
+                None,
+                text,
+            )
+        }))
+    }
+
     /// Read the sole terminal output of the exact execution source and run.
     async fn answer(
         self,
         connection: &mut PgConnection,
-        through: i64,
+        cut: EvidenceCut,
     ) -> Result<Option<RecordedField>, Error> {
         let terminal: Option<(String, Option<Value>)> = sqlx::query_as(
             "SELECT event_id, NULLIF(observation #> '{payload,output}', 'null'::jsonb)
              FROM journal_events
              WHERE source_id = $1 AND run_id = $2 AND session_id IS NOT DISTINCT FROM $3
                AND observation #>> '{payload,kind}' = 'task_result'
-               AND observation #>> '{payload,outcome}' = 'completed' AND position <= $4",
+               AND observation #>> '{payload,outcome}' = 'completed' AND position <= $4
+               AND ($5::bigint IS NULL OR position = $5)",
         )
         .bind(&self.execution_source)
         .bind(self.run_id)
         .bind(self.session_id)
-        .bind(through)
+        .bind(cut.through.get())
+        .bind(cut.task_result_position)
         .fetch_optional(&mut *connection)
         .await?;
         let Some((event_id, output)) = terminal else {

@@ -51,6 +51,10 @@ pub enum LinkedEvidenceKind {
     ExtractionDate,
     /// Exact backend hit used in the verified request, with its return position.
     RecallSlot,
+    /// Input of the explicitly selected task.
+    TaskInput,
+    /// Original submitted request of the selected task's verified invocation.
+    TaskModelRequest,
     /// Observed final answer for that task.
     TaskAnswer,
 }
@@ -211,7 +215,7 @@ pub struct ReadReceipt {
 #[derive(Debug, Serialize)]
 pub struct StartingField {
     /// Identifies unavailable selections as well as available ones.
-    pub kind: InvestigationEvidenceKind,
+    pub kind: LinkedEvidenceKind,
     /// First bounded passage or a gap.
     pub passage: Passage,
 }

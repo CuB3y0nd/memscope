@@ -85,6 +85,7 @@ class Plan:
     source: str
     proposal: Row
     review: Row
+    task_result: Row | None = None
 
     def __post_init__(self) -> None:
         """Fail closed on an incomplete or unapproved task pair."""
@@ -149,8 +150,13 @@ def investigate(
             "finding_read_at": datetime.now(UTC).isoformat(),
         },
     )
-    if not owner.api(path + "/investigation")["prepared"]:
-        raise Stopped("This trigger did not schedule an investigation.")
+    preparation = owner.api(path + "/investigation")
+    if not preparation["prepared"]:
+        return None
+    selected = preparation["focused_task"]
+    task_result = (
+        record(record(selected)["result"]) if selected is not None else None
+    )
     # Resolve eligibility locally before reserving a paid investigation.
     source = _source(owner.api(path + "/evidence"))
     for attempt in (1, 2):
@@ -193,7 +199,7 @@ def investigate(
             database=owner.database,
         )["decision"]
         if status == "accepted":
-            return Plan(finding, source, proposal, review)
+            return Plan(finding, source, proposal, review, task_result)
         if status != "revise":
             break
     return None

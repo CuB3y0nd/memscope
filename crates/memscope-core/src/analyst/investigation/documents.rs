@@ -65,7 +65,11 @@ impl Journal {
                     .map(|excerpt| excerpt.slot);
                 (event.clone(), slot, message.into(), Some(quote.into()))
             }
-            Kind::ModelUse | Kind::RecallSlot | Kind::TaskAnswer => {
+            Kind::ModelUse
+            | Kind::RecallSlot
+            | Kind::TaskInput
+            | Kind::TaskModelRequest
+            | Kind::TaskAnswer => {
                 let Some((event, slot, text)) = self.used_field(finding, cut, field).await? else {
                     return Ok(None);
                 };

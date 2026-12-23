@@ -12,5 +12,7 @@ export const investigationEvidenceLabels: Record<LinkedEvidenceKind, string> = {
   extraction_conversation: "Conversation sent for extraction",
   extraction_date: "Extraction reference date",
   recall_slot: "Recalled memory",
+  task_input: "Reported question",
+  task_model_request: "Submitted model request",
   task_answer: "Recorded task answer",
 };

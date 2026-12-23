@@ -130,6 +130,9 @@ changed the approval, reopen the current revision before editing.
 [REPLAY](../benchmarks/walkthrough/README.md) registers a continuous
 source check before intake. The owner enrolls only that approval for
 subscription work. A new question, source or mode needs a fresh enrollment.
+An enrolled check can still leave investigation preparation to the
+operator. Completing the independent check then leaves the Finding ready
+to inspect without choosing an investigation scope.
 **Setup → Operations** controls spending. Pausing paid work leaves
 observation and check registration available.
 

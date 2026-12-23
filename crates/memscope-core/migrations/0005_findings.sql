@@ -165,14 +165,11 @@ CREATE TRIGGER notify_finding_memory_use
 AFTER INSERT OR DELETE ON finding_use_signals FOR EACH ROW
 EXECUTE FUNCTION notify_finding_change();
 
--- Register the first proof for each eligible review on this bounded page.
--- Event pages are provided by the asynchronous consumer, never by the Target.
-CREATE FUNCTION register_finding_use_signals(bigint[], bigint, bigint, bigint)
-RETURNS void LANGUAGE sql AS $$
-INSERT INTO finding_use_signals (finding_revision, context_position, retrieval_position, memory_index, recall_slot)
-SELECT DISTINCT ON (review.finding_revision)
+-- Share proof of use between the first-use signal and an exact task selection.
+CREATE VIEW verified_finding_uses AS
+SELECT
     review.finding_revision, link.context_position, link.retrieval_position, link.memory_index,
-    link.recall_position AS recall_slot
+    link.recall_position AS recall_slot, version.position AS write_position
 FROM verified_context_recalls link
 JOIN journal_events context ON context.position = link.context_position
 JOIN journal_sources execution ON execution.source_id = context.source_id
@@ -182,12 +179,7 @@ JOIN memory_version_content version ON version.source_id = link.retrieval_source
 JOIN current_reviewed_memory_writes review ON review.source_id = version.source_id
     AND review.version_id = version.version_id
 JOIN reviewable_model_requests request ON request.position = context.position
-WHERE link.context_position = ANY($1)
-  AND ($2::bigint IS NULL OR link.retrieval_position = $2)
-  AND ($3::bigint IS NULL OR review.finding_revision = $3)
-  AND link.retrieval_position <= $4 AND version.position <= $4
-  AND NOT EXISTS (SELECT 1 FROM finding_use_signals existing WHERE existing.finding_revision = review.finding_revision)
-  AND context.observation #>> '{payload,mapping_coverage}' = 'complete'
+WHERE context.observation #>> '{payload,mapping_coverage}' = 'complete'
   AND jsonb_array_length(context.observation #> '{payload,memories}' -> link.memory_index::int
       -> 'sources') = 1
   AND context.observation #> '{payload,memories}' -> link.memory_index::int
@@ -198,16 +190,41 @@ WHERE link.context_position = ANY($1)
       SELECT count(*) FROM jsonb_array_elements(context.observation #> '{payload,memories}') fragment
       WHERE fragment #>> '{injected,text}' = version.body
   ) = 1
-  AND unique_message_index(request.body, version.body) IS NOT NULL
-ORDER BY review.finding_revision, GREATEST(link.context_position, link.retrieval_position), link.context_position,
-         link.memory_index, recall_slot
+  AND unique_message_index(request.body, version.body) IS NOT NULL;
+
+-- Register the first proof for each eligible review on this bounded page.
+-- Event pages are provided by the asynchronous consumer, never by the Target.
+CREATE FUNCTION register_finding_use_signals(bigint[], bigint, bigint, bigint)
+RETURNS void LANGUAGE sql AS $$
+INSERT INTO finding_use_signals (finding_revision, context_position, retrieval_position, memory_index, recall_slot)
+SELECT DISTINCT ON (witness.finding_revision)
+    witness.finding_revision, context_position, retrieval_position, memory_index, recall_slot
+FROM verified_finding_uses witness
+WHERE context_position = ANY($1)
+  AND ($2::bigint IS NULL OR retrieval_position = $2)
+  AND ($3::bigint IS NULL OR witness.finding_revision = $3)
+  AND retrieval_position <= $4 AND write_position <= $4
+  AND NOT EXISTS (
+      SELECT 1 FROM finding_use_signals existing WHERE existing.finding_revision = witness.finding_revision
+  )
+ORDER BY witness.finding_revision, GREATEST(context_position, retrieval_position), context_position,
+         memory_index, recall_slot
 ON CONFLICT (finding_revision) DO NOTHING;
 $$;
 
 CREATE TABLE finding_investigations (
     finding_revision bigint PRIMARY KEY REFERENCES finding_revisions (revision) ON DELETE CASCADE,
     prepared_at timestamptz NOT NULL DEFAULT statement_timestamp(),
-    interrupted_at timestamptz
+    interrupted_at timestamptz,
+    task_result_position bigint,
+    task_context_position bigint,
+    task_through bigint,
+    CHECK (
+        num_nonnulls(task_result_position, task_context_position, task_through) = 0 OR (
+            num_nonnulls(task_result_position, task_context_position, task_through) = 3
+            AND task_result_position <= task_through AND task_context_position <= task_through
+        )
+    )
 );
 
 CREATE TRIGGER notify_investigation

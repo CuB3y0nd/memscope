@@ -245,14 +245,14 @@ async fn retained_evidence(pool: &PgPool) -> Value {
 async fn discard_projection(pool: &PgPool) {
     sqlx::raw_sql(
         "TRUNCATE memory_versions, recall_revisions, context_memory_keys;
-         DROP VIEW verified_context_recalls, verified_context_origins;",
+         DROP VIEW verified_finding_uses, verified_context_recalls, verified_context_origins;",
     )
     .execute(pool)
     .await
     .expect("discard derived state from the isolated database");
 }
 
-async fn rebuild_projection(pool: &PgPool) {
+async fn rebuild_projection(pool: &PgPool, finding_uses: &str) {
     let mut transaction = pool.begin().await.expect("begin offline rebuild");
     sqlx::raw_sql(include_str!(
         "../../../../tests/integration/journal/rebuild/projection.sql"
@@ -264,6 +264,12 @@ async fn rebuild_projection(pool: &PgPool) {
         .execute(&mut *transaction)
         .await
         .expect("recreate relationship views");
+    sqlx::raw_sql(&format!(
+        "CREATE VIEW verified_finding_uses AS {finding_uses}"
+    ))
+    .execute(&mut *transaction)
+    .await
+    .expect("recreate dependent use proof");
     transaction.commit().await.expect("finish offline rebuild");
 }
 
@@ -274,8 +280,13 @@ async fn reconstructs_historical_versions_and_verified_uses(pool: PgPool) {
     let journal = Journal::open(url.as_str(), sources(SOURCE, EXECUTION_SOURCE), READ.into())
         .await
         .expect("migrate");
+    let finding_uses: String =
+        sqlx::query_scalar("SELECT pg_get_viewdef('verified_finding_uses'::regclass)")
+            .fetch_one(&pool)
+            .await
+            .expect("read the dependent use proof definition");
     discard_projection(&pool).await;
-    rebuild_projection(&pool).await;
+    rebuild_projection(&pool, &finding_uses).await;
     assert_eq!(
         journal
             .event_page(READ, EventFilter::ALL, None, None)
@@ -362,7 +373,7 @@ async fn reconstructs_historical_versions_and_verified_uses(pool: PgPool) {
         ));
         assert_eq!(retained_evidence(&pool).await, raw);
 
-        rebuild_projection(&pool).await;
+        rebuild_projection(&pool, &finding_uses).await;
         assert_eq!(retained_evidence(&pool).await, raw);
         assert_eq!(history(&journal, &earlier).await, expected);
         for version in [&later, &same_text] {
@@ -424,7 +435,7 @@ async fn reconstructs_historical_versions_and_verified_uses(pool: PgPool) {
     .await
     .expect("remove one captured body");
     discard_projection(&pool).await;
-    rebuild_projection(&pool).await;
+    rebuild_projection(&pool, &finding_uses).await;
     let mut retry: EventBatch = serde_json::from_str(include_str!(
         "../../../../tests/contracts/observations.json"
     ))

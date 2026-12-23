@@ -1,6 +1,7 @@
 //! Prepare local Analyst evidence and follow verified relations at one fixed cut.
 
 mod documents;
+mod focus;
 mod passages;
 mod proposals;
 mod session;
@@ -10,7 +11,7 @@ use memscope_protocol::evidence::JournalPosition;
 use memscope_protocol::finding::FindingRef;
 use memscope_protocol::investigation::evidence::PublishedResult;
 use memscope_protocol::investigation::{
-    InvestigationEvidence, InvestigationPreview, InvestigationSettings,
+    InvestigationEvidence, InvestigationPreparation, InvestigationPreview, InvestigationSettings,
 };
 use sqlx::{FromRow, types::Json};
 
@@ -34,6 +35,7 @@ struct Scope {
     through: i64,
     prepared: bool,
     model_use_position: Option<i64>,
+    task_result_position: Option<i64>,
 }
 
 /// Fixed knowledge and the verified exposure already available at that cut.
@@ -41,6 +43,7 @@ struct Scope {
 struct EvidenceCut {
     through: JournalPosition,
     model_use_position: Option<i64>,
+    task_result_position: Option<i64>,
 }
 
 /// A trusted caller's prepared evidence scope for exactly one Finding.
@@ -87,25 +90,47 @@ impl Journal {
         &self,
         token: &str,
         finding: &FindingRef,
+        request: &InvestigationPreparation,
     ) -> Result<InvestigationPreview, Error> {
         self.authorize_read(token)?;
         let revision = parse_revision(&finding.revision)?;
+        let scope = self
+            .investigation_scope(finding)
+            .await?
+            .ok_or(Error::NotFound)?;
+        let task = if let Some(target) = &request.task_result {
+            Some(
+                self.investigation_tasks(revision, scope.through, Some(target), None)
+                    .await?
+                    .pop()
+                    .ok_or(Error::InvalidEvidenceRequest)?,
+            )
+        } else {
+            None
+        };
         sqlx::query(
-            "INSERT INTO finding_investigations (finding_revision)
-             SELECT f.revision FROM public_finding_revisions f
-             JOIN check_registrations r ON r.registration_id = f.finding_id
-             JOIN check_bindings b ON b.approval_id = r.approval_id
+            "INSERT INTO finding_investigations
+                (finding_revision, task_result_position, task_context_position, task_through)
+             SELECT f.revision, $3, $4, $5 FROM public_finding_revisions f
              WHERE f.finding_id = $1 AND f.revision = $2 AND f.current
              ON CONFLICT DO NOTHING",
         )
         .bind(&finding.id)
         .bind(revision)
+        .bind(task.as_ref().map(|task| task.result_position))
+        .bind(task.as_ref().map(|task| task.context_position))
+        .bind(task.as_ref().map(|_| scope.through))
         .execute(&self.pool)
         .await?;
-        self.preview_investigation(token, finding)
+        let preview = self
+            .preview_investigation(token, finding)
             .await?
             .filter(|preview| preview.prepared)
-            .ok_or(Error::NotFound)
+            .ok_or(Error::NotFound)?;
+        if preview.focused_task.as_ref().map(|task| &task.result) != request.task_result.as_ref() {
+            return Err(Error::Conflict);
+        }
+        Ok(preview)
     }
 
     /// Open one prepared investigation for a trusted local Analyst launcher.
@@ -150,8 +175,10 @@ impl Journal {
         let revision = parse_revision(&finding.revision)?;
         Ok(sqlx::query_as(
             "SELECT f.result, b.registered_check = 'source_fidelity' AS is_write_check,
-                    b.investigation_settings AS settings, cursor.position AS through,
-                    work.finding_revision IS NOT NULL AS prepared, witness.context_position AS model_use_position
+                    b.investigation_settings AS settings,
+                    COALESCE(work.task_through, cursor.position) AS through,
+                    work.finding_revision IS NOT NULL AS prepared, work.task_result_position,
+                    COALESCE(work.task_context_position, witness.context_position) AS model_use_position
              FROM public_finding_revisions f
              JOIN check_registrations r ON r.registration_id = f.finding_id
              JOIN check_bindings b ON b.approval_id = r.approval_id
@@ -189,6 +216,24 @@ impl Journal {
             }
             initial_evidence.push(evidence);
         }
+        let revision = parse_revision(&finding.revision)?;
+        let focused_task = if let Some(position) = cut.task_result_position {
+            self.investigation_tasks(revision, cut.through.get(), None, Some(position))
+                .await?
+                .pop()
+                .map(Into::into)
+        } else {
+            None
+        };
+        let available_tasks = if scope.prepared {
+            Vec::new()
+        } else {
+            self.investigation_tasks(revision, cut.through.get(), None, None)
+                .await?
+                .into_iter()
+                .map(Into::into)
+                .collect()
+        };
         Ok(InvestigationPreview {
             finding: finding.clone(),
             question: scope
@@ -198,6 +243,8 @@ impl Journal {
                 .ok_or(Error::InvalidEvidenceRequest)?,
             through: cut.through,
             prepared: scope.prepared,
+            focused_task,
+            available_tasks,
             initial_evidence,
         })
     }
@@ -211,6 +258,7 @@ impl Scope {
         Ok(EvidenceCut {
             through,
             model_use_position: self.model_use_position,
+            task_result_position: self.task_result_position,
         })
     }
 }

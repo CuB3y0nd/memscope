@@ -19,6 +19,8 @@ export const linkedEvidenceKind = z.enum([
   "extraction_conversation",
   "extraction_date",
   "recall_slot",
+  "task_input",
+  "task_model_request",
   "task_answer",
 ]);
 
@@ -40,6 +42,11 @@ export type InvestigationEvidenceKind = z.infer<
   typeof investigationEvidenceKind
 >;
 
+const investigationTask = z.strictObject({
+  result: eventReference,
+  input: z.string().nullable(),
+});
+
 /** Exact preview of selected evidence with the availability of each relation. */
 export const investigationPreview = z.strictObject({
   finding: z.strictObject({
@@ -49,6 +56,8 @@ export const investigationPreview = z.strictObject({
   question: z.string(),
   through: journalPosition,
   prepared: z.boolean(),
+  focused_task: investigationTask.nullable(),
+  available_tasks: z.array(investigationTask).max(8),
   initial_evidence: z
     .array(
       z.strictObject({

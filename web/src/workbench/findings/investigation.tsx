@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useCsrf } from "../../app/session-context";
 import { investigationEvidenceLabels } from "./investigation-labels";
 import { EvidenceLink } from "../../evidence/links";
+import { describeTaskInput } from "../../evidence/task-input";
 import { readJournal } from "../../journal/client";
 import { investigationPreview } from "../../journal/evidence/investigation";
 import { capturedEvent } from "../../journal/evidence/references";
@@ -28,6 +29,7 @@ function EvidencePreview({ selection }: { selection: string }) {
   const csrf = useCsrf();
   const cache = useQueryClient();
   const path = `findings/${selection}/investigation`;
+  const [selectedTask, setSelectedTask] = useState("");
   const queryKey = ["investigation-preview", selection];
   const preview = useQuery({
     queryKey,
@@ -35,12 +37,12 @@ function EvidencePreview({ selection }: { selection: string }) {
       readJournal(path, investigationPreview.nullable(), signal),
   });
   const prepare = useMutation({
-    mutationFn: () =>
+    mutationFn: (taskResult?: { source_id: string; event_id: string }) =>
       readJournal(
         path,
         investigationPreview,
         new AbortController().signal,
-        {},
+        taskResult ? { task_result: taskResult } : {},
         csrf,
       ),
     onSuccess: (prepared) => {
@@ -55,13 +57,49 @@ function EvidencePreview({ selection }: { selection: string }) {
       <Unknown>This finding has no approved investigation settings.</Unknown>
     );
   const { data } = preview;
+  const task = data.available_tasks.find(
+    ({ result }) => result.event_id === selectedTask,
+  );
   return (
     <div className="content-part detail-stack">
       <p className="whitespace-pre-wrap wrap-anywhere">{data.question}</p>
-      {!data.prepared && (
-        <p className="text-sm text-muted">
-          Preparation records your request. No model starts at this step.
-        </p>
+      {!data.prepared && data.available_tasks.length > 0 && (
+        <label className="grid gap-1">
+          <span className="font-medium">Investigate a recorded answer</span>
+          <select
+            className="button min-w-0"
+            value={selectedTask}
+            onChange={(event) => {
+              setSelectedTask(event.currentTarget.value);
+            }}
+          >
+            <option value="">Start from the memory write</option>
+            {data.available_tasks.map(({ result, input }) => (
+              <option key={result.event_id} value={result.event_id}>
+                {input
+                  ? (describeTaskInput(input).request ?? "Recorded task")
+                  : "Recorded task"}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {data.focused_task && (
+        <div>
+          <p className="font-medium">Selected answer</p>
+          <EvidenceLink
+            reference={capturedEvent(
+              data.focused_task.result.source_id,
+              data.focused_task.result.event_id,
+              data.through,
+            )}
+          >
+            {data.focused_task.input
+              ? (describeTaskInput(data.focused_task.input).request ??
+                "Open answer")
+              : "Open answer"}
+          </EvidenceLink>
+        </div>
       )}
       {data.initial_evidence.length > 0 ? (
         <ul className="divide-y divide-rule">
@@ -106,7 +144,7 @@ function EvidencePreview({ selection }: { selection: string }) {
           type="button"
           disabled={prepare.isPending}
           onClick={() => {
-            prepare.mutate();
+            prepare.mutate(task?.result);
           }}
         >
           {prepare.isPending ? "Preparing…" : "Prepare investigation"}

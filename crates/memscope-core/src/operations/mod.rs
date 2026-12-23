@@ -143,7 +143,7 @@ pub async fn store_models(url: &str, models: &[AccountModel]) -> Result<(), Erro
 /// worker. This grant selects evidence only. A separate budget permits spending.
 ///
 /// # Errors
-/// Rejects hidden, inactive, manual or otherwise ineligible checks.
+/// Rejects hidden, inactive, non-continuous or otherwise ineligible checks.
 pub async fn enroll(
     url: &str,
     check: &memscope_protocol::check::CheckRef,

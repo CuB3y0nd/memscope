@@ -56,6 +56,15 @@ that peer and sends the approved result with the initial model request.
 Its citations are already available when the Analyst proposes an edit.
 The Analyst can use its first model response to submit a proposal or
 request missing evidence.
+An operator can prepare an investigation from a completed reply listed
+under the Finding's **Analyst evidence**. Core admits a reply only when its
+task actually received the independently reviewed memory version.
+The selected task's input, submitted memory fragment and answer enter
+the bounded handoff and must be cited. Reads stay within this frozen
+task and the original write's evidence. Task investigations can ask for
+one bounded passage from the exact submitted model request when the
+initial fragment leaves a question unresolved. A Trigger-prepared investigation
+continues to follow its first verified use.
 The Finding identity and Journal cutoff stay in the host. The model
 receives the applicable question, evidence, available citations and any
 continuation or coverage flags. [Memory debugging experiment](research/memory-debugging-experiment.md)

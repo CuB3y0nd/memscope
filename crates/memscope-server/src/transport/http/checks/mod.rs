@@ -101,10 +101,11 @@ async fn approve(
 async fn prepare_investigation(
     operator: Operator,
     Path(finding): Path<FindingRef>,
+    Json(request): Json<memscope_protocol::investigation::InvestigationPreparation>,
 ) -> Result<Json<InvestigationPreview>, ApiError> {
     let result = operator
         .journal
-        .prepare_investigation(operator.token(), &finding)
+        .prepare_investigation(operator.token(), &finding, &request)
         .await?;
     operator.updates.notify();
     Ok(Json(result))
