@@ -371,7 +371,7 @@ test("shows desktop destinations and opens mobile navigation on demand", async (
 });
 
 test("shows one Inspector at desktop and narrow widths", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 900 });
   const first = eventFixture.parse(observations.events[0]);
   await page.goto(url("event", first.event_id, source));
   await signIn(page);
@@ -380,6 +380,12 @@ test("shows one Inspector at desktop and narrow widths", async ({ page }) => {
     detail.getByRole("heading", { name: "Memory write" }),
   ).toBeVisible();
   await expect(detail).toHaveCount(1);
+  const sidebar = page.getByRole("banner");
+  expect((await sidebar.boundingBox())?.x).toBe(0);
+  const docked = await detail.boundingBox();
+  expect((docked?.x ?? 0) + (docked?.width ?? 0)).toBe(
+    await page.evaluate(() => document.documentElement.clientWidth),
+  );
   await expect(
     page.getByRole("dialog", { name: "Evidence Inspector" }),
   ).toHaveCount(0);
