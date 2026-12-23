@@ -125,6 +125,7 @@ export function Workbench({
     <main
       className={reference ? "workbench with-inspector" : "workbench"}
       aria-labelledby="workbench-title"
+      data-layout={finding ? "finding" : undefined}
     >
       <div className="workbench-content">
         <header className="workbench-header">

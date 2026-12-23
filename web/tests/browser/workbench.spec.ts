@@ -386,6 +386,16 @@ test("shows one Inspector at desktop and narrow widths", async ({ page }) => {
   expect((docked?.x ?? 0) + (docked?.width ?? 0)).toBe(
     await page.evaluate(() => document.documentElement.clientWidth),
   );
+  const evidence = detail.getByRole("region", {
+    name: "Memory write evidence",
+  });
+  await expect(evidence).toBeVisible();
+  expect((await evidence.boundingBox())?.width).toBeLessThan(400);
+  const activity = page.getByRole("region", { name: "Recorded activity" });
+  await expect(activity).toBeVisible();
+  const list = await activity.boundingBox();
+  expect(list?.width).toBeLessThan(1152);
+  expect((docked?.x ?? 0) - ((list?.x ?? 0) + (list?.width ?? 0))).toBe(24);
   await expect(
     page.getByRole("dialog", { name: "Evidence Inspector" }),
   ).toHaveCount(0);
