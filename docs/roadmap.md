@@ -24,14 +24,14 @@ its own evidence. A completed demonstration does not certify a release.
 | The product is releasable | Reproduce the documented slice from a clean host. Qualify revocation, retention, recovery, non-interference, resource bounds, browser access and workload-specific performance. |
 
 Run the [conversation replay](../benchmarks/walkthrough/README.md) from a
-fictional shift or an installed public history. The input contains no
-target memory, correction or test questions. The first unseeded
-[subscription exercise](research/operations-desk.md) reached native
-comparisons. Its controls prevented both applications. Next, reproduce a
-material fault, recover its behavior with an independently proposed edit
-and preserve normal behavior under the same frozen requirements. Only then
-offer a human decision and check the actual committed change. Keep misses
-and rejected comparisons in the denominator. Measure quality and total cost
+fictional shift or an installed public history. Controlled scenarios
+can supply a designated extraction response and still use the ordinary
+Mem0 write and subsequent response path. The [paid pilot](research/memory-debugging-results.md)
+verified controlled recovery on Maple, including one approved application
+and a fresh recheck. The next comparison needs exact reported-task
+attribution, a matched repair outcome across workflows and a finding
+before earliest exposure. Keep misses and rejected comparisons in the
+denominator. Measure quality and total cost
 on new histories before broadening dispatch.
 
 [Other native contrasts](../benchmarks/controls/README.md) test useful
@@ -68,9 +68,8 @@ and feedback trials have separate evidence limits.
    from automatic judgment. Compare early confirmations and misses, total
    cost at matched quality and effective diagnoses at matched cost.
    Include the cost of failures, human review and non-interference controls.
-   [Comparison design](benchmark-evaluation.md#verify-source-fidelity-on-the-mainline)
-   · [Matched investigations and timing](research/operations-desk.md)
-   · [Measured limits of shorter requests](research/investigation-cost.md)
+   [Comparison design](research/memory-debugging-experiment.md)
+   · [Development measurements](research/memory-debugging-results.md)
 
 ## Four-family evaluation
 

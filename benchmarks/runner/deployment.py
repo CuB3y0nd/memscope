@@ -345,7 +345,10 @@ class Deployment:
         )
         log = folder / "journal.log"
         for _ in _ready(child, log):
-            for line in log.read_text().splitlines():
-                if line.startswith("MemScope listening on http://127.0.0.1:"):
+            # A concurrent read can see the address before its port is written.
+            for line in log.read_text().splitlines(keepends=True):
+                if line.endswith("\n") and line.startswith(
+                    "MemScope listening on http://127.0.0.1:"
+                ):
                     return Journal(folder, line.split()[-1], token, database)
         raise RuntimeError("No Journal listener")

@@ -138,5 +138,5 @@ Check **Setup → Operations** for an unavailable profile, usage or a
 pending receipt. Look in the specific Finding for the condition that
 stopped it. Local diagnostics are in the directory printed at startup.
 Do not replay a billable request on the assumption that a timeout means
-nothing ran. The [measured run](../../docs/research/operations-desk.md)
-documents a case in which both comparisons stopped.
+nothing ran. The [evaluation report](../../docs/research/memory-debugging-results.md)
+records a verified repair and a separately interrupted comparison.
