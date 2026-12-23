@@ -53,7 +53,7 @@ export function PendingChecks({
   return (
     <>
       <Disclosure
-        className="content-field mt-4 bg-surface"
+        className="content-field bg-surface"
         key={String(expanded)}
         defaultOpen={expanded}
         label={

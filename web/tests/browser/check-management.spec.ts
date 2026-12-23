@@ -22,7 +22,7 @@ test("manages a completion check through approval, revision and revocation", asy
   await signIn(page);
   await page.getByRole("button", { name: "New check" }).click();
   const editor = page.getByRole("dialog");
-  await editor.getByRole("radio", { name: /Task completion/ }).check();
+  await chooseOption(editor.getByLabel("Preset"), "Task completion");
   const question = editor.getByLabel("Check question");
   await expect(question).toHaveValue(completionDefinition.statement);
   await expect(question).not.toBeEditable();
@@ -81,21 +81,25 @@ test("manages a completion check through approval, revision and revocation", asy
   await detail.getByRole("button", { name: "Edit check" }).click();
   page.once("dialog", (dialog) => dialog.accept());
   await editor.getByRole("button", { name: "Disable check" }).click();
+  await expect(editor).toHaveCount(0);
   await expect(page.getByRole("link", { name })).toHaveCount(0);
 });
 
 test("opens Checks after signing in to the Workbench", async ({ page }) => {
   test.skip(!process.env["MEMSCOPE_TEST_CHECKS"]);
   const { baseUrl } = credentials();
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${baseUrl}/checks`);
   await expect(page.getByLabel("Workbench access token")).toBeVisible();
   await expect(page.getByRole("button", { name: "New check" })).toHaveCount(0);
   const denied = await page.request.get(`${baseUrl}/v1/checks/sources`);
   expect(denied.status()).toBe(401);
   await signIn(page);
-  await page.getByRole("button", { name: "New check" }).click();
-  const editor = page.getByRole("dialog");
-  await editor.getByRole("radio", { name: /Task behavior/ }).check();
+  const create = page.getByRole("button", { name: "New check" });
+  await create.click();
+  const editor = page.getByRole("dialog", { name: "New check" });
+  const preset = editor.getByLabel("Preset");
+  await chooseOption(preset, "Task behavior");
   await expect(editor.getByLabel("Queue a check")).toBeDisabled();
   await expect(editor.getByLabel("Check question")).toBeEditable();
   await expect(
@@ -104,10 +108,17 @@ test("opens Checks after signing in to the Workbench", async ({ page }) => {
   await expect(
     editor.getByLabel("Allow my independent statement as a reference"),
   ).not.toBeChecked();
-  await editor.getByRole("radio", { name: /Effective state/ }).check();
+  await chooseOption(preset, "Effective state");
   await expect(editor.getByLabel("Check question")).toHaveValue(
     /Preserve current facts/,
   );
+  const position = await editor.boundingBox();
+  expect((position?.x ?? 0) + (position?.width ?? 0) / 2).toBeCloseTo(720);
+  const oldUrl = page.url();
+  await editor.getByRole("button", { name: "Cancel" }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(create).toBeFocused();
+  expect(page.url()).toBe(oldUrl);
 });
 
 test("authors a registered check with independent investigation settings", async ({
@@ -119,7 +130,7 @@ test("authors a registered check with independent investigation settings", async
   await signIn(page);
   await page.getByRole("button", { name: "New check" }).click();
   const editor = page.getByRole("dialog");
-  await editor.getByRole("radio", { name: /Memory integrity/ }).check();
+  await chooseOption(editor.getByLabel("Preset"), "Memory integrity");
   const question =
     "Does the memory keep the original speaker and any uncertainty?";
   const inquiry =
@@ -132,6 +143,7 @@ test("authors a registered check with independent investigation settings", async
   });
   const investigation = editor.getByLabel("Investigation question (optional)");
   await condition.fill(question);
+  await editor.getByRole("button", { name: "Analyst investigation" }).click();
   await investigation.fill(inquiry);
   const queue = editor.getByLabel("Queue a check");
   const prepare = editor.getByLabel("Prepare an investigation");
@@ -205,6 +217,7 @@ test("authors a registered check with independent investigation settings", async
   );
   await page.reload();
   await detail.getByRole("button", { name: "Edit check" }).click();
+  await editor.getByRole("button", { name: "Analyst investigation" }).click();
   await expect(condition).toHaveValue(question);
   await expect(investigation).toHaveValue(inquiry);
   await expect(queue).toHaveText("On matching writes after approval");
@@ -249,9 +262,9 @@ test("authors a registered check from a write and publishes the independently re
     .click();
   const editor = page.getByRole("dialog", { name: "New check" });
   await expect(
-    editor.getByRole("radio", { name: /Memory integrity/ }),
-  ).toBeChecked();
-  await expect(editor.getByRole("radio")).toHaveCount(1);
+    editor.getByText("Preset Memory integrity", { exact: true }),
+  ).toBeVisible();
+  await expect(editor.getByLabel("Preset", { exact: true })).toHaveCount(0);
   await editor.getByLabel("Check name").fill(name);
   await editor.getByRole("button", { name: "Approve check" }).click();
   const run = page.getByRole("dialog", { name: "Check this memory write" });
@@ -299,6 +312,10 @@ test("authors a registered check from a write and publishes the independently re
   ).toBeVisible();
   await expect(work).toHaveCount(0);
   await pending.getByRole("button", { name: "Close Run check" }).click();
+  await page
+    .getByRole("table", { name: "Approved checks" })
+    .getByRole("link", { name, exact: true })
+    .click();
   await page
     .getByRole("article", { name })
     .getByRole("button", { name: "Edit check" })

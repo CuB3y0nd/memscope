@@ -257,6 +257,11 @@ test("shows only authorized checks and clears stale status on denial", async ({
   await expect(page.getByText(/registered check coverage/)).toHaveCount(0);
   await page.getByRole("link", { name: "Trigger", exact: true }).click();
   const checks = page.getByRole("main");
+  const index = checks.getByRole("table", { name: "Approved checks" });
+  await expect(
+    index.getByRole("row", { name: /Completion watch/ }),
+  ).toContainText("On matching task results after approval");
+  await index.getByRole("link", { name: "Completion watch" }).click();
   await expect(checks.getByRole("region", { name: "Triggers" })).toContainText(
     "On matching task results after approval",
   );

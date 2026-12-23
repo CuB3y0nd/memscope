@@ -75,8 +75,9 @@ approved criterion to the full ordered collection and reference.
 
 To approve an independent check, follow these steps.
 
-1. Open **Trigger** and select **New check**.
-2. Select the preset and registered source. Enter a descriptive **Check name**.
+1. Open **Trigger** and select **New check** to open the editor.
+2. Choose a **Preset** and enter a descriptive **Check name**. The editor binds
+   the check to the registered source for that preset or the selected observation.
    Keep the proposed question or edit it where the preset permits. Task
    completion has a fixed condition.
 3. Under **Queue a check**, select **When I select a recording** for a
@@ -89,7 +90,8 @@ To approve an independent check, follow these steps.
    select **Preview check**. Inspect the evidence owners, order, text size,
    review demand, and gaps. Preview reads the Journal without registering a
    check or contacting a reviewer.
-6. For Memory integrity, choose when to **Prepare an investigation** and
+6. For Memory integrity, expand **Analyst investigation** and choose when to
+   **Prepare an investigation** and
    which evidence to disclose initially. Review the investigation question
    separately from the check question. The Analyst can start with the stored
    version, a reviewed source message, or a verified model use. A missing
@@ -103,7 +105,8 @@ To approve an independent check, follow these steps.
 approval. It processes matching commits in bounded transactions and resumes
 from saved progress after a restart. Registration alone runs no model.
 
-Choose **Edit check** and **Approve revision** to change the settings.
+Open a check from **Approved checks**. Choose **Edit check** and **Approve
+revision** to change the settings.
 Replacement closes the earlier admission interval at the same position where
 the next one starts. **Disable check** stops new work. Earlier results retain
 their original approval and evidence boundary. If another operator already

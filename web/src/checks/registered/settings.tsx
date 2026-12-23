@@ -33,13 +33,9 @@ export function InvestigationFields({
 }) {
   return (
     <fieldset className="detail-stack">
-      <legend className="mb-2 text-base font-semibold">
-        Analyst investigation
-      </legend>
+      <legend className="sr-only">Analyst investigation</legend>
       <p className="text-sm text-muted">
-        These choices apply after a confirmed issue. They leave the independent
-        check unchanged. Running the Analyst requires separate approval and
-        budget.
+        Running the Analyst requires separate approval and budget.
       </p>
       <label className="field">
         Prepare an investigation

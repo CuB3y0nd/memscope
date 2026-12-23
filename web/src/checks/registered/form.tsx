@@ -16,7 +16,7 @@ import {
 } from "../../journal/evidence/check";
 import { Loading, ReadError } from "../../ui/status";
 import { EvidencePreview } from "../preview";
-import { profileEvidence, sourceName, triggerLabel } from "./profiles";
+import { profileEvidence, triggerLabel } from "./profiles";
 import { RecordingPicker } from "../run/recordings";
 import { InvestigationFields } from "./settings";
 
@@ -37,6 +37,7 @@ export function CheckForm({
   recording,
   saved,
   disabled,
+  close,
   setBusy,
 }: {
   template: CheckTemplate;
@@ -45,6 +46,7 @@ export function CheckForm({
   recording: EventRef | undefined;
   saved: OnApproval;
   disabled: (() => void) | undefined;
+  close: () => void;
   setBusy: (busy: boolean) => void;
 }) {
   const csrf = useCsrf();
@@ -145,24 +147,54 @@ export function CheckForm({
   }
 
   return (
-    <form className="detail-stack" onSubmit={submit}>
-      <fieldset disabled={busy} className="detail-stack">
-        <label className="field">
-          Check name
-          <input
-            required
-            value={name}
-            maxLength={100}
-            onChange={(event) => {
-              setName(event.currentTarget.value);
-            }}
-          />
-        </label>
+    <form onSubmit={submit}>
+      <fieldset disabled={busy} className="check-form-body">
+        <div className="check-form-fields">
+          <label className="field">
+            Check name
+            <input
+              required
+              value={name}
+              maxLength={100}
+              onChange={(event) => {
+                setName(event.currentTarget.value);
+              }}
+            />
+          </label>
+          <div className="field">
+            <span>Queue a check</span>
+            <SelectField
+              label="Queue a check"
+              value={mode}
+              disabled={!template.continuous}
+              onValueChange={(next) => {
+                setMode(next === "continuous" ? "continuous" : "selected");
+              }}
+              options={[
+                {
+                  value: "selected",
+                  label: triggerLabel("selected", template.subject_kind),
+                },
+                ...(template.continuous
+                  ? [
+                      {
+                        value: "continuous",
+                        label: triggerLabel(
+                          "continuous",
+                          template.subject_kind,
+                        ),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          </div>
+        </div>
         <label className="field">
           Check question
           <textarea
             required
-            rows={3}
+            rows={4}
             maxLength={1024}
             value={question}
             readOnly={!template.custom_question}
@@ -171,42 +203,7 @@ export function CheckForm({
             }}
           />
         </label>
-        <section className="space-y-1 border-s-2 border-accent ps-3">
-          <h3>{sourceName(template.subject_kind)}</h3>
-          <p className="max-w-[72ch] text-sm text-muted">
-            {profileEvidence[template.preset]}
-          </p>
-        </section>
-        <label className="field">
-          Queue a check
-          <SelectField
-            label="Queue a check"
-            value={mode}
-            disabled={!template.continuous}
-            onValueChange={(next) => {
-              setMode(next === "continuous" ? "continuous" : "selected");
-            }}
-            options={[
-              {
-                value: "selected",
-                label: triggerLabel("selected", template.subject_kind),
-              },
-              ...(template.continuous
-                ? [
-                    {
-                      value: "continuous",
-                      label: triggerLabel("continuous", template.subject_kind),
-                    },
-                  ]
-                : []),
-            ]}
-          />
-        </label>
-        <p className="text-sm text-muted">
-          {template.preset === "task_completion"
-            ? "Core checks the recorded outcome locally. No model is needed."
-            : "Checks that need independent review wait in the queue. Sending evidence to a model requires separate authorization and may use credits."}
-        </p>
+        <p className="text-sm text-muted">{profileEvidence[template.preset]}</p>
         {template.requires_reference && (
           <fieldset className="detail-stack">
             <legend className="mb-2 font-medium">Independent reference</legend>
@@ -234,86 +231,85 @@ export function CheckForm({
             </label>
           </fieldset>
         )}
-        <Disclosure
-          open={showPreview}
-          onOpenChange={setShowPreview}
-          className="content-field"
-          label="Preview on recorded evidence"
-        >
-          <div className="content-part detail-stack">
-            <p className="text-sm text-muted">
-              A preview only reads the Journal. It does not approve the check or
-              contact a reviewer.
-            </p>
-            {showPreview && !recording && (
-              <RecordingPicker
-                source={source}
-                kind={template.subject_kind}
-                selected={selected}
-                select={(next) => {
-                  setSelected(next);
-                  setPreview(undefined);
-                  return true;
+        <div className="check-form-options">
+          <Disclosure
+            open={showPreview}
+            onOpenChange={setShowPreview}
+            label="Preview on recorded evidence"
+          >
+            <div className="content-part detail-stack">
+              <p className="text-sm text-muted">
+                A preview only reads the Journal. It does not approve the check
+                or contact a reviewer.
+              </p>
+              {showPreview && !recording && (
+                <RecordingPicker
+                  source={source}
+                  kind={template.subject_kind}
+                  selected={selected}
+                  select={(next) => {
+                    setSelected(next);
+                    setPreview(undefined);
+                    return true;
+                  }}
+                />
+              )}
+              <button
+                type="button"
+                className="button"
+                disabled={!valid || !selected}
+                onClick={() => {
+                  if (selected)
+                    setPreview({
+                      approval: { ...fields, request_id: crypto.randomUUID() },
+                      subject: selected,
+                      key,
+                    });
                 }}
+              >
+                Preview check
+              </button>
+              {showPreview && preview?.key === key && (
+                <PreviewRead
+                  approval={preview.approval}
+                  subject={preview.subject}
+                />
+              )}
+            </div>
+          </Disclosure>
+          {template.investigation_evidence.length > 0 && (
+            <Disclosure label="Analyst investigation">
+              <InvestigationFields
+                value={investigation}
+                available={template.investigation_evidence}
+                update={setInvestigation}
               />
-            )}
-            <button
-              type="button"
-              className="button"
-              disabled={!valid || !selected}
-              onClick={() => {
-                if (selected)
-                  setPreview({
-                    approval: { ...fields, request_id: crypto.randomUUID() },
-                    subject: selected,
-                    key,
-                  });
-              }}
-            >
-              Preview check
-            </button>
-            {showPreview && preview?.key === key && (
-              <PreviewRead
-                approval={preview.approval}
-                subject={preview.subject}
-              />
-            )}
-          </div>
-        </Disclosure>
-        {template.investigation_evidence.length > 0 && (
-          <InvestigationFields
-            value={investigation}
-            available={template.investigation_evidence}
-            update={setInvestigation}
-          />
-        )}
+            </Disclosure>
+          )}
+        </div>
       </fieldset>
       {tooLong && (
-        <p role="alert" className="text-danger">
+        <p role="alert" className="check-form-error text-danger">
           Use at most 100 UTF-8 bytes for the name and 1,024 for each question.
         </p>
       )}
-      {mutation.isError &&
-        (mutation.error instanceof JournalError &&
-        mutation.error.status === 409 ? (
-          <p role="alert" className="text-danger">
-            The approval changed. Reopen the current check before editing.
-          </p>
-        ) : (
-          <ReadError error={mutation.error} />
-        ))}
-      <div className="sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-rule bg-surface py-3">
-        <button
-          type="submit"
-          className="button primary"
-          disabled={!valid || busy}
-        >
-          {busy ? "Saving…" : existing ? "Approve revision" : "Approve check"}
-        </button>
+      {mutation.isError && (
+        <div className="check-form-error">
+          {mutation.error instanceof JournalError &&
+          mutation.error.status === 409 ? (
+            <p role="alert" className="text-danger">
+              The approval changed. Reopen the current check before editing.
+            </p>
+          ) : (
+            <ReadError error={mutation.error} />
+          )}
+        </div>
+      )}
+      <footer className="check-form-actions">
         {existing && (
           <button
             type="button"
-            className="button quiet"
+            className="button quiet text-danger"
             disabled={busy}
             onClick={() => {
               if (
@@ -327,7 +323,24 @@ export function CheckForm({
             Disable check
           </button>
         )}
-      </div>
+        <div className="check-form-confirm">
+          <button
+            type="button"
+            className="button"
+            disabled={busy}
+            onClick={close}
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className="button primary"
+            disabled={!valid || busy}
+          >
+            {busy ? "Saving…" : existing ? "Approve revision" : "Approve check"}
+          </button>
+        </div>
+      </footer>
     </form>
   );
 }

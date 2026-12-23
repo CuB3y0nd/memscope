@@ -226,11 +226,7 @@
   }
 
   .checks-page {
-    @apply max-w-[78rem];
-  }
-
-  .checks-page > :first-child {
-    @apply mt-0;
+    @apply grid max-w-[78rem] gap-4;
   }
 
   .workbench-content {
@@ -953,20 +949,146 @@
     @apply text-syntax-string;
   }
 
-  .checks-layout {
-    @apply mt-3 grid grid-cols-[minmax(12rem,1fr)_minmax(0,3fr)] items-start gap-3;
+  .check-index {
+    container: check-index / inline-size;
   }
 
-  .check-selector {
-    @apply block border-s-2 border-transparent px-4 py-2.5 font-medium wrap-anywhere hover:bg-canvas;
+  .check-index table {
+    @apply w-full table-fixed border-collapse;
   }
 
-  .check-selector[data-selected="true"] {
-    @apply border-accent bg-accent-bg text-accent;
+  .check-index thead {
+    @apply bg-subtle text-muted;
   }
 
-  .checks-layout .section-body > section > h3 {
-    @apply mb-3;
+  .check-index tr {
+    @apply border-b border-rule;
+  }
+
+  .check-index tbody tr {
+    @apply last:border-b-0 hover:bg-subtle;
+  }
+
+  .check-index :is(th, td) {
+    @apply px-4 py-3 text-start font-medium wrap-anywhere;
+  }
+
+  .check-index td {
+    @apply font-normal;
+  }
+
+  .check-index thead th:first-child {
+    @apply w-[42%];
+  }
+
+  .check-index thead th:nth-child(2) {
+    @apply w-[22%];
+  }
+
+  .check-index-link {
+    @apply hover:text-accent hover:underline;
+  }
+
+  @container check-index (max-width: 35rem) {
+    .check-index thead {
+      @apply sr-only;
+    }
+
+    .check-index :is(table, tbody) {
+      @apply block;
+    }
+
+    .check-index tbody tr {
+      @apply grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-x-3 gap-y-1 px-3 py-2.5;
+    }
+
+    .check-index tbody th {
+      @apply col-span-full;
+    }
+
+    .check-index tbody :is(th, td) {
+      @apply p-0;
+    }
+  }
+
+  .check-back {
+    @apply inline-flex w-fit items-center gap-1.5 text-sm font-medium text-muted hover:text-ink;
+  }
+
+  .check-detail-question {
+    @apply grid gap-2 border-b border-rule bg-subtle px-4 py-4 sm:px-5;
+  }
+
+  .check-detail-question > p {
+    @apply text-base leading-relaxed;
+  }
+
+  .check-detail-facts {
+    @apply grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)];
+  }
+
+  .check-detail-facts > section,
+  .check-detail-investigation {
+    @apply space-y-2 px-4 py-4 sm:px-5;
+  }
+
+  .check-detail-facts > section + section {
+    @apply border-t border-rule sm:border-s sm:border-t-0;
+  }
+
+  .check-detail-investigation {
+    @apply border-t border-rule;
+  }
+
+  .check-preset-picker,
+  .check-preset-summary {
+    @apply px-4 pt-4 sm:px-5;
+  }
+
+  .check-preset-picker > button {
+    @apply sm:max-w-60;
+  }
+
+  .check-preset-summary > span {
+    @apply me-2 text-muted;
+  }
+
+  .check-form-body {
+    @apply grid min-w-0 gap-4 px-4 py-4 sm:px-5;
+  }
+
+  .check-form-fields {
+    @apply grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)];
+  }
+
+  .check-form-body > .field > textarea {
+    field-sizing: content;
+    min-height: 6rem;
+    max-height: 15rem;
+  }
+
+  .check-form-options {
+    @apply divide-y divide-rule rounded-md border border-rule;
+  }
+
+  .check-form-options .disclosure-trigger {
+    @apply px-3 py-2.5;
+  }
+
+  .check-form-options .disclosure-content > * {
+    @apply mt-0 px-3 pt-1 pb-3;
+  }
+
+  .check-form-error {
+    @apply px-4 pb-3 sm:px-5;
+  }
+
+  .check-form-actions {
+    @apply sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 border-t border-rule bg-surface px-4 py-3 sm:px-5;
+  }
+
+  .check-form-confirm {
+    @apply ms-auto flex flex-wrap justify-end gap-2;
   }
 
   @media (max-width: 960px) {
@@ -998,8 +1120,7 @@
       @apply text-base;
     }
 
-    .settings-grid,
-    .checks-layout {
+    .settings-grid {
       @apply grid-cols-[minmax(0,1fr)];
     }
   }

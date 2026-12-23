@@ -6,7 +6,7 @@ import {
   type EventRef,
 } from "../../journal/evidence/check";
 import { ApprovedCheck } from "../explanation";
-import { CheckSheet } from "../sheet";
+import { CheckDialog } from "../dialog";
 import { RecordingPicker } from "./recordings";
 import { RegisteredCheckEditor } from "../registered/editor";
 import { checkLabel, useApprovedChecks } from "../approval";
@@ -148,7 +148,7 @@ function RunCheckSheet({
     return true;
   }
   return (
-    <CheckSheet
+    <CheckDialog
       title={title}
       closeLabel="Close Run check"
       close={() => {
@@ -227,6 +227,6 @@ function RunCheckSheet({
           </button>
         )}
       </div>
-    </CheckSheet>
+    </CheckDialog>
   );
 }

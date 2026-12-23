@@ -2,21 +2,24 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 
-/** A modal editor with a visible close action and the same guard for Escape. */
-export function CheckSheet({
+/** Present check work in a centered dialog or a sheet beside the underlying evidence. */
+export function CheckDialog({
   title,
   closeLabel,
   close,
   busy = false,
+  centered = false,
   children,
 }: {
   title: string;
   closeLabel: string;
   close: () => void;
   busy?: boolean;
+  centered?: boolean;
   children: ReactNode;
 }) {
   const returnFocus = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   return (
     <Dialog.Root
       open
@@ -27,7 +30,7 @@ export function CheckSheet({
       <Dialog.Portal>
         <Dialog.Overlay className="sheet-overlay" />
         <Dialog.Content
-          className="sheet"
+          className={centered ? "check-modal" : "sheet"}
           aria-describedby={undefined}
           onPointerDownOutside={(event) => {
             event.preventDefault();
@@ -35,9 +38,13 @@ export function CheckSheet({
           onEscapeKeyDown={(event) => {
             if (busy) event.preventDefault();
           }}
-          onOpenAutoFocus={() => {
+          onOpenAutoFocus={(event) => {
             const previous = document.activeElement;
             if (previous instanceof HTMLElement) returnFocus.current = previous;
+            if (centered && heading.current) {
+              event.preventDefault();
+              heading.current.focus();
+            }
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
@@ -45,7 +52,11 @@ export function CheckSheet({
           }}
         >
           <header className="sheet-heading">
-            <Dialog.Title className="text-lg font-semibold">
+            <Dialog.Title
+              ref={heading}
+              tabIndex={-1}
+              className="text-lg font-semibold"
+            >
               {title}
             </Dialog.Title>
             <Dialog.Close asChild>
