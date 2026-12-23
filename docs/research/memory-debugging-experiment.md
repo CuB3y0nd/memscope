@@ -288,6 +288,12 @@ each comparison. Record per-case, per-arm and per-stage wall times,
 attempts, retries, incomplete receipts, native calls and model calls by
 role. Report resource dimensions separately.
 
+Keep first-attempt acceptance visible when testing recovery from a
+rejected edit. If the evaluator permits a retry, give the investigator
+the independently observed rejection reason and use fresh restores.
+Record the retry limit, all rejected attempts and the evaluator's cost
+in the repair total. Report completion before and after retries.
+
 For each complete Codex Turn receipt, report input, cached input and
 output tokens. Input includes cached input. Calculate estimated Credits
 using the pinned account's published rates for uncached input, cached

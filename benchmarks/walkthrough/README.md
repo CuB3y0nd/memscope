@@ -105,7 +105,9 @@ For a reported answer, enable **Choose an answer in Workbench before
 investigating** before starting the simulation. Open the relevant Finding
 and select the recorded answer under **Analyst evidence**. Preparation
 starts the enrolled workflow on the verified task, including when the
-conversation has already finished.
+conversation has already finished. Prepare one reported reply per REPLAY
+after the conversation. The replay workflow hands its accepted plan to
+verification, at which point it no longer receives late preparations.
 
 1. **REPLAY** shows each actual exchange. **Traces** in Workbench shows
    submitted requests and results for live tasks, plus the observed

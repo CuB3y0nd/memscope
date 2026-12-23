@@ -7,12 +7,14 @@ See the [roadmap](roadmap.md) for release gates and the
 
 The [Maple and Kestrel replays](research/memory-debugging-results.md)
 confirmed two controlled write faults through the live subscription
-pipeline. Maple reached verified recovery on independent native copies,
-Workbench approval, single application on a stopped instance and a
-fresh recheck. The Kestrel comparison was interrupted at startup. Both
-Findings preceded the focused question and followed first model exposure.
-The side-by-side reactive runs give the current timing, scope and cost
-evidence. [Earlier returns exercise](research/operations-desk.md)
+pipeline. The operator can select the reported reply before preparing an
+investigation. The Journal verifies that the exact memory version entered
+that task, and the Analyst can examine the restricted historical evidence.
+Both repairs passed isolated comparison, Workbench approval, native
+application and a fresh recheck. The matched terminal and external MCP
+comparison measured total Codex usage for all six completed repairs.
+In the separate early-warning pilot, both Findings preceded a focused
+question and followed first model exposure. [Earlier returns exercise](research/operations-desk.md)
 
 A separate minimal HaluMem history exercised the original loader, Mem0
 and Journal admission. All ten writes awaited independent review. This

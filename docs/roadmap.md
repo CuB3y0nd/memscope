@@ -26,13 +26,13 @@ its own evidence. A completed demonstration does not certify a release.
 Run the [conversation replay](../benchmarks/walkthrough/README.md) from a
 fictional shift or an installed public history. Controlled scenarios
 can supply a designated extraction response and still use the ordinary
-Mem0 write and subsequent response path. The [paid pilot](research/memory-debugging-results.md)
-verified controlled recovery on Maple, including one approved application
-and a fresh recheck. The next comparison needs exact reported-task
-attribution, a matched repair outcome across workflows and a finding
-before earliest exposure. Keep misses and rejected comparisons in the
-denominator. Measure quality and total cost
-on new histories before broadening dispatch.
+Mem0 write and subsequent response path. The [matched comparison](research/memory-debugging-results.md)
+verified exact reported-task attribution, native repair, and fresh
+rechecks for Kestrel and Maple across three workflows. A separate live
+pilot found both problems before later focused tasks and after their first
+recorded model exposure. Establish warning before the earliest relevant
+exposure and measure quality and total cost on histories that did not
+inform the design. Keep misses and rejected comparisons in the denominator.
 
 [Other native contrasts](../benchmarks/controls/README.md) test useful
 behavior that a candidate change might damage. The evolution, context-use

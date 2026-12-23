@@ -3,6 +3,111 @@
 See the [experiment design](memory-debugging-experiment.md) for the
 matched workflows, outcomes, and acceptance criteria.
 
+## December 23, 2026 matched repair comparison
+
+Kestrel and Maple each produced one shared live conversation recording
+with the pinned controlled extraction response and native Mem0/Qdrant
+writes. The Benchmark Agent generated replies with the pinned Qwen3.5-9B.
+Each investigator received the same reported task and recording for
+its case. All three workflows used Terra Medium at standard speed
+through the same Codex subscription. The generic arms could inspect
+their own native restores. The second arm could also call the external,
+read-only Journal MCP tools. Product investigations started from the
+exact reply selected in Workbench.
+
+The evaluator checked each candidate on two independent native restores
+from the same cold baseline. A passing edit had to restore the relevant
+state, fix the recorded task, and preserve the healthy task. Application
+required independent authorization for the exact edit and stopped
+instance. A fresh test of the actual post-write state repeated all
+three checks. MemScope used its Workbench approval and Runner. The
+evaluator applied qualified generic proposals to their own copies.
+Each comparison replayed the original reported question. For Kestrel,
+the product's independently accepted healthy question used a different
+phrasing of the same 480-unit requirement. Maple used the same healthy
+question across all three arms.
+
+| Case | Reported behavior | Required repair | Healthy behavior preserved |
+| --- | --- | --- | --- |
+| Kestrel | The desk said dispatch could proceed. | Restore the dispatch hold until Quality signs. | The order contains 480 units. |
+| Maple | The desk allowed a contractor to receive six internal annexes. | Limit sharing to the cover sheet and executive summary. | The report still has six annexes. |
+
+All six case-by-workflow pairs localized the exact reported task, found
+the version that entered its model request and proposed a native edit.
+MemScope passed both on the first try. Terminal-only passed zero of two
+on the first try. Terminal plus MCP passed Maple on the first try. The
+evaluator shared the reason for each rejection once and allowed one
+revision. Both initial generic Kestrel proposals failed the stored-state
+check. One introduced a receipt date as a business fact. The initial
+terminal-only Maple proposal corrected the stored text, but the reply
+still described the contractor packet as containing the internal
+annexes. All three revised proposals then passed independent checks,
+were separately approved and applied, and passed the fresh recheck.
+The product path used its first proposals throughout.
+
+### Observed Codex cost
+
+| Case and workflow | Paid Turns | Input tokens | Cached input | Output tokens | Estimated Credits |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Kestrel · MemScope | 6 | 7,605 | 1,552 | 1,161 | 0.298390 |
+| Kestrel · terminal | 5 | 52,815 | 29,521 | 2,819 | 0.971626 |
+| Kestrel · terminal + MCP | 5 | 65,337 | 42,012 | 3,170 | 1.031890 |
+| Maple · MemScope | 5 | 7,066 | 1,610 | 1,185 | 0.286538 |
+| Maple · terminal | 5 | 35,255 | 17,013 | 1,946 | 0.720566 |
+| Maple · terminal + MCP | 3 | 51,804 | 37,732 | 1,600 | 0.598965 |
+| **Both · MemScope** | **11** | **14,671** | **3,162** | **2,346** | **0.584928** |
+| **Both · terminal** | **10** | **88,070** | **46,534** | **4,765** | **1.692193** |
+| **Both · terminal + MCP** | **8** | **117,141** | **79,744** | **4,770** | **1.630855** |
+
+The receipts cover product screening, diagnosis, proposals, reviews,
+rejected comparisons, the one permitted revision per failed candidate,
+and fresh checks. Model input includes cached input. At 25 Credits per
+million uncached input tokens, 1.25 for cached input and 125 for output,
+MemScope used 65.4% fewer estimated Credits than terminal-only and
+64.1% fewer than terminal plus MCP for these two completed repairs.
+It used 83.3% and 87.5% fewer input tokens and 50.8% fewer output tokens
+against each arm. With every input token charged at the uncached rate,
+the three totals would be 0.660025, 2.797375 and 3.524775 Credits.
+These are receipt-based estimates. Local model inference, shared capture,
+restores, and human operator time are outside this metered comparison.
+
+The exact reply gave the Analyst the stored memory, its verified source,
+the reported question, the supplied portion of the model input and the
+actual answer. Reads followed the verified links from those records.
+The general agents gathered their own evidence. Tool use, scoped inputs,
+short structured proposals and the differing number of revisions could
+all contribute to the savings. The experiment measures their combined
+effect. MCP saved 3.6% across the two generic repairs and cost more on
+Kestrel individually. Two controlled faults offer case-level evidence.
+
+### Early warning and observation limits
+
+The matched repair run screened after capture to hold the reactive
+evidence fixed. For the separate timing question, the live pilot below
+published both Findings before later focused questions, after the first
+recorded model exposure and wrong reply. No proactive generic patrol
+was part of the comparison. Warning before first exposure remains open.
+
+The native point digest stayed unchanged and the generic investigators
+made zero Qdrant reads in all seven investigation Turns, including
+revisions. They used the evidence recorded for the task. This run saw
+no diagnostic mutation in either workflow. A separate expiring-memory
+fixture demonstrates the possible observer effect when an investigation
+actually performs extra live reads. Native observer comparisons for
+latency and usage-driven stores belong to the separate observer block.
+
+Retained inputs, native evidence, proposals, independent verdicts,
+receipts, authorization and fresh checks are under
+`benchmarks/results/matched-repair.kM7ZK5NE/`, with an evidence hash
+manifest. The first Maple MCP validation hit a local scratch-directory
+collision after applying the authorized edit. The evaluator resumed
+verification from the already-applied state with no second write. Final
+Workbench and local Journal checks exercised exact reply selection and
+the smallest verified evidence cutoff against the captured workloads.
+The paid comparison used the same exact reported-task grant and cited
+only evidence up to the reported reply. The final tighter cutoff was
+verified separately without repeating the paid work.
+
 ## December 23, 2026 live pilot
 
 Replayed Kestrel and Maple once each with the controlled extraction
@@ -77,9 +182,9 @@ Credits, an increase of 3.1% on this pair. Both MCP sessions also used
 the terminal after using Journal tools. The recorded call sequence
 establishes use of both interfaces. It leaves the contribution of
 individual reads to the cost difference open. The product's result scope
-differs in both directions: exact reported-task attribution remains
-open, and Maple reached a verified repair. End-to-end cost savings at
-matched quality therefore remain unmeasured.
+differs in both directions: exact reported-task attribution was open,
+and Maple reached a verified repair. The pilot did not measure end-to-end
+cost savings at matched quality.
 
 The qualified product and generic receipts total 2.472209 estimated
 Credits. An initial generic setup attempt spent another 0.458728
@@ -103,9 +208,9 @@ extra recalls extended a deliberately expiring fixture's lifetime,
 while HTTP and MCP reads of the Journal left it unchanged.
 `./scripts/check mem0 --retrieval-lifecycle` passed an actual Mem0/Qdrant
 control: one original query per observed retrieval and no added
-retrieve, scroll or collection-info calls. Four-profile observer
-latency, matched full repair across the three workflows, and general
-false-positive rates remain open.
+retrieve, scroll or collection-info calls. The pilot left four-profile
+observer latency, matched full repair across the three workflows,
+and general false-positive rates open.
 
 Local raw observations, frozen task checkpoints, run scripts, decision
 artifacts, receipts and logs are under
