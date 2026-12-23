@@ -96,7 +96,7 @@ def _launch(deployment: Deployment, owner: Journal, desk: Desk) -> None:
             "source_fidelity",
             owner.attempt.capture["backend"]["id"],
             continuous=True,
-            investigate=True,
+            investigate=not desk.choose_reply,
         )
         dispatch(WORKER, "enroll", approval)
     save_private(root / "approval.json", approval)
@@ -104,7 +104,13 @@ def _launch(deployment: Deployment, owner: Journal, desk: Desk) -> None:
     cancel = Event()
     with ThreadPoolExecutor(max_workers=1) as pool:
         background = pool.submit(
-            monitor, owner, root, approval, finished, cancel
+            monitor,
+            owner,
+            root,
+            approval,
+            finished,
+            cancel,
+            wait_for_preparation=desk.choose_reply,
         )
         try:
             _replay(owner, desk)

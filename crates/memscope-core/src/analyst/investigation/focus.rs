@@ -7,13 +7,16 @@ use sqlx::FromRow;
 use crate::{Error, Journal};
 
 const MAX_TASK_CHOICES: i64 = 8;
+const MAX_CANDIDATE_SUBMISSIONS: i64 = 128;
 
 #[derive(FromRow)]
 pub(super) struct TaskChoice {
     pub(super) result_position: i64,
     pub(super) context_position: i64,
+    pub(super) through: i64,
     result_source: String,
     result_event: String,
+    recorded_at: String,
     input: Option<String>,
 }
 
@@ -25,6 +28,7 @@ impl From<TaskChoice> for InvestigationTask {
                 event_id: task.result_event,
             },
             input: task.input,
+            recorded_at: task.recorded_at,
         }
     }
 }
@@ -43,14 +47,45 @@ impl Journal {
         pinned_position: Option<i64>,
     ) -> Result<Vec<TaskChoice>, Error> {
         Ok(sqlx::query_as(
-            "SELECT DISTINCT ON (result.position)
+            "WITH candidates AS MATERIALIZED (
+                 SELECT DISTINCT key.context_position, review.through AS review_through
+                 FROM current_reviewed_memory_writes review
+                 JOIN memory_versions version ON version.source_id = review.source_id
+                   AND version.version_id = review.version_id
+                 JOIN journal_events write ON write.position = version.position
+                 JOIN context_memory_keys key ON key.source_id = version.source_id
+                   AND key.native_id = version.native_id
+                   AND (key.native_position IS NULL
+                        OR key.native_position = (write.observation #>> '{payload,native_write,position}')::numeric)
+                 JOIN journal_events context ON context.position = key.context_position
+                 WHERE review.finding_revision = $1 AND key.context_position <= $2
+                   AND (($3::text IS NULL AND $5::bigint IS NULL) OR EXISTS (
+                        SELECT FROM journal_events selected
+                        WHERE selected.source_id = context.source_id AND selected.run_id = context.run_id
+                          AND (($3::text IS NOT NULL AND selected.source_id = $3 AND selected.event_id = $4)
+                               OR selected.position = $5)
+                   ))
+                 ORDER BY key.context_position DESC LIMIT $7
+             )
+             SELECT DISTINCT ON (result.position)
                     result.position AS result_position, context.position AS context_position,
+                    GREATEST(start.position, context.position, result.position,
+                             witness.retrieval_position, witness.write_position,
+                             candidates.review_through) AS through,
                     result.source_id AS result_source, result.event_id AS result_event,
+                    to_jsonb(result.received_at) #>> '{}' AS recorded_at,
                     CASE WHEN start.observation #>> '{payload,input,status}' = 'available'
                          THEN left(start.observation #>> '{payload,input,text}', 1024)
                     END AS input
-             FROM verified_finding_uses witness
-             JOIN journal_events context ON context.position = witness.context_position
+             FROM candidates
+             CROSS JOIN LATERAL (
+                 SELECT retrieval_position, write_position
+                 FROM verified_finding_uses witness
+                 WHERE witness.finding_revision = $1 AND witness.context_position = candidates.context_position
+                   AND witness.retrieval_position <= $2 AND witness.write_position <= $2
+                 LIMIT 1
+             ) witness
+             JOIN journal_events context ON context.position = candidates.context_position
              JOIN journal_events result ON result.source_id = context.source_id
                AND result.run_id = context.run_id
                AND result.session_id IS NOT DISTINCT FROM context.session_id
@@ -60,12 +95,16 @@ impl Journal {
                AND start.run_id = context.run_id
                AND start.session_id IS NOT DISTINCT FROM context.session_id
                AND start.observation #>> '{payload,kind}' = 'task_started'
-             WHERE witness.finding_revision = $1 AND result.position <= $2
-               AND start.position < context.position AND context.position < result.position
+             WHERE result.position <= $2
+               AND start.position <= $2 AND context.position <= $2
+               AND start.producer_id = context.producer_id AND result.producer_id = context.producer_id
+               AND start.producer_epoch = context.producer_epoch AND result.producer_epoch = context.producer_epoch
+               AND start.producer_sequence < context.producer_sequence
+               AND context.producer_sequence < result.producer_sequence
                AND start.observation #>> '{payload,input,status}' = 'available'
                AND start.observation #>> '{payload,input,text}' IS NOT NULL
                AND (
-                   jsonb_typeof(result.observation #> '{payload,output}') = 'string'
+                   NULLIF(result.observation #> '{payload,output}', 'null'::jsonb) IS NOT NULL
                    OR EXISTS (
                        SELECT FROM content_refs reference
                        JOIN content_objects body USING (content_id)
@@ -74,7 +113,6 @@ impl Journal {
                          AND body.verified AND body.source_complete AND body.byte_length <= 256 * 1024
                    )
                )
-               AND witness.retrieval_position <= $2 AND witness.write_position <= $2
                AND ($3::text IS NULL OR (result.source_id = $3 AND result.event_id = $4))
                AND ($5::bigint IS NULL OR result.position = $5)
              ORDER BY result.position DESC, context.position ASC
@@ -86,6 +124,7 @@ impl Journal {
         .bind(selected.map(|reference| reference.event_id.as_str()))
         .bind(pinned_position)
         .bind(MAX_TASK_CHOICES)
+        .bind(MAX_CANDIDATE_SUBMISSIONS)
         .fetch_all(&self.pool)
         .await?)
     }

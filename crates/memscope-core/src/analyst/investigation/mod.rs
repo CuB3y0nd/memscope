@@ -9,7 +9,7 @@ mod session;
 use memscope_protocol::check::CheckResult;
 use memscope_protocol::evidence::JournalPosition;
 use memscope_protocol::finding::FindingRef;
-use memscope_protocol::investigation::evidence::PublishedResult;
+use memscope_protocol::investigation::evidence::{LinkedEvidenceKind as Kind, PublishedResult};
 use memscope_protocol::investigation::{
     InvestigationEvidence, InvestigationPreparation, InvestigationPreview, InvestigationSettings,
 };
@@ -99,12 +99,28 @@ impl Journal {
             .await?
             .ok_or(Error::NotFound)?;
         let task = if let Some(target) = &request.task_result {
-            Some(
-                self.investigation_tasks(revision, scope.through, Some(target), None)
-                    .await?
-                    .pop()
-                    .ok_or(Error::InvalidEvidenceRequest)?,
-            )
+            let task = self
+                .investigation_tasks(revision, scope.through, Some(target), None)
+                .await?
+                .pop()
+                .ok_or(Error::InvalidEvidenceRequest)?;
+            let cut = EvidenceCut {
+                model_use_position: Some(task.context_position),
+                task_result_position: Some(task.result_position),
+                through: task
+                    .through
+                    .to_string()
+                    .try_into()
+                    .map_err(|_| Error::InvalidEvidenceRequest)?,
+            };
+            if self
+                .recorded_field(finding, &scope, cut, Kind::TaskAnswer)
+                .await?
+                .is_none()
+            {
+                return Err(Error::InvalidEvidenceRequest);
+            }
+            Some(task)
         } else {
             None
         };
@@ -119,7 +135,7 @@ impl Journal {
         .bind(revision)
         .bind(task.as_ref().map(|task| task.result_position))
         .bind(task.as_ref().map(|task| task.context_position))
-        .bind(task.as_ref().map(|_| scope.through))
+        .bind(task.as_ref().map(|task| task.through))
         .execute(&self.pool)
         .await?;
         let preview = self
@@ -200,11 +216,9 @@ impl Journal {
         cut: EvidenceCut,
         scope: Scope,
     ) -> Result<InvestigationPreview, Error> {
-        let mut initial_evidence = Vec::with_capacity(scope.settings.initial_evidence.len());
-        for kind in scope.settings.initial_evidence.iter().copied() {
-            let document = self
-                .recorded_field(finding, &scope, cut, kind.into())
-                .await?;
+        let mut initial_evidence = Vec::new();
+        for kind in scope.starting_fields() {
+            let document = self.recorded_field(finding, &scope, cut, kind).await?;
             let mut evidence = InvestigationEvidence {
                 kind,
                 event: None,
@@ -236,11 +250,7 @@ impl Journal {
         };
         Ok(InvestigationPreview {
             finding: finding.clone(),
-            question: scope
-                .settings
-                .0
-                .question
-                .ok_or(Error::InvalidEvidenceRequest)?,
+            question: scope.question()?,
             through: cut.through,
             prepared: scope.prepared,
             focused_task,
@@ -251,6 +261,36 @@ impl Journal {
 }
 
 impl Scope {
+    /// Derive the same bounded handoff for preview and the admitted peer.
+    fn starting_fields(&self) -> Vec<Kind> {
+        let mut fields: Vec<Kind> = self
+            .settings
+            .initial_evidence
+            .iter()
+            .copied()
+            .map(Into::into)
+            .collect();
+        if self.task_result_position.is_some() {
+            if !fields.contains(&Kind::ModelUse) {
+                fields.push(Kind::ModelUse);
+            }
+            fields.extend([Kind::TaskInput, Kind::TaskAnswer]);
+        }
+        fields
+    }
+
+    fn question(&self) -> Result<String, Error> {
+        let mut question = self
+            .settings
+            .question
+            .clone()
+            .ok_or(Error::InvalidEvidenceRequest)?;
+        if self.task_result_position.is_some() {
+            question.push_str(" Start from the selected task. Cite its recorded input, the memory in the submitted model input, and the recorded answer. Preserve the recorded question verbatim as the affected task when it can be replayed.");
+        }
+        Ok(question)
+    }
+
     /// Bind the current Journal watermark and the witness present at this read.
     fn cut(&self) -> Result<EvidenceCut, Error> {
         let through = JournalPosition::try_from(self.through.to_string())

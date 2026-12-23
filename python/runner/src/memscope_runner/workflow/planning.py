@@ -53,6 +53,21 @@ _SCHEMA = object_schema(
 )
 
 
+def finding_for_write(
+    owner: Owner, write: PendingWrite, result: Row
+) -> Row | None:
+    """Resolve the public Finding that published this exact check result."""
+    page = owner.api("findings?" + urlencode(write.subject))
+    return next(
+        (
+            item
+            for item in map(record, items(page["findings"]))
+            if item["check_id"] == result["check_id"]
+        ),
+        None,
+    )
+
+
 def _qualify_review(review: Row, source: str, memory: str) -> Row:
     """Check the private control citations before admitting the existing review."""
     decision = {key: review[key] for key in (*_FLAGS, *_CRITERIA, "revisable")}
@@ -127,12 +142,9 @@ def investigate(
     Each turn runs in a new isolated App Server. Both reviewers see the
     evidence and tasks. The revision turn alone receives rejection feedback.
     """
-    page = owner.api("findings?" + urlencode(write.subject))
-    (finding,) = (
-        item
-        for item in map(record, items(page["findings"]))
-        if item["check_id"] == result["check_id"]
-    )
+    finding = finding_for_write(owner, write, result)
+    if finding is None:
+        return None
     ref = {key: finding[key] for key in ("id", "revision")}
     path = f"findings/{ref['id']}/{ref['revision']}"
     detail = owner.api(path)

@@ -9,6 +9,10 @@ import { investigationPreview } from "../../journal/evidence/investigation";
 import { capturedEvent } from "../../journal/evidence/references";
 import { Loading, ReadError, Unknown } from "../../ui/status";
 
+function taskKey(task: { source_id: string; event_id: string }) {
+  return JSON.stringify([task.source_id, task.event_id]);
+}
+
 /** Open the evidence preview on demand without dispatching a model. */
 export function FindingInvestigation({ selection }: { selection: string }) {
   const [open, setOpen] = useState(false);
@@ -58,8 +62,9 @@ function EvidencePreview({ selection }: { selection: string }) {
     );
   const { data } = preview;
   const task = data.available_tasks.find(
-    ({ result }) => result.event_id === selectedTask,
+    ({ result }) => taskKey(result) === selectedTask,
   );
+  const selectionMissing = selectedTask !== "" && task === undefined;
   return (
     <div className="content-part detail-stack">
       <p className="whitespace-pre-wrap wrap-anywhere">{data.question}</p>
@@ -74,15 +79,30 @@ function EvidencePreview({ selection }: { selection: string }) {
             }}
           >
             <option value="">Start from the memory write</option>
-            {data.available_tasks.map(({ result, input }) => (
-              <option key={result.event_id} value={result.event_id}>
+            {selectionMissing && (
+              <option value={selectedTask}>Answer unavailable</option>
+            )}
+            {data.available_tasks.map(({ result, input, recorded_at }) => (
+              <option key={taskKey(result)} value={taskKey(result)}>
                 {input
                   ? (describeTaskInput(input).request ?? "Recorded task")
                   : "Recorded task"}
+                {" · " + new Date(recorded_at).toLocaleString()}
               </option>
             ))}
           </select>
         </label>
+      )}
+      {task && (
+        <EvidenceLink
+          reference={capturedEvent(
+            task.result.source_id,
+            task.result.event_id,
+            data.through,
+          )}
+        >
+          View selected answer
+        </EvidenceLink>
       )}
       {data.focused_task && (
         <div>
@@ -142,7 +162,7 @@ function EvidencePreview({ selection }: { selection: string }) {
         <button
           className="button self-start"
           type="button"
-          disabled={prepare.isPending}
+          disabled={prepare.isPending || selectionMissing}
           onClick={() => {
             prepare.mutate(task?.result);
           }}

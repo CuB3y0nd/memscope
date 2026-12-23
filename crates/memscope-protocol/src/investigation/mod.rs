@@ -50,7 +50,7 @@ pub struct InvestigationSettings {
 #[serde(deny_unknown_fields)]
 pub struct InvestigationEvidence {
     /// The exact relationship requested from this Finding.
-    pub kind: InvestigationEvidenceKind,
+    pub kind: evidence::LinkedEvidenceKind,
     /// The event that recorded the content, when the relation resolves.
     pub event: Option<EventRef>,
     /// Bounded literal evidence, absent when the relation or text is unavailable.
@@ -75,6 +75,8 @@ pub struct InvestigationTask {
     pub result: EventRef,
     /// A bounded excerpt of the recorded task input.
     pub input: Option<String>,
+    /// Time the Journal received the completed task result.
+    pub recorded_at: String,
 }
 
 /// Preview the actual startup evidence at the stated Journal cutoff.

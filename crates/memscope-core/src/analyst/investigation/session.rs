@@ -29,28 +29,9 @@ impl Investigation {
                 CheckError::Json(error) => Error::Json(error),
                 _ => Error::NotFound,
             })?;
-        let mut question = scope
-            .settings
-            .question
-            .clone()
-            .ok_or(Error::InvalidEvidenceRequest)?;
         let mut initial_evidence = Vec::new();
         let mut history = super::ReadHistory::default();
-        let mut kinds: Vec<Kind> = scope
-            .settings
-            .initial_evidence
-            .iter()
-            .copied()
-            .map(Into::into)
-            .collect();
-        if self.cut.task_result_position.is_some() {
-            question.push_str(" Start from the selected task. Cite its recorded input, the memory in the submitted model input, and the recorded answer. Preserve the recorded question verbatim as the affected task when it can be replayed.");
-            if !kinds.contains(&Kind::ModelUse) {
-                kinds.push(Kind::ModelUse);
-            }
-            kinds.extend([Kind::TaskInput, Kind::TaskAnswer]);
-        }
-        for kind in kinds {
+        for kind in scope.starting_fields() {
             let document = self
                 .journal
                 .recorded_field(&self.finding, &scope, self.cut, kind)
@@ -81,7 +62,7 @@ impl Investigation {
         self.started = true;
         Ok(InvestigationContext {
             finding: self.finding.clone(),
-            question,
+            question: scope.question()?,
             requirement: explanation.statement,
             checked_at: scope.result.checked_at.clone(),
             through: self.cut.through,

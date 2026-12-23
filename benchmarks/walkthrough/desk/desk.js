@@ -242,6 +242,7 @@ form.addEventListener("submit", async (event) => {
       body: JSON.stringify({
         scenario,
         protect_replies: byId("protect-replies").checked,
+        choose_reply: byId("choose-reply").checked,
       }),
     });
     if (!response.ok && response.status !== 409) throw Error();

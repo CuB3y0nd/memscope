@@ -106,6 +106,12 @@ value of authorized MCP access in this context, including its schema,
 index and relations. The full workflow comparison includes its collection,
 check selection, decisions and interfaces as a package.
 
+Prepare the product investigation from the recorded reply under
+**Analyst evidence**. Freeze the smallest cut that includes the task,
+its verified memory submission and the reviewed version. Inspect what
+the private MCP peer discloses. A missing relation leaves an evidence
+gap for that task.
+
 Qualify the actual general `/mcp` tool catalog. Use `search_memories` for
 literal retained matches and `inspect_evidence` with an exact `run_id`
 and `through` for historical task inspection. Follow event and version

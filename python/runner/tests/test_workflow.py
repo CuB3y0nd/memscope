@@ -452,6 +452,50 @@ def test_only_a_completed_capture_can_release_proposals(
         worker.assert_not_called()
 
 
+def test_report_prepared_after_intake_reaches_the_analyst(
+    tmp_path: Path,
+) -> None:
+    """Hold screened findings until the operator selects the investigation."""
+    owner = Mock()
+    write = Mock(spec=PendingWrite)
+    done, cancel = Event(), Event()
+    done.set()
+    check: Row = {"check_id": "approved"}
+    pending = [check]
+    stages = iter([None, {"stage": "prepared"}])
+
+    def drain(
+        notify: Callable[[PendingWrite, Row], None], *, cancel: Event
+    ) -> int:
+        if pending:
+            notify(write, pending.pop())
+            return 1
+        return 0
+
+    def finding(*_: object) -> Row:
+        stage = next(stages)
+        if stage is None:
+            review.assert_not_called()
+        return {"investigation": stage}
+
+    with (
+        patch.object(coordinator, "Screening") as screen,
+        patch.object(coordinator, "finding_for_write", side_effect=finding),
+        patch.object(
+            coordinator, "investigate", return_value=Mock(spec=Plan)
+        ) as review,
+    ):
+        screen.return_value.drain.side_effect = drain
+        screen.return_value.results = []
+        candidates = coordinator.monitor(
+            owner, tmp_path, {}, done, cancel, wait_for_preparation=True
+        )
+    assert len(candidates) == 1
+    review.assert_called_once_with(
+        owner, tmp_path / "finding-approved", write, check, cancel
+    )
+
+
 def test_cancelled_intake_cannot_reserve_another_turn(tmp_path: Path) -> None:
     """A stopped capture cannot spend Credits on the next review."""
     cancel = Event()

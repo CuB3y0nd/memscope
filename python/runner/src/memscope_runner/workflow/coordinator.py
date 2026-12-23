@@ -7,10 +7,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
 
-from memscope_runner.fields import text
+from memscope_runner.fields import record, text
 from memscope_runner.worker import WORKER, dispatch, read, save_private
 from memscope_runner.workflow import Owner, Row
-from memscope_runner.workflow.planning import Plan, investigate
+from memscope_runner.workflow.planning import (
+    Plan,
+    finding_for_write,
+    investigate,
+)
 from memscope_runner.workflow.screening import PendingWrite, Screening
 
 
@@ -40,7 +44,13 @@ def interrupt(owner: Owner, branch: Path) -> None:
 
 
 def monitor(
-    owner: Owner, root: Path, approval: Row, done: Event, cancel: Event
+    owner: Owner,
+    root: Path,
+    approval: Row,
+    done: Event,
+    cancel: Event,
+    *,
+    wait_for_preparation: bool = False,
 ) -> list[Candidate]:
     """Coalesce arrivals up to a bounded wait and finish draining on shutdown.
 
@@ -59,16 +69,33 @@ def monitor(
     with ExitStack() as unfinished:
         while not cancel.is_set():
             finished = done.is_set()
-            if not finished and not screening.due():
+            due = finished or screening.due()
+            if not due and not waiting:
                 done.wait(1)
                 continue
-            count = screening.drain(
-                lambda write, result: waiting.append((write, result)),
-                cancel=cancel,
+            count = (
+                screening.drain(
+                    lambda write, result: waiting.append((write, result)),
+                    cancel=cancel,
+                )
+                if due
+                else 0
             )
-            for write, result in waiting:
+            for write, result in waiting[:]:
                 if cancel.is_set():
                     return []
+                if wait_for_preparation:
+                    finding = finding_for_write(owner, write, result)
+                    if finding is None:
+                        waiting.remove((write, result))
+                        continue
+                    progress = finding.get("investigation")
+                    if (
+                        progress is None
+                        or record(progress)["stage"] != "prepared"
+                    ):
+                        continue
+                waiting.remove((write, result))
                 branch = root / f"finding-{text(result['check_id'])}"
                 branch.mkdir(mode=0o700)
                 try:
@@ -90,13 +117,17 @@ def monitor(
                     if plan is not None:
                         unfinished.callback(interrupt, owner, branch)
                         ready.append(Candidate(branch, plan))
-            waiting.clear()
-            if finished and not count and not cancel.is_set():
+            if (
+                finished
+                and not count
+                and not cancel.is_set()
+                and (not waiting or ready)
+            ):
                 save_private(
                     root / "coverage.json", {"checked": screening.results}
                 )
                 unfinished.pop_all()
                 return ready
             if not count:
-                done.wait(1)
+                cancel.wait(1)
     return []

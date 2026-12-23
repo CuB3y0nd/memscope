@@ -8,7 +8,7 @@ use sqlx::{FromRow, PgConnection};
 
 use super::RecordedField;
 use crate::analyst::investigation::EvidenceCut;
-use crate::evidence::content::task_output;
+use crate::evidence::content::{task_output, task_output_value};
 use crate::findings::parse_revision;
 use crate::{Error, Journal};
 
@@ -158,16 +158,18 @@ impl ModelUse {
         .bind(through)
         .fetch_optional(connection)
         .await?;
-        Ok(input.map(|(event_id, text)| {
-            (
-                EventRef {
-                    source_id: self.execution_source,
-                    event_id,
-                },
-                None,
-                text,
-            )
-        }))
+        Ok(input
+            .filter(|(_, text)| !text.trim().is_empty())
+            .map(|(event_id, text)| {
+                (
+                    EventRef {
+                        source_id: self.execution_source,
+                        event_id,
+                    },
+                    None,
+                    text,
+                )
+            }))
     }
 
     /// Read the sole terminal output of the exact execution source and run.
@@ -198,11 +200,25 @@ impl ModelUse {
             source_id: self.execution_source,
             event_id,
         };
-        let answer = match output {
-            Some(Value::String(text)) => Some(text),
-            Some(_) => None,
-            None => task_output(connection, &event, MAX_ANSWER_BYTES).await?,
+        let answer = if cut.task_result_position.is_some() {
+            match output {
+                Some(value) => Some(value),
+                None => task_output_value(connection, &event, MAX_ANSWER_BYTES).await?,
+            }
+            .filter(|value| !value.is_null())
+            .map(|value| match value {
+                Value::String(text) => text,
+                other => other.to_string(),
+            })
+        } else {
+            match output {
+                Some(Value::String(text)) => Some(text),
+                Some(_) => None,
+                None => task_output(connection, &event, MAX_ANSWER_BYTES).await?,
+            }
         };
-        Ok(answer.map(|text| (event, None, text)))
+        Ok(answer
+            .filter(|text| !text.trim().is_empty())
+            .map(|text| (event, None, text)))
     }
 }

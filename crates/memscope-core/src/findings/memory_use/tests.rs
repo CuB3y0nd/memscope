@@ -173,35 +173,53 @@ async fn investigates_the_selected_reply_when_a_version_was_used_twice(pool: PgP
         revision: finding.revision,
     };
 
-    async fn task(journal: &Journal, native: Option<&Value>, answer: &str) -> EventRef {
-        let (recall, context) = recorded_use(native, BODY);
-        let observation = |payload: Value| {
+    async fn task(
+        journal: &Journal,
+        native: Option<&Value>,
+        answer: &str,
+        delayed_context: bool,
+    ) -> EventRef {
+        let (recall, mut context) = recorded_use(native, BODY);
+        context["sequence"] = json!("2");
+        let observation = |payload: Value, sequence: &str| {
             json!({
-                "event_id": Uuid::new_v4(), "producer_id": Uuid::new_v4(),
-                "producer_epoch": Uuid::new_v4(), "run_id": context["run_id"],
+                "event_id": Uuid::new_v4(), "producer_id": context["producer_id"],
+                "producer_epoch": context["producer_epoch"], "run_id": context["run_id"],
+                "sequence": sequence,
                 "session_id": context["session_id"], "payload": payload,
             })
         };
-        let input = observation(json!({
-            "kind": "task_started",
-            "input": {"status":"available","text":"Where is the notebook for the next shift?"}
-        }));
-        let result = observation(json!({
-            "kind": "task_result", "outcome":"completed", "output": answer
-        }));
+        let input = observation(
+            json!({
+                "kind": "task_started",
+                "input": {"status":"available","text":"Where is the notebook for the next shift?"}
+            }),
+            "1",
+        );
+        let result = observation(
+            json!({
+                "kind": "task_result", "outcome":"completed", "output": answer
+            }),
+            "3",
+        );
         submit(journal, EXECUTE, &input).await;
         submit(journal, WRITE, &recall).await;
-        submit(journal, EXECUTE, &context).await;
-        submit(journal, EXECUTE, &result).await;
+        if delayed_context {
+            submit(journal, EXECUTE, &result).await;
+            submit(journal, EXECUTE, &context).await;
+        } else {
+            submit(journal, EXECUTE, &context).await;
+            submit(journal, EXECUTE, &result).await;
+        }
         EventRef {
             source_id: "execution-source".into(),
             event_id: result["event_id"].as_str().unwrap().into(),
         }
     }
 
-    let first = task(&journal, Some(&native), "First shift: locker A").await;
-    let reported = task(&journal, Some(&native), "Reported answer: locker A").await;
-    let unrelated = task(&journal, None, "Unqualified result").await;
+    let first = task(&journal, Some(&native), "First shift: locker A", false).await;
+    let reported = task(&journal, Some(&native), "Reported answer: locker A", true).await;
+    let unrelated = task(&journal, None, "Unqualified result", false).await;
     let _ = witnesses(&journal).await;
 
     assert!(
@@ -243,7 +261,7 @@ async fn investigates_the_selected_reply_when_a_version_was_used_twice(pool: PgP
             .is_err()
     );
 
-    let _ = task(&journal, Some(&native), "A later reply: locker A").await;
+    let _ = task(&journal, Some(&native), "A later reply: locker A", false).await;
     let mut peer = journal
         .open_investigation(READ, reference, 1)
         .await

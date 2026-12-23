@@ -45,6 +45,7 @@ export type InvestigationEvidenceKind = z.infer<
 const investigationTask = z.strictObject({
   result: eventReference,
   input: z.string().nullable(),
+  recorded_at: z.iso.datetime({ offset: true }),
 });
 
 /** Exact preview of selected evidence with the availability of each relation. */
@@ -61,11 +62,11 @@ export const investigationPreview = z.strictObject({
   initial_evidence: z
     .array(
       z.strictObject({
-        kind: investigationEvidenceKind,
+        kind: linkedEvidenceKind,
         event: eventReference.nullable(),
         text: z.string().nullable(),
         truncated: z.boolean(),
       }),
     )
-    .max(3),
+    .max(5),
 });

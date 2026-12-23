@@ -42,14 +42,19 @@ def freeze(plan: Plan, intake: Path) -> Row:
         if path.is_file()
     ]
     if plan.task_result is not None:
-        (result,) = (
-            observation
-            for row in map(record, events)
-            if row["source_id"] == plan.task_result["source_id"]
-            and (observation := record(row["observation"]))["event_id"]
-            == plan.task_result["event_id"]
-            and record(observation["payload"]).get("kind") == "task_result"
+        result = next(
+            (
+                observation
+                for row in map(record, events)
+                if row["source_id"] == plan.task_result["source_id"]
+                and (observation := record(row["observation"]))["event_id"]
+                == plan.task_result["event_id"]
+                and record(observation["payload"]).get("kind") == "task_result"
+            ),
+            None,
         )
+        if result is None:
+            raise Stopped("The selected reply is outside this recording.")
         receipts = [
             (directory, receipt)
             for directory, receipt in receipts

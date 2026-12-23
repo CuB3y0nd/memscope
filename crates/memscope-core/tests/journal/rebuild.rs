@@ -264,9 +264,10 @@ async fn rebuild_projection(pool: &PgPool, finding_uses: &str) {
         .execute(&mut *transaction)
         .await
         .expect("recreate relationship views");
-    sqlx::raw_sql(&format!(
+    // This definition comes from the migration in the same disposable database.
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "CREATE VIEW verified_finding_uses AS {finding_uses}"
-    ))
+    )))
     .execute(&mut *transaction)
     .await
     .expect("recreate dependent use proof");

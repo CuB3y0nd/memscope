@@ -140,7 +140,11 @@ def test_only_the_launch_page_can_start_one_installed_run(
         with httpx.Client(base_url=address, trust_env=False) as client:
             assert client.get("/status").status_code == 403
             client.headers["Authorization"] = f"Bearer {secret}"
-            request = {"scenario": "returns", "protect_replies": True}
+            request = {
+                "scenario": "returns",
+                "protect_replies": True,
+                "choose_reply": True,
+            }
             assert client.post("/start", json=request).status_code == 403
             client.headers["Origin"] = address
             assert (
@@ -152,6 +156,7 @@ def test_only_the_launch_page_can_start_one_installed_run(
             assert not desk.ready.is_set()
             assert client.post("/start", json=request).status_code == 202
             assert desk.protect_replies
+            assert desk.choose_reply
             assert client.post("/start", json=request).status_code == 409
             assert (
                 client.post("/retry", json={"request": "arbitrary"}).status_code
