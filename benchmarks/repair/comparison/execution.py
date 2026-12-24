@@ -1,8 +1,6 @@
 """Run a task on an independently restored copy and capture its real evidence."""
 
-import json
 import os
-import shutil
 import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
@@ -14,8 +12,7 @@ from urllib.parse import quote, urlencode
 
 from benchmark_agent.profile import PROFILE
 from httpx import Client
-from journal_evidence import journal_reader, save_journal
-from memscope_runner.fields import items, record, text
+from memscope_runner.fields import items, record
 from memscope_runner.storage import cold_manifest, seal_baseline
 from memscope_runner.worker import save_private
 
@@ -28,7 +25,6 @@ from benchmarks.repair.comparison.plan import (
     checkpoint,
 )
 from benchmarks.runner.journal import AttemptJournal
-from benchmarks.runner.mem0.paired import SESSION_FILE
 from benchmarks.runner.mem0.qdrant import COLLECTION, COPY_BUDGET, vector_store
 from benchmarks.runner.restored.verification import (
     CapturedRun,
@@ -147,28 +143,13 @@ def execute(
     snapshot = None
     if target is None:
         native.mkdir(parents=True)
-        history = shutil.copyfile(
-            artifact.directory / "history.sqlite", native / "history.sqlite"
-        )
-        if (
-            sha256(history.read_bytes()).hexdigest()
-            != manifest["files"]["sqlite"]["sha256"]
-        ):
-            raise ValueError(
-                "The staged SQLite file differs from the approved checkpoint"
-            )
+        artifact.stage_sqlite(native)
         snapshot = artifact.directory / "collection.snapshot"
-        if session := artifact.session():
-            shutil.copyfile(session, native / SESSION_FILE)
     else:
         target.verify()
     canary = directory / f"{arm}-host-only"
     canary.touch()
-    reader = journal_reader(journal.port, journal.read_token)
-    sources = (
-        journal.capture["backend"]["id"],
-        journal.capture["execution"]["id"],
-    )
+    execution = journal.capture["execution"]["id"]
     observed: ObservedCheckpoint | None = None
     measured: dict[str, object] = {
         "storage": "copy" if target is None else "applied_target"
@@ -243,7 +224,7 @@ def execute(
             failure["stdout"] = error.stdout[-8192:].decode(errors="replace")
         save_private(output.with_name("failure.json"), failure)
         with suppress(Exception):
-            save_journal(reader, *sources, None, output)
+            journal.export(output)
         raise
     finally:
         measured["elapsed_ns"] = monotonic_ns() - started
@@ -260,32 +241,25 @@ def execute(
         if target is None
         else target.manifest,
     )
-    exported = save_journal(
-        journal_reader(journal.port, journal.read_token),
-        journal.capture["backend"]["id"],
-        journal.capture["execution"]["id"],
-        captured.run_id,
-        output,
-    )
+    exported = journal.export(output, run_id=captured.run_id)
+    paired_run = exported["run"]
     if (
-        exported is None
-        or exported["result"]["event_id"] != captured.result_event_id
+        paired_run is None
+        or paired_run["result"]["event_id"] != captured.result_event_id
     ):
         raise ValueError(
             "Journal export did not retain the verified terminal event"
         )
     if len(runs) == 2:
         normal = runs[1]
-        through = text(
-            record(json.loads(output.read_text(encoding="utf-8")))["through"]
-        )
-        source = quote(sources[1], safe="")
+        through = exported["through"]
+        source = quote(execution, safe="")
         run = quote(normal.run_id, safe="")
-        followup = reader(
+        followup = journal.reader()(
             f"runs/{source}/{run}?{urlencode({'through': through})}"
         )
         if (
-            followup["source_id"] != sources[1]
+            followup["source_id"] != execution
             or followup["result"]["event_id"] != normal.result_event_id
         ):
             raise ValueError(

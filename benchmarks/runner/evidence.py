@@ -7,17 +7,20 @@ from collections.abc import Callable
 from http import HTTPStatus
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any
+from typing import Any, TypedDict
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 
 type ReadResource = Callable[[str], dict[str, Any]]
 
 
-def replay_sources(registration: Path) -> tuple[str, str]:
-    """Read the backend and execution IDs from the launcher's registration."""
-    capture = json.loads(registration.read_text(encoding="utf-8"))
-    return capture["backend"]["id"], capture["execution"]["id"]
+class JournalExport(TypedDict):
+    """The retained observations and optional run at one authorized cut."""
+
+    events: list[dict[str, Any]]
+    through: str
+    run: dict[str, Any] | None
+    capture_coverage: dict[str, Any]
 
 
 def journal_reader(port: int, token: str) -> ReadResource:
@@ -98,7 +101,7 @@ def save_journal(
     execution: str,
     run_id: str | None,
     output: Path,
-) -> dict[str, Any] | None:
+) -> JournalExport:
     """Save one fixed boundary under the replay's registered sources.
 
     Raises:
@@ -143,20 +146,17 @@ def save_journal(
         if event.get("has_content") is True:
             _save_content(get, event)
 
+    exported: JournalExport = {
+        "events": events,
+        "through": through,
+        "run": run,
+        "capture_coverage": coverage,
+    }
     with NamedTemporaryFile(
         mode="w", dir=output.parent, encoding="utf-8"
     ) as file:
-        json.dump(
-            {
-                "events": events,
-                "through": through,
-                "run": run,
-                "capture_coverage": coverage,
-            },
-            file,
-            indent=2,
-        )
+        json.dump(exported, file, indent=2)
         file.write("\n")
         file.flush()
         os.link(file.name, output)
-    return run
+    return exported

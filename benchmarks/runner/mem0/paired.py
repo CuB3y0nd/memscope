@@ -133,6 +133,19 @@ class PairedSnapshot:
         _verify_file(path, identity)
         return path
 
+    def stage_sqlite(self, directory: Path) -> None:
+        """Stage independent writable SQLite files in a fresh native directory."""
+        files = _read_manifest(self)["files"]
+        _stage_file(
+            self.directory / _HISTORY, directory / _HISTORY, files["sqlite"]
+        )
+        if identity := files.get("session"):
+            _stage_file(
+                self.directory / SESSION_FILE,
+                directory / SESSION_FILE,
+                identity,
+            )
+
 
 def _backup_sqlite(source: Path, destination: Path) -> None:
     """Copy committed SQLite state without sharing a live WAL with a guest."""
@@ -165,6 +178,15 @@ def _verify_file(path: Path, expected: _FileIdentity) -> None:
         raise ValueError(
             f"Baseline file does not match its manifest: {path.name}"
         )
+
+
+def _stage_file(
+    source: Path, destination: Path, expected: _FileIdentity
+) -> None:
+    """Verify the copied bytes against the frozen identity before opening them."""
+    with source.open("rb") as incoming, destination.open("xb") as outgoing:
+        shutil.copyfileobj(incoming, outgoing)
+    _verify_file(destination, expected)
 
 
 def _runtime(qdrant: QdrantClient) -> dict[str, object]:
@@ -458,15 +480,24 @@ def restore_pair(
             directory = Path(working)
             vectors = directory / _VECTORS
             history = directory / _HISTORY
-            shutil.copyfile(artifact.directory / _VECTORS, vectors)
-            _verify_file(vectors, manifest["files"]["qdrant"])
-            shutil.copyfile(artifact.directory / _HISTORY, history)
-            _verify_file(history, manifest["files"]["sqlite"])
+            _stage_file(
+                artifact.directory / _VECTORS,
+                vectors,
+                manifest["files"]["qdrant"],
+            )
+            _stage_file(
+                artifact.directory / _HISTORY,
+                history,
+                manifest["files"]["sqlite"],
+            )
             entity_index = manifest.get("entity_index")
             entity_snapshot = directory / _ENTITIES
             if entity_index is not None:
-                shutil.copyfile(artifact.directory / _ENTITIES, entity_snapshot)
-                _verify_file(entity_snapshot, entity_index["snapshot"])
+                _stage_file(
+                    artifact.directory / _ENTITIES,
+                    entity_snapshot,
+                    entity_index["snapshot"],
+                )
             collection = f"replay_{uuid.uuid4().hex}"
             entities = entity_collection_name(collection)
             with (

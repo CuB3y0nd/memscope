@@ -389,7 +389,7 @@ if [[ "${1:-}" == --restored-gateway ]]; then
             MEMSCOPE_URL="$first_origin" MEMSCOPE_RESTORED_URL="$MEMSCOPE_URL" \
             MEMSCOPE_RESTORED_READ_TOKEN="$restored_read_token" \
             MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
-            PYTHONPATH="$repository/tests/integration/journal:$repository/examples/benchmark-agent:$repository/examples/benchmark-agent/tools:$repository/tests/integration:$repository/python/runner/src:$repository" \
+            PYTHONPATH="$repository/tests/integration/journal:$repository/examples/benchmark-agent:$repository/tests/integration:$repository/python/runner/src:$repository" \
             uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
             python -m runner.experiments.cold_copy --live-answer "$2"
     )

@@ -16,7 +16,6 @@ from urllib.parse import urlsplit
 
 from benchmark_agent.memory.store import Memory, connect_store
 from benchmark_agent.model.inventory import verify_models
-from journal_evidence import journal_reader
 from memscope import MemScope
 from memscope_runner.fields import record, text
 from memscope_runner.protection import protection_socket
@@ -27,7 +26,6 @@ from benchmarks.inputs import read_conversation
 from benchmarks.repair.comparison.evidence import (
     confirmed_replacement,
     register_original,
-    retain_native_journal,
 )
 from benchmarks.repair.comparison.plan import frozen_comparison
 from benchmarks.repair.original import retain_original_task
@@ -269,22 +267,11 @@ def _ingest(
     if reports:
         save_private(output / completion.name, reports)
     correlate(responses, tuple(text(frame["request_id"]) for frame in frames))
-    rows = retain_native_journal(journal, output / "journal.json")
-    if set(reports) != {
-        journal.capture[role]["id"] for role in ("backend", "execution")
-    } or any(
-        report["delivery"] != "drained"
-        or report["earlier_epochs_omitted"]
-        or any(
-            report[key] != "0"
-            for key in ("known_lost", "unconfirmed", "unsettled")
-        )
-        for report in map(record, reports.values())
-    ):
-        raise ValueError("The source ingestion has incomplete capture")
+    exported = journal.export(output / "journal.json")
+    rows = exported["events"]
+    journal.require_drained(reports)
     if not rows:
         raise ValueError("No committed original observations are available")
-    observed = read(output / "journal.json")
     for frame in frames:
         directory = packet_dirs[text(frame["request_id"])]
         if (directory / "held.json").is_file() or not (
@@ -295,11 +282,11 @@ def _ingest(
         digest = text(inventory["baseline_sha256"])
         try:
             entry = retain_original_task(
-                journal_reader(journal.port, journal.read_token),
+                journal.reader(),
                 journal.capture["execution"]["id"],
                 journal.capture["backend"]["id"],
                 frame,
-                observed,
+                exported,
                 digest,
                 directory / "original-task.json",
                 read(directory / "dependencies.json"),
@@ -421,7 +408,7 @@ def prepare(
         raise ValueError(
             "Use a new absolute directory and valid loopback model port"
         )
-    if journal_reader(journal.port, journal.read_token)("events")["events"]:
+    if journal.reader()("events")["events"]:
         raise ValueError("Use an empty Journal for this run")
     output.mkdir(mode=0o700)
     if action == "capture" and traffic is None:
@@ -470,7 +457,7 @@ def prepare(
         )
         if not (output / "journal.json").exists():
             with suppress(Exception):
-                retain_native_journal(journal, output / "journal.json")
+                journal.export(output / "journal.json")
         raise
     finally:
         save_private(
