@@ -31,10 +31,6 @@
     @apply w-full table-fixed border-collapse;
   }
 
-  .check-index thead {
-    @apply bg-subtle text-muted;
-  }
-
   .check-index tr {
     @apply border-b border-rule;
   }
@@ -51,17 +47,17 @@
     @apply font-normal;
   }
 
-  .check-index thead th:nth-child(2) {
-    @apply w-[16rem];
+  .check-mode-col {
+    @apply w-28;
   }
 
   .check-index-link {
-    @apply block w-fit hover:text-accent hover:underline;
+    @apply max-w-full hover:text-accent hover:underline;
   }
 
   @container check-index (max-width: 30rem) {
-    .check-index thead {
-      @apply sr-only;
+    .check-index colgroup {
+      @apply hidden;
     }
 
     .check-index :is(table, tbody) {
@@ -134,11 +130,7 @@
   }
 
   .check-evidence-options label {
-    @apply flex cursor-pointer items-start gap-2 rounded-md border border-rule bg-surface px-3 py-2 text-sm;
-  }
-
-  .check-evidence-options label > button {
-    @apply mt-0.5;
+    @apply w-full cursor-pointer rounded-md border border-rule bg-surface px-3 py-2;
   }
 
   @media (min-width: 50rem) {

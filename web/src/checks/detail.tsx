@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import type { CheckApproval } from "../journal/evidence/check";
 import { Loading, ReadError } from "../ui/status";
 import { investigationEvidenceLabels } from "../evidence/investigation-labels";
-import { checkLabel } from "./approval";
 import { CheckQuestion, useCheckDefinition } from "./explanation";
 import { RegisteredCheckEditor } from "./registered/editor";
 import type { OnApproval } from "./registered/form";
@@ -53,7 +52,7 @@ export function ApprovalDetail({
             tabIndex={-1}
             className="text-lg wrap-anywhere"
           >
-            {checkLabel(binding.name)}
+            {binding.name}
           </h2>
           {approved && (
             <div className="flex flex-wrap items-center gap-2">

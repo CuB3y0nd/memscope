@@ -1,4 +1,4 @@
-import { Disclosure } from "../../ui/disclosure";
+import { DetailDialog } from "../../ui/detail-dialog";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -86,61 +86,67 @@ function ContentField({
   event: string;
   summary: ContentSummary;
 }) {
-  const [open, setOpen] = useState(false);
+  return (
+    <DetailDialog title={contentLabels[summary.field]}>
+      <ContentParts source={source} event={event} summary={summary} />
+    </DetailDialog>
+  );
+}
+
+function ContentParts({
+  source,
+  event,
+  summary,
+}: {
+  source: string;
+  event: string;
+  summary: ContentSummary;
+}) {
   const [index, setIndex] = useState(0);
   const part = useQuery({
     queryKey: ["content", source, event, summary.field, index],
     queryFn: ({ signal }) =>
       readContentPart(source, event, summary.field, index, signal),
-    enabled: open,
   });
 
   return (
-    <Disclosure
-      className="content-field"
-      onOpenChange={setOpen}
-      label={contentLabels[summary.field]}
-    >
-      {open && (
-        <div className="content-part">
-          {summary.status === "partial" && (
-            <Unknown>
-              Capture incomplete. Received {summary.received} of{" "}
-              {summary.chunks} parts.
-            </Unknown>
-          )}
-          {summary.chunks > 1 && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-muted">
-                Part {index + 1} of {summary.chunks}
-              </p>
-              <div className="flex gap-2">
-                <button
-                  className="button"
-                  disabled={index === 0}
-                  onClick={() => {
-                    setIndex(index - 1);
-                  }}
-                >
-                  Previous part
-                </button>
-                <button
-                  className="button"
-                  disabled={index + 1 === summary.chunks}
-                  onClick={() => {
-                    setIndex(index + 1);
-                  }}
-                >
-                  Next part
-                </button>
-              </div>
-            </div>
-          )}
-          {part.isPending && <Loading>Loading the authorized part…</Loading>}
-          {part.isError && <ReadError error={part.error} />}
-          {part.isSuccess && <RecordedText text={part.data} />}
+    <div className="content-part">
+      {summary.status === "partial" && (
+        <Unknown>
+          Capture incomplete. Received {summary.received} of {summary.chunks}{" "}
+          parts.
+        </Unknown>
+      )}
+      {summary.chunks > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-muted">
+            Part {index + 1} of {summary.chunks}
+          </p>
+          <div className="flex gap-2">
+            <button
+              className="button"
+              disabled={index === 0}
+              onClick={() => {
+                setIndex(index - 1);
+              }}
+            >
+              Previous part
+            </button>
+            <button
+              className="button"
+              disabled={index + 1 === summary.chunks}
+              onClick={() => {
+                setIndex(index + 1);
+              }}
+            >
+              Next part
+            </button>
+          </div>
         </div>
       )}
-    </Disclosure>
+      {part.isPending && <Loading>Loading the authorized part…</Loading>}
+      {part.isError && <ReadError error={part.error} />}
+      {part.isSuccess && <RecordedText text={part.data} />}
+    </div>
   );
 }

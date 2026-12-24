@@ -10,7 +10,6 @@ import {
 } from "../../journal/evidence/event";
 import {
   capturedEvent,
-  capturedMemory,
   referencePath,
 } from "../../journal/evidence/references";
 import { Loading, ReadError, Unknown } from "../../ui/status";
@@ -18,6 +17,7 @@ import { eventPreview, eventTitle } from "./event-title";
 import { ReceiptTime } from "./receipt-time";
 import { EvidenceLink } from "../links";
 import { ActivityFindingLinks, useActivityFindings } from "./findings";
+import { useActivityPageSize } from "./page-size";
 
 /** A bounded window onto real observations, ordered by Journal receipt. */
 export function Activity({
@@ -29,20 +29,26 @@ export function Activity({
   focus: { source: string; id: string } | undefined;
   findingsAvailable: boolean;
 }) {
-  const [pages, setPages] = useState<string[]>([]);
+  const [paging, setPaging] = useState<{ limit: number; cursors: string[] }>();
+  const pages = paging?.cursors ?? [];
   const cursor = pages.at(-1);
   const observationItem = useRef<HTMLLIElement>(null);
   const activity = useRef<HTMLElement>(null);
+  const size = useActivityPageSize(activity);
+  const limit = paging?.limit ?? size;
   const page = useQuery({
-    queryKey: ["activity", cursor],
-    queryFn: ({ signal }) => {
-      const args = new URLSearchParams({
-        include_snapshots: "false",
-        limit: "12",
-      });
-      if (cursor) args.set("after", cursor);
-      return readJournal(`events?${args.toString()}`, eventPage, signal);
-    },
+    queryKey: ["activity", limit, cursor],
+    queryFn:
+      limit === undefined
+        ? skipToken
+        : ({ signal }) => {
+            const args = new URLSearchParams({
+              include_snapshots: "false",
+              limit: String(limit),
+            });
+            if (cursor) args.set("after", cursor);
+            return readJournal(`events?${args.toString()}`, eventPage, signal);
+          },
   });
   const next = page.isSuccess ? page.data.next_cursor : null;
   const onPage = page.data?.events.find(
@@ -73,10 +79,11 @@ export function Activity({
   const visible = pinned ? [pinned, ...observed] : observed;
   const findingsFor = useActivityFindings(visible, findingsAvailable);
   const move = (target: string | null) => {
-    setPages((history) =>
-      target === null ? history.slice(0, -1) : [...history, target],
-    );
+    if (limit === undefined) return;
+    const cursors = target === null ? pages.slice(0, -1) : [...pages, target];
+    setPaging(cursors.length ? { limit, cursors } : undefined);
     activity.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
   };
   return (
     <section
@@ -122,7 +129,7 @@ export function Activity({
                     >
                       <span className="activity-operation">{title}</span>
                       <span className="activity-receipt">
-                        <ReceiptTime value={event.received_at} />
+                        <ReceiptTime value={event.received_at} compact />
                       </span>
                       {preview && (
                         <span className="activity-preview">
@@ -131,9 +138,7 @@ export function Activity({
                               {label}
                             </span>
                           )}
-                          <span className="activity-preview-body">
-                            {preview}
-                          </span>
+                          <span className="record-preview">{preview}</span>
                         </span>
                       )}
                     </EvidenceLink>
@@ -141,17 +146,6 @@ export function Activity({
                       <ActivityFindingLinks
                         findings={findingsFor(event.source_id, id)}
                       />
-                      {payload.kind === "mutation" &&
-                        payload.change === "write" &&
-                        event.observed_version_id && (
-                          <EvidenceLink
-                            reference={capturedMemory(
-                              event.observed_version_id,
-                            )}
-                          >
-                            Memory history
-                          </EvidenceLink>
-                        )}
                       <ReviewLink
                         page={queue}
                         subject={{ source_id: event.source_id, event_id: id }}

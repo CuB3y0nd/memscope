@@ -70,27 +70,33 @@ test("loads a captured attachment only on demand and never treats the text as ma
   await detail
     .getByText("Full recorded model request", { exact: true })
     .click();
+  const content = page.getByRole("dialog", {
+    name: "Full recorded model request",
+  });
   await expect(
-    detail.getByText("<em>Observed 🌱</em>", { exact: true }),
+    content.getByText("<em>Observed 🌱</em>", { exact: true }),
   ).toBeVisible();
-  await expect(detail.locator("em")).toHaveCount(0);
+  await expect(content.locator("em")).toHaveCount(0);
   await expect(
-    detail.getByText("Capture incomplete. Received 2 of 3 parts.", {
+    content.getByText("Capture incomplete. Received 2 of 3 parts.", {
       exact: true,
     }),
   ).toBeVisible();
   expect([...new Set(seen)]).toEqual([0]);
-  await detail.getByRole("button", { name: "Next part" }).click();
-  await expect(detail.getByRole("alert")).toHaveText(
+  await content.getByRole("button", { name: "Next part" }).click();
+  await expect(content.getByRole("alert")).toHaveText(
     "The requested evidence is unavailable.",
   );
   expect([...new Set(seen)]).toEqual([0, 1]);
-  await detail.getByRole("button", { name: "Next part" }).click();
+  await content.getByRole("button", { name: "Next part" }).click();
   await expect(
-    detail.getByText("Closing fragment", { exact: true }),
+    content.getByText("Closing fragment", { exact: true }),
   ).toBeVisible();
   // Live query invalidation may reread the selected part between clicks.
   expect([...new Set(seen)]).toEqual([0, 1, 2]);
+  await content
+    .getByRole("button", { name: "Close Full recorded model request" })
+    .click();
   await detail.getByRole("button", { name: "Close Inspector" }).click();
   await expect(page.getByText("Closing fragment", { exact: true })).toHaveCount(
     0,

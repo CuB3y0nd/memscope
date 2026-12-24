@@ -125,16 +125,15 @@ export function WriteReview({
           ))}
         </RadioGroup.Root>
         {assessment === "changed" && (
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox
-              checked={share}
-              onCheckedChange={(checked) => {
-                setShare(checked);
-                onDirty(true);
-              }}
-            />
+          <Checkbox
+            checked={share}
+            onCheckedChange={(checked) => {
+              setShare(checked);
+              onDirty(true);
+            }}
+          >
             Include my reason and both excerpts in the public finding
-          </label>
+          </Checkbox>
         )}
         {sharing && (
           <p className="text-sm">

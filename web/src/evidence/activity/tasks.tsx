@@ -54,10 +54,19 @@ export function ActivityTasks() {
                 reference={capturedRun(task.source_id, task.run_id)}
                 row={{ label: title, description: outcome }}
               >
-                <span className="line-clamp-2 max-w-[72ch] font-medium wrap-anywhere">
-                  {title}
+                <span className="record-preview font-medium">{title}</span>
+                <span
+                  className="finding-stage text-xs capitalize"
+                  data-stage={
+                    task.outcome === "completed"
+                      ? "open"
+                      : task.outcome === "failed"
+                        ? "attention"
+                        : undefined
+                  }
+                >
+                  {outcome}
                 </span>
-                <span className="text-sm text-muted capitalize">{outcome}</span>
               </EvidenceLink>
             </li>
           );

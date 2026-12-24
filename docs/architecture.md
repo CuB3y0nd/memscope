@@ -240,10 +240,11 @@ Overview shows confirmed findings with their latest recorded investigation or
 repair status, and recent tasks with their recorded outcomes. A queue link
 appears when a check awaits review. Findings
 has a searchable inbox with states derived from recorded proposals, comparisons and
-repair outcomes. Traces provides separate views for agent tasks and memory
-activity. Memory activity lists operational events in Journal receipt order and
-provides memory search. Snapshots remain available through evidence links and state
-checks.
+repair outcomes. Traces separates task requests and their recorded outcomes from
+**Memory Activity**. The activity log shows the operation, its captured text,
+and the Journal receipt time. It sizes the first page to the viewport and uses
+the Journal cursor for older pages. Long previews wrap when the Inspector is
+open. Snapshots remain available through evidence links and state checks.
 
 An extraction shows the memories written by that operation. A write shows its own version and links to the extraction. Its activity row links directly to approved findings for that exact write. A published finding can pinpoint the reviewed source message. A link from a write to a shared extraction establishes which operation produced the write.
 
@@ -257,15 +258,15 @@ available on demand.
 
 A published **Repair Experiment** shows the exact memory change and both
 answers to the same task where the owner shared them. Answers render Markdown
-without loading remote media. Each copy shows its recorded outcome. The normal
-task, independent checks, and fresh target observations are accessible on the
-same page. Only the separately authorized repair decision can apply the exact
-edit.
+without loading remote media. Tabs switch between the affected task, normal
+task, and independent checks. Each copy shows its recorded outcome. Fresh
+target observations are accessible on the same page. Only the separately
+authorized repair decision can apply the exact edit.
 
 The shared Inspector opens the memory's verified predecessor, supplying
 extraction, related writes from that extraction, and recorded model uses.
 Each hop is an authorized evidence link. It stops at unverified relationships.
-Memory activity links directly to the version history of a write. The timeline
+Open a write from Memory Activity to follow its version history. The timeline
 distinguishes business reference time, backend times, and Journal receipt.
 
 Settings opens a dedicated guide until the Journal confirms contact from one registered SDK source. The startup exchange runs once in the background and confirms contact for the sources authorized by that deployment. A connection check leaves the evidence timeline untouched. The guide rereads authorized settings after updates or when the operator selects **Check SDK connection**. It opens Settings automatically on confirmation. An imported snapshot and a public storage health check establish their own separate facts.
@@ -281,6 +282,8 @@ The same-origin Web session uses HttpOnly cookies with Secure under TLS and appr
 ### Trigger
 
 The Trigger page lists active check settings and their triggers. Operators can start from a preset and edit the question. Analyst preparation has its own trigger and starting evidence selections on the approved revision. The Finding previews the selected evidence and gaps before any model dispatch. The local Workbench session authorizes public check settings. Held evaluation uses the owner entry point. SDK capture, Analyst investigation, and native repair each use their own constrained authority.
+Preset names seed new checks. Lists, filters and evidence views preserve the
+operator's approved name.
 
 | Action | Required behavior |
 | --- | --- |

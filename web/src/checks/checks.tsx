@@ -3,11 +3,11 @@ import { ArrowLeft, Plus } from "lucide-react";
 import { useState } from "react";
 import type { CheckApproval } from "../journal/evidence/check";
 import { Loading, ReadError } from "../ui/status";
-import { checkLabel, useApprovedChecks } from "./approval";
+import { useApprovedChecks } from "./approval";
 import { ApprovalDetail } from "./detail";
 import { PendingChecks } from "./pending/list";
 import { RegisteredCheckEditor } from "./registered/editor";
-import { recordingNames, triggerLabel } from "./registered/profiles";
+import { recordingNames } from "./registered/profiles";
 
 /** Browse active checks or open one exact revision and its actions. */
 export function Checks() {
@@ -127,10 +127,14 @@ function CheckIndex({ approvals }: { approvals: CheckApproval[] }) {
   return (
     <div className="surface check-index">
       <table aria-label="Approved checks">
-        <thead>
+        <colgroup>
+          <col />
+          <col className="check-mode-col" />
+        </colgroup>
+        <thead className="sr-only">
           <tr>
             <th scope="col">Check</th>
-            <th scope="col">Runs when</th>
+            <th scope="col">Mode</th>
           </tr>
         </thead>
         <tbody>
@@ -138,17 +142,24 @@ function CheckIndex({ approvals }: { approvals: CheckApproval[] }) {
             <tr key={approval.check.id}>
               <th scope="row">
                 <Link
-                  className="check-index-link"
+                  className="check-index-link record-preview"
                   to="/checks"
                   search={{ check: approval.check }}
                 >
-                  {checkLabel(approval.name)}
+                  {approval.name}
                 </Link>
                 <small className="block text-xs font-normal text-muted first-letter:uppercase">
                   {recordingNames[approval.subject_kind]}
                 </small>
               </th>
-              <td>{triggerLabel(approval.mode, approval.subject_kind)}</td>
+              <td>
+                <span
+                  className="finding-stage text-xs"
+                  data-stage={approval.mode === "selected" ? undefined : "open"}
+                >
+                  {approval.mode === "selected" ? "Manual" : "Automatic"}
+                </span>
+              </td>
             </tr>
           ))}
         </tbody>

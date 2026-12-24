@@ -43,11 +43,11 @@ test("lists memory operations separately from tasks and snapshot evidence", asyn
     ({ observation }) => observation.payload.kind === "state_observed",
   );
   if (!snapshot) throw new Error("Fixture is missing a snapshot");
-  await navigation.getByRole("link", { name: "Memory activity" }).click();
+  await navigation.getByRole("link", { name: "Memory Activity" }).click();
   const activity = page.getByRole("region", { name: "Recorded activity" });
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Traces");
   await expect(
-    navigation.getByRole("link", { name: "Memory activity" }),
+    navigation.getByRole("link", { name: "Memory Activity" }),
   ).toHaveAttribute("aria-current", "page");
   await expect(activity.getByRole("listitem").first()).toBeVisible();
   await expect(
@@ -68,14 +68,36 @@ test("focuses a saved observation and pages through recent observations", async 
   page,
 }) => {
   const { baseUrl } = credentials();
+  await page.setViewportSize({ width: 1280, height: 700 });
   await page.goto(baseUrl);
   await signIn(page);
+  const activityRead = () =>
+    page.waitForResponse((response) => {
+      const path = new URL(response.url());
+      return (
+        path.pathname === "/v1/events" &&
+        path.searchParams.get("include_snapshots") === "false" &&
+        response.ok()
+      );
+    });
+  const initialRead = activityRead();
+  await page.goto(`${baseUrl}/traces?trace=memory`);
+  const recentLimit = Number(
+    new URL((await initialRead).url()).searchParams.get("limit"),
+  );
+  const largerRead = activityRead();
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  const largerLimit = Number(
+    new URL((await largerRead).url()).searchParams.get("limit"),
+  );
+  expect(largerLimit).toBeGreaterThan(recentLimit);
+  await page.setViewportSize({ width: 1280, height: 700 });
   const response = await page.request.get(
     `${baseUrl}/v1/events?include_snapshots=false&limit=100`,
   );
   const { events } = eventPage.parse(await response.json());
   const linked = events
-    .slice(12)
+    .slice(recentLimit)
     .find(({ observation }) => observation.payload.kind === "mutation");
   expect(linked).toBeDefined();
   if (!linked) throw new Error("Fixture is missing an older write.");
@@ -176,14 +198,14 @@ test("browses activity and literal memory search from the Overview", async ({
     "page",
   );
   await expect(
-    page.getByRole("heading", { name: "SDK activity" }),
+    page.getByRole("heading", { name: "SDK Activity" }),
   ).toBeVisible();
   await expect(page.getByText("SDK connection verified")).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Backend capture" }),
+    page.getByRole("heading", { name: "Backend Capture" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Execution capture" }),
+    page.getByRole("heading", { name: "Execution Capture" }),
   ).toBeVisible();
   await expect(
     page.getByText("Capture completeness unverified", { exact: true }),
@@ -272,13 +294,15 @@ test("shows only authorized checks and clears stale status on denial", async ({
   const checks = page.getByRole("main");
   const index = checks.getByRole("table", { name: "Approved checks" });
   await expect(
-    index.getByRole("row", { name: /Completion watch/ }),
-  ).toContainText("On matching task results after approval");
+    index.getByRole("row", { name: /completion_watch/ }),
+  ).toContainText("Automatic");
   const indexBox = await index.boundingBox();
   expect(
     1920 - ((indexBox?.x ?? 0) + (indexBox?.width ?? 0)),
   ).toBeLessThanOrEqual(26);
-  await index.getByRole("link", { name: "Completion watch" }).click();
+  await index
+    .getByRole("link", { name: "completion_watch", exact: true })
+    .click();
   await expect(checks.getByRole("region", { name: "Triggers" })).toContainText(
     "On matching task results after approval",
   );

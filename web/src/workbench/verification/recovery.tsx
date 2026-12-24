@@ -1,4 +1,4 @@
-import { Disclosure } from "../../ui/disclosure";
+import * as Tabs from "@radix-ui/react-tabs";
 import type {
   ComparedAnswers,
   ExperimentReport,
@@ -26,7 +26,10 @@ function Answers({
     <dl className="comparison-answers" data-paired={!sameAnswer}>
       {sameAnswer ? (
         <div>
-          <dt>Answer in Both Copies</dt>
+          <dt>
+            Answer in Both Copies
+            {before?.actual === after?.actual && <CheckOutcome check={after} />}
+          </dt>
           <dd>
             <RecordedMarkdown text={evidence.original} />
           </dd>
@@ -97,42 +100,41 @@ export function Recovery({
           Only this memory changed between the two isolated copies.
         </p>
       </section>
-      <section className="comparison-tasks" aria-label="Affected tasks">
-        <h3>Answers to the Same Question</h3>
-        <section className="comparison-task" aria-label="Affected task">
-          <h4>{affected.task}</h4>
-          <Answers
-            evidence={affected}
-            before={report.control?.behavior}
-            after={report.treatment?.behavior}
-          />
-        </section>
-        <Disclosure
-          role="group"
-          aria-label="Normal Task"
-          className="comparison-details"
-          label={
-            <>
-              Normal Task
-              {report.control?.regression?.actual === "satisfied" &&
-                report.treatment?.regression?.actual === "satisfied" && (
-                  <span className="normal-task-result">
-                    Passed in Both Copies
-                  </span>
-                )}
-            </>
-          }
-        >
-          <p className="mt-3 font-medium wrap-anywhere">{normal.task}</p>
-          <Answers
-            evidence={normal}
-            before={report.control?.regression}
-            after={report.treatment?.regression}
-          />
-        </Disclosure>
-        <Disclosure className="comparison-details" label="Independent Checks">
-          <ComparisonChecks report={report} />
-        </Disclosure>
+      <section
+        className="comparison-tasks"
+        aria-label="Task answers and checks"
+      >
+        <Tabs.Root defaultValue="affected" className="detail-tabs">
+          <Tabs.List aria-label="Experiment Results">
+            <Tabs.Trigger value="affected">Affected Task</Tabs.Trigger>
+            <Tabs.Trigger value="normal">Normal Task</Tabs.Trigger>
+            <Tabs.Trigger value="checks">Independent Checks</Tabs.Trigger>
+          </Tabs.List>
+          <Tabs.Content value="affected">
+            <h3 className="mb-2">Answers to the Same Question</h3>
+            <section className="comparison-task" aria-label="Affected task">
+              <h4>{affected.task}</h4>
+              <Answers
+                evidence={affected}
+                before={report.control?.behavior}
+                after={report.treatment?.behavior}
+              />
+            </section>
+          </Tabs.Content>
+          <Tabs.Content value="normal">
+            <section className="comparison-task" aria-label="Normal task">
+              <h4>{normal.task}</h4>
+              <Answers
+                evidence={normal}
+                before={report.control?.regression}
+                after={report.treatment?.regression}
+              />
+            </section>
+          </Tabs.Content>
+          <Tabs.Content value="checks">
+            <ComparisonChecks report={report} />
+          </Tabs.Content>
+        </Tabs.Root>
       </section>
       {report.repair_approval && (
         <RepairApplication approval={report.repair_approval} />

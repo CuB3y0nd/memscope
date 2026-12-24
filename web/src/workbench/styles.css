@@ -169,9 +169,6 @@
   .finding-status-col {
     width: 12rem;
   }
-  .finding-type-col {
-    width: 10rem;
-  }
   .finding-time-col {
     width: 11.5rem;
   }
@@ -215,6 +212,10 @@
     @apply text-xs text-muted;
   }
 
+  .finding-type {
+    @apply mt-0.5;
+  }
+
   @container findings (max-width: 42rem) {
     .findings-table table,
     .findings-table tbody {
@@ -234,9 +235,6 @@
     }
 
     .finding-name {
-      @apply col-span-2;
-    }
-    .finding-time {
       @apply col-span-2;
     }
   }

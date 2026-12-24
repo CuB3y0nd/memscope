@@ -8,6 +8,30 @@
     @apply flex items-center gap-2;
   }
 
+  .sdk-connections {
+    @apply grid divide-y divide-rule rounded-md border border-rule bg-canvas px-3 text-sm;
+  }
+
+  .sdk-connections > div {
+    @apply grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1.5 py-2.5;
+  }
+
+  .sdk-connections dt {
+    @apply font-medium;
+  }
+
+  .sdk-connections dd[data-connected] {
+    @apply text-end text-xs text-muted;
+  }
+
+  .sdk-connections dd[data-connected="true"] {
+    @apply text-accent;
+  }
+
+  .sdk-connection-source {
+    @apply col-span-full flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs text-muted wrap-anywhere;
+  }
+
   .capabilities {
     @apply grid gap-x-6 gap-y-3 lg:grid-cols-2;
   }

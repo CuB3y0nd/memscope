@@ -1,4 +1,3 @@
-import { Disclosure } from "../ui/disclosure";
 import { useSettings } from "../journal/use-settings";
 import { useQuery } from "@tanstack/react-query";
 import { Cable, Gauge } from "lucide-react";
@@ -17,20 +16,20 @@ import { SdkExamplesPanel } from "./integration/examples-panel";
 const runtimeCapabilities = [
   ["observations", "Observation"],
   ["findings", "Findings"],
-  ["checks", "Registered checks"],
+  ["checks", "Registered Checks"],
   [
     "experiments",
-    "Approved comparisons",
+    "Approved Comparisons",
     "View comparisons from a finding. Starting an experiment requires separate authorization.",
   ],
   [
     "analyst",
-    "Analyst dispatch",
+    "Analyst Dispatch",
     "Prepare investigations from a finding. Sending evidence to an Analyst requires separate authorization.",
   ],
   [
     "apply",
-    "Repair authorization",
+    "Repair Authorization",
     "An operator applies the repair outside Workbench on a registered, stopped test instance. Open the comparison to see the latest recheck.",
   ],
 ] as const;
@@ -60,7 +59,7 @@ export function SettingsPage() {
         <section className="surface settings-section">
           <div className="section-head">
             <h2>
-              <Cable aria-hidden="true" size={18} /> SDK activity
+              <Cable aria-hidden="true" size={18} /> SDK Activity
             </h2>
           </div>
           <div className="section-body detail-stack">
@@ -70,43 +69,37 @@ export function SettingsPage() {
             )}
             {capabilities.isError && <ReadError error={capabilities.error} />}
             {registered && (
-              <dl className="details">
+              <dl className="sdk-connections">
                 <div>
-                  <dt>Memory backend</dt>
-                  <dd>
+                  <dt>Memory Backend</dt>
+                  <dd data-connected={registered.backend_connection_confirmed}>
                     {registered.backend_connection_confirmed
                       ? "Connection confirmed"
                       : "Connection unconfirmed"}
                   </dd>
+                  <dd className="sdk-connection-source">
+                    {profile && (
+                      <span>
+                        {profile.adapter} {profile.version}
+                      </span>
+                    )}
+                    <code>{registered.backend_source_id}</code>
+                  </dd>
                 </div>
                 <div>
-                  <dt>Agent execution</dt>
-                  <dd>
+                  <dt>Agent Execution</dt>
+                  <dd
+                    data-connected={registered.execution_connection_confirmed}
+                  >
                     {registered.execution_connection_confirmed
                       ? "Connection confirmed"
                       : "Connection unconfirmed"}
                   </dd>
+                  <dd className="sdk-connection-source">
+                    <code>{registered.execution_source_id}</code>
+                  </dd>
                 </div>
               </dl>
-            )}
-            {registered && (
-              <Disclosure className="content-field" label="Connection details">
-                <dl className="details">
-                  <div>
-                    <dt>Memory source</dt>
-                    <dd>{registered.backend_source_id}</dd>
-                  </div>
-                  <div>
-                    <dt>Agent source</dt>
-                    <dd>{registered.execution_source_id}</dd>
-                  </div>
-                </dl>
-                {profile && (
-                  <p>
-                    {profile.adapter} {profile.version}
-                  </p>
-                )}
-              </Disclosure>
             )}
             {recent.isPending && (
               <Loading>Checking for captured evidence…</Loading>
@@ -134,11 +127,11 @@ export function SettingsPage() {
             {registered && (
               <>
                 <CaptureCoverage
-                  label="Backend capture"
+                  label="Backend Capture"
                   source={registered.backend_source_id}
                 />
                 <CaptureCoverage
-                  label="Execution capture"
+                  label="Execution Capture"
                   source={registered.execution_source_id}
                 />
               </>

@@ -1,5 +1,4 @@
-import { Disclosure } from "../../../ui/disclosure";
-import { useState } from "react";
+import * as Tabs from "@radix-ui/react-tabs";
 import type { ContentSummary } from "../../../journal/evidence/content";
 import type { Event, Operation } from "../../../journal/evidence/event";
 import type { ConversationHighlight } from "../../../journal/evidence/finding";
@@ -21,7 +20,6 @@ export function ExtractionDetail({
   showWrites: boolean;
   conversation: ConversationHighlight | null | undefined;
 }) {
-  const [showConversation, setShowConversation] = useState(false);
   const {
     source_id: source,
     observation: { event_id: id },
@@ -44,7 +42,7 @@ export function ExtractionDetail({
     <>
       {showWrites && (
         <section>
-          <h4>Memories written by this extraction</h4>
+          <h4>Memories Written by This Extraction</h4>
           {writes && writes.writes.length > 0 ? (
             <VersionLinks
               versions={writes.writes}
@@ -62,58 +60,47 @@ export function ExtractionDetail({
           )}
         </section>
       )}
-      {showWrites ? (
-        <Disclosure
-          className="content-field"
-          onOpenChange={setShowConversation}
-          label="View extraction conversation"
-        >
-          {showConversation && (
+      <Tabs.Root defaultValue="conversation" className="detail-tabs">
+        <Tabs.List aria-label="Extraction Evidence">
+          <Tabs.Trigger value="conversation">Conversation</Tabs.Trigger>
+          <Tabs.Trigger value="context">Context</Tabs.Trigger>
+          <Tabs.Trigger value="response">Model Response</Tabs.Trigger>
+        </Tabs.List>
+        <Tabs.Content value="conversation">
+          <ConversationInput
+            event={event}
+            value={inputs.new_messages}
+            focus={conversation}
+          />
+        </Tabs.Content>
+        <Tabs.Content value="context">
+          <dl className="detail-stack">
+            <div>
+              <dt className="font-medium">Recent Messages</dt>
+              <dd>
+                {evidence("extraction_recent_messages", inputs.recent_messages)}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-medium">Existing Memories</dt>
+              <dd>
+                {evidence(
+                  "extraction_existing_memories",
+                  inputs.existing_memories,
+                )}
+              </dd>
+            </div>
+          </dl>
+          {request && (
             <div className="content-part">
-              <ConversationInput
-                event={event}
-                value={inputs.new_messages}
-                focus={undefined}
-              />
+              <ContentFields source={source} event={id} fields={[request]} />
             </div>
           )}
-        </Disclosure>
-      ) : (
-        <ConversationInput
-          event={event}
-          value={inputs.new_messages}
-          focus={conversation}
-        />
-      )}
-      <Disclosure className="content-field" label="Context used for extraction">
-        <dl className="content-part detail-stack">
-          <div>
-            <dt className="font-medium">Recent messages</dt>
-            <dd>
-              {evidence("extraction_recent_messages", inputs.recent_messages)}
-            </dd>
-          </div>
-          <div>
-            <dt className="font-medium">Existing memories</dt>
-            <dd>
-              {evidence(
-                "extraction_existing_memories",
-                inputs.existing_memories,
-              )}
-            </dd>
-          </div>
-        </dl>
-        {request && (
-          <div className="content-part">
-            <ContentFields source={source} event={id} fields={[request]} />
-          </div>
-        )}
-      </Disclosure>
-      <Disclosure className="content-field" label="Extraction model response">
-        <div className="content-part">
+        </Tabs.Content>
+        <Tabs.Content value="response">
           {evidence("extraction_response", output)}
-        </div>
-      </Disclosure>
+        </Tabs.Content>
+      </Tabs.Root>
     </>
   );
 }

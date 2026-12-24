@@ -247,16 +247,15 @@ export function ReferenceForm({
         </>
       )}
       {kind !== "Reuse" && preparation.empty_reference_allowed && (
-        <label className="flex items-center gap-2">
-          <Checkbox
-            checked={empty}
-            disabled={busy}
-            onCheckedChange={(checked) => {
-              setEmpty(checked);
-            }}
-          />
+        <Checkbox
+          checked={empty}
+          disabled={busy}
+          onCheckedChange={(checked) => {
+            setEmpty(checked);
+          }}
+        >
           No reference facts
-        </label>
+        </Checkbox>
       )}
       {kind === "Attestation" && (
         <label className="field">
@@ -283,16 +282,15 @@ export function ReferenceForm({
             />
           </label>
           {texts.length === 1 && !empty && (
-            <label className="flex items-center gap-2">
-              <Checkbox
-                checked={sameExcerpt}
-                disabled={busy}
-                onCheckedChange={(checked) => {
-                  setSameExcerpt(checked);
-                }}
-              />
+            <Checkbox
+              checked={sameExcerpt}
+              disabled={busy}
+              onCheckedChange={(checked) => {
+                setSameExcerpt(checked);
+              }}
+            >
               Reference is the original excerpt
-            </label>
+            </Checkbox>
           )}
           {(texts.length !== 1 || empty || !sameExcerpt) && (
             <label className="field">

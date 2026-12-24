@@ -1,4 +1,4 @@
-import { Disclosure } from "../../ui/disclosure";
+import { DetailDialog } from "../../ui/detail-dialog";
 import type { Operations } from "../../journal/operations";
 
 const purpose = {
@@ -72,7 +72,7 @@ export function UsageBreakdown({ usage }: { usage: Operations["usage"] }) {
   return (
     <div className="space-y-2">
       <Attempts usage={usage} />
-      <Disclosure className="content-field" label="Usage by model and purpose">
+      <DetailDialog title="Usage by Model and Purpose">
         <div className="content-part divide-y divide-rule text-sm">
           <p className="pb-3 text-muted">
             Input includes cached tokens. Elapsed time adds up model requests.
@@ -129,7 +129,7 @@ export function UsageBreakdown({ usage }: { usage: Operations["usage"] }) {
             </section>
           ))}
         </div>
-      </Disclosure>
+      </DetailDialog>
     </div>
   );
 }

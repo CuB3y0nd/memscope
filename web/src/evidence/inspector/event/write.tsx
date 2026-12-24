@@ -56,9 +56,6 @@ export function WriteDetail({
       {!historical && findings.isError && <ReadError error={findings.error} />}
       {related.length > 0 && (
         <nav aria-label="Related findings" className="grid gap-1">
-          <p className="text-xs font-semibold text-warn">
-            {related.length === 1 ? "Finding" : "Findings"}
-          </p>
           <ul className="grid gap-1">
             {related.map((finding) => (
               <li key={findingPath(finding)}>

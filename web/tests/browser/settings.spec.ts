@@ -263,11 +263,13 @@ test("opens Settings after the SDK connects without submitting a task", async ({
   await expect(
     page.getByRole("heading", { name: "Diagnostics" }),
   ).toBeVisible();
-  await page.getByText("SDK examples", { exact: true }).click();
-  await page.getByRole("tab", { name: "OpenAI Agents SDK" }).click();
+  await page.getByRole("button", { name: "SDK Examples", exact: true }).click();
+  const examples = page.getByRole("dialog", { name: "SDK Examples" });
+  await examples.getByRole("tab", { name: "OpenAI Agents SDK" }).click();
   await expect(agentsCode).toContainText("await Runner.run(");
   await protection.click();
   await expect(copyProtection).toBeVisible();
+  await examples.getByRole("button", { name: "Close SDK Examples" }).click();
   await expect(page.getByText("Task started", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Connect the SDK" }),

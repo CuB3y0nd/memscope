@@ -46,25 +46,25 @@ export function InvestigationFields({
           Initial evidence for the Analyst
         </legend>
         {available.map((kind) => (
-          <label key={kind}>
-            <Checkbox
-              checked={value.initial_evidence.includes(kind)}
-              onCheckedChange={(checked) => {
-                update({
-                  ...value,
-                  initial_evidence: available.filter((item) =>
-                    item === kind
-                      ? checked
-                      : value.initial_evidence.includes(item),
-                  ),
-                });
-              }}
-            />
+          <Checkbox
+            key={kind}
+            checked={value.initial_evidence.includes(kind)}
+            onCheckedChange={(checked) => {
+              update({
+                ...value,
+                initial_evidence: available.filter((item) =>
+                  item === kind
+                    ? checked
+                    : value.initial_evidence.includes(item),
+                ),
+              });
+            }}
+          >
             <span>
               {investigationEvidenceLabels[kind]}
               <span className="block text-muted">{description[kind]}</span>
             </span>
-          </label>
+          </Checkbox>
         ))}
         <p className="mt-2 text-xs text-muted">
           Selected fields accompany the finding and published review when

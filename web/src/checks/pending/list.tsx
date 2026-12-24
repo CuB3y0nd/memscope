@@ -8,7 +8,6 @@ import type {
 } from "../../journal/evidence/check";
 import { capturedEvent } from "../../journal/evidence/references";
 import { Loading, ReadError } from "../../ui/status";
-import { checkLabel } from "../approval";
 import { QueuedCheckSheet } from "../run/selection";
 import { checksFor, useReviewQueue } from "./queue";
 import { ReviewSubject } from "./subject";
@@ -103,7 +102,7 @@ export function PendingChecks({
               >
                 <ReviewSubject
                   item={item}
-                  name={checkLabel(binding.name)}
+                  name={binding.name}
                   elapsed={age(item.age_seconds)}
                 />
                 <div className="flex flex-wrap items-center gap-3">

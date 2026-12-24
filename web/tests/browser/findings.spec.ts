@@ -384,7 +384,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   ).toBeVisible();
   await expect(
     detail.getByRole("heading", {
-      name: "Memories written by this extraction",
+      name: "Memories Written by This Extraction",
     }),
   ).toHaveCount(0);
   await expect(
@@ -394,7 +394,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   ).toBeVisible();
   await page.reload();
   await expect(
-    detail.getByText("Extraction model response", { exact: true }),
+    detail.getByRole("tab", { name: "Model Response" }),
   ).toBeVisible();
 
   const beforeWrite = comparisonReads;

@@ -81,7 +81,7 @@ export function BudgetEditor({
         className="detail-stack"
         disabled={update.isPending || conflict}
       >
-        <h4>Model profiles</h4>
+        <h4>Model Profiles</h4>
         {models.length === 0 && (
           <p className="text-sm text-muted">
             Codex account models are unavailable.
@@ -101,7 +101,7 @@ export function BudgetEditor({
             change={setReviewer}
           />
         </div>
-        <h4>Credits and deadline</h4>
+        <h4>Credits and Deadline</h4>
         <label className="field">
           Deadline in seconds
           <input
@@ -115,15 +115,14 @@ export function BudgetEditor({
             }}
           />
         </label>
-        <label className="flex items-start gap-2">
-          <Checkbox
-            checked={allowed}
-            onCheckedChange={(checked) => {
-              setAllowed(checked);
-            }}
-          />
+        <Checkbox
+          checked={allowed}
+          onCheckedChange={(checked) => {
+            setAllowed(checked);
+          }}
+        >
           Allow spending credits from the connected Codex account
-        </label>
+        </Checkbox>
         {allowed && (
           <label className="field">
             Credit limit

@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { checkLabel } from "../../checks/approval";
 import { EvidenceLink } from "../../evidence/links";
 import {
   findingPath,
@@ -18,7 +17,6 @@ import { comparisonStage, investigationStage, reasonText } from "./status";
 /** Show the evidence, investigation and repair decision together for an exact Finding. */
 export function FindingCase({ detail }: { detail: FindingDetail }) {
   const { finding, current } = detail;
-  const name = checkLabel(finding.check_name);
   const selection = findingPath(finding);
   const comparisons = useQuery({
     ...comparisonQuery(selection),
@@ -50,9 +48,7 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
         <div className="finding-meta">
           <div className="finding-meta-source">
             <EvidenceLink reference={{ kind: "check", id: finding.check_id }}>
-              {name.toLowerCase() === "memory integrity"
-                ? "Memory Integrity"
-                : name}
+              {finding.check_name}
             </EvidenceLink>
             <time dateTime={finding.checked_at}>
               {new Date(finding.checked_at).toLocaleString()}

@@ -48,10 +48,6 @@
     @apply border-t border-rule py-2.5;
   }
 
-  .normal-task-result {
-    @apply ms-2 text-xs font-medium text-accent;
-  }
-
   @container experiment (min-width: 36rem) {
     .memory-change,
     .comparison-answers[data-paired="true"] {

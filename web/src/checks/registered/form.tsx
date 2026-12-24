@@ -230,24 +230,22 @@ export function CheckForm({
                 Approve a reference for each selected recording. A missing
                 reference leaves the check inconclusive.
               </p>
-              <label className="flex items-start gap-2">
-                <Checkbox
-                  checked={attestation}
-                  onCheckedChange={(checked) => {
-                    setAttestation(checked);
-                  }}
-                />
+              <Checkbox
+                checked={attestation}
+                onCheckedChange={(checked) => {
+                  setAttestation(checked);
+                }}
+              >
                 Allow my independent statement as a reference
-              </label>
-              <label className="flex items-start gap-2">
-                <Checkbox
-                  checked={empty}
-                  onCheckedChange={(checked) => {
-                    setEmpty(checked);
-                  }}
-                />
+              </Checkbox>
+              <Checkbox
+                checked={empty}
+                onCheckedChange={(checked) => {
+                  setEmpty(checked);
+                }}
+              >
                 Allow explicit approval of an empty reference
-              </label>
+              </Checkbox>
             </fieldset>
           )}
           <div className="check-form-options">

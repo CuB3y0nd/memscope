@@ -135,13 +135,21 @@ test("keeps estimates, receipts and incomplete usage distinct and detects stale 
   await expect(panel).toContainText(
     "0 local · 8 Codex · 2 failed or cancelled",
   );
-  await panel.getByText("Usage by model and purpose").click();
-  await expect(panel.getByText("At least 9,007,199,254,740,993")).toBeVisible();
-  await expect(panel.getByText("11.347 s", { exact: true })).toBeVisible();
-  await expect(panel.getByText("Unconfirmed", { exact: true })).toBeVisible();
-  await expect(panel).toContainText("Reported totals are lower bounds.");
-  await expect(panel.getByText("2.12345678")).toBeVisible();
-  await expect(panel.getByText("Unknown", { exact: true })).toBeVisible();
+  await panel
+    .getByRole("button", { name: "Usage by Model and Purpose" })
+    .click();
+  const usage = page.getByRole("dialog", {
+    name: "Usage by Model and Purpose",
+  });
+  await expect(usage.getByText("At least 9,007,199,254,740,993")).toBeVisible();
+  await expect(usage.getByText("11.347 s", { exact: true })).toBeVisible();
+  await expect(usage.getByText("Unconfirmed", { exact: true })).toBeVisible();
+  await expect(usage).toContainText("Reported totals are lower bounds.");
+  await expect(usage.getByText("2.12345678")).toBeVisible();
+  await expect(usage.getByText("Unknown", { exact: true })).toBeVisible();
+  await usage
+    .getByRole("button", { name: "Close Usage by Model and Purpose" })
+    .click();
   await panel.getByRole("button", { name: "Edit budget" }).click();
   await panel.getByLabel("Deadline in seconds").fill("30");
   data.budget.revision = "2";

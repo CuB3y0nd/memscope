@@ -22,7 +22,7 @@ test("manages a completion check through approval, revision and revocation", asy
   await signIn(page);
   await page.getByRole("button", { name: "New check" }).click();
   const editor = page.getByRole("dialog");
-  await chooseOption(editor.getByLabel("Preset"), "Task completion");
+  await chooseOption(editor.getByLabel("Preset"), "Task Completion");
   const question = editor.getByLabel("Check question");
   await expect(question).toHaveValue(completionDefinition.statement);
   await expect(question).not.toBeEditable();
@@ -99,7 +99,7 @@ test("opens Checks after signing in to the Workbench", async ({ page }) => {
   await create.click();
   const editor = page.getByRole("dialog", { name: "New check" });
   const preset = editor.getByLabel("Preset");
-  await chooseOption(preset, "Task behavior");
+  await chooseOption(preset, "Task Behavior");
   await expect(editor.getByLabel("Queue a check")).toBeDisabled();
   await expect(editor.getByLabel("Check question")).toBeEditable();
   await expect(
@@ -108,7 +108,7 @@ test("opens Checks after signing in to the Workbench", async ({ page }) => {
   await expect(
     editor.getByLabel("Allow my independent statement as a reference"),
   ).not.toBeChecked();
-  await chooseOption(preset, "Effective state");
+  await chooseOption(preset, "Effective State");
   await expect(editor.getByLabel("Check question")).toHaveValue(
     /Preserve current facts/,
   );
@@ -130,12 +130,13 @@ test("authors a registered check with independent investigation settings", async
   await signIn(page);
   await page.getByRole("button", { name: "New check" }).click();
   const editor = page.getByRole("dialog");
-  await chooseOption(editor.getByLabel("Preset"), "Memory integrity");
+  await chooseOption(editor.getByLabel("Preset"), "Memory Integrity");
   const question =
     "Does the memory keep the original speaker and any uncertainty?";
   const inquiry =
     "What would distinguish a mistaken speaker from a missing qualification?";
-  const title = "Speaker and uncertainty";
+  await expect(editor.getByLabel("Check name")).toHaveValue("Memory Integrity");
+  const title = "speaker-uncertainty";
   await editor.getByLabel("Check name").fill(title);
   const condition = editor.getByRole("textbox", {
     name: "Check question",
@@ -223,7 +224,7 @@ test("authors a registered check with independent investigation settings", async
   );
   await page.reload();
   await detail.getByRole("button", { name: "Edit check" }).click();
-  await expect(editor.getByLabel("Preset")).toHaveText("Memory integrity");
+  await expect(editor.getByLabel("Preset")).toHaveText("Memory Integrity");
   await expect(editor.getByLabel("Preset")).toBeDisabled();
   await expect(startingEvidence).toBeVisible();
   await expect(condition).toHaveValue(question);
@@ -276,7 +277,7 @@ test("authors a registered check from a write and publishes the independently re
     .getByRole("button", { name: "Create a check for this recording" })
     .click();
   const editor = page.getByRole("dialog", { name: "New check" });
-  await expect(editor.getByLabel("Preset")).toHaveText("Memory integrity");
+  await expect(editor.getByLabel("Preset")).toHaveText("Memory Integrity");
   await expect(editor.getByLabel("Preset")).toBeDisabled();
   await editor.getByLabel("Check name").fill(name);
   await editor.getByRole("button", { name: "Approve check" }).click();

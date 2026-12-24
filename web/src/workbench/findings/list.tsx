@@ -2,7 +2,6 @@ import { SelectField } from "../../ui/select-field";
 import { Link } from "@tanstack/react-router";
 import { CalendarDays, Search } from "lucide-react";
 import { useState } from "react";
-import { checkLabel } from "../../checks/approval";
 import { ReviewLink } from "../../checks/pending/link";
 import type { ReviewPage } from "../../checks/pending/queue";
 import { findingPath } from "../../journal/evidence/finding";
@@ -45,10 +44,9 @@ export function FindingList({
       (!check || item.check_name === check) &&
       (!range ||
         now - Date.parse(item.checked_at) <= (ageLimits[range] ?? 0)) &&
-      [
-        findingHeadline(item.subject_kind, item.summary),
-        checkLabel(item.check_name),
-      ].some((value) => value.toLowerCase().includes(needle)),
+      [findingHeadline(item.subject_kind, item.summary), item.check_name].some(
+        (value) => value.toLowerCase().includes(needle),
+      ),
   );
   const matches = useFindingStages(candidates).filter(
     ({ stage }) => !status || stage.group === status,
@@ -109,10 +107,10 @@ export function FindingList({
               value={check}
               onValueChange={setCheck}
               options={[
-                { value: "", label: "All check types" },
+                { value: "", label: "All checks" },
                 ...checks.map((name) => ({
                   value: name,
-                  label: checkLabel(name),
+                  label: name,
                 })),
               ]}
             />
@@ -128,14 +126,12 @@ export function FindingList({
                 <colgroup>
                   <col />
                   <col className="finding-status-col" />
-                  <col className="finding-type-col" />
                   <col className="finding-time-col" />
                 </colgroup>
                 <thead className="sr-only">
                   <tr>
                     <th scope="col">Finding</th>
                     <th scope="col">Status</th>
-                    <th scope="col">Check type</th>
                     <th scope="col">Last checked</th>
                   </tr>
                 </thead>
@@ -150,12 +146,15 @@ export function FindingList({
                       <tr key={finding}>
                         <td className="finding-name">
                           <Link
-                            className="finding-open"
+                            className="finding-open record-preview"
                             to="/findings"
                             search={{ finding }}
                           >
                             {title}
                           </Link>
+                          <span className="finding-type record-preview">
+                            {item.check_name}
+                          </span>
                         </td>
                         <td className="finding-status">
                           {item.has_comparison ? (
@@ -177,9 +176,6 @@ export function FindingList({
                               {stage.label}
                             </span>
                           )}
-                        </td>
-                        <td className="finding-type">
-                          {checkLabel(item.check_name)}
                         </td>
                         <td className="finding-time">
                           <time dateTime={item.checked_at}>

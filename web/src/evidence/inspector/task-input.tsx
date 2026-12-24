@@ -1,4 +1,4 @@
-import { Disclosure } from "../../ui/disclosure";
+import { DetailDialog } from "../../ui/detail-dialog";
 import type { CapturedText } from "../../journal/evidence/schema";
 import { Unknown } from "../../ui/status";
 import { describeTaskInput } from "../task-input";
@@ -29,9 +29,9 @@ export function TaskInput({ value }: { value: CapturedText }) {
         </p>
       )}
       {(!summary || summary.encoded) && (
-        <Disclosure className="content-field" label="View recorded input">
+        <DetailDialog title="Recorded Task Input" action="View recorded input">
           <CapturedValue value={value} />
-        </Disclosure>
+        </DetailDialog>
       )}
     </div>
   );

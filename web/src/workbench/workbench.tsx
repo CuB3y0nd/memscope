@@ -141,12 +141,15 @@ export function Workbench({
               activeOptions={{ includeSearch: true }}
               aria-current={tracePage === "memory" ? "page" : undefined}
             >
-              Memory activity
+              Memory Activity
             </Link>
           </nav>
         )}
       </header>
-      <div className="workbench-panes">
+      <div
+        className="workbench-panes"
+        data-inspecting={reference !== undefined}
+      >
         <div className="workbench-body workbench-content">
           {checks && queue.isError && (
             <p role="status" className="text-sm text-muted">

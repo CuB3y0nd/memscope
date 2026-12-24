@@ -131,9 +131,11 @@ test.describe("Journal receipt and task time", () => {
       detail.locator("pre > code").filter({ hasText: instant }),
     ).toBeHidden();
     await detail.getByText("View recorded input", { exact: true }).click();
-    await expect(
-      detail.locator("pre > code").filter({ hasText: instant }),
-    ).toBeVisible();
+    const input = page.getByRole("dialog", { name: "Recorded Task Input" });
+    await expect(input.locator("pre > code")).toContainText(instant);
+    await input
+      .getByRole("button", { name: "Close Recorded Task Input" })
+      .click();
   });
 });
 
@@ -160,14 +162,16 @@ test("follows extraction through a confirmed write and back to the operation", a
   const [latest] = observations;
   if (!latest) throw new Error("The Journal is missing the recorded write");
   // Use the real receipts and their actual bodies in a small activity window.
-  await page.route("**/v1/events?include_snapshots=false&limit=12", (route) =>
-    route.fulfill({
-      json: {
-        events: observations,
-        through: latest.position,
-        next_cursor: null,
-      },
-    }),
+  await page.route(
+    /\/v1\/events\?include_snapshots=false&limit=\d+$/,
+    (route) =>
+      route.fulfill({
+        json: {
+          events: observations,
+          through: latest.position,
+          next_cursor: null,
+        },
+      }),
   );
   const checkRef = {
     id: "4ff8a493-ae9a-4bad-a43f-d334f8af6509",
@@ -210,26 +214,20 @@ test("follows extraction through a confirmed write and back to the operation", a
   const detail = inspector(page);
   await expect(
     detail.getByRole("heading", {
-      name: "Memories written by this extraction",
+      name: "Memories Written by This Extraction",
     }),
   ).toBeVisible();
   const transcript = detail.getByRole("region", { name: "Conversation input" });
-  await expect(transcript).toHaveCount(0);
-  await detail
-    .getByText("View extraction conversation", { exact: true })
-    .click();
   await expect(transcript.locator("pre")).toHaveCount(0);
   await expect(transcript.getByRole("listitem")).toHaveCount(3);
   const existing = detail.getByText("User kept a notebook in the west locker.");
   const response = detail.getByText("Notebook moved east.", { exact: true });
   await expect(existing).toBeHidden();
   await expect(response).toBeHidden();
-  await detail
-    .getByText("Context used for extraction", { exact: true })
-    .click();
+  await detail.getByRole("tab", { name: "Context" }).click();
   await expect(existing).toBeVisible();
   await expect(detail.getByText("Empty.", { exact: true })).toBeVisible();
-  await detail.getByText("Extraction model response", { exact: true }).click();
+  await detail.getByRole("tab", { name: "Model Response" }).click();
   await expect(response).toBeVisible();
   await detail.getByRole("link", { name: "Open observed version" }).click();
   await expect(
@@ -248,7 +246,7 @@ test("follows extraction through a confirmed write and back to the operation", a
   await expect(transcript).toHaveCount(0);
   await expect(
     detail.getByRole("heading", {
-      name: "Memories written by this extraction",
+      name: "Memories Written by This Extraction",
     }),
   ).toHaveCount(0);
   await detail
@@ -256,7 +254,7 @@ test("follows extraction through a confirmed write and back to the operation", a
     .click();
   await expect(
     detail.getByRole("heading", {
-      name: "Memories written by this extraction",
+      name: "Memories Written by This Extraction",
     }),
   ).toBeVisible();
 

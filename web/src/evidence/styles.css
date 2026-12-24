@@ -130,6 +130,13 @@
 
   .activity-panel {
     container: activity / inline-size;
+    --activity-row-height: 41px;
+  }
+
+  @media (max-width: 760px) {
+    .activity-panel {
+      --activity-row-height: 62px;
+    }
   }
 
   .activity-list > li {
@@ -194,15 +201,23 @@
   }
 
   .activity-preview {
-    @apply col-span-2 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5;
+    @apply col-span-2 flex min-w-0 items-baseline gap-x-2;
   }
 
   .activity-preview-label {
     @apply shrink-0 text-xs text-muted;
   }
 
-  .activity-preview-body {
-    @apply line-clamp-2 min-w-0 max-w-[85ch] leading-snug wrap-anywhere;
+  .record-preview {
+    @apply block min-w-0 truncate;
+  }
+
+  .activity-preview .record-preview {
+    @apply flex-1;
+  }
+
+  [data-inspecting="true"] .record-preview {
+    @apply line-clamp-3 whitespace-normal wrap-anywhere;
   }
 
   .activity-pagination {
@@ -211,23 +226,23 @@
 
   @container activity (min-width: 40rem) {
     .activity-list .evidence-row {
-      @apply min-h-10 grid-cols-[10rem_11rem_minmax(0,1fr)];
+      @apply min-h-10 grid-cols-[9.5rem_minmax(0,1fr)_max-content];
     }
 
     .activity-receipt {
-      @apply col-start-1 row-start-1 text-start;
+      @apply col-start-3 row-start-1;
     }
 
     .activity-operation {
-      @apply col-start-2 row-start-1;
+      @apply col-start-1 row-start-1;
     }
 
     .activity-preview {
-      @apply col-span-1 col-start-3 row-start-1 flex-nowrap;
+      @apply col-span-1 col-start-2 row-start-1;
     }
 
-    .activity-preview-body {
-      @apply block max-w-none truncate;
+    .activity-actions {
+      padding-inline-start: 11rem;
     }
   }
 
@@ -280,6 +295,10 @@
 
   .recorded-text {
     @apply my-2 max-h-48 overflow-auto rounded-md border border-rule bg-subtle px-3 py-2 font-mono text-[0.8125rem] leading-5 wrap-anywhere whitespace-pre-wrap;
+  }
+
+  .detail-dialog .recorded-text {
+    max-height: min(65dvh, 42rem);
   }
 
   .conversation-heading {

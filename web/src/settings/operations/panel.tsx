@@ -78,7 +78,7 @@ function OperationsSummary({ data }: { data: Operations }) {
       )}
       <UsageBreakdown usage={usage} />
       <div className="detail-stack border-t border-rule pt-3">
-        <h3>Models and budget</h3>
+        <h3>Models and Budget</h3>
         <p className="text-sm text-muted">
           {data.online === "manual_only"
             ? "Each online run needs approval. "

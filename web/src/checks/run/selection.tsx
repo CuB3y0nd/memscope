@@ -9,7 +9,7 @@ import { ApprovedCheck } from "../explanation";
 import { CheckDialog } from "../dialog";
 import { RecordingPicker } from "./recordings";
 import { RegisteredCheckEditor } from "../registered/editor";
-import { checkLabel, useApprovedChecks } from "../approval";
+import { useApprovedChecks } from "../approval";
 
 import { PreparedCheck } from "./prepared";
 
@@ -180,13 +180,13 @@ function RunCheckSheet({
                   : []),
                 ...choices.map((option) => ({
                   value: option.check.id,
-                  label: checkLabel(option.name),
+                  label: option.name,
                 })),
               ]}
             />
           </label>
         ) : (
-          check && <h3 className="wrap-anywhere">{checkLabel(check.name)}</h3>
+          check && <h3 className="wrap-anywhere">{check.name}</h3>
         )}
         {!check && (
           <p role="alert">

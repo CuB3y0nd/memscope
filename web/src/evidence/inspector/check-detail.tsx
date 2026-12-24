@@ -1,7 +1,6 @@
 import { Disclosure } from "../../ui/disclosure";
 import type { CheckResult } from "../../journal/evidence/check";
 import { capturedEvent } from "../../journal/evidence/references";
-import { checkLabel } from "../../checks/approval";
 import { ApprovedCheck } from "../../checks/explanation";
 import { EvidenceLink } from "../links";
 
@@ -26,7 +25,7 @@ export function CheckDetail({ check }: { check: CheckResult }) {
         </time>
       </p>
       <div className="detail-stack">
-        <h4>{checkLabel(check.check_name)}</h4>
+        <h4>{check.check_name}</h4>
         <ApprovedCheck check={check.check} />
       </div>
       <EvidenceLink

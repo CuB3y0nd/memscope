@@ -1,4 +1,4 @@
-import { Disclosure } from "../ui/disclosure";
+import { DetailDialog } from "../ui/detail-dialog";
 import { useQuery } from "@tanstack/react-query";
 import { readJournal } from "../journal/client";
 import { sourceCoverage } from "../journal/evidence/coverage";
@@ -51,25 +51,45 @@ export function CaptureCoverage({
                       : `Sequences ${report.first_sequence}–${report.last_sequence}`}
                     {report.session_id && ` · Session ${report.session_id}`}
                   </span>
-                  <Disclosure label="Capture stream">
-                    <dl className="details">
-                      <div>
-                        <dt>Producer</dt>
-                        <dd className="mono wrap-anywhere">
-                          {report.producer_id}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>Epoch</dt>
-                        <dd className="mono wrap-anywhere">
-                          {report.producer_epoch}
-                        </dd>
-                      </div>
-                    </dl>
-                  </Disclosure>
                 </li>
               ))}
             </ul>
+          )}
+          {coverage.data.gaps.length > 0 && (
+            <DetailDialog
+              title={`${label} Reports`}
+              action="View capture reports"
+            >
+              <ul className="divide-y divide-rule">
+                {coverage.data.gaps.map(({ report }) => (
+                  <li key={report.gap_id} className="py-2">
+                    <h4>{gapReason[report.reason]}</h4>
+                    <dl className="details">
+                      <div>
+                        <dt>Producer</dt>
+                        <dd>{report.producer_id}</dd>
+                      </div>
+                      <div>
+                        <dt>Epoch</dt>
+                        <dd>{report.producer_epoch}</dd>
+                      </div>
+                      <div>
+                        <dt>Sequence</dt>
+                        <dd>
+                          {report.first_sequence}–{report.last_sequence}
+                        </dd>
+                      </div>
+                      {report.session_id && (
+                        <div>
+                          <dt>Session</dt>
+                          <dd>{report.session_id}</dd>
+                        </div>
+                      )}
+                    </dl>
+                  </li>
+                ))}
+              </ul>
+            </DetailDialog>
           )}
           {coverage.data.truncated && (
             <p className="text-muted">Showing the latest reports.</p>

@@ -18,7 +18,7 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
   const inbox = page.getByRole("region", { name: "Findings" });
   const table = inbox.getByRole("table", { name: "Findings" });
   await expect(
-    table.getByRole("columnheader", { name: "Check type", exact: true }),
+    table.getByRole("columnheader", { name: "Status", exact: true }),
   ).toBeVisible();
   const filter = inbox.getByLabel("Search findings");
   await filter.fill("unmatched title");
@@ -112,7 +112,11 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
   ).toHaveCount(0);
   await expect(detail.getByText(/office-history/)).toBeHidden();
   await detail.getByText("View recorded input", { exact: true }).click();
-  await expect(detail.getByText(/office-history/)).toBeVisible();
+  const input = page.getByRole("dialog", { name: "Recorded Task Input" });
+  await expect(input.getByText(/office-history/)).toBeVisible();
+  await input
+    .getByRole("button", { name: "Close Recorded Task Input" })
+    .click();
   await detail.getByRole("button", { name: "Close Inspector" }).click();
   await evidence
     .getByRole("link", { name: "Open checked observation", exact: true })
@@ -180,7 +184,7 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
   await expect(patch).toHaveCount(
     experiments.filter(({ recovery }) => recovery).length,
   );
-  const answers = page.getByRole("region", { name: "Affected tasks" });
+  const answers = page.getByRole("region", { name: "Task answers and checks" });
   for (const { reference, recovery } of experiments) {
     if (!recovery) continue;
     const report = page.locator(
@@ -194,7 +198,9 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
       recovery.replacement_memory,
     );
     await expect(edit.locator("del, ins").first()).toBeVisible();
-    const tasks = report.getByRole("region", { name: "Affected tasks" });
+    const tasks = report.getByRole("region", {
+      name: "Task answers and checks",
+    });
     // Hidden protected answers can have different wording on the two copies.
     // Compare each visible pair to its own authorized publication.
     const { affected, normal } = recovery;
@@ -213,10 +219,8 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
     await expect(displayed.nth(1)).toContainText(
       answerWords(affected.corrected),
     );
-    const normalToggle = tasks.getByRole("button", { name: /Normal Task/ });
-    await expect(normalToggle).toContainText("Passed in Both Copies");
-    await normalToggle.click();
-    const protectedTask = tasks.getByRole("group", { name: "Normal Task" });
+    await tasks.getByRole("tab", { name: "Normal Task" }).click();
+    const protectedTask = tasks.getByRole("region", { name: "Normal task" });
     await expect(protectedTask).toContainText(normal.task);
     const normalAnswers = protectedTask.getByRole("definition");
     await expect(normalAnswers).toHaveCount(
@@ -230,7 +234,7 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
     );
   }
   await answers
-    .getByRole("button", { name: "Independent Checks", exact: true })
+    .getByRole("tab", { name: "Independent Checks", exact: true })
     .first()
     .click();
   await expect(
