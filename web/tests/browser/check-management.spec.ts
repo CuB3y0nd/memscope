@@ -146,6 +146,9 @@ test("authors a registered check with independent investigation settings", async
   });
   await expect(startingEvidence).toBeVisible();
   const investigation = editor.getByLabel("Investigation question (optional)");
+  await expect(condition).toHaveValue(
+    /^Does the stored memory preserve the meaning of its sources,/,
+  );
   await condition.fill(question);
   await investigation.fill(inquiry);
   const queue = editor.getByLabel("Queue a check");

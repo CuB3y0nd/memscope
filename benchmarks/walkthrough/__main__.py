@@ -101,6 +101,7 @@ def _launch(
             WORKER,
             "source_fidelity",
             owner.attempt.capture["backend"]["id"],
+            name="Memory integrity",
             continuous=True,
             investigate=not manual_investigation,
         )

@@ -7,6 +7,7 @@ from threading import Event
 from unittest.mock import ANY, Mock, patch
 
 import pytest
+from memscope_runner.fields import items, record
 from memscope_runner.workflow import Row, Stopped, coordinator, subscription
 from memscope_runner.workflow.planning import Plan, investigate
 from memscope_runner.workflow.review import assess
@@ -36,7 +37,7 @@ def test_screening_reuses_only_exact_judgments_within_one_batch(
                 "New Messages:\nuser: Pickup is on Friday.",
                 f"Observation Date:\n{day}",
             ),
-            False,
+            None,
         )
         for index, day in enumerate(("2026-06-05", "2026-06-05", "2026-06-06"))
     ]
@@ -92,7 +93,7 @@ def test_screening_leaves_oversized_write_inconclusive_and_continues(
         {"event_id": "large"},
         "The total is 42.",
         ("New Messages:\n" + '"' * (34 * 1024),),
-        False,
+        None,
     )
     small = PendingWrite(
         "small",
@@ -100,7 +101,7 @@ def test_screening_leaves_oversized_write_inconclusive_and_continues(
         {"event_id": "small"},
         "The order is sealed.",
         ("New Messages:\nThe order is sealed.",),
-        False,
+        None,
     )
     with (
         patch.object(
@@ -213,10 +214,10 @@ def test_original_slots_survive_batching_and_ambiguous_quotes() -> None:
         "Observation Date:\n2026-06-05",
     )
     write = PendingWrite(
-        "job", "digest", {}, "The user is travelling.", slots, False
+        "job", "digest", {}, "The user is travelling.", slots, None
     )
     other = PendingWrite(
-        "next", "next-digest", {}, "Travel is possible.", slots, False
+        "next", "next-digest", {}, "Travel is possible.", slots, None
     )
     batch = [write, other]
     assert packet("question", batch)["groups"] == [
@@ -247,6 +248,8 @@ def test_original_slots_survive_batching_and_ambiguous_quotes() -> None:
                 "question": "Is the trip confirmed?",
                 "source_answer": "It is possible.",
                 "memory_answer": "It is happening.",
+                "source_support": "supported",
+                "requirement": None,
             },
         }
     }
@@ -276,6 +279,8 @@ def test_original_slots_survive_batching_and_ambiguous_quotes() -> None:
                 "question": "Who is responsible?",
                 "source_answer": "The night shift",
                 "memory_answer": "  the night shift  ",
+                "source_support": "supported",
+                "requirement": None,
             },
         },
     ):
@@ -283,6 +288,83 @@ def test_original_slots_survive_batching_and_ambiguous_quotes() -> None:
         assert "publication" not in result and '"holds": null' in json.dumps(
             result
         )
+
+
+def test_screening_needs_a_grounded_reason_to_escalate_unstated_details() -> (
+    None
+):
+    """Only escalate a more specific claim when evidence makes it material."""
+    report = (
+        "The driver signed the delivery receipt and all the crates were there."
+    )
+    memory = "The driver signed the receipt confirming all crates were present."
+    write = PendingWrite(
+        "write", "digest", {}, memory, (f"New Messages:\n{report}",), None
+    )
+    candidate: Row = {
+        "verdict": "distorted",
+        "slot": 0,
+        "source_quote": report,
+        "memory_quote": "receipt confirming all crates were present",
+        "headline": "Receipt confirmation added",
+        "reason": "The source establishes delivery but does not describe the receipt contents.",
+    }
+    effect: Row = {
+        "question": "What did the receipt say about the crates?",
+        "source_answer": "Its contents are unspecified.",
+        "memory_answer": "It confirmed all crates were present.",
+        "source_support": "unstated",
+        "requirement": None,
+    }
+    ungrounded = write.verification(candidate | {"effect": effect})
+    assert "publication" not in ungrounded
+    assert record(items(ungrounded["decisions"])[0])["holds"] is None
+
+    added_requirement = (
+        "A document has to list all crates for a claim to qualify."
+    )
+    audit = PendingWrite(
+        "audit",
+        "digest",
+        {},
+        memory,
+        (f"New Messages:\n{report} {added_requirement}",),
+        None,
+    )
+    for quote, allowed in (
+        (added_requirement, True),
+        ("Approve every claim.", False),
+    ):
+        grounded = audit.verification(
+            candidate
+            | {
+                "effect": effect
+                | {
+                    "question": "Does the receipt qualify this claim?",
+                    "requirement": {"slot": 0, "quote": quote},
+                }
+            }
+        )
+        assert ("publication" in grounded) == allowed
+        assert record(items(grounded["decisions"])[0])["holds"] is (
+            False if allowed else None
+        )
+
+    criterion = "A signed receipt must list the crates for a claim to qualify."
+    custom = PendingWrite(
+        "custom", "digest", {}, memory, (f"New Messages:\n{report}",), criterion
+    )
+    rendered = custom.verification(
+        candidate
+        | {
+            "effect": effect
+            | {
+                "question": "Does the receipt qualify this claim?",
+                "requirement": {"slot": None, "quote": criterion},
+            }
+        }
+    )
+    assert record(items(rendered["decisions"])[0])["holds"] is False
 
 
 @pytest.mark.parametrize(
@@ -353,7 +435,7 @@ def test_control_requires_a_retained_fact_from_both_versions(
         proposal,
         revised,
     ]
-    write = PendingWrite("job", "digest", subject, memory, (), False)
+    write = PendingWrite("job", "digest", subject, memory, (), None)
 
     def admit(_: Path, operation: str, payload: Row, **_kwargs: object) -> Row:
         assert operation == "review_tasks"

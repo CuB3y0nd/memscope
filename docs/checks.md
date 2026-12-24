@@ -141,7 +141,7 @@ to inspect without choosing an investigation scope.
 observation and check registration available.
 
 The worker groups up to eight pending writes under the same approved check.
-It can drain sooner when the oldest job has waited 30 seconds or the
+It can drain sooner when the oldest job has waited three seconds or the
 input closes. It shares identical ordered input once and keeps a distinct
 result for each write. Within a batch, the reviewer judges an identical
 claim and ordered evidence once. Each registered job still receives
@@ -149,11 +149,12 @@ its own evidence-bound result. Empty slots do not renumber other sources.
 An observation date can resolve a relative reference in the source.
 It cannot establish the date of an event mentioned without a time link.
 A reviewer accepts inferences supported at the precision the write
-claims. A violation needs two unambiguous excerpts that support
-different answers to one concrete question. A complete source may
-leave a fact unspecified, and a write can materially change that
-uncertainty by asserting a precise value. The worker records an
-inconclusive result when it cannot establish what the source supports.
+claims. A violation needs two unambiguous excerpts that support different
+answers to a plausible operational question. When the source does not
+establish an answer, a more specific assertion is material if an applicable
+requirement in the recorded evidence or custom check makes the uncertainty
+matter. The worker verifies that citation before publishing a Finding and
+records an inconclusive result when the evidence is insufficient.
 
 Use the same runtime review instructions across cases. Benchmark answer
 keys, worked examples drawn from a case, and expected verdicts belong in

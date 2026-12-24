@@ -13,6 +13,7 @@ def approve_preset(
     preset: str,
     source: str,
     *,
+    name: str | None = None,
     private: bool = False,
     continuous: bool = False,
     investigate: bool = False,
@@ -24,7 +25,9 @@ def approve_preset(
         data={
             "request_id": str(uuid4()),
             "preset": preset,
-            "name": preset.replace("_", " ").capitalize(),
+            "name": name
+            if name is not None
+            else preset.replace("_", " ").capitalize(),
             "question": {"kind": "preset"},
             "source_id": source,
             "mode": "continuous" if continuous else "selected",
