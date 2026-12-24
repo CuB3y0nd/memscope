@@ -29,9 +29,6 @@ export function RunDetail({ run }: { run: RunEvidence }) {
   return (
     <div className="detail-stack">
       <section>
-        <h3>Recorded run</h3>
-      </section>
-      <section>
         <h4>Task started</h4>
         {run.start === null ? (
           <Unknown>Task start was not observed.</Unknown>

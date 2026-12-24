@@ -445,6 +445,10 @@ fi
 run_smoke tasks.coverage
 PYTHONPATH="$PWD/python/sdk/src" run_smoke capture.content
 run_smoke memory.version_uses
+if [[ "${1:-}" == --browser ]]; then
+    run_smoke memory.session_lineage "$revision_scope"
+    MEMSCOPE_TEST_SESSION_LINEAGE=1 pnpm --dir web test:e2e --grep 'follows a cross-session memory fault'
+fi
 run_smoke memory.observed_head
 run_smoke capture.source_scopes
 PYTHONPATH="$PWD/python/sdk/src" run_smoke capture.delivery

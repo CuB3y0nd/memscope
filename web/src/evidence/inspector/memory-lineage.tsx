@@ -1,221 +1,237 @@
-import { useQuery } from "@tanstack/react-query";
-import { linkVertical } from "d3-shape";
-import {
-  ArrowDown,
-  ArrowUpRight,
-  FileOutput,
-  GitCommitHorizontal,
-  Layers2,
-} from "lucide-react";
-import { useState } from "react";
+import { skipToken, useQuery } from "@tanstack/react-query";
+import { FileText, GitCommitHorizontal } from "lucide-react";
+import type { ReactNode } from "react";
 import { readJournal } from "../../journal/client";
+import type { Event } from "../../journal/evidence/event";
 import { version, type Version } from "../../journal/evidence/memory";
 import {
   capturedEvent,
   capturedMemory,
-  type EvidenceReference,
 } from "../../journal/evidence/references";
-import { Disclosure } from "../../ui/disclosure";
 import { ReadError, Unknown } from "../../ui/status";
 import { ReceiptTime } from "../activity/receipt-time";
 import { EvidenceLink } from "../links";
 import { MemoryChange } from "../memory-change";
 import { useObservation } from "../observation";
-import { VersionLinks } from "./event/versions";
 import { RecordedUses } from "./memory-uses";
 
-const join = linkVertical();
+function useVersion(id: string | undefined) {
+  return useQuery({
+    queryKey: ["memory-history", id],
+    queryFn:
+      id === undefined
+        ? skipToken
+        : ({ signal }) =>
+            readJournal(
+              `memory-versions/${encodeURIComponent(id)}`,
+              version,
+              signal,
+            ),
+  });
+}
 
-function TraceNode({
-  title,
-  relation,
-  reference,
-  icon: Icon,
-}: {
-  title: string;
-  relation: string;
-  reference: EvidenceReference;
-  icon: typeof Layers2;
-}) {
-  return (
-    <div className="lineage-card">
-      <EvidenceLink
-        reference={reference}
-        row={{ label: title, description: relation }}
-      >
-        <Icon size={16} aria-hidden="true" />
-        <span>
-          <strong>{title}</strong>
-          <small>{relation}</small>
-        </span>
-        <ArrowUpRight className="lineage-open" size={13} aria-hidden="true" />
-      </EvidenceLink>
-    </div>
+/** Display the observed text without interpreting it as markup. */
+export function StoredMemory({ text }: { text: string | null }) {
+  return text === null ? (
+    <Unknown>Content is unavailable.</Unknown>
+  ) : (
+    <blockquote className="memory-wording">{text || "Empty."}</blockquote>
   );
 }
 
-/** Show one proved version transition and the capture the selected version came from. */
-export function MemoryLineage({ memory }: { memory: Version }) {
-  const {
-    source_id: source,
-    captured_by: captureId,
-    previous_version_id: prior,
-  } = memory;
-  const capture = useObservation(source, captureId);
-  const extractionId = capture.data?.operation_event_id;
-  const extraction = useObservation(
-    source,
-    extractionId ?? captureId,
-    extractionId !== undefined,
-  );
-  const writes =
-    extractionId && extraction.isSuccess
-      ? extraction.data.operation_writes
-      : undefined;
-  const related =
-    writes?.writes.filter((item) => item.version_id !== memory.version_id) ??
-    [];
-  const captured = capture.data?.observation.payload;
-  const unlinkedWrite =
-    captured?.kind === "mutation" &&
-    captured.change === "write" &&
-    !extractionId;
+/** Keep the original write legible when the follow-up version read fails. */
+export function WriteLineage({
+  write,
+  text,
+  findings,
+}: {
+  write: Event;
+  text: string | null;
+  findings: ReactNode;
+}) {
+  const observed = useVersion(write.observed_version_id);
   return (
-    <section className="detail-stack" aria-label="Memory history">
-      <h4>Memory history</h4>
-      <div className="lineage-map">
-        <ol
-          className="lineage-flow"
-          aria-label="Verified version history"
-          role="list"
-        >
-          <li className="lineage-inputs" data-branch={prior !== undefined}>
-            <div className="lineage-origin">
-              {extractionId && (
-                <>
-                  <TraceNode
-                    title="Open source extraction"
-                    relation="Supplied the write"
-                    reference={capturedEvent(source, extractionId)}
-                    icon={FileOutput}
-                  />
-                  <ArrowDown
-                    className="lineage-direction"
-                    size={14}
-                    aria-hidden="true"
-                  />
-                </>
-              )}
-              {unlinkedWrite && (
-                <p className="lineage-gap">Extraction not verified</p>
-              )}
-              <TraceNode
-                title="Open capture event"
-                relation="Recorded this version"
-                reference={capturedEvent(source, captureId)}
-                icon={GitCommitHorizontal}
-              />
-            </div>
-            {prior && (
-              <TraceNode
-                title="Previous version"
-                relation="Verified predecessor"
-                reference={capturedMemory(prior)}
-                icon={Layers2}
-              />
-            )}
-          </li>
-          <li>
-            <svg
-              className="lineage-join"
-              viewBox="0 0 100 24"
-              preserveAspectRatio="none"
-              aria-hidden="true"
-            >
-              {(prior ? [25, 75] : [50]).map((x) => (
-                <path
-                  key={x}
-                  d={join({ source: [x, 0], target: [50, 24] }) ?? undefined}
-                  vectorEffect="non-scaling-stroke"
-                />
-              ))}
-            </svg>
-            <div className="lineage-current" aria-current="true">
-              <Layers2 size={16} aria-hidden="true" />
-              <div>
-                <strong>This version</strong>
-                {capture.data && (
-                  <ReceiptTime value={capture.data.received_at} />
-                )}
-              </div>
-            </div>
-          </li>
-        </ol>
-        <RecordedUses id={memory.version_id} />
-      </div>
-      {!prior && (
-        <p className="text-sm text-muted">No earlier version is linked.</p>
-      )}
-      {prior && <PriorText previous={prior} selected={memory.text} />}
-      {(related.length > 0 || writes?.truncated) && (
-        <Disclosure
-          className="content-field"
-          label="Other memories from this extraction"
-        >
-          <div className="content-part">
-            <VersionLinks versions={related.slice(0, 4)} truncated={false} />
-            {(related.length > 4 || writes?.truncated) && extractionId && (
-              <EvidenceLink reference={capturedEvent(source, extractionId)}>
-                See more in the source extraction
-              </EvidenceLink>
-            )}
-          </div>
-        </Disclosure>
+    <section className="detail-stack" aria-label="Memory write evidence">
+      {observed.isSuccess ? (
+        <MemoryLineage
+          memory={observed.data}
+          write={write}
+          findings={findings}
+        />
+      ) : (
+        <>
+          <StoredMemory text={text} />
+          {findings}
+          {observed.isError && <ReadError error={observed.error} />}
+        </>
       )}
     </section>
   );
 }
 
-function PriorText({
-  previous,
-  selected,
+function EarlierRevision({
+  memory,
+  title,
 }: {
-  previous: string;
-  selected: string | null;
+  memory: Version;
+  title: string;
 }) {
-  const [open, setOpen] = useState(false);
-  const prior = useQuery({
-    enabled: open,
-    queryKey: ["memory-history", previous],
-    queryFn: ({ signal }) =>
-      readJournal(
-        `memory-versions/${encodeURIComponent(previous)}`,
-        version,
-        signal,
-      ),
-  });
+  const capture = useObservation(memory.source_id, memory.captured_by);
+  const session = capture.data?.observation.session_id;
   return (
-    <Disclosure
-      className="content-field"
-      open={open}
-      onOpenChange={setOpen}
-      label="Compare version wording"
-    >
-      <div className="content-part">
-        {prior.isError && <ReadError error={prior.error} />}
-        {prior.isSuccess &&
-          (prior.data.text === null || selected === null ? (
-            <Unknown>
-              Both recorded wordings are needed for a comparison.
-            </Unknown>
-          ) : (
-            <MemoryChange
-              before={prior.data.text}
-              after={selected}
-              labels={["Previous version", "This version"]}
-            />
-          ))}
+    <li className="revision-step">
+      <GitCommitHorizontal size={16} aria-hidden="true" />
+      <div>
+        <div className="revision-meta">
+          <EvidenceLink reference={capturedMemory(memory.version_id)}>
+            {title}
+          </EvidenceLink>
+          {session && <span title={session}>{session}</span>}
+          {capture.data && (
+            <ReceiptTime value={capture.data.received_at} compact />
+          )}
+        </div>
+        {memory.text !== null && (
+          <p className="line-clamp-2 wrap-anywhere">{memory.text}</p>
+        )}
       </div>
-    </Disclosure>
+    </li>
+  );
+}
+
+/** Follow verified predecessors and show what each linked task actually received. */
+export function MemoryLineage({
+  memory,
+  write,
+  findings,
+}: {
+  memory: Version;
+  write?: Event;
+  findings?: ReactNode;
+}) {
+  const {
+    source_id: source,
+    captured_by: captureId,
+    previous_version_id: prior,
+  } = memory;
+  const capture = useObservation(source, captureId, !write);
+  const capturedBy = write ?? capture.data;
+  const extractionId = capturedBy?.operation_event_id;
+  const extraction = useObservation(
+    source,
+    extractionId ?? captureId,
+    extractionId !== undefined,
+  );
+  const extract = extraction.data?.observation.payload;
+  const input =
+    extract?.kind === "operation" && extract.name === "extract"
+      ? extract.inputs.new_messages
+      : undefined;
+  const writes = extraction.data?.operation_writes;
+  const related =
+    writes?.writes.filter((item) => item.version_id !== memory.version_id) ??
+    [];
+  const previous = useVersion(prior);
+  const earlier = useVersion(previous.data?.previous_version_id);
+  const predecessorText = previous.data?.text;
+  const recordedCapture = capturedBy?.observation;
+  return (
+    <section className="detail-stack" aria-label="Memory history">
+      <h3>Memory History</h3>
+      <div className="lineage-map">
+        <ol
+          className="revision-list"
+          aria-label="Verified version history"
+          role="list"
+        >
+          {earlier.isSuccess && (
+            <EarlierRevision memory={earlier.data} title="Earlier version" />
+          )}
+          {previous.isSuccess && (
+            <EarlierRevision memory={previous.data} title="Previous version" />
+          )}
+          {prior && previous.isError && (
+            <li className="revision-step">
+              <GitCommitHorizontal size={16} aria-hidden="true" />
+              <div>
+                <EvidenceLink reference={capturedMemory(prior)}>
+                  Previous version
+                </EvidenceLink>
+                <ReadError error={previous.error} />
+              </div>
+            </li>
+          )}
+          <li className="revision-step" data-current="true">
+            <GitCommitHorizontal size={16} aria-hidden="true" />
+            <div className="revision-current">
+              <div className="revision-meta">
+                {write ? (
+                  <EvidenceLink reference={capturedMemory(memory.version_id)}>
+                    Written version
+                  </EvidenceLink>
+                ) : (
+                  <h4>Observed version</h4>
+                )}
+                {recordedCapture?.session_id && (
+                  <span title={recordedCapture.session_id}>
+                    {recordedCapture.session_id}
+                  </span>
+                )}
+              </div>
+              {findings}
+              {typeof predecessorText === "string" &&
+              memory.text !== null &&
+              predecessorText !== memory.text ? (
+                <MemoryChange
+                  before={predecessorText}
+                  after={memory.text}
+                  labels={["Before this write", "After this write"]}
+                />
+              ) : (
+                <StoredMemory text={memory.text} />
+              )}
+              {extractionId ? (
+                <div className="revision-source">
+                  <FileText size={15} aria-hidden="true" />
+                  <div>
+                    <EvidenceLink
+                      reference={capturedEvent(source, extractionId)}
+                    >
+                      Open source extraction
+                    </EvidenceLink>
+                    {input?.status === "available" && input.text && (
+                      <p className="line-clamp-2 wrap-anywhere">{input.text}</p>
+                    )}
+                    {related.length > 0 && (
+                      <div className="lineage-siblings">
+                        <span>Also written</span>
+                        {related.slice(0, 2).map((item) => (
+                          <EvidenceLink
+                            key={item.version_id}
+                            reference={capturedMemory(item.version_id)}
+                          >
+                            <span className="line-clamp-2 wrap-anywhere">
+                              {item.text ?? "Memory content unavailable"}
+                            </span>
+                          </EvidenceLink>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : recordedCapture?.payload.kind === "mutation" ? (
+                <p className="text-xs text-muted">Extraction not verified</p>
+              ) : null}
+              {!write && (
+                <EvidenceLink reference={capturedEvent(source, captureId)}>
+                  Open capture event
+                </EvidenceLink>
+              )}
+            </div>
+          </li>
+        </ol>
+        <RecordedUses id={memory.version_id} />
+      </div>
+    </section>
   );
 }

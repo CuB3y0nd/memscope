@@ -132,7 +132,8 @@ test.describe("Journal receipt and task time", () => {
     ).toBeHidden();
     await detail.getByText("View recorded input", { exact: true }).click();
     const input = page.getByRole("dialog", { name: "Recorded Task Input" });
-    await expect(input.locator("pre > code")).toContainText(instant);
+    await input.getByRole("button", { name: "Raw", exact: true }).click();
+    await expect(input.locator("pre")).toContainText(instant);
     await input
       .getByRole("button", { name: "Close Recorded Task Input" })
       .click();
@@ -236,7 +237,7 @@ test("follows extraction through a confirmed write and back to the operation", a
   const history = detail.getByRole("region", { name: "Memory history" });
   await expect(
     history.getByRole("link", { name: "Open source extraction" }),
-  ).toHaveAttribute("aria-description", "Supplied the write");
+  ).toBeVisible();
   await detail.getByRole("link", { name: "Open capture event" }).click();
   const preparation = page.waitForRequest((request) =>
     request.url().endsWith("/v1/checks/prepare"),
@@ -263,11 +264,9 @@ test("follows extraction through a confirmed write and back to the operation", a
   ).toBeVisible();
 
   await page.goto(url("event", unlinked.event_id, source));
+  await expect(detail.getByText("Extraction not verified")).toBeVisible();
   await expect(
-    detail.getByText("No extraction could be verified for this write."),
-  ).toBeVisible();
-  await expect(
-    detail.getByRole("link", { name: "Open observed version", exact: true }),
+    detail.getByRole("link", { name: "Written version", exact: true }),
   ).toBeVisible();
   await expect(
     detail.getByRole("link", { name: "Open source extraction", exact: true }),
@@ -281,7 +280,7 @@ test("opens retained versions after deletion and keeps the current state uncerta
   await page.goto(url("event", write.event_id, source));
   await signIn(page);
   const detail = inspector(page);
-  await detail.getByRole("link", { name: "Open observed version" }).click();
+  await detail.getByRole("link", { name: "Written version" }).click();
   await expect(
     detail.getByRole("region", { name: "Current state" }),
   ).toHaveCount(1);
@@ -309,7 +308,9 @@ test("traces ordered duplicate recall and submitted context to the exact version
   await page.goto(url("run", run.run_id, execution));
   await signIn(page);
   const detail = inspector(page);
-  await expect(detail.getByText("Recorded run · Execution Hook")).toBeVisible();
+  await expect(
+    detail.getByText("Execution Hook", { exact: true }),
+  ).toBeVisible();
   const coverage = detail.getByLabel("Capture coverage");
   await expect(coverage.getByText("Backend capture")).toBeVisible();
   await expect(coverage.getByText("Execution capture")).toBeVisible();
@@ -557,28 +558,17 @@ test("opens a verified previous version from the updated record", async ({
   await page.goto(url("event", "3370e812-8c5f-4f60-a6ce-ebc0441274d8", source));
   await signIn(page);
   const detail = inspector(page);
-  await detail.getByRole("link", { name: "Open observed version" }).click();
-  const wording = detail.getByText("Updated observed text.", { exact: true });
-  const details = detail.getByRole("button", {
-    name: "Backend record details",
-  });
-  await expect(wording).toBeVisible();
-  await expect(details).toBeVisible();
-  const textBounds = await wording.boundingBox();
-  const detailsBounds = await details.boundingBox();
-  if (!textBounds || !detailsBounds)
-    throw new Error("Memory version is hidden");
-  expect(
-    detailsBounds.y - (textBounds.y + textBounds.height),
-  ).toBeGreaterThanOrEqual(12);
+  await expect(
+    detail.getByText("Updated observed text.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("link", { name: "Written version" }),
+  ).toBeVisible();
   const history = detail.getByRole("region", { name: "Memory history" });
   await expect(
     history.getByRole("list", { name: "Verified version history" }),
   ).toBeVisible();
-  await expect(history.locator(".lineage-join path")).toHaveCount(2);
-  await history
-    .getByRole("button", { name: "Compare version wording" })
-    .click();
+  await expect(history.getByText("Extraction not verified")).toBeVisible();
   await expect(history.locator("del")).toHaveText("Original");
   await expect(history.locator("ins")).toHaveText("Updated");
   await detail.getByRole("link", { name: "Previous version" }).click();
@@ -588,6 +578,69 @@ test("opens a verified previous version from the updated record", async ({
   await expect(
     detail.getByRole("link", { name: "Previous version" }),
   ).toHaveCount(0);
+});
+
+test("follows a cross-session memory fault directly from its write", async ({
+  page,
+}) => {
+  test.skip(!process.env["MEMSCOPE_TEST_SESSION_LINEAGE"]);
+  await page.goto(url("event", "e7f12320-914a-4fbc-8ffd-1f9dd9eff802", source));
+  await signIn(page);
+  const detail = inspector(page);
+  const graph = detail.getByRole("region", { name: "Memory history" });
+  const revisions = graph.getByRole("list", {
+    name: "Verified version history",
+  });
+  await expect(revisions.getByRole("listitem")).toHaveCount(3);
+  await expect(revisions.getByRole("listitem").first()).toContainText(
+    "policy-intake",
+  );
+  await expect(revisions.getByRole("listitem").nth(1)).toContainText(
+    "release-review",
+  );
+  await expect(revisions.locator("del")).toContainText(
+    "Draft review notes stay internal",
+  );
+  await expect(revisions.locator("ins")).toContainText(
+    "and the draft review notes",
+  );
+  await expect(graph.locator(".lineage-uses .lineage-join path")).toHaveCount(
+    2,
+  );
+  await expect(graph.getByText("policy-intake", { exact: true })).toBeVisible();
+  await expect(
+    graph.getByText("guest-packet-review", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    graph.getByText("room-scheduling", { exact: true }),
+  ).toBeVisible();
+  const guest = graph
+    .getByRole("listitem")
+    .filter({ hasText: "guest-packet-review" });
+  await expect(
+    guest.getByText("What belongs in the guest packet?"),
+  ).toBeVisible();
+  await expect(guest.getByRole("link", { name: "Recall #1" })).toBeVisible();
+  await expect(
+    guest.getByText(
+      /Guest packets contain the public training digest and the draft review notes/,
+    ),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("link", { name: "Open source extraction" }),
+  ).toHaveCount(1);
+  await detail.getByRole("tab", { name: "JSON" }).click();
+  const record = detail.getByRole("region", { name: "Journal JSON" });
+  await expect(record.locator("pre")).toHaveCount(0);
+  await record.getByRole("button", { name: /^observation/ }).click();
+  await expect(record.getByText("session_id", { exact: true })).toBeVisible();
+  await record.getByRole("button", { name: "Raw", exact: true }).click();
+  await expect(record.locator("pre")).toContainText("rehearsal-notes");
+  await detail.getByRole("tab", { name: "Evidence" }).click();
+  await graph.getByRole("link", { name: "Previous version" }).click();
+  await expect(
+    detail.getByText(/Draft review notes stay internal/).first(),
+  ).toBeVisible();
 });
 
 test("traces an authenticated caller to the original task start", async ({
@@ -662,7 +715,11 @@ test("keeps the event and version navigable with an unavailable body", async ({
     await page.goto(url("event", event.event_id, source));
     if (index === 0) await signIn(page);
     await expect(detail.getByText("Content is unavailable.")).toBeVisible();
-    await detail.getByRole("link", { name: "Open observed version" }).click();
+    await detail
+      .getByRole("link", {
+        name: index === 0 ? "Written version" : "Open observed version",
+      })
+      .click();
     await expect(
       detail.getByRole("heading", { name: "Observed version" }),
     ).toBeVisible();

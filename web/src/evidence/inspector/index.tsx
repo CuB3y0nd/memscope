@@ -1,4 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
+import * as Tabs from "@radix-ui/react-tabs";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
@@ -26,6 +27,7 @@ import { EvidenceLink } from "../links";
 import { CheckDetail } from "./check-detail";
 import { EventDetail } from "./event/detail";
 import { MemoryDetail } from "./memory-detail";
+import { RecordViewer } from "./record-viewer";
 import { RunDetail } from "./run-detail";
 
 const kinds = {
@@ -90,10 +92,6 @@ export default function Inspector({
   const selected = evidence.isSuccess ? evidence.data : undefined;
   const event = selected?.kind === "event" ? selected.value : undefined;
   const payload = event?.observation.payload;
-  const write =
-    payload?.kind === "mutation" && payload.change === "write"
-      ? event
-      : undefined;
   const invalidPosition =
     reference.kind === "run" &&
     reference.through !== undefined &&
@@ -110,18 +108,18 @@ export default function Inspector({
       <div className="inspector-head">
         <div>
           <h2 ref={title} tabIndex={-1}>
-            {write ? eventTitle(write.observation.payload) : "Inspector"}
+            {payload ? eventTitle(payload) : kinds[reference.kind]}
           </h2>
-          <p className="text-muted">
-            {write ? (
-              <ReceiptTime value={write.received_at} />
-            ) : (
-              <>
-                {kinds[reference.kind]}
-                {source && <> · {captureRole(source, registration)}</>}
-              </>
-            )}
-          </p>
+          {event ? (
+            <p className="text-muted">
+              <ReceiptTime value={event.received_at} />
+              {event.observation.session_id && (
+                <> · {event.observation.session_id}</>
+              )}
+            </p>
+          ) : source ? (
+            <p className="text-muted">{captureRole(source, registration)}</p>
+          ) : null}
         </div>
         <button
           type="button"
@@ -157,57 +155,66 @@ export default function Inspector({
           <ReadError error={evidence.error} />
         )}
         {evidence.isSuccess && (
-          <>
-            {evidence.data.kind === "check" && (
-              <CheckDetail key={path} check={evidence.data.value} />
-            )}
-            {evidence.data.kind === "event" && (
-              <>
-                <EventDetail
-                  key={path}
-                  event={evidence.data.value}
-                  conversation={conversation}
-                  checkedFinding={checkedFinding}
-                  runThrough={
-                    reference.kind === "event" ? reference.through : undefined
-                  }
-                />
-                {reference.kind === "event" &&
-                  reference.through === undefined &&
-                  (evidence.data.value.observation.payload.kind ===
-                    "task_result" ||
-                    evidence.data.value.observation.payload.kind ===
-                      "retrieval" ||
-                    evidence.data.value.observation.payload.kind ===
-                      "context_use" ||
+          <Tabs.Root key={path} defaultValue="evidence" className="detail-tabs">
+            <Tabs.List aria-label="Inspector views">
+              <Tabs.Trigger value="evidence">Evidence</Tabs.Trigger>
+              <Tabs.Trigger value="json">JSON</Tabs.Trigger>
+            </Tabs.List>
+            <Tabs.Content value="evidence" className="detail-stack">
+              {evidence.data.kind === "check" && (
+                <CheckDetail key={path} check={evidence.data.value} />
+              )}
+              {evidence.data.kind === "event" && (
+                <>
+                  <EventDetail
+                    key={path}
+                    event={evidence.data.value}
+                    conversation={conversation}
+                    checkedFinding={checkedFinding}
+                    runThrough={
+                      reference.kind === "event" ? reference.through : undefined
+                    }
+                  />
+                  {reference.kind === "event" &&
+                    reference.through === undefined &&
                     (evidence.data.value.observation.payload.kind ===
-                      "mutation" &&
-                      evidence.data.value.observation.payload.change ===
-                        "write") ||
-                    (evidence.data.value.observation.payload.kind ===
-                      "state_observed" &&
-                      evidence.data.value.observation.payload.members !==
-                        undefined)) && (
-                    <RunCheckButton
-                      key={evidence.data.value.observation.event_id}
-                      entry={{
-                        subject: {
-                          source_id: evidence.data.value.source_id,
-                          event_id: evidence.data.value.observation.event_id,
-                        },
-                        kind: evidence.data.value.observation.payload.kind,
-                      }}
-                    />
-                  )}
-              </>
-            )}
-            {evidence.data.kind === "memory" && (
-              <MemoryDetail key={path} version={evidence.data.value} />
-            )}
-            {evidence.data.kind === "run" && (
-              <RunDetail key={path} run={evidence.data.value} />
-            )}
-          </>
+                      "task_result" ||
+                      evidence.data.value.observation.payload.kind ===
+                        "retrieval" ||
+                      evidence.data.value.observation.payload.kind ===
+                        "context_use" ||
+                      (evidence.data.value.observation.payload.kind ===
+                        "mutation" &&
+                        evidence.data.value.observation.payload.change ===
+                          "write") ||
+                      (evidence.data.value.observation.payload.kind ===
+                        "state_observed" &&
+                        evidence.data.value.observation.payload.members !==
+                          undefined)) && (
+                      <RunCheckButton
+                        key={evidence.data.value.observation.event_id}
+                        entry={{
+                          subject: {
+                            source_id: evidence.data.value.source_id,
+                            event_id: evidence.data.value.observation.event_id,
+                          },
+                          kind: evidence.data.value.observation.payload.kind,
+                        }}
+                      />
+                    )}
+                </>
+              )}
+              {evidence.data.kind === "memory" && (
+                <MemoryDetail key={path} version={evidence.data.value} />
+              )}
+              {evidence.data.kind === "run" && (
+                <RunDetail key={path} run={evidence.data.value} />
+              )}
+            </Tabs.Content>
+            <Tabs.Content value="json">
+              <RecordViewer value={evidence.data.value} />
+            </Tabs.Content>
+          </Tabs.Root>
         )}
       </div>
     </aside>

@@ -280,12 +280,16 @@ approval, a confirmed write, and independent checks of the edited state appear
 as separate states. Only the separately authorized repair decision can apply
 the exact edit.
 
-Open a write from Memory Activity, then its observed version, to see the
-provenance graph in the Inspector. The source extraction leads to the capture
-event, and the verified predecessor joins as a separate branch. The selected
-version connects to recorded model uses where the Journal has verified the
-relationship. Each recorded node links to authorized evidence. The timeline
-distinguishes business reference time, backend times, and Journal receipt.
+The Inspector opens a revision timeline with a current write in Memory
+Activity. It shows verified predecessors, the selected edit, the source
+extraction, and other writes from that extraction. Verified model requests are
+grouped by session. The first request in up to two groups previews the task
+question and recorded answer when available. Use evidence alone establishes
+model input. Demonstrating an effect on the answer requires independent
+verification. Linked nodes open authorized evidence.
+The JSON tab exposes the authorized record as expandable fields or raw text.
+Captured prose uses a readable text view. The timeline distinguishes business
+reference time, backend times, and Journal receipt.
 
 Settings opens a dedicated guide until the Journal confirms contact from one registered SDK source. The startup exchange runs once in the background and confirms contact for the sources authorized by that deployment. A connection check leaves the evidence timeline untouched. The guide rereads authorized settings after updates or when the operator selects **Check SDK connection**. It opens Settings automatically on confirmation. An imported snapshot and a public storage health check establish their own separate facts.
 

@@ -164,112 +164,148 @@
   }
 
   .lineage-map {
-    @apply min-w-0 rounded-lg border border-rule bg-subtle p-3;
-    background-image: radial-gradient(var(--ms-rule) 0.7px, transparent 0.7px);
-    background-size: 0.625rem 0.625rem;
+    @apply min-w-0 rounded-lg border border-rule bg-surface p-3 sm:p-4;
   }
 
-  .lineage-inputs {
-    @apply grid min-w-0 items-end gap-2;
+  .revision-list {
+    @apply grid;
   }
 
-  .lineage-inputs[data-branch="true"] {
-    @apply grid-cols-2 gap-3;
+  .revision-step {
+    @apply relative grid min-w-0 grid-cols-[1rem_minmax(0,1fr)] items-start gap-2.5 pb-3;
   }
 
-  .lineage-origin {
-    @apply grid min-w-0 gap-1;
+  .revision-step:not(:last-child)::after {
+    content: "";
+    @apply absolute top-5 bottom-0 left-[7px] w-px bg-accent-border;
   }
 
-  .lineage-card {
-    @apply min-w-0 overflow-hidden rounded-md border border-rule bg-surface;
+  .revision-step > svg {
+    @apply mt-0.5 shrink-0 text-accent;
   }
 
-  .lineage-card .evidence-row,
-  .lineage-current {
-    @apply flex min-w-0 items-center gap-2 px-2.5 py-2 text-sm wrap-anywhere;
+  .revision-step > div > p {
+    @apply mt-0.5 text-xs text-muted;
   }
 
-  .lineage-card strong,
-  .lineage-card small,
-  .lineage-current time {
-    @apply block;
+  .revision-step[data-current="true"] {
+    @apply pb-0;
   }
 
-  .lineage-card small,
-  .lineage-current time {
-    @apply text-xs text-muted;
+  .revision-current {
+    @apply grid min-w-0 gap-2;
   }
 
-  .lineage-card svg,
-  .lineage-current svg {
-    @apply shrink-0 text-accent;
+  .revision-meta {
+    @apply flex min-w-0 flex-wrap items-baseline gap-x-2;
   }
 
-  .lineage-card svg.lineage-open {
-    @apply ms-auto self-start text-muted;
+  .revision-meta a,
+  .revision-meta h4 {
+    @apply my-0 text-sm font-semibold;
   }
 
-  .lineage-direction {
-    @apply mx-auto text-accent;
+  .revision-meta span,
+  .revision-meta time,
+  .lineage-session {
+    @apply min-w-0 truncate text-xs text-muted;
   }
 
-  .lineage-gap {
-    @apply rounded border border-dashed border-rule bg-canvas px-2 py-1 text-center text-xs text-muted;
+  .revision-current .memory-change > div {
+    @apply max-h-44 overflow-auto px-2.5 py-2 text-sm;
+  }
+
+  .revision-current .memory-change-label {
+    @apply text-xs;
+  }
+
+  .revision-source {
+    @apply flex min-w-0 items-start gap-2 rounded-md bg-subtle px-2.5 py-2 text-xs;
+  }
+
+  .revision-source svg {
+    @apply mt-0.5 shrink-0 text-muted;
+  }
+
+  .revision-source p {
+    @apply mt-1 text-muted;
+  }
+
+  .lineage-siblings {
+    @apply mt-2 grid min-w-0 gap-1 border-s border-accent-border ps-2.5;
+  }
+
+  .lineage-siblings > span {
+    @apply text-muted;
+  }
+
+  .lineage-uses {
+    @apply relative mt-4 grid gap-2 border-t border-rule pt-3;
+  }
+
+  .lineage-uses h4 {
+    @apply my-0 text-sm font-semibold;
+  }
+
+  .lineage-uses[data-fork="true"] {
+    @apply gap-0;
+  }
+
+  .lineage-uses[data-fork="true"] h4 {
+    @apply justify-self-center;
   }
 
   .lineage-join {
-    @apply block h-6 w-full fill-none stroke-accent;
-    stroke-width: 1.25px;
+    @apply block h-5 w-full fill-none stroke-accent;
+    stroke-width: 1px;
   }
 
-  .lineage-flow:has(.lineage-origin a:is(:hover, :focus-visible))
+  .lineage-use-list {
+    @apply grid gap-2;
+  }
+
+  .lineage-use-list > li {
+    @apply min-w-0 rounded-md border border-rule bg-surface px-2.5 py-2 focus-within:border-accent-border hover:border-accent-border;
+  }
+
+  .lineage-uses:has(
+      .lineage-use-list > li:first-child:is(:hover, :focus-within)
+    )
     .lineage-join
     path:first-child,
-  .lineage-flow:has(
-      .lineage-inputs > .lineage-card a:is(:hover, :focus-visible)
-    )
+  .lineage-uses:has(.lineage-use-list > li:last-child:is(:hover, :focus-within))
     .lineage-join
     path:last-child {
     @apply stroke-accent-solid;
     stroke-width: 2px;
   }
 
-  @media (prefers-reduced-motion: no-preference) {
-    .lineage-join path {
-      transition:
-        stroke-width 140ms ease,
-        stroke 140ms ease;
-    }
+  .lineage-uses[data-fork="true"] .lineage-use-list {
+    @apply grid-cols-2 items-start;
   }
 
-  .lineage-current {
-    @apply justify-center rounded-md border border-accent-border bg-accent-bg text-accent-ink;
+  .lineage-use {
+    @apply min-w-0 text-xs;
   }
 
-  .lineage-uses {
-    @apply mt-3 grid gap-2 rounded-md border border-rule bg-surface p-2.5;
+  .lineage-task {
+    @apply mt-1 grid gap-1.5;
   }
 
-  .lineage-uses[data-linked="true"] {
-    @apply relative mt-5;
+  .lineage-use-route {
+    @apply flex flex-wrap items-center gap-x-1.5 rounded bg-accent-bg px-1.5 py-0.5 text-accent-ink;
   }
 
-  .lineage-uses[data-linked="true"]::before {
-    content: "";
-    @apply absolute bottom-full left-1/2 h-5 border-s border-accent;
+  .lineage-answer {
+    @apply border-s-2 border-accent-border ps-1.5;
   }
 
-  .lineage-uses h5 {
-    @apply text-xs font-semibold;
+  .lineage-use-link {
+    @apply mt-2 flex flex-wrap items-baseline justify-between gap-x-2;
   }
 
-  .lineage-use-list {
-    @apply divide-y divide-rule;
-  }
-
-  .lineage-use-list > li {
-    @apply py-2 first:pt-0 last:pb-0;
+  .lineage-use time {
+    @apply text-muted tabular-nums;
   }
 
   .memory-wording {
@@ -414,6 +450,55 @@
 
   .recorded-text {
     @apply my-2 max-h-48 overflow-auto rounded-md border border-rule bg-subtle px-3 py-2 font-mono text-[0.8125rem] leading-5 wrap-anywhere whitespace-pre-wrap;
+  }
+
+  .recorded-prose {
+    @apply max-h-64 overflow-auto text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap;
+  }
+
+  .record-viewer {
+    @apply min-w-0 overflow-hidden rounded-md border border-rule bg-surface;
+  }
+
+  .record-actions {
+    @apply flex flex-wrap items-center gap-1 border-b border-rule bg-subtle px-2 py-1 text-xs;
+  }
+
+  .record-fields {
+    @apply max-h-[58dvh] overflow-auto px-2 py-2 font-mono text-xs;
+  }
+
+  .record-fields > ul > li {
+    @apply border-b border-rule last:border-b-0;
+  }
+
+  .record-fields .disclosure-trigger {
+    @apply text-xs;
+  }
+
+  .record-fields small {
+    @apply text-muted;
+  }
+
+  .record-nested {
+    @apply ms-4 border-s border-rule ps-2;
+  }
+
+  .record-leaf {
+    @apply grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-3 px-2 py-1.5;
+  }
+
+  .record-key,
+  .record-value {
+    @apply wrap-anywhere;
+  }
+
+  .record-value {
+    @apply text-syntax-keyword;
+  }
+
+  .record-value[data-type="string"] {
+    @apply text-syntax-string;
   }
 
   .detail-dialog .recorded-text {
