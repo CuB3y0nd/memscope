@@ -291,12 +291,14 @@ export function DailyReadout<K extends string>({
   return (
     <div className="chart-readout">
       <time dateTime={day.date}>{dayLabel(day.date, true)}</time>
-      <ul aria-label="Daily values" data-focused={focusedSeries !== undefined}>
+      <ul aria-label="Daily values">
         {series.map(({ key, label }) => (
           <li
             key={key}
             data-series={key}
-            aria-hidden={focusedSeries !== undefined && focusedSeries !== key}
+            data-dimmed={
+              focusedSeries === undefined ? undefined : focusedSeries !== key
+            }
           >
             <span className="chart-dot" aria-hidden="true" />
             <span>{label}</span>

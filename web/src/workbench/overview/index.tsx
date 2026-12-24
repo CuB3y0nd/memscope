@@ -66,11 +66,11 @@ export function Overview() {
             <div className="analytics-charts">
               <section
                 className="surface dashboard-chart check-chart"
-                aria-labelledby="check-outcomes"
+                aria-labelledby="outcome-title"
                 ref={checkChart}
               >
                 <header className="section-head">
-                  <h3 id="check-outcomes">Check Outcomes</h3>
+                  <h3 id="outcome-title">Outcome</h3>
                 </header>
                 <CheckChart
                   key={data.data.days.length}

@@ -156,12 +156,16 @@
     @apply inline-flex items-center gap-1.5;
   }
 
-  .chart-readout li[aria-hidden="true"] {
-    visibility: hidden;
+  .chart-readout li[data-dimmed="false"] {
+    @apply text-ink;
   }
 
-  .chart-readout ul[data-focused="true"] li[aria-hidden="false"] {
-    order: -1;
+  .chart-readout li[data-dimmed="true"] strong {
+    @apply text-muted;
+  }
+
+  .chart-readout li[data-dimmed="true"] .chart-dot {
+    @apply bg-muted opacity-55;
   }
 
   .chart-readout strong {

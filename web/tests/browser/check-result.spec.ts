@@ -194,7 +194,7 @@ test("opens a persisted check from the Overview chart", async ({ page }) => {
   }
   await page.goto(credentials().baseUrl);
   await signIn(page);
-  const chart = page.getByRole("region", { name: "Check Outcomes" });
+  const chart = page.getByRole("region", { name: "Outcome", exact: true });
   const columns = chart.getByRole("group", { name: "Check outcomes by day" });
   await expect(columns.getByRole("button")).toHaveCount(7);
   const mark = chart.locator(".chart-bar").last();
@@ -204,9 +204,10 @@ test("opens a persisted check from the Overview chart", async ({ page }) => {
   await expect(
     chart.locator('.chart-bar[data-dimmed="true"]').first(),
   ).toHaveCSS("opacity", "0.2");
-  await expect(legend.getByRole("listitem")).toHaveCount(1);
-  await chart.getByRole("heading", { name: "Check Outcomes" }).hover();
   await expect(legend.getByRole("listitem")).toHaveCount(3);
+  await expect(legend.locator('li[data-dimmed="true"]')).toHaveCount(2);
+  await chart.getByRole("heading", { name: "Outcome", exact: true }).hover();
+  await expect(legend.locator('li[data-dimmed="true"]')).toHaveCount(0);
   await chooseOption(page.getByLabel("Activity date range"), "Last 30 days");
   await expect(columns.getByRole("button")).toHaveCount(30);
   const day = columns.getByRole("button").last();

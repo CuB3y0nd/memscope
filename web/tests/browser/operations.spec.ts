@@ -165,8 +165,12 @@ test("shows attributable Codex cost and timing on Overview", async ({
   const point = panel.locator('[data-series="review"] .chart-point').last();
   const legend = panel.getByRole("list", { name: "Daily values" });
   await point.hover();
-  await expect(legend.getByRole("listitem")).toHaveCount(1);
-  await expect(legend.getByRole("listitem")).toContainText(
+  await expect(legend.getByRole("listitem")).toHaveCount(2);
+  await expect(legend.locator('li[data-series="analyst"]')).toHaveAttribute(
+    "data-dimmed",
+    "true",
+  );
+  await expect(legend.locator('li[data-dimmed="false"]')).toContainText(
     "Checks & verification",
   );
   await panel.getByRole("button", { name: "Set USD rate" }).click();
