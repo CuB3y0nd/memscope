@@ -1,5 +1,4 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import * as Tabs from "@radix-ui/react-tabs";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
@@ -27,7 +26,7 @@ import { EvidenceLink } from "../links";
 import { CheckDetail } from "./check-detail";
 import { EventDetail } from "./event/detail";
 import { MemoryDetail } from "./memory-detail";
-import { RecordViewer } from "./record-viewer";
+import { EventData } from "./event-data";
 import { RunDetail } from "./run-detail";
 
 const kinds = {
@@ -121,14 +120,28 @@ export default function Inspector({
             <p className="text-muted">{captureRole(source, registration)}</p>
           ) : null}
         </div>
-        <button
-          type="button"
-          className="button quiet icon-button"
-          onClick={close}
-          aria-label="Close Inspector"
-        >
-          <X size={19} aria-hidden="true" />
-        </button>
+        <div className="inspector-actions">
+          {selected?.kind === "event" && (
+            <EventData key={path} record={selected.value} />
+          )}
+          {selected?.kind === "memory" && (
+            <EventData
+              key={path}
+              record={{
+                source: selected.value.source_id,
+                id: selected.value.captured_by,
+              }}
+            />
+          )}
+          <button
+            type="button"
+            className="button quiet icon-button"
+            onClick={close}
+            aria-label="Close Inspector"
+          >
+            <X size={19} aria-hidden="true" />
+          </button>
+        </div>
       </div>
       <div className="inspector-body">
         {invalidPosition && (
@@ -155,66 +168,57 @@ export default function Inspector({
           <ReadError error={evidence.error} />
         )}
         {evidence.isSuccess && (
-          <Tabs.Root key={path} defaultValue="evidence" className="detail-tabs">
-            <Tabs.List aria-label="Inspector views">
-              <Tabs.Trigger value="evidence">Evidence</Tabs.Trigger>
-              <Tabs.Trigger value="json">JSON</Tabs.Trigger>
-            </Tabs.List>
-            <Tabs.Content value="evidence" className="detail-stack">
-              {evidence.data.kind === "check" && (
-                <CheckDetail key={path} check={evidence.data.value} />
-              )}
-              {evidence.data.kind === "event" && (
-                <>
-                  <EventDetail
-                    key={path}
-                    event={evidence.data.value}
-                    conversation={conversation}
-                    checkedFinding={checkedFinding}
-                    runThrough={
-                      reference.kind === "event" ? reference.through : undefined
-                    }
-                  />
-                  {reference.kind === "event" &&
-                    reference.through === undefined &&
+          <div className="detail-stack" key={path}>
+            {evidence.data.kind === "check" && (
+              <CheckDetail key={path} check={evidence.data.value} />
+            )}
+            {evidence.data.kind === "event" && (
+              <>
+                <EventDetail
+                  key={path}
+                  event={evidence.data.value}
+                  conversation={conversation}
+                  checkedFinding={checkedFinding}
+                  runThrough={
+                    reference.kind === "event" ? reference.through : undefined
+                  }
+                />
+                {reference.kind === "event" &&
+                  reference.through === undefined &&
+                  (evidence.data.value.observation.payload.kind ===
+                    "task_result" ||
+                    evidence.data.value.observation.payload.kind ===
+                      "retrieval" ||
+                    evidence.data.value.observation.payload.kind ===
+                      "context_use" ||
                     (evidence.data.value.observation.payload.kind ===
-                      "task_result" ||
-                      evidence.data.value.observation.payload.kind ===
-                        "retrieval" ||
-                      evidence.data.value.observation.payload.kind ===
-                        "context_use" ||
-                      (evidence.data.value.observation.payload.kind ===
-                        "mutation" &&
-                        evidence.data.value.observation.payload.change ===
-                          "write") ||
-                      (evidence.data.value.observation.payload.kind ===
-                        "state_observed" &&
-                        evidence.data.value.observation.payload.members !==
-                          undefined)) && (
-                      <RunCheckButton
-                        key={evidence.data.value.observation.event_id}
-                        entry={{
-                          subject: {
-                            source_id: evidence.data.value.source_id,
-                            event_id: evidence.data.value.observation.event_id,
-                          },
-                          kind: evidence.data.value.observation.payload.kind,
-                        }}
-                      />
-                    )}
-                </>
-              )}
-              {evidence.data.kind === "memory" && (
-                <MemoryDetail key={path} version={evidence.data.value} />
-              )}
-              {evidence.data.kind === "run" && (
-                <RunDetail key={path} run={evidence.data.value} />
-              )}
-            </Tabs.Content>
-            <Tabs.Content value="json">
-              <RecordViewer value={evidence.data.value} />
-            </Tabs.Content>
-          </Tabs.Root>
+                      "mutation" &&
+                      evidence.data.value.observation.payload.change ===
+                        "write") ||
+                    (evidence.data.value.observation.payload.kind ===
+                      "state_observed" &&
+                      evidence.data.value.observation.payload.members !==
+                        undefined)) && (
+                    <RunCheckButton
+                      key={evidence.data.value.observation.event_id}
+                      entry={{
+                        subject: {
+                          source_id: evidence.data.value.source_id,
+                          event_id: evidence.data.value.observation.event_id,
+                        },
+                        kind: evidence.data.value.observation.payload.kind,
+                      }}
+                    />
+                  )}
+              </>
+            )}
+            {evidence.data.kind === "memory" && (
+              <MemoryDetail key={path} version={evidence.data.value} />
+            )}
+            {evidence.data.kind === "run" && (
+              <RunDetail key={path} run={evidence.data.value} />
+            )}
+          </div>
         )}
       </div>
     </aside>

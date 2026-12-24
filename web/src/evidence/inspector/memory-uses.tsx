@@ -1,3 +1,4 @@
+import { ArrowRight, BrainCircuit } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { z } from "zod";
@@ -9,7 +10,6 @@ import { Loading, ReadError } from "../../ui/status";
 import { ReceiptTime } from "../activity/receipt-time";
 import { EvidenceLink } from "../links";
 import { taskInputPreview } from "../task-input";
-import { LineageFork } from "./lineage-connector";
 
 const taskPreview = runEvidence.pick({
   start: true,
@@ -55,7 +55,7 @@ function UsedByTask({ use, version }: { use: Use; version: string }) {
           >
             Recall #{origin.position + 1}
           </EvidenceLink>
-          <span aria-hidden="true">→</span>
+          <ArrowRight aria-hidden="true" size={12} />
           <span>Model input</span>
         </div>
       )}
@@ -73,11 +73,12 @@ function UsedByTask({ use, version }: { use: Use; version: string }) {
 
 /** Read one bounded page of model requests linked to the exact memory version. */
 export function RecordedUses({ id }: { id: string }) {
-  const [cursor, setCursor] = useState<string>();
+  const [pages, setPages] = useState<string[]>([]);
+  const cursor = pages.at(-1);
   const uses = useQuery({
     queryKey: ["uses", id, cursor],
     queryFn: ({ signal }) => {
-      const args = new URLSearchParams({ limit: "8" });
+      const args = new URLSearchParams({ limit: "2" });
       if (cursor !== undefined) args.set("after", cursor);
       return readJournal(
         `memory-versions/${encodeURIComponent(id)}/uses?${args.toString()}`,
@@ -94,13 +95,8 @@ export function RecordedUses({ id }: { id: string }) {
   }
 
   return (
-    <section
-      className="lineage-uses"
-      aria-label="Recorded uses"
-      data-fork={sessions.size === 2}
-    >
-      <h4>{sessions.size > 0 ? "Used in Model Requests" : "Model Use"}</h4>
-      {sessions.size === 2 && <LineageFork />}
+    <section className="lineage-uses" aria-label="Recorded uses">
+      <h4 className="sr-only">Model Use</h4>
       {uses.isPending && <Loading>Loading recorded uses…</Loading>}
       {uses.isError && <ReadError error={uses.error} />}
       {uses.isSuccess && (
@@ -115,14 +111,25 @@ export function RecordedUses({ id }: { id: string }) {
             aria-label="Sessions using this version"
             role="list"
           >
-            {[...sessions].map(([session, requests], groupIndex) => (
-              <li key={session ?? ""}>
+            {[...sessions].map(([session, requests]) => (
+              <li
+                key={session ?? ""}
+                className="lineage-node"
+                data-kind="use"
+                data-node={requests[0]?.context_event_id}
+                data-from-use="selected"
+              >
+                <div className="lineage-label">
+                  <BrainCircuit size={14} aria-hidden="true" /> Model use
+                  {requests.length > 1 &&
+                    ` · ${String(requests.length)} requests`}
+                </div>
                 <p className="lineage-session" title={session ?? undefined}>
                   {session ?? "Session not recorded"}
                 </p>
                 {requests.map((use, requestIndex) => (
                   <div key={use.context_event_id} className="lineage-use">
-                    {groupIndex < 2 && requestIndex === 0 && (
+                    {requestIndex === 0 && (
                       <UsedByTask use={use} version={id} />
                     )}
                     <div className="lineage-use-link">
@@ -141,15 +148,28 @@ export function RecordedUses({ id }: { id: string }) {
               </li>
             ))}
           </ul>
-          {uses.data.next_cursor && (
-            <button
-              className="button quiet"
-              onClick={() => {
-                setCursor(uses.data.next_cursor ?? undefined);
-              }}
-            >
-              Older uses
-            </button>
+          {(uses.data.next_cursor || pages.length > 0) && (
+            <div className="lineage-use-link">
+              <button
+                className="button quiet"
+                disabled={pages.length === 0}
+                onClick={() => {
+                  setPages(pages.slice(0, -1));
+                }}
+              >
+                Previous uses
+              </button>
+              <button
+                className="button quiet"
+                disabled={!uses.data.next_cursor}
+                onClick={() => {
+                  const next = uses.data.next_cursor;
+                  if (next) setPages([...pages, next]);
+                }}
+              >
+                Older uses
+              </button>
+            </div>
           )}
         </>
       )}

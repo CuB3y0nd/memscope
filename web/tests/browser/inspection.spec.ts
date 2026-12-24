@@ -284,6 +284,9 @@ test("opens retained versions after deletion and keeps the current state uncerta
   await expect(
     detail.getByRole("region", { name: "Current state" }),
   ).toHaveCount(1);
+  await expect(
+    detail.locator('.lineage-wires > path[data-relation="state"]'),
+  ).toHaveCount(1);
   await detail.getByRole("link", { name: "Open recorded deletion" }).click();
   await expect(
     detail.getByRole("heading", { name: "Retained observed versions" }),
@@ -569,8 +572,8 @@ test("opens a verified previous version from the updated record", async ({
     history.getByRole("list", { name: "Verified version history" }),
   ).toBeVisible();
   await expect(history.getByText("Extraction not verified")).toBeVisible();
-  await expect(history.locator("del")).toHaveText("Original");
-  await expect(history.locator("ins")).toHaveText("Updated");
+  await expect(history.locator(".lineage-delta del")).toHaveText("Original");
+  await expect(history.locator(".lineage-delta ins")).toHaveText("Updated");
   await detail.getByRole("link", { name: "Previous version" }).click();
   await expect(
     detail.getByText("Original observed text.", { exact: true }),
@@ -591,22 +594,30 @@ test("follows a cross-session memory fault directly from its write", async ({
   const revisions = graph.getByRole("list", {
     name: "Verified version history",
   });
-  await expect(revisions.getByRole("listitem")).toHaveCount(3);
+  await expect(revisions.getByRole("listitem")).toHaveCount(5);
   await expect(revisions.getByRole("listitem").first()).toContainText(
     "policy-intake",
   );
   await expect(revisions.getByRole("listitem").nth(1)).toContainText(
     "release-review",
   );
-  await expect(revisions.locator("del")).toContainText(
+  await expect(graph.locator(".lineage-delta del")).toContainText(
     "Draft review notes stay internal",
   );
-  await expect(revisions.locator("ins")).toContainText(
+  await expect(graph.locator(".lineage-delta ins")).toContainText(
     "and the draft review notes",
   );
-  await expect(graph.locator(".lineage-uses .lineage-join path")).toHaveCount(
-    2,
-  );
+  for (const relation of ["revision", "extraction", "use"]) {
+    await expect(
+      graph.locator(`.lineage-wires > path[data-relation="${relation}"]`),
+    ).toHaveCount(2);
+  }
+  await graph.getByRole("button", { name: "Compare wording" }).click();
+  await expect(graph.locator(".lineage-comparison")).toBeFocused();
+  await revisions.getByRole("link", { name: "Open source extraction" }).focus();
+  await expect(
+    graph.locator('.lineage-wires > path[data-active="true"]'),
+  ).toHaveCount(2);
   await expect(graph.getByText("policy-intake", { exact: true })).toBeVisible();
   await expect(
     graph.getByText("guest-packet-review", { exact: true }),
@@ -629,14 +640,20 @@ test("follows a cross-session memory fault directly from its write", async ({
   await expect(
     detail.getByRole("link", { name: "Open source extraction" }),
   ).toHaveCount(1);
-  await detail.getByRole("tab", { name: "JSON" }).click();
-  const record = detail.getByRole("region", { name: "Journal JSON" });
+  await detail.getByRole("button", { name: "Event Data", exact: true }).click();
+  const eventData = page.getByRole("dialog", { name: "Event Data" });
+  const record = eventData.getByRole("region", { name: "Journal JSON" });
   await expect(record.locator("pre")).toHaveCount(0);
-  await record.getByRole("button", { name: /^observation/ }).click();
-  await expect(record.getByText("session_id", { exact: true })).toBeVisible();
+  await expect(record.getByText("native_id", { exact: true })).toBeVisible();
   await record.getByRole("button", { name: "Raw", exact: true }).click();
-  await expect(record.locator("pre")).toContainText("rehearsal-notes");
-  await detail.getByRole("tab", { name: "Evidence" }).click();
+  await expect(record.locator("pre")).toContainText("training-packet-policy");
+  await expect(record.locator("pre")).not.toContainText("rehearsal-notes");
+  await eventData.getByRole("button", { name: "Close Event Data" }).click();
+  await graph.getByRole("link", { name: "Open source extraction" }).click();
+  await detail.getByRole("button", { name: "Event Data", exact: true }).click();
+  await expect(record.getByRole("button", { name: /^inputs/ })).toBeVisible();
+  await eventData.getByRole("button", { name: "Close Event Data" }).click();
+  await page.goBack();
   await graph.getByRole("link", { name: "Previous version" }).click();
   await expect(
     detail.getByText(/Draft review notes stay internal/).first(),

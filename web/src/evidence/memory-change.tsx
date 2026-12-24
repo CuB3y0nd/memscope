@@ -27,6 +27,33 @@ function replacementSpan(before: string, after: string) {
   };
 }
 
+/** Preview only the changed words on the lineage node. */
+export function MemoryDelta({
+  before,
+  after,
+}: {
+  before: string;
+  after: string;
+}) {
+  const { removed, added } = replacementSpan(before, after);
+  return (
+    <div className="lineage-delta" aria-label="Changed wording">
+      {removed && (
+        <p data-change="removed">
+          <span aria-hidden="true">−</span>
+          <del>{removed}</del>
+        </p>
+      )}
+      {added && (
+        <p data-change="added">
+          <span aria-hidden="true">+</span>
+          <ins>{added}</ins>
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Show exact previous and replacement text, emphasizing the changed span. */
 export function MemoryChange({
   before,

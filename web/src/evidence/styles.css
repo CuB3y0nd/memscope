@@ -163,37 +163,143 @@
     @apply min-w-0 truncate border-s border-warn/20 ps-1.5;
   }
 
-  .lineage-map {
-    @apply min-w-0 rounded-lg border border-rule bg-surface p-3 sm:p-4;
+  .lineage-canvas {
+    @apply relative isolate min-w-0 overflow-hidden rounded-lg border border-rule bg-subtle p-3;
+    background-image: radial-gradient(
+      var(--ms-border) 0.6px,
+      transparent 0.6px
+    );
+    background-size: 10px 10px;
   }
 
-  .revision-list {
-    @apply grid;
+  .lineage-board {
+    @apply relative grid min-w-0 gap-7;
   }
 
-  .revision-step {
-    @apply relative grid min-w-0 grid-cols-[1rem_minmax(0,1fr)] items-start gap-2.5 pb-3;
+  .lineage-board:has([data-from-state]) {
+    @apply ps-3;
   }
 
-  .revision-step:not(:last-child)::after {
-    content: "";
-    @apply absolute top-5 bottom-0 left-[7px] w-px bg-accent-border;
+  .lineage-wires {
+    @apply pointer-events-none absolute inset-3 w-[calc(100%-1.5rem)] h-[calc(100%-1.5rem)];
+  }
+
+  .lineage-wires > path {
+    @apply fill-none stroke-muted;
+    stroke-width: 1.5px;
+  }
+
+  .lineage-wires > path[data-relation="extraction"] {
+    stroke: var(--ms-warn);
+  }
+
+  .lineage-wires > path[data-relation="use"] {
+    stroke: var(--ms-accent);
+  }
+
+  .lineage-wires > path[data-relation="state"] {
+    stroke: var(--ms-muted);
+    stroke-dasharray: 3 3;
+  }
+
+  .lineage-canvas[data-focused] .lineage-wires > path[data-active="false"] {
+    opacity: 0.26;
+  }
+
+  .lineage-wires > path[data-active="true"] {
+    stroke-width: 2.2px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .lineage-wires > path {
+      transition:
+        opacity 150ms ease,
+        stroke-width 150ms ease;
+    }
+  }
+
+  .revision-grid,
+  .lineage-use-list {
+    @apply grid min-w-0 grid-cols-2 items-end gap-x-3 gap-y-7;
+  }
+
+  .lineage-node {
+    @apply grid min-w-0 gap-1 rounded-md border border-rule bg-surface px-2.5 py-2 text-xs leading-snug wrap-anywhere;
+  }
+
+  .lineage-node:focus-within,
+  .lineage-node:hover {
+    @apply border-accent-border;
+  }
+
+  .lineage-node[data-kind="selected"] {
+    @apply border-accent-border bg-accent-bg;
+  }
+
+  .lineage-node .lineage-compare {
+    @apply h-auto min-h-0 justify-self-start px-0 py-0.5 text-xs text-accent-ink underline decoration-accent-border underline-offset-2;
+  }
+
+  .lineage-comparison:focus {
+    @apply rounded-md outline-2 outline-offset-2 outline-accent;
+  }
+
+  .lineage-delta {
+    @apply mt-1 grid gap-1;
+  }
+
+  .lineage-delta p {
+    @apply grid grid-cols-[0.5rem_1fr] gap-1 rounded-sm px-1.5 py-1;
+  }
+
+  .lineage-delta p[data-change="removed"] {
+    @apply bg-danger-bg text-danger-ink;
+  }
+
+  .lineage-delta p[data-change="added"] {
+    @apply bg-accent-hover text-accent-ink;
+  }
+
+  .lineage-delta :is(del, ins) {
+    @apply line-clamp-4 min-w-0;
+  }
+
+  .lineage-delta ins {
+    @apply no-underline;
+  }
+
+  .revision-selected nav a {
+    @apply text-warn;
+  }
+
+  .lineage-node[data-kind="extraction"] .lineage-label {
+    @apply text-warn;
+  }
+
+  .revision-step,
+  .revision-selected {
+    @apply col-start-1;
+  }
+
+  .revision-extraction,
+  .revision-siblings {
+    @apply col-start-2;
+  }
+
+  .revision-selected[data-wide="true"] {
+    @apply col-span-2;
+  }
+
+  .lineage-label {
+    @apply flex min-w-0 items-start gap-1.5 text-xs font-semibold text-accent-ink;
+  }
+
+  .lineage-label svg {
+    @apply shrink-0;
   }
 
   .revision-step > svg {
-    @apply mt-0.5 shrink-0 text-accent;
-  }
-
-  .revision-step > div > p {
-    @apply mt-0.5 text-xs text-muted;
-  }
-
-  .revision-step[data-current="true"] {
-    @apply pb-0;
-  }
-
-  .revision-current {
-    @apply grid min-w-0 gap-2;
+    @apply text-accent;
   }
 
   .revision-meta {
@@ -202,98 +308,30 @@
 
   .revision-meta a,
   .revision-meta h4 {
-    @apply my-0 text-sm font-semibold;
+    @apply my-0 text-xs font-semibold;
   }
 
   .revision-meta span,
   .revision-meta time,
-  .lineage-session {
-    @apply min-w-0 truncate text-xs text-muted;
-  }
-
-  .revision-current .memory-change > div {
-    @apply max-h-44 overflow-auto px-2.5 py-2 text-sm;
-  }
-
-  .revision-current .memory-change-label {
-    @apply text-xs;
-  }
-
-  .revision-source {
-    @apply flex min-w-0 items-start gap-2 rounded-md bg-subtle px-2.5 py-2 text-xs;
-  }
-
-  .revision-source svg {
-    @apply mt-0.5 shrink-0 text-muted;
-  }
-
-  .revision-source p {
-    @apply mt-1 text-muted;
-  }
-
-  .lineage-siblings {
-    @apply mt-2 grid min-w-0 gap-1 border-s border-accent-border ps-2.5;
-  }
-
-  .lineage-siblings > span {
-    @apply text-muted;
-  }
-
-  .lineage-uses {
-    @apply relative mt-4 grid gap-2 border-t border-rule pt-3;
-  }
-
-  .lineage-uses h4 {
-    @apply my-0 text-sm font-semibold;
-  }
-
-  .lineage-uses[data-fork="true"] {
-    @apply gap-0;
-  }
-
-  .lineage-uses[data-fork="true"] h4 {
-    @apply justify-self-center;
-  }
-
-  .lineage-join {
-    @apply block h-5 w-full fill-none stroke-accent;
-    stroke-width: 1px;
+  .lineage-session,
+  .lineage-node-note {
+    @apply min-w-0 text-xs text-muted;
   }
 
   .lineage-use-list {
-    @apply grid gap-2;
+    @apply items-start;
   }
 
-  .lineage-use-list > li {
-    @apply min-w-0 rounded-md border border-rule bg-surface px-2.5 py-2 focus-within:border-accent-border hover:border-accent-border;
-  }
-
-  .lineage-uses:has(
-      .lineage-use-list > li:first-child:is(:hover, :focus-within)
-    )
-    .lineage-join
-    path:first-child,
-  .lineage-uses:has(.lineage-use-list > li:last-child:is(:hover, :focus-within))
-    .lineage-join
-    path:last-child {
-    @apply stroke-accent-solid;
-    stroke-width: 2px;
-  }
-
-  .lineage-uses[data-fork="true"] .lineage-use-list {
-    @apply grid-cols-2 items-start;
-  }
-
-  .lineage-use {
-    @apply min-w-0 text-xs;
-  }
-
-  .lineage-task {
-    @apply mt-1 grid gap-1.5;
+  .lineage-use-list > li:only-child {
+    @apply col-span-2;
   }
 
   .lineage-use-route {
     @apply flex flex-wrap items-center gap-x-1.5 rounded bg-accent-bg px-1.5 py-0.5 text-accent-ink;
+  }
+
+  .lineage-task {
+    @apply mt-1 grid gap-1.5;
   }
 
   .lineage-answer {
@@ -306,6 +344,30 @@
 
   .lineage-use time {
     @apply text-muted tabular-nums;
+  }
+
+  .lineage-record-state {
+    @apply grid gap-1 rounded-md border border-dashed border-rule bg-subtle px-3 py-2 text-xs;
+  }
+
+  .lineage-record-state h4 {
+    @apply my-0;
+  }
+
+  .inspector-actions {
+    @apply flex shrink-0 items-center gap-1;
+  }
+
+  .inspector-actions .detail-action {
+    @apply text-xs;
+  }
+
+  .inspector-head > div:first-child {
+    @apply min-w-0 wrap-anywhere;
+  }
+
+  .event-correlation dd {
+    @apply font-mono text-xs wrap-anywhere;
   }
 
   .memory-wording {

@@ -1,6 +1,6 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { FileText, GitCommitHorizontal } from "lucide-react";
-import type { ReactNode } from "react";
+import { FileText, GitCommitHorizontal, GitFork, Layers2 } from "lucide-react";
+import { useRef, type ReactNode } from "react";
 import { readJournal } from "../../journal/client";
 import type { Event } from "../../journal/evidence/event";
 import { version, type Version } from "../../journal/evidence/memory";
@@ -11,8 +11,10 @@ import {
 import { ReadError, Unknown } from "../../ui/status";
 import { ReceiptTime } from "../activity/receipt-time";
 import { EvidenceLink } from "../links";
-import { MemoryChange } from "../memory-change";
+import { MemoryChange, MemoryDelta } from "../memory-change";
 import { useObservation } from "../observation";
+import { LineageCanvas } from "./lineage-canvas";
+import { RecordState } from "./record-state";
 import { RecordedUses } from "./memory-uses";
 
 function useVersion(id: string | undefined) {
@@ -72,14 +74,21 @@ export function WriteLineage({
 function EarlierRevision({
   memory,
   title,
+  from,
 }: {
   memory: Version;
   title: string;
+  from?: string | undefined;
 }) {
   const capture = useObservation(memory.source_id, memory.captured_by);
   const session = capture.data?.observation.session_id;
   return (
-    <li className="revision-step">
+    <li
+      className="lineage-node revision-step"
+      data-node={memory.version_id}
+      data-kind="revision"
+      data-from-revision={from}
+    >
       <GitCommitHorizontal size={16} aria-hidden="true" />
       <div>
         <div className="revision-meta">
@@ -109,6 +118,7 @@ export function MemoryLineage({
   write?: Event;
   findings?: ReactNode;
 }) {
+  const comparison = useRef<HTMLDivElement>(null);
   const {
     source_id: source,
     captured_by: captureId,
@@ -135,12 +145,18 @@ export function MemoryLineage({
   const earlier = useVersion(previous.data?.previous_version_id);
   const predecessorText = previous.data?.text;
   const recordedCapture = capturedBy?.observation;
+  const wordingChange =
+    typeof predecessorText === "string" &&
+    memory.text !== null &&
+    predecessorText !== memory.text
+      ? { before: predecessorText, after: memory.text }
+      : undefined;
   return (
     <section className="detail-stack" aria-label="Memory history">
-      <h3>Memory History</h3>
-      <div className="lineage-map">
+      <h3>Memory Lineage</h3>
+      <LineageCanvas>
         <ol
-          className="revision-list"
+          className="revision-grid"
           aria-label="Verified version history"
           role="list"
         >
@@ -148,10 +164,18 @@ export function MemoryLineage({
             <EarlierRevision memory={earlier.data} title="Earlier version" />
           )}
           {previous.isSuccess && (
-            <EarlierRevision memory={previous.data} title="Previous version" />
+            <EarlierRevision
+              memory={previous.data}
+              title="Previous version"
+              from={earlier.data?.version_id}
+            />
           )}
           {prior && previous.isError && (
-            <li className="revision-step">
+            <li
+              className="lineage-node revision-step"
+              data-node={prior}
+              data-kind="revision"
+            >
               <GitCommitHorizontal size={16} aria-hidden="true" />
               <div>
                 <EvidenceLink reference={capturedMemory(prior)}>
@@ -161,77 +185,108 @@ export function MemoryLineage({
               </div>
             </li>
           )}
-          <li className="revision-step" data-current="true">
-            <GitCommitHorizontal size={16} aria-hidden="true" />
-            <div className="revision-current">
-              <div className="revision-meta">
-                {write ? (
-                  <EvidenceLink reference={capturedMemory(memory.version_id)}>
-                    Written version
-                  </EvidenceLink>
-                ) : (
-                  <h4>Observed version</h4>
-                )}
-                {recordedCapture?.session_id && (
-                  <span title={recordedCapture.session_id}>
-                    {recordedCapture.session_id}
-                  </span>
-                )}
+          {extractionId && (
+            <li
+              className="lineage-node revision-extraction"
+              data-node="extraction"
+              data-kind="extraction"
+            >
+              <div className="lineage-label">
+                <FileText size={14} aria-hidden="true" /> Extraction
               </div>
-              {findings}
-              {typeof predecessorText === "string" &&
-              memory.text !== null &&
-              predecessorText !== memory.text ? (
-                <MemoryChange
-                  before={predecessorText}
-                  after={memory.text}
-                  labels={["Before this write", "After this write"]}
-                />
-              ) : (
-                <StoredMemory text={memory.text} />
+              <EvidenceLink reference={capturedEvent(source, extractionId)}>
+                Open source extraction
+              </EvidenceLink>
+              {input?.status === "available" && input.text && (
+                <p className="line-clamp-2 wrap-anywhere">{input.text}</p>
               )}
-              {extractionId ? (
-                <div className="revision-source">
-                  <FileText size={15} aria-hidden="true" />
-                  <div>
-                    <EvidenceLink
-                      reference={capturedEvent(source, extractionId)}
-                    >
-                      Open source extraction
-                    </EvidenceLink>
-                    {input?.status === "available" && input.text && (
-                      <p className="line-clamp-2 wrap-anywhere">{input.text}</p>
-                    )}
-                    {related.length > 0 && (
-                      <div className="lineage-siblings">
-                        <span>Also written</span>
-                        {related.slice(0, 2).map((item) => (
-                          <EvidenceLink
-                            key={item.version_id}
-                            reference={capturedMemory(item.version_id)}
-                          >
-                            <span className="line-clamp-2 wrap-anywhere">
-                              {item.text ?? "Memory content unavailable"}
-                            </span>
-                          </EvidenceLink>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ) : recordedCapture?.payload.kind === "mutation" ? (
-                <p className="text-xs text-muted">Extraction not verified</p>
-              ) : null}
-              {!write && (
-                <EvidenceLink reference={capturedEvent(source, captureId)}>
-                  Open capture event
+            </li>
+          )}
+          <li
+            className="lineage-node revision-selected"
+            data-kind="selected"
+            data-node="selected"
+            data-from-revision={prior}
+            data-from-extraction={extractionId ? "extraction" : undefined}
+            data-wide={related.length === 0}
+          >
+            <div className="lineage-label">
+              <Layers2 size={14} aria-hidden="true" />{" "}
+              {prior ? "Verified update" : "Recorded version"}
+            </div>
+            <div className="revision-meta">
+              {write ? (
+                <EvidenceLink reference={capturedMemory(memory.version_id)}>
+                  Written version
                 </EvidenceLink>
+              ) : (
+                <h4>Observed version</h4>
+              )}
+              {recordedCapture?.session_id && (
+                <span title={recordedCapture.session_id}>
+                  {recordedCapture.session_id}
+                </span>
               )}
             </div>
+            {findings}
+            {wordingChange && <MemoryDelta {...wordingChange} />}
+            {wordingChange && (
+              <button
+                type="button"
+                className="button quiet lineage-compare"
+                onClick={() => {
+                  comparison.current?.focus({ preventScroll: true });
+                  comparison.current?.scrollIntoView({ block: "start" });
+                }}
+              >
+                Compare wording
+              </button>
+            )}
+            {!extractionId && recordedCapture?.payload.kind === "mutation" && (
+              <p className="lineage-node-note">Extraction not verified</p>
+            )}
+            {!write && (
+              <EvidenceLink reference={capturedEvent(source, captureId)}>
+                Open capture event
+              </EvidenceLink>
+            )}
           </li>
+          {related.length > 0 && (
+            <li
+              className="lineage-node revision-siblings"
+              data-kind="extraction"
+              data-node="siblings"
+              data-from-extraction="extraction"
+            >
+              <div className="lineage-label">
+                <GitFork size={14} aria-hidden="true" /> Also written
+              </div>
+              {related.slice(0, 2).map((item) => (
+                <EvidenceLink
+                  key={item.version_id}
+                  reference={capturedMemory(item.version_id)}
+                >
+                  <span className="line-clamp-2 wrap-anywhere">
+                    {item.text ?? "Memory content unavailable"}
+                  </span>
+                </EvidenceLink>
+              ))}
+            </li>
+          )}
         </ol>
         <RecordedUses id={memory.version_id} />
-      </div>
+        <RecordState version={memory} compact={Boolean(write)} />
+      </LineageCanvas>
+      {wordingChange ? (
+        <div ref={comparison} tabIndex={-1} className="lineage-comparison">
+          <MemoryChange
+            {...wordingChange}
+            labels={["Before this write", "After this write"]}
+          />
+        </div>
+      ) : (
+        <StoredMemory text={memory.text} />
+      )}
     </section>
   );
 }
