@@ -346,6 +346,72 @@ test("separates pending checks from gaps on the same event ID at another source"
   ).toContainText("1 pending · 1 inconclusive");
 });
 
+test("identifies inconclusive checks by the recorded memory", async ({
+  page,
+}) => {
+  const { baseUrl } = credentials();
+  const check = { id: "integrity", revision: "1" };
+  const write = observations.events.find(
+    (event) => event.payload.kind === "mutation",
+  );
+  if (!write) throw new Error("Fixture is missing a write");
+  const memories = [
+    "The signed receipt confirmed the number of crates.",
+    "The transport provider declined the surcharge.",
+  ];
+  const items = memories.map((_, index) => ({
+    check,
+    check_id: `review-${String(index)}`,
+    subject: { source_id: source, event_id: crypto.randomUUID() },
+    through: "3",
+    age_seconds: "17",
+  }));
+  await page.route("**/v1/checks/approvals", (route) =>
+    route.fulfill({
+      json: [
+        {
+          check,
+          name: "Memory integrity",
+          source_id: source,
+          subject_kind: "mutation",
+          requires_reference: false,
+          mode: "continuous",
+        },
+      ],
+    }),
+  );
+  await page.route("**/v1/checks/pending", (route) =>
+    route.fulfill({ json: { items, truncated: false } }),
+  );
+  for (const [index, item] of items.entries()) {
+    const { event_id } = item.subject;
+    await page.route(`**/v1/events/${source}/${event_id}`, (route) =>
+      route.fulfill({
+        json: {
+          source_id: source,
+          position: "1",
+          received_at: "2026-10-07 13:00:00",
+          observation: {
+            ...write,
+            event_id,
+            payload: { ...write.payload, text: memories[index] },
+          },
+          recall_versions: [],
+        },
+      }),
+    );
+  }
+  await page.goto(`${baseUrl}/checks?queue=true`);
+  await signIn(page);
+  const queue = page.getByRole("list", { name: "Outstanding checks" });
+  for (const memory of memories) {
+    const row = queue.getByRole("listitem").filter({ hasText: memory });
+    await expect(row.getByRole("heading")).toHaveText(memory);
+    await expect(row).toContainText("Inconclusive · Memory integrity");
+    await expect(row.getByRole("link", { name: "See gaps" })).toBeVisible();
+  }
+});
+
 test("shows desktop destinations and opens mobile navigation on demand", async ({
   page,
 }) => {

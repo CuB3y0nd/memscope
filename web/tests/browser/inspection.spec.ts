@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import deletionObservations from "../../../tests/contracts/deletion-observations.json" with { type: "json" };
 import extractionObservations from "../../../tests/contracts/extraction-observations.json" with { type: "json" };
@@ -387,6 +388,52 @@ test("distinguishes failed, cancelled, and unobserved outcomes", async ({
         : "The backend returned no matches.";
     await expect(detail.getByText(recallStatus, { exact: true })).toBeVisible();
   }
+});
+
+test("updates the open task when its result commits to the Journal", async ({
+  page,
+  request,
+}) => {
+  const config = process.env["MEMSCOPE_TEST_TRACE_CAPTURE"];
+  test.skip(!config, "requires the disposable Execution Hook");
+  if (!config) return;
+  const { baseUrl } = credentials();
+  const { execution: capture } = z
+    .object({ execution: z.object({ ingest_token: z.string() }) })
+    .parse(JSON.parse(await readFile(config, "utf8")));
+  const runId = crypto.randomUUID();
+  const task = {
+    producer_id: crypto.randomUUID(),
+    producer_epoch: crypto.randomUUID(),
+    run_id: runId,
+    session_id: runId,
+  };
+  const title = "Which pickup counter is open?";
+  const answer = "The west pickup counter is open.";
+  async function record(payload: object) {
+    const response = await request.post(`${baseUrl}/v1/events`, {
+      headers: { Authorization: `Bearer ${capture.ingest_token}` },
+      data: {
+        schema_version: 1,
+        events: [{ ...task, event_id: crypto.randomUUID(), payload }],
+      },
+    });
+    expect(response.ok()).toBe(true);
+  }
+  await record({
+    kind: "task_started",
+    input: { status: "available", text: title },
+  });
+  await page.goto(`${baseUrl}/traces`);
+  await signIn(page);
+  await page.getByRole("link", { name: title, exact: true }).click();
+  const detail = inspector(page);
+  await expect(
+    detail.getByText("The task outcome was not observed."),
+  ).toBeVisible();
+  await record({ kind: "task_result", outcome: "completed", output: answer });
+  await expect(detail.getByText(answer, { exact: true })).toBeVisible();
+  expect(new URL(page.url()).searchParams.has("through")).toBe(false);
 });
 
 test("keeps a run fixed across reload and opens other evidence at the latest position", async ({

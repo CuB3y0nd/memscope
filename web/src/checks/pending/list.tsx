@@ -11,6 +11,7 @@ import { Loading, ReadError } from "../../ui/status";
 import { checkLabel } from "../approval";
 import { QueuedCheckSheet } from "../run/selection";
 import { checksFor, useReviewQueue } from "./queue";
+import { ReviewSubject } from "./subject";
 
 function age(seconds: string) {
   const elapsed = BigInt(seconds);
@@ -100,13 +101,11 @@ export function PendingChecks({
                 key={JSON.stringify([item.check, item.subject])}
                 className="grid gap-2 py-2 first:pt-0 last:pb-0"
               >
-                <div className="min-w-0">
-                  <h3 className="wrap-anywhere">{checkLabel(binding.name)}</h3>
-                  <p className="text-sm text-muted">
-                    {item.check_id ? "Inconclusive" : "Pending"} ·{" "}
-                    {age(item.age_seconds)} ago
-                  </p>
-                </div>
+                <ReviewSubject
+                  item={item}
+                  name={checkLabel(binding.name)}
+                  elapsed={age(item.age_seconds)}
+                />
                 <div className="flex flex-wrap items-center gap-3">
                   <EvidenceLink
                     reference={capturedEvent(

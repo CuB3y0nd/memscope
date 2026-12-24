@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { readJournal } from "../../journal/client";
-import { journalEvent } from "../../journal/evidence/event";
+import { readJournal } from "../journal/client";
+import { journalEvent } from "../journal/evidence/event";
 
 /** Load one immutable, source-scoped event through the current read grant. */
-export function useFindingObservation(source: string, id: string) {
+export function useObservation(source: string, id: string, enabled = true) {
   return useQuery({
-    queryKey: ["finding-observation", source, id],
+    enabled,
+    queryKey: ["observation", source, id],
     queryFn: ({ signal }) =>
       readJournal(
         `events/${encodeURIComponent(source)}/${encodeURIComponent(id)}`,

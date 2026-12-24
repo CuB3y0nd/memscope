@@ -1,6 +1,7 @@
 import { EvidenceQuote } from "../../evidence/highlighted-text";
 import { reviewText } from "../../evidence/finding-title";
 import { EvidenceLink } from "../../evidence/links";
+import { useObservation } from "../../evidence/observation";
 import { useFindingEvidence } from "./use-evidence";
 import {
   findingPath,
@@ -8,7 +9,6 @@ import {
 } from "../../journal/evidence/finding";
 import { capturedEvent } from "../../journal/evidence/references";
 import { Loading, ReadError, Unknown } from "../../ui/status";
-import { useFindingObservation } from "./observation";
 
 /** Put the published source and flagged memory next to the reviewer's reasoning. */
 export function FindingExplanation({ detail }: { detail: FindingDetail }) {
@@ -90,10 +90,7 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
 
 function ObservedMemory({ detail }: { detail: FindingDetail }) {
   const { subject, through } = detail.finding;
-  const observation = useFindingObservation(
-    subject.source_id,
-    subject.event_id,
-  );
+  const observation = useObservation(subject.source_id, subject.event_id);
   if (observation.isPending)
     return <Loading>Reading the checked write…</Loading>;
   if (observation.isError) return <ReadError error={observation.error} />;

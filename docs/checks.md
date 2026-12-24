@@ -309,8 +309,10 @@ rechecks the exact relationship under the active approval and keeps the
 earlier result. For a Selected check, select the subject again after new
 evidence arrives. An unchanged selection and evidence reuse the same attempt.
 
-Use **Trigger** to inspect pending reviews and unresolved gaps. Open
-**Usage and limits** for reported costs and the local allowance. Preview
-byte counts describe text demand. Actual token counts and charges come from
-usage receipts. For the HTTP fields and failure codes, see the
+Use **Trigger** to inspect pending reviews and unresolved gaps. An
+inconclusive row previews the recorded subject when it is readable, so
+multiple results from one check can be told apart. **See gaps** opens the
+check result. Open **Usage and limits** for reported costs and the local
+allowance. Preview byte counts describe text demand. Actual token counts
+and charges come from usage receipts. For HTTP fields and failure codes, see the
 [Journal check contract](journal-contract.md#prepare-and-run-a-check).

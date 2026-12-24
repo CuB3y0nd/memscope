@@ -257,7 +257,9 @@ The browser submits the Workbench token to `POST /v1/session` on the server's ow
 `GET /v1/tasks` returns the most recent 100 actual task starts and their
 recorded terminal outcomes at one Journal position. The task list is
 independent of the separate, paginated observation list. A task without
-a recorded result has a null outcome.
+a recorded result has a null outcome. Opening a task from Overview or
+Traces follows the current run as observations arrive. Evidence links
+that specify a saved position keep that boundary.
 
 The operations budget stores separate `analyst` and `reviewer` model
 profiles alongside the deadline and Credits policy. A new turn must use

@@ -84,7 +84,6 @@ export function Overview({
                     kind: "run",
                     id: task.run_id,
                     source: task.source_id,
-                    through: tasks.through,
                   }}
                 >
                   <span className="line-clamp-2">

@@ -2,18 +2,18 @@ import { eventTitle } from "../../evidence/activity/event-title";
 import { RecordedText } from "../../evidence/inspector/content";
 import { TaskInput } from "../../evidence/inspector/task-input";
 import { EvidenceLink } from "../../evidence/links";
+import { useObservation } from "../../evidence/observation";
 import { SnapshotRecords } from "../../evidence/snapshot-records";
 import type { Event } from "../../journal/evidence/event";
 import type { FindingDetail } from "../../journal/evidence/finding";
 import { capturedEvent, capturedRun } from "../../journal/evidence/references";
 import { Loading, ReadError, Unknown } from "../../ui/status";
-import { useFindingObservation } from "./observation";
 
 /** Present the observation used by the check and the authorized relations it carries. */
 export function FindingEvidence({ detail }: { detail: FindingDetail }) {
   const { finding } = detail;
   const { source_id: source, event_id: id } = finding.subject;
-  const observed = useFindingObservation(source, id);
+  const observed = useObservation(source, id);
   return (
     <section
       className="surface investigation-panel"
@@ -122,7 +122,7 @@ function OriginalExtraction({
   id: string;
   through: string;
 }) {
-  const extraction = useFindingObservation(source, id);
+  const extraction = useObservation(source, id);
   if (extraction.isPending) return <Loading>Reading the extraction…</Loading>;
   if (extraction.isError) return <ReadError error={extraction.error} />;
   if (BigInt(extraction.data.position) > BigInt(through)) {

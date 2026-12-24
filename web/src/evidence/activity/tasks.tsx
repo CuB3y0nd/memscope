@@ -39,7 +39,7 @@ export function ActivityTasks() {
   const index = useRecentTasks();
   if (index.isError) return <ReadError error={index.error} />;
   if (!index.isSuccess) return null;
-  const { through, tasks, truncated } = index.data;
+  const { tasks, truncated } = index.data;
   if (!tasks.length)
     return <p className="text-muted">No agent tasks recorded yet.</p>;
   return (
@@ -51,7 +51,7 @@ export function ActivityTasks() {
           return (
             <li key={`${task.source_id}/${task.run_id}`}>
               <EvidenceLink
-                reference={capturedRun(task.source_id, task.run_id, through)}
+                reference={capturedRun(task.source_id, task.run_id)}
                 row={{ label: title, description: outcome }}
               >
                 <span className="line-clamp-2 max-w-[72ch] font-medium wrap-anywhere">

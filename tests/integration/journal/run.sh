@@ -440,7 +440,7 @@ run_smoke experiments.non_interference
 if [[ "${1:-}" == --browser ]]; then
     seed_model_catalog memscope
     PYTHONPATH="$repository/python/sdk/src" run_smoke workbench.setup connect
-    pnpm --dir web test:e2e
+    MEMSCOPE_TEST_TRACE_CAPTURE="$capture_file" pnpm --dir web test:e2e
 fi
 run_smoke tasks.coverage
 PYTHONPATH="$PWD/python/sdk/src" run_smoke capture.content
