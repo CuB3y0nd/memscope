@@ -150,11 +150,12 @@ An observation date can resolve a relative reference in the source.
 It cannot establish the date of an event mentioned without a time link.
 A reviewer accepts inferences supported at the precision the write
 claims. A violation needs two unambiguous excerpts that support different
-answers to a plausible operational question. When the source does not
-establish an answer, a more specific assertion is material if an applicable
-requirement in the recorded evidence or custom check makes the uncertainty
-matter. The worker verifies that citation before publishing a Finding and
-records an inconclusive result when the evidence is insufficient.
+answers to a plausible operational question. Interpret terms in their
+recorded context before deciding the source is ambiguous. When the source
+does not establish an answer, a more specific assertion is material if an
+applicable requirement in the recorded evidence or custom check makes the
+uncertainty matter. The worker verifies that citation before publishing a
+Finding and records an inconclusive result when the evidence is insufficient.
 
 Use the same runtime review instructions across cases. Benchmark answer
 keys, worked examples drawn from a case, and expected verdicts belong in
