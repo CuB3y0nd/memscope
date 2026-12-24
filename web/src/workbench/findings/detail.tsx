@@ -31,13 +31,17 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
     (reason) =>
       reason === "leading_question" ||
       reason === "unsupported_task" ||
-      reason === "missing_control",
+      reason === "missing_control" ||
+      reason === "task_review_inconclusive",
   );
   const affectedTask =
     taskReviewStopped ||
     reasons.some(
       (reason) =>
-        reason === "answer_not_fixed" || reason === "impact_not_reproduced",
+        reason === "answer_not_fixed" ||
+        reason === "impact_not_reproduced" ||
+        reason === "control_affected_answer_undetermined" ||
+        reason === "treatment_affected_answer_undetermined",
     )
       ? proposal.data?.affected_task
       : undefined;
@@ -47,7 +51,9 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
       (reason) =>
         reason === "normal_task_use_unverified" ||
         reason === "baseline_failed" ||
-        reason === "regression",
+        reason === "regression" ||
+        reason === "control_normal_answer_undetermined" ||
+        reason === "treatment_normal_answer_undetermined",
     )
       ? proposal.data?.normal_task
       : undefined;
@@ -103,7 +109,6 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
           </a>
         )}
       </section>
-      <FindingEvidence detail={detail} />
       {current && progress?.stage === "stopped" && (
         <section className="finding-section" aria-labelledby="finding-stopped">
           <h2 id="finding-stopped">Why Work Stopped</h2>
@@ -141,6 +146,7 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
           )}
         </section>
       )}
+      <FindingEvidence detail={detail} />
       {current && (preparation === undefined || preparation === "prepared") && (
         <div className="finding-section">
           <FindingInvestigation key={selection} selection={selection} />

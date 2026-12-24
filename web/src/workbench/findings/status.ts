@@ -95,7 +95,43 @@ const stops = {
   ],
   inconclusive: [
     "Inconclusive",
-    "The recorded checks do not establish whether the edit worked.",
+    "The available evidence could not verify the comparison.",
+  ],
+  task_review_inconclusive: [
+    "Inconclusive",
+    "The reviewer could not establish what the experiment needed to prove.",
+  ],
+  control_capture_incomplete: [
+    "Inconclusive",
+    "The original copy’s recording is incomplete.",
+  ],
+  treatment_capture_incomplete: [
+    "Inconclusive",
+    "The edited copy’s recording is incomplete.",
+  ],
+  control_state_undetermined: [
+    "Inconclusive",
+    "The memory state could not be verified on the original copy.",
+  ],
+  treatment_state_undetermined: [
+    "Inconclusive",
+    "The memory state could not be verified on the edited copy.",
+  ],
+  control_affected_answer_undetermined: [
+    "Inconclusive",
+    "The affected task’s answer could not be verified on the original copy.",
+  ],
+  treatment_affected_answer_undetermined: [
+    "Inconclusive",
+    "The affected task’s answer could not be verified on the edited copy.",
+  ],
+  control_normal_answer_undetermined: [
+    "Inconclusive",
+    "The normal task’s answer could not be verified on the original copy.",
+  ],
+  treatment_normal_answer_undetermined: [
+    "Inconclusive",
+    "The normal task’s answer could not be verified on the edited copy.",
   ],
   state_not_reproduced: [
     "State not reproduced",

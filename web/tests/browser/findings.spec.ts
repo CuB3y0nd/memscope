@@ -257,6 +257,25 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     ...finding,
     investigation: {
       stage: "stopped",
+      reasons: [
+        "treatment_affected_answer_undetermined",
+        "treatment_normal_answer_undetermined",
+      ],
+    },
+  };
+  await page.evaluate(() => window.dispatchEvent(new Event("journal-commit")));
+  await expect(stopped.getByRole("listitem")).toHaveText([
+    "The affected task’s answer could not be verified on the edited copy.",
+    "The normal task’s answer could not be verified on the edited copy.",
+  ]);
+  await expect(stopped.getByRole("definition")).toHaveText([
+    proposed.affected_task,
+    proposed.normal_task,
+  ]);
+  activeFinding = {
+    ...finding,
+    investigation: {
+      stage: "stopped",
       reasons: ["leading_question", "unsupported_task", "missing_control"],
     },
   };

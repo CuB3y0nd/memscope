@@ -174,6 +174,13 @@ fn behavior_recovery_requires_an_observed_control_failure_and_treatment_success(
         ),
         VerificationOutcome::Inconclusive
     );
+    assert_eq!(
+        memscope_core::experiments::recovery_stops(
+            Some(&with_regression(Violated, Violated)),
+            Some(&gapped),
+        ),
+        [memscope_protocol::finding::InvestigationStop::TreatmentCaptureIncomplete]
+    );
     let control = with_regression(Violated, Violated);
     let mut treatment = with_regression(Satisfied, Satisfied);
     treatment.regression.as_mut().unwrap().behavior.outcome = Violated;
@@ -225,4 +232,31 @@ fn failed_baseline_and_regression_are_different_explanations() {
         [Stop::ImpactNotReproduced]
     );
     assert_eq!(recovery_stops(None, Some(&repaired)), [Stop::Inconclusive]);
+}
+
+#[test]
+fn undecided_answers_identify_the_copy_and_task_without_reporting_a_failed_edit() {
+    use memscope_core::experiments::recovery_stops;
+    use memscope_protocol::check::CheckOutcome::{
+        Inconclusive, NotApplicable, Satisfied, Violated,
+    };
+    use memscope_protocol::finding::InvestigationStop as Stop;
+
+    let mut control = arm(Violated, Violated);
+    control.regression = Some(RegressionEvidence {
+        run_id: "normal".into(),
+        behavior: evidence(Satisfied),
+    });
+    let mut edited = arm(Satisfied, Inconclusive);
+    edited.regression = Some(RegressionEvidence {
+        run_id: "normal".into(),
+        behavior: evidence(NotApplicable),
+    });
+    assert_eq!(
+        recovery_stops(Some(&control), Some(&edited)),
+        [
+            Stop::TreatmentAffectedAnswerUndetermined,
+            Stop::TreatmentNormalAnswerUndetermined,
+        ]
+    );
 }
