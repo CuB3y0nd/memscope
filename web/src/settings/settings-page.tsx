@@ -1,173 +1,120 @@
-import { useSettings } from "../journal/use-settings";
 import { useQuery } from "@tanstack/react-query";
-import { Cable, Gauge } from "lucide-react";
 import { readJournal } from "../journal/client";
-import { health } from "../journal/settings";
-import { Loading, ReadError } from "../ui/status";
-import { ModelsAndBudget } from "./operations/models-and-budget";
+import {
+  health,
+  type CaptureSources,
+  type Settings,
+} from "../journal/settings";
+import { ReadError } from "../ui/status";
 import { CaptureCoverage } from "./capture-coverage";
 import { SdkExamplesPanel } from "./integration/examples-panel";
+import { ModelsAndBudget } from "./operations/models-and-budget";
+import { SettingsSection } from "./section";
 
-const runtimeCapabilities = [
-  ["observations", "Observation"],
-  ["findings", "Findings"],
-  ["checks", "Registered Checks"],
-  [
-    "experiments",
-    "Approved Comparisons",
-    "View comparisons from a finding. Starting an experiment requires separate authorization.",
-  ],
-  [
-    "analyst",
-    "Analyst Dispatch",
-    "Prepare investigations from a finding. Sending evidence to an Analyst requires separate authorization.",
-  ],
-  [
-    "apply",
-    "Repair Authorization",
-    "An operator applies the repair outside Workbench on a registered, stopped test instance. Open the comparison to see the latest recheck.",
-  ],
-] as const;
-
-/** Show recorded SDK activity and diagnostics for the configured deployment. */
-export function SettingsPage() {
-  const status = useQuery({
-    queryKey: ["health"],
-    queryFn: ({ signal }) => readJournal("health", health, signal),
-  });
-  const { capabilities, deployment } = useSettings();
-  const registered = deployment?.capture_sources;
-  const profile = registered?.backend_profile;
-
+/** Render the connected deployment's settings from its authorized capabilities. */
+export function SettingsPage({ deployment }: { deployment: Settings }) {
   return (
     <main className="workbench-page">
       <header className="workbench-header">
         <h1>Settings</h1>
       </header>
-      <div className="workbench-body settings-grid">
-        <section className="surface settings-section">
-          <div className="section-head">
-            <h2>
-              <Cable aria-hidden="true" size={18} /> SDK Activity
-            </h2>
-          </div>
-          <div className="section-body detail-stack">
-            <p className="font-semibold text-accent">SDK connection verified</p>
-            {capabilities.isPending && (
-              <Loading>Loading registered sources…</Loading>
-            )}
-            {capabilities.isError && <ReadError error={capabilities.error} />}
-            {registered && (
-              <dl className="sdk-connections">
-                <div>
-                  <dt>Memory Backend</dt>
-                  <dd data-connected={registered.backend_connection_confirmed}>
-                    {registered.backend_connection_confirmed
-                      ? "Connection confirmed"
-                      : "Connection unconfirmed"}
-                  </dd>
-                  <dd className="sdk-connection-source">
-                    {profile && (
-                      <span>
-                        {profile.adapter} {profile.version}
-                      </span>
-                    )}
-                    <code>{registered.backend_source_id}</code>
-                  </dd>
-                </div>
-                <div>
-                  <dt>Agent Execution</dt>
-                  <dd
-                    data-connected={registered.execution_connection_confirmed}
-                  >
-                    {registered.execution_connection_confirmed
-                      ? "Connection confirmed"
-                      : "Connection unconfirmed"}
-                  </dd>
-                  <dd className="sdk-connection-source">
-                    <code>{registered.execution_source_id}</code>
-                  </dd>
-                </div>
-              </dl>
-            )}
-            {registered && (
-              <>
-                <CaptureCoverage
-                  label="Backend Capture"
-                  source={registered.backend_source_id}
-                />
-                <CaptureCoverage
-                  label="Execution Capture"
-                  source={registered.execution_source_id}
-                />
-              </>
-            )}
-            <SdkExamplesPanel />
-          </div>
-        </section>
+      <div className="workbench-body settings-layout">
         <ModelsAndBudget />
-        <section
-          className="surface settings-section settings-diagnostics"
-          aria-labelledby="diagnostics-title"
-        >
-          <div className="section-head">
-            <h2 id="diagnostics-title">
-              <Gauge aria-hidden="true" size={18} /> Diagnostics
-            </h2>
-          </div>
-          <div className="section-body">
-            {capabilities.isPending && (
-              <Loading>Checking runtime availability…</Loading>
-            )}
-            {capabilities.isError && <ReadError error={capabilities.error} />}
-            <dl className="capabilities">
-              <div>
-                <dt>Storage</dt>
-                <dd className={status.isSuccess ? "text-accent" : "text-muted"}>
-                  {status.isPending ? (
-                    <Loading>Checking storage…</Loading>
-                  ) : status.isSuccess ? (
-                    "Reachable"
-                  ) : (
-                    "Unverified"
-                  )}
-                </dd>
-                {status.isError && (
-                  <dd className="col-span-full">
-                    <ReadError error={status.error} />
-                  </dd>
-                )}
-              </div>
-              {deployment &&
-                runtimeCapabilities.map(([key, label, note]) => (
-                  <div key={key}>
-                    <dt>{label}</dt>
-                    <dd
-                      className={
-                        deployment[key] === "available"
-                          ? "text-accent"
-                          : "text-muted"
-                      }
-                    >
-                      {deployment[key] === "available"
-                        ? "Available"
-                        : key === "apply"
-                          ? "Operator only"
-                          : key === "analyst"
-                            ? "Review only"
-                            : "Unavailable"}
-                    </dd>
-                    {note && (
-                      <dd className="col-span-full text-sm text-muted">
-                        {note}
-                      </dd>
-                    )}
-                  </div>
-                ))}
-            </dl>
-          </div>
-        </section>
+        <SdkConnection sources={deployment.capture_sources} />
+        <Diagnostics repairAllowed={deployment.apply === "available"} />
       </div>
     </main>
+  );
+}
+
+function SdkConnection({ sources }: { sources: CaptureSources }) {
+  const backend = sources.backend_profile
+    ? `${sources.backend_profile.adapter} ${sources.backend_profile.version}`
+    : "Memory reads and writes";
+  return (
+    <SettingsSection
+      id="sdk-connection"
+      title="SDK Connection"
+      description="See which parts of your application have reached MemScope."
+      action={<SdkExamplesPanel />}
+    >
+      <SourceRow
+        label="Memory Backend"
+        description={backend}
+        confirmed={sources.backend_connection_confirmed}
+        source={sources.backend_source_id}
+      />
+      <SourceRow
+        label="Agent Execution"
+        description="Tasks and model requests"
+        confirmed={sources.execution_connection_confirmed}
+        source={sources.execution_source_id}
+      />
+    </SettingsSection>
+  );
+}
+
+function SourceRow({
+  label,
+  description,
+  confirmed,
+  source,
+}: {
+  label: string;
+  description: string;
+  confirmed: boolean;
+  source: string;
+}) {
+  return (
+    <div className="settings-panel-row">
+      <div>
+        <h3>{label}</h3>
+        <p>{description}</p>
+      </div>
+      <div className="settings-source-state">
+        <span className="settings-state" data-positive={confirmed}>
+          {confirmed ? "Connection confirmed" : "No connection yet"}
+        </span>
+        <CaptureCoverage label={label} source={source} />
+      </div>
+    </div>
+  );
+}
+
+function Diagnostics({ repairAllowed }: { repairAllowed: boolean }) {
+  const storage = useQuery({
+    queryKey: ["health"],
+    queryFn: ({ signal }) => readJournal("health", health, signal),
+  });
+  return (
+    <SettingsSection
+      id="diagnostics"
+      title="Diagnostics"
+      description="Storage health and permission to approve repairs from Workbench."
+    >
+      <dl>
+        <div className="settings-panel-row">
+          <dt>Storage</dt>
+          <dd className="settings-state" data-positive={storage.isSuccess}>
+            {storage.isSuccess
+              ? "Reachable"
+              : storage.isError
+                ? "Unverified"
+                : "Checking"}
+          </dd>
+        </div>
+        <div className="settings-panel-row">
+          <dt>Repair Approval</dt>
+          <dd className="settings-state" data-positive={repairAllowed}>
+            {repairAllowed ? "Enabled in Workbench" : "Local operator only"}
+          </dd>
+        </div>
+      </dl>
+      {storage.isError && (
+        <div className="section-body">
+          <ReadError error={storage.error} />
+        </div>
+      )}
+    </SettingsSection>
   );
 }

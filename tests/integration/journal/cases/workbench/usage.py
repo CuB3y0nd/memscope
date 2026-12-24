@@ -100,15 +100,13 @@ def verify_usage(check_id: str) -> None:
     assert [day["review_usd"] for day in usage["days"]] == ["0"] * 6 + [
         "0.0093"
     ]
-    assert usage["review"]["unconfirmed_charges"] == "1"
     assert [day["review_credits"] for day in usage["days"]] == ["0"] * 6 + [
         "0.2325"
     ]
     record(final | {"charged_credits": "0.12"})
     record(final | {"charged_credits": "0.01"}, accepted=False)
     result = request(path, token=READ_TOKEN)["usage"]
-    assert result["charged_credits"] == "0.12"
-    assert result["review"]["unconfirmed_charges"] == "0"
+    assert "charged_credits" not in result
     assert result["estimated_credits"] == "0.2325"
     assert result["reference_usd"] == "0.0093"
 

@@ -31,7 +31,7 @@ pub struct Overview {
     pub use_timing: Vec<UseTiming>,
 }
 
-/// Estimates and confirmed charges are separate sums over the same period.
+/// Recorded diagnostic usage and its cost estimates for one period.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct CodexUsage {
     /// Calendar days matching the check chart's window.
@@ -46,8 +46,6 @@ pub struct CodexUsage {
     pub reference_usd: Option<String>,
     /// Attempts without sufficient pricing or final token evidence for the USD estimate.
     pub unpriced_usd_attempts: String,
-    /// Exact sum of independently attributable final purchased Credits.
-    pub charged_credits: String,
 }
 
 /// Recorded Codex attempts bucketed by launch or latest receipt day.
@@ -78,8 +76,6 @@ pub struct UsageGroup {
     pub attempts: String,
     /// Attempts lacking a final estimate.
     pub unpriced_attempts: String,
-    /// Attempts lacking a final attributable purchased Credit charge.
-    pub unconfirmed_charges: String,
     /// Attempts whose final input, cache, or output counts are unavailable.
     pub incomplete_tokens: String,
     /// Observed final input tokens, including the cached subset.

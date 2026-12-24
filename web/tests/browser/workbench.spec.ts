@@ -211,43 +211,32 @@ test("browses activity and literal memory search from the Overview", async ({
     "aria-current",
     "page",
   );
+  const connection = page.getByRole("region", { name: "SDK Connection" });
   await expect(
-    page.getByRole("heading", { name: "SDK Activity" }),
-  ).toBeVisible();
-  await expect(page.getByText("SDK connection verified")).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "Backend Capture" }),
+    connection.getByRole("heading", { name: "Memory Backend" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Execution Capture" }),
+    connection.getByRole("heading", { name: "Agent Execution" }),
   ).toBeVisible();
   await expect(
-    page.getByText("Capture completeness unverified", { exact: true }),
+    connection.getByText("Connection confirmed", { exact: true }).first(),
   ).toBeVisible();
-  await expect(
-    page.getByText("Known capture gaps", { exact: true }),
-  ).toBeVisible();
-  await expect(page.getByText("Capture queue was full")).toBeVisible();
-  await expect(page.getByText("Delivery could not be confirmed")).toHaveCount(
-    2,
-  );
-  await expect(
-    page.getByRole("heading", { name: "Trigger", exact: true }),
-  ).toHaveCount(0);
+  await expect(connection.getByText("Capture gaps reported")).toBeVisible();
+  const gapSource = connection
+    .locator(".settings-panel-row")
+    .filter({ hasText: "Capture gaps reported" });
+  await gapSource
+    .getByRole("button", { name: /View .* capture reports?/ })
+    .click();
+  const reports = page.getByRole("dialog", { name: /Capture$/ });
+  await expect(reports.getByText("Capture queue was full")).toBeVisible();
+  await reports.getByRole("button", { name: /Close .*Capture/ }).click();
   const runtime = page.getByRole("region", { name: "Diagnostics" });
   await expect(runtime.getByText("Storage", { exact: true })).toBeVisible();
   await expect(runtime.getByText("Reachable", { exact: true })).toBeVisible();
-  await expect(runtime.getByText("Available", { exact: true })).toHaveCount(4);
   await expect(
-    runtime.getByText("Operator only", { exact: true }),
+    runtime.getByText("Local operator only", { exact: true }),
   ).toBeVisible();
-  await expect(runtime.getByText("Review only", { exact: true })).toBeVisible();
-  await expect(runtime).toContainText("View comparisons from a finding");
-  await expect(runtime).toContainText("Prepare investigations from a finding");
-  await expect(runtime).toContainText(
-    "An operator applies the repair outside Workbench",
-  );
-  await expect(runtime.getByRole("button")).toHaveCount(0);
   await page.getByRole("link", { name: "Trigger", exact: true }).click();
   await expect(nav.getByRole("link", { name: "Trigger" })).toHaveAttribute(
     "aria-current",

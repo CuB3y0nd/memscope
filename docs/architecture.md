@@ -181,8 +181,9 @@ in that execution. [Replay operation](../benchmarks/walkthrough/README.md#protec
 
 Recheck affected registered subjects when independent data, permissions, links, or coverage change. Never expand a Selected binding implicitly. Limit experiment sources to the root investigation's planned work. Use a bounded deterministic queue. Report a proven operation violation without waiting for task completion. Judge end-state obligations only at the proper checkpoint. Route unresolved semantic questions to independent evaluation. Analyst dispatch has its own operator-selected mode. Automatic dispatch requires a new actionable signal, qualified evidence, current grants, and an enforceable budget. Reuse applicable results and expose the reason when work has to wait. Measure early discovery against preregistered subsequent tasks and independent evidence. [Investigation scope and admission](adr/0009-minimize-analyst-evidence.md)
 
-Count local work and online attempts separately. Setup exposes reported tokens,
-incomplete receipts, deadlines, charges and estimates. The private worker
+Count local work and online attempts separately. Overview exposes reported
+tokens, incomplete estimates and reference cost. Settings controls models,
+deadlines and the spending policy. The private worker
 reserves each job or exact Finding once under the current budget lock.
 A missing receipt, inactive grant or exhausted budget blocks new dispatch.
 
@@ -262,8 +263,8 @@ reason with the affected approved task from the public proposal. The private
 review notes and expectations retain their review scope.
 
 Overview groups recorded check outcomes and Codex usage by local calendar
-day. Codex estimates and separately attributable purchased charges use the
-same ledger as budget enforcement. Analyst turn duration describes provider
+day. The usage chart compares estimated Credits and reference USD. Budget
+enforcement uses attributed receipts. Analyst turn duration describes provider
 work. The submitted request link is available for exact reviewed versions.
 The dashboard timeline compares a Finding decision with Journal receipt of
 that request. Live warning lead time requires the separate trusted timing
@@ -284,9 +285,14 @@ distinguishes business reference time, backend times, and Journal receipt.
 
 Settings opens a dedicated guide until the Journal confirms contact from one registered SDK source. The startup exchange runs once in the background and confirms contact for the sources authorized by that deployment. A connection check leaves the evidence timeline untouched. The guide rereads authorized settings after updates or when the operator selects **Check SDK connection**. It opens Settings automatically on confirmation. An imported snapshot and a public storage health check establish their own separate facts.
 
-The first-run guide lets operators install the SDK, select a Python integration, and confirm the connection. Examples cover a supported Mem0 attachment, native OpenAI Python Chat Completions, Agents SDK task and model observation, and manual task and tool hooks. The optional reply protection example shows how to use a deployment-provided socket and handle a paused request. The examples remain available from Settings. Model and tool examples identify the actual application boundaries they observe.
+The first-run guide separates installation, integration, and startup confirmation. It shows the current Workbench origin as an SDK configuration reference and accepts a manual connection recheck. Examples cover a supported Mem0 attachment, native OpenAI Python Chat Completions, Agents SDK task and model observation, and manual task and tool hooks. The optional reply protection example shows how to use a deployment-provided socket and handle a paused request. The examples remain available from Settings. Model and tool examples identify the actual application boundaries they observe.
 
-Settings groups SDK activity, model and budget settings, and Diagnostics. SDK activity shows which sources have confirmed a connection and the capture coverage of each source. A confirmed connection establishes successful contact at least once. Diagnostics reports storage reachability and available recovery, business time, tool, isolation, and resource capabilities. The Web interface relies on Core for permitted actions and rejection reasons.
+Settings groups model and budget settings, SDK connection, and Diagnostics.
+Each SDK source shows its connection confirmation. Capture reports are
+available under the source that recorded them. A confirmed connection
+establishes successful contact at least once. Diagnostics reports storage
+reachability and the deployment's permission for Workbench repair approval.
+The Web interface relies on Core for permitted actions and rejection reasons.
 
 Use React, strict TypeScript, Vite, pnpm, Tailwind CSS, Radix Primitives and Colors, TanStack Router, and TanStack Query. Keep local evidence graphs bounded, with labeled edges and an accessible list. Use SVG and CSS by default. Use a single graph path. Verify focus and keyboard access, primary investigation and approval flows, and a narrow and projector-readable layout with real browser tests.
 

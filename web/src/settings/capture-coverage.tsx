@@ -1,8 +1,8 @@
-import { DetailDialog } from "../ui/detail-dialog";
 import { useQuery } from "@tanstack/react-query";
 import { readJournal } from "../journal/client";
 import { sourceCoverage } from "../journal/evidence/coverage";
-import { Loading, ReadError } from "../ui/status";
+import { DetailDialog } from "../ui/detail-dialog";
+import { ReadError } from "../ui/status";
 
 const gapReason = {
   capture_failed: "Capture failed",
@@ -10,7 +10,7 @@ const gapReason = {
   acknowledgement_unconfirmed: "Delivery could not be confirmed",
 } as const;
 
-/** Show reported loss separately from the Journal's connection and activity. */
+/** Surface reported gaps under their SDK source with exact ranges on demand. */
 export function CaptureCoverage({
   label,
   source,
@@ -27,75 +27,47 @@ export function CaptureCoverage({
         signal,
       ),
   });
+  if (coverage.isError) return <ReadError error={coverage.error} />;
+  if (!coverage.data?.gaps.length) return null;
+  const { gaps, status, truncated } = coverage.data;
+  const reports = `${gaps.length.toLocaleString()}${truncated ? "+" : ""} capture ${gaps.length === 1 && !truncated ? "report" : "reports"}`;
   return (
-    <section>
-      <h3>{label}</h3>
-      {coverage.isPending && <Loading>Checking capture coverage…</Loading>}
-      {coverage.isError && <ReadError error={coverage.error} />}
-      {coverage.data && (
-        <>
-          <p>
-            {coverage.data.status === "partial"
-              ? "Known capture gaps"
-              : "Capture completeness unverified"}
-          </p>
-          {coverage.data.gaps.length > 0 && (
-            <ul className="reference-list">
-              {coverage.data.gaps.map(({ report }) => (
-                <li key={report.gap_id}>
-                  {gapReason[report.reason]}
-                  <span className="text-muted">
-                    {" · "}
-                    {report.first_sequence === report.last_sequence
-                      ? `Sequence ${report.first_sequence}`
-                      : `Sequences ${report.first_sequence}–${report.last_sequence}`}
-                    {report.session_id && ` · Session ${report.session_id}`}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {coverage.data.gaps.length > 0 && (
-            <DetailDialog
-              title={`${label} Reports`}
-              action="View capture reports"
-            >
-              <ul className="divide-y divide-rule">
-                {coverage.data.gaps.map(({ report }) => (
-                  <li key={report.gap_id} className="py-2">
-                    <h4>{gapReason[report.reason]}</h4>
-                    <dl className="details">
-                      <div>
-                        <dt>Producer</dt>
-                        <dd>{report.producer_id}</dd>
-                      </div>
-                      <div>
-                        <dt>Epoch</dt>
-                        <dd>{report.producer_epoch}</dd>
-                      </div>
-                      <div>
-                        <dt>Sequence</dt>
-                        <dd>
-                          {report.first_sequence}–{report.last_sequence}
-                        </dd>
-                      </div>
-                      {report.session_id && (
-                        <div>
-                          <dt>Session</dt>
-                          <dd>{report.session_id}</dd>
-                        </div>
-                      )}
-                    </dl>
-                  </li>
-                ))}
-              </ul>
-            </DetailDialog>
-          )}
-          {coverage.data.truncated && (
-            <p className="text-muted">Showing the latest reports.</p>
-          )}
-        </>
-      )}
-    </section>
+    <div className="settings-capture">
+      <span className={status === "partial" ? "text-warn" : "text-muted"}>
+        {status === "partial"
+          ? "Capture gaps reported"
+          : "Delivery unconfirmed"}
+      </span>
+      <DetailDialog title={`${label} Capture`} action={`View ${reports}`}>
+        <ul className="divide-y divide-rule">
+          {gaps.map(({ report }) => (
+            <li key={report.gap_id} className="settings-capture-report">
+              <h3>{gapReason[report.reason]}</h3>
+              <p>
+                {report.first_sequence === report.last_sequence
+                  ? `Sequence ${report.first_sequence}`
+                  : `Sequences ${report.first_sequence}–${report.last_sequence}`}
+              </p>
+              <dl className="details">
+                <div>
+                  <dt>Producer</dt>
+                  <dd>{report.producer_id}</dd>
+                </div>
+                <div>
+                  <dt>Epoch</dt>
+                  <dd>{report.producer_epoch}</dd>
+                </div>
+                {report.session_id && (
+                  <div>
+                    <dt>Session</dt>
+                    <dd>{report.session_id}</dd>
+                  </div>
+                )}
+              </dl>
+            </li>
+          ))}
+        </ul>
+      </DetailDialog>
+    </div>
   );
 }

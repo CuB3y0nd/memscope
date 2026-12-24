@@ -1,4 +1,4 @@
-import { Disclosure } from "../../ui/disclosure";
+import { SelectField } from "../../ui/select-field";
 import * as Tabs from "@radix-ui/react-tabs";
 import { useState } from "react";
 import { SetupSnippet } from "./snippet";
@@ -88,45 +88,7 @@ export function SdkExamples({
         </p>
       </Tabs.Content>
       <Tabs.Content className="sdk-example detail-stack" value="hooks">
-        <h3>Tool invocations</h3>
-        <p>
-          Record the actual arguments and result after the tool runs. If it
-          fails, keep the original exception.
-        </p>
-        <SetupSnippet label="tool hook" source={toolSample} language="python" />
-        <Disclosure
-          className="content-field"
-          label="Session and reference time"
-        >
-          <p>
-            Use the application’s session ID and point to the date it actually
-            received and used.
-          </p>
-          <SetupSnippet
-            label="task time and session"
-            source={businessTimeSample}
-            language="python"
-          />
-        </Disclosure>
-        <Disclosure className="content-field" label="Memory origins">
-          <p>
-            <code>sdk.context(messages, origins=origins)</code> supplies exact
-            message spans and recall slots to the qualified model adapter. The
-            SDK checks those spans against the actual request before linking
-            them.
-          </p>
-        </Disclosure>
-        <Disclosure className="content-field" label="Startup and shutdown">
-          <p>
-            A finite workload can wait for connection before accepting its first
-            task and drain capture after work stops.
-          </p>
-          <SetupSnippet
-            label="startup and shutdown example"
-            source={readinessSample}
-            language="python"
-          />
-        </Disclosure>
+        <HookExamples />
       </Tabs.Content>
       <Tabs.Content className="sdk-example detail-stack" value="protection">
         <p>
@@ -145,5 +107,60 @@ export function SdkExamples({
         </p>
       </Tabs.Content>
     </Tabs.Root>
+  );
+}
+
+const hooks = [
+  {
+    value: "tools",
+    label: "Tool calls",
+    description:
+      "Record the tool’s arguments and result at the call boundary. Propagate the original exception if it fails.",
+    source: toolSample,
+  },
+  {
+    value: "time",
+    label: "Session and reference time",
+    description:
+      "Use your application’s session ID and the reference date it actually receives and uses.",
+    source: businessTimeSample,
+  },
+  {
+    value: "origins",
+    label: "Memory origins",
+    description:
+      "Map the exact message spans to the original recall slots. MemScope checks the mapping against the submitted request.",
+    source:
+      "with sdk.context(messages, origins=origins):\n    response = client.chat.completions.create(model=model, messages=messages)",
+  },
+  {
+    value: "startup",
+    label: "Startup and shutdown",
+    description:
+      "A finite workload can wait for the SDK connection at startup and drain capture after work stops.",
+    source: readinessSample,
+  },
+] as const;
+
+function HookExamples() {
+  const [selected, setSelected] = useState<string>("tools");
+  const example = hooks.find(({ value }) => value === selected);
+  if (!example) return null;
+  return (
+    <>
+      <SelectField
+        label="Task hook example"
+        options={hooks}
+        value={selected}
+        onValueChange={setSelected}
+      />
+      <p>{example.description}</p>
+      <SetupSnippet
+        key={selected}
+        label={example.label.toLowerCase()}
+        source={example.source}
+        language="python"
+      />
+    </>
   );
 }

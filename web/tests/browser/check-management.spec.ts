@@ -168,45 +168,11 @@ test("authors a registered check with independent investigation settings", async
   await page.keyboard.press("Escape");
   await chooseOption(queue, "On matching writes after approval");
   await chooseOption(prepare, "After an independent check confirms an issue");
-  await editor.getByText("Preview on recorded evidence").click();
-  await editor
-    .getByRole("radio", { name: /The user booked a train ticket/ })
-    .check();
-  const previewButton = editor.getByRole("button", { name: "Preview check" });
-  await previewButton.click();
-  const preview = editor.getByRole("region", {
-    name: "Check evidence preview",
-  });
-  await expect(preview).toContainText("1 independent review request");
-  const fields = preview.getByRole("listitem");
-  await expect(fields).toHaveCount(5);
-  await expect(preview.getByRole("link")).toHaveCount(2);
-  await expect(
-    preview.getByRole("link", { name: "Open extraction" }),
-  ).toBeVisible();
-  await expect(preview).toContainText("Only the inputs to this write");
-  await expect(fields.nth(0)).toContainText("The user booked a train ticket.");
-  await expect(fields.nth(1)).toContainText("I have not booked anything.");
-  await expect(
-    fields.nth(1).getByRole("link", { name: "Open extraction" }),
-  ).toBeVisible();
-  await expect(fields.nth(2)).toContainText("The user is planning a trip.");
-  await expect(fields.nth(3)).toContainText("I like trains.");
-  await expect(fields.nth(4)).toContainText("2026-05-10");
-  const empty = preview.getByText("2 empty extraction inputs");
-  await empty.click();
-  await expect(
-    preview.getByText(/Recently extracted memories · Existing memories/),
-  ).toBeVisible();
-  await empty.click();
-  const reviewed = await preview.innerText();
+  await expect(editor.getByRole("button", { name: /Preview/ })).toHaveCount(0);
   await editor
     .getByRole("checkbox", { name: /Reviewed source message/ })
     .uncheck();
   await editor.getByRole("checkbox", { name: /Verified model use/ }).check();
-  await expect(preview).toHaveCount(0);
-  await previewButton.click();
-  await expect(preview).toHaveText(reviewed, { useInnerText: true });
   await editor.getByRole("button", { name: "Approve check" }).click();
 
   const detail = page.getByRole("article", { name: title });

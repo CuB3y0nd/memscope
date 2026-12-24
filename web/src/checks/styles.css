@@ -164,18 +164,6 @@
     max-height: 15rem;
   }
 
-  .check-form-options {
-    @apply divide-y divide-rule rounded-md border border-rule;
-  }
-
-  .check-form-options .disclosure-trigger {
-    @apply px-3 py-2.5;
-  }
-
-  .check-form-options .disclosure-content > * {
-    @apply mt-0 px-3 pt-1 pb-3;
-  }
-
   .check-form-error {
     @apply px-4 pb-3 sm:px-5;
   }

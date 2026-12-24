@@ -2,18 +2,14 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { CodexUsage } from "../../journal/overview";
 import { DetailDialog } from "../../ui/detail-dialog";
-import {
-  DailyPlot,
-  DailyReadout,
-  activeDay,
-  type PlotFocus,
-} from "./daily-plot";
-import { count, duration } from "./format";
+import { DailyPlot, activeDay, type PlotFocus } from "./daily-plot";
+import { count, dayLabel, duration } from "./format";
 
 const series = [
   { key: "analyst", label: "Analyst" },
   { key: "review", label: "Checks & verification" },
 ] as const;
+type Role = (typeof series)[number]["key"];
 
 const creditFormat = new Intl.NumberFormat(undefined, {
   maximumSignificantDigits: 5,
@@ -45,8 +41,7 @@ function reported(group: CodexUsage["analyst"], value: string) {
 /** Show cost and turn time for MemScope's Codex work in the selected period. */
 export function UsageChart({ usage }: { usage: CodexUsage }) {
   const [selected, setSelected] = useState<string>();
-  const [hovered, setHovered] =
-    useState<PlotFocus<(typeof series)[number]["key"]>>();
+  const [hovered, setHovered] = useState<PlotFocus<Role>>();
   const groups = [usage.analyst, usage.review];
   const attempts = groups.reduce(
     (total, group) => total + BigInt(group.attempts),
@@ -54,10 +49,6 @@ export function UsageChart({ usage }: { usage: CodexUsage }) {
   );
   const unpriced = groups.reduce(
     (total, group) => total + BigInt(group.unpriced_attempts),
-    0n,
-  );
-  const unconfirmed = groups.reduce(
-    (total, group) => total + BigInt(group.unconfirmed_charges),
     0n,
   );
   const plot = usage.days.map((day) => ({
@@ -114,17 +105,7 @@ export function UsageChart({ usage }: { usage: CodexUsage }) {
               </dd>
             </div>
           </dl>
-          <DailyReadout
-            day={active}
-            series={series}
-            focusedSeries={hovered?.series}
-            format={(value, role) => {
-              const reference = activeUsage[`${role}_usd`];
-              return reference === null
-                ? `${credits(value)} cr`
-                : `${credits(value)} cr · ${usd(reference)}`;
-            }}
-          />
+          <UsageLegend day={activeUsage} focused={hovered?.series} />
           <DailyPlot
             days={plot}
             series={series}
@@ -146,16 +127,57 @@ export function UsageChart({ usage }: { usage: CodexUsage }) {
             </p>
           )}
           <footer className="usage-footer">
-            <span>
-              {unconfirmed === attempts
-                ? "Purchased charge unconfirmed"
-                : `${unconfirmed > 0n ? "≥" : ""}${credits(usage.charged_credits)} purchased Credits confirmed`}
-            </span>
             <UsageDetails usage={usage} />
           </footer>
         </>
       )}
     </section>
+  );
+}
+
+function UsageLegend({
+  day,
+  focused,
+}: {
+  day: CodexUsage["days"][number];
+  focused: Role | undefined;
+}) {
+  return (
+    <div className="usage-readout">
+      <time dateTime={day.date}>{dayLabel(day.date, true)}</time>
+      <table aria-label="Daily values">
+        <thead>
+          <tr>
+            <th scope="col">
+              <span className="sr-only">Work</span>
+            </th>
+            <th scope="col">Credits</th>
+            <th scope="col">USD</th>
+          </tr>
+        </thead>
+        <tbody>
+          {series.map(({ key, label }) => {
+            const reference = day[`${key}_usd`];
+            return (
+              <tr
+                key={key}
+                data-series={key}
+                data-dimmed={
+                  focused === undefined ? undefined : focused !== key
+                }
+              >
+                <th scope="row">
+                  <span className="chart-dot" aria-hidden="true" />
+                  {label}
+                </th>
+                <td>{credits(day[`${key}_credits`])}</td>
+                <td>{reference === null ? "—" : usd(reference)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -165,7 +187,7 @@ function UsageDetails({ usage }: { usage: CodexUsage }) {
       <div className="detail-stack text-sm">
         <p className="text-muted">
           Reference USD applies published Standard Codex token rates to recorded
-          usage. Purchased Credits are tracked separately.
+          usage.
         </p>
         {usage.unpriced_usd_attempts !== "0" && (
           <p className="text-muted">

@@ -84,7 +84,11 @@ export function Overview() {
                 {data.data.capture_gaps_reported && (
                   <footer className="dashboard-coverage">
                     <CircleAlert size={14} aria-hidden="true" />
-                    <Link to="/settings" className="overview-link">
+                    <Link
+                      to="/settings"
+                      hash="sdk-connection"
+                      className="overview-link"
+                    >
                       Capture gaps reported
                     </Link>
                   </footer>

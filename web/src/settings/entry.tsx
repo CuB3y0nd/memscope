@@ -1,7 +1,7 @@
 import { Navigate } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
 import { useSettings } from "../journal/use-settings";
-import { Loading, ReadError } from "../ui/status";
+import { ReadError } from "../ui/status";
 import { SettingsPage } from "./settings-page";
 
 const ConnectSdk = lazy(async () => ({
@@ -39,27 +39,20 @@ function SettingsGate({ guide }: { guide: boolean }) {
       </main>
     );
   }
-  if (!sources)
-    return (
-      <main className="settings-page">
-        <Loading>Checking SDK connection…</Loading>
-      </main>
-    );
+  if (!deployment || !sources) return null;
   if (
     sources.backend_connection_confirmed ||
     sources.execution_connection_confirmed
   )
-    return guide ? <Navigate to="/settings" replace /> : <SettingsPage />;
+    return guide ? (
+      <Navigate to="/settings" replace />
+    ) : (
+      <SettingsPage deployment={deployment} />
+    );
   if (!guide) return <Navigate to="/settings/connect" replace />;
 
   return (
-    <Suspense
-      fallback={
-        <main className="settings-page">
-          <Loading>Loading SDK guide…</Loading>
-        </main>
-      }
-    >
+    <Suspense fallback={null}>
       <ConnectSdk
         checking={capabilities.isFetching}
         refresh={() => {

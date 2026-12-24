@@ -1,24 +1,19 @@
 import { SelectField } from "../../ui/select-field";
 import { ArrowDown } from "lucide-react";
 import { Checkbox } from "../../ui/checkbox";
-import { Disclosure } from "../../ui/disclosure";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type SubmitEvent } from "react";
 import { useCsrf } from "../../app/session-context";
 import { JournalError, readJournal } from "../../journal/client";
 import {
-  checkPreview,
   checkReference,
   type CheckApproval,
   type CheckTemplate,
-  type EventRef,
   type RegisteredApproval,
   type RegisteredDefinition,
 } from "../../journal/evidence/check";
-import { Loading, ReadError } from "../../ui/status";
-import { EvidencePreview } from "../preview";
+import { ReadError } from "../../ui/status";
 import { profileEvidence, triggerLabel } from "./profiles";
-import { RecordingPicker } from "../run/recordings";
 import { InvestigationFields } from "./settings";
 
 /** The published source binding and editable definition of the same revision. */
@@ -30,12 +25,11 @@ export type SavedCheck = {
 /** Hand the confirmed reference back to the initiating check or activity view. */
 export type OnApproval = (approval: CheckApproval["check"]) => void;
 
-/** Keep the draft and its evidence preview tied to the same approval. */
+/** Approve the exact draft settings and preserve its identity on retry. */
 export function CheckForm({
   template,
   source,
   existing,
-  recording,
   saved,
   disabled,
   close,
@@ -44,7 +38,6 @@ export function CheckForm({
   template: CheckTemplate;
   source: string;
   existing: SavedCheck | undefined;
-  recording: EventRef | undefined;
   saved: OnApproval;
   disabled: (() => void) | undefined;
   close: () => void;
@@ -68,15 +61,8 @@ export function CheckForm({
   const [empty, setEmpty] = useState(
     existing?.definition.empty_reference_allowed ?? false,
   );
-  const [selected, setSelected] = useState(recording);
-  const [showPreview, setShowPreview] = useState(recording !== undefined);
   const analystPanel = useRef<HTMLElement>(null);
   const submission = useRef<{ body: RegisteredApproval; key: string }>(null);
-  const [preview, setPreview] = useState<{
-    approval: RegisteredApproval;
-    subject: EventRef;
-    key: string;
-  }>();
   const mutation = useMutation({
     mutationFn: (request: RegisteredApproval | CheckApproval["check"]) =>
       readJournal(
@@ -248,56 +234,6 @@ export function CheckForm({
               </Checkbox>
             </fieldset>
           )}
-          <div className="check-form-options">
-            <Disclosure
-              open={showPreview}
-              onOpenChange={setShowPreview}
-              label="Preview on recorded evidence"
-            >
-              <div className="content-part detail-stack">
-                <p className="text-sm text-muted">
-                  A preview only reads the Journal. It does not approve the
-                  check or contact a reviewer.
-                </p>
-                {showPreview && !recording && (
-                  <RecordingPicker
-                    source={source}
-                    kind={template.subject_kind}
-                    selected={selected}
-                    select={(next) => {
-                      setSelected(next);
-                      setPreview(undefined);
-                      return true;
-                    }}
-                  />
-                )}
-                <button
-                  type="button"
-                  className="button"
-                  disabled={!valid || !selected}
-                  onClick={() => {
-                    if (selected)
-                      setPreview({
-                        approval: {
-                          ...fields,
-                          request_id: crypto.randomUUID(),
-                        },
-                        subject: selected,
-                        key,
-                      });
-                  }}
-                >
-                  Preview check
-                </button>
-                {showPreview && preview?.key === key && (
-                  <PreviewRead
-                    approval={preview.approval}
-                    subject={preview.subject}
-                  />
-                )}
-              </div>
-            </Disclosure>
-          </div>
         </div>
         {template.investigation_evidence.length > 0 && (
           <InvestigationFields
@@ -362,34 +298,5 @@ export function CheckForm({
         </div>
       </footer>
     </form>
-  );
-}
-
-function PreviewRead({
-  approval,
-  subject,
-}: {
-  approval: RegisteredApproval;
-  subject: EventRef;
-}) {
-  const csrf = useCsrf();
-  const preview = useQuery({
-    queryKey: ["check-preview", approval.request_id, subject],
-    queryFn: ({ signal }) =>
-      readJournal(
-        "checks/preview",
-        checkPreview,
-        signal,
-        { approval, subject },
-        csrf,
-      ),
-  });
-  if (preview.isPending) return <Loading>Reading check evidence…</Loading>;
-  if (preview.isError) return <ReadError error={preview.error} />;
-  return (
-    <EvidencePreview
-      preview={preview.data}
-      sourceCheck={approval.preset === "source_fidelity"}
-    />
   );
 }

@@ -1,7 +1,7 @@
 , turns AS MATERIALIZED (
     SELECT timezone($1, timing.at)::date AS date,
            w.purpose = 'investigation' AS analyst,
-           w.final, w.estimate, w.charged_credits, w.elapsed_ms,
+           w.final, w.estimate, w.elapsed_ms,
            w.input_tokens, w.cached_input_tokens, w.output_tokens,
            CASE WHEN w.final THEN
                ((w.input_tokens - w.cached_input_tokens) * price.input_rate
@@ -31,7 +31,6 @@
     SELECT roles.analyst, jsonb_build_object(
         'attempts', count(t.date)::text,
         'unpriced_attempts', count(t.date) FILTER (WHERE NOT final OR estimate IS NULL)::text,
-        'unconfirmed_charges', count(t.date) FILTER (WHERE NOT final OR charged_credits IS NULL)::text,
         'incomplete_tokens', count(t.date) FILTER (WHERE NOT final OR input_tokens IS NULL
             OR cached_input_tokens IS NULL OR output_tokens IS NULL)::text,
         'input_tokens', coalesce(sum(input_tokens) FILTER (WHERE final), 0)::text,
@@ -64,7 +63,6 @@ SELECT jsonb_build_object(
     'review', (SELECT summary FROM by_role WHERE NOT analyst),
     'estimated_credits', trim_scale(coalesce(sum(estimate) FILTER (WHERE final), 0))::text,
     'reference_usd', trim_scale(sum(reference_usd))::text,
-    'unpriced_usd_attempts', count(*) FILTER (WHERE reference_usd IS NULL)::text,
-    'charged_credits', trim_scale(coalesce(sum(charged_credits) FILTER (WHERE final), 0))::text
+    'unpriced_usd_attempts', count(*) FILTER (WHERE reference_usd IS NULL)::text
 )
 FROM turns

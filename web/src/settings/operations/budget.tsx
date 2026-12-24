@@ -70,7 +70,7 @@ export function BudgetEditor({
   );
   return (
     <form
-      className="detail-stack"
+      className="section-body detail-stack"
       onSubmit={(event) => {
         event.preventDefault();
         if (!conflict && next.success && !update.isPending)
@@ -81,13 +81,13 @@ export function BudgetEditor({
         className="detail-stack"
         disabled={update.isPending || conflict}
       >
-        <h4>Model Profiles</h4>
+        <h3>Model Profiles</h3>
         {models.length === 0 && (
           <p className="text-sm text-muted">
             Codex account models are unavailable.
           </p>
         )}
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="settings-editor-profiles">
           <ProfileFields
             role="Analyst"
             value={analyst}
@@ -101,49 +101,55 @@ export function BudgetEditor({
             change={setReviewer}
           />
         </div>
-        <h4>Credits and Deadline</h4>
-        <label className="field">
-          Deadline in seconds
-          <input
-            type="number"
-            min={1}
-            max={900}
-            required
-            value={deadline}
-            onChange={(event) => {
-              setDeadline(event.currentTarget.value);
-            }}
-          />
-        </label>
+        <h3 className="settings-editor-divider">Spending and Deadline</h3>
         <Checkbox
           checked={allowed}
           onCheckedChange={(checked) => {
             setAllowed(checked);
           }}
         >
-          Allow spending credits from the connected Codex account
+          Allow spending Credits from the connected Codex account
         </Checkbox>
-        {allowed && (
+        <div className="settings-editor-profiles items-start">
           <label className="field">
-            Credit limit
+            Deadline in seconds
             <input
-              type="text"
-              inputMode="decimal"
-              aria-invalid={invalidLimit}
+              type="number"
+              min={1}
+              max={900}
               required
-              value={limit}
+              value={deadline}
               onChange={(event) => {
-                setLimit(event.currentTarget.value);
+                setDeadline(event.currentTarget.value);
               }}
             />
-            {invalidLimit && (
-              <span className="text-sm font-normal text-danger">
-                Enter a positive amount with up to ten whole digits and six
-                decimal places.
-              </span>
-            )}
           </label>
-        )}
+          {allowed && (
+            <label className="field">
+              Credit limit
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-invalid={invalidLimit}
+                required
+                value={limit}
+                onChange={(event) => {
+                  setLimit(event.currentTarget.value);
+                }}
+              />
+              <span className="text-sm font-normal text-muted">
+                The estimated limit stops new requests. An active request can
+                exceed it.
+              </span>
+              {invalidLimit && (
+                <span className="text-sm font-normal text-danger">
+                  Enter a positive amount with up to ten whole digits and six
+                  decimal places.
+                </span>
+              )}
+            </label>
+          )}
+        </div>
       </fieldset>
       {conflict ? (
         <p role="alert" className="text-danger">
@@ -153,14 +159,7 @@ export function BudgetEditor({
       ) : (
         update.isError && <ReadError error={update.error} />
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="submit"
-          className="button primary"
-          disabled={conflict || !next.success || update.isPending}
-        >
-          {update.isPending ? "Saving…" : "Save budget"}
-        </button>
+      <div className="settings-editor-actions">
         <button
           type="button"
           className="button quiet"
@@ -168,6 +167,13 @@ export function BudgetEditor({
           onClick={close}
         >
           Cancel
+        </button>
+        <button
+          type="submit"
+          className="button primary"
+          disabled={conflict || !next.success || update.isPending}
+        >
+          {update.isPending ? "Saving…" : "Save settings"}
         </button>
       </div>
     </form>
@@ -190,9 +196,9 @@ function ProfileFields({
   const efforts = selected?.efforts ?? [];
   return (
     <fieldset className="detail-stack" disabled={models.length === 0}>
-      <legend>{role}</legend>
-      <label className="field">
-        <span className="sr-only">{role} model</span>
+      <legend className="mb-2 font-medium">{role}</legend>
+      <div className="field">
+        <span>Model</span>
         <SelectField
           label={`${role} model`}
           disabled={models.length === 0}
@@ -217,9 +223,9 @@ function ProfileFields({
             })),
           ]}
         />
-      </label>
-      <label className="field">
-        <span className="sr-only">{role} reasoning</span>
+      </div>
+      <div className="field">
+        <span>Reasoning</span>
         <SelectField
           label={`${role} reasoning`}
           value={value.reasoning}
@@ -247,7 +253,7 @@ function ProfileFields({
             })),
           ]}
         />
-      </label>
+      </div>
     </fieldset>
   );
 }

@@ -195,8 +195,8 @@ review, verification and related diagnostic turns. A batched attempt counts
 once. Attempts with known dispatch time use that time. Imported and manually
 reported work uses the date of its latest receipt. Local Target and other
 local inference receipts are excluded. Failed and cancelled attempts count.
-The aggregate separates final estimated Credits, attributable purchased
-Credits, and the counts of attempts missing each. Token totals include
+The aggregate reports estimated Credits and the number of attempts without a
+final estimate. Token totals include
 available final counters. Cached input is a subset of input. Median turn
 time uses final attempts with a measured positive elapsed duration. The
 independent owner reconciles cumulative receipts under the same attempt ID.
@@ -208,7 +208,6 @@ uncached input, cached input, and output separately. Other recorded speeds,
 unknown models, and missing final token buckets leave that USD estimate
 unavailable. `reference_usd` sums available estimates, and
 `unpriced_usd_attempts` reports coverage for the window and each day.
-Purchased Credit charges come from separate receipts.
 [OpenAI USD rate card](https://help.openai.com/en/articles/20001415-chatgpt-rate-card-for-enterprise-usd-pricing#standard-rates-by-model)
 
 The `use_timing` list reports up to five recent, qualified model requests for

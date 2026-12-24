@@ -21,7 +21,7 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   await signIn(page);
   const panel = page.getByRole("region", { name: "Models and Budget" });
   const status = panel.getByRole("status");
-  await expect(status).toHaveText("Credit spending off · Deadline 180 seconds");
+  await expect(status).toHaveText("180 seconds");
   await expect(panel.getByText("Pending checks")).toHaveCount(0);
   await expect(page.getByText("Latest Journal entry")).toHaveCount(0);
   const initial = operations.parse(await (await page.request.get(url)).json());
@@ -39,10 +39,10 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   expect(denied.status()).toBe(403);
 
   await page.setViewportSize({ width: 390, height: 760 });
-  const edit = panel.getByRole("button", { name: "Edit budget" });
-  const save = panel.getByRole("button", { name: "Save budget" });
+  const edit = panel.getByRole("button", { name: "Edit settings" });
+  const save = panel.getByRole("button", { name: "Save settings" });
   const allowed = panel.getByRole("checkbox", {
-    name: /Allow spending credits/,
+    name: /Allow spending credits/i,
   });
   const deadline = panel.getByLabel("Deadline in seconds");
   await edit.click();
@@ -71,9 +71,9 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   await expect(page.getByRole("option")).toHaveText(["Low", "Medium", "High"]);
   await page.keyboard.press("Escape");
   await save.click();
-  await expect(status).toHaveText("Credit spending off · Deadline 45 seconds");
+  await expect(status).toHaveText("45 seconds");
   await page.reload();
-  await expect(status).toHaveText("Credit spending off · Deadline 45 seconds");
+  await expect(status).toHaveText("45 seconds");
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
@@ -90,7 +90,7 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   await deadline.fill("180");
   await chooseOption(panel.getByLabel("Analyst model"), "GPT-6.1 Terra");
   await save.click();
-  await expect(status).toHaveText("Credit spending off · Deadline 180 seconds");
+  await expect(status).toHaveText("180 seconds");
 });
 
 test("detects stale budgets", async ({ page }) => {
@@ -115,17 +115,17 @@ test("detects stale budgets", async ({ page }) => {
   await signIn(page);
   const panel = page.getByRole("region", { name: "Models and Budget" });
   await expect(panel).toContainText("Waiting for a receipt");
-  await panel.getByRole("button", { name: "Edit budget" }).click();
+  await panel.getByRole("button", { name: "Edit settings" }).click();
   await panel.getByLabel("Deadline in seconds").fill("30");
   data.budget.revision = "2";
   data.budget.deadline_seconds = 120;
   await page.evaluate(() => window.dispatchEvent(new Event("journal-commit")));
   await expect(panel.getByRole("alert")).toContainText("The budget changed");
   await expect(
-    panel.getByRole("button", { name: "Save budget" }),
+    panel.getByRole("button", { name: "Save settings" }),
   ).toBeDisabled();
   await panel.getByRole("button", { name: "Cancel" }).click();
-  await expect(panel).toContainText("Deadline 120 seconds");
+  await expect(panel).toContainText("120 seconds");
 });
 
 test("shows attributable Codex cost and timing on Overview", async ({
@@ -164,14 +164,25 @@ test("shows attributable Codex cost and timing on Overview", async ({
   expect(usage.analyst.timed_attempts).toBe("0");
   expect(usage.reference_usd).toBe("0.0093");
   const point = panel.locator('[data-series="review"] .chart-point').last();
-  const legend = panel.getByRole("list", { name: "Daily values" });
+  const legend = panel.getByRole("table", { name: "Daily values" });
   await point.hover();
-  await expect(legend.getByRole("listitem")).toHaveCount(2);
-  await expect(legend.locator('li[data-series="analyst"]')).toHaveAttribute(
+  await expect(legend.getByRole("row")).toHaveCount(3);
+  await expect(
+    legend.getByRole("columnheader", { name: "Credits" }),
+  ).toBeVisible();
+  await expect(legend.getByRole("columnheader", { name: "USD" })).toBeVisible();
+  await expect(
+    legend.locator('tr[data-series="review"]').getByRole("cell"),
+  ).toHaveText(["0.2325", "$0.0093"]);
+  await expect(
+    panel.getByText(/Purchased charge|purchased Credits/),
+  ).toHaveCount(0);
+
+  await expect(legend.locator('tr[data-series="analyst"]')).toHaveAttribute(
     "data-dimmed",
     "true",
   );
-  await expect(legend.locator('li[data-dimmed="false"]')).toContainText(
+  await expect(legend.locator('tr[data-dimmed="false"]')).toContainText(
     "Checks & verification",
   );
   await expect(panel.getByText("Reference USD", { exact: true })).toBeVisible();

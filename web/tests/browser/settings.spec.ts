@@ -34,7 +34,7 @@ test("opens Settings after the SDK connects without submitting a task", async ({
   await page.reload();
   await expect(page.getByText("Waiting for the SDK to connect")).toBeVisible();
   await expect(
-    page.getByText("For Python, run this", { exact: false }),
+    page.getByRole("heading", { name: "Install the SDK" }),
   ).toBeVisible();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const install = "uv add --editable /path/to/memscope/python/sdk";
@@ -133,6 +133,7 @@ test("opens Settings after the SDK connects without submitting a task", async ({
   ).toBe(401);
   const check = page.getByRole("button", { name: "Check SDK connection" });
   const waiting = page.getByText("Waiting for the SDK to connect");
+  await check.scrollIntoViewIfNeeded();
   const position = await waiting.boundingBox();
   let resume = () => {};
   const hold = new Promise<void>((resolve) => {
@@ -192,12 +193,14 @@ test("opens Settings after the SDK connects without submitting a task", async ({
     },
   );
   await expect(page).toHaveURL(`${baseUrl}/settings`);
-  await expect(page.getByText("SDK connection verified")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "SDK Connection" }),
+  ).toBeVisible();
   await expect(
     page.getByText("Connection confirmed", { exact: true }),
   ).toHaveCount(1);
   await expect(
-    page.getByText("Connection unconfirmed", { exact: true }),
+    page.getByText("No connection yet", { exact: true }),
   ).toHaveCount(1);
   expect(
     await (await request.get(observationsUrl, { headers })).json(),

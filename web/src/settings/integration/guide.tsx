@@ -1,5 +1,4 @@
 import * as Tabs from "@radix-ui/react-tabs";
-import { Cable } from "lucide-react";
 import { useRef, useState } from "react";
 import { SdkExamples } from "./examples";
 import type { Integration } from "./samples";
@@ -15,7 +14,7 @@ const steps = [
 
 type Step = (typeof steps)[number]["id"];
 
-/** Guide first-time SDK setup and wait for an authorized connection. */
+/** Guide SDK installation and open Settings after a confirmed startup exchange. */
 export function ConnectSdk({
   checking,
   refresh,
@@ -36,25 +35,7 @@ export function ConnectSdk({
       <header className="workbench-header">
         <h1>Connect the SDK</h1>
       </header>
-      <section className="workbench-body setup-guide">
-        <p className="text-muted">
-          See how your application stores, retrieves, and uses memory.
-        </p>
-        <div className="surface setup-guide-status">
-          <p role="status" className="flex items-center gap-2 font-medium">
-            <Cable size={16} aria-hidden="true" className="text-accent" />
-            Waiting for the SDK to connect
-          </p>
-          <button
-            className="button"
-            type="button"
-            disabled={checking}
-            aria-busy={checking}
-            onClick={refresh}
-          >
-            Check SDK connection
-          </button>
-        </div>
+      <div className="workbench-body setup-layout">
         <Tabs.Root
           value={step}
           activationMode="manual"
@@ -62,7 +43,7 @@ export function ConnectSdk({
             const next = steps.find(({ id }) => id === value);
             if (next) setStep(next.id);
           }}
-          className="surface"
+          className="setup-guide"
         >
           <Tabs.List className="setup-guide-steps" aria-label="SDK setup steps">
             {steps.map(({ id, label }, index) => (
@@ -78,80 +59,123 @@ export function ConnectSdk({
               </Tabs.Trigger>
             ))}
           </Tabs.List>
-          <Tabs.Content className="setup-guide-step" value="install">
-            <h2>Install and configure the SDK</h2>
-            <p>
-              For Python, run this from your application project and replace the
-              path with your MemScope checkout.
+          <div className="surface setup-guide-panel">
+            <Tabs.Content className="setup-guide-step" value="install">
+              <div className="setup-guide-instructions">
+                <h2>Install the SDK</h2>
+                <p>
+                  Run this in your Python application project. Replace the path
+                  with your MemScope checkout.
+                </p>
+              </div>
+              <SetupSnippet
+                label="install command"
+                source={install}
+                language="bash"
+              />
+              <dl className="setup-environment">
+                <div>
+                  <dt>
+                    <code>MEMSCOPE_SDK_TOKEN</code>
+                  </dt>
+                  <dd>
+                    Set this in your application’s environment using the SDK
+                    token from your deployment.
+                  </dd>
+                </div>
+                <div>
+                  <dt>
+                    <code>MEMSCOPE_URL</code>
+                  </dt>
+                  <dd>
+                    Use <code>{window.location.origin}</code> if your
+                    application can reach this address. For containers or remote
+                    applications, use their reachable MemScope URL.
+                  </dd>
+                </div>
+              </dl>
+              <div className="setup-guide-actions">
+                <button
+                  className="button primary"
+                  type="button"
+                  onClick={() => {
+                    goTo("integrate");
+                  }}
+                >
+                  Choose an integration
+                </button>
+              </div>
+            </Tabs.Content>
+            <Tabs.Content className="setup-guide-step" value="integrate">
+              <div className="setup-guide-instructions">
+                <h2>Attach to your application</h2>
+                <p>
+                  Choose an example that matches the clients and hooks you use.
+                </p>
+              </div>
+              <SdkExamples selected={example} onSelect={setExample} />
+              <div className="setup-guide-actions">
+                <button
+                  className="button quiet"
+                  type="button"
+                  onClick={() => {
+                    goTo("install");
+                  }}
+                >
+                  Back to installation
+                </button>
+                <button
+                  className="button primary"
+                  type="button"
+                  onClick={() => {
+                    goTo("connect");
+                  }}
+                >
+                  Continue to connection
+                </button>
+              </div>
+            </Tabs.Content>
+            <Tabs.Content className="setup-guide-step" value="connect">
+              <div className="setup-guide-instructions">
+                <h2>Start your application</h2>
+                <p>
+                  Settings opens automatically after the SDK checks in at
+                  startup.
+                </p>
+              </div>
+              <p className="setup-connect-help">
+                If the connection stays pending, check the SDK token and the
+                server address from your application’s environment.
+              </p>
+              <div className="setup-guide-actions">
+                <button
+                  className="button quiet"
+                  type="button"
+                  onClick={() => {
+                    goTo("integrate");
+                  }}
+                >
+                  Back to examples
+                </button>
+              </div>
+            </Tabs.Content>
+          </div>
+          <div className="setup-guide-status">
+            <p role="status" className="settings-state">
+              Waiting for the SDK to connect
             </p>
-            <SetupSnippet
-              label="install command"
-              source={install}
-              language="bash"
-            />
-            <p>
-              Set <code>MEMSCOPE_SDK_TOKEN</code> in your application’s
-              environment using the SDK token supplied by your deployment. If
-              your server uses a different address or port than{" "}
-              <code>http://127.0.0.1:5700</code>, set <code>MEMSCOPE_URL</code>{" "}
-              to its origin. Use HTTPS for remote servers.
-            </p>
-            <div className="setup-guide-actions">
-              <button
-                className="button primary"
-                type="button"
-                onClick={() => {
-                  goTo("integrate");
-                }}
-              >
-                Choose an integration
-              </button>
-            </div>
-          </Tabs.Content>
-          <Tabs.Content className="setup-guide-step" value="integrate">
-            <h2>Attach to your application</h2>
-            <SdkExamples selected={example} onSelect={setExample} />
-            <div className="setup-guide-actions">
-              <button
-                className="button"
-                type="button"
-                onClick={() => {
-                  goTo("install");
-                }}
-              >
-                Back to installation
-              </button>
-              <button
-                className="button primary"
-                type="button"
-                onClick={() => {
-                  goTo("connect");
-                }}
-              >
-                Continue to connection
-              </button>
-            </div>
-          </Tabs.Content>
-          <Tabs.Content className="setup-guide-step" value="connect">
-            <h2>Start your application</h2>
-            <p>
-              The SDK checks its connection at startup. Settings opens
-              automatically once the connection is confirmed.
-            </p>
-            <div className="setup-guide-actions">
-              <button
-                className="button"
-                type="button"
-                onClick={() => {
-                  goTo("integrate");
-                }}
-              >
-                Back to examples
-              </button>
-            </div>
-          </Tabs.Content>
+            <button
+              className="button"
+              type="button"
+              disabled={checking}
+              aria-busy={checking}
+              onClick={refresh}
+            >
+              Check SDK connection
+            </button>
+          </div>
         </Tabs.Root>
-      </section>
+      </div>
     </main>
   );
 }

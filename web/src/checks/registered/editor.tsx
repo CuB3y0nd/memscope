@@ -131,7 +131,6 @@ export function RegisteredCheckEditor({
           template={selected.template}
           source={selected.source}
           existing={existing}
-          recording={selection?.subject}
           saved={saved}
           disabled={disabled}
           close={close}

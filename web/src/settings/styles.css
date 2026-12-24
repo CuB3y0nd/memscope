@@ -1,97 +1,243 @@
 @layer components {
   .settings-page {
-    @apply w-full max-w-[72rem] pt-5 pb-6 max-sm:pt-4;
+    @apply w-full max-w-[68rem] pt-5 pb-6;
     padding-inline: var(--workbench-gutter);
   }
 
-  .settings-section h2 {
-    @apply flex items-center gap-2;
+  .settings-layout {
+    @apply mx-auto grid w-full max-w-[70rem] gap-6 pt-5 sm:gap-8 sm:pt-7;
   }
 
-  .sdk-connections {
-    @apply grid divide-y divide-rule rounded-md border border-rule bg-canvas px-3 text-sm;
+  .settings-section {
+    @apply grid min-w-0 items-start gap-3;
+    scroll-margin-top: calc(var(--workbench-bar-height) + 1rem);
   }
 
-  .sdk-connections > div {
-    @apply grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1.5 py-2.5;
+  .settings-section-label {
+    @apply min-w-0 space-y-1;
   }
 
-  .sdk-connections dt {
-    @apply font-medium;
+  .settings-section-label h2 {
+    @apply text-base;
   }
 
-  .sdk-connections dd[data-connected] {
-    @apply text-end text-xs text-muted;
+  .settings-section-action {
+    @apply pt-1.5;
   }
 
-  .sdk-connections dd[data-connected="true"] {
+  .settings-section-label p,
+  .settings-panel-head p,
+  .settings-panel-row p {
+    @apply text-sm leading-5 text-muted;
+  }
+
+  .settings-panel {
+    @apply min-w-0;
+  }
+
+  .settings-panel h3,
+  .settings-panel dt {
+    @apply text-sm font-semibold;
+  }
+
+  .settings-panel-head,
+  .settings-panel-row {
+    @apply flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3.5 sm:px-5;
+  }
+
+  .settings-panel-head {
+    @apply border-b border-rule;
+  }
+
+  .settings-panel-row + .settings-panel-row {
+    @apply border-t border-rule;
+  }
+
+  .settings-source-state {
+    @apply flex flex-col items-end gap-2;
+  }
+
+  .settings-state {
+    @apply inline-flex items-baseline gap-2 text-sm text-muted;
+  }
+
+  .settings-state::before {
+    content: "";
+    @apply size-1.5 shrink-0 self-center rounded-full bg-muted;
+  }
+
+  .settings-state[data-positive="true"] {
     @apply text-accent;
   }
 
-  .sdk-connection-source {
-    @apply col-span-full flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs text-muted wrap-anywhere;
+  .settings-state[data-positive="true"]::before {
+    @apply bg-accent-solid;
   }
 
-  .capabilities {
-    @apply grid gap-x-6 gap-y-3 lg:grid-cols-2;
+  .settings-capture {
+    @apply flex flex-wrap items-center justify-end gap-2 text-xs;
   }
 
-  .capabilities > div {
-    @apply grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1;
+  .settings-capture-report {
+    @apply py-3 first:pt-0 last:pb-0;
   }
 
-  .settings-grid {
-    @apply grid grid-cols-1 items-start gap-4 lg:grid-cols-[repeat(2,minmax(0,1fr))];
+  .settings-capture-report h3 {
+    @apply text-sm font-semibold;
   }
 
-  .settings-diagnostics {
-    @apply col-span-full;
+  .settings-capture-report p {
+    @apply text-xs text-muted;
   }
 
-  @media (min-width: 96rem) {
-    .settings-grid {
-      @apply grid-cols-[repeat(3,minmax(0,1fr))];
-    }
+  .settings-values {
+    @apply grid grid-cols-2 px-4 sm:px-5;
+  }
 
-    .settings-diagnostics {
-      @apply col-span-1;
-    }
+  .settings-values > div {
+    @apply min-w-0 space-y-1 py-3.5;
+  }
 
-    .settings-diagnostics .capabilities {
-      @apply grid-cols-1;
-    }
+  .settings-values > div:nth-child(odd) {
+    @apply pe-3;
+  }
+
+  .settings-values > div:nth-child(even) {
+    @apply border-s border-rule ps-4;
+  }
+
+  .settings-values > div:nth-child(n + 3) {
+    @apply border-t border-rule;
+  }
+
+  .settings-values dt {
+    @apply text-xs font-medium text-muted;
+  }
+
+  .settings-values dd {
+    @apply text-sm wrap-anywhere;
+  }
+
+  .settings-values dd + dd {
+    @apply text-xs text-muted first-letter:uppercase;
+  }
+
+  .settings-editor-profiles {
+    @apply grid gap-4 min-[600px]:grid-cols-2;
+  }
+
+  .settings-editor-divider {
+    @apply mt-2 border-t border-rule pt-4;
+  }
+
+  .settings-editor-actions {
+    @apply flex flex-wrap items-center justify-end gap-2 border-t border-rule pt-3;
+  }
+
+  .setup-layout {
+    @apply mx-auto w-full max-w-[70rem] pt-5 sm:pt-8;
   }
 
   .setup-guide {
-    @apply flex w-full max-w-[52rem] flex-col gap-3;
-  }
-
-  .setup-guide-status {
-    @apply flex flex-wrap items-center justify-between gap-3 p-4;
+    @apply grid min-w-0 items-start gap-4;
+    grid-template-areas: "steps" "panel" "status";
   }
 
   .setup-guide-steps {
-    @apply grid grid-cols-3 gap-1 border-b border-rule px-2 pt-2 sm:px-4;
+    grid-area: steps;
+    @apply grid grid-cols-3 gap-1 rounded-lg border border-rule bg-surface p-1;
   }
 
   .setup-guide-steps button {
-    @apply flex min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-t border-b-2 border-transparent px-1 py-2 text-sm font-medium text-muted hover:bg-canvas sm:gap-2 sm:px-3;
+    @apply flex min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-md px-1 py-2.5 text-sm font-medium text-muted hover:bg-subtle sm:gap-2;
   }
 
   .setup-guide-steps button span {
-    @apply grid size-5 shrink-0 place-items-center rounded-full border border-rule text-xs;
+    @apply grid size-5 shrink-0 place-items-center rounded-full border border-rule text-xs tabular-nums;
   }
 
   .setup-guide-steps button[data-state="active"] {
-    @apply border-accent bg-accent-bg text-accent;
+    @apply bg-accent-bg text-accent;
+  }
+
+  .setup-guide-steps button[data-state="active"] span {
+    @apply border-accent-border bg-surface;
+  }
+
+  .setup-guide-panel {
+    grid-area: panel;
+    @apply min-w-0;
   }
 
   .setup-guide-step {
     @apply flex min-w-0 flex-col gap-4 p-4 sm:p-5;
   }
 
+  .setup-guide-instructions {
+    @apply space-y-1.5;
+  }
+
+  .setup-guide-instructions h2 {
+    @apply text-lg;
+  }
+
+  .setup-guide-step p,
+  .setup-environment dd {
+    @apply text-sm leading-5;
+  }
+
+  .setup-guide-instructions p,
+  .setup-environment dd,
+  .setup-connect-help {
+    @apply text-muted;
+  }
+
+  .setup-environment {
+    @apply grid divide-y divide-rule border-y border-rule;
+  }
+
+  .setup-environment > div {
+    @apply grid min-w-0 items-baseline gap-x-4 gap-y-2 py-3 text-sm sm:grid-cols-[11.5rem_minmax(0,1fr)];
+  }
+
+  .setup-environment code {
+    @apply wrap-anywhere;
+  }
+
   .setup-guide-actions {
-    @apply flex flex-wrap items-center justify-end gap-2;
+    @apply flex flex-wrap items-center justify-end gap-2 border-t border-rule pt-3;
+  }
+
+  .setup-guide-status {
+    grid-area: status;
+    @apply flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rule bg-surface px-4 py-3;
+  }
+
+  @media (min-width: 1050px) {
+    .settings-section {
+      @apply grid-cols-[minmax(0,14rem)_minmax(0,1fr)] gap-7;
+    }
+
+    .settings-section-label {
+      @apply pt-3;
+    }
+
+    .setup-guide {
+      grid-template-areas: "steps panel" "status panel";
+      @apply grid-cols-[minmax(0,13rem)_minmax(0,1fr)] grid-rows-[auto_1fr] gap-x-6 gap-y-4;
+    }
+
+    .setup-guide-steps {
+      @apply grid-cols-1;
+    }
+
+    .setup-guide-steps button {
+      @apply justify-start px-3;
+    }
+
+    .setup-guide-status {
+      @apply items-start;
+    }
   }
 
   .setup-examples-tabs {
@@ -108,10 +254,6 @@
 
   .sdk-example {
     @apply mt-4 min-w-0;
-  }
-
-  .sdk-example .content-field > p {
-    @apply mb-3;
   }
 
   .setup-snippet {
@@ -144,11 +286,5 @@
 
   .setup-snippet .token:is(.parameter, .builtin, .string) {
     @apply text-syntax-string;
-  }
-
-  @media (max-width: 640px) {
-    .settings-grid {
-      @apply grid-cols-[minmax(0,1fr)];
-    }
   }
 }

@@ -164,7 +164,8 @@
     @apply text-muted;
   }
 
-  .chart-readout li[data-dimmed="true"] .chart-dot {
+  .chart-readout li[data-dimmed="true"] .chart-dot,
+  .usage-readout tr[data-dimmed="true"] .chart-dot {
     @apply bg-muted opacity-55;
   }
 
@@ -238,8 +239,7 @@
     opacity: 0.2;
   }
 
-  .chart-readout [data-series="analyst"] .chart-dot,
-  .chart-readout [data-series="review"] .chart-dot {
+  .usage-readout .chart-dot {
     @apply rounded-full;
   }
 
@@ -341,7 +341,43 @@
   }
 
   .usage-footer {
-    @apply flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-rule px-4 py-2 text-xs text-muted;
+    @apply flex justify-end border-t border-rule px-4 py-2;
+  }
+
+  .usage-readout {
+    @apply flex flex-wrap items-center justify-between gap-x-5 gap-y-2 px-4 py-2 text-xs;
+  }
+
+  .usage-readout time {
+    @apply shrink-0 font-semibold;
+  }
+
+  .usage-readout table {
+    @apply border-separate border-spacing-x-0 border-spacing-y-0.5 tabular-nums;
+  }
+
+  .usage-readout th {
+    @apply text-start font-normal text-muted;
+  }
+
+  .usage-readout tbody th {
+    @apply pe-3 text-ink;
+  }
+
+  .usage-readout :is(td, thead th):not(:first-child) {
+    @apply ps-3 text-end whitespace-nowrap;
+  }
+
+  .usage-readout td {
+    @apply font-medium;
+  }
+
+  .usage-readout .chart-dot {
+    @apply me-1.5 inline-block align-middle;
+  }
+
+  .usage-readout tr[data-dimmed="true"] :is(th, td) {
+    @apply text-muted;
   }
 
   .usage-coverage {
@@ -395,6 +431,10 @@
   }
 
   @container check-chart (max-width: 28rem) {
+    .usage-readout table {
+      @apply w-full;
+    }
+
     .chart-readout {
       @apply grid;
     }

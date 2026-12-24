@@ -285,7 +285,7 @@ export function DailyReadout<K extends string>({
 }: {
   day: PlotDay<K>;
   series: Series<K>;
-  format: (value: string, series: K) => string;
+  format: (value: string) => string;
   focusedSeries: K | undefined;
 }) {
   return (
@@ -302,7 +302,7 @@ export function DailyReadout<K extends string>({
           >
             <span className="chart-dot" aria-hidden="true" />
             <span>{label}</span>
-            <strong>{format(day.values[key], key)}</strong>
+            <strong>{format(day.values[key])}</strong>
           </li>
         ))}
       </ul>

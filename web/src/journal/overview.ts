@@ -32,7 +32,6 @@ const usageDay = z.strictObject({
 const usageGroup = z.strictObject({
   attempts: count,
   unpriced_attempts: count,
-  unconfirmed_charges: count,
   incomplete_tokens: count,
   input_tokens: count,
   cached_input_tokens: count,
@@ -48,7 +47,6 @@ const usage = z.strictObject({
   estimated_credits: decimal,
   reference_usd: decimal.nullable(),
   unpriced_usd_attempts: count,
-  charged_credits: decimal,
 });
 
 /** Online diagnostic usage for the selected Overview period. */
