@@ -201,6 +201,12 @@ available final counters. Cached input is a subset of input. Median turn
 time uses final attempts with a measured positive elapsed duration. The
 independent owner reconciles cumulative receipts under the same attempt ID.
 
+Workbench can display an estimated USD equivalent alongside Codex Credits.
+It divides a user-entered purchase price in USD by the number of Credits
+purchased and saves that reference in the current browser. The estimate
+does not change dispatch limits or confirm a bill. Credit purchase prices
+can vary by plan or agreement. [Codex pricing](https://learn.chatgpt.com/docs/pricing#token-rates)
+
 The `use_timing` list reports up to five recent, qualified model requests for
 currently reviewed, exact memory versions. Each entry links the public
 Finding and the original model request at its authorized cut. Signed

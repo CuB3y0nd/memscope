@@ -156,8 +156,12 @@
     @apply inline-flex items-center gap-1.5;
   }
 
-  .chart-readout > p {
-    @apply basis-full text-muted;
+  .chart-readout li[aria-hidden="true"] {
+    visibility: hidden;
+  }
+
+  .chart-readout ul[data-focused="true"] li[aria-hidden="false"] {
+    order: -1;
   }
 
   .chart-readout strong {
@@ -182,7 +186,7 @@
   }
 
   .chart-plot {
-    @apply relative h-[10.625rem];
+    @apply pointer-events-none relative z-1 h-[10.625rem];
   }
 
   .chart-plot svg {
@@ -194,12 +198,49 @@
   }
 
   .chart-bar {
+    @apply pointer-events-auto cursor-pointer;
     fill: var(--chart-color);
     fill-opacity: 0.78;
   }
 
   .chart-bar[data-highlight="true"] {
     fill-opacity: 1;
+  }
+
+  .chart-line {
+    fill: none;
+    stroke: var(--chart-color);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  [data-series="review"] .chart-line {
+    stroke-dasharray: 4 4;
+  }
+
+  .chart-point-hit {
+    @apply pointer-events-auto cursor-pointer;
+    fill: transparent;
+  }
+
+  .chart-point-dot {
+    stroke: var(--chart-color);
+    stroke-width: 7px;
+    stroke-linecap: round;
+  }
+
+  .chart-area [data-dimmed="true"] {
+    opacity: 0.2;
+  }
+
+  .chart-readout [data-series="analyst"] .chart-dot,
+  .chart-readout [data-series="review"] .chart-dot {
+    @apply rounded-full;
+  }
+
+  .chart-annotation {
+    @apply col-span-2 px-1 pt-1 text-xs text-muted;
   }
 
   .chart-grid {
@@ -299,6 +340,10 @@
     @apply flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-rule px-4 py-2 text-xs text-muted;
   }
 
+  .usage-actions {
+    @apply flex flex-wrap items-center gap-2;
+  }
+
   .usage-details {
     @apply grid grid-cols-2 gap-x-5 gap-y-3 tabular-nums sm:grid-cols-3;
   }
@@ -352,6 +397,10 @@
 
     .chart-readout ul {
       @apply gap-x-2;
+    }
+
+    .usage-chart .chart-headline {
+      @apply grid grid-cols-3 items-end gap-x-3;
     }
   }
 

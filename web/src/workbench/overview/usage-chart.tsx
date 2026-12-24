@@ -2,7 +2,17 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { CodexUsage } from "../../journal/overview";
 import { DetailDialog } from "../../ui/detail-dialog";
-import { DailyPlot, DailyReadout, activeDay } from "./daily-plot";
+import {
+  CreditPriceDialog,
+  estimatedUsd,
+  loadCreditPrice,
+} from "./credit-price";
+import {
+  DailyPlot,
+  DailyReadout,
+  activeDay,
+  type PlotFocus,
+} from "./daily-plot";
 import { count, duration } from "./format";
 
 const series = [
@@ -28,7 +38,9 @@ function reported(group: CodexUsage["analyst"], value: string) {
 /** Show cost and turn time for MemScope's Codex work in the selected period. */
 export function UsageChart({ usage }: { usage: CodexUsage }) {
   const [selected, setSelected] = useState<string>();
-  const [hovered, setHovered] = useState<string>();
+  const [hovered, setHovered] =
+    useState<PlotFocus<(typeof series)[number]["key"]>>();
+  const [price, setPrice] = useState(loadCreditPrice);
   const groups = [usage.analyst, usage.review];
   const attempts = groups.reduce(
     (total, group) => total + BigInt(group.attempts),
@@ -50,28 +62,47 @@ export function UsageChart({ usage }: { usage: CodexUsage }) {
         ? undefined
         : `${count(day.unpriced_attempts)} without a final estimate`,
   }));
-  const active = activeDay(plot, hovered, selected);
+  const active = activeDay(plot, hovered?.date, selected);
   const typicalAnalystTurn = usage.analyst.median_elapsed_ms;
   const estimated =
     unpriced === attempts
       ? "—"
       : `${unpriced > 0n ? "≥" : ""}${credits(usage.estimated_credits)}`;
+  const dollars =
+    price && unpriced !== attempts
+      ? estimatedUsd(usage.estimated_credits, price)
+      : undefined;
+  const confirmedDollars =
+    price && unconfirmed !== attempts
+      ? estimatedUsd(usage.charged_credits, price)
+      : undefined;
   return (
-    <section className="surface dashboard-chart" aria-labelledby="codex-usage">
+    <section
+      className="surface dashboard-chart usage-chart"
+      aria-labelledby="usage-title"
+    >
       <header className="section-head">
-        <h3 id="codex-usage">Codex Usage</h3>
+        <h3 id="usage-title">Usage</h3>
         <Link to="/settings" hash="models-budget" className="overview-link">
           Budget settings
         </Link>
       </header>
       {attempts === 0n || !active ? (
-        <p className="chart-empty">No Codex usage recorded in this period.</p>
+        <p className="chart-empty">No usage recorded in this period.</p>
       ) : (
         <>
           <dl className="chart-headline">
             <div>
-              <dt>Estimated Credits</dt>
+              <dt>Estimated Codex Credits</dt>
               <dd>{estimated}</dd>
+            </div>
+            <div>
+              <dt>Estimated USD</dt>
+              <dd>
+                {dollars
+                  ? `${unpriced > 0n && !dollars.startsWith("<") ? "≥" : ""}${dollars}`
+                  : "—"}
+              </dd>
             </div>
             <div>
               <dt>Median Analyst Turn</dt>
@@ -82,12 +113,22 @@ export function UsageChart({ usage }: { usage: CodexUsage }) {
               </dd>
             </div>
           </dl>
-          <DailyReadout day={active} series={series} format={credits} />
+          <DailyReadout
+            day={active}
+            series={series}
+            focusedSeries={hovered?.series}
+            format={(value) =>
+              price
+                ? `${credits(value)} cr · ${estimatedUsd(value, price)}`
+                : credits(value)
+            }
+          />
           <DailyPlot
             days={plot}
             series={series}
             label="Estimated credits by day"
             active={active}
+            hovered={hovered}
             selected={selected}
             highlight={setHovered}
             select={(date) => {
@@ -95,14 +136,19 @@ export function UsageChart({ usage }: { usage: CodexUsage }) {
             }}
             format={credits}
             minScale={0.0001}
+            style="lines"
           />
           <footer className="usage-footer">
             <span>
               {unconfirmed === attempts
                 ? "Purchased charge unconfirmed"
                 : `${unconfirmed > 0n ? "≥" : ""}${credits(usage.charged_credits)} purchased Credits confirmed`}
+              {confirmedDollars && ` · ${confirmedDollars} at your rate`}
             </span>
-            <UsageDetails usage={usage} />
+            <div className="usage-actions">
+              <CreditPriceDialog price={price} change={setPrice} />
+              <UsageDetails usage={usage} />
+            </div>
           </footer>
         </>
       )}

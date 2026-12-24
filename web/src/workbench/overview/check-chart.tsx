@@ -1,6 +1,11 @@
 import { useState } from "react";
 import type { CheckDay } from "../../journal/overview";
-import { DailyPlot, DailyReadout, activeDay } from "./daily-plot";
+import {
+  DailyPlot,
+  DailyReadout,
+  activeDay,
+  type PlotFocus,
+} from "./daily-plot";
 import { count, outcomes } from "./format";
 
 const series = [
@@ -21,9 +26,10 @@ export function CheckChart({
   details: string;
   select: (date: string) => void;
 }) {
-  const [hovered, setHovered] = useState<string>();
+  const [hovered, setHovered] =
+    useState<PlotFocus<(typeof series)[number]["key"]>>();
   const plot = days.map(({ date, ...values }) => ({ date, values }));
-  const active = activeDay(plot, hovered, selected);
+  const active = activeDay(plot, hovered?.date, selected);
   if (!active) return null;
   const totals = days.reduce(
     (sum, day) => ({
@@ -49,12 +55,18 @@ export function CheckChart({
           <dd>{totals.uncertain.toLocaleString()}</dd>
         </div>
       </dl>
-      <DailyReadout day={active} series={series} format={count} />
+      <DailyReadout
+        day={active}
+        series={series}
+        format={count}
+        focusedSeries={hovered?.series}
+      />
       <DailyPlot
         days={plot}
         series={series}
         label="Check outcomes by day"
         active={active}
+        hovered={hovered}
         selected={selected}
         controls={details}
         highlight={setHovered}

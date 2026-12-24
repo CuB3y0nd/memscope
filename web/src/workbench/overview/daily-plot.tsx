@@ -1,5 +1,5 @@
 import { scaleBand, scaleLinear } from "d3-scale";
-import { stack } from "d3-shape";
+import { line, stack } from "d3-shape";
 import { useRef, type CSSProperties } from "react";
 import { dayLabel } from "./format";
 
@@ -15,30 +15,37 @@ export type PlotDay<K extends string> = {
 
 type Series<K extends string> = ReadonlyArray<{ key: K; label: string }>;
 
-/** Draw daily stacked values and surface each date as a native keyboard target. */
+/** Point to a date or to one series within that date. */
+export type PlotFocus<K extends string> = { date: string; series?: K };
+
+/** Draw daily values with per-mark pointer targets and native date buttons. */
 export function DailyPlot<K extends string>({
   days,
   series,
   label,
   active,
+  hovered,
   selected,
   controls,
   highlight,
   select,
   format,
   minScale,
+  style = "stacked",
   wholeTicks = false,
 }: {
   days: PlotDay<K>[];
   series: Series<K>;
   label: string;
   active: PlotDay<K>;
+  hovered: PlotFocus<K> | undefined;
   selected: string | undefined;
   controls?: string;
-  highlight: (date: string | undefined) => void;
+  highlight: (focus: PlotFocus<K> | undefined) => void;
   select: (date: string) => void;
   format: (value: string) => string;
   minScale: number;
+  style?: "stacked" | "lines";
   wholeTicks?: boolean;
 }) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -49,9 +56,12 @@ export function DailyPlot<K extends string>({
     .paddingOuter(0.22);
   const max = Math.max(
     minScale,
-    ...days.map(({ values }) =>
-      keys.reduce((sum, key) => sum + Number(values[key]), 0),
-    ),
+    ...days.map(({ values }) => {
+      const amounts = keys.map((key) => Number(values[key]));
+      return style === "lines"
+        ? Math.max(...amounts)
+        : amounts.reduce((sum, value) => sum + value, 0);
+    }),
   );
   const y = scaleLinear().domain([0, max]).range([plotHeight, 11]).nice(4);
   const ticks = y
@@ -61,6 +71,24 @@ export function DailyPlot<K extends string>({
     .keys(keys)
     .value((day, key) => Number(day.values[key]))(days);
   const width = x.bandwidth();
+  const center = (date: string) => (x(date) ?? 0) + width / 2;
+
+  function mark(date: string, key: K) {
+    return {
+      "data-date": date,
+      "data-highlight":
+        active.date === date && (!hovered?.series || hovered.series === key),
+      "data-dimmed":
+        hovered?.series !== undefined &&
+        (hovered.series !== key || active.date !== date),
+      onPointerEnter: (event: { pointerType: string }) => {
+        if (event.pointerType === "mouse") highlight({ date, series: key });
+      },
+      onClick: () => {
+        select(date);
+      },
+    };
+  }
 
   function move(index: number, key: string) {
     const next =
@@ -78,7 +106,7 @@ export function DailyPlot<K extends string>({
   }
 
   return (
-    <div className="chart-area">
+    <div className="chart-area" data-style={style}>
       <div className="chart-axis" aria-hidden="true">
         {ticks.map((tick) => (
           <span
@@ -95,6 +123,9 @@ export function DailyPlot<K extends string>({
       <div
         className="chart-grid"
         style={{ "--chart-days": days.length } as CSSProperties}
+        onPointerLeave={() => {
+          highlight(undefined);
+        }}
       >
         <div className="chart-plot">
           <svg
@@ -113,35 +144,76 @@ export function DailyPlot<K extends string>({
                 vectorEffect="non-scaling-stroke"
               />
             ))}
-            {layers.map((layer) => (
-              <g key={layer.key} data-series={layer.key}>
-                {layer.map(([bottom, upper], index) => {
-                  const date = dates[index];
-                  if (!date || upper <= bottom) return null;
-                  return (
-                    <rect
-                      className="chart-bar"
-                      key={date}
-                      x={x(date)}
-                      y={y(upper)}
-                      width={width}
-                      height={Math.max(y(bottom) - y(upper) - 0.8, 0.7)}
-                      data-highlight={date === active.date}
-                      rx={Math.min(5, width / 7)}
+            {style === "lines"
+              ? series.map(({ key }) => (
+                  <g key={key} data-series={key}>
+                    <path
+                      className="chart-line"
+                      data-dimmed={
+                        hovered?.series !== undefined && hovered.series !== key
+                      }
+                      d={
+                        line<PlotDay<K>>()
+                          .defined(
+                            (day) => !day.annotation || day.values[key] !== "0",
+                          )
+                          .x((day) => center(day.date))
+                          .y((day) => y(Number(day.values[key])))(days) ??
+                        undefined
+                      }
+                      vectorEffect="non-scaling-stroke"
                     />
-                  );
-                })}
-              </g>
-            ))}
+                    {days.map(
+                      ({ date, values }) =>
+                        values[key] !== "0" && (
+                          <g
+                            key={date}
+                            className="chart-point"
+                            {...mark(date, key)}
+                          >
+                            <ellipse
+                              className="chart-point-hit"
+                              cx={center(date)}
+                              cy={y(Number(values[key]))}
+                              rx={13}
+                              ry={9}
+                            />
+                            <path
+                              className="chart-point-dot"
+                              d={`M ${String(center(date))} ${String(y(Number(values[key])))} h0.01`}
+                              vectorEffect="non-scaling-stroke"
+                            />
+                          </g>
+                        ),
+                    )}
+                  </g>
+                ))
+              : layers.map((layer) => (
+                  <g key={layer.key} data-series={layer.key}>
+                    {layer.map(([bottom, upper], index) => {
+                      const date = dates[index];
+                      if (!date || upper <= bottom) return null;
+                      return (
+                        <rect
+                          className="chart-bar"
+                          key={date}
+                          x={x(date)}
+                          y={y(upper)}
+                          width={width}
+                          height={Math.max(y(bottom) - y(upper) - 0.8, 0.7)}
+                          {...mark(date, layer.key)}
+                          rx={Math.min(5, width / 7)}
+                        />
+                      );
+                    })}
+                  </g>
+                ))}
           </svg>
         </div>
         <div
           className="chart-targets"
           role="group"
           aria-label={label}
-          onPointerLeave={() => {
-            highlight(undefined);
-          }}
           onBlur={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget))
               highlight(undefined);
@@ -176,10 +248,11 @@ export function DailyPlot<K extends string>({
                 data-selected={isSelected}
                 data-incomplete={day.annotation ? true : undefined}
                 onFocus={() => {
-                  highlight(day.date);
+                  highlight({ date: day.date });
                 }}
                 onPointerEnter={(event) => {
-                  if (event.pointerType === "mouse") highlight(day.date);
+                  if (event.pointerType === "mouse")
+                    highlight({ date: day.date });
                 }}
                 onKeyDown={(event) => {
                   if (move(index, event.key)) event.preventDefault();
@@ -196,6 +269,9 @@ export function DailyPlot<K extends string>({
           })}
         </div>
       </div>
+      {active.annotation && (
+        <p className="chart-annotation">{active.annotation}</p>
+      )}
     </div>
   );
 }
@@ -205,24 +281,29 @@ export function DailyReadout<K extends string>({
   day,
   series,
   format,
+  focusedSeries,
 }: {
   day: PlotDay<K>;
   series: Series<K>;
   format: (value: string) => string;
+  focusedSeries: K | undefined;
 }) {
   return (
     <div className="chart-readout">
       <time dateTime={day.date}>{dayLabel(day.date, true)}</time>
-      <ul aria-label="Daily values">
+      <ul aria-label="Daily values" data-focused={focusedSeries !== undefined}>
         {series.map(({ key, label }) => (
-          <li key={key} data-series={key}>
+          <li
+            key={key}
+            data-series={key}
+            aria-hidden={focusedSeries !== undefined && focusedSeries !== key}
+          >
             <span className="chart-dot" aria-hidden="true" />
             <span>{label}</span>
             <strong>{format(day.values[key])}</strong>
           </li>
         ))}
       </ul>
-      {day.annotation && <p>{day.annotation}</p>}
     </div>
   );
 }

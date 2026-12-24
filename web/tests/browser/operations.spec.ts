@@ -145,9 +145,9 @@ test("shows attributable Codex cost and timing on Overview", async ({
   expect(connection.status()).toBe(200);
   await page.goto(baseUrl);
   await signIn(page);
-  const panel = page.getByRole("region", { name: "Codex Usage" });
+  const panel = page.getByRole("region", { name: "Usage", exact: true });
   await expect(
-    panel.getByText("Estimated Credits", { exact: true }),
+    panel.getByText("Estimated Codex Credits", { exact: true }),
   ).toBeVisible();
   const query = new URLSearchParams({
     zone: await page.evaluate(
@@ -162,6 +162,21 @@ test("shows attributable Codex cost and timing on Overview", async ({
   );
   expect(usage.review.input_tokens).toBe("10000");
   expect(usage.analyst.timed_attempts).toBe("0");
+  const point = panel.locator('[data-series="review"] .chart-point').last();
+  const legend = panel.getByRole("list", { name: "Daily values" });
+  await point.hover();
+  await expect(legend.getByRole("listitem")).toHaveCount(1);
+  await expect(legend.getByRole("listitem")).toContainText(
+    "Checks & verification",
+  );
+  await panel.getByRole("button", { name: "Set USD rate" }).click();
+  const price = page.getByRole("dialog", { name: "Codex Credit Price" });
+  await price.getByLabel("Credits Purchased").fill("1000");
+  await price.getByLabel("Amount Paid (USD)").fill("40");
+  await price.getByRole("button", { name: "Save rate" }).click();
+  await expect(panel.getByText("≥$0.0093", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(panel.getByText("≥$0.0093", { exact: true })).toBeVisible();
   const chart = panel.getByRole("group", { name: "Estimated credits by day" });
   await chart.getByRole("button").last().click();
   await expect(chart.getByRole("button").last()).toHaveAttribute(
