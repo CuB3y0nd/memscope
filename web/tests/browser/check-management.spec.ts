@@ -233,9 +233,18 @@ test("authors a registered check from a write and publishes the independently re
     .getByRole("listitem")
     .filter({ hasText: memory });
   await write.getByRole("link", { name: "Memory write" }).click();
-  await inspector(page)
-    .getByRole("button", { name: "Create a check for this recording" })
-    .click();
+  await page.setViewportSize({ width: 320, height: 760 });
+  const create = inspector(page).getByRole("button", { name: "Create check" });
+  await expect(create).toBeVisible();
+  await create.click({ trial: true });
+  const width = page.viewportSize()?.width ?? 320;
+  const bounds = await create.boundingBox();
+  expect(bounds?.x).toBeGreaterThanOrEqual(0);
+  expect((bounds?.x ?? width) + (bounds?.width ?? width)).toBeLessThanOrEqual(
+    width,
+  );
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await create.click();
   const editor = page.getByRole("dialog", { name: "New check" });
   await expect(editor.getByLabel("Preset")).toHaveText("Memory Integrity");
   await expect(editor.getByLabel("Preset")).toBeDisabled();

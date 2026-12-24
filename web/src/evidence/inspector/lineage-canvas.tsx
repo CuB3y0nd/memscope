@@ -31,6 +31,24 @@ function readEdges(surface: HTMLElement): Edge[] {
         });
         continue;
       }
+      if (
+        target.left >= origin.right &&
+        target.top < origin.bottom &&
+        target.bottom > origin.top
+      ) {
+        const x = origin.right - region.left;
+        const y = origin.top + origin.height / 2 - region.top;
+        const dx = target.left - region.left - 2;
+        const dy = target.top + target.height / 2 - region.top;
+        const mid = x + (dx - x) / 2;
+        edges.push({
+          from,
+          to: id,
+          relation,
+          path: `M ${x.toFixed(1)} ${y.toFixed(1)} H ${mid.toFixed(1)} V ${dy.toFixed(1)} H ${dx.toFixed(1)}`,
+        });
+        continue;
+      }
       const sourceX = origin.left + origin.width / 2;
       const targetX = target.left + target.width / 2;
       const offset =
@@ -52,7 +70,7 @@ function readEdges(surface: HTMLElement): Edge[] {
   return edges;
 }
 
-/** Route recorded relations between flexibly sized HTML nodes in the Inspector. */
+/** Route recorded relations between flexibly sized HTML nodes. */
 export function LineageCanvas({ children }: { children: ReactNode }) {
   const surface = useRef<HTMLDivElement>(null);
   const arrowId = useId();

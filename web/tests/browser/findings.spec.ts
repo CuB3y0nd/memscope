@@ -145,8 +145,11 @@ test("follows a Finding fixture to the original extraction stored in the Journal
         },
       }),
   );
+  let activeFinding = finding;
   await page.route(`**/v1/findings/${selection}`, (route) =>
-    route.fulfill({ json: { finding, current: true, explanation } }),
+    route.fulfill({
+      json: { finding: activeFinding, current: true, explanation },
+    }),
   );
   const comparisonPath = `**/v1/findings/${selection}/evidence`;
   let comparisonReads = 0;
@@ -250,6 +253,21 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await expect(stopped.getByRole("definition")).toHaveText(
     proposed.normal_task,
   );
+  activeFinding = {
+    ...finding,
+    investigation: {
+      stage: "stopped",
+      reasons: ["leading_question", "unsupported_task", "missing_control"],
+    },
+  };
+  await page.evaluate(() => window.dispatchEvent(new Event("journal-commit")));
+  await expect(stopped).toContainText(
+    "Task review stopped the comparison before execution.",
+  );
+  await expect(stopped.getByRole("definition")).toHaveText([
+    proposed.affected_task,
+    proposed.normal_task,
+  ]);
   const hypothesis = summary.getByRole("region", {
     name: "Analyst Hypothesis",
   });
@@ -321,6 +339,16 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     name: "Use in a model request",
   });
   await expect(
+    evidence.getByRole("link", { name: "Lineage Graph", exact: true }),
+  ).toHaveAttribute("href", /kind=memory/);
+  await expect(
+    evidence.locator('.lineage-wires > path[data-relation="extraction"]'),
+  ).toHaveCount(1);
+  const useEdge = evidence.locator(
+    '.lineage-wires > path[data-relation="use"]',
+  );
+  await expect(useEdge).toHaveCount(0);
+  await expect(
     memoryUse.getByText(
       "No model request in the original recording has been linked to this exact version.",
     ),
@@ -349,6 +377,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await expect(
     memoryUse.getByText("This memory version was sent to a model."),
   ).toBeVisible();
+  await expect(useEdge).toHaveCount(1);
   await expect(hypothesis).toHaveCount(0);
   await memoryUse.getByRole("link", { name: "Open model request" }).click();
   expect(new URL(page.url()).searchParams.get("through")).toBe(position);

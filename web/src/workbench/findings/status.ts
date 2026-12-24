@@ -83,15 +83,15 @@ const stops = {
   ],
   leading_question: [
     "Leading question",
-    "A proposed question hints at the answer or assumes the disputed fact.",
+    "The reviewer found a question that suggests an answer or assumes a disputed fact.",
   ],
   unsupported_task: [
     "Task unsupported",
-    "The source lacks enough information to judge a proposed answer.",
+    "The reviewer could not establish an expected answer from the recorded source.",
   ],
   missing_control: [
     "No separate control",
-    "The second task does not test a separate fact the edit should preserve.",
+    "The reviewer could not establish a separate fact for the normal task to protect.",
   ],
   inconclusive: [
     "Inconclusive",

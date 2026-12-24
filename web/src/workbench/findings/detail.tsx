@@ -27,20 +27,30 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
   const progress =
     current && !finding.has_comparison ? finding.investigation : null;
   const reasons = progress?.stage === "stopped" ? progress.reasons : [];
-  const affectedTask = reasons.some(
+  const taskReviewStopped = reasons.some(
     (reason) =>
-      reason === "answer_not_fixed" || reason === "impact_not_reproduced",
-  )
-    ? proposal.data?.affected_task
-    : undefined;
-  const normalTask = reasons.some(
-    (reason) =>
-      reason === "normal_task_use_unverified" ||
-      reason === "baseline_failed" ||
-      reason === "regression",
-  )
-    ? proposal.data?.normal_task
-    : undefined;
+      reason === "leading_question" ||
+      reason === "unsupported_task" ||
+      reason === "missing_control",
+  );
+  const affectedTask =
+    taskReviewStopped ||
+    reasons.some(
+      (reason) =>
+        reason === "answer_not_fixed" || reason === "impact_not_reproduced",
+    )
+      ? proposal.data?.affected_task
+      : undefined;
+  const normalTask =
+    taskReviewStopped ||
+    reasons.some(
+      (reason) =>
+        reason === "normal_task_use_unverified" ||
+        reason === "baseline_failed" ||
+        reason === "regression",
+    )
+      ? proposal.data?.normal_task
+      : undefined;
   const preparation = finding.investigation?.stage;
   const stage = finding.has_comparison
     ? comparisonStage(comparisons.data?.experiments[0])
@@ -97,6 +107,11 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
       {current && progress?.stage === "stopped" && (
         <section className="finding-section" aria-labelledby="finding-stopped">
           <h2 id="finding-stopped">Why Work Stopped</h2>
+          {taskReviewStopped && (
+            <p className="text-sm">
+              Task review stopped the comparison before execution.
+            </p>
+          )}
           <ul className="grid gap-3 text-sm">
             {reasons.map((reason) => (
               <li key={reason}>{reasonText(reason)}</li>
@@ -106,13 +121,19 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
             <dl className="stopped-tasks">
               {affectedTask && (
                 <div>
-                  <dt>Affected Task</dt>
+                  <dt>
+                    {taskReviewStopped
+                      ? "Proposed Affected Task"
+                      : "Affected Task"}
+                  </dt>
                   <dd>{affectedTask}</dd>
                 </div>
               )}
               {normalTask && (
                 <div>
-                  <dt>Normal Task</dt>
+                  <dt>
+                    {taskReviewStopped ? "Proposed Normal Task" : "Normal Task"}
+                  </dt>
                   <dd>{normalTask}</dd>
                 </div>
               )}

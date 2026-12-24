@@ -289,6 +289,11 @@ previews show the recorded question and answer when available. Use evidence
 establishes model input. Demonstrating an effect on the answer requires
 independent verification.
 
+A write Finding shows the checked source and memory in a compact lineage
+graph. Source links preserve the Finding's saved evidence boundary. The graph
+links to a model request when that Finding has verified use evidence.
+Current Findings can also open the full graph for the exact written version.
+
 Select **Explore** to open a node's subgraph.
 Extraction expands into recorded inputs and linked writes. Model use expands
 into exact recall positions, submitted memory, and the recorded task result.
