@@ -5,15 +5,16 @@ import { EvidenceLink } from "../../evidence/links";
 import { readJournal } from "../../journal/client";
 import {
   analystProposal,
+  type AnalystProposal,
   type ProposalOrigin,
 } from "../../journal/evidence/proposal";
 import { capturedEvent } from "../../journal/evidence/references";
-import { ReadError } from "../../ui/status";
 import { investigationEvidenceLabels } from "../../evidence/investigation-labels";
 
-/** Only display a suggestion returned by the authorized read. Never infer a repair from a proposal. */
-export function FindingProposal({ selection }: { selection: string }) {
-  const result = useQuery({
+/** Read the proposal in the same Finding revision as its investigation status. */
+export function useFindingProposal(selection: string, current: boolean) {
+  return useQuery({
+    enabled: current,
     queryKey: ["findings", selection, "proposal"],
     queryFn: ({ signal }) =>
       readJournal(
@@ -22,8 +23,16 @@ export function FindingProposal({ selection }: { selection: string }) {
         signal,
       ),
   });
-  if (result.isError) return <ReadError error={result.error} />;
-  if (!result.data) return null;
+}
+
+/** Show the Analyst's hypothesis and supporting proposal from the authorized read. */
+export function FindingProposal({
+  selection,
+  proposal,
+}: {
+  selection: string;
+  proposal: AnalystProposal;
+}) {
   const {
     hypothesis,
     affected_task,
@@ -32,7 +41,7 @@ export function FindingProposal({ selection }: { selection: string }) {
     replacement,
     citations,
     through,
-  } = result.data;
+  } = proposal;
   const sources = new Map(
     citations.map(({ origin }) => [sourceKey(origin), origin]),
   );

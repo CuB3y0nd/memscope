@@ -113,8 +113,8 @@ const stops = {
     "The edited memory state still fails the check.",
   ],
   answer_not_fixed: [
-    "Answer still fails",
-    "The affected answer still fails after the edit.",
+    "Edited answer failed check",
+    "The independent check rejected the affected task’s answer from the edited copy.",
   ],
   regression: [
     "Regression",

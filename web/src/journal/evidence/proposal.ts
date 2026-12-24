@@ -50,5 +50,8 @@ export const analystProposal = z.strictObject({
   citations: z.array(citation).min(1),
 });
 
+/** A published suggestion and the evidence it cites. */
+export type AnalystProposal = z.infer<typeof analystProposal>;
+
 /** Repeated passages in the same record share one navigation destination. */
 export type ProposalOrigin = z.infer<typeof origin>;

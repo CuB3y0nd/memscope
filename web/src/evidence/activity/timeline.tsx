@@ -1,5 +1,6 @@
 import type { ReviewPage } from "../../checks/pending/queue";
 import { ReviewLink } from "../../checks/pending/link";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { readJournal } from "../../journal/client";
@@ -166,12 +167,14 @@ export function Activity({
           <button
             className="button"
             type="button"
+            aria-label="Previous page"
             disabled={!cursor}
             onClick={() => {
               move(null);
             }}
           >
-            Previous page
+            <ChevronLeft size={16} aria-hidden="true" />
+            <span>Previous page</span>
           </button>
           <span className="text-sm text-muted" role="status">
             Page {pages.length + 1}
@@ -179,12 +182,14 @@ export function Activity({
           <button
             className="button"
             type="button"
+            aria-label="Next page"
             disabled={next === null}
             onClick={() => {
               if (next) move(next);
             }}
           >
-            Next page
+            <span>Next page</span>
+            <ChevronRight size={16} aria-hidden="true" />
           </button>
         </nav>
       )}

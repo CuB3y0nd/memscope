@@ -221,7 +221,21 @@
   }
 
   .activity-pagination {
-    @apply justify-end;
+    @apply grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center;
+  }
+
+  .activity-pagination > button:first-child {
+    @apply justify-self-start;
+  }
+
+  .activity-pagination > button:last-child {
+    @apply justify-self-end;
+  }
+
+  @container activity (max-width: 25rem) {
+    .activity-pagination > button > span {
+      @apply hidden;
+    }
   }
 
   @container activity (min-width: 40rem) {

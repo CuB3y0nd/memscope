@@ -13,6 +13,8 @@ const verdicts = {
 
 /** Inspect an immutable result and open its actual subject. */
 export function CheckDetail({ check }: { check: CheckResult }) {
+  const undecided =
+    check.method === "independent_review" && check.outcome === "inconclusive";
   return (
     <section className="detail-stack">
       <h3>{verdicts[check.outcome]}</h3>
@@ -37,7 +39,16 @@ export function CheckDetail({ check }: { check: CheckResult }) {
       >
         Open observed event
       </EvidenceLink>
-      {check.gaps.length > 0 && (
+      {undecided && (
+        <section className="detail-stack" aria-label="Review Uncertainty">
+          <h4>Review Uncertainty</h4>
+          <p>
+            The reviewer could not establish whether the requirement was met.
+            This result names no specific missing evidence.
+          </p>
+        </section>
+      )}
+      {!undecided && check.gaps.length > 0 && (
         <section className="detail-stack">
           <h4>Evidence gaps</h4>
           <ul className="reference-list">
@@ -56,7 +67,7 @@ export function CheckDetail({ check }: { check: CheckResult }) {
                 {" · "}
                 <strong>
                   {result === null
-                    ? "Evidence unavailable"
+                    ? "Undecided"
                     : result
                       ? "Satisfied"
                       : "Violated"}

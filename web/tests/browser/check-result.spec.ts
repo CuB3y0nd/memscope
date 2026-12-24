@@ -29,6 +29,7 @@ test("opens a stored check and follows the exact observed task result", async ({
     observations.events.find((event) => event.payload.kind === "task_result"),
   );
   let permitted = true;
+  let undecided = false;
   await page.route(`**/v1/checks/${checkId}`, (route) =>
     permitted
       ? route.fulfill({
@@ -36,14 +37,16 @@ test("opens a stored check and follows the exact observed task result", async ({
             check_id: checkId,
             check: { id: approvalId, revision: "1" },
             check_name: "expected_task_outcome",
-            method: "local",
+            method: undecided ? "independent_review" : "local",
             method_version: 1,
             subject: { source_id: execution, event_id: subject.event_id },
             through,
-            outcome: "violated",
-            requirements: [false],
+            outcome: undecided ? "inconclusive" : "violated",
+            requirements: undecided ? [null] : [false],
             input: null,
-            gaps: [],
+            gaps: undecided
+              ? ["The independent review could not decide the check."]
+              : [],
             checked_at: "2026-01-01T00:00:00Z",
           },
         })
@@ -98,6 +101,18 @@ test("opens a stored check and follows the exact observed task result", async ({
   await expect(detail.getByRole("heading", { name: "Violated" })).toBeVisible();
   await page.reload();
   await expect(detail.getByRole("heading", { name: "Violated" })).toBeVisible();
+
+  undecided = true;
+  await page.reload();
+  await expect(
+    detail.getByRole("heading", { name: "Inconclusive", exact: true }),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("region", { name: "Review Uncertainty" }),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("heading", { name: "Evidence gaps" }),
+  ).toHaveCount(0);
 
   permitted = false;
   await page.reload();

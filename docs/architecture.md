@@ -255,6 +255,9 @@ Trace** follows qualified observations at the check's boundary.
 Verified use points to the actual model request at its own evidence boundary.
 The Analyst hypothesis follows the explanation. Its proposal and citations are
 available on demand.
+If investigation stops at a task check, Workbench shows the recorded stop
+reason with the affected approved task from the public proposal. The private
+review notes and expectations retain their review scope.
 
 A published **Repair Experiment** shows the exact memory change and both
 answers to the same task where the owner shared them. Answers render Markdown

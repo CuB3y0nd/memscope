@@ -119,7 +119,7 @@ export function PendingChecks({
                     <EvidenceLink
                       reference={{ kind: "check", id: item.check_id }}
                     >
-                      See gaps
+                      Open check result
                     </EvidenceLink>
                   )}
                   <button

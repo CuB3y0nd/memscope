@@ -171,6 +171,9 @@ The normal task must ask about a separate fact with verbatim support in
 both the source and the original memory. The worker checks both citations
 before admitting the pair. A rejection with feedback permits one revision
 and a fresh independent review. Only an accepted pair can start a comparison.
+Answer criteria require the facts needed to respond to each question. An
+unsupported claim fails if the answer makes it. An explicit denial or caveat
+is required only when it is needed to answer the question.
 
 ## Independent input revisions
 

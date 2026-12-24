@@ -247,6 +247,9 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await expect(stopped).toContainText(
     "we could not verify comparable use of the edited memory in both copies",
   );
+  await expect(stopped.getByRole("definition")).toHaveText(
+    proposed.normal_task,
+  );
   const hypothesis = summary.getByRole("region", {
     name: "Analyst Hypothesis",
   });

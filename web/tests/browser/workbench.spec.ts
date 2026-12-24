@@ -116,8 +116,22 @@ test("focuses a saved observation and pages through recent observations", async 
   await expect(inspector(page)).toHaveCount(0);
   const pages = page.getByRole("navigation", { name: "Observation pages" });
   const previous = pages.getByRole("button", { name: "Previous page" });
+  const next = pages.getByRole("button", { name: "Next page" });
+  const [bar, before, number, after] = await Promise.all([
+    pages.boundingBox(),
+    previous.boundingBox(),
+    pages.getByRole("status").boundingBox(),
+    next.boundingBox(),
+  ]);
+  if (!bar || !before || !number || !after)
+    throw new Error("Pagination is incomplete");
+  expect(
+    Math.abs(number.x + number.width / 2 - (bar.x + bar.width / 2)),
+  ).toBeLessThanOrEqual(1);
+  expect(before.x + before.width).toBeLessThan(number.x);
+  expect(after.x).toBeGreaterThan(number.x + number.width);
   await expect(previous).toBeDisabled();
-  await pages.getByRole("button", { name: "Next page" }).click();
+  await next.click();
   await expect(pages.getByText("Page 2", { exact: true })).toBeVisible();
   await expect(pinned).toHaveCount(0);
   await previous.click();
@@ -444,7 +458,9 @@ test("identifies inconclusive checks by the recorded memory", async ({
     const row = queue.getByRole("listitem").filter({ hasText: memory });
     await expect(row.getByRole("heading")).toHaveText(memory);
     await expect(row).toContainText("Inconclusive · Memory integrity");
-    await expect(row.getByRole("link", { name: "See gaps" })).toBeVisible();
+    await expect(
+      row.getByRole("link", { name: "Open check result" }),
+    ).toBeVisible();
   }
 });
 

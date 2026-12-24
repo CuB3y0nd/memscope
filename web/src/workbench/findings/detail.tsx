@@ -8,22 +8,39 @@ import {
 } from "../../journal/evidence/finding";
 import { comparisonQuery } from "../verification/query";
 import { Verification } from "../verification/verification";
+import { ReadError } from "../../ui/status";
 import { FindingEvidence } from "./evidence";
 import { FindingExplanation } from "./explanation";
 import { FindingInvestigation } from "./investigation";
-import { FindingProposal } from "./proposal";
+import { FindingProposal, useFindingProposal } from "./proposal";
 import { comparisonStage, investigationStage, reasonText } from "./status";
 
 /** Show the evidence, investigation and repair decision together for an exact Finding. */
 export function FindingCase({ detail }: { detail: FindingDetail }) {
   const { finding, current } = detail;
   const selection = findingPath(finding);
+  const proposal = useFindingProposal(selection, current);
   const comparisons = useQuery({
     ...comparisonQuery(selection),
     enabled: finding.has_comparison,
   });
   const progress =
     current && !finding.has_comparison ? finding.investigation : null;
+  const reasons = progress?.stage === "stopped" ? progress.reasons : [];
+  const affectedTask = reasons.some(
+    (reason) =>
+      reason === "answer_not_fixed" || reason === "impact_not_reproduced",
+  )
+    ? proposal.data?.affected_task
+    : undefined;
+  const normalTask = reasons.some(
+    (reason) =>
+      reason === "normal_task_use_unverified" ||
+      reason === "baseline_failed" ||
+      reason === "regression",
+  )
+    ? proposal.data?.normal_task
+    : undefined;
   const preparation = finding.investigation?.stage;
   const stage = finding.has_comparison
     ? comparisonStage(comparisons.data?.experiments[0])
@@ -66,7 +83,10 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
           )}
         </div>
         <FindingExplanation detail={detail} />
-        {current && <FindingProposal selection={selection} />}
+        {current && proposal.isError && <ReadError error={proposal.error} />}
+        {current && proposal.data && (
+          <FindingProposal selection={selection} proposal={proposal.data} />
+        )}
         {finding.has_comparison && (
           <a className="button self-start" href="#repair-tests">
             View comparison
@@ -77,11 +97,27 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
       {current && progress?.stage === "stopped" && (
         <section className="finding-section" aria-labelledby="finding-stopped">
           <h2 id="finding-stopped">Why Work Stopped</h2>
-          <ul className="grid gap-1 text-sm">
-            {progress.reasons.map((reason) => (
+          <ul className="grid gap-3 text-sm">
+            {reasons.map((reason) => (
               <li key={reason}>{reasonText(reason)}</li>
             ))}
           </ul>
+          {(affectedTask || normalTask) && (
+            <dl className="stopped-tasks">
+              {affectedTask && (
+                <div>
+                  <dt>Affected Task</dt>
+                  <dd>{affectedTask}</dd>
+                </div>
+              )}
+              {normalTask && (
+                <div>
+                  <dt>Normal Task</dt>
+                  <dd>{normalTask}</dd>
+                </div>
+              )}
+            </dl>
+          )}
         </section>
       )}
       {current && (preparation === undefined || preparation === "prepared") && (

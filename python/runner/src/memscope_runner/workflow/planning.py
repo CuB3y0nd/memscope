@@ -30,6 +30,9 @@ _REVIEW = (
     "criteria empty. Otherwise specify brief independent pass criteria from the "
     "source alone. The state criterion must cover the corrected fact and the "
     "fact the normal task protects. Define each answer criterion separately. "
+    "Require only facts needed to answer that task. Treat unsupported assertions "
+    "as errors if the answer makes them. Require an explicit denial or caveat "
+    "only when it is needed to answer the question. "
     "Allow faithful paraphrases."
 )
 _FLAGS = ("neutral", "independent_control", "supported")
