@@ -48,6 +48,20 @@
     @apply grid min-w-0 gap-3;
   }
 
+  @media (min-width: 1020px) {
+    .analytics-charts > .usage-chart {
+      @apply col-start-2 row-start-1;
+    }
+
+    .analytics-charts:has(.usage-chart .chart-area) > .dashboard-chart {
+      @apply flex flex-col self-stretch;
+    }
+
+    .analytics-detail {
+      @apply col-span-full row-start-2;
+    }
+  }
+
   .analytics-head {
     @apply flex items-center justify-between gap-3 pt-1;
   }
@@ -167,11 +181,11 @@
   }
 
   .chart-area {
-    @apply grid grid-cols-[2.125rem_minmax(0,1fr)] px-3 pt-2 pb-3 sm:pe-4;
+    @apply grid flex-1 grid-cols-[2.125rem_minmax(0,1fr)] px-3 pt-2 pb-3 sm:pe-4;
   }
 
   .chart-axis {
-    @apply relative h-[10.625rem] text-xs text-muted tabular-nums;
+    @apply relative mb-7 text-xs text-muted tabular-nums;
   }
 
   .chart-axis span {
@@ -179,11 +193,11 @@
   }
 
   .chart-plot {
-    @apply pointer-events-none relative z-1 h-[10.625rem];
+    @apply pointer-events-none relative z-1 min-h-[10.625rem] flex-1;
   }
 
   .chart-plot svg {
-    @apply block h-full w-full overflow-visible;
+    @apply absolute inset-0 h-full w-full overflow-visible;
   }
 
   .chart-rule {
@@ -236,7 +250,7 @@
   }
 
   .chart-grid {
-    @apply relative min-w-0 pb-7;
+    @apply relative flex min-w-0 flex-col pb-7;
   }
 
   .chart-targets {
@@ -274,7 +288,7 @@
   }
 
   .chart-checks {
-    @apply border-t border-rule;
+    container: check-list / inline-size;
   }
 
   .chart-checks .section-head {
@@ -286,7 +300,8 @@
   }
 
   .chart-check-list {
-    @apply max-h-52 divide-y divide-rule overflow-y-auto md:max-h-60;
+    @apply max-h-48 divide-y divide-rule overflow-y-auto;
+    scrollbar-width: none;
   }
 
   .chart-check-list .evidence-row {
@@ -408,7 +423,7 @@
     @apply mt-1 tabular-nums;
   }
 
-  @container check-chart (min-width: 32rem) {
+  @container check-list (min-width: 32rem) {
     .chart-check-list .evidence-row {
       @apply grid-cols-[minmax(0,1fr)_auto_auto] gap-x-6;
     }

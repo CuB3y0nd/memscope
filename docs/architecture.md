@@ -263,11 +263,11 @@ reason with the affected approved task from the public proposal. The private
 review notes and expectations retain their review scope.
 
 Overview groups recorded check outcomes and Codex usage by local calendar
-day. Selecting a day opens its recorded checks inside the Outcome card. Each
-row opens the original decision in the Inspector. The usage chart compares
-estimated Credits and reference USD. Budget
-enforcement uses attributed receipts. Analyst turn duration describes provider
-work. The submitted request link is available for exact reviewed versions.
+day. Selecting a day opens a compact list of recorded checks below the chart
+area. Each row opens the original decision in the Inspector. The usage chart
+compares estimated Credits and reference USD. Budget enforcement uses
+attributed receipts. Analyst turn duration describes provider work. The
+submitted request link is available for exact reviewed versions.
 The dashboard timeline compares a Finding decision with Journal receipt of
 that request. Live warning lead time requires the separate trusted timing
 protocol. [Timing and cost evaluation](research/memory-debugging-experiment.md#time-the-products-first-verified-warning)

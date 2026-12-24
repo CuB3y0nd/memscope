@@ -89,24 +89,24 @@ export function Overview() {
                     </Link>
                   </footer>
                 )}
-                <div id={details} hidden={!selected}>
-                  {selected && (
-                    <DayResults
-                      key={selected}
-                      day={selected}
-                      zone={zone}
-                      close={() => {
-                        checkChart.current
-                          ?.querySelector<HTMLButtonElement>(
-                            '[aria-expanded="true"]',
-                          )
-                          ?.focus();
-                        setSelected(undefined);
-                      }}
-                    />
-                  )}
-                </div>
               </section>
+              <div id={details} className="analytics-detail" hidden={!selected}>
+                {selected && (
+                  <DayResults
+                    key={selected}
+                    day={selected}
+                    zone={zone}
+                    close={() => {
+                      checkChart.current
+                        ?.querySelector<HTMLButtonElement>(
+                          '[aria-expanded="true"]',
+                        )
+                        ?.focus();
+                      setSelected(undefined);
+                    }}
+                  />
+                )}
+              </div>
               <UsageChart key={data.data.days.length} usage={data.data.usage} />
             </div>
             <UseTiming uses={data.data.use_timing} />

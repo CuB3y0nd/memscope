@@ -192,6 +192,7 @@ test("opens a persisted check from the Overview chart", async ({ page }) => {
     test.skip();
     return;
   }
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(credentials().baseUrl);
   await signIn(page);
   const chart = page.getByRole("region", { name: "Outcome", exact: true });
@@ -224,10 +225,29 @@ test("opens a persisted check from the Overview chart", async ({ page }) => {
   const { checks } = dailyChecks.parse(await (await detailRead).json());
   const first = checks[0];
   if (!first) throw new Error("The recorded check day is empty");
-  const log = chart.getByRole("region", { name: /^Checks on / });
+  const log = page.getByRole("region", { name: /^Checks on / });
   const row = log.locator(`a[href*="id=${first.id}"]`);
   await expect(row).toBeVisible();
-  expect((await usage.boundingBox())?.height).toBe(usageBefore?.height);
+  await expect(log.getByRole("list", { name: "Recorded checks" })).toHaveCSS(
+    "scrollbar-width",
+    "none",
+  );
+  const [chartBounds, usageBounds, logBounds] = await Promise.all([
+    chart.boundingBox(),
+    usage.boundingBox(),
+    log.boundingBox(),
+  ]);
+  if (!chartBounds || !usageBounds || !logBounds)
+    throw new Error("The charts or daily check list are missing");
+  expect(usageBounds.height).toBe(usageBefore?.height);
+  expect(logBounds.x).toBe(chartBounds.x);
+  expect(logBounds.x + logBounds.width).toBe(usageBounds.x + usageBounds.width);
+  expect(logBounds.y).toBeGreaterThanOrEqual(
+    Math.max(
+      chartBounds.y + chartBounds.height,
+      usageBounds.y + usageBounds.height,
+    ),
+  );
   await log.getByRole("button", { name: "Close daily checks" }).click();
   await expect(log).toHaveCount(0);
   await expect(day).toBeFocused();

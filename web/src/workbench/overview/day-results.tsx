@@ -32,7 +32,10 @@ export function DayResults({
   });
   const checks = result.data?.pages.flatMap((page) => page.checks) ?? [];
   return (
-    <section className="chart-checks" aria-label={`Checks on ${dayLabel(day)}`}>
+    <section
+      className="surface chart-checks"
+      aria-label={`Checks on ${dayLabel(day)}`}
+    >
       <header className="section-head">
         <h3>Checks on {dayLabel(day, true)}</h3>
         <div className="flex items-center gap-2">
